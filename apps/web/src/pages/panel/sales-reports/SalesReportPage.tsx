@@ -41,6 +41,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
+import { alpha } from '@mui/material/styles';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { saveBlob } from '../../../lib/download';
@@ -91,6 +92,7 @@ import { freshnessLabel } from '../../../lib/reportShortcuts';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
 import { RoyaltyRatesDialog } from './RoyaltyRatesDialog';
+import { SalesThresholdsDialog } from './SalesThresholdsDialog';
 import { ChannelSettlementsDialog } from './ChannelSettlementsDialog';
 import { ReceiptDetailDialog } from '../ReceiptDetail';
 
@@ -451,12 +453,29 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
   );
 }
 
+/** u-rapor-satis: eşik ve kesinti ayarının açıldığı raporlar. */
+const THRESHOLD_SLUGS = ['register', 'matrix', 'discounts', 'unusual-treats', 'staff-hours'];
+
+/** Personel matrisinde renklendirme eşiği (sunucudaki DEVIATION_MARK ile aynı). */
+const DEVIATION_MARK = 25;
+
 function ReportCell({ col, row, previous }: { col: ReportCol; row: ReportRow; previous?: ReportCol }) {
   const value = row[col.key];
   const text = cellText(col.kind, value, row._kind);
   if (col.key === 'kitchen') return <Chip size="small" color={value === 'Gönderim bilgisi yok' ? 'default' : row.deleted ? 'warning' : 'success'} label={text}/>;
   if (col.key === 'status') return <Chip size="small" label={text} color={value === 'Tamamlandı' ? 'success' : value === 'İptal' ? 'error' : value === 'Açık' ? 'warning' : 'default'}/>;
   if (col.key === 'open' && row.table !== undefined) return Number(value) > 0 ? <Chip size="small" color="warning" label={`${text} açık`}/> : <>–</>;
+  // u-rapor-satis (45, 58): sunucunun işaretlediği eşik uyarısı.
+  if (col.key === 'alert') return value ? <Chip size="small" color="warning" variant="outlined" label={text} sx={{ maxWidth: 320 }} title={text}/> : <>–</>;
+  // u-rapor-satis (39–40): personel matrisinde sütun ortalamasından sapma; eşik sunucuyla aynı (%25).
+  const dev = row[`dev_${col.key}`];
+  if (typeof dev === 'number' && Math.abs(dev) >= DEVIATION_MARK) {
+    const up = dev > 0;
+    return <Box component="span" title={`Ortalamadan %${Math.abs(dev).toLocaleString('tr-TR')} ${up ? 'yüksek' : 'düşük'}`}
+      sx={{ px: 0.75, py: 0.25, borderRadius: 1, bgcolor: (t) => alpha(up ? t.palette.success.main : t.palette.error.main, 0.14) }}>
+      {text}<Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{` (ortalamadan %${Math.abs(dev).toLocaleString('tr-TR')} ${up ? 'yüksek' : 'düşük'})`}</Box>
+    </Box>;
+  }
   const delta = col.key === 'change' || col.key === 'diff' || col.key === 'qtyDiff' ? Number(value)
     : String(row.section).startsWith('Kategori') && col.key.startsWith('d_') && previous?.key.startsWith('d_')
       ? Number(value) - Number(row[previous.key]) : 0;
@@ -574,6 +593,7 @@ export function SalesReportPage() {
   const [saleId, setSaleId] = useState<string | null>(null);
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
+  const [thresholdsOpen, setThresholdsOpen] = useState(false);
   const access = useAccess();
 
   const set: Setter = (patch) => {
@@ -645,12 +665,16 @@ export function SalesReportPage() {
           <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: 720 }}>
             {entry.description}
           </Typography>
+          {data?.basis && <Chip size="small" variant="outlined" label={data.basis} sx={{ mt: 1, maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }} />}
         </Box>
         <Stack direction="row" spacing={1} alignItems="flex-start" useFlexGap flexWrap="wrap">
           {(slug === 'items' || slug === 'price-changes') && <Button size="small" startIcon={<TourIcon/>}
             onClick={() => startTour(slug === 'items' ? 'kalem-dokumu' : 'fiyat-degisiklikleri')}>Rehber · 1 dk</Button>}
           {slug === 'channels' && data?.range && <Button size="small" variant="outlined" onClick={() => setSettleOpen(true)}>
             {can(access.data, 'SALES_MANAGE') ? 'Hakediş gir' : 'Hakedişler'}
+          </Button>}
+          {THRESHOLD_SLUGS.includes(slug ?? '') && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setThresholdsOpen(true)}>
+            {can(access.data, 'SALES_MANAGE') ? 'Eşikler ve kesintiler' : 'Eşikleri gör'}
           </Button>}
           {slug === 'royalty' && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setRoyaltyOpen(true)}>
             {can(access.data, 'SALES_MANAGE') ? 'Oranları düzenle' : 'Oranları gör'}
@@ -706,6 +730,7 @@ export function SalesReportPage() {
           <Box sx={{ display: 'none', '@media print': { display: 'block', mb: 2 } }}>
             <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{entry.title}</Typography>
             <Typography sx={{ fontSize: 12 }}>{period}</Typography>
+            {data.basis && <Typography sx={{ fontSize: 12 }}>{data.basis}</Typography>}
           </Box>
           {!!data.cards?.length && (
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: `repeat(${Math.min(data.cards.length, 6)}, 1fr)` }, mb: 2.5 }} role="group" aria-label="Özet">
@@ -779,6 +804,8 @@ export function SalesReportPage() {
       )}
       {saleId && <ReceiptDetailDialog saleId={saleId} onClose={() => setSaleId(null)} />}
       {royaltyOpen && <RoyaltyRatesDialog open onClose={() => setRoyaltyOpen(false)} />}
+      {thresholdsOpen && <SalesThresholdsDialog open onClose={() => setThresholdsOpen(false)}
+        labels={[...new Set([...(options.data?.paymentLabels ?? []), ...(slug === 'register' && (params.get('groupBy') ?? 'payment') === 'payment' ? (data?.rows ?? []).map((r) => String(r.label)) : [])])]} />}
       {settleOpen && data?.range && (
         <ChannelSettlementsDialog
           open

@@ -62,10 +62,13 @@ export async function loadThresholds(tx: Tx, accountId: string): Promise<SalesTh
   };
 }
 
+/** Eşleştirme anahtarı: Türkçe küçük harf, tek boşluk; "KREDI" ile "Kredi" aynı (ı/i farkı yok sayılır). */
+export const feeKey = (label: string) => labelKeyOf(label)?.replace(/ı/g, 'i') ?? null;
+
 /** Ödeme etiketinin kesinti oranı (onbinde bir); büyük/küçük harf ve boşluk farkı yok sayılır. */
 export function feeOf(fees: PaymentFee[], label: string): number | null {
-  const key = labelKeyOf(label);
-  const hit = fees.find((f) => labelKeyOf(f.label) === key);
+  const key = feeKey(label);
+  const hit = fees.find((f) => feeKey(f.label) === key);
   return hit ? hit.rateBp : null;
 }
 
@@ -184,7 +187,7 @@ export class SalesReportSettingsService {
     const fees: PaymentFee[] = [];
     for (const f of dto.paymentFees) {
       const label = f.label.trim();
-      const key = labelKeyOf(label);
+      const key = feeKey(label);
       if (!label || !key) throw new BadRequestException('Ödeme yöntemi adını yazın.');
       if (seen.has(key)) throw new BadRequestException(`"${label}" iki kez yazılmış.`);
       seen.add(key);

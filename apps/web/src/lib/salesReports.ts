@@ -78,6 +78,8 @@ export interface SalesReport {
   notes?: string[];
   count?: number;
   range?: { fromDay: string; toDay: string };
+  /** u-rapor-satis: ortalama hesabının tabanı (başlıkta gösterilir). */
+  basis?: string;
 }
 
 export interface CatalogEntry {

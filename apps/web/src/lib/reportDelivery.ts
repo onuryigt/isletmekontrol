@@ -131,6 +131,8 @@ export interface DigestPreview {
   sendAt?: string;
   recipients?: { email: string; name: string | null; memberId: string | null; skip: string | null }[] | number;
   attachment?: { filename: string; bytes: number } | null;
+  /** u-rapor-satis (28): "Satış grafiği" bölümü seçiliyse e-postaya eklenen SVG grafik. */
+  chart?: { filename: string; bytes: number; svg: string } | null;
 }
 
 export interface Delivery {

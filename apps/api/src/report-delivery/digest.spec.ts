@@ -1,4 +1,4 @@
-import { addDays, type DigestData, nextRunAt, periodFor, renderDigest, scheduleLabel, validTimeZone, zonedInstant } from './digest';
+import { addDays, chartAttachmentName, chartSeries, type DigestData, nextRunAt, periodFor, renderDigest, salesChartSvg, scheduleLabel, validTimeZone, zonedInstant } from './digest';
 
 const IST = 'Europe/Istanbul';
 
@@ -67,5 +67,45 @@ describe('rapor e-postası', () => {
     expect(out.subject.startsWith('[Deneme] ')).toBe(true);
     expect(out.text).toContain('Bu bir deneme gönderimidir.');
     expect(out.text).toContain('Bu dönemde satış kaydı yok.');
+  });
+});
+
+describe('u-rapor-satis: grafik eki ve eşik uyarıları', () => {
+  const base: DigestData = {
+    period: { from: '2026-12-20', to: '2026-12-20' },
+    compare: { from: '2026-12-19', to: '2026-12-19', change: { net: null, receipts: null, avgBasket: null } },
+    totals: { net: 123450, gross: 130000, receipts: 12, avgBasket: 10288, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0 },
+    branches: [],
+    products: [],
+    categories: [],
+    payments: [],
+    hours: [{ hour: 9, net: 23450, receipts: 4 }, { hour: 12, net: -1000, receipts: 1 }],
+  };
+
+  it('günlükte saat saat, haftalıkta gün gün (boş gün sıfır) sütun grafiği; metin kaçışlı SVG', () => {
+    expect(chartSeries(base).points.map((p) => p.label)).toEqual(['09:00', '12:00']);
+    const weekly = { ...base, period: { from: '2026-12-14', to: '2026-12-20' }, days: [{ day: '2026-12-15', net: 5000 }] };
+    const ch = chartSeries(weekly);
+    expect(ch.title).toBe('Gün gün net ciro');
+    expect(ch.points).toHaveLength(7);
+    expect(ch.points[1]).toEqual({ label: '15.12', value: 5000 });
+    expect(ch.points[0].value).toBe(0);
+    const svg = salesChartSvg('Özet <&>', base);
+    expect(svg.startsWith('<svg')).toBe(true);
+    expect(svg).toContain('Özet &lt;&amp;&gt;');
+    expect(svg).not.toContain('Özet <&>');
+    expect((svg.match(/<rect /g) ?? []).length).toBe(3); // zemin + 2 sütun
+    expect(chartAttachmentName('Günlük özet', base.period)).toMatch(/_grafik\.svg$/);
+  });
+
+  it('grafik bölümü e-postada tablo olarak, uyarılar bölümü satırlarıyla ya da "uyarı yok" diye yazılır', () => {
+    const alerts = { limits: 'ikram 2 kat', rows: [{ kind: 'Olağandışı ikram', day: '2026-12-20', branch: 'Merkez', staff: 'Ali', detail: 'Ortalamanın 3 katı' }], skipped: [] };
+    const out = renderDigest({ name: 'Özet', sections: ['chart', 'alerts'], scopeLabel: 'x', appName: 'Panel', link: 'l' }, { ...base, alerts });
+    expect(out.text).toMatch(/SAAT SAAT NET C.RO/);
+    expect(out.text).toContain('Ortalamanın 3 katı');
+    const none = renderDigest({ name: 'Özet', sections: ['alerts'], scopeLabel: 'x', appName: 'Panel', link: 'l' }, { ...base, alerts: { ...alerts, rows: [], skipped: ['Personel-saat alt eşiği tanımlı değil.'] } });
+    expect(none.text).toContain('Uyarı yok. (Personel-saat alt eşiği tanımlı değil.)');
+    const denied = renderDigest({ name: 'Özet', sections: ['alerts'], scopeLabel: 'x', appName: 'Panel', link: 'l' }, { ...base, alerts: null });
+    expect(denied.text).toContain('hesaplanamadı');
   });
 });

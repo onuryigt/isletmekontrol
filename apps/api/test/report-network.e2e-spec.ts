@@ -241,8 +241,83 @@ describe('personel ve şube ağı raporları', () => {
     expect((await api(A).get('/report-shortcuts').expect(200)).body).toEqual([]);
   });
 
+  describe('u-rapor-satis: eşikler, ortalama tabanı, şube değişimi, abonelik uyarıları', () => {
+    const settings = (body: object, who: { token: string } = A) => api(who).put('/sales-report-settings').send({ paymentFees: [], ...body });
+
+    it('eşik ayarı: okuma satış görme, yazma satış yönetimi ister; doğrulanır, işlem geçmişine yazılır; hesaplar karışmaz', async () => {
+      expect((await api(A).get('/sales-report-settings').expect(200)).body).toMatchObject({ paymentFees: [], discountStaffPercent: null, staffHourMin: null, canManage: true });
+      expect((await api({ token: mgrToken }).get('/sales-report-settings').expect(200)).body.canManage).toBe(false);
+      await settings({ staffHourMin: 20_000 }, { token: mgrToken }).expect(403);
+      await settings({ paymentFees: [{ label: 'Kart', percent: 25 }] }).expect(400);
+      await settings({ paymentFees: [{ label: 'Kart', percent: 1.234 }] }).expect(400);
+      await settings({ paymentFees: [{ label: 'Kart', percent: 2 }, { label: ' kart ', percent: 3 }] }).expect(400);
+      await settings({ treatFactor: 0.5 }).expect(400);
+      await settings({ discountStaffAmount: 1.5 }).expect(400);
+      const saved = (await settings({ paymentFees: [{ label: 'Kart', percent: 1.75 }], staffHourMin: 20_000, treatFactor: 10 }).expect(200)).body;
+      expect(saved).toMatchObject({ paymentFees: [{ label: 'Kart', percent: 1.75 }], staffHourMin: 20_000, treatFactor: 10, updatedByName: expect.any(String) });
+      expect((await api(B, B).get('/sales-report-settings').expect(200)).body.paymentFees).toEqual([]);
+      const logs = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'sales.report_thresholds_set'`, [A.accountId]);
+      expect(logs.rows).toHaveLength(1);
+      expect(logs.rows[0].meta.after).toMatchObject({ staffHourMin: 20_000 });
+    });
+
+    it('olağandışı ikram varsayılanı ve personel-saat alt eşiği ayardan gelir; süzgeç ayarı ezer', async () => {
+      expect((await report('unusual-treats')).rows).toHaveLength(0); // ayar: 10 kat
+      expect((await report('unusual-treats', { factor: 2 })).rows).toHaveLength(1);
+      const hours = await report('staff-hours');
+      const owner = hours.rows.find((x: any) => x.staff === 'Hesap Sahibi');
+      expect(owner.alert).toContain('eşik 200');
+      expect(hours.columns.map((c: any) => c.key)).toContain('alert');
+      expect(card(hours, 'below')).toBe(1);
+      await settings({ treatFactor: null, staffHourMin: null }).expect(200);
+      expect((await report('unusual-treats')).rows).toHaveLength(1);
+      expect((await report('staff-hours')).columns.map((c: any) => c.key)).not.toContain('alert');
+    });
+
+    it('şube satış adetlerinde aynı uzunluktaki önceki dönemle şube başına değişim', async () => {
+      const prev = dayOf(-5);
+      await push(await keyFor(kadikoyId))
+        .send({ sales: [{ externalId: 'KP1', receiptNo: '9101', soldAt: ist(prev, '10:00'), total: 200, items: [{ name: 'Latte', quantity: 2, unitPrice: 100, category: 'Kahve' }], payments: [{ method: 'Nakit', amount: 200 }] }] })
+        .expect(200);
+      const r = await report('branch-sell-counts');
+      const sec = r.sections[0];
+      expect(sec.title).toContain(dayOf(-5));
+      expect(sec.rows.find((x: any) => x.branch === 'Kadıköy')).toMatchObject({ current: 5, previous: 2, diff: 3, change: 150 });
+      expect(sec.rows.find((x: any) => x.branch === 'Merkez')).toMatchObject({ previous: 0, change: null });
+      const m = await report('branch-sell-counts', {}, { token: mgrToken });
+      expect(m.sections[0].rows.map((x: any) => x.branch)).toEqual(['Kadıköy']);
+    });
+
+    it('şube gelir raporu hangi ortalama yönteminin kullanıldığını söyler; ayar açıkken cari fiş ortalamadan çıkar', async () => {
+      expect((await report('branches')).basis).toBe('Ortalama hesap: bütün tamamlanmış satış fişleri');
+      await db.query(`UPDATE sale_payments SET method = 'ACCOUNT' WHERE sale_id IN (SELECT id FROM sales WHERE account_id = $1 AND external_id = 'N4')`, [A.accountId]);
+      const layer = await db.query(`SELECT 1 FROM pos_settings WHERE business_id = $1`, [A.businessId]);
+      if (layer.rowCount) await db.query(`UPDATE pos_settings SET settings = settings || '{"averageExcludesAccountAndTreat": true}'::jsonb WHERE business_id = $1`, [A.businessId]);
+      else await db.query(`INSERT INTO pos_settings (id, account_id, business_id, settings, updated_at) VALUES (gen_random_uuid(), $1, $2, '{"averageExcludesAccountAndTreat": true}'::jsonb, now())`, [A.accountId, A.businessId]);
+      const r = await report('branches');
+      expect(r.basis).toContain('cariye yazılan ve tamamı ikram fişler hariç');
+      // Merkez: N1 400 + N2 200 + N3 300 = 900 TL / 3 fiş (N4 cari).
+      expect(r.rows.find((x: any) => x.branch === 'Merkez').avgBasket).toBe(30_000);
+      await db.query(`UPDATE pos_settings SET settings = settings - 'averageExcludesAccountAndTreat' WHERE business_id = $1`, [A.businessId]);
+      await db.query(`UPDATE sale_payments SET method = 'CASH' WHERE sale_id IN (SELECT id FROM sales WHERE account_id = $1 AND external_id = 'N4')`, [A.accountId]);
+    });
+
+    it('abonelikte grafik görsel eki ve eşik uyarıları bölümü', async () => {
+      const cat = (await api(A).get('/report-subscriptions/catalog').expect(200)).body.sections.map((x: any) => x.key);
+      expect(cat).toEqual(expect.arrayContaining(['chart', 'alerts']));
+      const owner = (await api(A).get('/report-subscriptions/recipients').expect(200)).body.find((r: any) => r.email === A.email).id;
+      const pv = (await api(A).post('/report-subscriptions/preview').send({ name: 'Uyarılı', sections: ['totals', 'chart', 'alerts'], frequency: 'DAILY', sendHour: 8, memberIds: [owner], emails: [] }).expect(200)).body;
+      expect(pv.chart.filename).toMatch(/_grafik\.svg$/);
+      expect(pv.chart.svg.startsWith('<svg')).toBe(true);
+      expect(pv.html).toContain('Eşik uyarıları');
+      expect(pv.text).toMatch(/uyarı yok/i);
+      const plain = (await api(A).post('/report-subscriptions/preview').send({ name: 'Düz', sections: ['totals'], frequency: 'DAILY', sendHour: 8, memberIds: [owner], emails: [] }).expect(200)).body;
+      expect(plain.chart).toBeNull();
+    });
+  });
+
   it('yeni tablolar satır düzeyinde yalıtılmıştır', async () => {
-    for (const t of ['report_shortcuts', 'branch_royalty_rates']) {
+    for (const t of ['report_shortcuts', 'branch_royalty_rates', 'sales_report_settings']) {
       const r = await db.query(`SELECT relrowsecurity AS on, relforcerowsecurity AS forced FROM pg_class WHERE relname = $1`, [t]);
       expect(r.rows[0]).toEqual({ on: true, forced: true });
     }
