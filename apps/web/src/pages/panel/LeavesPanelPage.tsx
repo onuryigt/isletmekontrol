@@ -28,7 +28,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import type { Leave, LeaveOverlap, LeaveStatus, LeaveType } from '../../api/types';
+import type { Leave, LeaveActual, LeaveOverlap, LeaveStatus, LeaveType } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { StatTile } from '../../components/ui';
 import { useDs } from '../../design/ds';
@@ -134,6 +134,24 @@ export function filterLeaves(list: Leave[], f: LeaveFilter): Leave[] {
   return list
     .filter((l) => (!f.status || l.status === f.status) && (!f.type || l.type === f.type) && (!q || l.personName.toLocaleLowerCase('tr').includes(q)))
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
+}
+
+/** u-rapor-isletme (52): "Gerçekleşen" hücresi metni ve uyarı. */
+export function actualText(a: LeaveActual | null | undefined): { text: string; warn: boolean } | null {
+  if (!a) return null;
+  if (a.workedDays === 0) return { text: `${fmtDays(a.actualDays)} izinli, fark yok`, warn: false };
+  const h = Math.floor(a.workedMinutes / 60);
+  const m = a.workedMinutes % 60;
+  const time = a.workedMinutes ? ` (${h ? `${h} sa` : ''}${h && m ? ' ' : ''}${m ? `${m} dk` : ''})` : '';
+  return { text: `${fmtDays(a.actualDays)} izinli · ${a.workedDays} gün çalıştı${time} · fark ${a.diffDays.toLocaleString('tr-TR')} gün`, warn: true };
+}
+
+/** Süzülen onaylı izinlerde planlanan ve gerçekleşen toplam. */
+export function actualTotals(list: Leave[]): { planned: number; actual: number; worked: number; people: number } | null {
+  const rows = list.filter((l) => l.actual);
+  if (!rows.length) return null;
+  const sum = (f: (a: LeaveActual) => number) => Math.round(rows.reduce((s, l) => s + f(l.actual!), 0) * 100) / 100;
+  return { planned: sum((a) => a.plannedDays), actual: sum((a) => a.actualDays), worked: sum((a) => a.workedDays), people: new Set(rows.filter((l) => l.actual!.workedDays > 0).map((l) => l.membershipId)).size };
 }
 
 export function LeavesPanelPage() {
@@ -431,6 +449,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
   const list = leaves.data ?? [];
   const shown = filterLeaves(list, f);
   const workTotal = shown.filter((l) => l.status === 'APPROVED').reduce((s, l) => s + (l.workDays ?? l.days), 0);
+  const totals = actualTotals(shown);
   return (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
@@ -474,12 +493,18 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
           ? `${fmtDate(from)} – ${fmtDate(to)} arasına düşen izinler. Onaylı toplam ${fmtDays(workTotal)}.`
           : 'Bekleyen talepler ile son 60 günde biten ya da ileri tarihli izinler. Geçmiş için tarih seçin.'}
       </Typography>
+      {totals && (
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          Başlamış onaylı izinlerde planlanan {fmtDays(totals.planned)}, gerçekleşen {fmtDays(totals.actual)}
+          {totals.worked > 0 ? ` (${totals.people} kişi izin günlerinde toplam ${totals.worked} gün giriş yaptı)` : ''}.
+        </Typography>
+      )}
       {leaves.isPending ? (
         <Loading />
       ) : (
         <SimpleTable
           label="İzin talepleri"
-          head={['Kişi', 'Tür', 'Tarih', 'Süre', 'Ücret', 'Durum', 'Not', '']}
+          head={['Kişi', 'Tür', 'Tarih', 'Süre', 'Gerçekleşen', 'Ücret', 'Durum', 'Not', '']}
           empty={shown.length === 0}
           emptyText={list.length ? 'Bu süzgece uyan talep yok.' : 'Henüz izin talebi yok.'}
         >
@@ -491,6 +516,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
                 LEAVE_TYPE_LABEL[l.type],
                 l.startDate === l.endDate ? fmtDate(l.startDate) : `${fmtDate(l.startDate)} – ${fmtDate(l.endDate)}`,
                 leaveLength(l),
+                <ActualCell key="a" actual={l.actual} />,
                 paidLabel(l.paid),
                 <Stack key="s" direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
                   <LeaveStatusChip leave={l} />
@@ -511,6 +537,20 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
       )}
       {revoking && <RevokeLeaveDialog leave={revoking} onClose={() => setRevoking(null)} onDone={onDone} />}
     </>
+  );
+}
+
+function ActualCell({ actual }: { actual: LeaveActual | null | undefined }) {
+  const t = actualText(actual);
+  if (!t) return <>–</>;
+  return t.warn ? (
+    <Tooltip title="İzin günlerinde giriş kaydı var: izin gününü düzeltmek ya da kaydı kontrol etmek gerekebilir.">
+      <Chip size="small" color="warning" variant="outlined" icon={<WarningIcon />} label={t.text} />
+    </Tooltip>
+  ) : (
+    <Typography variant="body2" color="text.secondary">
+      {t.text}
+    </Typography>
   );
 }
 
