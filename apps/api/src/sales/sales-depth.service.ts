@@ -1168,7 +1168,7 @@ export class SalesDepthService {
     const bk = this.bucket(bucket);
     const run = (r: DayRange) =>
       ctx.tx.$queryRaw<{ k: string; v: number }[]>(sql`SELECT ${bk.key} AS k, COALESCE(${value}, 0)::float8 AS v ${FROM} ${join} WHERE ${and([this.ids(ctx.scope), this.days(r), DONE, ...filters])} GROUP BY 1`);
-    const [cur, old] = await Promise.all([run(range), run(prev)]);
+    const [cur = [], old = []] = await Promise.all([run(range), run(prev)]);
     const at = (rows: { k: string; v: number }[], k: string) => num(rows.find((x) => x.k === k)?.v);
     const change = (a: number, b: number) => (b ? Math.round(((a - b) / Math.abs(b)) * 1000) / 10 : null);
     if (bucket === 'hour') {
@@ -1297,8 +1297,6 @@ export class SalesDepthService {
       sections.push({ title: 'Saatlik ürün satışları', columns: [c('hour','Saat'), c('units','Adet','number'), c('revenue','Ciro','money'), c('share','Pay','percent'),
         c('avgUnits','Günlük ortalama adet','number'), c('avgRevenue','Günlük ortalama ciro','money')], rows: byHour });
     }
-    // s-rapor: önceki haftanın aynı günüyle kıyas (saat ve gün kırılımında, ödeme dışı).
-    if ((bucket === 'hour' || bucket === 'day') && dim !== 'payment' && !weekly) sections.push(await this.weekAgo(ctx, range, bucket, itemLevel));
     if (bucket === 'hour') {
       const grand = num(totals.total);
       for (const k of keys) totals[`share_b_${k}`] = pct(num(totals[`b_${k}`]), grand);
@@ -1316,6 +1314,8 @@ export class SalesDepthService {
         {name:'Dönemin fiş toplamı', value:num(f.receipts)},
       ] });
     }
+    // s-rapor: önceki haftanın aynı günüyle kıyas (saat ve gün kırılımında, ödeme dışı).
+    if ((bucket === 'hour' || bucket === 'day') && dim !== 'payment' && !weekly) sections.push(await this.weekAgo(ctx, range, bucket, itemLevel));
     const receiptsDistinct = measure === 'receipts' && (itemLevel || dim === 'payment');
     // Ödeme tipi görünümünde dönemin KDV'si (gün defteriyle aynı hesap).
     const taxCard: Card[] = [];
