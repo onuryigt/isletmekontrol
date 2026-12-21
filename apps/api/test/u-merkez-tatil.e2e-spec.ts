@@ -70,7 +70,11 @@ describe('resmi tatil ve şube çalışma saati', () => {
     await b.api.put(`${hours(a)}/holiday-policy`).send({ closedOnHolidays: false }).expect(404);
     await b.api.put(url(addDays(today(), 4))).send({ open: false }).expect(404);
     // B'nin tatil kuralı yok; A'nın tatili B'yi etkilemez.
-    expect((await b.api.get(hours(b)).expect(200)).body).toMatchObject({ closedOnHolidays: false, specialDays: [] });
+    // B'nin özel günü yok; listede yalnız sabit tarihli resmi tatiller (kendiliğinden) görünür.
+    const bView = (await b.api.get(hours(b)).expect(200)).body;
+    expect(bView.closedOnHolidays).toBe(false);
+    expect(bView.specialDays.every((d: { source: string }) => d.source === 'WEEK' || d.source === 'ALWAYS' || d.source === 'HOLIDAY_CLOSED')).toBe(true);
+    expect(bView.specialDays.map((d: { holidayName: string }) => d.holidayName)).toEqual(expect.arrayContaining(['Yılbaşı', 'Cumhuriyet Bayramı']));
     // İşlem kaydı.
     const audit = await db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'branch.%' ORDER BY created_at`, [a.accountId]);
     expect(audit.rows.map((r) => r.action)).toEqual(expect.arrayContaining(['branch.holiday_policy_updated', 'branch.special_day_set', 'branch.special_day_removed']));

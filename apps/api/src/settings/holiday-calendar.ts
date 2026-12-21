@@ -6,6 +6,7 @@ import { addDays, localClock } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { effectiveWeek, HolidayCalendar, resolveDay, ResolvedDay, SpecialDay } from './holiday-hours';
 import type { WorkingDay } from './working-hours';
+import { TURKEY_FIXED_HOLIDAYS } from '../timesheet/timesheet';
 
 const dayDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -25,9 +26,18 @@ export async function loadHolidayCalendar(
     tx.branchHolidayPolicy.findUnique({ where: { branchId: branch.id } }),
   ]);
   const w = week ?? (rows ?? []).map((r) => ({ weekday: r.weekday, closed: r.closed, openMinute: r.openMinute, closeMinute: r.closeMinute }));
+  // Sabit tarihli resmi tatiller işletmenin listesine eklenmemiş olsa da kendiliğinden sayılır;
+  // dinî bayramlar (tarihi her yıl değişir) işletmenin tatil listesinden gelir.
+  const official = new Map<string, string>();
+  for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) {
+    for (const h of TURKEY_FIXED_HOLIDAYS) {
+      const day = `${y}-${h.monthDay}`;
+      if (day >= from && day <= to) official.set(day, h.name);
+    }
+  }
   return {
     week: w,
-    holidays: new Map(holidays.map((h) => [isoDay(h.date), h.name])),
+    holidays: new Map([...official, ...holidays.map((h) => [isoDay(h.date), h.name] as [string, string])]),
     specials: new Map<string, SpecialDay>(
       specials.map((s) => [isoDay(s.date), { date: isoDay(s.date), open: s.open, openMinute: s.openMinute, closeMinute: s.closeMinute, note: s.note }]),
     ),
