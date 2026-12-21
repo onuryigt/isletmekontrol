@@ -2230,7 +2230,7 @@ export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
   /** Asistan planı, erişilebilen şubeler ve bir sonraki kontrol. Eski sunucularda yok. */
   assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
-  assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
+  assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number; currency?: string }[];
   assistantBriefNextAt?: string | null;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
