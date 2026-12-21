@@ -7,51 +7,54 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
-import { currentLocale, t } from '../../i18n';
-import { AI_INVALIDATE, type AskResponse, fmtCredits } from '../../lib/ai';
+import { numberFormat, t } from '../../i18n';
+import { AI_INVALIDATE, fmtCredits } from '../../lib/ai';
 import { fmtBytes } from '../../lib/reportDelivery';
 import { useSession } from '../../lib/session';
-import { type DocumentChoice, type DocumentLimits, type DocumentQuote, prepareQuestion, sendQuestion, validFile } from './documentRequest';
+import {
+  type DocumentLimits, type DocumentQuote, type DocumentStatus, contentType, pendingApproval,
+  prepareQuestion, questionLabel, readStatus, sendQuestion, verifyStatus,
+} from './documentRequest';
 
 type Props = {
-  limits: DocumentLimits;
-  choice: DocumentChoice;
+  limits: DocumentLimits | null;
+  storageKey: string;
+  model: string;
   conversationId: string | null;
   initialText: string;
   onClose(): void;
-  onAnswer(result: AskResponse): void;
+  onAnswer(id: string, resumed: boolean): void;
 };
 
-// Bir çekmece kapatılıp yeniden açılsa da süren bir yüklemeyi tekrarlamayın.
-// Dosya, soru ve onay bilgisi sorgu önbelleğine veya tarayıcı deposuna yazılmaz.
-const uploading = new Set<string>();
+const renew = new Set(['AI_PRICE_CHANGED', 'AI_APPROVAL_EXPIRED', 'AI_APPROVAL_CLOSED', 'AI_APPROVAL_MISMATCH']);
+const expired = () => t('Onay süresi doldu. Kredi tutarını yeniden kontrol edin.');
+const unknown = () => t('İşlem sonucu doğrulanamadı. Yeniden göndermeden önce konuşma geçmişini ve kredi hareketlerini kontrol edin.');
 
-export function DocumentQuestion({ limits, choice, conversationId, initialText, onClose, onAnswer }: Props) {
-  const { api, accountId, user } = useSession();
+export function DocumentQuestion({ limits, storageKey, model, conversationId, initialText, onClose, onAnswer }: Props) {
+  const { api } = useSession();
   const client = useQueryClient();
-  const scope = JSON.stringify([accountId, user?.id]);
   const [file, setFile] = useState<File>();
+  const [pdf, setPdf] = useState(false);
   const [text, setText] = useState(initialText);
   const [quote, setQuote] = useState<DocumentQuote>();
   const [approved, setApproved] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'check' | 'upload'>();
+  const [checking, setChecking] = useState(() => pendingApproval(storageKey));
+  const [retry, setRetry] = useState(0);
+  const [seconds, setSeconds] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
-  const question = text.trim();
-  const ready = !!file && !!question && question.length <= limits.maxTextLength;
-  const enough = !!quote && quote.available >= quote.maxCredits;
-  const [unknown, setUnknown] = useState(false);
   const summary = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(false);
+  const selected = useRef<File | undefined>(undefined);
+  const question = text.trim();
+  const ready = !!file && !!question && !!limits && question.length <= limits.questionMaxChars;
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useEffect(() => {
-    if (quote) summary.current?.focus();
-  }, [quote]);
 
   function edit(message = '') {
     setQuote(undefined);
@@ -60,39 +63,50 @@ export function DocumentQuestion({ limits, choice, conversationId, initialText, 
   }
 
   useEffect(() => {
-    if (!quote || busy) return;
-    const expire = () => {
-      if (Date.now() >= quote.until && !inFlight.current) edit(t('Onay süresi doldu. Kredi tutarını yeniden kontrol edin.'));
+    if (!quote || checking || busy) return;
+    summary.current?.focus();
+    if (!quote.id) return;
+    const tick = () => {
+      const left = Math.ceil((quote.until - Date.now()) / 1000);
+      if (left <= 0 && !inFlight.current) edit(expired());
+      else setSeconds(left);
     };
-    const timer = window.setTimeout(expire, Math.max(0, quote.until - Date.now()));
-    document.addEventListener('visibilitychange', expire);
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
     return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', expire);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
     };
-  }, [quote, busy]);
+  }, [quote, checking, busy]);
 
-  function choose(next: File) {
+  async function choose(next: File) {
+    if (!limits || inFlight.current) return;
+    selected.current = next;
     edit();
-    if (!validFile(next, limits)) {
-      setFile(undefined);
-      setError(next.size > limits.maxBytes ? t('Dosya çok büyük.') : t('Bu dosya boş veya desteklenmiyor.'));
-      return;
-    }
+    setFile(undefined);
+    if (next.size > limits.maxBytes) return setError(t('Dosya çok büyük.'));
+    const type = await next.slice(0, 12).arrayBuffer().then(contentType).catch(() => null);
+    if (selected.current !== next || !mounted.current) return;
+    if (!type || !limits.types.includes(type)) return setError(t('Bu dosya boş veya desteklenmiyor.'));
+    setPdf(type === 'application/pdf');
     setFile(next);
   }
 
-  async function check() {
-    if (unknown || inFlight.current || !ready || !file || quote) return;
-    if (uploading.has(scope)) return edit(t('Devam eden bir belge işleminiz var.'));
+  async function check(message = '') {
+    if (inFlight.current || !ready || !file || !limits || checking) return;
+    const pending = pendingApproval(storageKey);
+    if (pending) return setChecking(pending);
     inFlight.current = true;
     setBusy('check');
     edit();
     try {
-      const result = await prepareQuestion(api, file, question, conversationId, choice, () => mounted.current);
-      setQuote(result);
+      const q = await prepareQuestion(api, file, question, conversationId, model, limits, () => mounted.current);
+      setQuote(q);
+      setError(message);
     } catch (e) {
-      setError(e instanceof ApiError && [400, 402, 403, 413, 429].includes(e.status)
+      if (e instanceof ApiError && [413, 415, 422].includes(e.status)) setFile(undefined);
+      setError(e instanceof ApiError && e.status >= 400 && e.status < 500
         ? e.message : t('Tutar doğrulanamadı. Dosyanız gönderilmedi.'));
     } finally {
       inFlight.current = false;
@@ -100,85 +114,177 @@ export function DocumentQuestion({ limits, choice, conversationId, initialText, 
     }
   }
 
+  function forget(id: string) {
+    try {
+      if (pendingApproval(storageKey) === id) sessionStorage.removeItem(storageKey);
+    } catch { /* Sonuç zaten sunucuda kesinleşti. */ }
+    setChecking(null);
+  }
+
+  function settled(result: DocumentStatus) {
+    forget(result.approvalId);
+    if (result.status === 'QUOTED') {
+      setApproved(false);
+      if (quote?.id === result.approvalId && result.expiresInSec > 0 && quote.until > Date.now()) {
+        setQuote({ ...quote, until: Math.min(quote.until, Date.now() + result.expiresInSec * 1000) });
+      } else setQuote(undefined);
+      setError(t('İşlem başlamadı. Göndermek için yeniden onaylayın.'));
+      return;
+    }
+    for (const key of AI_INVALIDATE) void client.invalidateQueries({ queryKey: [key] });
+    if (result.status !== 'DONE') return edit(t('İşlem tamamlanamadı. Kredi kesilmedi.'));
+    if (result.conversationId) onAnswer(result.conversationId, !quote);
+    else edit(t('İşlem tamamlandı. Konuşma artık mevcut değil.'));
+  }
+
+  // Bağlantı kesilirse yalnızca aynı onayın durumunu oku. Dosyayı yeniden gönderme.
+  const finish = useRef(settled);
+  useLayoutEffect(() => { finish.current = settled; });
+  useEffect(() => {
+    if (!checking) return;
+    const id = checking;
+    let cancelled = false;
+    let timer: number;
+    let deadline = Infinity;
+    setError('');
+    async function poll() {
+      try {
+        const result = await readStatus(api, id);
+        if (cancelled) return;
+        verifyStatus(result, id, quote?.id === id ? quote.maxCredits : undefined);
+        if (result.status !== 'RUNNING') return finish.current(result);
+        deadline = Math.min(deadline, Date.now() + result.expiresInSec * 1000 + 5000);
+        if (Date.now() + 3000 > deadline) return setError(unknown());
+        timer = window.setTimeout(poll, 3000);
+      } catch (e) {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 404) {
+          try { sessionStorage.removeItem(storageKey); } catch { /* Depolama kapalı. */ }
+          setChecking(null);
+          edit(unknown());
+        } else setError(unknown());
+      }
+    }
+    void poll();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [checking, retry, api, quote, storageKey]);
+
   async function confirm() {
-    if (unknown || inFlight.current || !file || !ready || !quote || !approved || !enough) return;
-    if (Date.now() >= quote.until) return edit(t('Onay süresi doldu. Kredi tutarını yeniden kontrol edin.'));
-    if (uploading.has(scope)) return edit(t('Devam eden bir belge işleminiz var.'));
+    if (inFlight.current || checking || !ready || !file || !quote?.id || !approved || quote.blocked) return;
+    if (Date.now() >= quote.until) return edit(expired());
+    const id = quote.id;
+    const pending = pendingApproval(storageKey);
+    if (pending) return setChecking(pending);
+    try {
+      sessionStorage.setItem(storageKey, id);
+    } catch { return edit(t('Onay bilgisi bu sekmede saklanamadı. Dosyanız gönderilmedi.')); }
     inFlight.current = true;
-    uploading.add(scope);
     setBusy('upload');
     setApproved(false);
+    setError('');
+    let refresh = false;
     try {
-      const answer = await sendQuestion(api, file, question, conversationId, quote);
-      if (mounted.current) onAnswer(answer);
+      const result = await sendQuestion(api, file, question, conversationId, id, quote.maxCredits);
+      if (!mounted.current) return;
+      verifyStatus(result, id, quote.maxCredits);
+      if (result.status === 'DONE') settled(result);
+      else setChecking(id);
     } catch (e) {
-      if (e instanceof ApiError && [400, 402, 403, 409, 413, 415, 422, 429].includes(e.status)) {
-        edit(e.message);
+      if (!mounted.current) return;
+      if (!(e instanceof ApiError) || !e.status || e.code === 'AI_APPROVAL_RUNNING' ||
+          (e.status >= 500 && !e.code?.startsWith('AI_PROVIDER_'))) {
+        setChecking(id);
       } else {
-        setUnknown(true);
-        edit(t('İşlem sonucu doğrulanamadı. Yeniden göndermeden önce konuşma geçmişini ve kredi hareketlerini kontrol edin.'));
+        forget(id);
+        refresh = renew.has(e.code ?? '');
+        if ([413, 415, 422].includes(e.status)) setFile(undefined);
+        edit(e.message);
+        if (e.status === 402 || e.code === 'AI_USER_LIMIT' || e.status === 403) {
+          void client.invalidateQueries({ queryKey: ['ai'] });
+        }
       }
     } finally {
       inFlight.current = false;
-      uploading.delete(scope);
       setBusy(undefined);
-      for (const key of AI_INVALIDATE) void client.invalidateQueries({ queryKey: [key] });
     }
+    if (refresh) await check(t('Onay geçersiz oldu. Yeni tutarı kontrol edip tekrar onaylayın.'));
   }
 
+  const canEdit = !checking && !!limits;
+  const display = numberFormat();
+  const title = checking || quote || !limits ? t('Kredi onayı') : questionLabel(limits);
   return (
     <Dialog open fullWidth maxWidth="xs" aria-labelledby="document-title" onClose={busy === 'upload' ? undefined : onClose}
       sx={{ '& .MuiDialog-paper': { m: 1.5, width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' } }}>
-      <DialogTitle id="document-title">{quote ? t('Kredi onayı') : t('PDF veya fotoğraf hakkında sor')}</DialogTitle>
+      <DialogTitle id="document-title">{title}</DialogTitle>
       <DialogContent>
-        {unknown ? <Alert severity="warning">{error}</Alert> : <Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
-          {!quote && <Typography variant="body2" color="text.secondary">
-            {t('Yalnızca sohbet yanıtı alırsınız. Fatura, stok veya cari kaydı oluşturulmaz.')}
-          </Typography>}
-          <Stack spacing={1} sx={{ p: 1.5, bgcolor: 'action.hover', borderRadius: 2 }}>
-            {file && <Typography variant="body2" fontWeight={600}><bdi>{file.name}</bdi> · {fmtBytes(file.size)}</Typography>}
-            {!quote && <>
+        <Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
+          {checking && !error && <Typography role="status">{t('İşlemin sonucu kontrol ediliyor…')}</Typography>}
+          {canEdit && limits && !quote && <>
+            <Typography variant="body2" color="text.secondary">
+              {t('Yalnızca sohbet yanıtı alırsınız. Fatura, stok veya cari kaydı oluşturulmaz.')}
+            </Typography>
+            <Stack spacing={1} sx={{ p: 1.5, bgcolor: 'action.hover', borderRadius: 2 }}>
+              {file && <Typography variant="body2" fontWeight={600}><bdi>{file.name}</bdi> · {fmtBytes(file.size)}</Typography>}
               <Button variant="outlined" disabled={!!busy} startIcon={<FileIcon />} sx={{ minHeight: 44 }}
                 onClick={() => picker.current?.click()}>{file ? t('Dosyayı değiştir') : t('Dosya seç')}</Button>
-              <input ref={picker} type="file" hidden accept={limits.accept} disabled={!!busy} onChange={e => {
+              <input ref={picker} type="file" hidden accept={limits.types.join(',')} disabled={!!busy} onChange={e => {
                 const next = e.target.files?.[0];
                 e.target.value = '';
-                if (next && !inFlight.current) choose(next);
+                if (next) void choose(next);
               }} />
               <Typography variant="caption" color="text.secondary">
-                {t('En fazla {boyut} · PDF en fazla {sayfa} sayfa', { boyut: fmtBytes(limits.maxBytes), sayfa: limits.maxPages })}
+                {t('İzin verilen türler')} · {limits.types.map(type => type.split('/')[1].toUpperCase()).join(', ')}<br />
+                {limits.types.includes('application/pdf')
+                  ? t('En fazla {boyut} · PDF en fazla {sayfa} sayfa', { boyut: fmtBytes(limits.maxBytes), sayfa: limits.pdfMaxPages })
+                  : t('Dosya boyutu en fazla {boyut}', { boyut: fmtBytes(limits.maxBytes) })}
+                {limits.types.some(type => type.startsWith('image/')) && <><br />
+                  {t('Fotoğrafın kısa kenarı en az {kenar} piksel, toplamı en fazla {toplam} piksel olmalı.',
+                    { kenar: display.format(limits.imageMinSide), toplam: display.format(limits.imageMaxPixels) })}
+                </>}
               </Typography>
-            </>}
-            {quote && <Typography variant="body2" dir="auto" sx={{ whiteSpace: 'pre-wrap' }}>{question}</Typography>}
-          </Stack>
-          {!quote ? <>
+            </Stack>
             <TextField inputRef={input} label={t('Sorunuzu yazın')} value={text} multiline minRows={2} maxRows={5} disabled={!!busy}
-              onChange={e => { setText(e.target.value); setError(''); }} error={question.length > limits.maxTextLength}
-              helperText={text.length + ' / ' + limits.maxTextLength} slotProps={{ htmlInput: { maxLength: limits.maxTextLength } }} />
-            <Typography variant="body2">{t('Ön kontrol ücretsizdir. Dosya yalnızca onayınızdan sonra gönderilir.')}</Typography>
+              onChange={e => { setText(e.target.value); setError(''); }} error={question.length > limits.questionMaxChars}
+              helperText={text.length + ' / ' + limits.questionMaxChars} slotProps={{ htmlInput: { maxLength: limits.questionMaxChars } }} />
+            <Typography variant="body2">{t('Ücretsiz kontrolde soru metniyle dosyanın özeti, türü ve boyutu sunucuya gider. Dosya yalnızca onayınızdan sonra gönderilir.')}</Typography>
             <Typography variant="caption" color="text.secondary">{t('Hassas bilgileri göndermeden önce gizleyin.')}</Typography>
-          </> : <>
-            <Box ref={summary} tabIndex={-1} role="status" sx={{ outlineOffset: 2, fontVariantNumeric: 'tabular-nums' }}>
+          </>}
+          {canEdit && quote && <>
+            <Stack spacing={0.5} sx={{ p: 1.5, bgcolor: 'action.hover', borderRadius: 2 }}>
+              {file && <Typography variant="body2" fontWeight={600}><bdi>{file.name}</bdi> · {fmtBytes(file.size)}</Typography>}
+              <Typography variant="body2" dir="auto" sx={{ whiteSpace: 'pre-wrap', maxHeight: '16vh', overflow: 'auto' }}>{question}</Typography>
+            </Stack>
+            <Box ref={summary} tabIndex={-1} sx={{ outlineOffset: 2, fontVariantNumeric: 'tabular-nums' }}>
               <Typography variant="body2">{t('Bu işlem için en fazla')}</Typography>
               <Typography variant="h5" fontWeight={700}>{fmtCredits(quote.maxCredits)}</Typography>
-              <Typography variant="body2">{t('Kullanılabilir kredi')} · {fmtCredits(quote.available)}</Typography>
-              <Typography variant="body2">{t('Gönderileceği yer')} · <bdi>{quote.recipient}</bdi></Typography>
-              <Typography variant="body2">{t('Geçerlilik saati')} · {new Date(quote.until).toLocaleTimeString(currentLocale())}</Typography>
+              <Typography variant="body2">{t('Kullanılabilir kredi')} · {display.format(quote.available)}</Typography>
+              {quote.personal !== null && <Typography variant="body2">{t('Kişisel limitten kalan kredi')} · {display.format(quote.personal)}</Typography>}
+              <Typography variant="body2">{t('Model')} · <bdi>{quote.model}</bdi></Typography>
+              {quote.id && !busy && <Typography variant="body2">{t('Onay için kalan süre')} · <bdi dir="ltr">
+                {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+              </bdi></Typography>}
             </Box>
-            {!enough ? <Alert severity="warning">{t('Bu işlem için yeterli krediniz yok.')}</Alert> :
+            {pdf && <Typography variant="caption">{t('PDF için üst sınır, izin verilen en yüksek sayfa sayısına göre hesaplanır.')}</Typography>}
+            {quote.blocked ? <Alert severity="warning">{quote.blocked}</Alert> : <>
+              <Typography variant="body2">{t('Dosya ve soru analiz için sağlayıcıya gönderilir. Dosya saklanmaz. Dosya adı ve sohbet mesajları geçmişte kalır.')}</Typography>
               <FormControlLabel sx={{ alignItems: 'flex-start', '& .MuiTypography-root': { pt: 1, fontSize: '0.9rem' } }}
                 control={<Checkbox checked={approved} disabled={!!busy} onChange={e => setApproved(e.target.checked)} />}
-                label={t('Dosyanın ve sorunun gönderilmesini, bu işlem için en fazla {tutar} harcanmasını onaylıyorum.', { tutar: fmtCredits(quote.maxCredits) })} />}
+                label={t('Soru metnini ve dosyayı göndermeyi, bu işlem için en fazla {tutar} harcamayı onaylıyorum.', { tutar: fmtCredits(quote.maxCredits) })} />
+            </>}
           </>}
           {error && <Alert severity="warning">{error}</Alert>}
-        </Stack>}
+        </Stack>
       </DialogContent>
-      <DialogActions disableSpacing sx={{ p: 2, pt: 1, '@media (max-width: 359px)': { '& .MuiButton-contained': { width: '100%' } }, flexWrap: 'wrap', gap: 1, '& button': { minHeight: 44 } }}>
-        <Button onClick={onClose} disabled={busy === 'upload'}>{unknown ? t('Kapat') : t('Vazgeç')}</Button>
-        {quote && <Button onClick={() => { edit(); requestAnimationFrame(() => input.current?.focus()); }} disabled={!!busy}>{t('Düzenle')}</Button>}
-        {unknown ? null : quote ? <Button key="send" variant="contained" onClick={() => void confirm()} disabled={!!busy || !approved || !enough}>
+      <DialogActions disableSpacing sx={{ p: 2, pt: 1, flexWrap: 'wrap', gap: 1, '& button': { minHeight: 44 },
+        '@media (max-width: 359px)': { '& .MuiButton-contained': { width: '100%' } } }}>
+        <Button onClick={onClose} disabled={busy === 'upload'}>{checking || !limits ? t('Kapat') : t('Vazgeç')}</Button>
+        {checking && error && <Button onClick={() => setRetry(n => n + 1)}>{t('Sonucu tekrar kontrol et')}</Button>}
+        {canEdit && quote && <Button onClick={() => { edit(); requestAnimationFrame(() => input.current?.focus()); }} disabled={!!busy}>{t('Düzenle')}</Button>}
+        {canEdit && quote?.id && <Button key="send" variant="contained" onClick={() => void confirm()} disabled={!!busy || !approved || seconds <= 0}>
           {busy ? t('Belge inceleniyor…') : t('Onayla ve gönder')}
-        </Button> : <Button key="check" variant="contained" onClick={() => void check()} disabled={!!busy || !ready}>
+        </Button>}
+        {canEdit && !quote && <Button key="check" variant="contained" onClick={() => void check()} disabled={!!busy || !ready}>
           {busy ? t('Kontrol ediliyor…') : t('Kredi tutarını göster')}
         </Button>}
       </DialogActions>

@@ -91,7 +91,7 @@ import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AssistantActions, AssistantStart } from './AssistantStart';
 import { DocumentQuestion } from './DocumentQuestion';
-import { documentLimits } from './documentRequest';
+import { documentLimits, pendingApproval, questionLabel } from './documentRequest';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
 
 /** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
@@ -477,7 +477,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   // Başka bir sekmede ödeme kaynağı değişmiş olabilir. Devam eden isteği paylaş.
   const refreshOverview = overview.refetch;
   useEffect(() => { void refreshOverview({ cancelRefetch: false }); }, [refreshOverview]);
-  const { api, user, view: supportView } = useSession();
+  const { api, user, accountId, view: supportView } = useSession();
   const access = useAccess();
   const qc = useQueryClient();
   const [view, setView] = useState<View>('chat');
@@ -557,9 +557,12 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     return [...saved, ...pending.filter((m) => !ids.has(m.id))];
   }, [conversation.data, pending]);
 
-  const limits = !supportView && !access.error && can(access.data, 'AI_USE') && overview.data && !overview.error
-    ? documentLimits(overview.data) : null;
-  const allowQuestion = !!limits && !invoiceFile && !attachment && !editingId && !listening
+  const fileScope = !supportView && !access.error && can(access.data, 'AI_USE') && accountId && user?.id
+    && access.data?.account.id === accountId && access.data.membershipId && overview.data?.fileQuestion && !overview.error
+    ? 'ik.document.' + JSON.stringify([accountId, user.id, access.data.membershipId]) : null;
+  const limits = fileScope && overview.data ? documentLimits(overview.data) : null;
+  const resume = fileScope && pendingApproval(fileScope);
+  const allowQuestion = !!(limits || resume) && !invoiceFile && !attachment && !editingId && !listening
     && !ask.isPending && !invoiceDraft.isPending && !readingFile && view === 'chat';
   useEffect(() => {
     if (!allowQuestion) {
@@ -801,10 +804,15 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                   : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
               </Typography>
             )}
-            {limits && !invoiceFile && !attachment && !editing && (
+            {fileScope && !limits && (o.fileQuestion?.message || !globalThis.crypto?.subtle) && (
+              <Typography variant="body2" color="text.secondary">
+                {o.fileQuestion?.message || translate('Belge soruları için güvenli bağlantı gerekiyor.')}
+              </Typography>
+            )}
+            {(limits || resume) && !invoiceFile && !attachment && !editing && (
               <Button startIcon={<DocumentIcon />} onClick={() => setDocumentOpen(true)}
                 disabled={!allowQuestion} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>
-                {translate('PDF veya fotoğraf hakkında sor')}
+                {resume || !limits ? translate('Sonucu tekrar kontrol et') : questionLabel(limits)}
               </Button>
             )}
             {canInvoice && !invoiceFile && !attachment && (
@@ -890,24 +898,23 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             <div ref={endRef} />
           </Stack>
-          {limits && allowQuestion && documentOpen && (
-            <DocumentQuestion key={JSON.stringify([conversationId, limits, model, effort])}
-              choice={{ model: model !== 'auto' && o.models.some(m => m.key === model) ? model : undefined,
-                effort: canFree && effort !== 'medium' ? effort : undefined }}
+          {fileScope && allowQuestion && documentOpen && (
+            <DocumentQuestion key={JSON.stringify([fileScope, conversationId, limits, model])}
+              storageKey={fileScope} model={o.models.some(m => m.key === model) ? model : 'auto'}
               limits={limits} conversationId={conversationId} initialText={text}
               onClose={() => setDocumentOpen(false)}
-              onAnswer={res => {
+              onAnswer={(id, resumed) => {
                 setDocumentOpen(false);
-                setConversationId(res.conversation.id);
-                setPending(res.messages);
-                setText('');
+                setConversationId(id);
+                setPending([]);
+                if (!resumed) setText('');
                 setAttachError(null);
                 ask.reset();
               }} />
           )}
           {limits && <Menu anchorEl={attachAnchor} open={!!attachAnchor} onClose={() => setAttachAnchor(null)}>
             <MenuItem disabled={!allowQuestion} onClick={() => { setAttachAnchor(null); setDocumentOpen(true); }}>
-              {translate('PDF veya fotoğraf hakkında sor')}
+              {resume ? translate('Sonucu tekrar kontrol et') : questionLabel(limits)}
             </MenuItem>
             <MenuItem disabled={disabled} onClick={() => { setAttachAnchor(null); fileRef.current?.click(); }}>
               {translate('Metin dosyası ekle')}

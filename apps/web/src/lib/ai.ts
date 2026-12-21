@@ -75,7 +75,20 @@ export interface AiSettings {
 }
 
 export interface AiOverview {
-  documentQuestions?: { protocol: 'credit-consent-v1'; enabled: boolean; maxBytes: number; maxPages: number; maxTextLength: number; mimeTypes: string[] };
+  fileQuestion?: {
+    enabled: boolean;
+    reason: string | null;
+    message: string | null;
+    limits: {
+      types: string[];
+      maxBytes: number;
+      pdfMaxPages: number;
+      imageMaxPixels: number;
+      imageMinSide: number;
+      questionMaxChars: number;
+      approvalTtlSec: number;
+    };
+  };
   greeting: string;
   driver: string;
   providerAvailable: boolean;
