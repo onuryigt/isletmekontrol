@@ -78,7 +78,7 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
   // Porsiyon grubuna stok seçeneği eklenmez.
   const optionGroups = groups.filter((g) => !g.archived && g.kind === 'OPTION');
   const items = useMemo(() => menu.items.filter((i) => i.kind !== 'SET' && !i.archived), [menu.items]);
-  const categoryOf = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? 'Kategorisiz';
+  const categoryOf = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? translate('Kategorisiz');
 
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<StockOptionResult>('/pos/option-groups/from-stock', body), POS_LINKS_INVALIDATE);
 

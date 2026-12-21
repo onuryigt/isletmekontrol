@@ -230,7 +230,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
               <Button variant="contained" disabled={save.busy} onClick={() => act({ action: 'CLOSE', satisfied: true, note }, translate('Şikâyet kapatıldı.'))}>{translate('Memnun, kapat')}</Button>
               <Button disabled={save.busy} onClick={() => act({ action: 'CLOSE', satisfied: false, note }, translate('Şikâyet kapatıldı.'))}>{translate('Memnun değil, kapat')}</Button>
             </>}
-            <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'NOTE', note }, 'Not eklendi.')}>{translate('Yalnız not ekle')}</Button>
+            <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'NOTE', note }, translate('Not eklendi.'))}>{translate('Yalnız not ekle')}</Button>
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <TextField size="small" label={d.contact ? translate('Kayıtlı iletişim: ') + d.contact : translate('Müşteri iletişim bilgisi')} value={contact} onChange={e => setContact(e.target.value)} inputProps={{ maxLength: 200 }} />
@@ -261,7 +261,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
                 if (!picked) return;
                 const form = new FormData();
                 form.append('file', picked);
-                void save.run(a => a.upload('/pos/complaints/' + branchId + '/' + id + '/attachments', form), 'Ek eklendi.');
+                void save.run(a => a.upload('/pos/complaints/' + branchId + '/' + id + '/attachments', form), translate('Ek eklendi.'));
               }} />
             </>}
           </Stack>

@@ -116,7 +116,7 @@ function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
 
   async function save() {
     if (!item || !source || busy) return;
-    setBusy('Kaydediliyor…');
+    setBusy(translate('Kaydediliyor…'));
     setError('');
     try {
       await upload.mutateAsync({ id: item.id, photo: result || source });

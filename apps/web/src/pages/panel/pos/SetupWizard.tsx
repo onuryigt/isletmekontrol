@@ -159,9 +159,9 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
       </Stack>
     </DialogContent>
     <DialogActions sx={{flexWrap:'wrap'}}>
-      <Button disabled={busy} onClick={exit}>{discard ? translate('Taslağı sil ve kapat') : 'Kapat'}</Button>
+      <Button disabled={busy} onClick={exit}>{discard ? translate('Taslağı sil ve kapat') : translate('Kapat')}</Button>
       {step === 1 && <Button variant="contained" disabled={!approved || firstError>=0 || !rows.length || busy || rows.length>500}
-        onClick={() => apply.mutate(undefined,{onSuccess: result => { show(result.items); go(2); ask(false); }})}>{busy ? 'Kaydediliyor…' : rows.length+translate(' ürünü kaydet')}</Button>}
+        onClick={() => apply.mutate(undefined,{onSuccess: result => { show(result.items); go(2); ask(false); }})}>{busy ? translate('Kaydediliyor…') : rows.length+translate(' ürünü kaydet')}</Button>}
       {step === 2 && <Button variant="contained" disabled={busy} onClick={() => go(3)}>{translate('Kuruluma devam et')}</Button>}
     </DialogActions>
   </Dialog>;

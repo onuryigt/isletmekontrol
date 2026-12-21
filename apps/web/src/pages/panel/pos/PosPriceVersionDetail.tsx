@@ -360,7 +360,7 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
   return (
     <Card variant="outlined" component="form" onSubmit={submit} aria-label={initial ? t('Kalemi düzenle') : t('Kalem ekle')} sx={{ p: 2, mb: 2 }}>
       <Typography component="h2" sx={{ fontWeight: 600, mb: 1.5 }}>
-        {initial ? t('Kalemi düzenle') : 'Kalem ekle'}
+        {initial ? t('Kalemi düzenle') : t('Kalem ekle')}
       </Typography>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
         <Autocomplete
@@ -423,7 +423,7 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
         />
         <Stack direction="row" spacing={1}>
           <Button type="submit" variant="contained" disabled={save.isPending} sx={{ minHeight: 40 }}>
-            {initial ? 'Kaydet' : 'Ekle'}
+            {initial ? t('Kaydet') : t('Ekle')}
           </Button>
           {initial && (
             <Button onClick={onDone} sx={{ minHeight: 40 }}>
@@ -536,7 +536,7 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={publish.isPending}>
-          {mode === 'now' ? t('Şimdi yayınla') : 'Zamanla'}
+          {mode === 'now' ? t('Şimdi yayınla') : t('Zamanla')}
         </Button>
       </DialogActions>
     </Dialog>

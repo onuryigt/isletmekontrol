@@ -19,7 +19,7 @@ import {
   type TerminalRole,
 } from '../../../lib/posFloor';
 import { AFTER_PAYMENT_LABEL, COLOR_BASE_LABEL, staleText } from '../../../lib/posFloor';
-import { t, tx } from '../../../i18n';
+import { t, tx, currentLocale } from '../../../i18n';
 
 export type Layer = Partial<PosSettingsValues>;
 
@@ -60,18 +60,18 @@ export const overrideCount = (layer: Layer | null | undefined) => Object.keys(la
 
 /** Renk kuralı adları (önizleme ve ekran okuyucu). */
 const COLOR_NAMES: Record<string, string> = Object.fromEntries([
-  ...DEFAULT_SETTINGS.colorRules.map((r, i) => [r.color.toUpperCase(), i === 0 ? t('Sarı') : t('Kırmızı')] as const),
-  ...POS_TILE_COLORS.map((c, i) => [c.toUpperCase(), ['Mavi', t('Yeşil'), t('Koyu kırmızı'), 'Hardal', 'Mor', 'Turkuaz', 'Pembe', 'Gri'][i]] as const),
+  ...DEFAULT_SETTINGS.colorRules.map((r, i) => [r.color.toUpperCase(), i === 0 ? tx('Sarı') : tx('Kırmızı')] as const),
+  ...POS_TILE_COLORS.map((c, i) => [c.toUpperCase(), [tx('Mavi'), tx('Yeşil'), tx('Koyu kırmızı'), tx('Hardal'), tx('Mor'), tx('Turkuaz'), tx('Pembe'), tx('Gri')][i]] as const),
 ]);
 /** Renk kuralında seçilebilen hazır renkler (varsayılan sarı ve kırmızı başta). */
 export const RULE_COLORS: string[] = [...new Set([...DEFAULT_SETTINGS.colorRules.map((r) => r.color.toUpperCase()), ...POS_TILE_COLORS.map((c) => c.toUpperCase())])];
-export const colorName = (hex: string) => COLOR_NAMES[hex.toUpperCase()] ?? hex.toUpperCase();
+export const colorName = (hex: string) => { const name = COLOR_NAMES[hex.toUpperCase()]; return name ? t(name) : hex.toUpperCase(); };
 
 export function rulesText(rules: readonly ColorRule[]): string {
-  if (!rules.length) return 'Kural yok';
+  if (!rules.length) return t('Kural yok');
   return [...rules]
     .sort((a, b) => a.minutes - b.minutes)
-    .map((r) => `${r.minutes} dk ${colorName(r.color).toLocaleLowerCase('tr')}`)
+    .map((r) => t('{dk} dk {renk}', { dk: r.minutes, renk: colorName(r.color).toLocaleLowerCase(currentLocale()) }))
     .join(', ');
 }
 

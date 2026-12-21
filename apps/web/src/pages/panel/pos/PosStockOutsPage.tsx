@@ -49,7 +49,7 @@ import { NO_REASON, STOCK_OUT_REASON_CHOICES, stockOutReasonLabel, type StockOut
 import { searchKey } from '../../pos/ui';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { categoryPath } from '../../../lib/menuTree';
-import { t as translate } from '../../../i18n';
+import { t as translate, tx } from '../../../i18n';
 import { mark, richText } from './richText';
 
 export interface BranchStockOut {
@@ -87,7 +87,7 @@ export const POS_STOCK_OUTS_KEY = 'pos-branch-stock-outs';
 export const POS_STOCK_OUT_BOARD_KEY = 'pos-stock-out-board';
 export const POS_STOCK_OUT_SUMMARY_KEY = 'pos-stock-out-summary';
 
-const NO_CATEGORY = 'Kategorisiz';
+const NO_CATEGORY = tx('Kategorisiz');
 const INVALIDATE = [POS_STOCK_OUTS_KEY, POS_STOCK_OUT_BOARD_KEY, POS_STOCK_OUT_SUMMARY_KEY];
 
 type Target = { kind: 'ITEM' | 'OPTION'; id: string; name: string; mark?: BranchStockOut; saleUnit?: string };
@@ -114,7 +114,7 @@ export function itemSections(board: StockOutBoard, query: string, onlyOut: boole
     (path ? sections.get(path)! : none).push({ kind: 'ITEM', id: i.id, name: i.name, mark, saleUnit: i.saleUnit });
   }
   const out = [...sections].filter(([, rows]) => rows.length).map(([title, rows]) => ({ title, rows }));
-  return none.length ? [...out, { title: NO_CATEGORY, rows: none }] : out;
+  return none.length ? [...out, { title: translate(NO_CATEGORY), rows: none }] : out;
 }
 
 /** Seçenekleri grup başlıkları altında toplar; aramada grup adı da eşleşir. */
@@ -281,7 +281,7 @@ function SectionList({ section, zone, busy, onClose, onOpen }: { section: Sectio
             {t.mark ? (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.75}>
                 <Button size="small" onClick={() => onClose(t)} disabled={busy} aria-label={t.kind === 'ITEM' ? translate('{name}: sebep ya da kalan adet', { name: t.name }) : translate('{name}: sebebi değiştir', { name: t.name })} sx={{ minHeight: 40 }}>
-                  {t.kind === 'ITEM' ? translate('Düzenle') : 'Sebep'}
+                  {t.kind === 'ITEM' ? translate('Düzenle') : translate('Sebep')}
                 </Button>
                 <Button size="small" variant="outlined" onClick={() => onOpen(t)} disabled={busy} aria-label={translate('{name}: satışa aç', { name: t.name })} sx={{ minHeight: 40 }}>
                   {translate('Satışa aç')}
@@ -331,7 +331,7 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
   const reopenError = r.choice !== 'none' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? translate('Saati SS:DD biçiminde girin.') : null;
   return (
     <Dialog open={!!target} onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
-      <DialogTitle id={titleId}>{editing ? 'Kapatma sebebi' : translate('Satışa kapat')}</DialogTitle>
+      <DialogTitle id={titleId}>{editing ? translate('Kapatma sebebi') : translate('Satışa kapat')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} />
         {target && (
@@ -392,7 +392,7 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy || !!parsed.error || !!reopenError} onClick={() => onSave(value || null, isItem ? parsed.value : undefined, reopenBody(r.choice, r.time, !!existing))}>
-          {editing ? 'Kaydet' : isItem && parsed.value !== null ? translate('Sayaç koy') : translate('Satışa kapat')}
+          {editing ? translate('Kaydet') : isItem && parsed.value !== null ? translate('Sayaç koy') : translate('Satışa kapat')}
         </Button>
       </DialogActions>
     </Dialog>

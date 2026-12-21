@@ -84,7 +84,7 @@ export function MyPinCard() {
               }}
               sx={{ minHeight: 44 }}
             >
-              {d.hasPin ? t('PIN\'imi değiştir') : 'PIN belirle'}
+              {d.hasPin ? t('PIN\'imi değiştir') : t('PIN belirle')}
             </Button>
             <Button component={RouterLink} to={POS_PATHS.screen} sx={{ minHeight: 44 }}>
               {t('Satış ekranını aç')}

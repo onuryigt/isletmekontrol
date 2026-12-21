@@ -165,7 +165,7 @@ function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[
           }}
           error={!!problem || !!save.error}
           disabled={save.isPending || drink.isPending || updateLimit.isPending}
-          helperText={problem ?? (save.error ? 'Kaydedilemedi.' : undefined)}
+          helperText={problem ?? (save.error ? translate('Kaydedilemedi.') : undefined)}
           slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': translate('{name} günlük puanı', { name: w.name }), 'aria-describedby': hintId } }}
           sx={{ width: 110 }}
         />
@@ -206,7 +206,7 @@ export function parseLimit(text: string): number | null | undefined {
 export function limitNote(w: Pick<StaffWallet, 'monthlyLimit' | 'monthUsed' | 'monthLeft' | 'monthPct' | 'monthLevel'>): { text: string; level: 'none' | 'ok' | 'near' | 'full' } {
   const used = w.monthUsed ?? 0;
   if (w.monthlyLimit === null || w.monthlyLimit === undefined) return { text: used ? translate('Bu ay {tutar}, sınır yok', { tutar: fmtMoney(used) }) : translate('Sınır yok'), level: 'none' };
-  const text = `Bu ay ${fmtMoney(used)} / ${fmtMoney(w.monthlyLimit)} · kalan ${fmtMoney(w.monthLeft ?? 0)}`;
+  const text = translate('Bu ay {kullanilan} / {sinir} · kalan {kalan}', { kullanilan: fmtMoney(used), sinir: fmtMoney(w.monthlyLimit), kalan: fmtMoney(w.monthLeft ?? 0) });
   return { text, level: w.monthLevel === 'FULL' ? 'full' : w.monthLevel === 'NEAR' ? 'near' : 'ok' };
 }
 
@@ -240,7 +240,7 @@ function MonthlyLimitField({ businessId, w }: { businessId: string; w: StaffWall
           }
         }}
         error={!!problem || !!save.error}
-        helperText={problem ?? (save.error ? 'Kaydedilemedi.' : undefined)}
+        helperText={problem ?? (save.error ? translate('Kaydedilemedi.') : undefined)}
         disabled={save.isPending}
         slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{name} aylık indirim limiti', { name: w.name }) } }}
       />

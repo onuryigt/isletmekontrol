@@ -20,7 +20,7 @@ const videos = ['video/mp4', 'video/webm'];
 function fileError(file: File, videoBytes: number) {
   if (!file.size) return translate('Dosya boş.');
   if (images.includes(file.type)) return file.size > 2 * 1024 * 1024 ? translate('Görsel en fazla 2 MB olabilir.') : '';
-  if (videos.includes(file.type)) return file.size > videoBytes ? 'Video en fazla ' + videoBytes / 1024 ** 2 + ' MB olabilir.' : '';
+  if (videos.includes(file.type)) return file.size > videoBytes ? translate('Video en fazla {n} MB olabilir.', { n: videoBytes / 1024 ** 2 }) : '';
   return translate('PNG, JPEG, WebP, MP4 veya WebM seçin.');
 }
 
@@ -59,7 +59,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file, mediaError]);
-  const order = useSortable({ items: slides.data?.slides ?? [], getId: s => s.id, getLabel: s => s.title || s.product?.name || 'Slayt', onReorder: ids => save.run(a => a.put('/pos/slides/order', { businessId, ids })) });
+  const order = useSortable({ items: slides.data?.slides ?? [], getId: s => s.id, getLabel: s => s.title || s.product?.name || translate('Slayt'), onReorder: ids => save.run(a => a.put('/pos/slides/order', { businessId, ids })) });
   const products = useMemo(() => {
     const map = new Map<string, { id: string; name: string; price: number; imageUrl: string | null }>();
     for (const item of menu.data?.items ?? []) {
@@ -116,7 +116,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
             }
             name(''); duration(5); start(''); end(''); pick(''); upload(undefined); scope(true); setScreen('PAY');
             if (input.current) input.current.value = '';
-          }, 'Slayt eklendi.')}>{translate('Slayt ekle')}</Button>
+          }, translate('Slayt eklendi.'))}>{translate('Slayt ekle')}</Button>
         </Row>
       </Box>
     </Section>
@@ -131,8 +131,8 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
         {order.handle(s)}{s.title || s.product?.name || (s.kind === 'VIDEO' ? translate('Video') : translate('Görsel'))} · {translate('{n} sn', { n: s.durationSec })} · {s.branchId === branchId ? translate('Bu şube') : s.branchId ? translate('Diğer şube') : translate('Tüm şubeler')}
         {s.expired ? translate('Süresi doldu') : date(s.startsAt) + ' / ' + date(s.endsAt)}
         <Pick label={translate('Ekran')} value={s.screen ?? 'PAY'} options={translatedOptions(SLIDE_SCREENS, translate)} onChange={v => void save.run(a => a.patch('/pos/slides/' + s.id, { screen: v }))} />
-        <Button onClick={() => save.run(a => a.patch('/pos/slides/' + s.id, { archived: !s.archived }))}>{s.archived ? 'Geri al' : translate('Arşivle')}</Button>
-        <Button color="error" onClick={() => { if (window.confirm('Slayt silinsin mi?')) void save.run(a => a.delete('/pos/slides/' + s.id)); }}>{translate('Sil')}</Button>
+        <Button onClick={() => save.run(a => a.patch('/pos/slides/' + s.id, { archived: !s.archived }))}>{s.archived ? translate('Geri al') : translate('Arşivle')}</Button>
+        <Button color="error" onClick={() => { if (window.confirm(translate('Slayt silinsin mi?'))) void save.run(a => a.delete('/pos/slides/' + s.id)); }}>{translate('Sil')}</Button>
       </Row></Box>)}
     </Section>
     <Alert severity="info">{translate('Kiosk bekleme ekranı “Kiosk” ya da “İkisi de” seçilen slaytları gösterir; hiç yoksa QR menü ayarındaki eski görsel listesi kullanılır.')}{' '}<Button href="/panel/satis-ekrani/paket/menu#kiosk">{translate('Eski kiosk görselleri')}</Button></Alert>

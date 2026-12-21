@@ -113,8 +113,8 @@ function OfflineMark({ r }: { r: Row }) {
   return <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label={translate('Çevrimdışı')} title={str(r.clientAt) ? translate('Cihazda alındı: {tarih}', { tarih: fmtDateTime(String(r.clientAt)) }) : translate('Çevrimdışı alındı, bağlantı gelince işlendi.')} sx={{ mt: 0.5, height: 22 }} />;
 }
 
-const consentLabels: Record<string, string> = { yes:'Evet', no:tx('Hayır'), unknown:'Bilgi yok' };
-const activityStatus: Record<string, string> = { SUCCESS: tx('İşlendi'), VOIDED: tx('Geri alındı'), PENDING: 'Beklemede', FAILED: 'Reddedildi' };
+const consentLabels: Record<string, string> = { yes:tx('Evet'), no:tx('Hayır'), unknown:tx('Bilgi yok') };
+const activityStatus: Record<string, string> = { SUCCESS: tx('İşlendi'), VOIDED: tx('Geri alındı'), PENDING: tx('Beklemede'), FAILED: tx('Reddedildi') };
 
 const COLUMNS: Record<ReportTab, Col[]> = {
   // Günlük hesap: sütunlar dönemin ödeme yöntemlerine göre kurulur (DailyMethodsTable).
@@ -137,7 +137,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
       label: tx('Durum'),
       cell: (r) => {
         const st = LINE_STATE_TEXT[String(r.state)] ?? { label: String(r.stateLabel ?? r.state ?? '–'), status: 'info' as const };
-        return sub(<StatusBadge status={st.status} label={st.label} />, str(r.reason));
+        return sub(<StatusBadge status={st.status} label={translate(st.label)} />, str(r.reason));
       },
     },
     { key: 'note', label: tx('Not'), cell: (r) => str(r.note) ?? '–' },
@@ -192,10 +192,10 @@ const COLUMNS: Record<ReportTab, Col[]> = {
         const m = str(r.matchStatus) ? MATCH_TEXT[String(r.matchStatus)] : null;
         return (
           <>
-            {sub(<StatusBadge status={b.status} label={str(r.statusLabel) ?? b.label} />, [str(r.failureMessage), str(r.voidedByName) ? `Silen: ${r.voidedByName}` : null, str(r.voidReason)].filter(Boolean).join(' · ') || null)}
+            {sub(<StatusBadge status={b.status} label={str(r.statusLabel) ?? translate(b.label)} />, [str(r.failureMessage), str(r.voidedByName) ? translate('Silen: {kisi}', { kisi: String(r.voidedByName) }) : null, str(r.voidReason)].filter(Boolean).join(' · ') || null)}
             {m && (
               <Box sx={{ mt: 0.5 }}>
-                {sub(<StatusBadge status={m.status} label={translate('Kart: {eslesme}', { eslesme: str(r.matchLabel) ?? m.label })} />, [str(r.matchedByName), str(r.matchNote)].filter(Boolean).join(' · ') || null)}
+                {sub(<StatusBadge status={m.status} label={translate('Kart: {eslesme}', { eslesme: str(r.matchLabel) ?? translate(m.label) })} />, [str(r.matchedByName), str(r.matchNote)].filter(Boolean).join(' · ') || null)}
               </Box>
             )}
           </>
@@ -203,7 +203,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
       },
     },
     { key: 'source', label: tx('Kaynak'), cell: (r) => sub(str(r.sourceLabel) ?? str(r.source) ?? '–', str(r.terminalName)) },
-    { key: 'bank', label: tx('Banka'), cell: (r) => sub(str(r.bankName) ?? '–', str(r.authCode) ? `Onay ${r.authCode}` : null) },
+    { key: 'bank', label: tx('Banka'), cell: (r) => sub(str(r.bankName) ?? '–', str(r.authCode) ? translate('Onay {kod}', { kod: String(r.authCode) }) : null) },
     { key: 'by', label: tx('Alan'), cell: (r) => str(r.takenByName) ?? '–' },
     { key: 'amount', label: tx('Tutar'), align: 'right', cell: (r) => sub(money(r.amount), num(r.tip) ? translate('+ {tutar} bahşiş', { tutar: fmtMoney(num(r.tip)!) }) : null) },
   ],
@@ -219,10 +219,10 @@ const COLUMNS: Record<ReportTab, Col[]> = {
   refunds: [
     { key: 'at', label: tx('Zaman'), cell: (r) => when(r.createdAt) },
     { key: 'ticket', label: tx('Fiş'), cell: (r) => <TicketLink r={r} /> },
-    { key: 'kind', label: tx('Tür'), cell: (r) => str(r.kindLabel) ?? (r.kind === 'FULL' ? 'Tam iade' : translate('Kısmi iade')) },
+    { key: 'kind', label: tx('Tür'), cell: (r) => str(r.kindLabel) ?? (r.kind === 'FULL' ? translate('Tam iade') : translate('Kısmi iade')) },
     { key: 'lines', label: tx('Kalemler'), cell: (r) => (Array.isArray(r.lines) ? (r.lines as { name: string; quantity: number }[]).map((l) => `${l.quantity} × ${l.name}`).join(', ') || '–' : '–') },
     { key: 'methods', label: tx('Geri ödeme'), cell: (r) => (Array.isArray(r.methods) ? (r.methods as { name: string; amount: number }[]).map((m) => `${m.name} ${fmtMoney(m.amount)}`).join(', ') || '–' : '–') },
-    { key: 'reason', label: tx('Sebep'), cell: (r) => sub(str(r.reason) ?? '–', [str(r.byName), str(r.approverName) ? `onay: ${r.approverName}` : null].filter(Boolean).join(' · ') || null) },
+    { key: 'reason', label: tx('Sebep'), cell: (r) => sub(str(r.reason) ?? '–', [str(r.byName), str(r.approverName) ? translate('onay: {kisi}', { kisi: String(r.approverName) }) : null].filter(Boolean).join(' · ') || null) },
     { key: 'amount', label: tx('Tutar'), align: 'right', cell: (r) => money(r.amount) },
   ],
   unpaid: [
@@ -231,7 +231,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'table', label: tx('Masa'), cell: (r) => str(r.tableName) ?? '–' },
     { key: 'items', label: tx('Kalemler'), cell: (r) => (Array.isArray(r.items) ? (r.items as { name: string }[]).map((i) => i.name).join(', ') || '–' : '–') },
     { key: 'reason', label: tx('Sebep'), cell: (r) => sub(str(r.reason) ?? '–', str(r.note)) },
-    { key: 'by', label: tx('Yapan'), cell: (r) => sub(str(r.takenByName) ?? '–', str(r.approverName) ? `onay: ${r.approverName}` : null) },
+    { key: 'by', label: tx('Yapan'), cell: (r) => sub(str(r.takenByName) ?? '–', str(r.approverName) ? translate('onay: {kisi}', { kisi: String(r.approverName) }) : null) },
     { key: 'amount', label: tx('Liste değeri'), align: 'right', cell: (r) => money(r.amount) },
   ],
   pending: [
@@ -245,7 +245,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'amount', label: tx('Tutar'), align: 'right', cell: (r) => money(r.amount) },
   ],
   'cash-diffs': [
-    { key: 'at', label: tx('Kayıt'), cell: (r) => sub(when(r.createdAt), str(r.clientAt) ? `Cihazda: ${fmtDateTime(String(r.clientAt))}` : null) },
+    { key: 'at', label: tx('Kayıt'), cell: (r) => sub(when(r.createdAt), str(r.clientAt) ? translate('Cihazda: {tarih}', { tarih: fmtDateTime(String(r.clientAt)) }) : null) },
     { key: 'ticket', label: tx('Fiş'), cell: (r) => <TicketLink r={r} /> },
     { key: 'branch', label: tx('Şube'), cell: (r) => sub(str(r.branchName) ?? '–', str(r.terminalName)) },
     { key: 'resolution', label: tx('Karar'), cell: (r) => <StatusBadge status={r.resolution === 'KEPT' ? 'behind' : 'locked'} label={str(r.resolutionLabel) ?? String(r.resolution ?? '')} /> },
@@ -256,15 +256,15 @@ const COLUMNS: Record<ReportTab, Col[]> = {
   'loyalty-cards': [
     { key: 'customer', label: tx('Müşteri'), cell: r => str(r.customer), csv: r => str(r.customer) },
     { key: 'code', label: tx('Kart kodu'), cell: r => str(r.code), csv: r => str(r.code) },
-    { key: 'email', label: 'E-posta', cell: r => str(r.email) || '–', csv: r => str(r.email) },
-    { key: 'verified', label: tx('Doğrulandı'), cell: r => consentLabels[String(r.verified)], csv: r => consentLabels[String(r.verified)] },
-    { key: 'campaign', label: tx('İzin'), cell: r => consentLabels[String(r.campaign)], csv: r => consentLabels[String(r.campaign)] },
+    { key: 'email', label: translate('E-posta'), cell: r => str(r.email) || '–', csv: r => str(r.email) },
+    { key: 'verified', label: tx('Doğrulandı'), cell: r => translate(consentLabels[String(r.verified)] ?? ''), csv: r => translate(consentLabels[String(r.verified)] ?? '') },
+    { key: 'campaign', label: tx('İzin'), cell: r => translate(consentLabels[String(r.campaign)] ?? ''), csv: r => translate(consentLabels[String(r.campaign)] ?? '') },
   ],
   'loyalty-activity': [
     { key: 'at', label: tx('Tarih'), cell: r => when(r.createdAt), csv: r => str(r.createdAt) },
     { key: 'customer', label: tx('Müşteri'), cell: r => str(r.customer), csv: r => str(r.customer) },
     { key: 'kind', label: tx('Hareket'), cell: r => str(r.kind), csv: r => str(r.kind) },
-    { key: 'status', label: tx('Durum'), cell: r => activityStatus[String(r.status)], csv: r => activityStatus[String(r.status)] },
+    { key: 'status', label: tx('Durum'), cell: r => translate(activityStatus[String(r.status)] ?? ''), csv: r => translate(activityStatus[String(r.status)] ?? '') },
     { key: 'points', label: tx('Bakiye değişimi'), cell: r => num(r.points) ?? '–', csv: r => num(r.points) },
     { key: 'amount', label: tx('İşlem tutarı'), cell: r => money(r.amount), csv: r => tlOf(r.amount) },
     { key: 'receipt', label: tx('Fiş'), cell: r => r.saleId ? <Link component={RouterLink} to={`/panel/fisler?fis=${r.saleId}`}>{translate('Fişi aç')}</Link> : '–' },
@@ -328,7 +328,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     {
       key: 'limit',
       label: tx('Limit'),
-      cell: (r) => sub(r.allowNegative === false ? 'Eksi bakiye yok' : num(r.creditLimit) !== null ? fmtMoney(num(r.creditLimit)!) : translate('Sınırsız'), num(r.remainingLimit) !== null ? `Kalan ${fmtMoney(num(r.remainingLimit)!)}` : null),
+      cell: (r) => sub(r.allowNegative === false ? translate('Eksi bakiye yok') : num(r.creditLimit) !== null ? fmtMoney(num(r.creditLimit)!) : translate('Sınırsız'), num(r.remainingLimit) !== null ? translate('Kalan {tutar}', { tutar: fmtMoney(num(r.remainingLimit)!) }) : null),
       csv: (r) => (r.allowNegative === false ? 0 : tlOf(r.creditLimit)),
     },
     { key: 'last', label: tx('Son hareket'), cell: (r) => when(r.lastEntryAt), csv: (r) => str(r.lastEntryAt) },
@@ -338,9 +338,9 @@ const COLUMNS: Record<ReportTab, Col[]> = {
 };
 
 function ageText(sec: number) {
-  if (sec < 60) return `${sec} sn`;
-  if (sec < 3600) return `${Math.floor(sec / 60)} dk`;
-  return `${Math.floor(sec / 3600)} sa ${Math.floor((sec % 3600) / 60)} dk`;
+  if (sec < 60) return translate('{n} sn', { n: sec });
+  if (sec < 3600) return translate('{n} dk', { n: Math.floor(sec / 60) });
+  return translate('{sa} sa {dk} dk', { sa: Math.floor(sec / 3600), dk: Math.floor((sec % 3600) / 60) });
 }
 
 const EMPTY_TEXT: Record<ReportTab, string> = {
@@ -416,7 +416,7 @@ export function PosPaymentReportsPage() {
   const offset = (Math.min(f.page, pages) - 1) * REPORT_PAGE_SIZE;
   const visibleRows = isPaged(f.tab) || f.tab === 'daily-methods' ? rows : rows.slice(offset, offset + REPORT_PAGE_SIZE);
   const cols = COLUMNS[f.tab];
-  const label = REPORT_TABS.find((t) => t.value === f.tab)!.label;
+  const label = translate(REPORT_TABS.find((t) => t.value === f.tab)!.label);
   // POS-10b: "sonra eşle" kart ödemesi varsa satırda "Eşle".
   const matchable = f.tab === 'payments' && rows.some((r) => r.matchStatus === 'UNMATCHED');
   // Tutar hatalı: işaretleme yetkisi (şubede FINANCE_MANAGE ya da POS_APPROVE) varsa satırda "İşaretle".
@@ -431,7 +431,7 @@ export function PosPaymentReportsPage() {
         <>
           <Tabs data-tour="c-odeme-rapor-sekme" value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '', side: '', tolerance: '', review: '', treat: '', voided: '', waste: '', discounted: '', staff: '', removedBy: '' })} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Ödeme raporları')} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             {REPORT_TABS.filter(t => !['loyalty-cards','loyalty-activity'].includes(t.value) || activityAllowed || f.tab === t.value).map((t) => (
-              <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
+              <Tab key={t.value} value={t.value} label={translate(t.label)} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
           </Tabs>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2, '& > *': { flex: '1 1 180px', maxWidth: { sm: 260 } } }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')} data-tour="c-odeme-rapor-suzgec">
@@ -463,14 +463,14 @@ export function PosPaymentReportsPage() {
               {(['verified','campaign'] as const).map(key => <TextField key={key} select size="small"
                 label={key === 'verified' ? translate('E-posta doğrulaması') : translate('Kampanya izni')} value={f[key] ?? ''} onChange={e => update({ [key]:e.target.value })}>
                 <MenuItem value="">{translate('Tümü')}</MenuItem>
-                {Object.entries(consentLabels).map(([value,label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+                {Object.entries(consentLabels).map(([value,label]) => <MenuItem key={value} value={value}>{translate(label)}</MenuItem>)}
               </TextField>)}
             </>}
             {f.tab === 'loyalty-activity' && <>
               <TextField size="small" label={translate('Müşteri adı veya telefon')} value={activitySearch} onChange={e => { setActivitySearch(e.target.value); update({ page: 1 }); }}/>
               <TextField select size="small" label={translate('Hareket durumu')} value={f.state} onChange={e => update({ state:e.target.value })}>
                 <MenuItem value="">{translate('Tümü')}</MenuItem>
-                {Object.entries(activityStatus).map(([key,label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+                {Object.entries(activityStatus).map(([key,label]) => <MenuItem key={key} value={key}>{translate(label)}</MenuItem>)}
               </TextField>
             </>}
             {f.tab === 'loyalty-tickets' && <TextField size="small" label={translate('Müşteri veya adisyon no')} value={f.q ?? ''} onChange={e => update({ q: e.target.value })} />}
@@ -495,7 +495,7 @@ export function PosPaymentReportsPage() {
             {report.isPending && rangeOk ? (
               <Loading label={translate('Rapor yükleniyor')} />
             ) : !report.error && rows.length === 0 ? (
-              <EmptyState title={translate('{label}: kayıt yok', { label })} text={EMPTY_TEXT[f.tab]} />
+              <EmptyState title={translate('{label}: kayıt yok', { label })} text={EMPTY_TEXT[f.tab] ? translate(EMPTY_TEXT[f.tab]!) : undefined} />
             ) : rows.length > 0 && f.tab === 'daily-methods' ? (
               <DailyMethodsTable rows={rows} methods={report.data?.methods ?? []} totals={(report.data?.totals ?? {}) as Record<string, unknown>} branchId={f.branchId} />
             ) : rows.length > 0 ? (
@@ -506,7 +506,7 @@ export function PosPaymentReportsPage() {
                       <TableRow>
                         {cols.map((c) => (
                           <TableCell key={c.key} align={c.align}>
-                            {c.label}
+                            {translate(c.label)}
                           </TableCell>
                         ))}
                         {(matchable || reviewable) && <TableCell>{translate('İşlem')}</TableCell>}
@@ -560,7 +560,7 @@ export function PosPaymentReportsPage() {
 function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: ReportPage | undefined; categories: { id: string; name: string }[]; update(p: Partial<ReportFilters>): void }) {
   const o = data?.options;
   if (f.tab === 'payments') {
-    const statuses = o?.statuses ?? (Object.keys(PAYMENT_STATUS_TEXT) as (keyof typeof PAYMENT_STATUS_TEXT)[]).map((k) => ({ key: k, label: PAYMENT_STATUS_TEXT[k].label }));
+    const statuses = o?.statuses ?? (Object.keys(PAYMENT_STATUS_TEXT) as (keyof typeof PAYMENT_STATUS_TEXT)[]).map((k) => ({ key: k, label: translate(PAYMENT_STATUS_TEXT[k].label) }));
     return (
       <>
         <TextField select size="small" label={translate('Durum')} value={f.state} onChange={(e) => update({ state: e.target.value })} sx={{ minWidth: 160 }}>
@@ -614,7 +614,7 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {Object.entries(MATCH_TEXT).map(([k, v]) => (
             <MenuItem key={k} value={k}>
-              {v.label}
+              {translate(v.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -644,7 +644,7 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
     return (
       <>
         {LINE_FLAG_FILTERS.map((x) => (
-          <TextField key={x.key} select size="small" label={x.label} value={f[x.key]} onChange={(e) => update({ [x.key]: e.target.value })} sx={{ minWidth: 140 }}>
+          <TextField key={x.key} select size="small" label={translate(x.label)} value={f[x.key]} onChange={(e) => update({ [x.key]: e.target.value })} sx={{ minWidth: 140 }}>
             <MenuItem value="">{translate('Hepsi')}</MenuItem>
             <MenuItem value="yes">{translate('Evet')}</MenuItem>
             <MenuItem value="no">{translate('Hayır')}</MenuItem>
@@ -686,7 +686,7 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
         <TextField select size="small" label={translate('Yok sayılan fark')} value={f.tolerance} onChange={(e) => update({ tolerance: e.target.value })} sx={{ minWidth: 160 }}>
           {MISMATCH_TOLERANCES.map((t) => (
             <MenuItem key={t.value || 'all'} value={t.value}>
-              {t.label}
+              {translate(t.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -702,7 +702,7 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
   if (!t) return null;
   const items: [string, string][] = [];
   if (tab === 'cash-diffs') {
-    const lbl: Record<string, string> = { KEPT: 'Kasada fazla', REFUNDED: translate('Müşteriye iade') };
+    const lbl: Record<string, string> = { KEPT: translate('Kasada fazla'), REFUNDED: translate('Müşteriye iade') };
     for (const [k, v] of Object.entries(t)) {
       const x = v as { count?: number; amount?: number };
       if (x && typeof x === 'object') items.push([lbl[k] ?? k, translate('{n} kayıt · {tutar}', { n: x.count ?? 0, tutar: fmtMoney(x.amount ?? 0) })]);
@@ -730,8 +730,8 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
   } else if (tab === 'mismatch-count') {
     const over = t.over as { count?: number; amount?: number } | undefined;
     const under = t.under as { count?: number; amount?: number } | undefined;
-    if (over) items.push([translate('Fazla ödenmiş'), `${over.count ?? 0} adisyon · ${fmtMoney(over.amount ?? 0)}`]);
-    if (under) items.push([translate('Eksik ödenmiş'), `${under.count ?? 0} adisyon · ${fmtMoney(under.amount ?? 0)}`]);
+    if (over) items.push([translate('Fazla ödenmiş'), translate('{n} adisyon · {tutar}', { n: over.count ?? 0, tutar: fmtMoney(over.amount ?? 0) })]);
+    if (under) items.push([translate('Eksik ödenmiş'), translate('{n} adisyon · {tutar}', { n: under.count ?? 0, tutar: fmtMoney(under.amount ?? 0) })]);
     if (typeof data?.checked === 'number') items.push([translate('Denetlenen kapanmış adisyon'), data.checked.toLocaleString(currentLocale())]);
     const rv = data?.reviews;
     if (rv) {
@@ -743,24 +743,24 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
     const m = (k: string, label: string) => num(t[k]) !== null && items.push([label, fmtMoney(num(t[k])!)]);
     if (num(t.ticketCount) !== null) items.push([translate('Kapanan adisyon'), num(t.ticketCount)!.toLocaleString(currentLocale())]);
     m('sales', translate('Satış'));
-    m('collected', 'Tahsilat');
+    m('collected', translate('Tahsilat'));
     m('tax', 'KDV');
     m('net', translate('KDV hariç'));
     if (num(data?.openTickets)) items.push([translate('Şu an açık adisyon'), translate('{n} (kapanınca iş gününe yazılır)', { n: num(data?.openTickets) ?? 0 })]);
   } else {
     const m = (k: string, label: string) => num(t[k]) !== null && items.push([label, fmtMoney(num(t[k])!)]);
-    if (tab !== 'point-sales' && tab !== 'staff-consumption') m('amount', 'Toplam');
+    if (tab !== 'point-sales' && tab !== 'staff-consumption') m('amount', translate('Toplam'));
     m('tip', translate('Toplam bahşiş'));
     m('cashPayout', translate('Kasadan nakit ödenecek'));
     if (num(t.points) !== null) items.push([translate('Toplam puan'), num(t.points)!.toLocaleString(currentLocale())]);
     m('listValue', translate('Liste değeri'));
-    m('cost', 'Maliyet');
-    m('discount', 'Toplam indirim');
+    m('cost', translate('Maliyet'));
+    m('discount', translate('Toplam indirim'));
     m('refunded', translate('İade'));
-    m('netDiscount', 'Net sadakat indirimi');
+    m('netDiscount', translate('Net sadakat indirimi'));
     m('productRevenue', translate('Ürün cirosu'));
     m('debt', translate('Toplam borç'));
-    m('credit', 'Toplam alacak');
+    m('credit', translate('Toplam alacak'));
     if (num(t.overdueCount)) items.push([translate('Vadesi geçen'), translate('{n} müşteri · {tutar}', { n: num(t.overdueCount) ?? 0, tutar: fmtMoney(num(t.overdueAmount) ?? 0) })]);
   }
   const rule = tab === 'tips' ? data?.rules?.map((r) => r.label).join(', ') : null;
@@ -814,7 +814,7 @@ function CsvButton({ path, name, disabled, xlsx, pdf }: { xlsx?: boolean; pdf?: 
           }
         }}
       >
-        {busy ? translate('Hazırlanıyor…') : pdf ? 'PDF indir' : xlsx ? 'XLSX indir' : 'CSV indir'}
+        {busy ? translate('Hazırlanıyor…') : pdf ? translate('PDF indir') : xlsx ? translate('XLSX indir') : translate('CSV indir')}
       </Button>
       {!!error && (
         <Box sx={{ mt: 1 }}>
@@ -834,7 +834,7 @@ function LocalCsvButton({ name, cols, rows }: { name: string; cols: Col[]; rows:
       variant="outlined"
       startIcon={<DownloadIcon />}
       disabled={!rows.length}
-      onClick={() => saveBlob(new Blob([toCsv(usable.map((c) => c.label), rows.map((r) => usable.map((c) => c.csv!(r))))], { type: 'text/csv;charset=utf-8' }), `${name}.csv`)}
+      onClick={() => saveBlob(new Blob([toCsv(usable.map((c) => translate(c.label)), rows.map((r) => usable.map((c) => c.csv!(r))))], { type: 'text/csv;charset=utf-8' }), `${name}.csv`)}
     >
       {translate('CSV indir')}
     </Button>
@@ -873,8 +873,8 @@ function MatchDialog({ row, onClose }: { row: Row; onClose(): void }) {
       <DialogTitle id="match-title">{translate('Kart ödemesini eşle')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ mb: 1.5 }}>
-          {translate('Fiş #')}{String(row.ticketNumber ?? '–')} · {str(row.methodName) ?? 'Kart'} <b style={numeric}>{money(row.amount)}</b>
-          {str(row.clientAt) ? ` · cihazda ${fmtDateTime(String(row.clientAt))}` : ''}
+          {translate('Fiş #')}{String(row.ticketNumber ?? '–')} · {str(row.methodName) ?? translate('Kart')} <b style={numeric}>{money(row.amount)}</b>
+          {str(row.clientAt) ? ' · ' + translate('cihazda {tarih}', { tarih: fmtDateTime(String(row.clientAt)) }) : ''}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
           {translate('Bağlantı yokken kart bağımsız ödeme cihazından çekildi. Cihazın gün sonu raporunda bu tutarı bulun.')}
@@ -923,12 +923,12 @@ function DrillCell({ day: d, methodId, branchId, amount, label }: { day: string;
 /** Günlük hesap: satırlar iş günü, sütunlar dönemin ödeme yöntemleri; altta toplam ve yöntem payı. */
 function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; methods: DailyMethodColumn[]; totals: Record<string, unknown>; branchId: string }) {
   const tail: [string, string, boolean?][] = [
-    ['collected', 'Tahsilat'],
-    ['tax', 'KDV'],
+    ['collected', translate('Tahsilat')],
+    ['tax', translate('KDV')],
     ['net', translate('KDV hariç')],
     ['discount', translate('İndirim')],
     ['treat', translate('İkram')],
-    ['serviceCharge', 'Servis'],
+    ['serviceCharge', translate('Servis')],
     ['refunded', translate('İade'), true],
     ['voided', translate('İptal edilen kalem'), true],
     ['waste', translate('Atık'), true],
@@ -1121,7 +1121,7 @@ function ReviewDialog({ row, onClose }: { row: Row; onClose(): void }) {
           {translate('Vazgeç')}
         </Button>
         <Button variant="contained" onClick={() => save.mutate()} disabled={busy || noteMissing}>
-          {save.isPending ? 'Kaydediliyor…' : 'Kaydet'}
+          {save.isPending ? translate('Kaydediliyor…') : translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -159,7 +159,7 @@ export function PosPromotionsPage() {
   const add = () => {
     const template = view === 'HAPPY_HOUR' ? 'happy-hour' : view === 'TIMED' ? 'timed' : null;
     const draft = PROMO_TEMPLATES.find(t => t.key === template)?.draft(new Date(), tz) ?? EMPTY_DRAFT;
-    open(null, draft, view === 'ALL' ? 'Promosyon ekle' : PROMO_KINDS[view] + ' ekle');
+    open(null, draft, view === 'ALL' ? translate('Promosyon ekle') : translate('{tur} ekle', { tur: translate(PROMO_KINDS[view]) }));
   };
 
   if (detailId) {
@@ -169,7 +169,7 @@ export function PosPromotionsPage() {
       {promos.isError || menu.isError ? <ErrorAlert error={promos.error ?? menu.error} /> :
         businessId && !ready ? <Loading /> : !p ? <EmptyState title={translate('Promosyon bulunamadı')} /> : <>
           <PageHeader title={p.name} subtitle={p.description || p.display?.period} action={!p.archived &&
-            <Button variant="contained" onClick={() => open(p, draftOf(p, tz), p.name + ' promosyonu')}>{translate('Düzenle')}</Button>} />
+            <Button variant="contained" onClick={() => open(p, draftOf(p, tz), translate('{ad} promosyonu', { ad: p.name }))}>{translate('Düzenle')}</Button>} />
           <SectionCard title={translate('Koşullar')} subtitle={promoSummary(p, names)}>
             <Stack spacing={1.5}>
               {p.conditions?.map((c, i) => <Box key={i}>
@@ -248,10 +248,10 @@ export function PosPromotionsPage() {
                 label={p.active ? translate('Aktif') : translate('Pasif')}
                 sx={{ mr: 0.5, minHeight: 44 }}
               />
-              <Button onClick={() => open(p, draftOf(p, tz), `${p.name} promosyonu`)} aria-label={translate('{name} promosyonunu düzenle', { name: p.name })} sx={{ minHeight: 44 }}>
+              <Button onClick={() => open(p, draftOf(p, tz), translate('{ad} promosyonu', { ad: p.name }))} aria-label={translate('{name} promosyonunu düzenle', { name: p.name })} sx={{ minHeight: 44 }}>
                 {translate('Düzenle')}
               </Button>
-              <Button onClick={() => open(null, { ...draftOf(p, tz), name: `${p.name} (kopya)`, couponCode: '' }, 'Promosyon ekle')} aria-label={translate('{name} promosyonunu kopyala', { name: p.name })} sx={{ minHeight: 44 }}>
+              <Button onClick={() => open(null, { ...draftOf(p, tz), name: translate('{ad} (kopya)', { ad: p.name }), couponCode: '' }, translate('Promosyon ekle'))} aria-label={translate('{name} promosyonunu kopyala', { name: p.name })} sx={{ minHeight: 44 }}>
                 {translate('Kopyala')}
               </Button>
               <Button
@@ -289,7 +289,7 @@ export function PosPromotionsPage() {
         action={
           businessId && (
             <Button variant="contained" startIcon={<AddIcon />} disabled={!ready} onClick={add} sx={{ whiteSpace: 'nowrap', flexShrink: 0, minHeight: 44 }}>
-              {view === 'ALL' ? 'Promosyon ekle' : PROMO_KINDS[view] + ' ekle'}
+              {view === 'ALL' ? translate('Promosyon ekle') : translate('{tur} ekle', { tur: translate(PROMO_KINDS[view]) })}
             </Button>
           )
         }

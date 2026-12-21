@@ -60,7 +60,7 @@ export function PosPriceVersionsPage() {
                 <SettingsOutlinedIcon />
               </IconButton>
               <Button variant="contained" onClick={openDraft} disabled={open.isPending || !data}>
-                {data?.draftId ? t('Açık taslağa git') : 'Yeni taslak'}
+                {data?.draftId ? t('Açık taslağa git') : t('Yeni taslak')}
               </Button>
             </Stack>
           )

@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
 import { KitchenPanel, Pick, Row, Section, date, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
 import { t, tx } from '../../../../i18n';
+import { translatedOptions } from '../richText';
 
 const statuses: Record<string, string> = { PENDING: tx('Bekliyor'), DISPATCHED: tx('Baskı onayı bekleniyor'), PRINTED: tx('Basıldı'), FAILED: tx('Hata'), CANCELLED: tx('İptal') };
-const filters = { ...statuses, DELIVERY_UNKNOWN: 'Teslim belirsiz' };
+const filters = { ...statuses, DELIVERY_UNKNOWN: tx('Teslim belirsiz') };
 const actions = { retry: tx('Yeniden dene'), reroute: tx('Aktar'), cancel: tx('İptal et') };
 const success = { retry: tx('İş yeniden kuyruğa alındı. Baskı onayını bekleyin.'), reroute: tx('İş aktarıldı. Baskı onayını bekleyin.'), cancel: tx('Kuyruk işi iptal edildi.') };
 
@@ -103,7 +104,7 @@ function Queue({ branchId }: BranchProps) {
   }
 
   return <Section title={t('Son işler')} tour="g-yazdirma-kuyrugu-isler">
-    <Row><Pick label={t('Durum')} value={status} empty={t('Tümü')} onChange={v => { filter(v); openJob(''); }} options={filters} />
+    <Row><Pick label={t('Durum')} value={status} empty={t('Tümü')} onChange={v => { filter(v); openJob(''); }} options={translatedOptions(filters, t)} />
       <Pick label={t('Yazıcı')} value={printerId} empty={t('Tümü')} onChange={v => { pick(v); openJob(''); }} options={options} /></Row>
     <ErrorAlert error={q.error || detail.error || printers.error} />{save.feedback}
     {warning && <Alert severity="warning" onClose={() => setWarning('')}>{warning}</Alert>}
@@ -118,7 +119,7 @@ function Queue({ branchId }: BranchProps) {
         <Row><strong>{unknown ? t('Teslim belirsiz') : automatic ? t('Otomatik tekrar bekleniyor') : j.status === 'PRINTED' && j.reprint ? t('Yeniden basıldı') : statuses[j.status] ? t(statuses[j.status]) : j.status}</strong>
           {t('{n} kopya', { n: j.copies })} · {date(j.createdAt)} · {j.kind === 'KITCHEN' ? t('Mutfak fişi') : j.kind} · {j.printerName} · {t('Deneme {deneme}/{sinir}', { deneme: j.attempts, sinir: j.maxAttempts })}
           {j.originalPrinterName && t('İlk yazıcı {yazici}', { yazici: j.originalPrinterName })}
-          {j.errorCode !== 'DELIVERY_UNKNOWN' && (j.error || j.errorCode)} {j.nextAttemptAt && 'Sonraki deneme ' + date(j.nextAttemptAt)}
+          {j.errorCode !== 'DELIVERY_UNKNOWN' && (j.error || j.errorCode)} {j.nextAttemptAt && t('Sonraki deneme {tarih}', { tarih: date(j.nextAttemptAt) })}
           <Button aria-expanded={id === j.id} disabled={save.busy} onClick={() => openJob(j.id === id ? '' : j.id)}>{id === j.id ? t('Fişi gizle') : t('Fişi göster')}</Button>
         </Row>
         {unknown && <Alert severity="warning">

@@ -82,7 +82,7 @@ function Connection({ base, d }: { base: string; d: View }) {
     </Alert>}
     <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} alignItems="center">
       <Button variant="contained" disabled={save.busy} onClick={() => void put({}, translate('Bağlantı ayarı kaydedildi.'))}>{translate('Kaydet')}</Button>
-      {d.settings.apiKeySaved && <Button disabled={save.busy} onClick={() => void put({ clearKey: true, apiKey: undefined, autoHourly: false }, 'Anahtar silindi.')}>{translate('Anahtarı sil')}</Button>}
+      {d.settings.apiKeySaved && <Button disabled={save.busy} onClick={() => void put({ clearKey: true, apiKey: undefined, autoHourly: false }, translate('Anahtar silindi.'))}>{translate('Anahtarı sil')}</Button>}
       <Button disabled={save.busy || d.settings.provider === 'NONE'} onClick={() => void save.run(api => api.post('/pos/' + base + '/test', {}), translate('Bağlantı sınandı.'))}>{translate('Bağlantıyı sına')}</Button>
       {d.settings.lastTestAt && <Chip size="small" color={d.settings.lastTestOk ? 'success' : 'error'}
         label={(d.settings.lastTestOk ? translate('Bağlantı başarılı') : translate('Bağlantı başarısız')) + ' · ' + fmtDateTime(d.settings.lastTestAt)} />}
@@ -189,7 +189,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
             : <Stack spacing={1} role="list" aria-label={translate('Aktarılacak adisyonlar')}>{preview.data.items.map(p => <Card key={p.ticketId + '-' + p.seq} variant="outlined" role="listitem">
               <CardContent>
                 <Stack direction="row" justifyContent="space-between" useFlexGap flexWrap="wrap" spacing={1}>
-                  <Typography fontWeight={600}>{translate('Adisyon #')}{p.ticketNumber}{p.seq ? ' · iade ' + p.seq : ''}</Typography>
+                  <Typography fontWeight={600}>{translate('Adisyon #{no}', { no: p.ticketNumber })}{p.seq ? ' · ' + translate('iade {n}', { n: p.seq }) : ''}</Typography>
                   {p.amount !== null && <Typography>{fmtMoney(p.amount)}</Typography>}
                 </Stack>
                 {p.error ? <Typography color="error" variant="body2">{p.error}</Typography>
@@ -202,7 +202,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
     <Typography variant="subtitle1" component="h3">{translate('Aktarım günlüğü')}</Typography>
     {d.runs.length === 0 ? <Typography color="text.secondary">{translate('Henüz aktarım çalışmadı.')}</Typography>
       : narrow ? <Stack spacing={1} role="list" aria-label={translate('Aktarım günlüğü')}>{d.runs.map(r => <Card key={r.id} variant="outlined" role="listitem"><CardContent>
-        <Typography fontWeight={600}>{fmtDateTime(r.startedAt)} · {r.trigger === 'AUTO' ? 'Saatlik' : 'Elle'}</Typography>
+        <Typography fontWeight={600}>{fmtDateTime(r.startedAt)} · {r.trigger === 'AUTO' ? translate('Saatlik') : translate('Elle')}</Typography>
         <Typography variant="body2">{PROVIDERS[r.provider] ? translate(PROVIDERS[r.provider]) : r.provider} · {translate('{n} kayıt · {aktarilan} aktarıldı · {basarisiz} başarısız', { n: r.total, aktarilan: r.sent, basarisiz: r.failed })}</Typography>
         {r.message && <Typography variant="body2" color={r.failed ? 'error' : 'text.secondary'}>{r.message}</Typography>}
       </CardContent></Card>)}</Stack>

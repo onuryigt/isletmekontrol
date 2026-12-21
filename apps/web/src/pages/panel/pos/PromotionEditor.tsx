@@ -188,7 +188,7 @@ export function PromotionDialog({
     const cat = new Map(menu.categories.map((c) => [c.id, c.name]));
     return menu.items
       .filter((i) => !i.archived)
-      .map((i) => ({ id: i.id, name: i.name, group: i.menuCategoryId ? (cat.get(i.menuCategoryId) ?? 'Kategorisiz') : 'Kategorisiz' }))
+      .map((i) => ({ id: i.id, name: i.name, group: i.menuCategoryId ? (cat.get(i.menuCategoryId) ?? translate('Kategorisiz')) : translate('Kategorisiz') }))
       .sort((a, b) => a.group.localeCompare(b.group, 'tr') || a.name.localeCompare(b.name, 'tr'));
   }, [menu]);
   const branches = menu.branches.map((b) => ({ id: b.id, name: b.name }));
@@ -483,7 +483,7 @@ export function PromotionDialog({
             {translate('Vazgeç')}
           </Button>
           <Button type="submit" variant="contained" disabled={save.isPending} sx={{ minHeight: 44 }}>
-            {promotionId ? 'Kaydet' : 'Promosyonu ekle'}
+            {promotionId ? translate('Kaydet') : translate('Promosyonu ekle')}
           </Button>
         </DialogActions>
       </form>
@@ -825,7 +825,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
     if (filled.some((l) => !/^\d+(?:[.,]\d{1,3})?$/.test(l.qty))) return setProblem(translate('Adette en çok üç ondalık basamak kullanın.'));
     const day = ymdOf(date);
     if (!day || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return setProblem(translate('Sepet zamanını GG.AA.YYYY ve SS:DD olarak girin.'));
-    if (!draft.body) return setProblem(`Taslakta sorun var: ${draft.problem}`);
+    if (!draft.body) return setProblem(translate('Taslakta sorun var: {sorun}', { sorun: draft.problem }));
     setProblem(null);
     setTestedKey(key);
     run.mutate({
@@ -909,7 +909,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       </Stack>
       <Box>
         <Button variant="contained" color="secondary" onClick={go} disabled={run.isPending} sx={{ minHeight: 44 }}>
-          {run.isPending ? translate('Hesaplanıyor…') : 'Sepeti dene'}
+          {run.isPending ? translate('Hesaplanıyor…') : translate('Sepeti dene')}
         </Button>
       </Box>
       {problem && (
@@ -966,7 +966,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
                 <Typography sx={{ fontSize: 13.5, overflowWrap: 'anywhere', minWidth: 0 }}>
                   <Box component="span" sx={{ fontWeight: 600 }}>
                     {n.name}
-                    {n.draft ? ' (bu taslak)' : ''}
+                    {n.draft ? ' ' + translate('(bu taslak)') : ''}
                   </Box>
                   {n.applied && n.amount ? ` · −${fmtMoney(n.amount)}` : ''} — {n.text}
                 </Typography>

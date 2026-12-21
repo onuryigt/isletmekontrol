@@ -65,7 +65,7 @@ export function ComplaintSettingsPanel({ branchId, dirty }: { branchId: string; 
             {q.data.managers.map(m => <MenuItem key={m.membershipId} value={m.membershipId}>{m.name}</MenuItem>)}
           </TextField>}
         </Stack>}
-        <Alert severity="info">{translate('Devredilen şikâyet zaman çizelgesine ve işlem geçmişine yazılır, alıcılara bildirim gider ve “')}{single ? translate('Sahibe yükseltilen') : 'Devredilen'}{translate('” sekmesinde görünür. Değişiklik yeni şikâyetlere uygulanır; açık şikâyetlerin süresi değişmez.')}</Alert>
+        <Alert severity="info">{translate('Devredilen şikâyet zaman çizelgesine ve işlem geçmişine yazılır, alıcılara bildirim gider ve “{sekme}” sekmesinde görünür. Değişiklik yeni şikâyetlere uygulanır; açık şikâyetlerin süresi değişmez.', { sekme: single ? translate('Sahibe yükseltilen') : translate('Devredilen') })}</Alert>
         <Typography component="h2" variant="h6">{translate('Sınıfa göre varsayılan görevli')}</Typography>
         <Typography variant="body2" color="text.secondary">{translate('Şikâyet bu sınıfla kaydedildiğinde ya da sınıflandırıldığında görevli boşsa kendiliğinden atanır.')}</Typography>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>

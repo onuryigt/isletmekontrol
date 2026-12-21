@@ -145,7 +145,7 @@ export function PosPaymentMethodsPage() {
         onClick={() => archive.mutate({ id: m.id, archived: !m.archived })}
         aria-label={m.archived ? translate('{name} yöntemini arşivden geri al', { name: m.name }) : translate('{name} yöntemini arşivle', { name: m.name })}
       >
-        {m.archived ? 'Geri al' : translate('Arşivle')}
+        {m.archived ? translate('Geri al') : translate('Arşivle')}
       </Button>
     </Stack>
   );
@@ -181,7 +181,7 @@ export function PosPaymentMethodsPage() {
               const kind = provider ? 'MEAL_CARD' : 'UNPAID';
               return <Button key={name} size="small" variant="outlined" disabled={!!existing || install.isPending}
                 onClick={() => install.mutate({ name, kind, ...defaultFlags(kind), provider, terminalType: provider ? 'MEAL_CARD_APP' : 'NONE' })}>
-                {name} · {existing ? existing.archived ? translate('Arşivde') : 'Kurulu' : 'Ekle'}
+                {name} · {existing ? existing.archived ? translate('Arşivde') : translate('Kurulu') : translate('Ekle')}
               </Button>;
             })}
           </Stack>}
@@ -436,7 +436,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim() || !!keyOwner}>
-            {method ? 'Kaydet' : 'Ekle'}
+            {method ? translate('Kaydet') : translate('Ekle')}
           </Button>
         </DialogActions>
       </form>

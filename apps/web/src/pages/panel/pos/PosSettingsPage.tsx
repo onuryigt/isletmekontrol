@@ -273,7 +273,7 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
                     {ROLE_HINT[p.role]}
                   </Typography>
                   <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                    {p.terminalCount ? `${p.terminalCount} terminalde` : t('Terminale atanmadı')} · {overrideCount(p.settings) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(p.settings) }) : t('İşletme ayarlarını kullanır')}
+                    {p.terminalCount ? t('{n} terminalde', { n: p.terminalCount }) : t('Terminale atanmadı')} · {overrideCount(p.settings) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(p.settings) }) : t('İşletme ayarlarını kullanır')}
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
@@ -337,7 +337,7 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="pos-profile-title" scroll="paper">
       <form onSubmit={submit} noValidate style={{ display: 'contents' }}>
-        <DialogTitle id="pos-profile-title">{p ? `${p.name} profili` : 'Profil ekle'}</DialogTitle>
+        <DialogTitle id="pos-profile-title">{p ? t('{ad} profili', { ad: p.name }) : t('Profil ekle')}</DialogTitle>
         <DialogContent dividers>
           <DialogContentText sx={{ mb: 2 }}>{t('Yalnız işletmeden farklı olmasını istediğiniz ayarları değiştirin; değiştirmedikleriniz işletme ayarını izler.')}</DialogContentText>
           <Stack spacing={2}>
@@ -359,7 +359,7 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
           <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(layer) }) : t('Bütün ayarlar işletmeden')}</Typography>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!name.trim() || !!problem || unchanged || save.isPending}>
-            {p ? 'Profili kaydet' : 'Profili ekle'}
+            {p ? t('Profili kaydet') : t('Profili ekle')}
           </Button>
         </DialogActions>
       </form>

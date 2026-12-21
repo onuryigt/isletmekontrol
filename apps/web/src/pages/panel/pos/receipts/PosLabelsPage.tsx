@@ -54,7 +54,7 @@ function Labels({ branchId, businessId }: BranchProps) {
       added++;
     }
     set(next);
-    report([added + ' etiket eklendi.', ...issues].join(' · '));
+    report([t('{n} etiket eklendi.', { n: added }), ...issues].join(' · '));
     setInput('');
     filter('');
   }

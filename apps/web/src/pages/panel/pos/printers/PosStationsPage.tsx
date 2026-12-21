@@ -72,7 +72,7 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
   return <Section tour="pos-istasyon-yonlendirme" title={t('Ürün ve kategori yönlendirmesi')}>
     <ErrorAlert error={menu.error || printers.error || routes.error || suggestions.error} />
     <Row>
-      <Pick label={t('Kaynak')} options={{ item: t('Ürün'), category: 'Kategori' }} value={item ? 'item' : 'category'} onChange={v => { setItem(v === 'item'); select(''); setDraft(undefined); }} />
+      <Pick label={t('Kaynak')} options={{ item: t('Ürün'), category: t('Kategori') }} value={item ? 'item' : 'category'} onChange={v => { setItem(v === 'item'); select(''); setDraft(undefined); }} />
       <Pick label={item ? t('Ürün') : t('Kategori')} empty={t('Seçin')} options={names(item ? menu.data?.items : menu.data?.categories)} value={id} onChange={v => { select(v); setDraft(undefined); }} />
     </Row>
     {routes.data && printers.data && suggestion && <Alert severity="info" action={suggestion.stationId && <Button onClick={() => setDraft({ ...current, stationIds: [suggestion.stationId] })}>{t('Uygula')}</Button>}>{t('Öneri · {oneri}', { oneri: suggestion.suggested })}</Alert>}

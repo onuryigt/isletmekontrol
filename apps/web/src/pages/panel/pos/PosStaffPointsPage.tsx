@@ -130,7 +130,7 @@ export function PosStaffPointsPage() {
                             {!compact && <TableCell>{t('Kategori')}</TableCell>}
                             {!compact && <TableCell align="right">{t('Satış fiyatı')}</TableCell>}
                             <TableCell>{t('Personel alabilir')}</TableCell>
-                            <TableCell>{branchId ? t('Şube puanı') : 'Puan'}</TableCell>
+                            <TableCell>{branchId ? t('Şube puanı') : t('Puan')}</TableCell>
                           </TableRow>
                         </TableHead>
                         <TableBody>
@@ -225,7 +225,7 @@ function ItemRow({ item, branchId, compact }: { item: StaffPointItem; branchId?:
             sx={{ width: compact ? '100%' : 110 }}
           />
           <Typography id={hintId} variant="body2" color={problem || save.error ? 'error' : 'text.secondary'} role={problem || save.error ? 'alert' : undefined} sx={{ fontSize: 12 }}>
-            {problem ?? (save.error ? errorText(save.error) : saved ? 'Kaydedildi' : !item.staffAllowed ? t('Personele kapalı') : item.staffPoints === null ? 'Puan yok' : '')}
+            {problem ?? (save.error ? errorText(save.error) : saved ? t('Kaydedildi') : !item.staffAllowed ? t('Personele kapalı') : item.staffPoints === null ? t('Puan yok') : '')}
           </Typography>
         </Stack>
       </TableCell>
@@ -319,7 +319,7 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{done !== null ? 'Kapat' : t('Vazgeç')}</Button>
+          <Button onClick={onClose}>{done !== null ? t('Kapat') : t('Vazgeç')}</Button>
           {done === null && (
             <>
               <Button onClick={doPreview} disabled={run.isPending}>
@@ -339,8 +339,8 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
 /** "Alabilir · 50 puan", "Kapalı", "Alabilir · puan yok". */
 function changeText(allowed: boolean | null | undefined, points: number | null | undefined): string {
   const parts: string[] = [];
-  if (allowed !== null && allowed !== undefined) parts.push(allowed ? 'Alabilir' : t('Kapalı'));
-  if (points !== undefined) parts.push(points === null ? 'puan yok' : `${points} puan`);
+  if (allowed !== null && allowed !== undefined) parts.push(allowed ? t('Alabilir') : t('Kapalı'));
+  if (points !== undefined) parts.push(points === null ? t('puan yok') : t('{n} puan', { n: points }));
   return parts.join(' · ') || '–';
 }
 

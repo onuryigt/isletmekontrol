@@ -40,7 +40,7 @@ export function PromotionCalendar({ label, timezone, date, time, start, onChange
   const shift = (n: number) => setMonth(new Date(Date.UTC(year, number - 1 + n, 1)).toISOString().slice(0, 7));
   const [hour, minute] = clock.split(':');
   return <>
-    <IconButton aria-label={label + ' takvimi'} onClick={show} sx={{ minHeight: 44, minWidth: 44 }}><CalendarMonthIcon /></IconButton>
+    <IconButton aria-label={translate('{alan} takvimi', { alan: label })} onClick={show} sx={{ minHeight: 44, minWidth: 44 }}><CalendarMonthIcon /></IconButton>
     {month && <Dialog open onClose={close} sx={{ '& .MuiDialog-paper': { m: 1 } }}>
       <DialogTitle>{translate('{alan} takvimi', { alan: label })}</DialogTitle>
       <DialogContent sx={{ px: 1.5 }}>
@@ -59,7 +59,7 @@ export function PromotionCalendar({ label, timezone, date, time, start, onChange
             </Button> : <span key={i} />)}
         </Box>
         <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-          {['Saat', 'Dakika'].map((part, i) => (
+          {[translate('Saat'), translate('Dakika')].map((part, i) => (
             <TextField select key={part} label={part} size="small" fullWidth value={(i ? minute : hour) ?? ''}
               slotProps={{ select: { native: true }, inputLabel: { shrink: true }, htmlInput: { 'aria-label': part } }}
               onChange={e => setClock(!e.target.value ? '' : i ? (hour || '00') + ':' + e.target.value : e.target.value + ':' + (minute || '00'))}>

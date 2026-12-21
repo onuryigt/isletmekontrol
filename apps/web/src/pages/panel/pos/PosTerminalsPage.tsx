@@ -153,7 +153,7 @@ export function PosTerminalsPage() {
                           {t.status === 'PAIRED' && (t.lastSeenAt ? translate('Son görülme: {tarih}', { tarih: fmtDateTime(t.lastSeenAt) }) : t.pairedAt ? translate('Eşleşme: {tarih}', { tarih: fmtDateTime(t.pairedAt) }) : translate('Eşleşti'))}
                           {t.status === 'PAIRING' && t.pairingExpiresAt && translate('Kod {tarih} zamanına kadar geçerli.', { tarih: fmtDateTime(t.pairingExpiresAt) })}
                           {t.status === 'NOT_PAIRED' && translate('Cihazı eşlemek için yeni kod alın.')}
-                          {t.lastStaffName ? ` · Son kasiyer: ${t.lastStaffName}` : ''}
+                          {t.lastStaffName ? ' · ' + translate('Son kasiyer: {kisi}', { kisi: t.lastStaffName }) : ''}
                         </Typography>
                         {!!t.queue?.pending && <Alert severity="warning" sx={{mt:1}}>
                           {translate('Son cihaz bildirimi · {tarih}. Gönderilmeyen {n} işlem var. Bunların {odeme} tanesi ödeme. Cihazı internete bağlayın, eşitleme tamamlanınca durumu yenileyin.', { tarih: fmtDateTime(t.queue.reportedAt), n: t.queue.pending, odeme: t.queue.payments })}
@@ -164,7 +164,7 @@ export function PosTerminalsPage() {
                           {translate('Adını değiştir')}
                         </Button>
                         <Button size="small" disabled={newCode.isPending || !!t.queue?.pending} onClick={() => t.status==='PAIRED' ? setReplacing(t) : newCode.mutate(t, { onSuccess: setPairing })} aria-label={translate('{name} için yeni kod', { name: t.name })}>
-                          {t.status === 'PAIRED' ? translate('Cihazı değiştir') : 'Yeni kod'}
+                          {t.status === 'PAIRED' ? translate('Cihazı değiştir') : translate('Yeni kod')}
                         </Button>
                         <Button size="small" color="error" onClick={() => setRevoking(t)} aria-label={translate('{name} terminalini kaldır', { name: t.name })}>
                           {translate('Kaldır')}
@@ -250,7 +250,7 @@ function CreateDialog(props: {
   onPairConflict(): void;
   onPairedHere(r: PosPairHereResponse): void;
 }) {
-  const [name, setName] = useState(props.mode === 'here' ? translate('Kasa bilgisayarı') : 'Kasa tableti');
+  const [name, setName] = useState(props.mode === 'here' ? translate('Kasa bilgisayarı') : translate('Kasa tableti'));
   const [code, enter] = useState('');
   const attach = useAccountMutation((api, body: object) => api.post('/pos/terminals/attach', body), POS_TERMINALS_INVALIDATE);
   const [activation, setActivation] = useState('');
@@ -271,7 +271,7 @@ function CreateDialog(props: {
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-term-create">{props.mode === 'here' ? translate('Bu cihazı terminal yap') : 'Terminal ekle'}</DialogTitle>
+        <DialogTitle id="pos-term-create">{props.mode === 'here' ? translate('Bu cihazı terminal yap') : translate('Terminal ekle')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2, overflowWrap: 'anywhere' }}>
             {props.businessName} ·
@@ -298,7 +298,7 @@ function CreateDialog(props: {
         <DialogActions>
           <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6) || (!!activation && activation.length !== 6)}>
-            {props.mode === 'here' ? translate('Terminal yap ve satış ekranını aç') : code ? 'Cihaz kodunu onayla' : activation ? translate('Cihazı eşle') : 'Ekle ve kod al'}
+            {props.mode === 'here' ? translate('Terminal yap ve satış ekranını aç') : code ? translate('Cihaz kodunu onayla') : activation ? translate('Cihazı eşle') : translate('Ekle ve kod al')}
           </Button>
         </DialogActions>
       </form>
@@ -503,7 +503,7 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
   const actions = (p: PosStaffRow) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
       <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={(p.hasPin ? translate('{ad} için PIN\'i yenile', { ad: p.name }) : translate('{ad} için PIN belirle', { ad: p.name }))}>
-        {p.hasPin ? "PIN'i yenile" : 'PIN belirle'}
+        {p.hasPin ? translate("PIN'i yenile") : translate('PIN belirle')}
       </Button>
       {p.hasPin && (
         <Button size="small" color="error" onClick={() => setClearing(p)} aria-label={translate('{name} PIN\'ini kaldır', { name: p.name })}>
@@ -533,7 +533,7 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
                 {pinState(p)}
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                {meta(p) || 'PIN belirlenmedi'}
+                {meta(p) || translate('PIN belirlenmedi')}
               </Typography>
               {p.locked && (
                 <Typography variant="body2" color="text.secondary">

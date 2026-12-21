@@ -40,7 +40,7 @@ function Bells({ branchId }: BranchProps) {
       {q.data?.buttons.map(b => <Row key={b.id}>
         <strong>{b.tableName} · {b.code}</strong>{b.label} · {t(callKinds[b.kind])} · {t('Son basış {tarih}', { tarih: date(b.lastPressedAt) })}
         <Button onClick={() => { edit(b.id); set({ code: b.code, kind: b.kind, label: b.label ?? '', tableId: b.tableId }); }}>{t('Düzenle')}</Button>
-        <Button onClick={() => save.run(a => a.patch('/pos/call-buttons/' + b.id, { archived: !b.archived }))}>{b.archived ? 'Geri al' : t('Arşivle')}</Button>
+        <Button onClick={() => save.run(a => a.patch('/pos/call-buttons/' + b.id, { archived: !b.archived }))}>{b.archived ? t('Geri al') : t('Arşivle')}</Button>
       </Row>)}
     </Section>
   </>;

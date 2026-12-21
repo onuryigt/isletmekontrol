@@ -15,13 +15,13 @@ type Model = {
 
 function recipientFor(model?: Model): string {
   if (!model) return '';
-  if (model.provider === 'openai' || model.provider === undefined) return 'OpenAI’a';
+  if (model.provider === 'openai' || model.provider === undefined) return t('OpenAI’a');
   if (model.feature === 'style') return '';
-  if (model.provider === 'claude') return 'Anthropic Claude hizmetine';
-  if (model.provider === 'gemini') return 'Google Gemini hizmetine';
+  if (model.provider === 'claude') return t('Anthropic Claude hizmetine');
+  if (model.provider === 'gemini') return t('Google Gemini hizmetine');
   if (!/^custom[1-5]$/.test(model.provider) || typeof model.providerName !== 'string' || !model.providerName.trim()
     || !Number.isSafeInteger(model.providerRevision) || (model.providerRevision ?? -1) < 0) return '';
-  return '«' + model.providerName.trim() + '» hizmetine';
+  return t('«{ad}» hizmetine', { ad: model.providerName.trim() });
 }
 export type SetupWallet = {
   demo?: boolean; enabled: boolean; reason: string | null; balance: number; low: boolean; period: string;
@@ -58,7 +58,7 @@ export function CreditHeader({ query }: { query: ReturnType<typeof useSetupWalle
     </Typography>}
     <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
       <Box sx={{ flex: '1 1 155px' }}>
-        <Typography variant="body2" color="text.secondary">{wallet.demo ? 'Deneme bakiyesi' : 'Ortak bakiye'} · {wallet.period}</Typography>
+        <Typography variant="body2" color="text.secondary">{wallet.demo ? t('Deneme bakiyesi') : t('Ortak bakiye')} · {wallet.period}</Typography>
         <Typography fontWeight={700} fontSize={20} sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {credits(wallet.balance)}
         </Typography>

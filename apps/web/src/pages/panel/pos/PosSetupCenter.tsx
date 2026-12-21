@@ -84,19 +84,19 @@ function steps(b: PosUnitBranch): Step[] {
     {
       slug: 'aktarim', title: translate('Eski kasadan geçiş'), keys: ['migration', 'customers'],
       help: translate('GoPOS için Kasa bağla ekranında şube anahtarını, storeGoId değerini ve kapanmış tek günü seçin. Önce önizlemeyi kontrol edin. Aktarılan satışlar rapora girer. Gün sonu tutmazsa devam etmeyin.'),
-      links: [[translate('Kasa bağla'), '/panel/kasa-merkezi'+branch+'&aktar=gopos', 'POS_HUB_MANAGE'], ['Mutabakat', '/panel/kasa-merkezi'+branch+'&sekme=mutabakat', 'POS_HUB_MANAGE'],
+      links: [[translate('Kasa bağla'), '/panel/kasa-merkezi'+branch+'&aktar=gopos', 'POS_HUB_MANAGE'], [translate('Mutabakat'), '/panel/kasa-merkezi'+branch+'&sekme=mutabakat', 'POS_HUB_MANAGE'],
         [translate('Aktarım günlüğü'), '/panel/kasa-merkezi'+branch+'&sekme=olaylar', 'POS_HUB_MANAGE']],
     },
     {
       slug: 'menu', title: translate('Menü ve fiyatlar'), keys: ['catalog', 'ai', 'qr', 'floor'],
       help: translate('Asistanda ürünlerinizi ekleyin. Yapay zekâ kapalıysa elle giriş yapabilirsiniz. QR menü için ürün görünürlüğünü, masa servisi için salonu kontrol edin.'),
-      links: [[translate('Menü asistanı'), POS_PATHS.catalog+unit+'&kurulum=1&sube='+encodeURIComponent(b.id)], ['Katalog', POS_PATHS.catalog+unit+'&sube='+encodeURIComponent(b.id)],
-        [translate('QR menü'), delivery+'menu'+branch], ['Salon ve masalar', POS_PATHS.floor+branch]],
+      links: [[translate('Menü asistanı'), POS_PATHS.catalog+unit+'&kurulum=1&sube='+encodeURIComponent(b.id)], [translate('Katalog'), POS_PATHS.catalog+unit+'&sube='+encodeURIComponent(b.id)],
+        [translate('QR menü'), delivery+'menu'+branch], [translate('Salon ve masalar'), POS_PATHS.floor+branch]],
     },
     {
       slug: 'ekip', title: translate('Personel ve terminal'), keys: ['staff', 'terminals'],
       help: translate('Satış ve tahsilat yetkisi olan her personele ayrı PIN tanımlayın. Deneme terminali oluşturun ve eşleme kodunu o cihazda girin. Süresi dolmuş kodu yenileyin. Çalışan bir kasanın bağlantısını kaldırmayın.'),
-      links: [[translate('Kişiler'), '/panel/kisiler', 'MEMBER_VIEW'], ['Terminal ve PIN', POS_PATHS.terminals+branch], ['Cihaz profilleri', POS_PATHS.settings+unit]],
+      links: [[translate('Kişiler'), '/panel/kisiler', 'MEMBER_VIEW'], [translate('Terminal ve PIN'), POS_PATHS.terminals+branch], [translate('Cihaz profilleri'), POS_PATHS.settings+unit]],
     },
     {
       slug: 'cihazlar', title: translate('Ödeme ve cihazlar'), keys: ['payments', 'printers', 'fiscal', 'caller'],
@@ -183,7 +183,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
   if (query.isPending) return <Loading label={translate('Şube ayarları kontrol ediliyor')} />;
   const r = query.data;
   const refresh = <Button startIcon={<RefreshIcon />} onClick={() => void query.refetch()} disabled={query.isFetching}>
-    {query.isFetching ? 'Kontrol ediliyor' : 'Yeniden kontrol et'}</Button>;
+    {query.isFetching ? translate('Kontrol ediliyor') : translate('Yeniden kontrol et')}</Button>;
   if (query.isError || !validReadiness(r,branch))
     return <Stack spacing={1}><ErrorAlert error={query.error}/><Alert severity="warning">{translate('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}</Alert>{refresh}</Stack>;
   const required = r.checks.filter(c => c.required);

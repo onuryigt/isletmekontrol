@@ -83,7 +83,7 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
     reset();
     if (isQr) setUrl('');
     else if (files.length + images.length > 4) return setError(t('En fazla dört fotoğraf seçebilirsiniz.'));
-    setProgress(isQr ? 'QR kod okunuyor…' : t('Fotoğraflar hazırlanıyor…'));
+    setProgress(isQr ? t('QR kod okunuyor…') : t('Fotoğraflar hazırlanıyor…'));
     try {
       if (isQr) {
         const link = await menuQr(files[0]);
@@ -145,7 +145,7 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
         helperText={url && !valid ? t('Kullanıcı adı veya parola içermeyen HTTPS bağlantısı girin.') : t('Adresi kontrol edin. QR fotoğrafı cihazınızda okunur.')} />}
       {source === 'text' ? <TextField label={t('Menü metni')} multiline minRows={4} maxRows={10} value={text} slotProps={{input:{readOnly: !!wallet?.demo}}}
         onChange={e => { setText(e.target.value); reset(); }} disabled={busy}
-        error={text.length > 30000} helperText={text.length + ' / 30000 karakter'} placeholder={t('Pideler\nKıymalı pide 250 TL')} /> : <>
+        error={text.length > 30000} helperText={t('{n} / 30000 karakter', { n: text.length })} placeholder={t('Pideler\nKıymalı pide 250 TL')} /> : <>
         <Button component="label" variant="outlined" disabled={busy || (!isQr && images.length >= 4)} sx={{ minHeight: 48 }}>
           {isQr ? t('QR fotoğrafını oku') : t('Menü fotoğrafı seç (') + images.length + '/4)'}
           <input hidden type="file" aria-label={isQr ? t('QR görseli') : t('Menü görselleri')} multiple={!isQr} accept="image/jpeg,image/png"

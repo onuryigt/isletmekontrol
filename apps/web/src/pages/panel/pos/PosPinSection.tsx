@@ -79,7 +79,7 @@ export function PosPinSection({ membershipId, name, self, active }: { membership
               }}
               sx={{ minHeight: 44 }}
             >
-              {s.hasPin ? "PIN'i yenile" : 'PIN belirle'}
+              {s.hasPin ? t("PIN'i yenile") : t('PIN belirle')}
             </Button>
             {s.hasPin && (
               <Button color="error" onClick={() => setClearing(true)} sx={{ minHeight: 44 }}>

@@ -50,7 +50,7 @@ import {
 import { t, tx } from '../../../i18n';
 
 type Status = ProductImportResult['rows'][number]['status'];
-const STATUS_LABEL: Record<Status, string> = { create: 'Eklenecek', exists: 'Zaten var', error: tx('Hatalı') };
+const STATUS_LABEL: Record<Status, string> = { create: tx('Eklenecek'), exists: tx('Zaten var'), error: tx('Hatalı') };
 const MAX_ROWS = 5000;
 
 const UNIT_HINT = tx('adet ya da kg');
@@ -189,7 +189,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
       <Box aria-live="polite" sx={{ mt: 1.5 }}>
         {(reading || (run.isPending && !preview)) && (
           <Typography variant="body2" role="status">
-            {reading ? 'Dosya okunuyor…' : t('Satırlar denetleniyor…')}
+            {reading ? t('Dosya okunuyor…') : t('Satırlar denetleniyor…')}
           </Typography>
         )}
         {table && !preview && (
@@ -248,7 +248,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
           )}
           <Tabs value={filter} onChange={(_, v: Status) => setFilter(v)} aria-label={t('İçe aktarma satırları')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1 }}>
             {(['create', 'exists', 'error'] as Status[]).map((s) => (
-              <Tab key={s} value={s} label={`${STATUS_LABEL[s]} (${preview.rows.filter((r) => r.status === s).length})`} />
+              <Tab key={s} value={s} label={`${t(STATUS_LABEL[s])} (${preview.rows.filter((r) => r.status === s).length})`} />
             ))}
           </Tabs>
           {shown.length === 0 ? (
@@ -257,7 +257,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
             </Typography>
           ) : (
             <TableContainer sx={{ maxHeight: 360 }}>
-              <Table size="small" stickyHeader aria-label={t('{STATUS_LABEL} ürün satırları', { STATUS_LABEL: STATUS_LABEL[filter] })}>
+              <Table size="small" stickyHeader aria-label={t('{durum} ürün satırları', { durum: t(STATUS_LABEL[filter]) })}>
                 <TableHead>
                   <TableRow>
                     <TableCell>{t('Satır')}</TableCell>
@@ -273,11 +273,11 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
                       <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.row}</TableCell>
                       <TableCell>
                         {r.name ?? '—'}
-                        {r.unit === 'KG' ? ' (kg)' : ''}
+                        {r.unit === 'KG' ? ' ' + t('(kg)') : ''}
                       </TableCell>
                       <TableCell>
                         {r.category ?? '—'}
-                        {r.newCategory ? ' · yeni' : ''}
+                        {r.newCategory ? ' · ' + t('yeni') : ''}
                       </TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                         {r.price === null ? '—' : fmtMoney(r.price)}
@@ -335,7 +335,7 @@ export function CatalogExportStep({ businessId }: { businessId: string }) {
           {busy === 'xlsx' ? t('Hazırlanıyor…') : t('Kataloğu Excel\'e aktar')}
         </Button>
         <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void download('csv')} disabled={!!busy} sx={{ minHeight: 44 }}>
-          {busy === 'csv' ? t('Hazırlanıyor…') : 'CSV olarak indir'}
+          {busy === 'csv' ? t('Hazırlanıyor…') : t('CSV olarak indir')}
         </Button>
       </Stack>
       <Box sx={{ mt: 1 }}>

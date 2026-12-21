@@ -27,7 +27,7 @@ function localHint(checks: Check[], trial: boolean) {
   if (!first) return trial
     ? { key: 'prova', text: t('Örnek bir satışla başlayın. İadeyi ve gün sonu tutarını aynı deneme hesabında doğrulayın.') }
     : { key: 'business', text: t('Önce seçili şubeyi kontrol edin ve ayarları yeniden sorgulayın.') };
-  const prefix = first.required ? t('Öncelik') : 'Ek kontrol';
+  const prefix = first.required ? t('Öncelik') : t('Ek kontrol');
   return { key: first.key, text: prefix + ' · ' + first.title + '. ' + first.detail };
 }
 
@@ -97,7 +97,7 @@ function Guide({ branchId, checks, steps, trial, go }: GuideProps) {
           <Typography component="h2" variant="h6" fontWeight={650}>{t('Kurulum asistanı')}</Typography>
           <Typography variant="body2" color="text.secondary">
             {enabled && quote.model
-              ? (wallet?.demo ? t('Örnek öneri') : quote.model.label) + ' · ' + quote.cost + (wallet?.demo ? ' deneme kredisi' : t(' kredi / öneri'))
+              ? (wallet?.demo ? t('Örnek öneri') : quote.model.label) + ' · ' + (wallet?.demo ? t('{n} deneme kredisi', { n: quote.cost }) : t('{n} kredi / öneri', { n: quote.cost }))
               : t('Şubenin kayıtlı ayarlarına göre ilerleyin.')}
           </Typography>
         </Box>

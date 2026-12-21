@@ -46,17 +46,17 @@ function Printers({ branchId, businessId }: BranchProps) {
       </Row>
       {branch !== branchId && <Alert severity="warning">{translate('Taşımada istasyon, köprü, yedek ve varsayılan seçimleri temizlenir. Ürün bağlantıları cihazla taşınır.')}</Alert>}
       {draft.kind === 'PRINTER' && <Row>
-        <Pick label={translate('Yazıcı tipi')} value={draft.deviceType} options={{ THERMAL: translate('Termal fiş'), LABEL: 'Etiket', DOT_MATRIX: translate('Nokta vuruşlu') }} onChange={deviceType => set({ ...draft, deviceType, isDefault: deviceType !== 'LABEL' && draft.isDefault })} />
+        <Pick label={translate('Yazıcı tipi')} value={draft.deviceType} options={{ THERMAL: translate('Termal fiş'), LABEL: translate('Etiket'), DOT_MATRIX: translate('Nokta vuruşlu') }} onChange={deviceType => set({ ...draft, deviceType, isDefault: deviceType !== 'LABEL' && draft.isDefault })} />
         <Pick label={translate('Bağlantı')} value={draft.connection} options={translatedOptions(connections, translate)} onChange={connection => set({ ...draft, connection })} />
         {draft.connection === 'NETWORK' && <>
           <TextField size="small" label={translate('IP veya cihaz adı')} value={draft.host} onChange={e => set({ ...draft, host: e.target.value })} />
           <Count label={translate('Port')} max={65535} value={draft.port} onChange={port => set({ ...draft, port })} />
         </>}
         {draft.connection === 'USB' && <TextField size="small" label={translate('USB adı')} value={draft.usbName} onChange={e => set({ ...draft, usbName: e.target.value })} />}
-        {draft.connection !== 'CLOUD' && <Pick label={translate('Köprü terminali')} value={draft.bridgeTerminalId} empty="Otomatik" options={names(terminals.data)} onChange={bridgeTerminalId => set({ ...draft, bridgeTerminalId })} />}
+        {draft.connection !== 'CLOUD' && <Pick label={translate('Köprü terminali')} value={draft.bridgeTerminalId} empty={translate("Otomatik")} options={names(terminals.data)} onChange={bridgeTerminalId => set({ ...draft, bridgeTerminalId })} />}
         <Pick label={translate('Sütun')} value={String(draft.columns)} options={{ 32: '32', 42: '42', 48: '48' }} onChange={v => set({ ...draft, columns: +v })} />
         <Count label={translate('Kopya')} value={draft.copies} max={5} onChange={copies => set({ ...draft, copies })} />
-        <Pick label={translate('Yedek yazıcı')} empty="Yok" value={draft.backupPrinterId} options={others(id)} onChange={backupPrinterId => set({ ...draft, backupPrinterId })} />
+        <Pick label={translate('Yedek yazıcı')} empty={translate("Yok")} value={draft.backupPrinterId} options={others(id)} onChange={backupPrinterId => set({ ...draft, backupPrinterId })} />
         {draft.deviceType !== 'LABEL' && <Check label={translate('Varsayılan')} value={draft.isDefault} onChange={isDefault => set({ ...draft, isDefault })} />}
       </Row>}
       {problem && <Alert severity="warning">{problem}</Alert>}
@@ -73,7 +73,7 @@ function Printers({ branchId, businessId }: BranchProps) {
         };
         if (id) await a.patch(endpoint + id, body); else await a.post('/pos/printers', body);
         reset();
-      }, id ? translate('Cihaz güncellendi.') : draft.kind === 'KDS' ? translate('Mutfak ekranı oluşturuldu.') : translate('Yazıcı oluşturuldu.'))}>{id ? 'Kaydet' : translate('Oluştur')}</Button>
+      }, id ? translate('Cihaz güncellendi.') : draft.kind === 'KDS' ? translate('Mutfak ekranı oluşturuldu.') : translate('Yazıcı oluşturuldu.'))}>{id ? translate('Kaydet') : translate('Oluştur')}</Button>
         {id && <Button onClick={reset}>{translate('Vazgeç')}</Button>}</Row>
     </Section>
     {save.feedback}
@@ -142,7 +142,7 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
       <Row>
         <Pick label={translate('Terminal')} value={t.id} options={options} onChange={v => { select(v); edit(undefined); }} />
         <Pick label={translate('Varsayılan fiş yazıcısı')} value={current?.id ?? ''} options={names(bills)} empty={translate('Şube varsayılanı')} onChange={v => edit({ ...t, billPrinterId: v || null })} />
-        <Pick label={translate('Yazdırma köprüsü')} value={t.printBridgeId && options[t.printBridgeId] ? t.printBridgeId : ''} options={names(terminals.filter(row => row.id !== t.id))} empty="Otomatik" onChange={v => edit({ ...t, printBridgeId: v || null })} />
+        <Pick label={translate('Yazdırma köprüsü')} value={t.printBridgeId && options[t.printBridgeId] ? t.printBridgeId : ''} options={names(terminals.filter(row => row.id !== t.id))} empty={translate("Otomatik")} onChange={v => edit({ ...t, printBridgeId: v || null })} />
         <Check label={translate('Ödeme yöntemi izin verirse çekmeceyi aç')} value={t.paymentDrawerEnabled} onChange={paymentDrawerEnabled => edit({ ...t, paymentDrawerEnabled })} />
       </Row>
       <Row>
@@ -157,7 +157,7 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
           paymentDrawerEnabled: t.paymentDrawerEnabled,
         });
         edit(undefined);
-      }, 'Terminal tercihleri kaydedildi.')}>{translate('Terminal tercihlerini kaydet')}</Button>
+      }, translate('Terminal tercihleri kaydedildi.'))}>{translate('Terminal tercihlerini kaydet')}</Button>
     </>}
   </Section>;
 }

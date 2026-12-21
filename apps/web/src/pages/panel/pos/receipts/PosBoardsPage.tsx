@@ -121,7 +121,7 @@ function Boards({ branchId, businessId }: BranchProps) {
             soundVolume: b.soundVolume ?? 80, soundRepeat: b.soundRepeat ?? 1 });
         }}>{t('Düzenle')}</Button>
         <Button onClick={() => { if (window.confirm(t('Eski bağlantı geçersiz olacak. Yenilensin mi?'))) void save.run(async a => show(await a.post<Address>(path + '/' + b.id + '/rotate-key'))); }}>{t('Bağlantıyı yenile')}</Button>
-        <Button color="error" onClick={() => { if (window.confirm('Ekran silinsin mi?')) void save.run(async a => { await a.patch(path + '/' + b.id, { archived: true }); show(undefined); }); }}>{t('Sil')}</Button>
+        <Button color="error" onClick={() => { if (window.confirm(t('Ekran silinsin mi?'))) void save.run(async a => { await a.patch(path + '/' + b.id, { archived: true }); show(undefined); }); }}>{t('Sil')}</Button>
       </Row>)}
     </Section>
     <Section tour="pos-numarator-form" title={id ? t('Ekranı düzenle') : t('Numaratör ekle')}>
@@ -158,7 +158,7 @@ function Boards({ branchId, businessId }: BranchProps) {
               <input hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label={t('Pano logosu seçin')} onChange={e => {
                 const file = e.target.files?.[0]; e.target.value = '';
                 if (!file) return;
-                if (file.size > 1024 * 1024) { setHint('Logo en fazla 1 MB olabilir.'); return; }
+                if (file.size > 1024 * 1024) { setHint(t('Logo en fazla 1 MB olabilir.')); return; }
                 const form = new FormData(); form.append('file', file);
                 void save.run(async a => { await a.upload(path + '/' + id + '/logo', form); set(d => ({ ...d, showLogo: true })); }, t('Pano logosu yüklendi.'));
               }} />
