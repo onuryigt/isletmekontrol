@@ -10,13 +10,14 @@ import { useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { type PurchasingMeta, usePurchasingMeta } from '../../../lib/purchasing';
 import { OrdersTab } from './OrdersTab';
+import { ReceiveTab } from './ReceiveTab';
 import { RequestsTab } from './RequestsTab';
 import { SettingsTab } from './SettingsTab';
 import { SuggestionsTab } from './SuggestionsTab';
 import { SummaryTab } from './SummaryTab';
 import { SuppliersTab } from './SuppliersTab';
 
-export type TabKey = 'ozet' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'ayarlar';
+export type TabKey = 'ozet' | 'teslim' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'ayarlar';
 
 /** Sekmelerin paylaştığı kapsam: seçili işletme ve şube, sekme ve süzgeç geçişi. */
 export interface PurchasingCtx {
@@ -31,6 +32,7 @@ export interface PurchasingCtx {
 
 const TAB_LABELS: Record<TabKey, string> = {
   ozet: 'Özet',
+  teslim: 'Teslim alınacaklar',
   talepler: 'Talepler',
   siparisler: 'Siparişler',
   oneri: 'Sipariş önerisi',
@@ -51,6 +53,8 @@ export default function PurchasingPage() {
     const t: TabKey[] = [];
     // Özet, öneri ve karne fiyat görme (stok görme ya da yönetimi) ister.
     if (meta.can.prices) t.push('ozet');
+    // Mal kabul eden (stok girişi izni): beklenen güne göre teslim listesi ve tedarikçi teslim günleri (fiyatsız).
+    if (meta.can.receive) t.push('teslim');
     t.push('talepler', 'siparisler');
     if (meta.can.prices) t.push('oneri', 'tedarikciler');
     if (meta.businesses.some((b) => b.canManage)) t.push('ayarlar');
@@ -175,6 +179,7 @@ export default function PurchasingPage() {
       </Tabs>
       <Box role="tabpanel" id={`satin-alma-panel-${tab}`} aria-labelledby={`satin-alma-sekme-${tab}`}>
         {tab === 'ozet' && <SummaryTab ctx={ctx} />}
+        {tab === 'teslim' && <ReceiveTab ctx={ctx} />}
         {tab === 'talepler' && <RequestsTab ctx={ctx} />}
         {tab === 'siparisler' && <OrdersTab ctx={ctx} />}
         {tab === 'oneri' && <SuggestionsTab ctx={ctx} />}

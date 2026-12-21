@@ -98,6 +98,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "support_messages" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_support_tickets(text, text, int, int), platform_support_ticket_account(uuid) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION support_ticket_account(uuid) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_product_feedback(text, text, text, int, int), platform_product_feedback_account(uuid) TO ${r}`,
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
       // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,

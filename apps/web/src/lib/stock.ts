@@ -186,6 +186,8 @@ export interface LevelRow {
   category: { id: string; name: string };
   unit: UnitRef;
   displayUnit: UnitRef | null;
+  /** Alış birimi: son stok girişindeki birim (stok biriminden farklıysa). */
+  purchaseUnit?: UnitRef | null;
   criticalLevel: number | null;
   maxLevel: number | null;
   lastCost: number | null;
@@ -521,6 +523,19 @@ export function mapImportRows(table: (string | number | null)[][], columns: { ke
     .filter((r) => r.some((c) => c !== null && String(c).trim() !== ''))
     .map((r) => Object.fromEntries([...index.entries()].map(([key, i]) => [key, r[i] ?? null])));
   return { rows, missing: columns.filter((c) => !index.has(c.key)).map((c) => c.header), unknown };
+}
+
+/** Başlık satırından sütun tahmini (sütun eşleme seçicisinin başlangıcı): alan anahtarı → sütun sırası. */
+export function guessImportColumns(head: (string | number | null)[], columns: { key: string; header: string }[]): { index: Map<string, number>; unknown: string[] } {
+  const norm = (v: unknown) => String(v ?? '').trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+  const index = new Map<string, number>();
+  const unknown: string[] = [];
+  head.forEach((h, i) => {
+    const col = columns.find((c) => !index.has(c.key) && (norm(c.header) === norm(h) || norm(c.key) === norm(h)));
+    if (col) index.set(col.key, i);
+    else if (norm(h)) unknown.push(String(h));
+  });
+  return { index, unknown };
 }
 
 /** İçe aktarma raporu (CSV): satır, sonuç ve açıklama. */

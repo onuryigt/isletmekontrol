@@ -8,6 +8,8 @@ import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
 import GradingIcon from '@mui/icons-material/GradingOutlined';
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
+import ForumIcon from '@mui/icons-material/ForumOutlined';
+import LightbulbIcon from '@mui/icons-material/LightbulbOutlined';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import NotificationsIcon from '@mui/icons-material/NotificationsNoneOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
@@ -337,6 +339,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
+      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'], models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
       { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE', section: 'İletişim' },
     ],
   },
@@ -347,11 +350,11 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: <ReceiptLongIcon />,
     within: 'muhasebe',
     items: [
-      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Günlük hesap', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyonlar gün sonu ödeme yöntemi toplam' },
+      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Hesaplar', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'günlük hesap günlük özet adisyonlar gün sonu ödeme yöntemi toplam kdv' },
       { to: `${POS_PATHS.paymentReports}?sekme=satilan-urunler`, label: 'Satılan ürünler', icon: <FormatListBulletedIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyon satırları ürün satış' },
       { to: `${POS_PATHS.paymentReports}?sekme=odemeler`, label: 'Ödemeler', icon: <PaymentsIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'tahsilat kart nakit ödeme listesi' },
       { to: `${POS_PATHS.paymentReports}?sekme=tutar-hatali`, label: 'Tutar hatalı', icon: <ErrorOutlineIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'hatalı adisyon ödeme farkı uyuşmayan' },
-      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Hesaplar', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
+      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Cari bakiyeleri', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
     ],
   },
   {
@@ -383,6 +386,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
       { to: EBELGE_PATHS.incoming, label: 'e-Belge', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS },
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
+      { to: EBELGE_PATHS.batch, label: 'Toplu fatura okuma', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS, keywords: 'fiş fotoğraf pdf xml toplu yükleme okuma' },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/muhasebe-kapanisi', label: 'Muhasebe kapanışı', icon: <CalculateIcon />, anyOf: FINANCE_READERS },
       { to: TREASURY_PATHS.bank, label: 'Banka hesapları', icon: <AccountBalanceIcon />, anyOf: TREASURY_READERS },
@@ -425,6 +429,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, permission: 'LOYALTY_MANAGE' },
     ],
   },
   {
@@ -496,6 +501,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/yenilikler', label: 'Yenilikler', icon: <NewReleasesIcon />, badge: 'releaseNotes', keywords: 'sürüm notu değişiklik yeni özellik' },
       { to: '/panel/yardim', label: 'Yardım', icon: <HelpOutlineIcon />, keywords: 'destek soru sss' },
       { to: '/panel/destek', label: 'Destek talepleri', icon: <SupportAgentIcon />, permission: 'SUPPORT_CREATE' },
+      { to: '/panel/oneriler', label: 'Öneri ve geri bildirim', icon: <LightbulbIcon />, keywords: 'öneri fikir geri bildirim hata istek' },
       { to: '/panel/indirme', label: 'İndirme merkezi', icon: <DownloadForOfflineIcon />, keywords: 'uygulama indir kurulum windows android apk kasa telefon personel' },
     ],
   },

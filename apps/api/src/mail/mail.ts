@@ -34,7 +34,18 @@ export interface MailMessage {
   html?: string;
   /** Bu iletiye özel yanıt adresi (ör. destek talebi); yoksa `MAIL_REPLY_TO`. */
   replyTo?: string;
+  /** İsteğe bağlı dosya ekleri (ör. rapor aboneliğinde XLSX). */
+  attachments?: MailAttachment[];
 }
+
+export interface MailAttachment {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
+/** Sağlayıcıların toplam ek sınırının altında kalmak için üst sınır (bayt). */
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
 export interface MailSender {
   /** Sürücü adı: log, none, smtp, resend, postmark, brevo, memory. */

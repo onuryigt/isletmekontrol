@@ -98,6 +98,32 @@ export interface RecipeStep {
   note: string | null;
 }
 
+export interface StepChange {
+  kind: 'added' | 'removed' | 'changed';
+  name: string;
+  details: string[];
+}
+
+export const STEP_CHANGE: Record<StepChange['kind'], { label: string; tone: 'success' | 'error' | 'warning' }> = {
+  added: { label: 'Eklendi', tone: 'success' },
+  removed: { label: 'Silindi', tone: 'error' },
+  changed: { label: 'Değişti', tone: 'warning' },
+};
+
+/** Süre farkı: "+15 dk" (gecikme) ya da "−10 dk" (erken); 0 ise "planda". */
+export function fmtDiff(min: number | null | undefined): string {
+  if (min === null || min === undefined) return '–';
+  if (min === 0) return 'planda';
+  return `${min > 0 ? '+' : '−'}${fmtMinutes(Math.abs(min))}`;
+}
+
+export interface FromMenuOptions {
+  canCreate: boolean;
+  canLink: boolean;
+  menus: { id: string; name: string; category: string | null; lines: { productId: string; productName: string; quantity: number; unit: string }[] }[];
+  cards: { id: string; name: string; unit: string }[];
+}
+
 export interface WorkOrderStep {
   id: string;
   stepNo: number;
@@ -105,6 +131,12 @@ export interface WorkOrderStep {
   line: { id: string; name: string } | null;
   plannedMinutes: number;
   actualMinutes: number | null;
+  /** Adım sürerken iş emrinin durduğu süre. */
+  pausedMinutes: number | null;
+  /** Gerçek − planlanan; artı gecikme. */
+  diffMinutes: number | null;
+  /** Süren adım: süreler o ana kadar. */
+  live: boolean;
   status: StepStatus;
   statusLabel: string;
   startedAt: string | null;
@@ -189,6 +221,7 @@ export interface RecipeVersion {
   lines: VersionLine[];
   /** null: sürüm adımları değiştirmiyor. */
   steps: RecipeStep[] | null;
+  stepChanges: StepChange[] | null;
   changeNote: string;
   submittedByName: string | null;
   submittedAt: string;
@@ -244,7 +277,7 @@ export interface WorkOrder {
   outputWarehouse: { id: string; name: string };
   /** Ürün başka şubenin deposuna giriyorsa o şube. */
   outputBranch: { id: string; name: string } | null;
-  steps: { total: number; closed: number; current: string | null } | null;
+  steps: { total: number; closed: number; current: string | null; plannedMinutes: number; actualMinutes: number; diffMinutes: number | null } | null;
   plannedDate: string;
   plannedQuantity: number;
   producedQuantity: number;
@@ -434,6 +467,7 @@ export const PRODUCTION_INVALIDATE = [
   'production-recipes',
   'production-requirement',
   'production-versions',
+  'production-from-menu',
   'production-pending',
   'production-categories',
   'production-lines',
@@ -458,6 +492,8 @@ export const useProductionRecipes = (businessId: string | undefined, archived = 
   useQ<RecipeList>('production-recipes', `/production/recipes${stockQs({ businessId, archived })}`, !!businessId, true);
 export const useRequirement = (recipeId: string, warehouseId: string, quantity: number | null) =>
   useQ<Requirement>('production-requirement', `/production/recipes/${recipeId}/requirement${stockQs({ warehouseId, quantity })}`, !!recipeId && !!warehouseId && !!quantity && quantity > 0, true);
+export const useFromMenuOptions = (businessId: string | undefined, enabled: boolean) =>
+  useQ<FromMenuOptions>('production-from-menu', `/production/recipes/from-menu/options?businessId=${businessId}`, !!businessId && enabled);
 export const useVersions = (recipeId: string | null) => useQ<VersionList>('production-versions', `/production/recipes/${recipeId}/versions`, !!recipeId);
 export const usePendingVersions = (businessId: string | undefined) =>
   useQ<{ items: PendingVersion[] }>('production-pending', `/production/versions/pending${stockQs({ businessId })}`, !!businessId);

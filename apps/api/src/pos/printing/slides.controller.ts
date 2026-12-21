@@ -2,13 +2,13 @@
 import { Body, CallHandler, Controller, Delete, ExecutionContext, Get, Injectable, NestInterceptor, Param, ParseUUIDPipe, Patch, PayloadTooLargeException, Post, Put, Query, Res, Type, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsInt, IsOptional, IsString, IsUUID, MaxLength, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Max, Min, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
 import { Observable } from 'rxjs';
 
 import { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
-import { MAX_SLIDE_VIDEO_BYTES, PosSlidesService, SLIDE_DURATION, type SlideUpload } from './slides.service';
+import { MAX_SLIDE_VIDEO_BYTES, PosSlidesService, SLIDE_DURATION, SLIDE_SCREENS, type SlideScreen, type SlideUpload } from './slides.service';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -41,6 +41,8 @@ class SlideFieldsDto {
   @IsOptional() @Transform(num) @IsInt() @Min(SLIDE_DURATION.min) @Max(SLIDE_DURATION.max) durationSec?: number;
   @IsOptional() @ValidateIf(nullable) @IsDateString() startsAt?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsDateString() endsAt?: string | null;
+  /** Müşteri ekranı (PAY), kiosk (KIOSK) ya da ikisi (BOTH). */
+  @IsOptional() @IsIn(SLIDE_SCREENS) screen?: SlideScreen;
 }
 
 export class SlideUploadQueryDto extends SlideFieldsDto {

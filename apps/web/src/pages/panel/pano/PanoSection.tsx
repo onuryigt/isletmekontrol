@@ -17,7 +17,7 @@ import { SectionCard, StatTile, type Status, StatusBadge } from '../../../compon
 import { useDs } from '../../../design/ds';
 import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
-import { useInvoices, useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
+import { useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
@@ -278,7 +278,22 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
 
 function StockCard({ branchId, filter, range }: { branchId?: string; filter: PanoFilter; range: { from: string; to: string } | null }) {
   const { data: access } = useAccess();
+  const stockModule = moduleOn(access, 'STOCK');
   const q = useStockOverview({ branchId });
+  // Stok modülü kapalıysa kart gizlenmez: neden boş olduğu ve nereden açılacağı söylenir.
+  if (!stockModule)
+    return (
+      <SectionCard title="Stok nabzı" padding={2}>
+        <Typography variant="body2" color="text.secondary">
+          Stok modülü kapalı. Satış, zayi ve ikramın maliyetini görmek için modülü açın.
+        </Typography>
+        {can(access, 'BUSINESS_UPDATE') && (
+          <Link component={RouterLink} to="/panel/ayarlar/moduller" underline="hover" sx={{ fontSize: 14 }}>
+            Modülleri yönet
+          </Link>
+        )}
+      </SectionCard>
+    );
   if (q.error && isMissing(q.error)) return null;
   const s = q.data;
   if (!s) return null;
@@ -317,25 +332,23 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
   );
 }
 
-function InvoiceCard({ branchId }: { branchId?: string }) {
+/**
+ * Fatura durumu (ödenecek, tahsil edilecek, vadesi geçmiş, onay bekleyen).
+ * Eskiden ayrı "Faturalar" kartıydı ve son faturaları da listeliyordu; aynı
+ * faturalar "Son muhasebe kayıtları" kartında da çıktığı için liste oradan,
+ * durum şeridi bu kartın başında gösterilir.
+ */
+function InvoiceSummaryStrip({ branchId }: { branchId?: string }) {
   const summary = useInvoiceSummary({ branchId });
-  const list = useInvoices({ branchId }, !!summary.data);
   if (summary.error && isMissing(summary.error)) return null;
   const s = summary.data;
   if (!s) return null;
-  const recent = [...(list.data?.items ?? [])].sort((a, b) => b.documentDate.localeCompare(a.documentDate)).slice(0, 5);
   return (
-    <SectionCard
-      title="Faturalar"
-      subtitle={`Ödenecek ${fmtMoneyWhole(s.payable)} · tahsil edilecek ${fmtMoneyWhole(s.receivable)}`}
-      action={
-        <Link component={RouterLink} to="/panel/finans/faturalar" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-          Bütün faturalar
-        </Link>
-      }
-      padding={2}
-    >
-      <Stack direction="row" spacing={1} sx={{ mb: 1 }} useFlexGap flexWrap="wrap">
+    <Box aria-label="Fatura durumu" role="group" sx={{ mb: 1.5 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
+        Ödenecek <Box component="span" sx={num}>{fmtMoneyWhole(s.payable)}</Box> · tahsil edilecek <Box component="span" sx={num}>{fmtMoneyWhole(s.receivable)}</Box>
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         {s.overduePayable.count > 0 && (
           <Link component={RouterLink} to="/panel/finans/faturalar?vade=OVERDUE" underline="none">
             <StatusBadge status="critical" label={`${s.overduePayable.count} vadesi geçmiş · ${fmtMoneyWhole(s.overduePayable.amount)}`} />
@@ -348,21 +361,7 @@ function InvoiceCard({ branchId }: { branchId?: string }) {
         )}
         {s.soonPayable.count > 0 && <StatusBadge status="info" label={`${s.dueSoonDays} gün içinde ${s.soonPayable.count} ödeme`} />}
       </Stack>
-      {recent.map((i) => (
-        <Stack key={i.id} direction="row" justifyContent="space-between" sx={{ py: 0.5, fontSize: 14 }}>
-          <Link component={RouterLink} to={`/panel/finans/faturalar?belge=${i.id}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
-            {i.partyName}
-            <Box component="span" sx={{ color: 'text.secondary' }}>
-              {' '}
-              · {i.documentNo} · {fmtDate(i.documentDate)}
-            </Box>
-          </Link>
-          <Box component="span" sx={{ ...num, ml: 1 }}>
-            {fmtMoneyWhole(i.grandTotal)}
-          </Box>
-        </Stack>
-      ))}
-    </SectionCard>
+    </Box>
   );
 }
 
@@ -432,7 +431,8 @@ function PeriodContent() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const d = period.data;
   const salesOn = moduleOn(access, 'SALES') && can(access, 'SALES_VIEW');
-  const stockOn = can(access, 'STOCK_VIEW');
+  // Stok modülü kapalıyken de kart ("stok kapalı" notuyla) modülü açabilecek kişiye görünür.
+  const stockOn = can(access, 'STOCK_VIEW') || (!moduleOn(access, 'STOCK') && can(access, 'BUSINESS_UPDATE'));
   const ledgerOn = canAny(access, LEDGER_READERS);
   const missing = period.error && isMissing(period.error);
   const range = d ? { from: d.period.from, to: d.period.to } : values.bas && values.bit ? { from: values.bas, to: values.bit } : null;
@@ -492,14 +492,9 @@ function PeriodContent() {
             <StockCard branchId={branchId} filter={filter} range={range} />
           </Card>
         )}
-        {ledgerOn && (
-          <Card>
-            <InvoiceCard branchId={branchId} />
-          </Card>
-        )}
         {ledgerOn || canAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']) ? (
           <Card>
-            <RecentEntriesCard branchId={branchId} multiBranch={multiBranch} />
+            <RecentEntriesCard branchId={branchId} multiBranch={multiBranch} summary={ledgerOn ? <InvoiceSummaryStrip branchId={branchId} /> : null} />
           </Card>
         ) : null}
         {can(access, 'LEAVE_APPROVE') && (

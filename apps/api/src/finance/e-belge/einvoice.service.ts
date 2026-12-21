@@ -19,6 +19,9 @@ import { ConvertDto, EInvoicePaymentType, EInvoiceSettingsDto, IncomingQueryDto,
 import { EINVOICE_PROVIDERS, EInvoiceCredentials, EInvoiceProvider, EInvoiceProviderError } from './einvoice-provider';
 import { DECISION_STATUS, isCommercial, remainingMs, RESPONSE_WINDOW_DAYS, respondBlock, responseDeadline, revertBlock } from './einvoice-response';
 import { INVOICE_READER, InvoiceReader, InvoiceReaderError } from './invoice-reader';
+import { CsvColumn } from '../../reports/csv';
+import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.service';
+import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
 
@@ -104,6 +107,44 @@ function draftTotal(lines: InvoiceDraftLine[], discount: number) {
     lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount })),
     { discount },
   ).grandTotal;
+}
+
+const INCOMING_EXPORT_LIMIT = 5000;
+const STATUS_LABEL: Record<string, string> = { NEW: 'Aktarılmadı', CONVERTED: 'Aktarıldı', IGNORED: 'Yok sayıldı' };
+const RESPONSE_LABEL: Record<string, string> = { NONE: 'Yanıt yok', ACCEPTED: 'Kabul', REJECTED: 'Ret' };
+const INVOICE_STATUS_LABEL: Record<string, string> = { DRAFT: 'Taslak', PENDING: 'Onay bekliyor', APPROVED: 'Onaylı', REJECTED: 'Reddedildi', CANCELLED: 'İptal' };
+const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : '');
+
+/** Gelen kutusu dökümünün sütunları (yanıt son günü ve kalan gün dahil). */
+export function incomingExportColumns(now: Date): CsvColumn<{ r: Omit<IncomingRow, 'xml' | 'lines'>; v: { partyName?: string | null; invoiceStatus?: string | null } }>[] {
+  return [
+    { header: 'Fatura tarihi', value: ({ r }) => ymd(r.issueDate) },
+    { header: 'Belge no', value: ({ r }) => r.documentNo },
+    { header: 'ETTN', value: ({ r }) => r.uuid },
+    { header: 'Gönderen', value: ({ r }) => r.senderName },
+    { header: 'Gönderen VKN', value: ({ r }) => r.senderTaxId },
+    { header: 'Senaryo', value: ({ r }) => r.profile ?? '' },
+    { header: 'Tür', value: ({ r }) => r.typeCode ?? '' },
+    { header: 'KDV hariç (TL)', value: ({ r }) => r.lineTotal / 100 },
+    { header: 'KDV (TL)', value: ({ r }) => r.taxTotal / 100 },
+    { header: 'Ödenecek (TL)', value: ({ r }) => r.payableAmount / 100 },
+    { header: 'Para birimi', value: ({ r }) => r.currency },
+    { header: 'Ödeme şekli', value: ({ r }) => r.paymentMeans ?? '' },
+    { header: 'Durum', value: ({ r }) => STATUS_LABEL[r.status] ?? r.status },
+    { header: 'Tedarikçi kartı', value: ({ v }) => v.partyName ?? '' },
+    { header: 'Alış faturası', value: ({ v }) => (v.invoiceStatus ? (INVOICE_STATUS_LABEL[v.invoiceStatus] ?? v.invoiceStatus) : '') },
+    { header: 'Yanıt', value: ({ r }) => RESPONSE_LABEL[r.responseStatus] ?? r.responseStatus },
+    { header: 'Yanıt son günü', value: ({ r }) => ymd(responseDeadline(r.profile, r.createdAt)) },
+    {
+      header: 'Yanıta kalan gün',
+      value: ({ r }) => {
+        const ms = remainingMs(r.profile, r.createdAt, r.responseStatus, now);
+        return ms === null ? '' : Math.max(0, Math.ceil(ms / DAY_MS));
+      },
+    },
+    { header: 'Gelen kutusuna giriş', value: ({ r }) => ymd(r.createdAt) },
+    { header: 'Kaynak', value: ({ r }) => (r.source === 'UPLOAD' ? 'Elle XML' : (r.provider ?? 'Entegratör')) },
+  ];
 }
 
 @Injectable()
@@ -519,6 +560,10 @@ export class EInvoiceService {
   }
 
   list(access: Access, q: IncomingQueryDto) {
+    return this.listOrWhere(access, q, false);
+  }
+
+  private listOrWhere(access: Access, q: IncomingQueryDto, exportOnly: boolean) {
     requireAny(access, EINVOICE_READERS);
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, q.businessId);
@@ -543,6 +588,7 @@ export class EInvoiceService {
       };
       const byStatus: Prisma.IncomingEInvoiceWhereInput = status === 'ALL' ? base : { ...base, status };
       const where: Prisma.IncomingEInvoiceWhereInput = q.response ? { AND: [byStatus, responseWhere[q.response]] } : byStatus;
+      if (exportOnly) return { where } as never;
       const [total, rows, groups, responseGroups, awaitingCount] = await Promise.all([
         tx.incomingEInvoice.count({ where }),
         tx.incomingEInvoice.findMany({
@@ -973,6 +1019,54 @@ export class EInvoiceService {
         },
       });
       return (await this.views(tx, [await this.load(tx, id)]))[0];
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Gelen kutusunu dışa aktarma
+  // -------------------------------------------------------------------------
+
+  /**
+   * Gelen kutusunu listedeki süzgeçlerle Excel ya da CSV olarak verir. Excel
+   * dosyasında ikinci sayfa kalemlerdir; her belgede yanıt son günü ve kalan
+   * gün, aktarılan faturanın durumu yazılır.
+   */
+  async exportIncoming(access: Access, q: IncomingQueryDto, format: 'csv' | 'xlsx' = 'xlsx'): Promise<ExportFile> {
+    const { where } = (await this.listOrWhere(access, q, true)) as unknown as { where: Prisma.IncomingEInvoiceWhereInput };
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.incomingEInvoice.findMany({
+        where,
+        orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }],
+        take: INCOMING_EXPORT_LIMIT + 1,
+        omit: { xml: true },
+        include: { lines: { orderBy: { sortOrder: 'asc' } } },
+      });
+      const truncated = rows.length > INCOMING_EXPORT_LIMIT;
+      const list = rows.slice(0, INCOMING_EXPORT_LIMIT);
+      const views = await this.views(tx, list as never);
+      const now = new Date();
+      const data = list.map((r, i) => ({ r, v: views[i] as { supplierName?: string | null; partyName?: string | null; invoiceStatus?: string | null } & Record<string, unknown> }));
+      const columns: CsvColumn<(typeof data)[number]>[] = incomingExportColumns(now);
+      await audit(tx, access, { action: 'einvoice.incoming_exported', entityType: 'BUSINESS', entityId: q.businessId, meta: { rows: list.length, status: q.status ?? 'NEW', response: q.response ?? null, format, truncated } });
+      const base = `gelen-e-faturalar-${now.toISOString().slice(0, 10)}`;
+      if (format === 'csv') return exportFile(base, 'Gelen e-Faturalar', 'csv', columns, data, { businessId: q.businessId, truncated });
+      const lineRows: XlsxCell[][] = [
+        ['Belge no', 'Gönderen', 'Sıra', 'Kalem', 'Satıcı kodu', 'Barkod', 'Miktar', 'Birim', 'Birim fiyat (TL)', 'İskonto (TL)', 'KDV %', 'Tutar (TL)'],
+        ...list.flatMap((r) =>
+          r.lines.map((l, i) => [r.documentNo, r.senderName, i + 1, l.name, l.sellerCode ?? '', l.barcode ?? '', Number(l.quantity), l.unit, Number(l.unitPrice) / 100, l.discount / 100, l.vatRate, l.lineTotal / 100] as XlsxCell[]),
+        ),
+      ];
+      const head: XlsxCell[][] = [columns.map((c) => c.header), ...data.map((d) => columns.map((c) => c.value(d) as XlsxCell))];
+      if (truncated) head.push([], [`Süzgece uyan ${INCOMING_EXPORT_LIMIT} belgeden fazlası var; yalnız en yeni ${INCOMING_EXPORT_LIMIT} belge alındı. Tarih aralığını daraltın.`]);
+      return {
+        filename: `${base}.xlsx`,
+        mime: XLSX_MIME,
+        body: buildXlsx([
+          { name: 'Gelen e-Faturalar', rows: head, widths: columns.map((c) => Math.max(12, c.header.length + 4)) },
+          { name: 'Kalemler', rows: lineRows, widths: [18, 28, 6, 34, 14, 16, 10, 10, 14, 12, 8, 14] },
+        ]),
+        meta: { businessId: q.businessId, rows: list.length, lines: lineRows.length - 1, format: 'xlsx', truncated },
+      };
     });
   }
 

@@ -6,10 +6,12 @@
  */
 import { Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
+import { useSession } from '../../../lib/session';
+import { connectLive } from '../../pos/liveStream';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDate, fmtMoneyWhole } from '../../../lib/format';
@@ -268,7 +270,7 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
 
 export const entryHref = (e: RecentEntry) => (e.source === 'EXPENSE' ? '/panel/finans/giderler' : `/panel/finans/faturalar?belge=${e.id}`);
 
-export function RecentEntriesCard({ branchId, multiBranch }: { branchId?: string; multiBranch: boolean }) {
+export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId?: string; multiBranch: boolean; summary?: ReactNode }) {
   const ds = useDs();
   const q = useRecentEntries(branchId);
   if (q.error && isMissing(q.error)) return null;
@@ -291,6 +293,7 @@ export function RecentEntriesCard({ branchId, multiBranch }: { branchId?: string
       }
       padding={2}
     >
+      {summary}
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
@@ -351,6 +354,23 @@ export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: 
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
+  // s-rapor: satış ekranının canlı olay yolundan "değişti" işareti gelince
+  // kartlar hemen tazelenir; 5 dakikalık yoklama bağlantı yokken yedektir.
+  const { token, accountId, fetchImpl } = useSession();
+  useEffect(() => {
+    if (!live || !token || !accountId) return;
+    return connectLive({
+      fetchImpl,
+      path: '/overview/pano-stream',
+      headers: () => ({ Authorization: 'Bearer ' + token, 'X-Account-Id': accountId }),
+      onEvent: (e) => {
+        if (e.type === 'changed') void refresh();
+      },
+      onStatus: () => undefined,
+      onFatal: () => undefined,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, token, accountId, fetchImpl]);
   if (!updatedAt) return null;
   const time = clockOf(updatedAt);
   const tone = lagging ? ds.warn : live ? ds.good : ds.ink3;

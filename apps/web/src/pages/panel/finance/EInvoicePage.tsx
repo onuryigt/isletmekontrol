@@ -42,6 +42,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
+import { financeQs } from '../../../lib/finance';
 import {
   EBELGE_INVALIDATE,
   EBELGE_PATHS,
@@ -586,6 +587,33 @@ function ResponseSection({ d, canRespond, onAction }: { d: WithResponse<Incoming
   );
 }
 
+/** Gelen kutusunu ekrandaki süzgeçlerle Excel'e aktarır (ikinci sayfa kalemler). */
+function IncomingExportButton({ filter, disabled }: { filter: Record<string, string | undefined>; disabled?: boolean }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const file = await api.download(`/finance/e-belge/incoming/export${financeQs({ ...filter, format: 'xlsx' })}`, 'gelen-e-faturalar.xlsx');
+      saveBlob(file.blob, file.filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="outlined" onClick={() => void run()} disabled={disabled || busy}>
+        {busy ? 'Hazırlanıyor…' : "Excel'e aktar"}
+      </Button>
+      {error ? <ErrorAlert error={error} /> : null}
+    </>
+  );
+}
+
 function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id: string; branches: LedgerBranch[]; canConvert: boolean; canRespond: boolean; onClose(): void }) {
   const detail = useIncomingDetail(id);
   const navigate = useNavigate();
@@ -809,6 +837,7 @@ export function EInvoicePage() {
         subtitle="Gelen e-Faturalar ve entegratör ayarları. Aktarılan fatura taslak açılır; stoğa, maliyete ve bakiyeye onaylanınca işler."
         action={
           <Stack data-tour="muh-ebelge-islemler" direction="row" spacing={1} useFlexGap flexWrap="wrap">
+            {businessId && <IncomingExportButton filter={filter} disabled={!!rangeError || !list.data?.total} />}
             {matchesOk && (
               <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.matches}>
                 Satır eşleşmeleri

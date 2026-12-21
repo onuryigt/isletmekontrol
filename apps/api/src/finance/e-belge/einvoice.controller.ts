@@ -6,7 +6,7 @@ import { CurrentAccess } from '../../common/decorators';
 import { FinanceDocumentUploadInterceptor } from '../finance-document-upload.interceptor';
 import { LineMatchQueryDto, ResolveDto, SaveLineMatchDto, UnmatchedQueryDto } from '../line-matches.dto';
 import { LineMatchesService } from '../line-matches.service';
-import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
+import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
 import { EInvoiceService, UploadedXml } from './einvoice.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -46,6 +46,15 @@ export class EInvoiceController {
   }
 
   // --- Gelen e-Faturalar ---
+
+  @Get('e-belge/incoming/export')
+  async exportIncoming(@CurrentAccess() access: Access, @Query() q: IncomingExportQueryDto, @Res() res: Response) {
+    const file = await this.einvoice.exportIncoming(access, q, q.format ?? 'xlsx');
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(file.body);
+  }
 
   @Get('e-belge/incoming')
   list(@CurrentAccess() access: Access, @Query() q: IncomingQueryDto) {

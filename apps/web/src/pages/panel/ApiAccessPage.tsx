@@ -549,6 +549,47 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
               }))}
             />
           </SectionCard>
+          <SectionCard title="Anahtar başına kullanım" subtitle={`Son ${u.days} gün; son kullanım anahtarın bütün geçmişinden`}>
+            {u.byKey.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Anahtar yok.
+              </Typography>
+            ) : (
+              <TableContainer>
+                <Table size="small" aria-label="Anahtar başına kullanım">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Anahtar</TableCell>
+                      <TableCell>Durum</TableCell>
+                      <TableCell align="right">İstek</TableCell>
+                      <TableCell align="right">Ret</TableCell>
+                      <TableCell align="right">Yazma</TableCell>
+                      <TableCell>Son kullanım</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {u.byKey.map((k) => (
+                      <TableRow key={k.keyId} hover selected={k.keyId === keyId}>
+                        <TableCell>
+                          <Link component="button" type="button" onClick={() => go({ anahtar: k.keyId })} underline="hover">
+                            {k.name}
+                          </Link>
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {k.prefix}…{k.archived ? ' · arşivde' : ''}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>{k.status ? <StatusBadge status={KEY_STATUS[k.status].status} label={KEY_STATUS[k.status].label} /> : '—'}</TableCell>
+                        <TableCell align="right">{k.requests.toLocaleString('tr-TR')}</TableCell>
+                        <TableCell align="right">{k.rejected.toLocaleString('tr-TR')}</TableCell>
+                        <TableCell align="right">{k.writes.toLocaleString('tr-TR')}</TableCell>
+                        <TableCell>{k.lastUsedAt ? <span title={fmtDateTime(k.lastUsedAt)}>{ago(k.lastUsedAt)}</span> : 'hiç'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </SectionCard>
           {u.reasons.length > 0 && (
             <SectionCard title="Ret nedenleri" subtitle="Son 90 günün istek kaydından">
               <Stack spacing={0.5}>

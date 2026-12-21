@@ -24,7 +24,7 @@ import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, require
 import { StockCostsService } from '../stock/stock-costs.service';
 import { createsCycle, loadRecipeData, RECIPE_INCLUDE } from '../stock/stock-recipe-data';
 import { RecipeLineDto } from '../stock/stock2.dto';
-import { MAX_VERSION_LINES, normalizeSteps, RouteStep, VERSION_STATUSES, VersionStatus } from './production';
+import { MAX_VERSION_LINES, normalizeSteps, RouteStep, stepDiff, VERSION_STATUSES, VersionStatus } from './production';
 import { ArchiveDto, BusinessQueryDto, CategoryDto, DecideVersionDto, FromMenuDto, LineDto, LineQueryDto, ProposeVersionDto, RecipeSettingsDto, RecipeStepDto, RecipeStepsDto, RejectVersionDto, UpdateCategoryDto, UpdateLineDto } from './production.dto';
 
 export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
@@ -235,6 +235,26 @@ export class ProductionSetupService {
     for (const v of rows) for (const st of (v.steps as unknown as RouteStep[] | null) ?? []) if (st.lineId) lineIds.add(st.lineId);
     const lineRows = lineIds.size ? await tx.productionLine.findMany({ where: { id: { in: [...lineIds] } }, select: { id: true, name: true } }) : [];
     const lineName = new Map(lineRows.map((l) => [l.id, l.name]));
+    const nameOfLine = (lid: string | null) => (lid ? (lineName.get(lid) ?? 'silinmiş hat') : 'iş emrinin hattı');
+    const currentSteps: RouteStep[] = steps.map((st) => ({ stepNo: st.stepNo, name: st.name, lineId: st.lineId, minutes: st.minutes, setupMinutes: st.setupMinutes }));
+    /**
+     * Rota farkı: bekleyen öneri geçerli rotayla, karara bağlanmış sürüm
+     * kendinden önceki (adım taşıyan, onaylanmış) sürümle karşılaştırılır.
+     * İlk adım taşıyan sürüm boş rotaya göre "eklendi" listelenir.
+     */
+    const ascending = [...rows].sort((a, b) => a.versionNo - b.versionNo);
+    const changesOf = new Map<string, ReturnType<typeof stepDiff>>();
+    let effective: RouteStep[] = [];
+    for (const v of ascending) {
+      const vs = v.steps as unknown as RouteStep[] | null;
+      if (!vs) continue;
+      if (v.status === 'PENDING') changesOf.set(v.id, stepDiff(currentSteps, vs, nameOfLine));
+      else if (v.status === 'REJECTED') changesOf.set(v.id, stepDiff(effective, vs, nameOfLine));
+      else {
+        changesOf.set(v.id, stepDiff(effective, vs, nameOfLine));
+        effective = vs;
+      }
+    }
     const stepView = (st: RouteStep) => ({ stepNo: st.stepNo, name: st.name, lineId: st.lineId, lineName: st.lineId ? (lineName.get(st.lineId) ?? '') : null, minutes: st.minutes, setupMinutes: st.setupMinutes, note: st.note ?? null });
     return {
       recipe: {
@@ -259,6 +279,8 @@ export class ProductionSetupService {
           lines: (v.lines as unknown as VersionLine[]).map(lineView),
           /** null: bu sürüm adımları değiştirmiyor. */
           steps: v.steps ? (v.steps as unknown as RouteStep[]).map(stepView) : null,
+          /** Rota farkı satır satır (eklenen/silinen/değişen). Adım taşımayan sürümde null. */
+          stepChanges: changesOf.get(v.id) ?? null,
           changeNote: v.changeNote,
           submittedByName: v.submittedByName,
           submittedAt: v.submittedAt.toISOString(),
@@ -353,6 +375,36 @@ export class ProductionSetupService {
         meta: { name: r.name, before, after: steps.length, minutesPerBatch: steps.reduce((t, st) => t + st.minutes, 0) },
       });
       return this.versionsIn(tx, access, recipeId);
+    });
+  }
+
+  /** Menüden üretim reçetesi penceresi: seçilebilir menü reçeteleri ve reçetesiz yarı mamul kartları. */
+  fromMenuOptions(access: Access, q: BusinessQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, [...PRODUCTION_READERS]);
+      await assertSeesBusiness(tx, access, q.businessId, PRODUCTION_READERS);
+      const menus = await tx.stockRecipe.findMany({
+        where: { businessId: q.businessId, kind: 'MENU', archivedAt: null, ignored: false, lines: { some: { optionId: null } } },
+        select: { id: true, name: true, category: true, lines: { where: { optionId: null }, select: { productId: true, quantity: true, unitId: true } } },
+        orderBy: { name: 'asc' },
+      });
+      const cards = await tx.stockProduct.findMany({ where: { businessId: q.businessId, type: 'SEMI', archivedAt: null }, select: { id: true, name: true, unit: { select: { abbreviation: true } } }, orderBy: { name: 'asc' } });
+      const taken = new Set((await tx.stockRecipe.findMany({ where: { stockProductId: { in: cards.map((c) => c.id) } }, select: { stockProductId: true } })).map((r) => r.stockProductId));
+      const ids = [...new Set(menus.flatMap((m) => m.lines.map((l) => l.productId)))];
+      const products = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+      const pName = new Map(products.map((p) => [p.id, p.name]));
+      const units = await unitMap(tx);
+      return {
+        canCreate: canWriteBusiness(access, q.businessId),
+        canLink: access.coversBusiness('STOCK_MANAGE', q.businessId),
+        menus: menus.map((m) => ({
+          id: m.id,
+          name: m.name,
+          category: m.category,
+          lines: m.lines.map((l) => ({ productId: l.productId, productName: pName.get(l.productId) ?? '—', quantity: Number(l.quantity), unit: units.get(l.unitId)?.abbreviation ?? '' })),
+        })),
+        cards: cards.filter((c) => !taken.has(c.id)).map((c) => ({ id: c.id, name: c.name, unit: c.unit.abbreviation })),
+      };
     });
   }
 

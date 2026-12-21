@@ -33,6 +33,8 @@ export interface ReportLink {
 }
 
 export type ReportRow = Record<string, unknown> & { _link?: ReportLink; _saleId?: string; _kind?: ColKind;
+  /** Maliyeti bilinmeyen ürünün reçete sayfası (s-rapor). */
+  _recipe?: string;
   /** Hücreye özel inme bağlantısı (sütun anahtarı → rapor), ör. silinenlerde personel × gün. */
   _cells?: Record<string, ReportLink> };
 

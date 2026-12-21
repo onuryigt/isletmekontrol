@@ -356,6 +356,7 @@ export const AUDIT_ACTIONS = {
   'ai.connection_revoked': 'Dış asistan bağlantısı iptal edildi',
   'ai.connection_archived': 'Dış asistan bağlantısı arşivlendi ya da geri alındı',
   'ai.conversation_deleted': 'Asistan konuşması silindi',
+  'ai.conversation_updated': 'Asistan konuşması düzenlendi',
   'ai.own_key_saved': 'Kendi yapay zekâ anahtarı kaydedildi',
   'ai.own_key_tested': 'Kendi yapay zekâ anahtarı sınandı',
   'ai.own_key_activated': 'Kendi yapay zekâ anahtarı kullanıma alındı',
@@ -524,6 +525,14 @@ export const AUDIT_ACTIONS = {
   'support.replied': 'Destek ekibi talebi yanıtladı',
   'support.ticket_closed': 'Destek talebi kapatıldı',
   'support.ticket_cancelled': 'Destek talebi açan kişi tarafından iptal edildi',
+  'hq_message.started': 'Genel merkez ile şube arasında yazışma başladı',
+  'hq_message.replied': 'Şube yazışmasına yanıt yazıldı',
+  'hq_message.closed': 'Şube yazışması kapatıldı',
+  'hq_message.reopened': 'Şube yazışması yeniden açıldı',
+  'hq_message.to_task': 'Şube yazışmasından görev açıldı',
+  'hq_message.to_ticket': 'Şube yazışması destek talebine çevrildi',
+  'feedback.created': 'Ürün ekibine öneri ya da geri bildirim gönderildi',
+  'feedback.status_changed': 'Önerinin durumu ürün ekibince değişti',
   'support.ticket_reopened': 'Destek talebi yeniden açıldı',
   'hr_score.settings_updated': 'İK karnesi ağırlıkları değişti',
   'audit.exported': 'İşlem geçmişi dışa aktarıldı',
@@ -661,6 +670,9 @@ export const AUDIT_ACTIONS = {
   'pos.hub_pay_held': 'Ana kasa üzerinden alınan nakit kasa farkına yazıldı (iade/kontrol gerekli)',
   // rapor3: şube royalty oranı
   'sales.royalty_rate_set': 'Şube royalty oranı değiştirildi',
+  // s-rapor: paket platformu hakedişi
+  'sales.channel_settlement_created': 'Paket platformu hakedişi girildi',
+  'sales.channel_settlement_deleted': 'Paket platformu hakedişi silindi',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği
   'report.file_requested': 'Rapor dosyası arka planda hazırlanmak üzere sıraya alındı',
   'report.file_downloaded': 'Hazırlanan rapor dosyası indirildi',
@@ -727,6 +739,23 @@ export const AUDIT_ACTIONS = {
   'network.launch_saved': 'Ürün lansmanı kaydedildi',
   'network.launch_check_set': 'Lansman hazırlık maddesi işaretlendi',
   'network.tasks_dispatched': 'Şubelere toplu görev dağıtıldı',
+  // Kapanış turu (k-fatura): gelen kutusu dökümü, toplu fatura okuma, mutabakat e-postası.
+  'einvoice.incoming_exported': 'Gelen e-Fatura kutusu dışa aktarıldı',
+  'invoice_read.batch_created': 'Toplu fatura okuma partisi açıldı',
+  'invoice_read.batch_reordered': 'Toplu fatura okuma sırası değişti',
+  'invoice_read.item_reread': 'Toplu okumadaki belge yeniden okundu',
+  'invoice_read.item_confirmed': 'Toplu okumadaki belge eşleşmeleri onaylanıp faturaya aktarıldı',
+  'invoice_read.item_dismissed': 'Toplu okumadaki belge atlandı ya da geri alındı',
+  'ledger.statement_letter_emailed': 'Mutabakat mektubu e-postayla gönderildi',
+  'ledger.statement_letter_link_answered': 'Mutabakat mektubu karşı tarafça bağlantıdan cevaplandı',
+  // Müşteri uygulaması (k-mobil).
+  'mobile.content_created': 'Uygulama içeriği eklendi',
+  'mobile.content_updated': 'Uygulama içeriği değişti',
+  'mobile.content_deleted': 'Uygulama içeriği silindi',
+  'mobile.campaign_created': 'Bildirim kampanyası hazırlandı',
+  'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
+  'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
+  'mobile.payment_cancelled': 'Uygulama ödemesi iptal edildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
