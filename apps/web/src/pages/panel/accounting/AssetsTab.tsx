@@ -32,6 +32,7 @@ import { StatTile } from '../../../components/ui';
 import { ACCOUNTING_INVALIDATE, type AssetList, type FixedAsset, type InvoiceLineCandidate, parseMoney, qs, useAsset, useAssetLines, useAssets } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { AssigneePicker, assigneeBody, NO_ASSIGNEE, type Assignee } from './AssigneePicker';
 import { DownloadButton } from './shared';
 
 const STATUS_OPTIONS = [
@@ -61,15 +62,15 @@ function AssetCard({ a, onOpen }: { a: FixedAsset; onOpen(): void }) {
             Maliyet {fmtMoney(a.cost)}
           </Typography>
         </Stack>
-        <Typography variant="caption" color={a.holder ? 'text.secondary' : 'warning.main'} display="block" sx={{ mt: 0.5 }}>
-          {a.holder ? `Zimmet: ${a.holder.name}` : a.status === 'ACTIVE' ? 'Zimmetsiz' : ''}
+        <Typography variant="caption" color={a.holder && !a.holder.left ? 'text.secondary' : 'warning.main'} display="block" sx={{ mt: 0.5 }}>
+          {a.holder ? `Zimmet: ${a.holder.name}${a.holder.left ? ' · işten ayrıldı, geri alın' : ''}` : a.status === 'ACTIVE' ? 'Zimmetsiz' : ''}
         </Typography>
       </CardActionArea>
     </Card>
   );
 }
 
-type FormState = { branchId: string; name: string; category: string; acquisitionDate: string; cost: string; salvage: string; life: string; method: string; serialNo: string; accountCode: string; holder: string; note: string };
+type FormState = { branchId: string; name: string; category: string; acquisitionDate: string; cost: string; salvage: string; life: string; method: string; serialNo: string; accountCode: string; holder: Assignee; note: string };
 
 function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
   const [f, setF] = useState<FormState>({
@@ -83,7 +84,7 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
     method: 'STRAIGHT_LINE',
     serialNo: '',
     accountCode: '',
-    holder: '',
+    holder: NO_ASSIGNEE,
     note: '',
   });
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }));
@@ -112,7 +113,7 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
         serialNo: f.serialNo.trim() || null,
         accountCode: f.accountCode.trim() || null,
         note: f.note.trim() || null,
-        assignee: f.holder.trim() ? { name: f.holder.trim() } : undefined,
+        assignee: assigneeBody(f.holder),
       },
       { onSuccess: onClose },
     );
@@ -178,7 +179,7 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
             <TextField fullWidth label="Hesap kodu" placeholder="255" value={f.accountCode} onChange={(e) => set({ accountCode: e.target.value })} inputProps={{ maxLength: 40 }} />
           </Grid>
           <Grid size={12}>
-            <TextField fullWidth label="Zimmetlenecek kişi (isteğe bağlı)" value={f.holder} onChange={(e) => set({ holder: e.target.value })} inputProps={{ maxLength: 120 }} />
+            <AssigneePicker branchId={f.branchId || undefined} value={f.holder} onChange={(holder) => set({ holder })} />
           </Grid>
           <Grid size={12}>
             <TextField fullWidth multiline minRows={2} label="Not" value={f.note} onChange={(e) => set({ note: e.target.value })} inputProps={{ maxLength: 500 }} />
@@ -200,7 +201,7 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<InvoiceLineCandidate | null>(null);
   const [category, setCategory] = useState('KITCHEN');
-  const [holder, setHolder] = useState('');
+  const [holder, setHolder] = useState<Assignee>(NO_ASSIGNEE);
   const lines = useAssetLines(businessId, q.trim(), true);
   const create = useAccountMutation((api, body: object) => api.post('/accounting/fixed-assets/from-invoice', body), ACCOUNTING_INVALIDATE);
   return (
@@ -238,7 +239,7 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField label="Zimmetlenecek kişi (isteğe bağlı)" value={holder} onChange={(e) => setHolder(e.target.value)} inputProps={{ maxLength: 120 }} />
+              <AssigneePicker branchId={list.manageBranches.find((b) => b.businessId === businessId)?.id} value={holder} onChange={setHolder} />
             </>
           )}
           <ErrorAlert error={create.error} />
@@ -249,7 +250,7 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
         <Button
           variant="contained"
           disabled={!picked || create.isPending}
-          onClick={() => picked && create.mutate({ invoiceLineId: picked.id, category, assignee: holder.trim() ? { name: holder.trim() } : undefined }, { onSuccess: onClose })}
+          onClick={() => picked && create.mutate({ invoiceLineId: picked.id, category, assignee: assigneeBody(holder) }, { onSuccess: onClose })}
         >
           Demirbaş aç
         </Button>
@@ -261,14 +262,14 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
 function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
   const q = useAsset(id);
   const [mode, setMode] = useState<'view' | 'assign' | 'dispose'>('view');
-  const [name, setName] = useState('');
+  const [person, setPerson] = useState<Assignee>(NO_ASSIGNEE);
   const [note, setNote] = useState('');
   const [amount, setAmount] = useState('');
   const act = useAccountMutation((api, v: { path: string; body: object }) => api.post(`/accounting/fixed-assets/${id}/${v.path}`, v.body), ACCOUNTING_INVALIDATE);
   const a = q.data?.id === id ? q.data : undefined;
   const done = () => {
     setMode('view');
-    setName('');
+    setPerson(NO_ASSIGNEE);
     setNote('');
     setAmount('');
   };
@@ -292,7 +293,7 @@ function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
                 <StatTile label="Net değer" value={fmtMoney(a.netBookValue)} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label="Zimmet" value={a.holder?.name ?? '—'} />
+                <StatTile label="Zimmet" value={a.holder?.name ?? '—'} note={a.holder?.left ? 'İşten ayrıldı' : undefined} />
               </Grid>
             </Grid>
             <Typography variant="body2" color="text.secondary">
@@ -310,10 +311,10 @@ function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
             {mode === 'assign' && (
               <Card variant="outlined" sx={{ p: 2 }}>
                 <Stack spacing={1.5}>
-                  <TextField label="Kime zimmetlensin" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 120 }} autoFocus />
+                  <AssigneePicker label="Kime zimmetlensin" branchId={a.branch.id} value={person} onChange={setPerson} autoFocus />
                   <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
                   <Stack direction="row" gap={1}>
-                    <Button variant="contained" disabled={!name.trim() || act.isPending} onClick={() => act.mutate({ path: 'assign', body: { name: name.trim(), note: note.trim() || null } }, { onSuccess: done })}>
+                    <Button variant="contained" disabled={!person.name.trim() || act.isPending} onClick={() => act.mutate({ path: 'assign', body: { ...assigneeBody(person), note: note.trim() || null } }, { onSuccess: done })}>
                       Zimmetle
                     </Button>
                     <Button onClick={done}>Vazgeç</Button>
@@ -454,7 +455,7 @@ export function AssetsTab({ businessId }: { businessId: string }) {
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Kullanımdaki demirbaş" value={d.summary.count.toLocaleString('tr-TR')} note={d.summary.unassigned ? `${d.summary.unassigned} zimmetsiz` : undefined} />
+              <StatTile label="Kullanımdaki demirbaş" value={d.summary.count.toLocaleString('tr-TR')} note={[d.summary.unassigned ? `${d.summary.unassigned} zimmetsiz` : '', d.summary.heldByLeavers ? `${d.summary.heldByLeavers} ayrılan kişide` : ''].filter(Boolean).join(' · ') || undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label="Toplam maliyet" value={fmtMoney(d.summary.cost)} />

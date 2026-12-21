@@ -8,6 +8,7 @@ import { ExportFile } from '../stock/stock-products.service';
 import {
   AssetFromInvoiceDto,
   AssetQueryDto,
+  AssigneeQueryDto,
   AssignAssetDto,
   ClosePeriodDto,
   CreateAssetDto,
@@ -115,6 +116,12 @@ export class AccountingController {
   @Post('fixed-assets/from-invoice')
   fromInvoice(@CurrentAccess() access: Access, @Body() dto: AssetFromInvoiceDto) {
     return this.assets.fromInvoice(access, dto);
+  }
+
+  /** Zimmet kişi seçicisi (k-cihaz). */
+  @Get('fixed-assets/assignees')
+  assignees(@CurrentAccess() access: Access, @Query() q: AssigneeQueryDto) {
+    return this.assets.assignees(access, q.branchId);
   }
 
   @Get('fixed-assets/:id')
