@@ -12792,10 +12792,16 @@ model MobilePayment {
   closedByName   String?   @map("closed_by_name")
   closeReason    String?   @map("close_reason")
   createdAt      DateTime  @default(now()) @map("created_at")
+  /// Adisyona "Mobil ödeme" olarak işlenmesi (masa siparişinde).
+  ticketId        String?   @map("ticket_id") @db.Uuid
+  ticketPaymentId String?   @unique(map: "mobile_payments_ticket_payment_key") @map("ticket_payment_id") @db.Uuid
+  postedAt        DateTime? @map("posted_at")
+  postError       String?   @map("post_error")
 
   @@index([accountId])
   @@index([businessId, createdAt])
   @@index([memberId, createdAt])
+  @@index([status, postedAt], map: "mobile_payments_post_idx")
   @@map("mobile_payments")
 }
 
@@ -12816,6 +12822,8 @@ model MobileGiftProduct {
   minVisits      Int      @default(0) @map("min_visits")
   sortOrder      Int      @default(0) @map("sort_order")
   active         Boolean  @default(true)
+  /// Satış ekranında teslim edilince adisyona eklenen ürün (ikram olarak).
+  menuItemId     String?  @map("menu_item_id") @db.Uuid
   updatedByName  String?  @map("updated_by_name")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
@@ -12841,6 +12849,8 @@ model MobileGiftRedemption {
   closedAt     DateTime? @map("closed_at")
   closedByName String?   @map("closed_by_name")
   branchId     String?   @map("branch_id") @db.Uuid
+  ticketId     String?   @map("ticket_id") @db.Uuid
+  ticketLineId String?   @map("ticket_line_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
 
   @@index([accountId])
@@ -12932,14 +12942,21 @@ model MobileOrder {
   businessId  String   @map("business_id") @db.Uuid
   branchId    String   @map("branch_id") @db.Uuid
   memberId    String   @map("member_id") @db.Uuid
-  qrRequestId String   @map("qr_request_id") @db.Uuid
+  qrRequestId String?  @map("qr_request_id") @db.Uuid
   ticketId    String   @map("ticket_id") @db.Uuid
   payMode     String   @default("CASHIER") @map("pay_mode")
   paymentId   String?  @map("payment_id") @db.Uuid
   cardLinked  Boolean  @default(false) @map("card_linked")
   createdAt   DateTime @default(now()) @map("created_at")
+  /// TABLE (QR masa isteği) ya da PICKUP (paket altyapısında gel-al siparişi).
+  kind            String    @default("TABLE")
+  deliveryId      String?   @map("delivery_id") @db.Uuid
+  clientOpId      String?   @map("client_op_id") @db.Uuid
+  readyNotifiedAt DateTime? @map("ready_notified_at")
 
   @@unique([accountId, qrRequestId], map: "mobile_orders_qr_request_key")
+  @@unique([accountId, clientOpId], map: "mobile_orders_client_op_key")
+  @@index([kind, readyNotifiedAt], map: "mobile_orders_ready_idx")
   @@index([accountId])
   @@index([memberId, createdAt])
   @@index([businessId, createdAt])
