@@ -64,7 +64,7 @@ import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { BusinessSelect, useLedgerBranches } from './ledgerCommon';
-import { t as translate } from '../../../i18n';
+import { currentLocale, t as translate } from '../../../i18n';
 
 const thisMonth = () => {
   const d = new Date();
@@ -93,7 +93,7 @@ export function FillBar({ used, limit, fill, label }: { used: number; limit: num
             aria-label={translate('{label} limit doluluğu yüzde {fill}', { label, fill })}
           />
           <Typography variant="caption" color={fill > 100 ? 'error' : 'text.secondary'}>
-            %{fill.toLocaleString('tr-TR')}
+            %{fill.toLocaleString(currentLocale())}
           </Typography>
         </Stack>
       )}
@@ -494,7 +494,7 @@ function UsageMatrix({ businessId, month }: { businessId: string; month: string 
                     {cell ? fmtMoney(cell.used) : '—'}
                     {cell?.fill !== null && cell?.fill !== undefined && (
                       <Typography variant="caption" display="block" color={cell.fill > 100 ? 'error' : 'text.secondary'}>
-                        %{cell.fill.toLocaleString('tr-TR')}
+                        %{cell.fill.toLocaleString(currentLocale())}
                       </Typography>
                     )}
                   </TableCell>

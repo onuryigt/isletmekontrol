@@ -75,7 +75,7 @@ import {
 import { DayField, ExportButtons, MoneyField, todayKey } from './common';
 import { ImportsPanel, ImportWizard, KnownIbansPanel } from './BankImportWizard';
 import { BusinessSelect, NUM, PartySelect, ReasonDialog, useLedgerBranches } from './ledgerCommon';
-import { t } from '../../../i18n';
+import { currentLocale, t } from '../../../i18n';
 
 type Panel = 'lines' | 'imports' | 'ibans';
 
@@ -220,7 +220,7 @@ function AccountCard(props: { account: BankAccount; selected: boolean; onSelect(
           </Typography>
           {a.currency !== 'TRY' && (
             <Typography variant="body2" color="text.secondary" sx={NUM} data-testid="bakiye-tl">
-              {a.balanceTry != null && a.fxRate ? `≈ ${fmtMoney(a.balanceTry)} · kur ${a.fxRate.toLocaleString('tr-TR', { maximumFractionDigits: 6 })}${a.fxRateDate ? ` (${fmtDate(a.fxRateDate)})` : ''}` : t('Kur girilmedi: TL karşılığı hesaplanmıyor')}
+              {a.balanceTry != null && a.fxRate ? `≈ ${fmtMoney(a.balanceTry)} · ${t('kur {kur}', { kur: a.fxRate.toLocaleString(currentLocale(), { maximumFractionDigits: 6 }) })}${a.fxRateDate ? ` (${fmtDate(a.fxRateDate)})` : ''}` : t('Kur girilmedi: TL karşılığı hesaplanmıyor')}
             </Typography>
           )}
           <Typography variant="caption" color="text.secondary" component="div" sx={{ ...NUM, overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
@@ -622,7 +622,7 @@ function LineCard(props: {
               {account.currency !== 'TRY' && line.amountTry != null && (
                 <Typography variant="caption" color="text.secondary" component="div" sx={NUM}>
                   ≈ {fmtMoney(line.amountTry)}
-                  {line.fxRate ? ` (kur ${line.fxRate.toLocaleString('tr-TR', { maximumFractionDigits: 6 })})` : ''}
+                  {line.fxRate ? ` (${t('kur {kur}', { kur: line.fxRate.toLocaleString(currentLocale(), { maximumFractionDigits: 6 }) })})` : ''}
                 </Typography>
               )}
               {line.balance !== null && (

@@ -31,6 +31,7 @@ import { FINANCE_INVALIDATE, kurusOf, type ManualRevenueDay, type ManualRevenueR
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
+import { t } from '../../../i18n';
 
 function DayForm({ day, onClose }: { day: ManualRevenueDay; onClose(): void }) {
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(day.lines.map((l) => [l.lineId, l.amount ? tlInput(l.amount) : ''])));
@@ -41,8 +42,8 @@ function DayForm({ day, onClose }: { day: ManualRevenueDay; onClose(): void }) {
   const total = parsed.reduce((a, p) => a + (p.amount ?? 0), 0);
   const submit = () => {
     const bad = parsed.find((p) => p.text && p.amount === null);
-    if (bad) return setError(`${bad.line.name} için geçerli bir tutar girin.`);
-    if (total <= 0) return setError('En az bir ödeme kalemine tutar girin.');
+    if (bad) return setError(t('{name} için geçerli bir tutar girin.', { name: bad.line.name }));
+    if (total <= 0) return setError(t('En az bir ödeme kalemine tutar girin.'));
     setError(null);
     save.mutate(
       { branchId: day.branchId, businessDate: day.businessDate, lines: parsed.map((p) => ({ lineId: p.line.lineId, amount: p.amount ?? 0 })), note: note.trim() || null },
@@ -55,16 +56,16 @@ function DayForm({ day, onClose }: { day: ManualRevenueDay; onClose(): void }) {
         <Stack spacing={2} sx={{ mt: 1 }}>
           {day.tillNet !== null && (
             <Alert severity="warning">
-              Bu gün için kasadan {fmtMoney(day.tillNet)} satış verisi geldi. Elle ciro kaydedilir ama raporlarda kasa verisi kullanılır; iki tutar toplanmaz.
+              {t('Bu gün için kasadan {tutar} satış verisi geldi. Elle ciro kaydedilir ama raporlarda kasa verisi kullanılır; iki tutar toplanmaz.', { tutar: fmtMoney(day.tillNet) })}
             </Alert>
           )}
-          {day.origin === 'CLOSING' && <Alert severity="info">Bu günün cirosu kasa kapanışındaki beyandan kaydedildi. Buradan kaydederseniz elle giriş olarak değişir.</Alert>}
+          {day.origin === 'CLOSING' && <Alert severity="info">{t('Bu günün cirosu kasa kapanışındaki beyandan kaydedildi. Buradan kaydederseniz elle giriş olarak değişir.')}</Alert>}
           {day.lines.map((l) => (
             <MoneyField key={l.lineId} label={l.name} value={amounts[l.lineId] ?? ''} onChange={(v) => setAmounts((s) => ({ ...s, [l.lineId]: v }))} disabled={!day.canManage} fullWidth />
           ))}
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} disabled={!day.canManage} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} disabled={!day.canManage} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Stack direction="row" justifyContent="space-between">
-            <Typography color="text.secondary">Günün cirosu</Typography>
+            <Typography color="text.secondary">{t('Günün cirosu')}</Typography>
             <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(total)}</Typography>
           </Stack>
           {error && <Alert severity="error">{error}</Alert>}
@@ -72,10 +73,10 @@ function DayForm({ day, onClose }: { day: ManualRevenueDay; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         {day.canManage && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         )}
       </DialogActions>
@@ -89,11 +90,11 @@ function RevenueDialog({ branches, initial, onClose }: { branches: ScopeBranch[]
   const day = useManualRevenueDay(branchId, date);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Günlük ciro gir</DialogTitle>
+      <DialogTitle>{t('Günlük ciro gir')}</DialogTitle>
       <DialogContent sx={{ pb: 0 }}>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FinanceBranchSelect branches={branches} value={branchId} onChange={setBranchId} required fullWidth />
-          <DayField label="İş günü" value={date} onChange={setDate} max={todayKey()} required fullWidth />
+          <DayField label={t('İş günü')} value={date} onChange={setDate} max={todayKey()} required fullWidth />
           {day.isPending && !!branchId && !!date && <Loading rows={2} />}
           <ErrorAlert error={day.error} />
         </Stack>
@@ -102,7 +103,7 @@ function RevenueDialog({ branches, initial, onClose }: { branches: ScopeBranch[]
         <DayForm key={`${day.data.branchId}|${day.data.businessDate}|${day.data.total}`} day={day.data} onClose={onClose} />
       ) : (
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
         </DialogActions>
       )}
     </Dialog>
@@ -123,12 +124,12 @@ export function ManualRevenuePage() {
   return (
     <>
       <PageHeader
-        title="Elle günlük ciro"
-        subtitle="Kasası bağlı olmayan şubeler için günün cirosunu ödeme kalemlerine göre girin. Gider ve kâr raporları bu tutarı kullanır."
+        title={t('Elle günlük ciro')}
+        subtitle={t('Kasası bağlı olmayan şubeler için günün cirosunu ödeme kalemlerine göre girin. Gider ve kâr raporları bu tutarı kullanır.')}
         action={
           data?.canCreate && (
             <Button data-tour="muh-ciro-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ branchId: startBranch, day: todayKey() })}>
-              Ciro gir
+              {t('Ciro gir')}
             </Button>
           )
         }
@@ -145,29 +146,29 @@ export function ManualRevenuePage() {
         <>
           <Alert severity="info" sx={{ mb: 2 }}>
             {data.salesModuleOn
-              ? 'Kasadan satış verisi gelen günlerde elle ciro raporlara girmez: iki kaynak hiçbir zaman toplanmaz. Elle girilen ciro Satışlar ekranında görünmez; yalnızca gider ve kasa raporlarında kullanılır.'
-              : 'Satış ve kasa modülü kapalı: gider ve kasa raporları yalnızca burada girilen ciroyu kullanır.'}
+              ? t('Kasadan satış verisi gelen günlerde elle ciro raporlara girmez: iki kaynak hiçbir zaman toplanmaz. Elle girilen ciro Satışlar ekranında görünmez; yalnızca gider ve kasa raporlarında kullanılır.')
+              : t('Satış ve kasa modülü kapalı: gider ve kasa raporları yalnızca burada girilen ciroyu kullanır.')}
           </Alert>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 4 }}>
-              <StatTile label="Raporlara giren elle ciro" value={fmtMoney(data.total)} note={`${data.items.length - data.ignoredCount} gün`} />
+              <StatTile label={t('Raporlara giren elle ciro')} value={fmtMoney(data.total)} note={t('{v} gün', { v: data.items.length - data.ignoredCount })} />
             </Grid>
             <Grid size={{ xs: 6, md: 4 }}>
-              <StatTile label="Sayılmayan gün" value={String(data.ignoredCount)} note="Kasa verisi olduğu için" />
+              <StatTile label={t('Sayılmayan gün')} value={String(data.ignoredCount)} note={t('Kasa verisi olduğu için')} />
             </Grid>
           </Grid>
           {data.items.length === 0 ? (
-            <EmptyState title="Bu aralıkta elle girilen ciro yok" text="Kasa bağlantısı olmayan şubelerde günün cirosunu buradan girin." />
+            <EmptyState title={t('Bu aralıkta elle girilen ciro yok')} text={t('Kasa bağlantısı olmayan şubelerde günün cirosunu buradan girin.')} />
           ) : (
             <TableContainer component={Card}>
-              <Table data-tour="muh-ciro-tablo" size="small" aria-label="Elle girilen günlük cirolar">
+              <Table data-tour="muh-ciro-tablo" size="small" aria-label={t('Elle girilen günlük cirolar')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Şube</TableCell>
-                    <TableCell align="right">Ciro</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Giren</TableCell>
+                    <TableCell>{t('Gün')}</TableCell>
+                    <TableCell>{t('Şube')}</TableCell>
+                    <TableCell align="right">{t('Ciro')}</TableCell>
+                    <TableCell>{t('Durum')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren')}</TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
@@ -180,16 +181,16 @@ export function ManualRevenuePage() {
                         {fmtMoney(r.total)}
                       </TableCell>
                       <TableCell>
-                        {r.ignored ? <StatusBadge status="behind" label={`Sayılmıyor: kasa verisi var${r.tillNet !== null ? ` (${fmtMoney(r.tillNet)})` : ''}`} /> : <StatusBadge status="ontrack" label={r.originLabel} />}
+                        {r.ignored ? <StatusBadge status="behind" label={t('Sayılmıyor: kasa verisi var{v}', { v: r.tillNet !== null ? ` (${fmtMoney(r.tillNet)})` : '' })} /> : <StatusBadge status="ontrack" label={r.originLabel} />}
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.enteredByName ?? '–'}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Button size="small" onClick={() => setEditing({ branchId: r.branchId, day: r.businessDate })} aria-label={`${r.branchName} ${fmtDate(r.businessDate)} cirosunu ${r.canManage ? 'düzenle' : 'aç'}`}>
-                          {r.canManage ? 'Düzenle' : 'Aç'}
+                        <Button size="small" onClick={() => setEditing({ branchId: r.branchId, day: r.businessDate })} aria-label={t('{branchName} {fmtDate} cirosunu {v}', { branchName: r.branchName, fmtDate: fmtDate(r.businessDate), v: r.canManage ? 'düzenle' : 'aç' })}>
+                          {r.canManage ? t('Düzenle') : t('Aç')}
                         </Button>
                         {r.canManage && (
-                          <Button size="small" color="error" onClick={() => setDeleting(r)} aria-label={`${r.branchName} ${fmtDate(r.businessDate)} cirosunu sil`}>
-                            Sil
+                          <Button size="small" color="error" onClick={() => setDeleting(r)} aria-label={t('{branchName} {fmtDate} cirosunu sil', { branchName: r.branchName, fmtDate: fmtDate(r.businessDate) })}>
+                            {t('Sil')}
                           </Button>
                         )}
                       </TableCell>
@@ -204,9 +205,9 @@ export function ManualRevenuePage() {
       {editing && <RevenueDialog branches={scope.branches} initial={editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!deleting}
-        title="Ciro kaydı silinsin mi?"
-        text={deleting ? `${deleting.branchName} şubesinin ${fmtDate(deleting.businessDate)} günü için girilen ${fmtMoney(deleting.total)} ciro silinir.` : ''}
-        confirmLabel="Sil"
+        title={t('Ciro kaydı silinsin mi?')}
+        text={deleting ? t('{branchName} şubesinin {fmtDate} günü için girilen {fmtMoney} ciro silinir.', { branchName: deleting.branchName, fmtDate: fmtDate(deleting.businessDate), fmtMoney: fmtMoney(deleting.total) }) : ''}
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}

@@ -44,6 +44,7 @@ import { useAccess } from '../../../lib/session';
 import { STOCK_ALL, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { BusinessSelect, NUM, useLedgerBranches } from './ledgerCommon';
+import { t } from '../../../i18n';
 
 interface MatchDraft {
   id: string | null;
@@ -71,12 +72,12 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
     EBELGE_INVALIDATE,
   );
   const submit = () => {
-    if (!d.lineText.trim() && !d.barcode.trim() && !d.supplierCode.trim()) return setError('Fatura satırı, barkod ya da stok kodundan en az birini yazın.');
-    if (!d.productId) return setError('Stok kartını seçin.');
-    if (!d.unitId) return setError('Birimi seçin.');
+    if (!d.lineText.trim() && !d.barcode.trim() && !d.supplierCode.trim()) return setError(t('Fatura satırı, barkod ya da stok kodundan en az birini yazın.'));
+    if (!d.productId) return setError(t('Stok kartını seçin.'));
+    if (!d.unitId) return setError(t('Birimi seçin.'));
     const multiplier = multiplierOf(d.multiplier);
-    if (multiplier === null) return setError('Çarpan sıfırdan büyük bir sayı olmalı (ör. 12 ya da 0,5).');
-    if (d.supplierTaxId && !/^\d{10,11}$/.test(d.supplierTaxId)) return setError('Tedarikçi VKN 10, TCKN 11 haneli olmalı.');
+    if (multiplier === null) return setError(t('Çarpan sıfırdan büyük bir sayı olmalı (ör. 12 ya da 0,5).'));
+    if (d.supplierTaxId && !/^\d{10,11}$/.test(d.supplierTaxId)) return setError(t('Tedarikçi VKN 10, TCKN 11 haneli olmalı.'));
     setError(null);
     save.mutate(
       {
@@ -94,29 +95,29 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="match-title">
-      <DialogTitle id="match-title">{d.id ? 'Eşleşmeyi düzenle' : 'Eşleşme ekle'}</DialogTitle>
+      <DialogTitle id="match-title">{d.id ? t('Eşleşmeyi düzenle') : t('Eşleşme ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="Fatura satırı" value={d.lineText} onChange={(e) => setD({ ...d, lineText: e.target.value })} helperText="Faturada yazan ürün adı. Büyük küçük harf ve boşluk farkı önemsizdir." slotProps={{ htmlInput: { maxLength: 160 } }} />
+          <TextField size="small" label={t('Fatura satırı')} value={d.lineText} onChange={(e) => setD({ ...d, lineText: e.target.value })} helperText={t('Faturada yazan ürün adı. Büyük küçük harf ve boşluk farkı önemsizdir.')} slotProps={{ htmlInput: { maxLength: 160 } }} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="Barkod" value={d.barcode} onChange={(e) => setD({ ...d, barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
-            <TextField size="small" label="Tedarikçinin stok kodu" value={d.supplierCode} onChange={(e) => setD({ ...d, supplierCode: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
+            <TextField size="small" label={t('Barkod')} value={d.barcode} onChange={(e) => setD({ ...d, barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
+            <TextField size="small" label={t('Tedarikçinin stok kodu')} value={d.supplierCode} onChange={(e) => setD({ ...d, supplierCode: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
           </Stack>
           <TextField
             size="small"
-            label="Tedarikçi VKN"
+            label={t('Tedarikçi VKN')}
             value={d.supplierTaxId}
             onChange={(e) => setD({ ...d, supplierTaxId: e.target.value.replace(/\D/g, '') })}
-            helperText="Boş bırakılırsa bütün tedarikçilerde geçerli olur."
+            helperText={t('Boş bırakılırsa bütün tedarikçilerde geçerli olur.')}
             slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }}
           />
           {lookup.isPending ? (
             <Loading rows={1} />
           ) : (
-            <ProductPicker products={products} value={d.productId} onChange={(p) => setD({ ...d, productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '' })} label="Stok kartı" required fullWidth />
+            <ProductPicker products={products} value={d.productId} onChange={(p) => setD({ ...d, productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '' })} label={t('Stok kartı')} required fullWidth />
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField select size="small" label="Birim" value={unitOpts.some((u) => u.id === d.unitId) ? d.unitId : ''} onChange={(e) => setD({ ...d, unitId: e.target.value })} disabled={!card} fullWidth required>
+            <TextField select size="small" label={t('Birim')} value={unitOpts.some((u) => u.id === d.unitId) ? d.unitId : ''} onChange={(e) => setD({ ...d, unitId: e.target.value })} disabled={!card} fullWidth required>
               {unitOpts.map((u) => (
                 <MenuItem key={u.id} value={u.id}>
                   {u.name} ({u.abbreviation})
@@ -125,10 +126,10 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
             </TextField>
             <TextField
               size="small"
-              label="Çarpan"
+              label={t('Çarpan')}
               value={d.multiplier}
               onChange={(e) => setD({ ...d, multiplier: e.target.value })}
-              helperText="Faturadaki 1 birim kaç stok birimi? Ör. 1 koli = 12 adet."
+              helperText={t('Faturadaki 1 birim kaç stok birimi? Ör. 1 koli = 12 adet.')}
               fullWidth
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 } }}
             />
@@ -138,9 +139,9 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -196,8 +197,8 @@ export function LineMatchesPage() {
   if (!stockOn) {
     return (
       <>
-        <PageHeader title="Fatura satırı eşleşmeleri" />
-        <Alert severity="info">Satır eşleşmeleri faturadaki kalemi stok kartına bağlar; Stok modülü açıkken kullanılır.</Alert>
+        <PageHeader title={t('Fatura satırı eşleşmeleri')} />
+        <Alert severity="info">{t('Satır eşleşmeleri faturadaki kalemi stok kartına bağlar; Stok modülü açıkken kullanılır.')}</Alert>
       </>
     );
   }
@@ -205,55 +206,55 @@ export function LineMatchesPage() {
   return (
     <>
       <PageHeader
-        title="Fatura satırı eşleşmeleri"
-        subtitle="Tedarikçinin faturasındaki satırı stok kartına bağlayın. Eşleşme fatura formunda ve gelen e-Faturada kendiliğinden uygulanır; onaylanan faturalardan satır adıyla öğrenilir."
+        title={t('Fatura satırı eşleşmeleri')}
+        subtitle={t('Tedarikçinin faturasındaki satırı stok kartına bağlayın. Eşleşme fatura formunda ve gelen e-Faturada kendiliğinden uygulanır; onaylanan faturalardan satır adıyla öğrenilir.')}
         action={
           canEdit && businessId ? (
             <Button data-tour="muh-eslesme-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing(emptyDraft)}>
-              Eşleşme ekle
+              {t('Eşleşme ekle')}
             </Button>
           ) : undefined
         }
       />
       {!canEdit && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Stok kartlarını görme yetkiniz olmadığı için eşleşmeleri yalnızca görüntüleyebilirsiniz.
+          {t('Stok kartlarını görme yetkiniz olmadığı için eşleşmeleri yalnızca görüntüleyebilirsiniz.')}
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
-        <TextField size="small" label="Ara" placeholder="Satır, barkod, kod ya da VKN" value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
-        {view === 'rules' && <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label="Arşivdekiler" />}
+        <TextField size="small" label={t('Ara')} placeholder={t('Satır, barkod, kod ya da VKN')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        {view === 'rules' && <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label={t('Arşivdekiler')} />}
         {view === 'rules' && !archived && (
           <FormControlLabel
             control={<Switch checked={unusedOnly} onChange={(e) => setParam('kullanilmayan', e.target.checked ? '1' : '')} />}
-            label={`Hiç kullanılmayanlar${rules.data?.unused ? ` (${rules.data.unused})` : ''}`}
+            label={t('Hiç kullanılmayanlar{v}', { v: rules.data?.unused ? ` (${rules.data.unused})` : '' })}
           />
         )}
         <Box sx={{ flex: 1 }} />
         <Button component={RouterLink} to={EBELGE_PATHS.incoming}>
-          Gelen e-Faturalar
+          {t('Gelen e-Faturalar')}
         </Button>
       </Stack>
-      <Tabs data-tour="muh-eslesme-sekmeler" value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label="Görünüm">
-        <Tab value="rules" label="Eşleşmeler" />
-        <Tab value="unmatched" label={unmatched.data ? `Yalnızca eşlenmemiş (${unmatched.data.total})` : 'Yalnızca eşlenmemiş'} />
+      <Tabs data-tour="muh-eslesme-sekmeler" value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label={t('Görünüm')}>
+        <Tab value="rules" label={t('Eşleşmeler')} />
+        <Tab value="unmatched" label={unmatched.data ? t('Yalnızca eşlenmemiş ({total})', { total: unmatched.data.total }) : t('Yalnızca eşlenmemiş')} />
       </Tabs>
       {(scope.scope.isPending || (view === 'rules' ? rules.isPending : unmatched.isPending)) && businessId && <Loading />}
       <ErrorAlert error={scope.scope.error ?? (view === 'rules' ? rules.error : unmatched.error) ?? toggle.error} />
 
       {view === 'rules' && !archived && !unusedOnly && !!rules.data?.unused && (
-        <Alert severity="info" sx={{ mb: 2 }} action={<Button size="small" onClick={() => setParam('kullanilmayan', '1')}>Göster</Button>}>
-          {rules.data.unused} eşleşme {rules.data.unusedDays ?? 90} günden uzun süredir hiçbir faturada kullanılmadı; arşive almayı düşünün.
+        <Alert severity="info" sx={{ mb: 2 }} action={<Button size="small" onClick={() => setParam('kullanilmayan', '1')}>{t('Göster')}</Button>}>
+          {t('{n} eşleşme {gun} günden uzun süredir hiçbir faturada kullanılmadı; arşive almayı düşünün.', { n: rules.data.unused, gun: rules.data.unusedDays ?? 90 })}
         </Alert>
       )}
       {view === 'rules' && unusedOnly && canEdit && !!rules.data?.items.length && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
           <Typography variant="body2" sx={{ flex: 1 }}>
-            Bu eşleşmeler {rules.data.unusedDays ?? 90} günden uzun süredir hiçbir faturada kullanılmadı.
+            {t('Bu eşleşmeler {gun} günden uzun süredir hiçbir faturada kullanılmadı.', { gun: rules.data.unusedDays ?? 90 })}
           </Typography>
           <Button variant="outlined" disabled={archiveUnused.isPending} onClick={() => archiveUnused.mutate(rules.data!.items.map((m) => m.id))}>
-            Listelenenleri arşivle ({rules.data.items.length})
+            {t('Listelenenleri arşivle ({n})', { n: rules.data.items.length })}
           </Button>
         </Stack>
       )}
@@ -261,19 +262,19 @@ export function LineMatchesPage() {
         rules.data &&
         (rules.data.items.length === 0 ? (
           <EmptyState
-            title={archived ? 'Arşivde eşleşme yok' : 'Henüz eşleşme yok'}
-            text={archived ? undefined : 'Eşlenmemiş satırlar sekmesinden başlayın ya da elle eşleşme ekleyin. Onaylanan alış faturalarındaki stok kartı seçimleri de buraya öğrenilir.'}
+            title={archived ? t('Arşivde eşleşme yok') : t('Henüz eşleşme yok')}
+            text={archived ? undefined : t('Eşlenmemiş satırlar sekmesinden başlayın ya da elle eşleşme ekleyin. Onaylanan alış faturalarındaki stok kartı seçimleri de buraya öğrenilir.')}
           />
         ) : (
           <TableContainer component={Card}>
-            <Table data-tour="muh-eslesme-tablo" size="small" aria-label="Eşleşmeler">
+            <Table data-tour="muh-eslesme-tablo" size="small" aria-label={t('Eşleşmeler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Fatura satırı</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Tedarikçi</TableCell>
-                  <TableCell>Stok kartı</TableCell>
+                  <TableCell>{t('Fatura satırı')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Tedarikçi')}</TableCell>
+                  <TableCell>{t('Stok kartı')}</TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                    Kullanım
+                    {t('Kullanım')}
                   </TableCell>
                   <TableCell />
                 </TableRow>
@@ -284,15 +285,15 @@ export function LineMatchesPage() {
                     <TableCell>
                       {ruleText(m)}
                       <Typography variant="caption" color="text.secondary" component="div">
-                        {m.source === 'LEARNED' ? 'Onaylanan faturadan öğrenildi' : `Elle eklendi${m.createdByName ? `: ${m.createdByName}` : ''}`}
+                        {m.source === 'LEARNED' ? t('Onaylanan faturadan öğrenildi') : `Elle eklendi${m.createdByName ? `: ${m.createdByName}` : ''}`}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.supplierTaxId ? `${m.supplierName ?? 'Kart yok'} (${m.supplierTaxId})` : 'Bütün tedarikçiler'}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.supplierTaxId ? `${m.supplierName ?? 'Kart yok'} (${m.supplierTaxId})` : t('Bütün tedarikçiler')}</TableCell>
                     <TableCell>
                       {matchSummary(m)}
                       {m.productArchived && (
                         <Box component="span" sx={{ ml: 1 }}>
-                          <StatusBadge status="behind" label="Kart arşivde" />
+                          <StatusBadge status="behind" label={t('Kart arşivde')} />
                         </Box>
                       )}
                     </TableCell>
@@ -300,12 +301,12 @@ export function LineMatchesPage() {
                       {m.useCount}
                       {m.unused && (
                         <Box component="span" sx={{ ml: 1 }}>
-                          <StatusBadge status="behind" label="Kullanılmıyor" />
+                          <StatusBadge status="behind" label={t('Kullanılmıyor')} />
                         </Box>
                       )}
                       {m.lastUsedAt && (
                         <Typography variant="caption" color="text.secondary" component="div">
-                          son {fmtDate(m.lastUsedAt.slice(0, 10))}
+                          {t('son {tarih}', { tarih: fmtDate(m.lastUsedAt.slice(0, 10)) })}
                         </Typography>
                       )}
                     </TableCell>
@@ -326,11 +327,11 @@ export function LineMatchesPage() {
                             })
                           }
                         >
-                          Düzenle
+                          {t('Düzenle')}
                         </Button>
                       )}
-                      <Button size="small" onClick={() => toggle.mutate({ id: m.id, archive: !m.archivedAt })} disabled={toggle.isPending} aria-label={`${ruleText(m)} eşleşmesini ${m.archivedAt ? 'geri al' : 'arşivle'}`}>
-                        {m.archivedAt ? 'Geri al' : 'Arşivle'}
+                      <Button size="small" onClick={() => toggle.mutate({ id: m.id, archive: !m.archivedAt })} disabled={toggle.isPending} aria-label={t('{ruleText} eşleşmesini {v}', { ruleText: ruleText(m), v: m.archivedAt ? 'geri al' : 'arşivle' })}>
+                        {m.archivedAt ? 'Geri al' : t('Arşivle')}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -343,38 +344,38 @@ export function LineMatchesPage() {
       {view === 'unmatched' &&
         unmatched.data &&
         (unmatched.data.items.length === 0 ? (
-          <EmptyState title="Eşlenmemiş satır yok" text="Alış faturalarındaki ve gelen e-Faturalardaki bütün kalemler bir stok kartına bağlı." />
+          <EmptyState title={t('Eşlenmemiş satır yok')} text={t('Alış faturalarındaki ve gelen e-Faturalardaki bütün kalemler bir stok kartına bağlı.')} />
         ) : (
           <>
           {canEdit && suggested.length > 0 && (
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
               <Typography variant="body2" sx={{ flex: 1, minWidth: 200 }}>
-                {suggested.length} satır için stok kartı önerisi var. Seçtiklerinizin önerisi tek seferde eşleşme olarak kaydedilir.
+                {t('{n} satır için stok kartı önerisi var. Seçtiklerinizin önerisi tek seferde eşleşme olarak kaydedilir.', { n: suggested.length })}
               </Typography>
               <Button size="small" onClick={() => setPicked(new Set(pickedItems.length === suggested.length ? [] : suggested.map(keyOf)))}>
-                {pickedItems.length === suggested.length ? 'Seçimi kaldır' : 'Önerisi olanların hepsini seç'}
+                {pickedItems.length === suggested.length ? t('Seçimi kaldır') : t('Önerisi olanların hepsini seç')}
               </Button>
               <Button variant="contained" disabled={!pickedItems.length || accept.isPending} onClick={() => accept.mutate(pickedItems, { onSuccess: () => setPicked(new Set()) })}>
-                Seçili önerileri kabul et ({pickedItems.length})
+                {t('Seçili önerileri kabul et ({n})', { n: pickedItems.length })}
               </Button>
             </Stack>
           )}
           {accept.data && (
             <Alert severity={accept.data.skipped.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => accept.reset()}>
-              {accept.data.created} eşleşme kaydedildi.
+              {t('{n} eşleşme kaydedildi.', { n: accept.data.created })}
               {accept.data.skipped.length ? ` Atlanan: ${accept.data.skipped.map((x) => `${x.name} (${x.reason})`).join(', ')}` : ''}
             </Alert>
           )}
           <ErrorAlert error={accept.error ?? archiveUnused.error} />
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Eşlenmemiş satırlar">
+            <Table size="small" aria-label={t('Eşlenmemiş satırlar')}>
               <TableHead>
                 <TableRow>
                   {canEdit && <TableCell padding="checkbox" />}
-                  <TableCell>Fatura satırı</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Tedarikçi</TableCell>
-                  <TableCell align="right">Geçtiği belge</TableCell>
-                  <TableCell>Öneri</TableCell>
+                  <TableCell>{t('Fatura satırı')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Tedarikçi')}</TableCell>
+                  <TableCell align="right">{t('Geçtiği belge')}</TableCell>
+                  <TableCell>{t('Öneri')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -393,7 +394,7 @@ export function LineMatchesPage() {
                               else next.delete(keyOf(u));
                               setPicked(next);
                             }}
-                            inputProps={{ 'aria-label': `${u.name} önerisini seç` }}
+                            inputProps={{ 'aria-label': t('{name} önerisini seç', { name: u.name }) }}
                           />
                         )}
                       </TableCell>
@@ -401,7 +402,7 @@ export function LineMatchesPage() {
                     <TableCell>
                       {u.name}
                       <Typography variant="caption" color="text.secondary" component="div">
-                        son {fmtDate(u.lastDate.slice(0, 10))}
+                        {t('son {tarih}', { tarih: fmtDate(u.lastDate.slice(0, 10)) })}
                         {u.barcode ? ` · barkod ${u.barcode}` : ''}
                       </Typography>
                     </TableCell>
@@ -412,8 +413,8 @@ export function LineMatchesPage() {
                     <TableCell>{u.suggestion ? `${u.suggestion.productName} (${u.suggestion.unitName})` : '–'}</TableCell>
                     <TableCell align="right">
                       {canEdit && (
-                        <Button size="small" onClick={() => setEditing(fromUnmatched(u))} aria-label={`${u.name} satırını eşle`}>
-                          {u.suggestion ? 'Öneriyle eşle' : 'Eşle'}
+                        <Button size="small" onClick={() => setEditing(fromUnmatched(u))} aria-label={t('{name} satırını eşle', { name: u.name })}>
+                          {u.suggestion ? t('Öneriyle eşle') : t('Eşle')}
                         </Button>
                       )}
                     </TableCell>

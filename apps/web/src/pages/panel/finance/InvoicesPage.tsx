@@ -20,28 +20,29 @@ import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { NUM, PartySelect, TagChips, TagFilter, useLedgerBranches } from './ledgerCommon';
 import { invoiceListCopy, kindFromParam } from './listViews';
+import { t as translate, tx } from '../../../i18n';
 
 const STATUS_TABS = [
-  { value: '', label: 'Hepsi' },
-  { value: 'DRAFT', label: 'Taslak' },
-  { value: 'PENDING', label: 'Onay bekleyen' },
-  { value: 'APPROVED', label: 'Onaylı' },
-  { value: 'REJECTED', label: 'Reddedilen' },
-  { value: 'CANCELLED', label: 'İptal' },
+  { value: '', label: tx('Hepsi') },
+  { value: 'DRAFT', label: tx('Taslak') },
+  { value: 'PENDING', label: tx('Onay bekleyen') },
+  { value: 'APPROVED', label: tx('Onaylı') },
+  { value: 'REJECTED', label: tx('Reddedilen') },
+  { value: 'CANCELLED', label: tx('İptal') },
 ];
 const DUE_OPTIONS = [
-  { value: '', label: 'Bütün vadeler' },
-  { value: 'OVERDUE', label: 'Vadesi geçenler' },
-  { value: 'SOON', label: 'Vadesi yaklaşanlar' },
-  { value: 'OPEN', label: 'Açık olanlar' },
-  { value: 'PAID', label: 'Kapananlar' },
+  { value: '', label: tx('Bütün vadeler') },
+  { value: 'OVERDUE', label: tx('Vadesi geçenler') },
+  { value: 'SOON', label: tx('Vadesi yaklaşanlar') },
+  { value: 'OPEN', label: tx('Açık olanlar') },
+  { value: 'PAID', label: tx('Kapananlar') },
 ];
 
 /** Vade hücresi: tarih ve duruma göre rozet. */
 function DueCell({ i }: { i: Invoice }) {
   if (!i.dueDate) return <>–</>;
   if (i.dueState === 'NONE') return <>{fmtDate(i.dueDate)}</>;
-  const note = i.daysLeft === null ? '' : i.daysLeft < 0 ? `${-i.daysLeft} gün geçti` : i.daysLeft === 0 ? 'bugün' : `${i.daysLeft} gün kaldı`;
+  const note = i.daysLeft === null ? '' : i.daysLeft < 0 ? translate('{v} gün geçti', { v: -i.daysLeft }) : i.daysLeft === 0 ? translate('bugün') : translate('{daysLeft} gün kaldı', { daysLeft: i.daysLeft });
   return (
     <>
       {fmtDate(i.dueDate)}
@@ -89,7 +90,7 @@ export function InvoicesPage() {
   const [q, setQ] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const [creating, setCreating] = useState<InvoiceKind | null>(null);
-  const rangeError = range.from && range.to && range.from > range.to ? 'Başlangıç günü bitişten sonra olamaz.' : null;
+  const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
   const filter = { from: range.from, to: range.to, branchId: scope.branchId, kind, status, partyId: partyId ?? '', tagId, q: q.trim(), due };
   const list = useInvoices(filter, !rangeError);
   const summary = useInvoiceSummary({ branchId: scope.branchId });
@@ -111,13 +112,13 @@ export function InvoicesPage() {
           data?.canCreate && (
             <Stack direction="row" spacing={1} data-tour="h-fatura-islemler">
               <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.newInvoice('alis')}>
-                Tam sayfa alış faturası
+                {translate('Tam sayfa alış faturası')}
               </Button>
               <Button variant="outlined" onClick={() => setCreating('PAYMENT')}>
-                Ödeme ekle
+                {translate('Ödeme ekle')}
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(kind || 'PURCHASE')}>
-                {kind === 'SALES' ? 'Satış faturası ekle' : kind === 'PURCHASE' ? 'Alış faturası ekle' : 'Belge ekle'}
+                {kind === 'SALES' ? translate('Satış faturası ekle') : kind === 'PURCHASE' ? translate('Alış faturası ekle') : 'Belge ekle'}
               </Button>
             </Stack>
           )
@@ -127,16 +128,16 @@ export function InvoicesPage() {
       {s && (
         <Grid container spacing={2} sx={{ mb: 2 }} data-tour="h-fatura-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Tedarikçilere borç" value={fmtMoney(s.payable)} note={s.overduePayable.count ? `${s.overduePayable.count} faturanın vadesi geçti: ${fmtMoney(s.overduePayable.amount)}` : 'Vadesi geçen yok'} />
+            <StatTile label={translate('Tedarikçilere borç')} value={fmtMoney(s.payable)} note={s.overduePayable.count ? translate('{count} faturanın vadesi geçti: {fmtMoney}', { count: s.overduePayable.count, fmtMoney: fmtMoney(s.overduePayable.amount) }) : translate('Vadesi geçen yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Müşterilerden alacak" value={fmtMoney(s.receivable)} note={s.overdueReceivable.count ? `${s.overdueReceivable.count} faturanın vadesi geçti: ${fmtMoney(s.overdueReceivable.amount)}` : 'Vadesi geçen yok'} />
+            <StatTile label={translate('Müşterilerden alacak')} value={fmtMoney(s.receivable)} note={s.overdueReceivable.count ? translate('{count} faturanın vadesi geçti: {fmtMoney}', { count: s.overdueReceivable.count, fmtMoney: fmtMoney(s.overdueReceivable.amount) }) : translate('Vadesi geçen yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={`${s.dueSoonDays} gün içinde ödenecek`} value={fmtMoney(s.soonPayable.amount)} note={`${s.soonPayable.count} fatura`} />
+            <StatTile label={translate('{dueSoonDays} gün içinde ödenecek', { dueSoonDays: s.dueSoonDays })} value={fmtMoney(s.soonPayable.amount)} note={`${s.soonPayable.count} fatura`} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Onayınızı bekleyen" value={String(s.awaitingApproval)} note={s.awaitingApproval ? 'Onay bekleyen sekmesinde' : 'Bekleyen belge yok'} />
+            <StatTile label={translate('Onayınızı bekleyen')} value={String(s.awaitingApproval)} note={s.awaitingApproval ? 'Onay bekleyen sekmesinde' : 'Bekleyen belge yok'} />
           </Grid>
         </Grid>
       )}
@@ -146,42 +147,42 @@ export function InvoicesPage() {
           sx={{ mb: 2 }}
           action={
             <Button color="inherit" size="small" onClick={() => setDue('OVERDUE')}>
-              Göster
+              {translate('Göster')}
             </Button>
           }
         >
-          Vadesi geçen {s.overduePayable.count + s.overdueReceivable.count} fatura var.
+          {translate('Vadesi geçen {n} fatura var.', { n: s.overduePayable.count + s.overdueReceivable.count })}
         </Alert>
       )}
 
-      <Tabs value={status} onChange={(_, v: string) => setStatus(v)} variant="scrollable" sx={{ mb: 2 }} aria-label="Belge durumu">
+      <Tabs value={status} onChange={(_, v: string) => setStatus(v)} variant="scrollable" sx={{ mb: 2 }} aria-label={translate('Belge durumu')}>
         {STATUS_TABS.map((t) => (
           <Tab key={t.value} value={t.value} label={t.value === 'PENDING' && s?.counts.pending ? `${t.label} (${s.counts.pending})` : t.value === 'DRAFT' && s?.counts.draft ? `${t.label} (${s.counts.draft})` : t.label} />
         ))}
       </Tabs>
 
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
-        <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <TextField select size="small" label="Belge türü" value={kind} onChange={(e) => setKind(e.target.value as InvoiceKind | '')} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Bütün türler</MenuItem>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+        <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <TextField select size="small" label={translate('Belge türü')} value={kind} onChange={(e) => setKind(e.target.value as InvoiceKind | '')} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Bütün türler')}</MenuItem>
           {KIND_OPTIONS.map((k) => (
             <MenuItem key={k.key} value={k.key}>
               {k.label}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Vade" value={due} onChange={(e) => setDue(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField select size="small" label={translate('Vade')} value={due} onChange={(e) => setDue(e.target.value)} sx={{ minWidth: 170 }}>
           {DUE_OPTIONS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
               {o.label}
             </MenuItem>
           ))}
         </TextField>
-        <DayField label="Başlangıç" value={range.from} onChange={(from) => setRange({ ...range, from })} />
-        <DayField label="Bitiş" value={range.to} onChange={(to) => setRange({ ...range, to })} />
-        <PartySelect businessId={scope.businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label="Cari" sx={{ width: 220 }} />
+        <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => setRange({ ...range, from })} />
+        <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
+        <PartySelect businessId={scope.businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={translate('Cari')} sx={{ width: 220 }} />
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
-        <TextField size="small" label="Ara" placeholder="Belge no, cari ya da açıklama" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField size="small" label={translate('Ara')} placeholder={translate('Belge no, cari ya da açıklama')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </Stack>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -195,28 +196,28 @@ export function InvoicesPage() {
         <>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }} data-tour="h-fatura-toplam">
             <Typography variant="body2" color="text.secondary">
-              {data.totals.count} belge
+              {translate('{n} belge', { n: data.totals.count })}
               {data.totals.byKind.length > 0 ? ` · ${data.totals.byKind.map((k) => `${k.label}: ${fmtMoney(k.amount)}`).join(' · ')}` : ''}
-              {data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
+              {data.truncated ? translate(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
             <ExportButtons path={`/finance/invoices/export${financeQs(filter)}`} name="faturalar" disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title={status === 'PENDING' ? 'Onay bekleyen belge yok' : 'Bu süzgeçlere uyan belge yok'}
-              text={data.canCreate && !status ? 'İlk faturayı ekleyin. Taslak olarak kaydedilen belge onaylanana kadar hiçbir bakiyeyi değiştirmez.' : undefined}
+              title={status === 'PENDING' ? translate('Onay bekleyen belge yok') : translate('Bu süzgeçlere uyan belge yok')}
+              text={data.canCreate && !status ? translate('İlk faturayı ekleyin. Taslak olarak kaydedilen belge onaylanana kadar hiçbir bakiyeyi değiştirmez.') : undefined}
               action={
                 data.canCreate &&
                 !status && (
                   <Button variant="contained" onClick={() => setCreating('PURCHASE')}>
-                    Belge ekle
+                    {translate('Belge ekle')}
                   </Button>
                 )
               }
             />
           ) : (
             <ResponsiveTable
-              label="Faturalar"
+              label={translate('Faturalar')}
               rows={data.items}
               rowKey={(i) => i.id}
               card={(i) => ({
@@ -237,31 +238,31 @@ export function InvoicesPage() {
                   </>
                 ),
                 fields: [
-                  { label: 'Açık', value: i.open !== null ? fmtMoney(i.open) : '–' },
-                  { label: 'Vade', value: <DueCell i={i} /> },
-                  { label: 'Şube', value: i.branchName },
+                  { label: translate('Açık'), value: i.open !== null ? fmtMoney(i.open) : '–' },
+                  { label: translate('Vade'), value: <DueCell i={i} /> },
+                  { label: translate('Şube'), value: i.branchName },
                 ],
                 actions: (
-                  <Button size="small" onClick={() => open(i.id)} aria-label={`${i.kindLabel} ${i.documentNo} belgesini aç`}>
-                    Aç
+                  <Button size="small" onClick={() => open(i.id)} aria-label={translate('{kindLabel} {documentNo} belgesini aç', { kindLabel: i.kindLabel, documentNo: i.documentNo })}>
+                    {translate('Aç')}
                   </Button>
                 ),
               })}
             >
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Faturalar">
+                <Table size="small" aria-label={translate('Faturalar')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Tarih</TableCell>
-                      <TableCell>Belge</TableCell>
-                      <TableCell>Cari</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Vade</TableCell>
-                      <TableCell align="right">Toplam</TableCell>
+                      <TableCell>{translate('Tarih')}</TableCell>
+                      <TableCell>{translate('Belge')}</TableCell>
+                      <TableCell>{translate('Cari')}</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Şube')}</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Vade')}</TableCell>
+                      <TableCell align="right">{translate('Toplam')}</TableCell>
                       <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        Açık
+                        {translate('Açık')}
                       </TableCell>
-                      <TableCell>Durum</TableCell>
+                      <TableCell>{translate('Durum')}</TableCell>
                       <TableCell />
                     </TableRow>
                   </TableHead>
@@ -292,8 +293,8 @@ export function InvoicesPage() {
                           <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
                         </TableCell>
                         <TableCell align="right">
-                          <Button size="small" onClick={() => open(i.id)} aria-label={`${i.kindLabel} ${i.documentNo} belgesini aç`}>
-                            Aç
+                          <Button size="small" onClick={() => open(i.id)} aria-label={translate('{kindLabel} {documentNo} belgesini aç', { kindLabel: i.kindLabel, documentNo: i.documentNo })}>
+                            {translate('Aç')}
                           </Button>
                         </TableCell>
                       </TableRow>
