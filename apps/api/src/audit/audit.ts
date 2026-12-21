@@ -279,6 +279,7 @@ export const AUDIT_ACTIONS = {
   'stock.sale_settings_saved': 'Satıştan stok düşümü ayarları değişti',
   'stock.sale_backfill': 'Satışlar stoktan geriye dönük düşüldü',
   'stock.count_opened': 'Envanter sayımı açıldı',
+  'stock.count_lines_added': 'Açık envanter sayımına ürün eklendi',
   'stock.count_submitted': 'Envanter sayımı onaya gönderildi',
   'stock.count_approved': 'Envanter sayımı onaylandı, stok eşitlendi',
   'stock.count_reopened': 'Envanter sayımı yeniden açıldı',
