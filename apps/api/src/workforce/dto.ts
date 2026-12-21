@@ -625,6 +625,8 @@ export class ApplyShiftTemplateDto {
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) keepShiftIds?: string[];
   /** Kişi uygun olmadığını bildirmişse yine de yaz. */
   @IsOptional() @IsBoolean() allowUnavailable?: boolean;
+  /** draft: kişili satırlar taslağa yazılır (yayınlanmaz, bildirim gitmez, yalnız "Üzerine ekle"); publish (varsayılan): yayınlanır. */
+  @IsOptional() @IsIn(['draft', 'publish']) target?: 'draft' | 'publish';
 }
 
 /** Bir haftanın vardiyalarını başka bir haftaya kopyalama (şablon kaydetmeden). */

@@ -11,6 +11,7 @@ import { memberAccesses } from '../notifications/recipients';
 import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
 import { loadSlots, needsConfirmation } from './availability.service';
 import { DAY, parseDay } from './dates';
+import { writeShiftDrafts } from './shift-drafts.service';
 import { ApplyShiftTemplateDto, CopyShiftWeekDto, CreateShiftTemplateDto, ShiftTemplateFromHistoryDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
 import {
   expandTemplate,
@@ -151,6 +152,21 @@ type ExistingShift = {
 };
 
 const ACTIVE_REQUEST = ['PENDING_PEER', 'PENDING'];
+
+/** Taslağa yazarken yazılamayan satır ve nedeni (kişisiz satırda kişi yoktur). */
+export interface DraftPlanSkip {
+  membershipId: string | null;
+  personName: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  reason: string;
+}
+
+function assertDraftMode(dto: ApplyShiftTemplateDto) {
+  if (dto.target === 'draft' && dto.mode === 'REPLACE') {
+    throw new BadRequestException('Taslağa yazarken haftadaki vardiyalar silinmez; "Üzerine ekle"yi seçin.');
+  }
+}
 
 /**
  * Vardiya şablonları (32. aşama). Yönetici (SHIFT_MANAGE) bir şube için bir
@@ -425,8 +441,19 @@ export class ShiftTemplatesService {
   }
 
   async apply(access: Access, id: string, dto: ApplyShiftTemplateDto, now = new Date()) {
+    assertDraftMode(dto);
     return this.db.run(access, async (tx) => {
       const { plan, template, timeZone } = await this.buildPlan(tx, access, id, dto, now);
+      if (dto.target === 'draft') {
+        const result = await this.writeDraftPlan(tx, access, plan, template.branch);
+        await audit(tx, access, {
+          action: 'shift_template.drafted',
+          entityType: 'ShiftTemplate',
+          entityId: template.id,
+          meta: { name: template.name, branch: template.branch.name, weekStart: plan.weekStart, drafts: result.drafted, skipped: result.draftSkipped.length },
+        });
+        return { applied: true, ...plan, ...result };
+      }
       await this.writePlan(tx, access, plan, template.branch, timeZone, dto, now);
       await tx.shiftTemplate.update({ where: { id: template.id }, data: { lastAppliedWeek: new Date(`${plan.weekStart}T00:00:00.000Z`), lastAppliedAt: now } });
       await audit(tx, access, {
@@ -473,9 +500,20 @@ export class ShiftTemplatesService {
   }
 
   async copyApply(access: Access, dto: CopyShiftWeekDto, now = new Date()) {
+    assertDraftMode(dto);
     return this.db.run(access, async (tx) => {
       const source = await this.weekSource(tx, access, dto);
       const { plan, timeZone } = await this.planFrom(tx, source, dto, now);
+      if (dto.target === 'draft') {
+        const result = await this.writeDraftPlan(tx, access, plan, source.branch);
+        await audit(tx, access, {
+          action: 'shift_week.drafted',
+          entityType: 'Branch',
+          entityId: source.branch.id,
+          meta: { branch: source.branch.name, fromWeek: dto.fromWeek, weekStart: plan.weekStart, drafts: result.drafted, skipped: result.draftSkipped.length },
+        });
+        return { applied: true, ...plan, ...result };
+      }
       await this.writePlan(tx, access, plan, source.branch, timeZone, dto, now);
       await audit(tx, access, {
         action: 'shift_week.copied',
@@ -485,6 +523,33 @@ export class ShiftTemplatesService {
       });
       return { applied: true, ...plan };
     });
+  }
+
+  /**
+   * Planın kişili satırlarını taslağa yazar. Hiçbir vardiya silinmez, açık
+   * vardiya yayınlanmaz, bildirim gitmez. Kişisiz ya da kişiye yazılamayan
+   * satır, atlanan satır ve taslak denetimine takılan satır nedeniyle döner.
+   * Uygun olmadığını bildiren kişiye taslak yazılır (yayınlamadan önce görülür).
+   */
+  private async writeDraftPlan(tx: Tx, access: Access, plan: TemplatePlan, branch: PlanBranch) {
+    const skipped: DraftPlanSkip[] = [];
+    const rows = [];
+    for (const it of plan.items) {
+      if (it.action === 'SHIFT') {
+        rows.push({ membershipId: it.membershipId!, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, note: it.label });
+        continue;
+      }
+      const reason =
+        it.action === 'OPEN'
+          ? it.reason
+            ? it.reason.replace(/; açık vardiya olarak yayınlanır\.$/, '.')
+            : 'Kişisiz satır; açık vardiya taslağa yazılmaz, yayınlamak için "Hemen yayınla"yı seçin.'
+          : (it.reason ?? 'Atlandı.');
+      skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason });
+    }
+    const written = await writeShiftDrafts(tx, access, branch, rows);
+    for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: s.reason });
+    return { target: 'draft' as const, drafted: written.created.length, draftSkipped: skipped, draftWarnings: written.warnings };
   }
 
   /** Önizlenen planı yazar: silinecekleri siler, vardiya ve açık vardiyaları açar, kişilere haber verir. */
