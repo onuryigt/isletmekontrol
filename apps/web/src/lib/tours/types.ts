@@ -1,0 +1,69 @@
+/**
+ * Rehber turlarının ortak türleri ve seçicileri. Turlar bölüm bölüm ayrı
+ * dosyalarda yazılır (`lib/tours/*.ts`) ve `lib/guides.ts` içinde tek
+ * listede (`TOURS`) toplanır.
+ */
+import type { BusinessModel } from '../../api/types';
+import type { ModuleKey } from '../modules';
+import type { PermissionKey } from '../permissions';
+
+/** Rehberler sayfasındaki bölümler; sıra da budur. */
+export const TOUR_SECTIONS = [
+  'Başlangıç',
+  'Anasayfa',
+  'Menü',
+  'Stok',
+  'Salon',
+  'POS ayarları',
+  'Sadakat',
+  'Abonelik',
+  'Muhasebe',
+  'Personel',
+  'Raporlar',
+  'QR ve müşteri',
+  'Entegrasyonlar',
+  'Yönetim',
+] as const;
+
+export type TourSection = (typeof TOUR_SECTIONS)[number];
+
+export interface TourStep {
+  /** İşaret edilecek öğe (CSS seçicisi). Yoksa balon ortada çıkar. */
+  target?: string;
+  /**
+   * Öğe sayfada yoksa (ör. boş listede tablo, yetkisi olmayana gizli düğme)
+   * adım sessizce atlanır. Yalnız `target` ile birlikte anlamlıdır.
+   */
+  optional?: boolean;
+  title: string;
+  text: string;
+}
+
+export interface TourDef {
+  /** Sunucudaki ilerleme anahtarı: küçük harf, rakam ve tire (Türkçe harf yok), en çok 60 karakter. */
+  key: string;
+  title: string;
+  /** Turun açıldığı sayfa (sondaki eğik çizgi olmadan). */
+  path: string;
+  section: TourSection;
+  summary: string;
+  permission?: PermissionKey;
+  anyOf?: readonly PermissionKey[];
+  ownerOnly?: boolean;
+  /** Yalnız bu işletme türlerinde (menü öğesindeki `models` ile aynı). */
+  models?: readonly BusinessModel[];
+  /** İznin yanında bu modül de açık olmalı (menü öğesindeki `needsModule` ile aynı). */
+  needsModule?: ModuleKey;
+  /** Menüden türeyen kısa sayfa tanıtımı (elle yazılmış tur değil). */
+  intro?: boolean;
+  steps: TourStep[];
+}
+
+/** Sık kullanılan seçiciler. */
+export const TITLE = 'main h1';
+export const PRIMARY = 'main .MuiButton-containedPrimary';
+export const TABLE = 'main table';
+export const TABS = 'main [role="tablist"]';
+export const MENU = 'nav[aria-label="Ana menü"]';
+/** Sayfadaki `data-tour="ad"` çapası. */
+export const anchor = (name: string) => `[data-tour="${name}"]`;

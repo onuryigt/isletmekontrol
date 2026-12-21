@@ -1,0 +1,397 @@
+/**
+ * Rehber turları, B bölümü: Stok ile Gider ve kasa / Cari ve fatura
+ * (Muhasebe) ekranları. Yol ve yetkiler menüdeki öğeyle aynı sabitlerden
+ * gelir; çapalar ilgili sayfalarda `data-tour="stok-…"` / `data-tour="muh-…"`
+ * niteliğiyle durur. Görünmeyebilecek öğeler (`optional`) sessizce atlanır.
+ */
+import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../ebelge';
+import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../finance';
+import { DEFINITION_READERS, LEDGER_READERS } from '../ledger';
+import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../stock';
+import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, STOCK2_PATHS, TRANSFER_READERS } from '../stock2';
+import { anchor, TITLE, type TourDef } from './types';
+
+/** Stok ve finans ekranlarındaki ortak süzgeç satırı. */
+const FILTERS = 'main [role="group"][aria-label="Süzgeçler"]';
+
+const exportStep = (name: string) => ({
+  target: anchor(name),
+  optional: true,
+  title: 'Dışa aktarın',
+  text: 'Süzgeçlere uyan listeyi CSV ya da Excel dosyası olarak indirin.',
+});
+
+const STOCK_TOURS: TourDef[] = [
+  {
+    key: 'stok-genel-bakis',
+    title: 'Stok genel bakış',
+    path: STOCK_PATHS.overview,
+    section: 'Stok',
+    summary: 'Stok değeri, kritik ürünler, haftanın zayisi ve son hareketler.',
+    permission: 'STOCK_VIEW',
+    steps: [
+      { target: TITLE, title: 'Stok özeti', text: 'Depolardaki stoğun değeri, kritik seviyedeki ürünler, haftanın zayisi ve son hareketler tek ekranda.' },
+      { target: FILTERS, optional: true, title: 'Şube seçin', text: 'Bütün şubeleri birlikte ya da tek bir şubeyi görün.' },
+      { target: anchor('stok-genel-ozet'), optional: true, title: 'Özet kartları', text: 'Stok değeri son alış fiyatıyla hesaplanır; alış fiyatı olmayan ürünler değere katılmaz. Yanında kritik ürün sayısı, haftanın zayisi ve ayın girişleri.' },
+      { target: anchor('stok-genel-kritik'), optional: true, title: 'Kritik seviyedekiler', text: '"Tümünü gör" stok durumu ekranını yalnız kritik ürünlerle açar.' },
+      { target: anchor('stok-genel-islemler'), optional: true, title: 'Hızlı işlemler', text: 'Yetkiniz varsa stok girişi ve zayi kaydına buradan geçin.' },
+    ],
+  },
+  {
+    key: 'stok-girisi',
+    title: 'Stok girişi',
+    path: STOCK_PATHS.entries,
+    section: 'Stok',
+    summary: 'Satın alınan ürünleri depoya girme, süzme ve dışa aktarma.',
+    anyOf: STOCK_ENTRY_READERS,
+    steps: [
+      { target: TITLE, title: 'Stok girişi', text: 'Satın alınan ürünlerin depoya girişi: miktar, birim fiyat, tedarikçi ve fatura numarasıyla.' },
+      { target: anchor('stok-giris-yeni'), optional: true, title: 'Giriş yapın', text: 'Bir girişe birden çok satır yazabilirsiniz. Parti takipli ürünlerde parti numarası ve son kullanma tarihi de sorulur.' },
+      { target: anchor('stok-giris-tedarikci'), title: 'Süzgeçler', text: 'Şube, depo, tedarikçi, durum ve tarih aralığıyla daraltın; ürün, stok kodu ya da fatura numarasıyla arayın.' },
+      exportStep('stok-giris-disa-aktar'),
+      { target: anchor('stok-giris-tablo'), optional: true, title: 'Giriş ayrıntısı', text: 'Satıra tıklayınca giriş açılır. Yetkiniz varsa hatalı girişi buradan iptal edersiniz.' },
+    ],
+  },
+  {
+    key: 'stok-zayi',
+    title: 'Zayi',
+    path: STOCK_PATHS.wastes,
+    section: 'Stok',
+    summary: 'Bozulan ya da kullanılamayan ürünleri nedeniyle ve maliyetiyle kaydetme.',
+    anyOf: STOCK_WASTE_READERS,
+    steps: [
+      { target: TITLE, title: 'Zayi', text: 'Bozulan, dökülen ya da son kullanma tarihi geçen ürünler nedeniyle ve maliyetiyle burada tutulur.' },
+      { target: anchor('stok-zayi-yeni'), optional: true, title: 'Zayi kaydedin', text: 'Her satıra miktar, birim ve neden girin. Kaydın ayrıntısından fotoğraf da ekleyebilirsiniz.' },
+      { target: anchor('stok-zayi-neden'), title: 'Nedene göre süzün', text: 'Neden, durum, şube ve depo süzgeçleriyle listeyi daraltın.' },
+      { target: anchor('stok-zayi-gruplama'), optional: true, title: 'Gruplayın', text: 'Zayi toplamlarını nedene, ürüne ya da güne göre görün.' },
+      exportStep('stok-zayi-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-urun-kartlari',
+    title: 'Ürün kartları',
+    path: STOCK_PATHS.products,
+    section: 'Stok',
+    summary: 'Stokta izlenen ürünler, içe aktarma, kritik seviye ve arşiv.',
+    permission: 'STOCK_VIEW',
+    steps: [
+      { target: TITLE, title: 'Ürün kartları', text: 'Stokta izlenen ürünler: birim, kritik seviye, barkod ve son alış fiyatıyla.' },
+      { target: anchor('stok-urun-islemler'), optional: true, title: 'Ekleyin ya da içe aktarın', text: 'Ürünü tek tek ekleyin ya da listenizi Excel dosyasından içe aktarın. Barkodu okuyucuyla ya da kamerayla ekleyebilirsiniz.' },
+      { target: anchor('stok-urun-sekmeler'), title: 'Açık ve arşiv', text: 'Arşivlenen kartlar Arşiv sekmesinde durur ve geri alınabilir.' },
+      { target: anchor('stok-urun-kritik'), optional: true, title: 'Kritik seviyedekiler', text: 'Tek tıkla yalnız kritik seviyeye inen ürünleri listeleyin.' },
+      exportStep('stok-urun-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-sayim',
+    title: 'Envanter sayımı',
+    path: STOCK2_PATHS.counts,
+    section: 'Stok',
+    summary: 'Sayım kartı açma, onay ve sayım kontrolü.',
+    anyOf: COUNT_READERS,
+    steps: [
+      { target: TITLE, title: 'Envanter sayımı', text: 'Depoda gerçekte olanı sayın; onaylanınca fark sayım düzeltmesi olarak stoğa yazılır.' },
+      { target: anchor('stok-sayim-yeni'), optional: true, title: 'Sayım başlatın', text: 'Depo ve gün seçip sayım kartı açın. Sayan kişi miktarları girer ve onaya gönderir.' },
+      { target: anchor('stok-sayim-durum'), title: 'Durum', text: 'Sayılıyor, onay bekliyor ve onaylandı durumlarına göre süzün.' },
+      { target: anchor('stok-sayim-kontrol'), optional: true, title: 'Sayım kontrolü', text: 'Seçili şubenin bir gündeki bütün depo sayımlarını önceki sayım ve aradaki tüketimle yan yana görün.' },
+      exportStep('stok-sayim-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-transfer',
+    title: 'Depo transferi',
+    path: STOCK2_PATHS.transfers,
+    section: 'Stok',
+    summary: 'Depolar ve şubeler arasında ürün gönderme ve teslim alma.',
+    anyOf: TRANSFER_READERS,
+    steps: [
+      { target: TITLE, title: 'Depo transferi', text: 'Depolar, şubeler ve işletmeler arasında ürün gönderin; çıkış ve giriş tek belgede izlenir.' },
+      { target: anchor('stok-transfer-yeni'), optional: true, title: 'Transfer yapın', text: 'Aynı şubedeki transfer hemen teslim alınır. Başka şubeye giden transfer, hedef teslim alana kadar yolda görünür.' },
+      { target: anchor('stok-transfer-yon'), title: 'Yön ve durum', text: 'Giden ya da gelen transferleri durumuna göre süzün. "Ürüne göre grupla" ürün toplamlarını gösterir.' },
+      exportStep('stok-transfer-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-receteler',
+    title: 'Reçeteler',
+    path: STOCK2_PATHS.recipes,
+    section: 'Stok',
+    summary: 'Menü ürünleri ve yarı mamullerin malzeme reçeteleri.',
+    anyOf: RECIPE_READERS,
+    steps: [
+      { target: TITLE, title: 'Reçeteler', text: 'Kasadan satılan ürünün hangi malzemeden ne kadar harcadığı. Satıştan stok düşümü ve maliyet reçeteyle hesaplanır.' },
+      { target: anchor('stok-recete-sekmeler'), title: 'Menü ürünleri ve yarı mamuller', text: 'Menü ürünü kasadaki ürüne bağlanır. Yarı mamul bir stok kartına bağlanır ve verimiyle tanımlanır.' },
+      { target: anchor('stok-recete-durum'), title: 'Reçetesizleri bulun', text: 'Durum süzgeciyle reçetesi olmayan ürünleri listeleyin. Reçetesiz menü ürünü satışta stoktan düşülmez.' },
+      { target: anchor('stok-recete-yeni'), optional: true, title: 'Reçete ekleyin', text: 'Ana malzemeleri ve opsiyon gruplarını girin; zorunlu gruptaki varsayılan seçenek maliyete girer.' },
+      exportStep('stok-recete-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-birim-maliyet',
+    title: 'Birim maliyetler',
+    path: STOCK2_PATHS.costs,
+    section: 'Stok',
+    summary: 'Reçete maliyeti, brüt kâr ve marj.',
+    anyOf: RECIPE_READERS,
+    steps: [
+      { target: TITLE, title: 'Birim maliyetler', text: 'Reçetedeki malzemelerin son alış fiyatıyla ürün başına maliyet, opsiyonlarla maliyet aralığı, brüt kâr ve marj.' },
+      { target: anchor('stok-maliyet-tablo'), optional: true, title: 'Ayrıntıya bakın', text: 'Satıra tıklayınca malzeme dökümü, kâr özeti ve maliyet geçmişi açılır.' },
+      { target: anchor('stok-maliyet-hesapla'), optional: true, title: 'Yeniden hesaplayın', text: 'Alış fiyatları değişince maliyet kendiliğinden güncellenir; isterseniz bütün reçeteleri buradan yeniden hesaplatın.' },
+      exportStep('stok-maliyet-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-satis-dusumu',
+    title: 'Satıştan düşüm',
+    path: STOCK2_PATHS.saleDeduction,
+    section: 'Stok',
+    summary: 'Kasadan gelen fişleri reçeteyle stoktan düşme ayarı ve durumu.',
+    anyOf: SALE_DEDUCTION_READERS,
+    steps: [
+      { target: TITLE, title: 'Satıştan stok düşümü', text: 'Kasadan gelen her fiş reçeteyle stoktan düşülür.' },
+      { target: anchor('stok-dusum-ayar'), optional: true, title: 'Düşüm ayarı', text: 'Düşümü açın; stok yetmezse yine düşülsün mü, iade fişleri stoğa geri yazılsın mı seçin.' },
+      { target: anchor('stok-dusum-recetesiz'), optional: true, title: 'Reçetesiz satılanlar', text: 'Seçili aralıkta reçetesi olmadığı için düşülemeyen ürünler burada toplanır.' },
+      { target: anchor('stok-dusum-durumlar'), optional: true, title: 'Fiş durumları', text: 'Bir duruma tıklayınca fiş listesi o durumla süzülür.' },
+      { target: anchor('stok-dusum-geriye'), optional: true, title: 'Geriye dönük düşüm', text: 'Geçmiş günlerin fişlerini de düşün. Önce önizleme gösterilir, yazmak ayrıca onay ister.' },
+    ],
+  },
+  {
+    key: 'stok-hareketleri',
+    title: 'Stok hareketleri',
+    path: STOCK_PATHS.movements,
+    section: 'Stok',
+    summary: 'Bütün miktar değişikliklerinin değişmez kaydı.',
+    permission: 'STOCK_VIEW',
+    steps: [
+      { target: TITLE, title: 'Stok hareketleri', text: 'Giriş, zayi, düzeltme ve diğer bütün miktar değişiklikleri. Kayıtlar değiştirilemez; hata ters kayıtla düzeltilir.' },
+      { target: anchor('stok-hareket-tur'), title: 'Süzgeçler', text: 'Hareket türü, şube, depo ve tarihe göre süzün; ürün adı, stok kodu ya da notla arayın.' },
+      { target: anchor('stok-hareket-ozet'), optional: true, title: 'Türe göre sayılar', text: 'Bir türe tıklayınca liste yalnız o türle süzülür.' },
+      exportStep('stok-hareket-disa-aktar'),
+    ],
+  },
+  {
+    key: 'stok-tuketim',
+    title: 'Tüketim',
+    path: STOCK2_PATHS.consumption,
+    section: 'Stok',
+    summary: 'Aralıktaki giriş, çıkış ve tüketim; reçete, zayi ve sayım farkı.',
+    permission: 'STOCK_VIEW',
+    steps: [
+      { target: TITLE, title: 'Tüketim', text: 'Ürünlerin seçilen aralıktaki açılış stoğu, girişi, çıkışı, kapanışı ve tüketim tutarı.' },
+      { target: anchor('stok-tuketim-kategori'), title: 'Süzgeçler', text: 'Şube, depo, kategori ve tarih aralığı seçin; ürün adıyla arayın.' },
+      { target: anchor('stok-tuketim-sekmeler'), title: 'İki görünüm', text: 'Hareket türüne göre dökümü ya da dönem dönem reçeteden düşen, zayi ve sayım farkını görün.' },
+    ],
+  },
+  {
+    key: 'stok-partiler',
+    title: 'Partiler ve geri çağırma',
+    path: STOCK_PATHS.lots,
+    section: 'Stok',
+    summary: 'Son kullanma tarihleri, parti izi ve geri çağırmalar.',
+    permission: 'STOCK_VIEW',
+    steps: [
+      { target: TITLE, title: 'Partiler', text: 'Parti takipli ürünlerin depo depo bakiyesi ve son kullanma tarihleri.' },
+      { target: anchor('stok-parti-durum'), optional: true, title: 'Son kullanma durumu', text: 'Süresi geçen ya da yaklaşan partileri süzün; kaç gün kala yaklaşan sayılacağını yandaki kutudan seçin.' },
+      { target: anchor('stok-parti-tablo'), optional: true, title: 'Parti izi', text: 'Partiye tıklayınca hareketleri ve transferle gittiği depolar açılır.' },
+      { target: anchor('stok-parti-sekmeler'), title: 'Geri çağırmalar', text: 'Geri çağırmalar sekmesinde açık geri çağırmaları izleyin; yetkiniz varsa yenisini başlatın.' },
+    ],
+  },
+  {
+    key: 'stok-tanimlari',
+    title: 'Stok tanımları',
+    path: STOCK_PATHS.settings,
+    section: 'Stok',
+    summary: 'Depolar, birimler, kategoriler ve zayi nedenleri.',
+    anyOf: STOCK_ALL,
+    steps: [
+      { target: TITLE, title: 'Stok tanımları', text: 'Depolar, birimler, stok kategorileri ve zayi nedenleri burada tanımlanır.' },
+      { target: anchor('stok-tanim-sekmeler'), title: 'Sekmeler', text: 'Her tanım ayrı sekmededir. Birimler sekmesinde hazır birimlerin yanına çevrim oranıyla kendi biriminizi ekleyin.' },
+      { target: anchor('stok-tanim-depo-ekle'), optional: true, title: 'Depo ekleyin', text: 'Her şubede bir satış deposu bulunur. Stok modülü açılınca her şubeye bir ana depo kendiliğinden eklenir.' },
+    ],
+  },
+];
+
+const FINANCE_TOURS: TourDef[] = [
+  {
+    key: 'muh-kasa-kapanisi',
+    title: 'Kasa kapanışı',
+    path: '/panel/finans/kasa-kapanisi',
+    section: 'Muhasebe',
+    summary: 'Gün sonu kasa sayımı, beyan ve onay.',
+    anyOf: CLOSING_READERS,
+    steps: [
+      { target: TITLE, title: 'Kasa kapanışı', text: 'Gün sonunda kasayı sayın, ödeme kalemlerini beyan edin; yönetici satış verisiyle karşılaştırıp onaylar.' },
+      { target: anchor('muh-kasa-yeni'), optional: true, title: 'Kapanış girin', text: 'Şube ve günü seçip kapanış formunu doldurun.' },
+      { target: anchor('muh-kasa-durum'), title: 'Eksik günleri bulun', text: 'Kapanışı girilmemiş günler de listededir. Durum süzgeciyle girilmeyen, onay bekleyen ya da yeniden açılan günleri ayırın.' },
+      { target: anchor('muh-kasa-yazdir'), title: 'Yazdırın', text: 'Listelenen kapanışları yazdırın ya da PDF olarak kaydedin.' },
+    ],
+  },
+  {
+    key: 'muh-giderler',
+    title: 'Giderler',
+    path: '/panel/finans/giderler',
+    section: 'Muhasebe',
+    summary: 'Gider kaydı, kategori dökümü ve ciroya oran.',
+    anyOf: FINANCE_READERS,
+    steps: [
+      { target: TITLE, title: 'Giderler', text: 'İşletmenin günlük giderleri: kategori, ödeme şekli ve ciroya oranıyla.' },
+      { target: anchor('muh-gider-yeni'), optional: true, title: 'Gider ekleyin', text: 'Kategori, tutar ve ödeme şekliyle kaydedin; fişi ya da faturayı görsel veya PDF olarak ekleyin.' },
+      { target: FILTERS, title: 'Süzgeçler', text: 'Şube, tarih aralığı, kategori, ödeme şekli ve kaynağa göre süzün; açıklama ya da tedarikçiyle arayın.' },
+      { target: anchor('muh-gider-dokum'), optional: true, title: 'Döküm', text: 'Dönemin giderleri kategoriye ve ödeme şekline göre dökülür. Özet kartlarda giderin ciroya oranı görünür.' },
+      exportStep('muh-gider-disa-aktar'),
+    ],
+  },
+  {
+    key: 'muh-sabit-maliyetler',
+    title: 'Sabit maliyetler',
+    path: '/panel/finans/sabit-maliyetler',
+    section: 'Muhasebe',
+    summary: 'Kira, fatura, abonelik gibi yinelenen ödemeler.',
+    anyOf: FINANCE_READERS,
+    steps: [
+      { target: TITLE, title: 'Sabit maliyetler', text: 'Kira, fatura ve abonelik gibi yinelenen ödemeleri bir kez tanımlayın.' },
+      { target: anchor('muh-sabit-sekmeler'), title: 'Takvim ve tanımlar', text: 'Ödeme takviminde günü gelen ödemeyi ödendi ya da atlandı olarak işaretleyin; ödendi denince gider kaydı oluşur. Tanımlar sekmesinde yeni sabit maliyet ekleyin.' },
+      { target: anchor('muh-sabit-takvim-suzgec'), optional: true, title: 'Takvim süzgeçleri', text: 'Tarih aralığı ve duruma göre bekleyen, ödenen ya da atlanan ödemeleri görün.' },
+    ],
+  },
+  {
+    key: 'muh-diger-odemeler',
+    title: 'Diğer ödemeler',
+    path: '/panel/finans/diger-odemeler',
+    section: 'Muhasebe',
+    summary: 'Gider sayılmayan ödeme ve tahsilatlar, onay akışı.',
+    anyOf: OTHER_PAYMENT_READERS,
+    steps: [
+      { target: TITLE, title: 'Diğer ödemeler ve tahsilatlar', text: 'Ortak payı, depozito, borç ödemesi gibi gider sayılmayan para hareketleri.' },
+      { target: anchor('muh-diger-yeni'), optional: true, title: 'Kayıt ekleyin', text: 'Yeni kayıt onay bekler; onaylananlar tahmini kâr görünümüne yansır.' },
+      { target: anchor('muh-diger-durum'), title: 'Tür ve durum', text: 'Ödeme ya da tahsilatları; onay bekleyen, onaylanan ya da reddedilen kayıtları süzün.' },
+      { target: anchor('muh-diger-tablo'), optional: true, title: 'Onay ve ret', text: 'Onay yetkiniz varsa bekleyen kaydı satırdan onaylayın ya da gerekçe yazarak reddedin.' },
+      exportStep('muh-diger-disa-aktar'),
+    ],
+  },
+  {
+    key: 'muh-elle-ciro',
+    title: 'Elle günlük ciro',
+    path: '/panel/finans/elle-ciro',
+    section: 'Muhasebe',
+    summary: 'Kasası bağlı olmayan şubelerde günün cirosunu girme.',
+    anyOf: FINANCE_READERS,
+    steps: [
+      { target: TITLE, title: 'Elle günlük ciro', text: 'Kasası bağlı olmayan şubeler için günün cirosunu ödeme kalemlerine göre girin; gider ve kâr raporları bu tutarı kullanır.' },
+      { target: anchor('muh-ciro-yeni'), optional: true, title: 'Ciro girin', text: 'Şube ve gün seçip tutarları ödeme kalemlerine yazın.' },
+      { target: anchor('muh-ciro-tablo'), optional: true, title: 'Sayılmayan günler', text: 'O gün kasa verisi varsa elle girilen ciro raporlara girmez ve listede sayılmıyor olarak görünür; böylece çift sayım olmaz.' },
+    ],
+  },
+  {
+    key: 'muh-gider-kasa-raporlari',
+    title: 'Gider ve kasa raporları',
+    path: '/panel/finans/raporlar',
+    section: 'Muhasebe',
+    summary: 'Günlük özet, gider grafiği, kapanış giderleri ve tahmini kâr.',
+    permission: 'FINANCE_VIEW',
+    steps: [
+      { target: TITLE, title: 'Gider ve kasa raporları', text: 'Günlük ciro, gider ve kasa farkı; gider dağılımı ve tahmini kâr.' },
+      { target: FILTERS, title: 'Şube ve tarih', text: 'Raporlar seçtiğiniz şube ve tarih aralığına göre hesaplanır.' },
+      { target: anchor('muh-rapor-sekmeler'), title: 'Dört rapor', text: 'Günlük özet, gider grafiği, kasa kapanışında girilen giderler ve tahmini kâr ayrı sekmelerdedir. Stok modülü açıksa günlük özette zayi maliyeti de görünür.' },
+    ],
+  },
+  {
+    key: 'muh-tedarikciler',
+    title: 'Tedarikçiler',
+    path: '/panel/finans/tedarikciler',
+    section: 'Muhasebe',
+    summary: 'Tedarikçi kartları, borç bakiyesi ve KDV raporu.',
+    anyOf: LEDGER_READERS,
+    steps: [
+      { target: TITLE, title: 'Tedarikçiler', text: 'Mal ve hizmet aldığınız firmalar. Borç bakiyesi yalnız onaylı belgelerden hesaplanır.' },
+      { target: FILTERS, title: 'Arayın ve süzün', text: 'Ad, ilgili kişi, telefon ya da vergi numarasıyla arayın; il ve bakiyeye göre süzün.' },
+      { target: anchor('muh-cari-yeni'), optional: true, title: 'Tedarikçi ekleyin', text: 'İletişim ve vergi bilgileriyle yeni kart açın.' },
+      { target: anchor('muh-cari-tablo'), optional: true, title: 'Cari sayfası', text: 'Ada tıklayınca cari sayfası açılır; Belgeler düğmesi o tedarikçinin faturalarını listeler.' },
+      { target: anchor('muh-cari-kdv'), title: 'KDV raporu', text: 'Tedarikçi KDV raporuna buradan geçin.' },
+    ],
+  },
+  {
+    key: 'muh-musteri-isletmeler',
+    title: 'Müşteri işletmeler',
+    path: '/panel/finans/musteri-isletmeler',
+    section: 'Muhasebe',
+    summary: 'Fatura kestiğiniz firmalar ve alacak bakiyesi.',
+    anyOf: LEDGER_READERS,
+    steps: [
+      { target: TITLE, title: 'Müşteri işletmeler', text: 'Fatura kestiğiniz firmalar. Alacak bakiyesi yalnız onaylı belgelerden hesaplanır.' },
+      { target: anchor('muh-cari-bakiye'), title: 'Bakiyeye göre süzün', text: 'Bakiyesi olan, vadesi geçen ya da bakiyesi olmayan kartları ayırın; ad, telefon ya da vergi numarasıyla arayın.' },
+      { target: anchor('muh-cari-yeni'), optional: true, title: 'Müşteri ekleyin', text: 'İletişim ve vergi bilgileriyle yeni kart açın.' },
+      exportStep('muh-cari-disa-aktar'),
+    ],
+  },
+  {
+    key: 'muh-fatura-kalemleri',
+    title: 'Fatura kalemleri',
+    path: '/panel/finans/fatura-kalemleri',
+    section: 'Muhasebe',
+    summary: 'Onaylı faturaların satırları ve fiyat geçmişi.',
+    anyOf: LEDGER_READERS,
+    steps: [
+      { target: TITLE, title: 'Fatura kalemleri', text: 'Onaylı faturaların satırları tek listede: ne, kimden, kaça alındı.' },
+      { target: anchor('muh-kalem-kdv'), title: 'Süzgeçler', text: 'Belge türü, cari, KDV oranı ve tarih aralığıyla süzün; ürün adı ya da belge numarasıyla arayın.' },
+      { target: anchor('muh-kalem-tablo'), optional: true, title: 'Fiyat geçmişi', text: 'Ürün adına tıklayınca tedarikçi bazında fiyat geçmişi açılır.' },
+      exportStep('muh-kalem-disa-aktar'),
+    ],
+  },
+  {
+    key: 'muh-e-belge',
+    title: 'e-Belge',
+    path: EBELGE_PATHS.incoming,
+    section: 'Muhasebe',
+    summary: 'Gelen e-Faturalar, XML yükleme ve alış faturasına aktarma.',
+    anyOf: EBELGE_READERS,
+    steps: [
+      { target: TITLE, title: 'e-Belge', text: 'Gelen e-Faturalar burada toplanır. Aktarılan fatura taslak açılır; onaylanınca stoğa, maliyete ve bakiyeye işler.' },
+      { target: anchor('muh-ebelge-islemler'), optional: true, title: 'Yükleyin ya da yenileyin', text: 'Entegratör bağlı değilse e-Fatura XML dosyasını yükleyin; bağlıysa Yenile ile yeni faturaları çekin.' },
+      { target: anchor('muh-ebelge-sekmeler'), title: 'Duruma göre', text: 'Aktarılmamış, aktarılmış ve yok sayılan e-Faturalar ayrı sekmelerdedir. e-Fatura silinmez, yok sayılır.' },
+      { target: anchor('muh-ebelge-ayarlar'), optional: true, title: 'Entegratör ayarları', text: 'Entegratörü buradan bağlayın. Parola şifreli saklanır, hiçbir ekranda görünmez.' },
+    ],
+  },
+  {
+    key: 'muh-fatura-eslesmeleri',
+    title: 'Fatura eşleşmeleri',
+    path: EBELGE_PATHS.matches,
+    section: 'Muhasebe',
+    summary: 'Fatura satırını stok kartına bağlama.',
+    anyOf: LINE_MATCH_READERS,
+    needsModule: 'STOCK',
+    steps: [
+      { target: TITLE, title: 'Fatura satırı eşleşmeleri', text: 'Tedarikçinin faturasındaki satırı stok kartına, birime ve çarpana bağlayın. Eşleşme fatura formunda ve gelen e-Faturada kendiliğinden uygulanır.' },
+      { target: anchor('muh-eslesme-yeni'), optional: true, title: 'Eşleşme ekleyin', text: 'Satır adı, barkod ya da ürün koduyla eşleşme tanımlayın. Onaylanan faturalardan eşleşme satır adıyla da öğrenilir.' },
+      { target: anchor('muh-eslesme-sekmeler'), title: 'Eşlenmemiş satırlar', text: 'İkinci sekmede henüz bir stok kartına bağlanmamış fatura satırlarını görüp eşleyin.' },
+    ],
+  },
+  {
+    key: 'muh-kdv-raporlari',
+    title: 'KDV raporları',
+    path: '/panel/finans/kdv-raporlari',
+    section: 'Muhasebe',
+    summary: 'Tedarikçi ve müşteri KDV raporları, ürün KDV grupları.',
+    anyOf: DEFINITION_READERS,
+    steps: [
+      { target: TITLE, title: 'KDV raporları', text: 'Dönem ve oran bazında KDV raporları. Yalnız onaylı faturalar sayılır, iadeler düşülür.' },
+      { target: anchor('muh-kdv-sekmeler'), title: 'Rapor ve gruplar', text: 'Tedarikçi raporu indirilecek KDV\'yi, müşteri raporu hesaplanan KDV\'yi gösterir. Ürün KDV grupları fatura kalemlerinde kullanılır.' },
+    ],
+  },
+  {
+    key: 'muh-etiketler',
+    title: 'Etiketler',
+    path: '/panel/finans/etiketler',
+    section: 'Muhasebe',
+    summary: 'Fatura, kalem, gider ve sabit maliyetlerde ortak etiketler.',
+    anyOf: DEFINITION_READERS,
+    steps: [
+      { target: TITLE, title: 'Etiketler', text: 'Faturaları, fatura kalemlerini, giderleri ve sabit maliyetleri gruplamak için ortak etiketler.' },
+      { target: anchor('muh-etiket-yeni'), optional: true, title: 'Etiket ekleyin', text: 'Etiketin gelir, gider ya da ikisi için olacağını ve rengini seçin.' },
+      { target: anchor('muh-etiket-yon'), title: 'Yöne göre süzün', text: 'Gelir ya da gider etiketlerini ayırın; arşivdekileri de gösterebilirsiniz.' },
+      { target: anchor('muh-etiket-tablo'), optional: true, title: 'Kullanım', text: 'Etiketli belgeleri satırdan açın. Kullanılan etiket silinmez, arşivlenir.' },
+    ],
+  },
+];
+
+export const PART_B_TOURS: TourDef[] = [...STOCK_TOURS, ...FINANCE_TOURS];

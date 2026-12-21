@@ -16,7 +16,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { tourForPath } from '../../lib/guides';
+import { pageTourFor } from '../../lib/guides';
 import { useRecordSearch } from '../../lib/pano';
 import { pageIndex, SEARCH_TYPE_LABEL, searchPages, type ShellNavGroup } from '../../lib/shellIndex';
 import { useDebounced } from '../../lib/useDebounced';
@@ -101,7 +101,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
         }
       }
     }
-    const tour = tourForPath(access, pathname);
+    const tour = pageTourFor(access, pathname, groups);
     const actions: Row[] = [
       ...(tour ? [{ id: 'a:tour', section: 'Eylemler', title: `Bu sayfanın turunu başlat: ${tour.title}`, icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
       { id: 'a:guides', section: 'Eylemler', title: 'Rehberler', subtitle: 'Bütün turlar ve kurulum adımları', icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
@@ -111,7 +111,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
     for (const a of actions) if (!term || searchPages([{ to: a.id, label: a.title, group: 'Eylemler', keywords: 'tur rehber yardım yenilik destek', setting: false }], term, 1).length) out.push(a);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, pages, settings, records.data, debounced, pathname, access, open, recentScope]);
+  }, [q, pages, settings, records.data, debounced, pathname, access, open, recentScope, groups]);
 
   useEffect(() => {
     if (active >= rows.length) setActive(Math.max(0, rows.length - 1));

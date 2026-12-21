@@ -28,7 +28,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { tourForPath, toursFor, useGuideProgress } from '../../lib/guides';
+import { pageTourFor, toursFor, useGuideProgress } from '../../lib/guides';
+import type { MenuGroupLike } from '../../lib/navMenu';
 import { can } from '../../lib/permissions';
 import { supportLink } from '../../lib/phase54';
 import { useReleaseUnread } from '../../lib/releaseNotes';
@@ -70,7 +71,7 @@ const SHORTCUTS: [string, string][] = [
   ['← →', 'Turda önceki ve sonraki adım'],
 ];
 
-export function HelpMenuButton({ access, en }: { access: MyAccess | undefined; en?: boolean }) {
+export function HelpMenuButton({ access, en, groups }: { access: MyAccess | undefined; en?: boolean; groups?: readonly MenuGroupLike[] }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -80,7 +81,7 @@ export function HelpMenuButton({ access, en }: { access: MyAccess | undefined; e
   const visible = new Set(toursFor(access).map((t) => t.key));
   const unfinished = progress?.items.filter((p) => visible.has(p.guideKey) && p.status === 'STARTED').length ?? 0;
   const hint = unfinished ? unfinished + (en ? ' unfinished' : ' yarım kalan rehber') : (en ? 'Tours and setup' : 'Turlar ve kurulum adımları');
-  const tour = tourForPath(access, pathname);
+  const tour = pageTourFor(access, pathname, groups);
   const go = (to: string) => {
     setAnchor(null);
     navigate(to);
