@@ -423,6 +423,16 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   MobilePushDelivery: 'accountId',
   MobilePointGift: 'accountId',
   MobilePayment: 'accountId',
+  // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı.
+  TrainingCourse: 'accountId',
+  TrainingLesson: 'accountId',
+  TrainingAudience: 'accountId',
+  TrainingQuestion: 'accountId',
+  TrainingProgress: 'accountId',
+  TrainingAttempt: 'accountId',
+  TrainingCertificate: 'accountId',
+  BonusShare: 'accountId',
+  BonusShareLine: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

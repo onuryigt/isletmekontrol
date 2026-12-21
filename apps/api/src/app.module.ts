@@ -140,6 +140,7 @@ import { PurgeScheduler } from './privacy/purge.scheduler';
 import { HealthController } from './health/health.controller';
 import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
 import { PHASE51_CONTROLLERS, PHASE51_PROVIDERS } from './phase51.providers';
+import { KAPANIS_EGITIM_CONTROLLERS, KAPANIS_EGITIM_PROVIDERS } from './training/training.providers';
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -162,7 +163,7 @@ import { DownloadStorage } from './downloads/download-storage';
       }),
     }),
   ],
-  controllers: [DownloadsController, PlatformDownloadsController, ProductRolloutController, ChannelProfilesController, ProductStudioController, PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, AccountBusinessModelController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...TREASURY_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...PRODUCTION_CONTROLLERS, ...ACCOUNTING_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS, ...REPORT_NETWORK_CONTROLLERS, ...REPORT_DELIVERY_CONTROLLERS, ...NETWORK_CONTROLLERS],
+  controllers: [DownloadsController, PlatformDownloadsController, ProductRolloutController, ChannelProfilesController, ProductStudioController, PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, AccountBusinessModelController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...TREASURY_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...PRODUCTION_CONTROLLERS, ...ACCOUNTING_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS, ...REPORT_NETWORK_CONTROLLERS, ...REPORT_DELIVERY_CONTROLLERS, ...KAPANIS_EGITIM_CONTROLLERS, ...NETWORK_CONTROLLERS],
   providers: [
     PrismaService,
     DownloadsService,
@@ -267,6 +268,7 @@ import { DownloadStorage } from './downloads/download-storage';
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
     ...PHASE54_PROVIDERS,
     ...POS_PROVIDERS,
+    ...KAPANIS_EGITIM_PROVIDERS,
   ],
 })
 export class AppModule {}

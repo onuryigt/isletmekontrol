@@ -232,6 +232,12 @@ const HqMessagesPage = lazy(() => import('./pages/panel/iletisim/HqMessagesPage'
 const HqConversationPage = lazy(() => import('./pages/panel/iletisim/HqConversationPage').then((m) => ({ default: m.HqConversationPage })));
 const FeedbackPage = lazy(() => import('./pages/panel/iletisim/FeedbackPage').then((m) => ({ default: m.FeedbackPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
+// Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı.
+const TrainingPage = lazy(() => import('./pages/panel/TrainingPage').then((m) => ({ default: m.TrainingPage })));
+const TrainingCoursePage = lazy(() => import('./pages/panel/TrainingCoursePage').then((m) => ({ default: m.TrainingCoursePage })));
+const MyTrainingPage = lazy(() => import('./pages/staff/MyTrainingPage').then((m) => ({ default: m.MyTrainingPage })));
+const MyTrainingCoursePage = lazy(() => import('./pages/staff/MyTrainingPage').then((m) => ({ default: m.MyTrainingCoursePage })));
+const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m) => ({ default: m.BonusSharePage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token, loading } = useSession();
@@ -551,6 +557,9 @@ export function AppRoutes() {
           <Route path="gec-kalanlar" element={<RequirePermission permission="ATTENDANCE_VIEW"><LateTodayPage /></RequirePermission>} />
           <Route path="hatirlatmalar" element={<RequireAnyPermission anyOf={REMINDER_SETTINGS_READERS}><ReminderSettingsPage /></RequireAnyPermission>} />
           <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
+          <Route path="prim-paylasimi" element={<RequirePermission permission="BONUS_MANAGE"><BonusSharePage /></RequirePermission>} />
+          <Route path="egitim" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingPage /></RequireAnyPermission>} />
+          <Route path="egitim/:id" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingCoursePage /></RequireAnyPermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="raporlar/dosyalar" element={<RequirePermission permission="SALES_VIEW"><ReportDeliveryPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
@@ -681,6 +690,8 @@ export function AppRoutes() {
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />
         <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
+        <Route path="/m/egitim" element={<Staff><MyTrainingPage /></Staff>} />
+        <Route path="/m/egitim/:id" element={<Staff><MyTrainingCoursePage /></Staff>} />
         <Route path="/m/belgelerim" element={<Staff><MyDocumentsPage /></Staff>} />
         <Route path="/m/belgelerim/:id" element={<Staff><MyDocumentPage /></Staff>} />
         <Route path="/m/duyurular" element={<Staff><MyAnnouncementsPage /></Staff>} />
