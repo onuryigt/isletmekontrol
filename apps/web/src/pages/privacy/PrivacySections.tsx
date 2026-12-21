@@ -27,8 +27,16 @@ import { PhoneSettingsCard } from '../../components/PhoneVerification';
 import { saveBlob } from '../../lib/download';
 import { fmtDateTime } from '../../lib/format';
 import { useAccess, useSession } from '../../lib/session';
+import { dateFormat, t } from '../../i18n';
 
-const longDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+const MARK = '\u0000';
+
+function withBold(sentence: string, value: string) {
+  const [before, after = ''] = sentence.split(MARK);
+  return <>{before}<b>{value}</b>{after}</>;
+}
+
+const longDate = { format: (d: Date) => dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(d) };
 
 /** Dosya indirme düğmesi: hata olursa altında gösterir. */
 function DownloadButton({ path, fallbackName, label }: { path: string; fallbackName: string; label: string }) {
@@ -81,26 +89,24 @@ export function MyDataSection() {
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Kişisel verilerim
+            {t('Kişisel verilerim')}
           </Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Adınız, iletişim bilgileriniz, onayladığınız metinler ve üye olduğunuz her hesaptaki vardiya, mesai, görev, izin ve bildirim kayıtlarınız tek bir JSON
-            dosyasında. KVKK kapsamında verilerinizin bir kopyasını istediğiniz zaman alabilirsiniz.
+            {t('Adınız, iletişim bilgileriniz, onayladığınız metinler ve üye olduğunuz her hesaptaki vardiya, mesai, görev, izin ve bildirim kayıtlarınız tek bir JSON dosyasında. KVKK kapsamında verilerinizin bir kopyasını istediğiniz zaman alabilirsiniz.')}
           </Typography>
-          <DownloadButton path="/me/export" fallbackName="kisisel-verilerim.json" label="Verilerimi indir" />
+          <DownloadButton path="/me/export" fallbackName="kisisel-verilerim.json" label={t('Verilerimi indir')} />
         </CardContent>
       </Card>
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Kullanıcı hesabımı sil
+            {t('Kullanıcı hesabımı sil')}
           </Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Adınız, e-postanız ve telefonunuz silinir, bütün işletmelerdeki üyeliğiniz kapanır ve bir daha giriş yapamazsınız. İşyerlerinin yasal olarak saklaması
-            gereken mesai kayıtları adınız olmadan kalır. Sahibi olduğunuz bir hesap varsa önce o hesabı kapatmanız ya da sahipliği devretmeniz gerekir.
+            {t('Adınız, e-postanız ve telefonunuz silinir, bütün işletmelerdeki üyeliğiniz kapanır ve bir daha giriş yapamazsınız. İşyerlerinin yasal olarak saklaması gereken mesai kayıtları adınız olmadan kalır. Sahibi olduğunuz bir hesap varsa önce o hesabı kapatmanız ya da sahipliği devretmeniz gerekir.')}
           </Typography>
           <Button color="error" variant="outlined" onClick={() => setOpen(true)}>
-            Hesabımı sil
+            {t('Hesabımı sil')}
           </Button>
         </CardContent>
       </Card>
@@ -112,13 +118,13 @@ export function MyDataSection() {
             remove.mutate();
           }}
         >
-          <DialogTitle>Kullanıcı hesabınız silinsin mi?</DialogTitle>
+          <DialogTitle>{t('Kullanıcı hesabınız silinsin mi?')}</DialogTitle>
           <DialogContent>
             <ErrorAlert error={remove.error} />
-            <DialogContentText sx={{ mb: 2 }}>Bu işlem geri alınamaz. Onaylamak için parolanızı yazın.</DialogContentText>
+            <DialogContentText sx={{ mb: 2 }}>{t('Bu işlem geri alınamaz. Onaylamak için parolanızı yazın.')}</DialogContentText>
             <TextField
               type="password"
-              label="Parola"
+              label={t('Parola')}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -128,9 +134,9 @@ export function MyDataSection() {
             />
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+            <Button onClick={() => setOpen(false)}>{t('Vazgeç')}</Button>
             <Button type="submit" color="error" variant="contained" disabled={!password || remove.isPending}>
-              Kalıcı olarak sil
+              {t('Kalıcı olarak sil')}
             </Button>
           </DialogActions>
         </Box>
@@ -172,20 +178,19 @@ export function AccountDataSection() {
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Hesabın bütün verisi
+            {t('Hesabın bütün verisi')}
           </Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            İşletmeler, şubeler, kişiler, roller, vardiyalar, mesai kayıtları, görevler, izinler, abonelik ve işlem kayıtları tek bir JSON dosyasında. Parolalar
-            ve gizli anahtarlar dosyaya girmez.
+            {t('İşletmeler, şubeler, kişiler, roller, vardiyalar, mesai kayıtları, görevler, izinler, abonelik ve işlem kayıtları tek bir JSON dosyasında. Parolalar ve gizli anahtarlar dosyaya girmez.')}
           </Typography>
-          <DownloadButton path="/account/export" fallbackName="hesap-verisi.json" label="Hesap verisini indir" />
+          <DownloadButton path="/account/export" fallbackName="hesap-verisi.json" label={t('Hesap verisini indir')} />
         </CardContent>
       </Card>
 
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Hesabı kapat
+            {t('Hesabı kapat')}
           </Typography>
           <ErrorAlert error={closure.error ?? cancel.error} />
           {closure.isPending ? (
@@ -193,22 +198,22 @@ export function AccountDataSection() {
           ) : c?.requested ? (
             <>
               <Alert severity="warning" sx={{ mb: 2 }}>
-                {c.requestedBy ? `${c.requestedBy} hesabı kapatma talebinde bulundu. ` : 'Hesap kapatılıyor. '}
-                Hesap ve bütün verileri {c.deletionScheduledFor ? longDate.format(new Date(c.deletionScheduledFor)) : 'bekleme süresi sonunda'} tarihinde kalıcı
-                olarak silinecek. O güne kadar hesap salt okunur ve talebi geri alabilirsiniz.
+                {c.requestedBy ? t('{kisi} hesabı kapatma talebinde bulundu.', { kisi: c.requestedBy }) : t('Hesap kapatılıyor.')}{' '}
+                {c.deletionScheduledFor
+                  ? t('Hesap ve bütün verileri {tarih} tarihinde kalıcı olarak silinecek. O güne kadar hesap salt okunur ve talebi geri alabilirsiniz.', { tarih: longDate.format(new Date(c.deletionScheduledFor)) })
+                  : t('Hesap ve bütün verileri bekleme süresi sonunda kalıcı olarak silinecek. O güne kadar hesap salt okunur ve talebi geri alabilirsiniz.')}
               </Alert>
               <Button variant="contained" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-                Kapatma talebini geri al
+                {t('Kapatma talebini geri al')}
               </Button>
             </>
           ) : (
             <>
               <Typography color="text.secondary" sx={{ mb: 2 }}>
-                Talepten sonra hesap {c?.graceDays ?? 30} gün salt okunur kalır, abonelik yenilenmez, ekibinize bildirim gider. Süre sonunda hesap ve bütün verileri
-                kalıcı olarak silinir. Bu süre içinde talebi geri alabilirsiniz. Önce verileri indirmenizi öneririz.
+                {t('Talepten sonra hesap {gun} gün salt okunur kalır, abonelik yenilenmez, ekibinize bildirim gider. Süre sonunda hesap ve bütün verileri kalıcı olarak silinir. Bu süre içinde talebi geri alabilirsiniz. Önce verileri indirmenizi öneririz.', { gun: c?.graceDays ?? 30 })}
               </Typography>
               <Button color="error" variant="outlined" onClick={() => setOpen(true)}>
-                Hesabı kapat
+                {t('Hesabı kapat')}
               </Button>
             </>
           )}
@@ -225,21 +230,21 @@ export function AccountDataSection() {
             request.mutate();
           }}
         >
-          <DialogTitle>Hesap kapatılsın mı?</DialogTitle>
+          <DialogTitle>{t('Hesap kapatılsın mı?')}</DialogTitle>
           <DialogContent>
             <ErrorAlert error={request.error} />
             <DialogContentText sx={{ mb: 2 }}>
-              Onaylamak için hesabın adını (<b>{name}</b>) ve parolanızı yazın.
+              {withBold(t('Onaylamak için hesabın adını ({ad}) ve parolanızı yazın.', { ad: MARK }), name)}
             </DialogContentText>
             <Stack spacing={2}>
-              <TextField label="Hesabın adı" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} fullWidth required autoFocus />
-              <TextField type="password" label="Parola" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} fullWidth required />
+              <TextField label={t('Hesabın adı')} value={confirmName} onChange={(e) => setConfirmName(e.target.value)} fullWidth required autoFocus />
+              <TextField type="password" label={t('Parola')} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} fullWidth required />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+            <Button onClick={() => setOpen(false)}>{t('Vazgeç')}</Button>
             <Button type="submit" color="error" variant="contained" disabled={!password || !confirmName.trim() || request.isPending}>
-              Kapatma talebi ver
+              {t('Kapatma talebi ver')}
             </Button>
           </DialogActions>
         </Box>
@@ -262,29 +267,28 @@ function AuditLogCard() {
     <Card>
       <CardContent>
         <Typography variant="h6" component="h2" gutterBottom>
-          İşlem kayıtları
+          {t('İşlem kayıtları')}
         </Typography>
         <Typography color="text.secondary" sx={{ mb: 1 }}>
-          Roller, kişiler, mesai düzeltmeleri, izin kararları, abonelik ve veri indirme gibi önemli işlemler kimin ne zaman yaptığıyla birlikte kaydedilir. Bu kayıtlar
-          değiştirilemez.
+          {t('Roller, kişiler, mesai düzeltmeleri, izin kararları, abonelik ve veri indirme gibi önemli işlemler kimin ne zaman yaptığıyla birlikte kaydedilir. Bu kayıtlar değiştirilemez.')}
         </Typography>
         <ErrorAlert error={log.error} />
         {log.isPending ? (
           <Loading />
         ) : items.length === 0 ? (
-          <Typography color="text.secondary">Henüz kayıt yok.</Typography>
+          <Typography color="text.secondary">{t('Henüz kayıt yok.')}</Typography>
         ) : (
-          <List dense aria-label="İşlem kayıtları">
+          <List dense aria-label={t('İşlem kayıtları')}>
             {items.map((a) => (
               <ListItem key={a.id} disableGutters divider>
-                <ListItemText primary={a.label} secondary={`${fmtDateTime(a.createdAt)} · ${a.actor?.fullName ?? 'Sistem'}`} />
+                <ListItemText primary={a.label} secondary={`${fmtDateTime(a.createdAt)} · ${a.actor?.fullName ?? t('Sistem')}`} />
               </ListItem>
             ))}
           </List>
         )}
         {log.hasNextPage && (
           <Button onClick={() => void log.fetchNextPage()} disabled={log.isFetchingNextPage} sx={{ mt: 1 }}>
-            Daha eski kayıtlar
+            {t('Daha eski kayıtlar')}
           </Button>
         )}
       </CardContent>

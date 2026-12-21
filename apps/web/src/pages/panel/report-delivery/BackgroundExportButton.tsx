@@ -11,6 +11,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { errorText } from '../../../components/common';
 import { useAccountMutation } from '../../../lib/queries';
 import { REPORT_DELIVERY_PATH, REPORT_FILES_KEY } from '../../../lib/reportDelivery';
+import { t } from '../../../i18n';
 
 export function BackgroundExportButton({ slug, qs, disabled }: { slug: string; qs: string; disabled?: boolean }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -25,7 +26,7 @@ export function BackgroundExportButton({ slug, qs, disabled }: { slug: string; q
   const run = (format: 'xlsx' | 'csv') => {
     setAnchor(null);
     create.mutate(format, {
-      onSuccess: () => setDone({ ok: true, text: 'Dosya sıraya alındı. Hazır olunca Rapor dosyaları sayfasından indirebilirsiniz.' }),
+      onSuccess: () => setDone({ ok: true, text: t('Dosya sıraya alındı. Hazır olunca Rapor dosyaları sayfasından indirebilirsiniz.') }),
       onError: (e) => setDone({ ok: false, text: errorText(e) }),
     });
   };
@@ -39,11 +40,11 @@ export function BackgroundExportButton({ slug, qs, disabled }: { slug: string; q
         aria-haspopup="menu"
         aria-expanded={!!anchor}
       >
-        {create.isPending ? 'Sıraya alınıyor' : 'Arka planda hazırla'}
+        {create.isPending ? t('Sıraya alınıyor') : t('Arka planda hazırla')}
       </Button>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        <MenuItem onClick={() => run('xlsx')}>Excel dosyası hazırla</MenuItem>
-        <MenuItem onClick={() => run('csv')}>CSV dosyası hazırla</MenuItem>
+        <MenuItem onClick={() => run('xlsx')}>{t('Excel dosyası hazırla')}</MenuItem>
+        <MenuItem onClick={() => run('csv')}>{t('CSV dosyası hazırla')}</MenuItem>
       </Menu>
       <Snackbar open={!!done} autoHideDuration={8000} onClose={() => setDone(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
         <Alert
@@ -52,7 +53,7 @@ export function BackgroundExportButton({ slug, qs, disabled }: { slug: string; q
           action={
             done?.ok ? (
               <Link component={RouterLink} to={REPORT_DELIVERY_PATH} color="inherit" sx={{ fontWeight: 600, alignSelf: 'center', mr: 1 }}>
-                Dosyalara git
+                {t('Dosyalara git')}
               </Link>
             ) : undefined
           }
