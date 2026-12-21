@@ -19,11 +19,13 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, useRange } from './common';
 import { BusinessSelect, NUM, useLedgerBranches } from './ledgerCommon';
+import { VatLockTab } from './VatLockTab';
 
 const TABS = [
   { value: 'tedarikci', label: 'Tedarikçi KDV raporu' },
   { value: 'musteri', label: 'Müşteri KDV raporu' },
   { value: 'gruplar', label: 'Ürün KDV grupları' },
+  { value: 'beyanname', label: 'Beyanname kilidi' },
 ];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -398,6 +400,7 @@ export function VatReportsPage() {
       {tab === 'tedarikci' && <Report key="s" side="SUPPLIER" />}
       {tab === 'musteri' && <Report key="c" side="CUSTOMER" />}
       {tab === 'gruplar' && <Groups />}
+      {tab === 'beyanname' && <VatLockTab />}
     </>
   );
 }
