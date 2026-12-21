@@ -37,7 +37,7 @@ const MAX_CODE_ATTEMPTS = 5;
 export const GIFTS_PER_DAY = 3;
 /** Kuyruktan bir seferde işlenen üye sayısı. */
 export const QUEUE_BATCH = 500;
-export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION';
+export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION' | 'ORDER';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MANAGE = ['LOYALTY_MANAGE'] as const;
 

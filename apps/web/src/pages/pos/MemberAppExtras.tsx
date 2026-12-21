@@ -29,7 +29,7 @@ export interface Extras {
   branches: BranchItem[];
   profile: { birthMonth: number | null; birthDay: number | null; autoOff: boolean };
   ratings: { id: string; kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string }[];
-  orders: { id: string; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
+  orders: { id: string; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
   rateWindowDays: number;
 }
 type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
@@ -264,8 +264,65 @@ function TableMenu({ session, menuToken, payMode, onLinked }: { session: string;
   return <GuestMenu menu={menu.data} api={client} />;
 }
 
+const PICKUP_STAGE: Record<string, string> = { PENDING: 'Onay bekliyor', PREPARING: 'Hazırlanıyor', READY: 'Hazır, alabilirsiniz', SERVED: 'Teslim edildi', REJECTED: 'İptal edildi' };
+
+/**
+ * Gel-al: QR menü bileşeni aynen kullanılır; uçlar paket sipariş altyapısına giden gel-al uçlarıdır.
+ * Masa ve ziyaret kaydı yoktur; sipariş paket panosuna düşer.
+ */
+export function pickupClient(base: Pick<ReturnType<typeof createApi>, 'get' | 'post'>, session: string, branchId: string, payMode: 'CASHIER' | 'APP'): Client {
+  const init = { account: false, headers: { 'x-member-session': session } };
+  const root = '/mobile-app/pickup';
+  return {
+    get: <T,>(path: string) => base.get<T>(`${root}/${branchId}${path}`, init),
+    post: async <T,>(path: string, body: unknown) => {
+      if (path === '/quote') return base.post<T>(`${root}/${branchId}/quote`, body, init);
+      if (path === '/order') return base.post<T>(`${root}/${branchId}/order`, { ...(body as object), payMode }, init);
+      if (path === '/track') return base.post<T>(`${root}/track`, body, init);
+      return {} as T;
+    },
+  };
+}
+
+function PickupMenu({ session, branchId, payMode }: { session: string; branchId: string; payMode: 'CASHIER' | 'APP' }) {
+  const { api } = useSession();
+  const client = useMemo(() => pickupClient(api, session, branchId, payMode), [api, session, branchId, payMode]);
+  const menu = useQuery({ queryKey: ['uye-gelal', branchId, payMode], retry: false, queryFn: () => client.get<Menu>('') });
+  if (menu.isPending) return <Loading />;
+  if (!menu.data) return <ErrorAlert error={menu.error} />;
+  return <GuestMenu menu={menu.data} api={client} />;
+}
+
+/** Gel-al siparişi: şube seçilir, masa gerekmez; şube paket panosunda onaylar, hazır olunca bildirim gelir. */
+function PickupSection({ session, token, fakePay }: { session: string; token: string; fakePay: boolean }) {
+  const { api } = useSession();
+  const list = useQuery({ queryKey: ['uye-subeler', token], retry: false, enabled: !!token, queryFn: () => api.get<{ items: BranchItem[] }>('/mobile-app/branches', { account: false, headers: { 'x-app-token': token } }) });
+  const [branchId, setBranchId] = useState('');
+  const [payMode, setPayMode] = useState<'CASHIER' | 'APP'>('CASHIER');
+  const [open, setOpen] = useState(false);
+  const branches = list.data?.items ?? [];
+  return (
+    <SectionCard title="Gel-al siparişi" subtitle="Masaya oturmadan sipariş verin; hazır olunca bildirim gelir, şubeden alırsınız.">
+      <Stack spacing={1.5} data-tour="k-mobil-gelal">
+        {!open && <>
+          <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!branches.length} helperText={list.isSuccess && !branches.length ? 'Şube bilgisi yok.' : undefined}>
+            {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.state.known && !b.state.open ? ' (kapalı)' : ''}</MenuItem>)}
+          </TextField>
+          <ToggleButtonGroup exclusive size="small" value={payMode} onChange={(_, v) => v && setPayMode(v)} aria-label="Gel-al ödemesi">
+            <ToggleButton value="CASHIER">Teslimde öde</ToggleButton>
+            <ToggleButton value="APP">Uygulamadan öde</ToggleButton>
+          </ToggleButtonGroup>
+          {payMode === 'APP' && fakePay && <Alert severity="warning">Deneme kipi: gerçek tahsilat yapılmaz.</Alert>}
+          <Button variant="contained" disabled={!branchId} onClick={() => setOpen(true)}>Menüyü aç</Button>
+        </>}
+        {open && <><PickupMenu session={session} branchId={branchId} payMode={payMode} /><Button onClick={() => setOpen(false)}>Başka şube</Button></>}
+      </Stack>
+    </SectionCard>
+  );
+}
+
 /** Masadan sipariş: mevcut QR menüsü; sipariş üyenin kartına bağlanır. */
-export function OrderSection({ session, extras, fakePay }: { session: string; extras: Extras; fakePay: boolean }) {
+export function OrderSection({ session, extras, fakePay, appToken = '' }: { session: string; extras: Extras; fakePay: boolean; appToken?: string }) {
   const { refresh } = useMember(session);
   const [raw, setRaw] = useState('');
   const [token, setToken] = useState('');
@@ -291,13 +348,14 @@ export function OrderSection({ session, extras, fakePay }: { session: string; ex
           {token && <><TableMenu session={session} menuToken={token} payMode={payMode} onLinked={onLinked} /><Button onClick={() => { setToken(''); setRaw(''); }}>Başka masa</Button></>}
         </Stack>
       </SectionCard>
+      <PickupSection session={session} token={appToken} fakePay={fakePay} />
       {extras.orders.length > 0 && (
         <SectionCard title="Uygulama siparişlerim">
           <Stack spacing={1.5} role="list" aria-label="Uygulama siparişlerim">
             {extras.orders.map((o) => (
               <Box key={o.id} role="listitem">
                 <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.createdAt)}{o.number ? ` · No ${o.number}` : ''}</Typography>{o.total !== null && <Typography>{fmtMoney(o.total)}</Typography>}</Stack>
-                <Typography variant="body2" color="text.secondary">{[o.branchName, o.requestStatus === 'PENDING' ? 'Onay bekliyor' : o.requestStatus === 'REJECTED' ? 'Reddedildi' : o.ticketStatus === 'OPEN' ? 'Hazırlanıyor' : 'Tamamlandı', o.payMode === 'APP' ? 'Uygulamadan ödendi' : 'Kasada ödenecek', o.cardLinked ? 'Kart bağlı' : null].filter(Boolean).join(' · ')}</Typography>
+                <Typography variant="body2" color="text.secondary">{[o.branchName, o.kind === 'PICKUP' ? 'Gel-al' : null, o.kind === 'PICKUP' ? PICKUP_STAGE[o.pickupStage ?? 'PENDING'] ?? 'Hazırlanıyor' : o.requestStatus === 'PENDING' ? 'Onay bekliyor' : o.requestStatus === 'REJECTED' ? 'Reddedildi' : o.ticketStatus === 'OPEN' ? 'Hazırlanıyor' : 'Tamamlandı', o.payMode === 'APP' ? 'Uygulamadan ödendi' : 'Kasada ödenecek', o.cardLinked ? 'Kart bağlı' : null].filter(Boolean).join(' · ')}</Typography>
                 <RateBox session={session} kind="ORDER" refId={o.id} existing={rated.get(o.id)} />
               </Box>
             ))}

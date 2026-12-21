@@ -19,6 +19,7 @@ import {
   ContentDto,
   DeliveriesQueryDto,
 } from './mobile-app.dto';
+import { MobilePosService } from './mobile-pos.service';
 import { MobileAppService } from './mobile-app.service';
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -107,7 +108,7 @@ export class MobileAppController {
 /** Panel: içerik, bildirim kampanyası, gönderim kaydı, hediyeler ve ödemeler (LOYALTY_MANAGE). */
 @Controller('mobile-admin')
 export class MobileAdminController {
-  constructor(private readonly app: MobileAppService) {}
+  constructor(private readonly app: MobileAppService, private readonly pos: MobilePosService) {}
 
   @Get()
   overview(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
@@ -167,7 +168,9 @@ export class MobileAdminController {
 
   @Post('payments/:id/close')
   @HttpCode(200)
-  closePayment(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ClosePaymentDto) {
+  async closePayment(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ClosePaymentDto) {
+    // Adisyona işlenmiş ödeme önce adisyondan silinir (kullanıcının kendi yetkisiyle), sonra iade edilir.
+    await this.pos.beforeRefund(access, dto.businessId, id, dto.reason);
     return this.app.closePayment(access, dto.businessId, id, dto.action, dto.reason);
   }
 }

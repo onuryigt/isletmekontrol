@@ -58,6 +58,11 @@ export class MobileExtrasAppController {
 export class MobileExtrasAdminController {
   constructor(private readonly x: MobileExtrasService) {}
 
+  @Get('menu-items')
+  menuItems(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
+    return this.x.menuItems(access, q.businessId);
+  }
+
   @Get('catalog')
   catalog(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
     return this.x.catalog(access, q.businessId);

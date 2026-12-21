@@ -28,7 +28,7 @@ const fromPoints = (type: string | undefined, n: number) => (type === 'STAMP' ? 
 
 // ---------- Hediye kataloğu ----------
 
-interface Product { id: string; name: string; description: string | null; imageUrl: string | null; points: number; stock: number | null; perMemberLimit: number | null; validDays: number; minVisits: number; sortOrder: number; active: boolean; issued: number; redeemed: number }
+interface Product { id: string; name: string; description: string | null; imageUrl: string | null; points: number; stock: number | null; perMemberLimit: number | null; validDays: number; minVisits: number; sortOrder: number; active: boolean; issued: number; redeemed: number; menuItemId?: string | null }
 interface Redemption { id: string; productName: string; points: number; code: string; status: 'ISSUED' | 'REDEEMED' | 'CANCELLED' | 'EXPIRED'; expiresAt: string; closedAt: string | null; closedByName: string | null; memberName: string; createdAt: string }
 const RED_LABEL: Record<Redemption['status'], string> = { ISSUED: 'Açık', REDEEMED: 'Teslim edildi', CANCELLED: 'İptal (iade)', EXPIRED: 'Süresi doldu (iade)' };
 
@@ -36,10 +36,12 @@ function ProductDialog({ businessId, type, initial, onClose }: { businessId: str
   const [f, setF] = useState({
     name: initial?.name ?? '', description: initial?.description ?? '', imageUrl: initial?.imageUrl ?? '', points: initial ? fromPoints(type, initial.points) : '',
     stock: initial?.stock?.toString() ?? '', limit: initial?.perMemberLimit?.toString() ?? '', validDays: String(initial?.validDays ?? 30), minVisits: String(initial?.minVisits ?? 0), active: initial?.active ?? true,
+    menuItemId: initial?.menuItemId ?? '',
   });
+  const items = useAdmin<{ items: { id: string; name: string }[] }>('mobile-menu-items', '/mobile-admin/menu-items', businessId);
   const save = useAccountMutation((api, body: unknown) => (initial ? api.patch(`/mobile-admin/catalog/${initial.id}?businessId=${businessId}`, body) : api.post(`/mobile-admin/catalog?businessId=${businessId}`, body)), KEYS);
   const points = toPoints(type, f.points);
-  const body = { name: f.name.trim(), description: f.description.trim() || null, imageUrl: f.imageUrl.trim() || null, points, stock: f.stock === '' ? null : Number(f.stock), perMemberLimit: f.limit === '' ? null : Number(f.limit), validDays: Number(f.validDays) || 30, minVisits: Number(f.minVisits) || 0, active: f.active };
+  const body = { name: f.name.trim(), description: f.description.trim() || null, imageUrl: f.imageUrl.trim() || null, points, stock: f.stock === '' ? null : Number(f.stock), perMemberLimit: f.limit === '' ? null : Number(f.limit), validDays: Number(f.validDays) || 30, minVisits: Number(f.minVisits) || 0, active: f.active, menuItemId: f.menuItemId || null };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{initial ? 'Hediyeyi düzenle' : 'Yeni hediye'}</DialogTitle>
@@ -57,6 +59,10 @@ function ProductDialog({ businessId, type, initial, onClose }: { businessId: str
             <TextField label="Kod geçerliliği (gün)" value={f.validDays} onChange={(e) => setF({ ...f, validDays: e.target.value })} inputMode="numeric" />
             <TextField label="En az ziyaret" value={f.minVisits} onChange={(e) => setF({ ...f, minVisits: e.target.value })} inputMode="numeric" helperText="Sadık üyeye özel hediye" />
           </Stack>
+          <TextField select label="Satış ekranı ürünü" value={f.menuItemId} onChange={(e) => setF({ ...f, menuItemId: e.target.value })} helperText="Kasiyer kodu adisyonda girince bu ürün ikram (0 TL) olarak eklenir. Boşsa kod yalnız panelden teslim edilir." slotProps={{ htmlInput: { 'data-tour': 'k-mobil-hediye-urun' } }}>
+            <MenuItem value="">Bağlı değil</MenuItem>
+            {(items.data?.items ?? []).map((i) => <MenuItem key={i.id} value={i.id}>{i.name}</MenuItem>)}
+          </TextField>
           <FormControlLabel control={<Switch checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />} label="Katalogda göster" />
           <ErrorAlert error={save.error} />
         </Stack>

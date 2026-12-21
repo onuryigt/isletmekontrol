@@ -27,15 +27,16 @@ Karar: mağaza yayını dış hesap istediği için uygulama **telefona kurulabi
 | 16 | Mobil raporlar | 7/30/90 gün: etkin üye, yeni kurulum, bildirim açılma oranı, hikâye görüntülenmesi, uygulama siparişi ve tutarı, teslim edilen hediye, ortalama puan, bildirimi açık cihaz | **Önceki dönemle karşılaştırma**, günlük seyir, en çok izlenen içerik |
 | 17 | Kampanya kuyruğu | Gönder artık `QUEUED` yapar; saat 500'lük parçalarla üye kimliği imleciyle gönderir (`SENDING` → `SENT`); panelde durum 5 sn'de bir yenilenir | 20.000 üye sınırı kalktı; yarıda kalan gönderim kaldığı yerden sürer |
 | 18 | İmza anahtarının şifrelenmesi | VAPID özel anahtarı mevcut `sealConnectionSecret` (AES-256-GCM, hesaba bağlı ek veri) ile şifreli saklanır; eski düz satır ilk kullanımda şifrelenir | — |
+| 19 | Gel-al siparişi | Masa istemez: üye Sipariş sekmesinde şube seçer, aynı QR menü bileşeni (`GuestMenu`) açılır; sipariş var olan paket sipariş yolundan (`OrdersService.create`, `TAKEAWAY`, kurye `PICKUP`) açılır ve paket panosuna düşer; istek kimliği paket işlem kimliğidir (aynı istek ikinci sipariş açmaz). Uçlar `GET/POST /mobile-app/pickup/:branchId[/quote|/order]`, `POST /mobile-app/pickup/track`. Şubede telefon siparişi kapalı ya da QR menü yayında değilse 403 | Paket panosunda **"hazır" denince üyeye bir kez "Siparişin hazır" bildirimi** (saat, `ready_notified_at`; gönderim kaydında tür `ORDER`); uygulamadan ödenirse paket **"çevrimiçi ödendi"** açılır, teslimde adisyona mevcut akış yazar; sipariş açılamazsa alınan tutar iade edilir |
+| 20 | Uygulama ödemesi adisyonda | Masa siparişinde "Uygulamadan öde" tutarı var olan adisyon ödeme komutuyla (`PAY`, `AMOUNT`) işletmenin **"Mobil ödeme"** yöntemiyle (tür `MOBILE`, sağlayıcı `UYGULAMA`; yoksa bir kez açılır) adisyona yazılır; yalnız ödeme alma izni olan dar bir aktörle | **Çift işleme yok:** belirlenimci işlem kimliği + `ticket_payment_id` tekil bağ; işlenemezse saat yeniden dener, adisyon kapanmışsa kalıcı not düşer. Panelde iade/iptal önce adisyondaki ödemeyi kullanıcının kendi yetkisiyle siler (`PAYMENT_VOID`), sonra sağlayıcıya iade; adisyon kapalıysa 409 "önce yeniden açın"; gel-alda paket açıkken iade yok |
+| 21 | Satış ekranında teslim kodu | Adisyon işlemlerinde **"Uygulama hediyesi"**: kasiyer 6 haneli kodu yazar; kod doğrulanır, hediyeye bağlı ürün adisyona eklenir (`ADD_ITEM`) ve ikram edilir (`TREAT`, 0 TL), kod kullanıldı sayılır (`ticket_id`, `ticket_line_id`). Panelde hediye düzenlerken "Satış ekranı ürünü" seçilir | Kod önce ayrılır (aynı kod iki adisyona girmez); ekleme ya da ikram düşerse kalem kaldırılır, kod yeniden açılır; ürünsüz hediyede açık uyarı; kasiyerin kendi yetki ve onay kuralları geçerli |
 
 Panel sayfası: **Sadakat → Müşteri uygulaması** (`/panel/sadakat/mobil-uygulama`): sekmeler İçerik, Bildirimler, Otomatik, Hediye kataloğu (teslim kodu alanıyla), Değerlendirmeler, Şubeler, Siparişler, Raporlar, Hediyeler, Ödemeler. Üye uygulamasında alt sekmeler Kartım (kart, rozet, öneri, kampanya, doğum günü), Hediye, Sipariş, Geçmiş (ziyaret yıldızı), Şubeler. Bütün listeler `ResponsiveTable`; tur `k-mobil-uygulama` 5 adım eklendi (çapalar `k-mobil-otomatik`, `-teslim`, `-degerlendirme`, `-subeler`, `-rapor`).
 
 ## Açık kalanlar
 
 - Kart koduyla giriş **bilerek yapılmadı** (8 haneli kod tahmin edilebilir).
-- Gel-al siparişi yok: QR sipariş ucu masa ister; uygulama siparişi masadan verilir.
-- "Uygulamadan öde" tutarı mobil ödeme kaydına düşer, adisyona ödeme olarak işlenmez; kasada kapatılır.
-- Teslim kodu panel sekmesinden girilir; satış ekranının (POS) kendi ekranına alan eklenmedi.
+- Gel-al siparişinde ileri saatli sipariş yok (paket ayarı açık olsa da uygulama hemen sipariş verir).
 
 ## Kodla kapanmayanlar
 
@@ -46,19 +47,20 @@ Panel sayfası: **Sadakat → Müşteri uygulaması** (`/panel/sadakat/mobil-uyg
 
 ## Göç
 
+- `20270301157002_mobil_kasa`: `mobile_orders` + `kind` (TABLE/PICKUP), `delivery_id`, `client_op_id` (hesapta tekil), `ready_notified_at`, `qr_request_id` boş olabilir (türe göre CHECK); `mobile_payments` + `ticket_id`, `ticket_payment_id` (tekil), `posted_at`, `post_error`; `mobile_gift_products.menu_item_id`; `mobile_gift_redemptions` + `ticket_id`, `ticket_line_id`; gönderim türüne `ORDER`; `mobile_due_accounts()` hazır bildirimi bekleyen gel-al ve işlenmemiş ödemeyi de sayar. Yeni tablo yok.
 - `20270301157001_mobil_genisleme`: `mobile_gift_products`, `mobile_gift_redemptions`, `mobile_ratings`, `mobile_member_profiles`, `mobile_auto_rules`, `mobile_auto_sends`, `mobile_orders`, `mobile_branch_infos`, `mobile_activity_days`, `mobile_content_view_days` (hepsi RLS + FORCE + `tenant_isolation`, `tenant-filter.ts` kaydı); kampanyaya kuyruk alanları; `mobile_due_accounts()` (SECURITY DEFINER, uygulama rolüne `apply-app-role.js` ile yetki).
 - `20270301157000_mobil_uygulama`: `mobile_contents`, `mobile_member_sessions`, `mobile_login_codes`, `mobile_push_keys`, `mobile_push_subscriptions`, `mobile_push_campaigns`, `mobile_push_deliveries`, `mobile_point_gifts`, `mobile_payments`. Hepsinde RLS + FORCE + `tenant_isolation`; `tenant-filter.ts` kaydı var; üyeye bağlı tablolarda `(account_id, member_id)` yabancı anahtarı. Prisma modellerinde ilişki alanı yok (mevcut modellere satır eklememek için); bağlar göçte.
 
 ## Testler
 
-- API birim: 2306/2306 (244 dosya; `web-push.spec.ts` dahil).
-- API veritabanı (PG 54467): `mobile-extras` (6, yeni), `mobile-app` (6), `rls-coverage`, `pos-loyalty-control`, `bonus-loyalty` birlikte 28/28.
+- API birim: 2316/2316 (245 dosya).
+- API veritabanı (PG 54467): `mobile-pos` (4, yeni: gel-al + hazır bildirimi, gel-al uygulamadan ödeme + iade kuralı, masa ödemesinin adisyona işlenmesi + tekrar yok + iadede silme, satış ekranında hediye kodu), `mobile-extras`, `mobile-app`, `rls-coverage`, `pos-loyalty-control`, `bonus-loyalty`, `pos-delivery`, `pos-misafir` birlikte 52/52.
 - API tip denetimi: hatasız.
-- Web: `MemberAppPage.test.tsx` (8, 5'i yeni), `pages/panel/loyalty`, `rehber.test.tsx`, `design.test.tsx`, `pwa.test.ts`: 55/55; web tip denetimi hatasız. **Not:** ortak dalda `apps/web/src/lib/guides.ts:286` sözdizimi hatası var (`89b2ee06` birleştirmesi: `...PART_K_EGITIM_TOURS];` satırından sonra `.map` geliyor); bu yüzden ortak dalda web tip denetimi ve rehber/sadakat testleri düşer. Ortak dosya olduğu için düzeltmedim; testleri yalnız çalışma kopyamda `;` kaldırılarak koştum, değişikliği geri aldım.
+- Web: `MobileGift.test.tsx` (3, yeni: adisyon menüsü, kod penceresi, gel-al istemcisi), `MemberAppPage.test.tsx`, `sSatis.test.tsx`, `PosTicketOps.test.tsx`, `pages/panel/loyalty`, `rehber.test.tsx`, `design.test.tsx`, `pwa`: 110/110; web tip denetimi hatasız.
 
 ## Çakışma beklenen dosyalar (yalnız ekleme yapıldı)
 
-`apps/api/prisma/schema.prisma` (sona), `apps/api/src/db/tenant-filter.ts` (listenin sonu), `apps/api/src/audit/audit.ts` (eylem listesinin sonu), `apps/api/src/loyalty/loyalty.parts.ts` (sona `push`), `apps/web/src/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/pos/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/panel/PanelLayout.tsx` (Sadakat grubuna bir satır), `apps/web/src/lib/tours/partC.ts` (SADAKAT dizisinin başına bir tur, ikinci turda o tura 5 adım), `apps/api/scripts/apply-app-role.js` (bir GRANT satırı).
+`apps/api/prisma/schema.prisma` (sona), `apps/api/src/db/tenant-filter.ts` (listenin sonu), `apps/api/src/audit/audit.ts` (eylem listesinin sonu), `apps/api/src/loyalty/loyalty.parts.ts` (sona `push`), `apps/web/src/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/pos/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/panel/PanelLayout.tsx` (Sadakat grubuna bir satır), `apps/web/src/lib/tours/partC.ts` (SADAKAT dizisinin başına bir tur, ikinci turda o tura 5 adım), `apps/api/scripts/apply-app-role.js` (bir GRANT satırı). Üçüncü geçişte: `apps/web/src/pages/pos/OpsMenus.tsx` (eylem türüne `MOBILE_GIFT`, menüye bir satır), `useTicketOps.tsx` (bir akış türü, bir `case`, bir pencere), `posApi.ts` (bir uç).
 
 ## Riskler
 

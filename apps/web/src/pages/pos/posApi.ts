@@ -119,6 +119,8 @@ export function createPosApi(deps: PosApiDeps) {
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
+    /** k-mobil: uygulama hediyesinin teslim kodu (ürün ikram olarak eklenir). */
+    mobileGift: (id: string, code: string) => api.post<{ productName: string; memberName: string; lineId: string; ticket: Ticket }>(`/pos/tickets/${encodeURIComponent(id)}/mobile-gift`, { code }, staff()),
     /** Kesikte kasanın kendi basabilmesi için yazıcılar, yönlendirme ve şablonlar. */
     printKit: () => api.get<PrintKit>('/pos/print/kit', staff()),
     // ---- POS-10a: çevrimdışı ----

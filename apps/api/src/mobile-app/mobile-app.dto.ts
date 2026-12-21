@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { RequestDto } from '../pos/delivery/delivery.dto';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 
@@ -64,7 +65,7 @@ export class CampaignDto extends AudienceDto {
 }
 export class DeliveriesQueryDto extends BusinessQueryDto {
   @IsOptional() @IsUUID() campaignId?: string;
-  @IsOptional() @IsIn(['CAMPAIGN', 'GIFT', 'AUTO', 'REPLY']) kind?: 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY';
+  @IsOptional() @IsIn(['CAMPAIGN', 'GIFT', 'AUTO', 'REPLY', 'REDEMPTION', 'ORDER']) kind?: 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION' | 'ORDER';
 }
 export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
@@ -103,6 +104,7 @@ export class GiftProductDto {
   @IsOptional() @IsInt() @Min(0) @Max(1000) minVisits?: number;
   @IsOptional() @IsInt() @Min(-1000) @Max(1000) sortOrder?: number;
   @IsOptional() @IsBoolean() active?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() menuItemId?: string | null;
 }
 export class RedeemCodeDto extends BusinessQueryDto {
   @IsString() @Length(6, 12) code!: string;
@@ -132,4 +134,14 @@ export class BranchInfoDto {
 }
 export class ReportQueryDto extends BusinessQueryDto {
   @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;
+}
+
+// ---- k-mobil üçüncü geçiş: gel-al ve satış ekranında hediye kodu ----
+
+export class PickupOrderDto extends RequestDto {
+  @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
+}
+
+export class PosGiftCodeDto {
+  @IsString() @Length(6, 12) code!: string;
 }
