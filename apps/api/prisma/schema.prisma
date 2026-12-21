@@ -10376,6 +10376,18 @@ model AiOwnKey {
   createdById   String?   @map("created_by_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
+  /// u-ai: aylık harcama tavanı (ABD doları sent); boşsa tavan yok. Tavan fiyatları ister.
+  monthlyCapCents  Int?    @map("monthly_cap_cents")
+  /// Milyon girdi/çıktı birimi başına sağlayıcı fiyatı (sent); yöneticinin girdiği değer.
+  inputPriceCents  Int?    @map("input_price_cents")
+  outputPriceCents Int?    @map("output_price_cents")
+  /// Tavanın yüzde kaçında uyarılır.
+  capWarnPercent   Int     @default(80) @map("cap_warn_percent")
+  /// Harcamanın ait olduğu ay (YYYY-AA, Türkiye saati) ve o ayki tahmini harcama (mikro dolar).
+  spendPeriod      String? @map("spend_period")
+  spendMicros      BigInt  @default(0) @map("spend_micros")
+  /// Son gönderilen tavan uyarısı: "YYYY-AA:yüzde".
+  capWarned        String? @map("cap_warned")
 
   @@unique([accountId, provider])
   @@map("ai_own_keys")
