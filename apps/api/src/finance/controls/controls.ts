@@ -9,7 +9,7 @@
 export type VatCadence = 'MONTHLY' | 'QUARTERLY';
 export const VAT_CADENCES: VatCadence[] = ['MONTHLY', 'QUARTERLY'];
 
-export const DEFAULT_CONTROLS = { priceDeviationPct: 10, costJumpPct: 10, vatCadence: 'MONTHLY' as VatCadence, dueReminderDays: 0 };
+export const DEFAULT_CONTROLS = { priceDeviationPct: 10, costJumpPct: 10, vatCadence: 'MONTHLY' as VatCadence, dueReminderDays: 0, dueReminderEmail: false, dueReminderSms: false };
 
 /** İki fiyat arasındaki yüzde değişim (bir ondalık). Önceki 0 ise null. */
 export function deviationPct(current: number, previous: number): number | null {
@@ -103,4 +103,19 @@ export function costJump(current: number | null, recorded: (number | null)[], th
   const baseline = current !== null && last !== undefined && last !== null && last !== current ? last : (before ?? null);
   const pct = current === null || baseline === null ? null : deviationPct(current, baseline);
   return { costBaseline: baseline, costChangePct: pct, costJump: pct !== null && pct >= thresholdPct, costJumpPct: thresholdPct };
+}
+
+/**
+ * k4-muhasebe B13: borçlu cariye giden vade hatırlatmasının metni. Yalnız
+ * alacak tarafında (cari bize borçlu) gönderilir. SMS metni Türkçe karaktersiz
+ * ve kısa tutulur.
+ */
+export function dueReminderText(v: { businessName: string; partyName: string; amount: string; due: string; today: string; what: string }) {
+  const date = `${v.due.slice(8, 10)}.${v.due.slice(5, 7)}.${v.due.slice(0, 4)}`;
+  const when = v.due === v.today ? 'bugün' : `${date} tarihinde`;
+  return {
+    subject: `Ödeme hatırlatması: ${v.businessName}`.slice(0, 150),
+    text: `Sayın ${v.partyName},\n\n${v.businessName} işletmesine ${v.what.toLocaleLowerCase('tr-TR')} kapsamında ${v.amount} tutarındaki ödemenizin vadesi ${when} doluyor.\n\nÖdemeyi yaptıysanız bu iletiyi dikkate almayın.\n${v.businessName}`,
+    sms: `${v.businessName}: ${v.amount} odemenizin vadesi ${v.due === v.today ? 'bugun' : date}. Odediyseniz dikkate almayin.`,
+  };
 }

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 import { Access } from '../../access/access';
 import { CurrentAccess } from '../../common/decorators';
@@ -19,6 +19,19 @@ export class ControlSettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(500) costJumpPct?: number;
   @IsOptional() @IsIn(VAT_CADENCES) vatCadence?: VatCadence;
   @IsOptional() @IsInt() @Min(0) @Max(14) dueReminderDays?: number;
+  /** k4-muhasebe B13: borçlu cariye e-posta (varsayılan kapalı). */
+  @IsOptional() @IsBoolean() dueReminderEmail?: boolean;
+  /** k4-muhasebe B13: borçlu cariye SMS (varsayılan kapalı). */
+  @IsOptional() @IsBoolean() dueReminderSms?: boolean;
+}
+
+export class DueReminderSendsQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() partyId?: string;
+}
+
+export class PartyDueReminderDto {
+  @IsBoolean() noDueReminder!: boolean;
 }
 
 export class VatLockQueryDto {
@@ -50,6 +63,16 @@ export class FinanceControlsController {
   save(@CurrentAccess() access: Access, @Body() dto: ControlSettingsDto) {
     const { businessId, ...rest } = dto;
     return this.svc.saveSettings(access, businessId, rest);
+  }
+
+  @Get('due-reminder-sends')
+  dueReminderSends(@CurrentAccess() access: Access, @Query() q: DueReminderSendsQueryDto) {
+    return this.svc.dueReminderSends(access, q.businessId, q.partyId);
+  }
+
+  @Put('parties/:id/due-reminder')
+  partyDueReminder(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PartyDueReminderDto) {
+    return this.svc.setPartyNoDueReminder(access, id, dto.noDueReminder);
   }
 
   @Get('invoices/:id/price-deviations')

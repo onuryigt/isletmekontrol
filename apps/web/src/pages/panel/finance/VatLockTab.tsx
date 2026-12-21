@@ -6,28 +6,28 @@
  * kapanışı geri açılmaz. Kilit, onay bekleyen belge varken konmaz ve
  * beyannamenin dayandığı KDV toplamlarını saklar. Kaldırma gerekçe ister.
  */
-import { Alert, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile } from '../../../components/ui';
-import { CONTROLS_INVALIDATE, type ControlSettings, useControlSettings, useVatLocks, type VatLock, vatPeriodOptions } from '../../../lib/controls';
+import { CONTROLS_INVALIDATE, type ControlSettings, type DueReminderSend, useControlSettings, useDueReminderSends, useVatLocks, type VatLock, vatPeriodOptions } from '../../../lib/controls';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { LEDGER_INVALIDATE } from '../../../lib/ledger';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessSelect, useLedgerBranches } from './ledgerCommon';
-import { t } from '../../../i18n';
+import { t, tx } from '../../../i18n';
 
 const INVALIDATE = [...CONTROLS_INVALIDATE, ...LEDGER_INVALIDATE];
 
-type ControlForm = { priceDeviationPct: string; costJumpPct: string; vatCadence: 'MONTHLY' | 'QUARTERLY'; dueReminderDays: string };
+type ControlForm = { priceDeviationPct: string; costJumpPct: string; vatCadence: 'MONTHLY' | 'QUARTERLY'; dueReminderDays: string; dueReminderEmail: boolean; dueReminderSms: boolean };
 
 export function ControlSettingsCard({ businessId }: { businessId: string }) {
   const q = useControlSettings(businessId);
   const [form, setForm] = useState<ControlForm | null>(null);
   useEffect(() => {
-    if (q.data) setForm({ priceDeviationPct: String(q.data.priceDeviationPct), costJumpPct: String(q.data.costJumpPct), vatCadence: q.data.vatCadence, dueReminderDays: String(q.data.dueReminderDays) });
+    if (q.data) setForm({ priceDeviationPct: String(q.data.priceDeviationPct), costJumpPct: String(q.data.costJumpPct), vatCadence: q.data.vatCadence, dueReminderDays: String(q.data.dueReminderDays), dueReminderEmail: !!q.data.dueReminderEmail, dueReminderSms: !!q.data.dueReminderSms });
   }, [q.data]);
   const save = useAccountMutation((api, body: object) => api.put<ControlSettings>('/finance/control-settings', { businessId, ...body }), INVALIDATE);
   const manage = !!q.data?.canManage;
@@ -35,7 +35,7 @@ export function ControlSettingsCard({ businessId }: { businessId: string }) {
     const n = Math.round(Number(v));
     return Number.isFinite(n) && v.trim() !== '' && n >= min && n <= max ? n : null;
   };
-  const parsed = form && { priceDeviationPct: num(form.priceDeviationPct, 1, 500), costJumpPct: num(form.costJumpPct, 1, 500), vatCadence: form.vatCadence, dueReminderDays: num(form.dueReminderDays, 0, 14) };
+  const parsed = form && { priceDeviationPct: num(form.priceDeviationPct, 1, 500), costJumpPct: num(form.costJumpPct, 1, 500), vatCadence: form.vatCadence, dueReminderDays: num(form.dueReminderDays, 0, 14), dueReminderEmail: form.dueReminderEmail, dueReminderSms: form.dueReminderSms };
   const invalid = !parsed || parsed.priceDeviationPct === null || parsed.costJumpPct === null || parsed.dueReminderDays === null;
   return (
     <SectionCard title={t('Denetim eşikleri')} subtitle={q.data?.updatedByName ? t('Son değiştiren: {kisi}', { kisi: q.data.updatedByName }) + (q.data.updatedAt ? ` · ${fmtDateTime(q.data.updatedAt)}` : '') : t('Varsayılan değerler kullanılıyor')}>
@@ -60,12 +60,77 @@ export function ControlSettingsCard({ businessId }: { businessId: string }) {
               <TextField fullWidth size="small" type="number" label={t('Vade hatırlatması (gün önce)')} error={parsed.dueReminderDays === null} helperText={t('Taksit ve ödeme sözü için bildirim; 0: vade günü (en çok 14).')} value={form.dueReminderDays} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderDays: e.target.value })} />
             </Grid>
           </Grid>
+          <Stack spacing={0.5}>
+            <Typography variant="subtitle2">{t('Borçlu cariye vade hatırlatması')}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {t('Açıksa, vadesi gelen alacak taksiti ve ödeme sözü için cari kartında e-posta varsa e-posta, telefon varsa SMS de gider. Aynı vade için ikinci kez gitmez; cari kartında kapatılabilir.')}
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <FormControlLabel control={<Switch checked={form.dueReminderEmail} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderEmail: e.target.checked })} />} label={t('E-postayla gönder')} />
+              <FormControlLabel control={<Switch checked={form.dueReminderSms} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderSms: e.target.checked })} />} label={t('SMS ile gönder')} />
+            </Stack>
+          </Stack>
           {manage && (
             <Button variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={save.isPending || invalid} onClick={() => save.mutate(parsed)}>
               {t('Kaydet')}
             </Button>
           )}
         </Stack>
+      )}
+    </SectionCard>
+  );
+}
+
+const SEND_STATUS: Record<DueReminderSend['status'], { label: string; color: 'default' | 'success' | 'error' }> = {
+  PENDING: { label: tx('Gönderiliyor'), color: 'default' },
+  SENT: { label: tx('Gönderildi'), color: 'success' },
+  FAILED: { label: tx('Gönderilemedi'), color: 'error' },
+};
+
+/** k4-muhasebe B13: borçluya giden hatırlatmaların geçmişi (kime, kanal, sonuç). */
+export function DueReminderSendsCard({ businessId, partyId }: { businessId: string; partyId?: string }) {
+  const q = useDueReminderSends(businessId, partyId);
+  const rows = q.data?.items ?? [];
+  return (
+    <SectionCard title={t('Vade hatırlatması gönderim geçmişi')} subtitle={t('Borçlu cariye giden e-posta ve SMS hatırlatmaları')}>
+      {q.isPending && <Loading rows={1} />}
+      <ErrorAlert error={q.error} />
+      {q.data && !rows.length && (
+        <Typography variant="body2" color="text.secondary">
+          {t('Henüz hatırlatma gönderilmedi.')}
+        </Typography>
+      )}
+      {rows.length > 0 && (
+        <TableContainer>
+          <Table size="small" aria-label={t('Vade hatırlatması gönderim geçmişi')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('Tarih')}</TableCell>
+                {!partyId && <TableCell>{t('Cari')}</TableCell>}
+                <TableCell>{t('Vade')}</TableCell>
+                <TableCell>{t('Kanal')}</TableCell>
+                <TableCell>{t('Kime')}</TableCell>
+                <TableCell align="right">{t('Tutar')}</TableCell>
+                <TableCell>{t('Sonuç')}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
+                  {!partyId && <TableCell>{r.partyName ?? '–'}</TableCell>}
+                  <TableCell>{fmtDate(r.dueDate)}</TableCell>
+                  <TableCell>{r.channel === 'EMAIL' ? t('E-posta') : t('SMS')}</TableCell>
+                  <TableCell>{r.recipient}</TableCell>
+                  <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
+                  <TableCell>
+                    <Chip size="small" label={t(SEND_STATUS[r.status].label)} color={SEND_STATUS[r.status].color} title={r.error ?? undefined} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
     </SectionCard>
   );
@@ -223,6 +288,7 @@ export function VatLockTab() {
         </SectionCard>
       )}
       {businessId && <ControlSettingsCard businessId={businessId} />}
+      {businessId && <DueReminderSendsCard businessId={businessId} />}
       {unlocking && <UnlockDialog lock={unlocking} onClose={() => setUnlocking(null)} />}
     </Stack>
   );

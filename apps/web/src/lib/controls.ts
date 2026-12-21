@@ -9,6 +9,10 @@ export interface ControlSettings {
   costJumpPct: number;
   vatCadence: 'MONTHLY' | 'QUARTERLY';
   dueReminderDays: number;
+  /** k4-muhasebe B13: borçlu cariye e-posta (varsayılan kapalı). */
+  dueReminderEmail?: boolean;
+  /** k4-muhasebe B13: borçlu cariye SMS (varsayılan kapalı). */
+  dueReminderSms?: boolean;
   updatedByName: string | null;
   updatedAt: string | null;
   canManage: boolean;
@@ -54,7 +58,26 @@ export interface VatLockPreview {
   closes: { month: string; label: string; closed: boolean }[];
 }
 
-export const CONTROLS_INVALIDATE = ['finance-controls', 'vat-locks', 'ledger-invoice', 'stock-costs'];
+export const CONTROLS_INVALIDATE = ['finance-controls', 'vat-locks', 'ledger-invoice', 'stock-costs', 'due-reminder-sends'];
+
+/** k4-muhasebe B13: borçluya giden vade hatırlatması kaydı. */
+export interface DueReminderSend {
+  id: string;
+  partyId: string;
+  partyName: string | null;
+  kind: 'INSTALLMENT' | 'PROMISE';
+  dueDate: string;
+  channel: 'EMAIL' | 'SMS';
+  recipient: string;
+  amount: number;
+  status: 'PENDING' | 'SENT' | 'FAILED';
+  error: string | null;
+  createdAt: string;
+  sentAt: string | null;
+}
+
+export const useDueReminderSends = (businessId: string | undefined, partyId?: string) =>
+  useAccountQuery<{ items: DueReminderSend[] }>('due-reminder-sends', `/finance/due-reminder-sends?businessId=${businessId}${partyId ? `&partyId=${partyId}` : ''}`, !!businessId, [businessId, partyId]);
 
 export const useControlSettings = (businessId: string | undefined) =>
   useAccountQuery<ControlSettings>('finance-controls', `/finance/control-settings?businessId=${businessId}`, !!businessId, [businessId]);
