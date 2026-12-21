@@ -1,5 +1,6 @@
 import { CacheProvider } from '@emotion/react';
 import createCache from '@emotion/cache';
+import { arSA, deDE, enUS, esES, frFR, ruRU, trTR, type Localization } from '@mui/material/locale';
 import { createTheme, ThemeProvider, type Theme } from '@mui/material/styles';
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
@@ -138,6 +139,34 @@ function format(text: string, vars?: Vars): string {
 }
 
 /**
+ * Bağlamlı anahtar: `Metin|bağlam` (ör. `t('İptal|sayı')`, `t('Puan|sadakat')`).
+ * Aynı Türkçe sözcük farklı yerlerde farklı anlam taşıyorsa her anlam kendi
+ * çevirisini alır. Kural (betiklerdeki `splitContext` ile aynı):
+ * - yalnız SON `|` ayırıcıdır;
+ * - ondan sonrası 1–24 karakterlik, boşluksuz, küçük harfli bir etikettir
+ *   (harf ile başlar; harf, rakam ve tire);
+ * - `|`'dan önceki metin boş değildir ve boşlukla bitmez.
+ * Uymayan `|` metnin parçasıdır (ör. `'A | B'`, `'Nakit|Kart'`).
+ */
+const CONTEXT_RE = /^(.*\S)\|([a-zçğıöşü][a-zçğıöşü0-9-]{0,23})$/su;
+
+export function splitContext(key: string): { text: string; context?: string } {
+  const m = CONTEXT_RE.exec(key);
+  return m ? { text: m[1]!, context: m[2]! } : { text: key };
+}
+
+/**
+ * Sözlükte arama: önce tam anahtar (`'İptal|sayı'`), yoksa bağlamsız anahtarın
+ * (`'İptal'`) çevirisi, o da yoksa Türkçe metin (bağlam etiketi atılır).
+ */
+function lookup(dict: Dictionary, key: string): string {
+  const hit = dict[key];
+  if (hit !== undefined) return hit;
+  const { text, context } = splitContext(key);
+  return context ? (dict[text] ?? text) : key;
+}
+
+/**
  * Türkçe kaynak metni seçili dile çevirir. `{ad}` biçimindeki yer tutucular
  * `vars` ile doldurulur. Sözlükte yoksa Türkçe metin döner.
  *
@@ -147,8 +176,18 @@ function format(text: string, vars?: Vars): string {
  * çalışır, dil değişimini görmez); denetim testi bunu yakalar.
  */
 export function t(text: string, vars?: Vars): string {
-  return format(state.dict[text] ?? text, vars);
+  return format(lookup(state.dict, text), vars);
 }
+
+/** Etkin dilde bu anahtarın (bağlamsız düşüş dahil) çevirisi var mı? Türkçede her zaman hayır. */
+export function hasTranslation(text: string): boolean {
+  if (state.dict[text] !== undefined) return true;
+  const { text: base, context } = splitContext(text);
+  return !!context && state.dict[base] !== undefined;
+}
+
+/** Etkin dilin birleşik sözlüğü (salt okunur; Türkçede boş). */
+export const currentDictionary = (): Readonly<Dictionary> => state.dict;
 
 /**
  * Metni çevrilecek diye işaretler, çevirmez. Sabit listelerde (menü
@@ -157,9 +196,15 @@ export function t(text: string, vars?: Vars): string {
  */
 export const tx = <S extends string>(text: S): S => text;
 
+/**
+ * Belge başlığı (`index.html` <title>): panel ve giriş ekranlarında etkin dilde.
+ * Herkese açık sayfalar kendi başlığını `usePageMeta` ile verir; dokunulmaz.
+ */
+export const APP_TITLE = tx('İşletme Kontrol: işletme ve şube yönetimi');
+
 export function useLanguage() {
   const s = useSyncExternalStore(subscribe, () => state, () => state);
-  const translate = useCallback((text: string, vars?: Vars) => format(s.dict[text] ?? text, vars), [s]);
+  const translate = useCallback((text: string, vars?: Vars) => format(lookup(s.dict, text), vars), [s]);
   return useMemo(() => ({
     t: translate,
     language: s.language,
@@ -176,6 +221,14 @@ export const useT = () => useLanguage().t;
 const rtlCache = createCache({ key: 'ikrtl', stylisPlugins: [rtlPlugin as never] });
 
 /**
+ * MUI bileşenlerinin kendi metinleri (tablo sayfalama "Sayfa başına satır",
+ * "1–10 / 25", sayfalama düğmelerinin erişilebilir adları, Autocomplete
+ * "Seçenek yok", "Yükleniyor…", "Temizle", Alert "Kapat", Rating …) etkin
+ * dilde. Sayfa bir etiketi kendisi verirse o geçerlidir.
+ */
+export const MUI_LOCALES: Record<PanelLanguage, Localization> = { tr: trTR, en: enUS, de: deDE, fr: frFR, es: esES, ru: ruRU, ar: arSA };
+
+/**
  * Seçili dilin yönünü uygular: belge `lang` ve `dir`, MUI teması ve (sağdan
  * sola dilde) sol/sağ kenar boşluklarını çeviren stil önbelleği. Panel ve
  * giriş ekranları bununla sarılır; satış ekranı kendi dilini kullanır.
@@ -187,19 +240,27 @@ export function LanguageDirection({ children }: { children: ReactNode }) {
     const before = { lang: html.lang, dir: html.dir };
     html.lang = language;
     html.dir = dir;
-    return () => { html.lang = before.lang || 'tr'; html.dir = before.dir || 'ltr'; };
+    // Başlık uygulamanın varsayılan başlığıysa çevrilir; sayfanın kendi başlığına dokunulmaz.
+    const title = document.title;
+    const ownTitle = title === APP_TITLE;
+    if (ownTitle) document.title = t(APP_TITLE);
+    return () => {
+      html.lang = before.lang || 'tr';
+      html.dir = before.dir || 'ltr';
+      if (ownTitle) document.title = title;
+    };
   }, [language, dir]);
   // Üstte tema yoksa (giriş ekranı testleri gibi) varsayılan tema temel alınır.
-  const withDirection = useCallback((outer: Theme) => ({ ...(outer?.breakpoints ? outer : createTheme()), direction: dir }), [dir]);
+  // Yön ve MUI'nin kendi metinleri (yerel ayar) dile göre eklenir.
+  const withLanguage = useCallback(
+    (outer: Theme) => createTheme({ ...(outer?.breakpoints ? outer : createTheme()), direction: dir }, MUI_LOCALES[language]),
+    [dir, language],
+  );
   // Dil değişince alt ağaç yeniden kurulur: çizimde global `t()` kullanan her
   // bileşen (sayfa gövdeleri dahil) yeni dille çizilsin. Dil seyrek değişir.
-  const body = <Fragment key={language}>{children}</Fragment>;
+  const body = <ThemeProvider theme={withLanguage}><Fragment key={language}>{children}</Fragment></ThemeProvider>;
   if (dir === 'ltr') return body;
-  return (
-    <CacheProvider value={rtlCache}>
-      <ThemeProvider theme={withDirection}>{body}</ThemeProvider>
-    </CacheProvider>
-  );
+  return <CacheProvider value={rtlCache}>{body}</CacheProvider>;
 }
 
 /** Test ve önizleme için: sözlüğü elle yükler. */

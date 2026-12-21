@@ -34,6 +34,7 @@ import { supportLink } from '../../lib/phase54';
 import { modKey, openPalette, startTour } from './events';
 import { tourMinutes } from './PageGuideChip';
 import { t as translate, tx } from '../../i18n';
+import { tourTitle } from './tourText';
 
 const hiddenKey = (scope: string) => `panel.yardim-balonu.gizli.${scope}`;
 
@@ -70,7 +71,13 @@ export interface HelpBubbleProps {
   onHide(): void;
 }
 
-export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubbleProps) {
+export function HelpBubble({ access, scope, page: source, hidden, onHide }: HelpBubbleProps) {
+  // Menü adı, grubu ve açıklaması Türkçe kaynak metindir; burada etkin dile çevrilir.
+  const page = source && {
+    label: translate(source.label),
+    group: source.group?.split(' › ').map((g) => translate(g)).join(' › '),
+    desc: source.desc && translate(source.desc),
+  };
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -232,7 +239,7 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
               </ListItemIcon>
               <ListItemText
                 primary={translate('Bu sayfayı göster')}
-                secondary={`${tour.title} · ${translate('~{n} dk', { n: tourMinutes(tour) })}${row?.status && STATUS_TEXT[row.status] ? ` · ${translate(STATUS_TEXT[row.status])}` : ''}`}
+                secondary={`${tourTitle(tour)} · ${translate('~{n} dk', { n: tourMinutes(tour) })}${row?.status && STATUS_TEXT[row.status] ? ` · ${translate(STATUS_TEXT[row.status])}` : ''}`}
               />
             </ListItemButton>
           ) : (

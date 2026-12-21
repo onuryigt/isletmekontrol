@@ -4,30 +4,35 @@
 //   node scripts/i18n-denetim.mjs --kapsam     yalnız birinci aşama kapsamı; kalan varsa çıkış kodu 1
 //   node scripts/i18n-denetim.mjs --dosya <yol> [<yol>…]   dosyadaki sarılmamış metinler satır satır
 //   node scripts/i18n-denetim.mjs --anahtarlar <çıktı.json>  kaynaktaki bütün t()/tx() anahtarları
+//   --genis  (yukarıdakilerle birlikte verilebilir) Türkçe harf içermeyen görünür metni ve
+//            tx() sabitinin t() olmadan çizildiği yeri de sayar; ölçüt i18n-lib.mjs `looksVisibleWide`.
+//            Varsayılan sayım ve i18n.test.ts'in birinci aşama bekçisi bu kipten etkilenmez.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { areaOf, inScope, LANGS, partsOf, pendingDir, placeholders, readLanguage, scanFile, scanTree } from './i18n-lib.mjs';
+import { areaOf, inScope, LANGS, partsOf, pendingDir, placeholders, readLanguage, scanFile, scanTree, splitContext, txConstantsOfTree } from './i18n-lib.mjs';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(web, 'src');
-const args = process.argv.slice(2);
+const wide = process.argv.includes('--genis');
+const args = process.argv.slice(2).filter((a) => a !== '--genis');
 
 if (args[0] === '--dosya') {
   let total = 0;
+  const txNames = wide ? txConstantsOfTree(src) : undefined;
   for (const p of args.slice(1)) {
     const abs = resolve(process.cwd(), p);
     const rel = relative(src, abs);
-    const r = scanFile(rel, readFileSync(abs, 'utf8'));
+    const r = scanFile(rel, readFileSync(abs, 'utf8'), { wide, txNames });
     total += r.unwrapped.length;
     for (const u of r.unwrapped) console.log(`${rel}:${u.line}  ${u.text}`);
   }
-  console.log(`\n${total} sarılmamış metin.`);
+  console.log(`\n${total} sarılmamış metin${wide ? ' (geniş kip)' : ''}.`);
   process.exit(total ? 1 : 0);
 }
 
-const all = scanTree(src);
+const all = scanTree(src, { wide });
 
 if (args[0] === '--anahtarlar') {
   const keys = [...new Set(all.flatMap((r) => r.keys))].sort();
@@ -58,9 +63,11 @@ for (const [a, v] of [...areas].sort((x, y) => y[1].unwrapped - x[1].unwrapped))
   if (v.unwrapped || v.keys) console.log(`${a} | ${v.files} | ${v.unwrapped} | ${v.keys}`);
 }
 const total = all.reduce((s, r) => s + r.unwrapped.length, 0);
-console.log(`\nToplam sarılmamış: ${total}`);
+console.log(`\nToplam sarılmamış: ${total}${wide ? ' (geniş kip: Türkçe harfsiz metin ve t()\'siz tx sabitleri dahil)' : ''}`);
 
 const keys = [...new Set(all.flatMap((r) => r.keys))];
+const contextKeys = keys.filter((k) => splitContext(k).context);
+if (contextKeys.length) console.log(`Bağlamlı anahtar (Metin|bağlam): ${contextKeys.length}`);
 let conflicts = 0;
 for (const l of LANGS) {
   const { merged: d, conflicts: c } = readLanguage(src, l);

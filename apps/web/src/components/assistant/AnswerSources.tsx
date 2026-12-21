@@ -7,7 +7,7 @@ import { Link, Typography } from '@mui/material';
 import { Fragment } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { t as translate } from '../../i18n';
+import { t as translate, tx } from '../../i18n';
 import type { AiGrounding, AiSource } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 
@@ -50,9 +50,9 @@ export function AnswerText({ content, sources }: { content: string; sources: AiS
 }
 
 const GROUNDING_TEXT: Record<Exclude<AiGrounding, 'none'>, string> = {
-  data: 'Dayanak: panel verisi',
-  document: 'Dayanak: eklenen belge',
-  mixed: 'Dayanak: panel verisi ve eklenen belge',
+  data: tx('Dayanak: panel verisi'),
+  document: tx('Dayanak: eklenen belge'),
+  mixed: tx('Dayanak: panel verisi ve eklenen belge'),
 };
 
 /** Dayanak satırı: yanıt verisiz üretildiyse kullanıcı açıkça uyarılır. */
