@@ -5847,6 +5847,8 @@ model StockSettings {
   restockReturns Boolean   @default(false) @map("restock_returns")
   /// Bu iş gününden itibaren gelen satışlar kendiliğinden düşülür.
   deductSince    DateTime? @map("deduct_since") @db.Date
+  /// Sayım farkı tutarı (kuruş, mutlak) bu eşiği aşan satır ikinci sayım ister (boş: kapalı).
+  recountAmount  Int?      @map("recount_amount")
   updatedById    String?   @map("updated_by_id") @db.Uuid
   updatedByName  String?   @map("updated_by_name")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -6119,6 +6121,11 @@ model StockCountLine {
   expectedQuantity Decimal?  @map("expected_quantity") @db.Decimal(18, 4)
   unitCost         Decimal?  @map("unit_cost") @db.Decimal(18, 6)
   correction       Decimal?  @db.Decimal(18, 4)
+  /// İkinci sayım: ilk sayılan miktar ve sayan; ikinci sayım anı ve sayan.
+  firstCountedQuantity Decimal?  @map("first_counted_quantity") @db.Decimal(18, 4)
+  firstCountedByName   String?   @map("first_counted_by_name")
+  recountedAt          DateTime? @map("recounted_at")
+  recountedByName      String?   @map("recounted_by_name")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -11142,6 +11149,10 @@ model PurchaseSettings {
   historyDays    Int      @default(28) @map("history_days")
   /// Fatura eşlemede fiyat farkı eşiği (binde).
   priceTolerance Int      @default(20) @map("price_tolerance")
+  /// Tedarikçi karnesi puanı bu eşiğin altına inince bildirim (boş: kapalı).
+  scoreAlert      Int?    @map("score_alert")
+  /// Stok girişinde son alış fiyatından sapma eşiği (yüzde; boş: kapalı). Aşan satır onay ister.
+  entryPriceAlert Int?    @default(20) @map("entry_price_alert")
   updatedByName  String   @default("") @map("updated_by_name")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
@@ -13449,4 +13460,21 @@ model TrainingNeed {
   @@index([accountId, branchId])
   @@index([sourceId])
   @@map("training_needs")
+}
+
+/// Tedarikçi karnesi uyarısının son durumu (işletme × tedarikçi): puan eşiğin altına inince bir kez bildirilir.
+model SupplierScoreAlert {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  supplierId String    @map("supplier_id") @db.Uuid
+  score      Int
+  below      Boolean   @default(false)
+  alertedAt  DateTime? @map("alerted_at")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, supplierId])
+  @@index([accountId])
+  @@map("supplier_score_alerts")
 }

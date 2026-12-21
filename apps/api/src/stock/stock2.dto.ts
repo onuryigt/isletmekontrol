@@ -127,6 +127,8 @@ export class SaleSettingsDto {
   @IsBoolean() allowNegative!: boolean;
   @IsBoolean() restockReturns!: boolean;
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) deductSince?: string | null;
+  /** Sayım farkı tutarı (kuruş) bu eşiği aşan satır ikinci sayım ister (boş: kapalı). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000_000) recountAmount?: number | null;
 }
 
 export class SaleSyncQueryDto extends RangeQueryDto {
@@ -180,6 +182,12 @@ export class CountEntriesDto {
 export class CountApproveLinesDto {
   @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) productIds!: string[];
   @IsBoolean() approved!: boolean;
+}
+
+export class CountRecountDto {
+  @IsUUID() productId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
+  @IsOptional() @IsUUID() unitId?: string;
 }
 
 export class CountApproveDto {

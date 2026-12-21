@@ -18,7 +18,7 @@
  * eşlemeden önce onaylanıp stoğa girmişse eşleme anında o giriş iptal edilir.
  * Faturası stoğa girmiş siparişe yapılan teslim stok hareketi yazmaz.
  */
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -29,6 +29,8 @@ import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
+import { NotificationsService } from '../notifications/notifications.service';
+import { checkScoreAlert } from './purchasing-score';
 import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
 import {
   compareInvoice,
@@ -60,7 +62,10 @@ const ORDER_INCLUDE = {
 } satisfies Prisma.PurchaseOrderInclude;
 export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
-export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: 28, priceTolerance: 20 };
+export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: 28, priceTolerance: 20, scoreAlert: null as number | null, entryPriceAlert: 20 as number | null };
+
+type SettingsRow = { approvalLimit: number | null; coverDays: number; historyDays: number; priceTolerance: number; scoreAlert: number | null; entryPriceAlert: number | null };
+export const settingsView = (s: SettingsRow | null) => (s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance, scoreAlert: s.scoreAlert, entryPriceAlert: s.entryPriceAlert } : { ...DEFAULT_SETTINGS });
 
 const money = (qty: Dec | number, price: Dec | number | null) => (price === null ? 0 : Number(dec(qty).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)));
 const n = (v: Dec | null | undefined) => (v === null || v === undefined ? null : Number(v));
@@ -70,6 +75,7 @@ export class PurchasingService {
   constructor(
     private readonly db: PrismaService,
     private readonly entries: StockEntriesService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -84,7 +90,7 @@ export class PurchasingService {
 
   async settingsOf(tx: Tx, businessId: string) {
     const s = await tx.purchaseSettings.findUnique({ where: { businessId } });
-    return s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance } : { ...DEFAULT_SETTINGS };
+    return settingsView(s);
   }
 
   private async supplier(tx: Tx, businessId: string, supplierId: string) {
@@ -197,7 +203,7 @@ export class PurchasingService {
           return {
             id,
             name: b.businessName,
-            settings: s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance } : { ...DEFAULT_SETTINGS },
+            settings: settingsView(s ?? null),
             canManage: access.coversBusiness('STOCK_MANAGE', id),
           };
         }),
@@ -236,6 +242,8 @@ export class PurchasingService {
         coverDays: dto.coverDays ?? before.coverDays,
         historyDays: dto.historyDays ?? before.historyDays,
         priceTolerance: dto.priceTolerance ?? before.priceTolerance,
+        scoreAlert: dto.scoreAlert === undefined ? before.scoreAlert : dto.scoreAlert,
+        entryPriceAlert: dto.entryPriceAlert === undefined ? before.entryPriceAlert : dto.entryPriceAlert,
         updatedByName: name,
       };
       await tx.purchaseSettings.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
@@ -872,6 +880,8 @@ export class PurchasingService {
         entityId: id,
         meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock },
       });
+      // Karne uyarısı: teslim puanı değiştirir (zamanında teslim, karşılama, fiyat).
+      await checkScoreAlert(tx, access.accountId, order.businessId, order.supplierId, this.notifications, access.membershipId);
       const view = await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
       return { ...view, receipt: { id: receipt.id, stockEntryId: entryId, stockSkipped: skipStock } };
     });
@@ -1018,6 +1028,8 @@ export class PurchasingService {
         entityId: id,
         meta: { no: orderNo(order.number), invoiceId: inv.id, documentNo: inv.documentNo, quantityDiff: cmp.quantityDiff, priceDiff: cmp.priceDiff, note, stockEntryCancelled },
       });
+      // Karne uyarısı: fatura fiyat sapması puanı değiştirir.
+      await checkScoreAlert(tx, access.accountId, order.businessId, order.supplierId, this.notifications, access.membershipId);
       const view = await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
       return { ...view, match: { id: m.id, comparison: cmp, stockEntryCancelled } };
     });

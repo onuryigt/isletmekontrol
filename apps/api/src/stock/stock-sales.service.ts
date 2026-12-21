@@ -425,6 +425,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       allowNegative: s?.allowNegative ?? true,
       restockReturns: s?.restockReturns ?? false,
       deductSince: s?.deductSince ? iso(s.deductSince) : null,
+      recountAmount: (s as { recountAmount?: number | null } | null)?.recountAmount ?? null,
       updatedByName: s?.updatedByName ?? null,
       updatedAt: s?.updatedAt ?? null,
     };
@@ -459,6 +460,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         allowNegative: dto.allowNegative,
         restockReturns: dto.restockReturns,
         deductSince: since ? dbDay(since) : null,
+        recountAmount: dto.recountAmount === undefined ? (before?.recountAmount ?? null) : dto.recountAmount,
         updatedById: access.userId,
         updatedByName: name,
       };

@@ -117,6 +117,10 @@ export class SettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(90) coverDays?: number;
   @IsOptional() @IsInt() @Min(7) @Max(180) historyDays?: number;
   @IsOptional() @IsInt() @Min(0) @Max(500) priceTolerance?: number;
+  /** Karne puanı bu eşiğin altına inince bildirim (boş: kapalı). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100) scoreAlert?: number | null;
+  /** Stok girişinde son alış fiyatından sapma eşiği, yüzde (boş: kapalı). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(500) entryPriceAlert?: number | null;
 }
 
 export class ScheduleDto {
