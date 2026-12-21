@@ -12,3 +12,8 @@ export function richText(sentence: string, parts: Record<string, ReactNode>): Re
     </>
   );
 }
+
+/** Seçenek sözlüğünün değerlerini çevirir (anahtarlar aynı kalır); seçenekleri ham çizen ortak bileşenlere verilir. */
+export function translatedOptions<K extends string>(options: Record<K, string>, translate: (text: string) => string): Record<K, string> {
+  return Object.fromEntries(Object.entries(options).map(([k, v]) => [k, translate(v as string)])) as Record<K, string>;
+}

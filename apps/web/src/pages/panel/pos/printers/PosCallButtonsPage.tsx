@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
 import { usePosFloorPlan } from '../../../../lib/posPanel';
 import { Check, KitchenPanel, Pick, Row, Section, callKinds, date, names, useRead, useSave, type BranchProps } from '../KitchenPanel';
+import { t } from '../../../../i18n';
+import { translatedOptions } from '../richText';
 
 interface Bell { id: string; code: string; kind: string; label: string; tableId: string; tableName: string; archived: boolean; lastPressedAt: string }
 export function PosCallButtonsPage() {
-  return <KitchenPanel title="Garson zilleri">{p => <Bells {...p} />}</KitchenPanel>;
+  return <KitchenPanel title={t('Garson zilleri')}>{p => <Bells {...p} />}</KitchenPanel>;
 }
 const blank = { code: '', kind: 'WAITER', label: '', tableId: '' };
 function Bells({ branchId }: BranchProps) {
@@ -17,28 +19,28 @@ function Bells({ branchId }: BranchProps) {
   const floor = usePosFloorPlan(branchId);
   const save = useSave();
   return <>
-    <Section title="Kablosuz düğme" tour="g-garson-zil-dugme">
+    <Section title={t('Kablosuz düğme')} tour="g-garson-zil-dugme">
       <Row>
-        <TextField size="small" label="Düğme kodu" disabled={!!id} value={draft.code} onChange={e => set({ ...draft, code: e.target.value })} />
-        <TextField size="small" label="Ad" value={draft.label} onChange={e => set({ ...draft, label: e.target.value })} />
-        <Pick label="Masa" options={names(floor.data?.areas.flatMap(a => a.tables))} value={draft.tableId} onChange={tableId => set({ ...draft, tableId })} />
-        <Pick label="İstek" options={callKinds} value={draft.kind} onChange={kind => set({ ...draft, kind })} />
+        <TextField size="small" label={t('Düğme kodu')} disabled={!!id} value={draft.code} onChange={e => set({ ...draft, code: e.target.value })} />
+        <TextField size="small" label={t('Ad')} value={draft.label} onChange={e => set({ ...draft, label: e.target.value })} />
+        <Pick label={t('Masa')} options={names(floor.data?.areas.flatMap(a => a.tables))} value={draft.tableId} onChange={tableId => set({ ...draft, tableId })} />
+        <Pick label={t('İstek')} options={translatedOptions(callKinds, t)} value={draft.kind} onChange={kind => set({ ...draft, kind })} />
         <Button variant="contained" disabled={save.busy || !draft.code || !draft.tableId} onClick={() => save.run(async a => {
           const { code, ...rest } = draft;
           if (id) await a.patch('/pos/call-buttons/' + id, rest);
           else await a.post('/pos/call-buttons', { branchId, code, ...rest });
           set(blank); edit('');
-        })}>Kaydet</Button>
-        {id && <Button onClick={() => { set(blank); edit(''); }}>Vazgeç</Button>}
+        })}>{t('Kaydet')}</Button>
+        {id && <Button onClick={() => { set(blank); edit(''); }}>{t('Vazgeç')}</Button>}
       </Row>
       {save.feedback}<ErrorAlert error={q.error || floor.error} />
     </Section>
-    <Section title="Masa bağlantıları" tour="g-garson-zil-masalar">
-      <Check label="Arşivi göster" value={archive} onChange={toggle} />
+    <Section title={t('Masa bağlantıları')} tour="g-garson-zil-masalar">
+      <Check label={t('Arşivi göster')} value={archive} onChange={toggle} />
       {q.data?.buttons.map(b => <Row key={b.id}>
-        <strong>{b.tableName} · {b.code}</strong>{b.label} · {callKinds[b.kind]} · Son basış {date(b.lastPressedAt)}
-        <Button onClick={() => { edit(b.id); set({ code: b.code, kind: b.kind, label: b.label ?? '', tableId: b.tableId }); }}>Düzenle</Button>
-        <Button onClick={() => save.run(a => a.patch('/pos/call-buttons/' + b.id, { archived: !b.archived }))}>{b.archived ? 'Geri al' : 'Arşivle'}</Button>
+        <strong>{b.tableName} · {b.code}</strong>{b.label} · {t(callKinds[b.kind])} · {t('Son basış {tarih}', { tarih: date(b.lastPressedAt) })}
+        <Button onClick={() => { edit(b.id); set({ code: b.code, kind: b.kind, label: b.label ?? '', tableId: b.tableId }); }}>{t('Düzenle')}</Button>
+        <Button onClick={() => save.run(a => a.patch('/pos/call-buttons/' + b.id, { archived: !b.archived }))}>{b.archived ? 'Geri al' : t('Arşivle')}</Button>
       </Row>)}
     </Section>
   </>;
