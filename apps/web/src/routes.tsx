@@ -144,6 +144,8 @@ const PlatformDiagnosticsPage = lazy(() => import('./pages/platform/PlatformDiag
 const PlatformStaffPage = lazy(() => import('./pages/platform/PlatformStaffPage').then((m) => ({ default: m.PlatformStaffPage })));
 const PlatformUpdatesPage = lazy(() => import('./pages/platform/PlatformUpdatesPage'));
 const PlatformReleaseNotesPage = lazy(() => import('./pages/platform/ReleaseNotesAdminPage').then((m) => ({ default: m.PlatformReleaseNotesPage })));
+const MutabakatAnswerPage = lazy(() => import('./pages/public/MutabakatAnswerPage').then((m) => ({ default: m.MutabakatAnswerPage })));
+const InvoiceBatchPage = lazy(() => import('./pages/panel/finance/InvoiceBatchPage').then((m) => ({ default: m.InvoiceBatchPage })));
 const ViewHandoffPage = lazy(() => import('./pages/platform/ViewHandoffPage').then((m) => ({ default: m.ViewHandoffPage })));
 const CashClosingPage = lazy(() => import('./pages/panel/finance/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
 const ExpensesPage = lazy(() => import('./pages/panel/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
@@ -497,6 +499,7 @@ export function AppRoutes() {
         <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
         <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
         <Route path="/davet" element={<AcceptInvitePage />} />
+        <Route path="/mutabakat/:token" element={<MutabakatAnswerPage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
         <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
         <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
@@ -570,6 +573,7 @@ export function AppRoutes() {
           <Route path="finans/faturalar/yeni" element={<RequirePermission permission="INVOICE_CREATE"><InvoiceFormPage /></RequirePermission>} />
           <Route path="finans/faturalar/:id/duzenle" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceFormPage /></RequireAnyPermission>} />
           <Route path="finans/e-belge" element={<RequireAnyPermission anyOf={EBELGE_READERS}><EInvoicePage /></RequireAnyPermission>} />
+          <Route path="finans/toplu-fatura-okuma" element={<RequireAnyPermission anyOf={EBELGE_READERS}><InvoiceBatchPage /></RequireAnyPermission>} />
           <Route path="finans/fatura-eslesmeleri" element={<RequireAnyPermission anyOf={LINE_MATCH_READERS}><LineMatchesPage /></RequireAnyPermission>} />
           <Route path="sadakat/uyeler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyMembersPage /></RequirePermission>} />
           <Route path="sadakat/kasa" element={<RequirePermission permission="LOYALTY_MANAGE"><PosLoyaltyProgramPage /></RequirePermission>} />

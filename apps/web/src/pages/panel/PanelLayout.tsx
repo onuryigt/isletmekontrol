@@ -350,11 +350,11 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: <ReceiptLongIcon />,
     within: 'muhasebe',
     items: [
-      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Günlük hesap', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyonlar gün sonu ödeme yöntemi toplam' },
+      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Hesaplar', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'günlük hesap günlük özet adisyonlar gün sonu ödeme yöntemi toplam kdv' },
       { to: `${POS_PATHS.paymentReports}?sekme=satilan-urunler`, label: 'Satılan ürünler', icon: <FormatListBulletedIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyon satırları ürün satış' },
       { to: `${POS_PATHS.paymentReports}?sekme=odemeler`, label: 'Ödemeler', icon: <PaymentsIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'tahsilat kart nakit ödeme listesi' },
       { to: `${POS_PATHS.paymentReports}?sekme=tutar-hatali`, label: 'Tutar hatalı', icon: <ErrorOutlineIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'hatalı adisyon ödeme farkı uyuşmayan' },
-      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Hesaplar', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
+      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Cari bakiyeleri', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
     ],
   },
   {
@@ -386,6 +386,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
       { to: EBELGE_PATHS.incoming, label: 'e-Belge', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS },
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
+      { to: EBELGE_PATHS.batch, label: 'Toplu fatura okuma', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS, keywords: 'fiş fotoğraf pdf xml toplu yükleme okuma' },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/muhasebe-kapanisi', label: 'Muhasebe kapanışı', icon: <CalculateIcon />, anyOf: FINANCE_READERS },
       { to: TREASURY_PATHS.bank, label: 'Banka hesapları', icon: <AccountBalanceIcon />, anyOf: TREASURY_READERS },

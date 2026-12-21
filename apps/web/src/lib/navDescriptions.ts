@@ -113,6 +113,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/finans/fatura-kalemleri': 'Fatura satırlarında ürün ve fiyat araması',
   [EBELGE_PATHS.incoming]: 'Gelen ve giden e-Fatura, e-Arşiv belgeleri',
   [EBELGE_PATHS.matches]: 'Fatura kalemlerini stok ürünleriyle eşleyin',
+  [EBELGE_PATHS.batch]: 'Birden çok fatura belgesini birlikte okutun, onaylayın',
   '/panel/finans/kdv-raporlari': 'Dönemsel KDV özetleri',
   '/panel/finans/etiketler': 'Gelir ve gider etiketleri',
 

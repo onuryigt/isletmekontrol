@@ -725,6 +725,15 @@ export const AUDIT_ACTIONS = {
   'pos.accounting_mappings_changed': 'Ödeme yöntemi → muhasebe hesabı eşlemesi değişti',
   'pos.accounting_tested': 'Muhasebe programı bağlantısı sınandı',
   'pos.accounting_run_manual': 'Kapalı adisyonlar muhasebeye elle aktarıldı',
+  // Kapanış turu (k-fatura): gelen kutusu dökümü, toplu fatura okuma, mutabakat e-postası.
+  'einvoice.incoming_exported': 'Gelen e-Fatura kutusu dışa aktarıldı',
+  'invoice_read.batch_created': 'Toplu fatura okuma partisi açıldı',
+  'invoice_read.batch_reordered': 'Toplu fatura okuma sırası değişti',
+  'invoice_read.item_reread': 'Toplu okumadaki belge yeniden okundu',
+  'invoice_read.item_confirmed': 'Toplu okumadaki belge eşleşmeleri onaylanıp faturaya aktarıldı',
+  'invoice_read.item_dismissed': 'Toplu okumadaki belge atlandı ya da geri alındı',
+  'ledger.statement_letter_emailed': 'Mutabakat mektubu e-postayla gönderildi',
+  'ledger.statement_letter_link_answered': 'Mutabakat mektubu karşı tarafça bağlantıdan cevaplandı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
