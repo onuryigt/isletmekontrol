@@ -5,6 +5,7 @@ import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ActivityService } from './activity.service';
+import { PanoHomeService } from './pano-home.service';
 import { PanoService } from './pano.service';
 import { PERIOD_PRESETS, PeriodPreset } from './period-range';
 
@@ -39,6 +40,7 @@ export class PanoController {
   constructor(
     private readonly pano: PanoService,
     private readonly activity: ActivityService,
+    private readonly home: PanoHomeService,
   ) {}
 
   @Get('period')
@@ -57,6 +59,25 @@ export class PanoController {
   pulse(@CurrentAccess() access: Access) {
     if (!access.has('BOSS_VIEW')) return { asOf: new Date().toISOString(), inside: null, todayNet: null, lastSaleAt: null };
     return this.pano.pulse(access);
+  }
+
+  /** Anasayfa stok nabzı: satış / zayi / ikram / personel tüketimi, maliyet ve kapsama. */
+  @Get('stock-pulse')
+  @RequirePermission('STOCK_VIEW')
+  stockPulse(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.home.stockPulse(access, q);
+  }
+
+  /** Anasayfa izinler ve doğum günleri; izni olmayan bölüm boş (null) gelir. */
+  @Get('people')
+  people(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.home.people(access, q);
+  }
+
+  /** Anasayfa son muhasebe kayıtları (fatura, ödeme, tahsilat, gider). */
+  @Get('recent-entries')
+  recentEntries(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.home.recentEntries(access, q);
   }
 
   @Get('activity')

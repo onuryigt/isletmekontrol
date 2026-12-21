@@ -1,0 +1,374 @@
+/**
+ * Anasayfa kartları: stok nabzının tüketim kırılımı, izinler, doğum
+ * günleri, son muhasebe kayıtları ve "Canlı · ss:dd" tazelik rozeti.
+ * Her kart kendi ucundan dolar; izni olmayan kart hiç görünmez (sunucu
+ * 403 verir ya da bölümü boş döner).
+ */
+import { Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+
+import { ErrorAlert } from '../../../components/common';
+import { SectionCard, StatusBadge } from '../../../components/ui';
+import { useDs } from '../../../design/ds';
+import { fmtDate, fmtMoneyWhole } from '../../../lib/format';
+import { isMissing, type PanoFilter } from '../../../lib/pano';
+import { birthdayText, clockOf, coverageText, type HomeLeave, PANO_QUERY_NAMES, pulseHref, type RecentEntry, useHomePeople, useRecentEntries, useStockPulse } from '../../../lib/panoHome';
+
+const num = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
+const REFRESH_MS = 5 * 60_000;
+
+function Loading({ label }: { label: string }) {
+  return (
+    <Box role="status" aria-label={label}>
+      <Skeleton height={22} />
+      <Skeleton height={22} />
+      <Skeleton height={22} width="60%" />
+    </Box>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Stok nabzı: tüketim kırılımı
+// ---------------------------------------------------------------------------
+
+/** Stok nabzı kartının dönem satırları: satış, zayi, ikram, personel tüketimi. */
+export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: { from: string; to: string } | null }) {
+  const q = useStockPulse(filter);
+  if (q.error && isMissing(q.error)) return null;
+  if (q.error) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
+  const d = q.data;
+  if (!d) return <Loading label="Stok tüketimi yükleniyor" />;
+  const r = { from: d.period.from, to: d.period.to, branchId: filter.branchId };
+  const unknownCount = d.coverage ? d.coverage.items - d.coverage.known : 0;
+  const empty = d.lines.every((l) => l.quantity === 0 && !l.value);
+  return (
+    <Box sx={{ mb: 1.5 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+        {d.period.label}
+        {range && range.from !== range.to ? ` (${fmtDate(range.from)} – ${fmtDate(range.to)})` : ''} stok tüketimi
+      </Typography>
+      {empty ? (
+        <Typography variant="body2" color="text.secondary">
+          Bu dönemde satış, zayi, ikram ya da personel tüketimi yok.
+        </Typography>
+      ) : (
+        <TableContainer>
+          <Table size="small" aria-label="Dönemin stok tüketimi">
+            <TableHead>
+              <TableRow>
+                <TableCell>Tür</TableCell>
+                <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                  Adet
+                </TableCell>
+                <TableCell align="right">Satış değeri</TableCell>
+                {d.costAvailable && <TableCell align="right">Maliyet</TableCell>}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {d.lines.map((l) => {
+                const partial = d.costAvailable && l.items > l.knownItems;
+                return (
+                  <TableRow key={l.kind}>
+                    <TableCell sx={{ minWidth: 0 }}>
+                      <Link component={RouterLink} to={pulseHref(l.kind, r)} underline="hover" color="text.primary" aria-label={`${l.label}: raporu gör`}>
+                        {l.label}
+                      </Link>
+                    </TableCell>
+                    <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
+                      {l.kind === 'waste' ? `${l.quantity.toLocaleString('tr-TR')} kayıt` : l.quantity.toLocaleString('tr-TR')}
+                    </TableCell>
+                    <TableCell align="right" sx={num}>
+                      {l.value === null ? (
+                        <Tooltip title="Zayi stok kartından düşülür; liste fiyatı yoktur.">
+                          <span>–</span>
+                        </Tooltip>
+                      ) : (
+                        fmtMoneyWhole(l.value)
+                      )}
+                    </TableCell>
+                    {d.costAvailable && (
+                      <TableCell align="right" sx={num}>
+                        {l.items === 0 ? '–' : `${partial ? 'en az ' : ''}${fmtMoneyWhole(l.cost ?? 0)}`}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {d.lines.find((l) => l.kind === 'sale' && l.revenue !== null && l.value !== null && l.value !== l.revenue) && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          Satış değeri liste fiyatıyladır; indirimler düşülmüş ciro {fmtMoneyWhole(d.lines.find((l) => l.kind === 'sale')!.revenue ?? 0)}.
+        </Typography>
+      )}
+      {!d.salesAllowed && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          Satış, ikram ve personel tüketimi satırları satışları görme yetkisi ister.
+        </Typography>
+      )}
+      {!d.costAvailable ? (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          Maliyet, stok modülü açıkken reçetelerden hesaplanır.
+        </Typography>
+      ) : (
+        d.coverage &&
+        d.coverage.items > 0 && (
+          <Stack direction="row" spacing={1} sx={{ mt: 1 }} useFlexGap flexWrap="wrap" alignItems="center">
+            <StatusBadge status={unknownCount ? 'behind' : 'ahead'} label={coverageText(d.coverage)} />
+            {unknownCount > 0 && (
+              <Typography variant="caption" color="text.secondary" component="p" sx={{ minWidth: 0 }}>
+                {unknownCount} kalemin maliyeti bilinmiyor (reçete ya da alış fiyatı eksik), toplama katılmadı
+                {(() => {
+                  const names = [...new Set(d.lines.flatMap((l) => l.unknown))].slice(0, 3);
+                  return names.length ? `: ${names.join(', ')}${unknownCount > names.length ? ' ve diğerleri' : ''}` : '';
+                })()}
+                .{' '}
+                <Link component={RouterLink} to="/panel/stok/receteler" underline="hover">
+                  Reçetelere git
+                </Link>
+              </Typography>
+            )}
+          </Stack>
+        )
+      )}
+    </Box>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// İzinler ve doğum günleri
+// ---------------------------------------------------------------------------
+
+function leaveSpan(l: HomeLeave) {
+  const days = l.startDate === l.endDate ? fmtDate(l.startDate) : `${fmtDate(l.startDate)} – ${fmtDate(l.endDate)}`;
+  return l.startTime ? `${days}, ${l.startTime}–${l.endTime}` : days;
+}
+
+function LeaveRow({ l }: { l: HomeLeave }) {
+  return (
+    <Box component="li" sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
+      <Box component="span" sx={{ fontWeight: 500 }}>
+        {l.personName}
+      </Box>
+      <Box component="span" sx={{ color: 'text.secondary' }}>
+        {' '}
+        · {l.typeLabel} · {leaveSpan(l)}
+      </Box>
+    </Box>
+  );
+}
+
+export function LeavesCard({ branchId }: { branchId?: string }) {
+  const q = useHomePeople(branchId);
+  if (q.error && isMissing(q.error)) return null;
+  if (q.error)
+    return (
+      <SectionCard title="İzinler" padding={2}>
+        <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+      </SectionCard>
+    );
+  if (!q.data) {
+    return (
+      <SectionCard title="İzinler" padding={2}>
+        <Loading label="İzinler yükleniyor" />
+      </SectionCard>
+    );
+  }
+  const l = q.data.leaves;
+  if (!l) return null;
+  return (
+    <SectionCard
+      title="İzinler"
+      subtitle={`Bu hafta (${fmtDate(l.weekFrom)} – ${fmtDate(l.weekTo)}) ${l.approvedCount} onaylı izin${l.onLeaveToday ? ` · bugün ${l.onLeaveToday} kişi izinli` : ''}`}
+      action={
+        <Link component={RouterLink} to="/panel/izinler" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
+          İzinlere git
+        </Link>
+      }
+      padding={2}
+    >
+      {l.pendingCount > 0 && (
+        <Box sx={{ mb: 1 }}>
+          <Link component={RouterLink} to="/panel/izinler" underline="none" aria-label={`${l.pendingCount} izin talebi onay bekliyor`}>
+            <StatusBadge status="behind" label={`${l.pendingCount} talep onay bekliyor`} />
+          </Link>
+          <Box component="ul" aria-label="Bekleyen izin talepleri" sx={{ m: 0, mt: 0.5, p: 0 }}>
+            {l.pending.map((x) => (
+              <LeaveRow key={x.id} l={x} />
+            ))}
+          </Box>
+          {l.pendingCount > l.pending.length && (
+            <Typography variant="caption" color="text.secondary">
+              ve {l.pendingCount - l.pending.length} talep daha
+            </Typography>
+          )}
+        </Box>
+      )}
+      {l.approved.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Bu hafta onaylı izin yok.
+        </Typography>
+      ) : (
+        <>
+          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+            Bu haftanın onaylı izinleri
+          </Typography>
+          <Box component="ul" aria-label="Bu haftanın onaylı izinleri" sx={{ m: 0, p: 0 }}>
+            {l.approved.map((x) => (
+              <LeaveRow key={x.id} l={x} />
+            ))}
+          </Box>
+          {l.approvedCount > l.approved.length && (
+            <Typography variant="caption" color="text.secondary">
+              ve {l.approvedCount - l.approved.length} izin daha
+            </Typography>
+          )}
+        </>
+      )}
+    </SectionCard>
+  );
+}
+
+export function BirthdaysCard({ branchId }: { branchId?: string }) {
+  const q = useHomePeople(branchId);
+  if (q.error) return null; // İzinler kartı hatayı gösterir; aynı uç.
+  const b = q.data?.birthdays;
+  if (!b) return null;
+  return (
+    <SectionCard title="Doğum günleri" subtitle="Bugün ve önümüzdeki 7 gün" padding={2}>
+      {b.items.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Önümüzdeki 7 günde doğum günü yok.
+        </Typography>
+      ) : (
+        <Box component="ul" aria-label="Yaklaşan doğum günleri" sx={{ m: 0, p: 0 }}>
+          {b.items.map((x) => (
+            <Stack key={x.membershipId} component="li" direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
+              <Link component={RouterLink} to={`/panel/kisiler/${x.membershipId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
+                {x.personName}
+              </Link>
+              <Box component="span" sx={{ ...num, color: x.inDays === 0 ? 'success.main' : 'text.secondary', fontWeight: x.inDays === 0 ? 600 : 400 }}>
+                {birthdayText(x)}
+              </Box>
+            </Stack>
+          ))}
+        </Box>
+      )}
+    </SectionCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Son muhasebe kayıtları
+// ---------------------------------------------------------------------------
+
+export const entryHref = (e: RecentEntry) => (e.source === 'EXPENSE' ? '/panel/finans/giderler' : `/panel/finans/faturalar?belge=${e.id}`);
+
+export function RecentEntriesCard({ branchId, multiBranch }: { branchId?: string; multiBranch: boolean }) {
+  const ds = useDs();
+  const q = useRecentEntries(branchId);
+  if (q.error && isMissing(q.error)) return null;
+  return (
+    <SectionCard
+      title="Son muhasebe kayıtları"
+      action={
+        <Stack direction="row" spacing={1.5}>
+          {(q.data?.canInvoices ?? true) && (
+            <Link component={RouterLink} to="/panel/finans/faturalar" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
+              Faturalar
+            </Link>
+          )}
+          {q.data?.canExpenses && (
+            <Link component={RouterLink} to="/panel/finans/giderler" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
+              Giderler
+            </Link>
+          )}
+        </Stack>
+      }
+      padding={2}
+    >
+      {q.error ? (
+        <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+      ) : !q.data ? (
+        <Loading label="Muhasebe kayıtları yükleniyor" />
+      ) : q.data.items.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">
+          Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.
+        </Typography>
+      ) : (
+        <Box component="ul" aria-label="Son muhasebe kayıtları" sx={{ m: 0, p: 0 }}>
+          {q.data.items.map((e) => (
+            <Stack key={`${e.source}-${e.id}`} component="li" direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Link component={RouterLink} to={entryHref(e)} underline="hover" color="text.primary" noWrap sx={{ display: 'block' }}>
+                  {e.title}
+                </Link>
+                <Typography variant="caption" color="text.secondary" component="p" noWrap>
+                  {e.kindLabel}
+                  {e.documentNo ? ` · ${e.documentNo}` : ''} · {fmtDate(e.date)}
+                  {e.status && e.status !== 'APPROVED' && e.statusLabel ? ` · ${e.statusLabel}` : ''}
+                  {multiBranch ? ` · ${e.branchName}` : ''}
+                </Typography>
+              </Box>
+              <Box component="span" sx={{ ...num, ml: 1, color: e.direction === 'in' ? ds.good : 'text.primary' }} aria-label={`${e.direction === 'in' ? 'Giriş' : e.direction === 'out' ? 'Çıkış' : 'Tutar'} ${fmtMoneyWhole(e.amount)}`}>
+                {e.direction === 'in' ? '+' : e.direction === 'out' ? '−' : ''}
+                {fmtMoneyWhole(e.amount)}
+              </Box>
+            </Stack>
+          ))}
+        </Box>
+      )}
+    </SectionCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tazelik rozeti
+// ---------------------------------------------------------------------------
+
+/**
+ * "Canlı · ss:dd": pano verisinin en son tazelendiği an. Dönem bugünü
+ * içeriyorsa 5 dakikada bir kendiliğinden tazelenir; tıklanınca hemen.
+ * Kasa kaynaklarından biri gecikiyorsa rozet uyarı rengine döner.
+ */
+export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: boolean }) {
+  const ds = useDs();
+  const client = useQueryClient();
+  const names = useMemo(() => new Set(PANO_QUERY_NAMES), []);
+  const fetching = useIsFetching({ predicate: (qq) => names.has(String(qq.queryKey[0])) });
+  const updatedAt = client
+    .getQueryCache()
+    .findAll({ predicate: (qq) => names.has(String(qq.queryKey[0])) })
+    .reduce((a, qq) => Math.max(a, qq.state.dataUpdatedAt), 0);
+  const refresh = () => client.invalidateQueries({ predicate: (qq) => names.has(String(qq.queryKey[0])) });
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
+  if (!updatedAt) return null;
+  const time = clockOf(updatedAt);
+  const tone = lagging ? ds.warn : live ? ds.good : ds.ink3;
+  const text = fetching ? 'Tazeleniyor…' : `${live ? 'Canlı' : 'Güncellendi'} · ${time}`;
+  const hint = `Veri ${time} itibarıyla${live ? '; 5 dakikada bir kendiliğinden tazelenir' : ''}${lagging ? '; bazı kasa kaynaklarından veri gecikiyor' : ''}. Şimdi tazelemek için tıklayın.`;
+  return (
+    <Tooltip title={hint}>
+      <Button
+        size="small"
+        variant="outlined"
+        onClick={refresh}
+        aria-label={`${text}. ${hint}`}
+        data-testid="pano-live-badge"
+        sx={{ borderRadius: 999, borderColor: ds.line, color: ds.ink2, textTransform: 'none', fontWeight: 500, px: 1.25, minHeight: 32, whiteSpace: 'nowrap' }}
+        startIcon={<Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: tone, ...(live && !lagging ? { boxShadow: `0 0 0 3px ${tone}33` } : {}) }} />}
+      >
+        {text}
+      </Button>
+    </Tooltip>
+  );
+}

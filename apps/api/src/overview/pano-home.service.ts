@@ -1,0 +1,368 @@
+/**
+ * Anasayfa kartları (rapor3): stok nabzı, izinler ve doğum günleri, son
+ * muhasebe kayıtları.
+ *
+ *  - `stockPulse`: seçilen pano döneminde stoğun nereye gittiği: satış,
+ *    zayi, ikram ve personel tüketimi. Her satırda liste değeri ve reçeteli
+ *    maliyet; maliyeti bilinen kalem oranı (kapsama). STOCK_VIEW kapsamındaki
+ *    şubeler; satış kaynaklı satırlar ayrıca SALES_VIEW ister.
+ *  - `people`: bu haftanın onaylı izinleri ve bekleyen talepler
+ *    (LEAVE_APPROVE kapsamı), önümüzdeki yedi günün doğum günleri
+ *    (PERSONNEL_VIEW kapsamı; yalnız gün ve ay, yıl ve yaş verilmez).
+ *  - `recentEntries`: son fatura, ödeme, tahsilat ve gider kayıtları
+ *    (fatura okuma izinleri ya da FINANCE_VIEW/MANAGE).
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import type { PermissionKey } from '../access/permissions';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL } from '../finance/ledger';
+import { LEDGER_READERS } from '../finance/ledger-common';
+import { isModuleEnabled } from '../modules/module-state';
+import { LEAVE_TYPE_LABEL } from '../notifications/format';
+import { dayStartIn } from '../reports/period';
+import { recipeCost } from '../stock/stock-calc';
+import { visibleBranches } from '../stock/stock-common';
+import { loadRecipeData, RecipeData, toShape } from '../stock/stock-recipe-data';
+import { dayIn } from '../workforce/dates';
+import { clockText } from '../workforce/leave-terms';
+import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
+import { nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
+import { addDays, fromDay, mondayOf, PeriodPreset, resolvePeriod } from './period-range';
+
+const DEFAULT_TZ = 'Europe/Istanbul';
+const BIRTHDAY_DAYS = 7;
+const RECENT_LIMIT = 8;
+const PENDING_SHOWN = 5;
+const APPROVED_SHOWN = 8;
+const EXPENSE_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
+
+export interface HomeQuery {
+  preset?: PeriodPreset;
+  from?: string;
+  to?: string;
+  businessId?: string;
+  branchId?: string;
+}
+
+interface HBranch {
+  id: string;
+  name: string;
+  businessId: string;
+  timezone: string;
+}
+
+const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+@Injectable()
+export class PanoHomeService {
+  constructor(private readonly db: PrismaService) {}
+
+  private async branches(tx: Tx, access: Access, permission: string, q: HomeQuery): Promise<HBranch[] | null> {
+    const scope = access.scopeOf(permission);
+    if (!scope || scope === 'OWN') return null;
+    const where = access.branchWhere(permission);
+    if (!where) return null;
+    const rows = await tx.branch.findMany({
+      where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
+      include: { business: { select: { timezone: true } } },
+      orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
+    });
+    let list = rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, timezone: b.timezone ?? b.business.timezone ?? DEFAULT_TZ }));
+    if (q.businessId) list = list.filter((b) => b.businessId === q.businessId);
+    if (q.branchId) list = list.filter((b) => b.id === q.branchId);
+    return list;
+  }
+
+  private async checkFilter(tx: Tx, q: HomeQuery) {
+    if (q.businessId && !(await tx.business.findUnique({ where: { id: q.businessId }, select: { id: true } }))) throw new NotFoundException('İşletme bulunamadı.');
+    if (q.branchId && !(await tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true } }))) throw new NotFoundException('Şube bulunamadı.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Stok nabzı
+  // ---------------------------------------------------------------------------
+
+  stockPulse(access: Access, q: HomeQuery, now = new Date()) {
+    if (!access.has('STOCK_VIEW')) throw new ForbiddenException('Stoku görme yetkiniz yok.');
+    return this.db.run(access, async (tx) => {
+      await this.checkFilter(tx, q);
+      const branches = await this.branches(tx, access, 'STOCK_VIEW', q);
+      if (!branches) throw new ForbiddenException('Stoku yönetici olarak görme yetkiniz yok.');
+      const timeZone = branches[0]?.timezone ?? DEFAULT_TZ;
+      const p = resolvePeriod(q.preset ?? 'today', dayIn(now, timeZone), { from: q.from, to: q.to });
+      if ('error' in p) throw new BadRequestException(p.error);
+      const costAvailable = await isModuleEnabled(tx, 'STOCK');
+      const salesAllowed = access.has('SALES_VIEW');
+      const salesBranches = salesAllowed ? branches.filter((b) => access.coversBranch('SALES_VIEW', b)) : [];
+
+      const recipes = new Map<string, RecipeData>();
+      const costOf = new Map<string, UnitCost>();
+      const businesses = [...new Set(branches.map((b) => b.businessId))];
+      if (costAvailable) for (const id of businesses) recipes.set(id, await loadRecipeData(tx, id));
+      const unitCost = (businessId: string, key: string | null): UnitCost => {
+        if (!costAvailable || !key) return null;
+        const ck = `${businessId}:${key}`;
+        if (costOf.has(ck)) return costOf.get(ck)!;
+        const data = recipes.get(businessId);
+        let out: UnitCost = null;
+        const recipe = data?.menuByKey.get(key);
+        if (recipe?.ignored) out = 'ignored';
+        else if (data && recipe && recipe.lines.length) {
+          const c = recipeCost(toShape(recipe), data.lookup);
+          out = c.incomplete ? null : c.cost;
+        } else if (data) {
+          const opt = data.optionsByKey.get(key)?.[0];
+          if (opt) {
+            const c = recipeCost(toShape(opt.recipe), data.lookup);
+            out = c.optionCosts[opt.optionId] ?? null;
+          }
+        }
+        costOf.set(ck, out);
+        return out;
+      };
+
+      const groups: Record<'sale' | 'treat' | 'staff' | 'waste', PulseEntry[]> = { sale: [], treat: [], staff: [], waste: [] };
+      if (salesBranches.length) {
+        const values = salesBranches.map((b) => {
+          const start = dayStartIn(fromDay(p.from), b.timezone);
+          let end = dayStartIn(fromDay(addDays(p.to, 1)), b.timezone);
+          if (end > now) end = now;
+          return Prisma.sql`(${b.id}::uuid, (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`;
+        });
+        const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; qty: number; list: number; revenue: number }[]>(Prisma.sql`
+          WITH w(branch_id, ws, we) AS (VALUES ${Prisma.join(values)}),
+          x AS (
+            SELECT s.business_id, i.product_key AS key, i.name,
+              CASE WHEN NOT i.treat THEN 'sale' WHEN i.discount_name = ${STAFF_DISCOUNT_NAME} THEN 'staff' ELSE 'treat' END AS kind,
+              CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END AS sign, i.quantity,
+              COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int) AS list,
+              CASE WHEN i.non_revenue OR i.treat THEN 0 ELSE i.total END AS revenue
+            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+            JOIN sale_items i ON i.sale_id = s.id
+          )
+          SELECT business_id, key, MAX(name) AS name, kind,
+            SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
+          FROM x GROUP BY business_id, key, kind, CASE WHEN key IS NULL THEN name END`);
+        for (const r of rows) {
+          groups[r.kind].push({
+            key: `${r.business_id}:${r.key ?? `ad:${r.name}`}`,
+            name: r.name,
+            quantity: num(r.qty),
+            value: num(r.list),
+            revenue: num(r.revenue),
+            unitCost: unitCost(r.business_id, r.key),
+          });
+        }
+      }
+      const wastes = branches.length
+        ? await tx.stockWaste.groupBy({
+            by: ['productId'],
+            where: { branchId: { in: branches.map((b) => b.id) }, status: 'ACTIVE', wasteDate: { gte: fromDay(p.from), lte: fromDay(p.to) } },
+            _sum: { costAmount: true, quantity: true },
+            _count: { _all: true, costAmount: true },
+          })
+        : [];
+      const wasteNames = wastes.length ? await tx.stockProduct.findMany({ where: { id: { in: wastes.map((w) => w.productId) } }, select: { id: true, name: true } }) : [];
+      const nameOf = new Map(wasteNames.map((n) => [n.id, n.name]));
+      for (const w of wastes) {
+        groups.waste.push({
+          key: `stok:${w.productId}`,
+          name: nameOf.get(w.productId) ?? '',
+          quantity: w._count._all,
+          value: null,
+          // Kayıtlardan biri maliyetsizse ürünün zayi maliyeti eksiktir.
+          totalCost: w._count.costAmount === w._count._all ? (w._sum.costAmount ?? 0) : null,
+        });
+      }
+      const lines = [
+        ...(salesBranches.length ? [pulseLine('sale', groups.sale, costAvailable, true)] : []),
+        pulseLine('waste', groups.waste, costAvailable),
+        ...(salesBranches.length ? [pulseLine('treat', groups.treat, costAvailable), pulseLine('staff', groups.staff, costAvailable)] : []),
+      ];
+      // Zayi satırının adedi kayıt sayısıdır (birimler ürüne göre değişir).
+      const coverage = costAvailable ? pulseCoverage([{ kind: 'sale', entries: groups.sale }, { kind: 'waste', entries: groups.waste }, { kind: 'treat', entries: groups.treat }, { kind: 'staff', entries: groups.staff }]) : null;
+      return {
+        period: { from: p.from, to: p.to, label: p.label, includesToday: p.includesToday },
+        asOf: now.toISOString(),
+        costAvailable,
+        salesAllowed: salesBranches.length > 0,
+        branchCount: branches.length,
+        lines,
+        coverage,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // İzinler ve doğum günleri
+  // ---------------------------------------------------------------------------
+
+  people(access: Access, q: HomeQuery, now = new Date()) {
+    const leaveScope = access.scopeOf('LEAVE_APPROVE');
+    const fileScope = access.scopeOf('PERSONNEL_VIEW');
+    const canLeaves = !!leaveScope && leaveScope !== 'OWN';
+    const canBirthdays = !!fileScope && fileScope !== 'OWN';
+    return this.db.run(access, async (tx) => {
+      await this.checkFilter(tx, q);
+      const all = await activeBranches(tx);
+      const inFilter = (bs: { id: string; businessId: string }[]) => (!q.branchId && !q.businessId) || bs.some((b) => (!q.branchId || b.id === q.branchId) && (!q.businessId || b.businessId === q.businessId));
+      const timeZone = all.find((b) => b.id === q.branchId)?.timezone ?? all.find((b) => !q.businessId || b.businessId === q.businessId)?.timezone ?? DEFAULT_TZ;
+      const today = dayIn(now, timeZone);
+      const week = weekOf(mondayOf(today));
+      const unitsCache = new Map<string, { all: boolean; branches: typeof all }>();
+      const workplaces = async (ids: string[]) => {
+        const missing = ids.filter((id) => !unitsCache.has(id));
+        if (missing.length) {
+          const units = await tx.membershipUnit.findMany({ where: { membershipId: { in: missing } }, select: { membershipId: true, businessId: true, branchId: true } });
+          for (const id of missing) unitsCache.set(id, expandUnits(units.filter((u) => u.membershipId === id), all));
+        }
+        return (id: string) => unitsCache.get(id)!;
+      };
+
+      let leaves = null;
+      if (canLeaves) {
+        const rows = await tx.leaveRequest.findMany({
+          where: {
+            OR: [
+              { status: 'APPROVED', startDate: { lte: fromDay(week.to) }, endDate: { gte: fromDay(week.from) } },
+              { status: 'PENDING', endDate: { gte: fromDay(addDays(today, -30)) } },
+            ],
+          },
+          include: { membership: { select: { status: true, user: { select: { fullName: true } } } } },
+          orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
+          take: 1000,
+        });
+        const wp = await workplaces([...new Set(rows.map((r) => r.membershipId))]);
+        const visible = rows.filter((r) => r.membership.status === 'ACTIVE' && coversPerson(access, 'LEAVE_APPROVE', wp(r.membershipId)) && inFilter(wp(r.membershipId).branches));
+        const view = (r: (typeof rows)[number]) => ({
+          id: r.id,
+          membershipId: r.membershipId,
+          personName: r.membership.user.fullName,
+          type: r.type,
+          typeLabel: LEAVE_TYPE_LABEL[r.type] ?? 'İzin',
+          startDate: iso(r.startDate),
+          endDate: iso(r.endDate),
+          startTime: r.startMinute != null && r.endMinute != null ? clockText(r.startMinute) : null,
+          endTime: r.startMinute != null && r.endMinute != null ? clockText(r.endMinute) : null,
+          onLeaveToday: iso(r.startDate) <= today && iso(r.endDate) >= today,
+        });
+        const approved = visible.filter((r) => r.status === 'APPROVED');
+        const pending = visible.filter((r) => r.status === 'PENDING');
+        leaves = {
+          weekFrom: week.from,
+          weekTo: week.to,
+          approvedCount: approved.length,
+          onLeaveToday: approved.filter((r) => iso(r.startDate) <= today && iso(r.endDate) >= today).length,
+          approved: approved.slice(0, APPROVED_SHOWN).map(view),
+          pendingCount: pending.length,
+          pending: pending.slice(0, PENDING_SHOWN).map(view),
+        };
+      }
+
+      let birthdays = null;
+      if (canBirthdays) {
+        const profiles = await tx.memberProfile.findMany({
+          where: { birthDate: { not: null }, membership: { status: 'ACTIVE', leftOn: null } },
+          select: { membershipId: true, birthDate: true, membership: { select: { user: { select: { fullName: true } } } } },
+        });
+        const soon = profiles.flatMap((pr) => {
+          const n = nextBirthday(iso(pr.birthDate!), today, BIRTHDAY_DAYS);
+          return n ? [{ membershipId: pr.membershipId, personName: pr.membership.user.fullName, ...n }] : [];
+        });
+        const wp = await workplaces(soon.map((s) => s.membershipId));
+        // Doğum yılı ve yaş bilerek verilmez: yalnız bu yılki günün tarihi.
+        birthdays = {
+          from: today,
+          to: addDays(today, BIRTHDAY_DAYS - 1),
+          items: soon
+            .filter((s) => coversPerson(access, 'PERSONNEL_VIEW', wp(s.membershipId)) && inFilter(wp(s.membershipId).branches))
+            .sort((a, b) => a.inDays - b.inDays || a.personName.localeCompare(b.personName, 'tr')),
+        };
+      }
+      return { today, leaves, birthdays };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Son muhasebe kayıtları
+  // ---------------------------------------------------------------------------
+
+  recentEntries(access: Access, q: HomeQuery) {
+    const canInvoices = LEDGER_READERS.some((p) => access.has(p));
+    const canExpenses = EXPENSE_READERS.some((p) => access.has(p));
+    if (!canInvoices && !canExpenses) throw new ForbiddenException('Muhasebe kayıtlarını görme yetkiniz yok.');
+    return this.db.run(access, async (tx) => {
+      const filter = { businessId: q.businessId, branchId: q.branchId, includeArchived: true };
+      const invBranches = canInvoices ? await visibleBranches(tx, access, LEDGER_READERS, filter) : [];
+      const expBranches = canExpenses ? await visibleBranches(tx, access, EXPENSE_READERS, filter) : [];
+      const [invoices, expenses] = await Promise.all([
+        invBranches.length
+          ? tx.ledgerInvoice.findMany({
+              where: { branchId: { in: invBranches.map((b) => b.id) }, status: { not: 'CANCELLED' } },
+              select: {
+                id: true, kind: true, status: true, isReturn: true, documentNo: true, documentDate: true, grandTotal: true, description: true, createdAt: true, createdByName: true,
+                party: { select: { name: true } }, branch: { select: { name: true } }, counterBranch: { select: { name: true } },
+              },
+              orderBy: { createdAt: 'desc' },
+              take: RECENT_LIMIT,
+            })
+          : [],
+        expBranches.length
+          ? tx.expense.findMany({
+              // Faturadan doğan gider fatura satırıyla zaten listede.
+              where: { branchId: { in: expBranches.map((b) => b.id) }, deletedAt: null, invoiceId: null },
+              select: { id: true, businessDate: true, amount: true, description: true, supplierName: true, createdAt: true, createdByName: true, category: { select: { name: true } }, branch: { select: { name: true } } },
+              orderBy: { createdAt: 'desc' },
+              take: RECENT_LIMIT,
+            })
+          : [],
+      ]);
+      const direction = (kind: string, isReturn: boolean): 'in' | 'out' | 'none' => {
+        const base = kind === 'SALES' || kind === 'COLLECTION' ? 'in' : kind === 'PURCHASE' || kind === 'PAYMENT' ? 'out' : 'none';
+        if (!isReturn || base === 'none') return base;
+        return base === 'in' ? 'out' : 'in';
+      };
+      const items = [
+        ...invoices.map((i) => ({
+          id: i.id,
+          source: 'INVOICE' as const,
+          kind: i.kind as string,
+          kindLabel: `${INVOICE_KIND_LABEL[i.kind]}${i.isReturn ? ' (iade)' : ''}`,
+          title: i.party?.name ?? i.counterBranch?.name ?? i.description ?? INVOICE_KIND_LABEL[i.kind],
+          documentNo: i.documentNo,
+          date: iso(i.documentDate),
+          amount: i.grandTotal,
+          direction: direction(i.kind, i.isReturn),
+          status: i.status as string,
+          statusLabel: INVOICE_STATUS_LABEL[i.status],
+          branchName: i.branch.name,
+          createdByName: i.createdByName,
+          createdAt: i.createdAt.toISOString(),
+        })),
+        ...expenses.map((e) => ({
+          id: e.id,
+          source: 'EXPENSE' as const,
+          kind: 'EXPENSE',
+          kindLabel: 'Gider',
+          title: e.supplierName ?? e.description ?? e.category.name,
+          documentNo: null,
+          date: iso(e.businessDate),
+          amount: e.amount,
+          direction: 'out' as const,
+          status: null,
+          statusLabel: e.category.name,
+          branchName: e.branch.name,
+          createdByName: e.createdByName,
+          createdAt: e.createdAt.toISOString(),
+        })),
+      ]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, RECENT_LIMIT);
+      return { items, canInvoices: invBranches.length > 0, canExpenses: expBranches.length > 0 };
+    });
+  }
+}
