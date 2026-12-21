@@ -10,6 +10,7 @@ import { formFromProfile, profileFormError, profilePatch, type ProfileForm } fro
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
+import { t } from '../../i18n';
 
 /**
  * Davet bağlantısı: /davet#<jeton>. Jeton adres çubuğunun # kısmında durur,
@@ -53,12 +54,11 @@ export function AcceptInvitePage() {
     <Box>
       <FormControlLabel
         control={<Switch checked={withProfile} onChange={(e) => setWithProfile(e.target.checked)} />}
-        label="Özlük bilgilerimi şimdi gireyim (isteğe bağlı)"
+        label={t('Özlük bilgilerimi şimdi gireyim (isteğe bağlı)')}
       />
       <Collapse in={withProfile} unmountOnExit>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Doldurduğunuz bilgiler yöneticinizin onayından sonra personel dosyanıza işlenir. Hepsi isteğe bağlıdır; sonradan uygulamadaki Dosyam ekranından da gönderebilirsiniz. Kimlik numarası
-          ve banka bilgileri şifreli saklanır.
+          {t('Doldurduğunuz bilgiler yöneticinizin onayından sonra personel dosyanıza işlenir. Hepsi isteğe bağlıdır; sonradan uygulamadaki Dosyam ekranından da gönderebilirsiniz. Kimlik numarası ve banka bilgileri şifreli saklanır.')}
         </Typography>
         <ProfileFields form={profile} onChange={(field, value) => setProfile((f) => ({ ...f, [field]: value }))} sensitive dense />
         {profileError && (
@@ -109,16 +109,16 @@ export function AcceptInvitePage() {
 
   if (!inviteToken) {
     return (
-      <AuthShell title="Davet bağlantısı eksik">
-        <Alert severity="warning">Bağlantının tamamını açtığınızdan emin olun ya da sizi davet eden kişiden yeni bir bağlantı isteyin.</Alert>
+      <AuthShell title={t('Davet bağlantısı eksik')}>
+        <Alert severity="warning">{t('Bağlantının tamamını açtığınızdan emin olun ya da sizi davet eden kişiden yeni bir bağlantı isteyin.')}</Alert>
       </AuthShell>
     );
   }
   if (preview.isPending) return <Loading />;
   if (preview.isError) {
     return (
-      <AuthShell title="Davet geçersiz">
-        <Alert severity="warning">Bu davet bulunamadı, kullanılmış ya da süresi dolmuş. Sizi davet eden kişiden yeni bir bağlantı isteyin.</Alert>
+      <AuthShell title={t('Davet geçersiz')}>
+        <Alert severity="warning">{t('Bu davet bulunamadı, kullanılmış ya da süresi dolmuş. Sizi davet eden kişiden yeni bir bağlantı isteyin.')}</Alert>
       </AuthShell>
     );
   }
@@ -126,7 +126,7 @@ export function AcceptInvitePage() {
   const p = preview.data;
   const intro = (
     <Typography color="text.secondary" sx={{ mb: 2 }}>
-      <strong>{p.accountName}</strong> sizi <strong>{p.roleName}</strong> olarak ekibine davet etti. Davet <strong>{p.email}</strong> adresine gönderildi.
+      <strong>{p.accountName}</strong>{' '}{t('sizi')}{' '}<strong>{p.roleName}</strong>{' '}{t('olarak ekibine davet etti. Davet')}{' '}<strong>{p.email}</strong>{' '}{t('adresine gönderildi.')}
     </Typography>
   );
 
@@ -134,23 +134,23 @@ export function AcceptInvitePage() {
   if (session && user) {
     const sameEmail = user.email.toLowerCase() === p.email.toLowerCase();
     return (
-      <AuthShell title="Daveti kabul edin" wide={withProfile}>
+      <AuthShell title={t('Daveti kabul edin')} wide={withProfile}>
         {intro}
         <ErrorAlert error={error} />
         {sameEmail ? (
           <Stack spacing={2}>
             {profileSection}
             <Button variant="contained" size="large" fullWidth onClick={acceptAsMe} disabled={busy || !!profileError}>
-              Daveti kabul et
+              {t('Daveti kabul et')}
             </Button>
           </Stack>
         ) : (
           <Stack spacing={2}>
             <Alert severity="warning">
-              Şu an {user.email} ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.
+              {t('Şu an')}{' '}{user.email}{' '}{t('ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.')}
             </Alert>
             <Button variant="outlined" onClick={logout}>
-              Çıkış yap ve devam et
+              {t('Çıkış yap ve devam et')}
             </Button>
           </Stack>
         )}
@@ -160,15 +160,15 @@ export function AcceptInvitePage() {
 
   if (p.hasUser) {
     return (
-      <AuthShell title="Giriş yapıp katılın">
+      <AuthShell title={t('Giriş yapıp katılın')}>
         {intro}
         <form onSubmit={loginThenStay} noValidate>
           <ErrorAlert error={error} />
           <Stack spacing={2}>
             <TextField label="E-posta" value={p.email} disabled />
-            <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+            <TextField label={t('Parola')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
             <Button type="submit" variant="contained" size="large" disabled={busy || !password}>
-              Giriş yap
+              {t('Giriş yap')}
             </Button>
           </Stack>
         </form>
@@ -177,24 +177,24 @@ export function AcceptInvitePage() {
   }
 
   return (
-    <AuthShell title="Ekibe katılın" wide={withProfile}>
+    <AuthShell title={t('Ekibe katılın')} wide={withProfile}>
       {intro}
       <form onSubmit={acceptAsNew} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
-          <TextField label="Ad soyad" autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
+          <TextField label={t('Ad soyad')} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
           <TextField
-            label="Parola belirleyin"
+            label={t('Parola belirleyin')}
             type="password"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            helperText="En az 8 karakter."
+            helperText={t('En az 8 karakter.')}
           />
           {profileSection}
           <LegalConsent value={consent} onChange={setConsent} />
           <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8 || !consentGiven(consent) || !!profileError}>
-            Katıl
+            {t('Katıl')}
           </Button>
         </Stack>
       </form>

@@ -2,6 +2,7 @@ import { Autocomplete, Chip, TextField } from '@mui/material';
 
 import type { Branch, Business, Unit } from '../api/types';
 import { unitLabel } from '../lib/queries';
+import { t } from '../i18n';
 
 interface Option {
   key: string;
@@ -13,14 +14,14 @@ interface Option {
 export function unitOptions(businesses: Business[], branches: Branch[]): Option[] {
   const out: Option[] = [];
   for (const biz of businesses) {
-    out.push({ key: `b:${biz.id}`, unit: { businessId: biz.id }, group: biz.name, label: `${biz.name} (bütün şubeler)` });
+    out.push({ key: `b:${biz.id}`, unit: { businessId: biz.id }, group: biz.name, label: t('{name} (bütün şubeler)', { name: biz.name }) });
     for (const br of branches.filter((b) => b.businessId === biz.id)) {
       out.push({ key: `s:${br.id}`, unit: { branchId: br.id }, group: biz.name, label: `${biz.name} › ${br.name}` });
     }
   }
   // İşletmesini göremediği şubeler (dar kapsamlı yöneticiler için).
   for (const br of branches.filter((b) => !businesses.some((biz) => biz.id === b.businessId))) {
-    out.push({ key: `s:${br.id}`, unit: { branchId: br.id }, group: 'Şubeler', label: br.name });
+    out.push({ key: `s:${br.id}`, unit: { branchId: br.id }, group: t('Şubeler'), label: br.name });
   }
   return out;
 }
@@ -48,7 +49,7 @@ export function UnitPicker(props: {
       isOptionEqualToValue={(a, b) => a.key === b.key}
       getOptionLabel={(o) => o.label}
       onChange={(_, v) => props.onChange(v.map((o) => o.unit))}
-      noOptionsText="Seçilebilecek birim yok"
+      noOptionsText={t('Seçilebilecek birim yok')}
       renderValue={(value, getItemProps) =>
         value.map((o, index) => {
           const { key, ...rest } = getItemProps({ index });
@@ -56,7 +57,7 @@ export function UnitPicker(props: {
         })
       }
       renderInput={(params) => (
-        <TextField {...params} label={props.label ?? 'Çalıştığı yerler'} helperText={props.helperText} error={props.error} />
+        <TextField {...params} label={props.label ?? t('Çalıştığı yerler')} helperText={props.helperText} error={props.error} />
       )}
     />
   );

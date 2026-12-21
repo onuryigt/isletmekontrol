@@ -5,6 +5,7 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
+import { t } from '../../i18n';
 
 /** Bağlantıdaki anahtar adres çubuğunun # kısmında gelir; sunucu günlüklerine düşmez. */
 export function ResetPasswordPage() {
@@ -39,26 +40,26 @@ export function ResetPasswordPage() {
 
   if (!resetToken) {
     return (
-      <AuthShell title="Parolayı yenile">
+      <AuthShell title={t('Parolayı yenile')}>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın ya da yeni bir bağlantı isteyin.
+          {t('Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın ya da yeni bir bağlantı isteyin.')}
         </Alert>
         <Button component={RouterLink} to="/sifremi-unuttum" variant="contained">
-          Yeni bağlantı iste
+          {t('Yeni bağlantı iste')}
         </Button>
       </AuthShell>
     );
   }
 
   return (
-    <AuthShell title="Yeni parola belirleyin" subtitle="Yeni parolanız en az 8 karakter olmalı.">
+    <AuthShell title={t('Yeni parola belirleyin')} subtitle={t('Yeni parolanız en az 8 karakter olmalı.')}>
       {done ? (
         <>
           <Alert severity="success" sx={{ mb: 2 }}>
-            Parolanız değişti. Diğer cihazlardaki oturumlar kapatıldı.
+            {t('Parolanız değişti. Diğer cihazlardaki oturumlar kapatıldı.')}
           </Alert>
           <Button component={RouterLink} to="/giris" variant="contained" fullWidth>
-            Giriş yap
+            {t('Giriş yap')}
           </Button>
         </>
       ) : (
@@ -66,28 +67,28 @@ export function ResetPasswordPage() {
           <ErrorAlert error={error} />
           <Stack spacing={2}>
             <TextField
-              label="Yeni parola"
+              label={t('Yeni parola')}
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={touched && tooShort}
-              helperText={touched && tooShort ? 'Parola en az 8 karakter olmalı.' : ' '}
+              helperText={touched && tooShort ? t('Parola en az 8 karakter olmalı.') : ' '}
               required
               autoFocus
             />
             <TextField
-              label="Yeni parola (tekrar)"
+              label={t('Yeni parola (tekrar)')}
               type="password"
               autoComplete="new-password"
               value={repeat}
               onChange={(e) => setRepeat(e.target.value)}
               error={touched && mismatch}
-              helperText={touched && mismatch ? 'İki parola aynı değil.' : ' '}
+              helperText={touched && mismatch ? t('İki parola aynı değil.') : ' '}
               required
             />
             <Button type="submit" variant="contained" size="large" disabled={busy}>
-              Parolayı değiştir
+              {t('Parolayı değiştir')}
             </Button>
           </Stack>
         </form>
@@ -95,7 +96,7 @@ export function ResetPasswordPage() {
       {!done && (
         <Typography sx={{ mt: 3 }} textAlign="center">
           <Link component={RouterLink} to="/sifremi-unuttum">
-            Yeni bağlantı iste
+            {t('Yeni bağlantı iste')}
           </Link>
         </Typography>
       )}

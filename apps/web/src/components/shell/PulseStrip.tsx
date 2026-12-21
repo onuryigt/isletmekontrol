@@ -13,6 +13,7 @@ import { fmtMoneyWhole, timeOf } from '../../lib/format';
 import type { PanoPulse } from '../../lib/pano';
 import { can, canAny } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
+import { t as translate } from '../../i18n';
 
 const REFRESH_MS = 60_000;
 
@@ -63,18 +64,18 @@ export function PulseStrip() {
   return (
     <Box
       component="aside"
-      aria-label="Canlı durum"
+      aria-label={translate('Canlı durum')}
       sx={{ borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface2, px: { xs: 2, sm: 3 }, py: 0.75, fontSize: 12.5, overflowX: 'auto' }}
     >
       <Stack direction="row" spacing={2.5} alignItems="center">
         <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: 999, bgcolor: ds.good, flexShrink: 0 }} />
-        {p.inside !== null && <Item label="İçeride" value={`${p.inside} kişi`} to="/panel/giris-cikis" />}
-        {p.todayNet !== null && <Item label="Bugün ciro" value={fmtMoneyWhole(p.todayNet)} to="/panel/satislar" />}
-        {p.todayNet !== null && p.lastSaleAt && <Item label="Son satış" value={timeOf(p.lastSaleAt)} />}
+        {p.inside !== null && <Item label={translate('İçeride')} value={`${p.inside} kişi`} to="/panel/giris-cikis" />}
+        {p.todayNet !== null && <Item label={translate('Bugün ciro')} value={fmtMoneyWhole(p.todayNet)} to="/panel/satislar" />}
+        {p.todayNet !== null && p.lastSaleAt && <Item label={translate('Son satış')} value={timeOf(p.lastSaleAt)} />}
         {waiting.length > 0 && (
           <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
             <Box component="span" sx={{ color: 'text.secondary' }}>
-              Onay bekliyor:
+              {translate('Onay bekliyor:')}
             </Box>{' '}
             {waiting.map((t, i) => (
               <Box component="span" key={t.key}>
@@ -87,7 +88,7 @@ export function PulseStrip() {
           </Box>
         )}
         <Box component="span" sx={{ ml: 'auto !important', color: 'text.secondary', whiteSpace: 'nowrap' }}>
-          {timeOf(p.asOf)} itibarıyla
+          {timeOf(p.asOf)}{' '}{translate('itibarıyla')}
         </Box>
       </Stack>
     </Box>

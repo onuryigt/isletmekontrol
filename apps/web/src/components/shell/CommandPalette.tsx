@@ -23,6 +23,7 @@ import { useDebounced } from '../../lib/useDebounced';
 import { readRecent } from '../../lib/navMenu';
 import { settingsPaletteEntries } from '../../pages/panel/settings/settingsIndex';
 import { modKey, PALETTE_EVENT, startTour } from './events';
+import { t } from '../../i18n';
 
 interface Row {
   id: string;
@@ -101,7 +102,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
         }
       }
     } else {
-      const pageSection = recent.length ? 'Son açılanlar' : 'Sık kullanılanlar';
+      const pageSection = recent.length ? t('Son açılanlar') : t('Sık kullanılanlar');
       for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
     }
     const settingHits = term ? searchPages(settings, term, 5) : [];
@@ -109,16 +110,16 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
     if (term.length >= 2 && records.data && records.data.q === debounced.trim()) {
       for (const g of records.data.groups) {
         for (const h of g.items) {
-          out.push({ id: `r:${h.type}:${h.id}`, section: g.label || SEARCH_TYPE_LABEL[h.type] || 'Kayıtlar', title: h.title, subtitle: h.subtitle, icon: <ArticleIcon fontSize="small" />, run: () => go(h.link) });
+          out.push({ id: `r:${h.type}:${h.id}`, section: g.label || SEARCH_TYPE_LABEL[h.type] || t('Kayıtlar'), title: h.title, subtitle: h.subtitle, icon: <ArticleIcon fontSize="small" />, run: () => go(h.link) });
         }
       }
     }
     const tour = pageTourFor(access, pathname, groups);
     const actions: Row[] = [
-      ...(tour ? [{ id: 'a:tour', section: 'Eylemler', title: `Bu sayfanın turunu başlat: ${tour.title}`, icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
-      { id: 'a:guides', section: 'Eylemler', title: 'Rehberler', subtitle: 'Bütün turlar ve kurulum adımları', icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
-      { id: 'a:news', section: 'Eylemler', title: 'Yenilikler', icon: <ArticleIcon fontSize="small" />, run: () => go('/panel/yenilikler') },
-      { id: 'a:help', section: 'Eylemler', title: 'Yardım', icon: <HelpIcon fontSize="small" />, run: () => go('/panel/yardim') },
+      ...(tour ? [{ id: 'a:tour', section: 'Eylemler', title: t('Bu sayfanın turunu başlat: {title}', { title: tour.title }), icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
+      { id: 'a:guides', section: 'Eylemler', title: t('Rehberler'), subtitle: t('Bütün turlar ve kurulum adımları'), icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
+      { id: 'a:news', section: 'Eylemler', title: t('Yenilikler'), icon: <ArticleIcon fontSize="small" />, run: () => go('/panel/yenilikler') },
+      { id: 'a:help', section: 'Eylemler', title: t('Yardım'), icon: <HelpIcon fontSize="small" />, run: () => go('/panel/yardim') },
     ];
     for (const a of actions) if (!term || searchPages([{ to: a.id, label: a.title, group: 'Eylemler', keywords: 'tur rehber yardım yenilik destek', setting: false }], term, 1).length) out.push(a);
     return out;
@@ -156,7 +157,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
       onClose={() => setOpen(false)}
       fullWidth
       maxWidth="sm"
-      slotProps={{ paper: { 'aria-label': 'Komut paleti' } as object }}
+      slotProps={{ paper: { 'aria-label': t('Komut paleti') } as object }}
       sx={{ '& .MuiDialog-container': { alignItems: 'flex-start' }, '& .MuiDialog-paper': { mt: { xs: 2, sm: 10 } } }}
     >
       <Box sx={{ px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}` }}>
@@ -169,14 +170,14 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
             setActive(0);
           }}
           onKeyDown={onKeyDown}
-          placeholder="Sayfa, ayar, kişi, fiş, fatura ya da ürün arayın"
-          inputProps={{ 'aria-label': 'Komut paletinde ara', role: 'combobox', 'aria-expanded': true, 'aria-controls': 'palette-list', 'aria-activedescendant': rows[active] ? `palette-${active}` : undefined }}
+          placeholder={t('Sayfa, ayar, kişi, fiş, fatura ya da ürün arayın')}
+          inputProps={{ 'aria-label': t('Komut paletinde ara'), role: 'combobox', 'aria-expanded': true, 'aria-controls': 'palette-list', 'aria-activedescendant': rows[active] ? `palette-${active}` : undefined }}
           startAdornment={
             <InputAdornment position="start">
               <SearchIcon />
             </InputAdornment>
           }
-          endAdornment={searching ? <CircularProgress size={16} aria-label="Kayıtlar aranıyor" /> : undefined}
+          endAdornment={searching ? <CircularProgress size={16} aria-label={t('Kayıtlar aranıyor')} /> : undefined}
           sx={{ fontSize: 16 }}
         />
       </Box>
@@ -207,21 +208,21 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
         ))}
         {q.trim().length >= 2 && !searching && rows.length === 0 && (
           <Typography sx={{ p: 3, textAlign: 'center' }} color="text.secondary">
-            "{q.trim()}" için sonuç yok.
+            "{q.trim()}{t('" için sonuç yok.')}
           </Typography>
         )}
         {q.trim().length === 1 && (
           <Typography sx={{ px: 2, pb: 1.5 }} variant="caption" color="text.secondary" component="p">
-            Kayıt araması için en az iki harf yazın.
+            {t('Kayıt araması için en az iki harf yazın.')}
           </Typography>
         )}
       </List>
       <Box sx={{ px: 2, py: 1, borderTop: `1px solid ${ds.line}`, display: 'flex', gap: 2, fontSize: 12, color: 'text.secondary' }}>
-        <span>↑↓ gezin</span>
-        <span>Enter aç</span>
-        <span>Esc kapat</span>
+        <span>{t('↑↓ gezin')}</span>
+        <span>{t('Enter aç')}</span>
+        <span>{t('Esc kapat')}</span>
         <Box component="span" sx={{ ml: 'auto' }}>
-          {modKey()}+K
+          {modKey()}{t('+K')}
         </Box>
       </Box>
     </Dialog>

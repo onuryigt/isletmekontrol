@@ -6,6 +6,7 @@ import { ColorModeButton } from '../../components/ColorModeButton';
 import { BRAND } from '../../config';
 import { BrandMark } from '../../design/BrandMark';
 import { brandColors } from '../../design/tokens';
+import { t } from '../../i18n';
 
 export function Logo({ size = 36 }: { size?: number }) {
   return <BrandMark size={size} />;
@@ -31,7 +32,7 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
           <Stack
             component={RouterLink}
             to="/"
-            aria-label={`${BRAND} ana sayfa`}
+            aria-label={t('{BRAND} ana sayfa', { BRAND })}
             direction="row"
             alignItems="center"
             gap={1.25}

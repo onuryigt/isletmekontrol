@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { timeOf } from '../lib/format';
 import { useSession } from '../lib/session';
 import { SupportAccessBanner } from '../pages/panel/support/SupportAccess';
+import { t as translate } from '../i18n';
 
 export function PlatformViewBanner() {
   const { view, endView, logout } = useSession();
@@ -24,7 +25,7 @@ export function PlatformViewBanner() {
       <Box sx={{ height: 56 }} />
       <Box
         role="region"
-        aria-label="Salt okunur görüntüleme"
+        aria-label={translate('Salt okunur görüntüleme')}
         sx={{
           position: 'fixed',
           left: 0,
@@ -42,7 +43,7 @@ export function PlatformViewBanner() {
         }}
       >
         <Typography sx={{ flexGrow: 1 }} fontWeight={600}>
-          {view.accountName} hesabını salt okunur görüntülüyorsunuz. Oturum {timeOf(view.expiresAt)} saatinde kapanır.
+          {view.accountName}{' '}{translate('hesabını salt okunur görüntülüyorsunuz. Oturum')}{' '}{timeOf(view.expiresAt)}{' '}{translate('saatinde kapanır.')}
         </Typography>
         <Button
           variant="contained"
@@ -54,7 +55,7 @@ export function PlatformViewBanner() {
           }}
           sx={{ color: 'text.primary' }}
         >
-          Görüntülemeyi bitir
+          {translate('Görüntülemeyi bitir')}
         </Button>
       </Box>
     </>

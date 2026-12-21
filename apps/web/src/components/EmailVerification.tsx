@@ -12,6 +12,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import type { EmailVerificationStatus } from '../api/types';
 import { useSession } from '../lib/session';
 import { errorText } from './common';
+import { t as translate } from '../i18n';
 
 /** Eski API yanıtlarında alan yoksa doğrulanmış sayılır. */
 export function needsEmailVerification(user: { emailVerified?: boolean } | null | undefined) {
@@ -78,7 +79,7 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
   if (s?.verified) {
     return (
       <Alert severity="success" icon={<MarkEmailReadIcon />}>
-        E-posta adresiniz doğrulandı.
+        {translate('E-posta adresiniz doğrulandı.')}
       </Alert>
     );
   }
@@ -88,24 +89,24 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
       <Typography variant="body2" sx={{ mb: 2 }}>
         {s ? (
           <>
-            <strong>{s.email}</strong> adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.
+            <strong>{s.email}</strong>{' '}{translate('adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.')}
           </>
         ) : (
-          'E-posta adresinize gönderdiğimiz 6 haneli kodu yazın.'
+          translate('E-posta adresinize gönderdiğimiz 6 haneli kodu yazın.')
         )}
       </Typography>
       {s && s.emailed === false && (
         <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
-          E-posta servisi henüz bağlı değil; kod sunucu günlüğüne yazıldı.
+          {translate('E-posta servisi henüz bağlı değil; kod sunucu günlüğüne yazıldı.')}
         </Alert>
       )}
       {s && !s.pending && !resent && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Geçerli bir kodunuz yok. Yeni kod isteyin.
+          {translate('Geçerli bir kodunuz yok. Yeni kod isteyin.')}
         </Alert>
       )}
       <TextField
-        label="Doğrulama kodu"
+        label={translate('Doğrulama kodu')}
         value={code}
         onChange={(e) => setCode(e.target.value)}
         inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code', maxLength: 9 }}
@@ -120,15 +121,15 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
       )}
       {resend.isSuccess && !resend.data.alreadyVerified && (
         <Alert severity="success" sx={{ mt: 2 }}>
-          Yeni kod gönderildi. Önceki kod artık geçmez.
+          {translate('Yeni kod gönderildi. Önceki kod artık geçmez.')}
         </Alert>
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
         <Button type="submit" variant="contained" disabled={!/^\d{6}$/.test(digits) || verify.isPending}>
-          Doğrula
+          {translate('Doğrula')}
         </Button>
         <Button onClick={() => resend.mutate()} disabled={wait > 0 || resend.isPending}>
-          {wait > 0 ? `Yeni kod gönder (${wait} sn)` : 'Yeni kod gönder'}
+          {wait > 0 ? translate('Yeni kod gönder ({wait} sn)', { wait }) : translate('Yeni kod gönder')}
         </Button>
       </Stack>
     </Box>
@@ -138,10 +139,10 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
 export function EmailVerifyDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>E-posta adresinizi doğrulayın</DialogTitle>
+      <DialogTitle>{translate('E-posta adresinizi doğrulayın')}</DialogTitle>
       <DialogContent>{open && <EmailVerifyForm onVerified={onClose} />}</DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -159,11 +160,11 @@ export function EmailVerifyBanner() {
         square
         action={
           <Button color="inherit" size="small" onClick={() => setOpen(true)}>
-            Kodu gir
+            {translate('Kodu gir')}
           </Button>
         }
       >
-        E-posta adresinizi doğrulayın. Doğrulamadan ekip davet edemez ve abonelik başlatamazsınız.
+        {translate('E-posta adresinizi doğrulayın. Doğrulamadan ekip davet edemez ve abonelik başlatamazsınız.')}
       </Alert>
       <EmailVerifyDialog open={open} onClose={() => setOpen(false)} />
     </>

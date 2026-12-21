@@ -5,6 +5,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
+import { t } from '../../i18n';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -30,10 +31,10 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthShell title="Parolamı unuttum" subtitle="E-posta adresinizi yazın, parolanızı yenilemeniz için bir bağlantı gönderelim.">
+    <AuthShell title={t('Parolamı unuttum')} subtitle={t('E-posta adresinizi yazın, parolanızı yenilemeniz için bir bağlantı gönderelim.')}>
       {sent ? (
         <Alert severity="success">
-          Bu adresle bir hesap varsa yenileme bağlantısı gönderdik. Bağlantı bir saat geçerli. Gelen kutunuzda yoksa istenmeyen e-postalara da bakın.
+          {t('Bu adresle bir hesap varsa yenileme bağlantısı gönderdik. Bağlantı bir saat geçerli. Gelen kutunuzda yoksa istenmeyen e-postalara da bakın.')}
         </Alert>
       ) : (
         <form onSubmit={submit} noValidate>
@@ -41,14 +42,14 @@ export function ForgotPasswordPage() {
           <Stack spacing={2}>
             <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
             <Button type="submit" variant="contained" size="large" disabled={busy || !EMAIL.test(email.trim())}>
-              Bağlantı gönder
+              {t('Bağlantı gönder')}
             </Button>
           </Stack>
         </form>
       )}
       <Typography sx={{ mt: 3 }} textAlign="center">
         <Link component={RouterLink} to="/giris">
-          Girişe dön
+          {t('Girişe dön')}
         </Link>
       </Typography>
     </AuthShell>

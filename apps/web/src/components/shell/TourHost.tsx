@@ -15,6 +15,7 @@ import { useDs } from '../../design/ds';
 import { findTour, suggestedTour, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
+import { t } from '../../i18n';
 
 const BALLOON_W = 340;
 
@@ -156,13 +157,13 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         <Stack direction="row" alignItems="flex-start" spacing={1}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" component="p">
-              {tour.title} · Adım {step + 1} / {tour.steps.length}
+              {tour.title}{' '}{t('· Adım')}{' '}{step + 1} / {tour.steps.length}
             </Typography>
             <Typography id="tour-title" component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 0.25 }}>
               {s.title}
             </Typography>
           </Box>
-          <IconButton size="small" onClick={onClose} aria-label="Turu kapat">
+          <IconButton size="small" onClick={onClose} aria-label={t('Turu kapat')}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </Stack>
@@ -176,17 +177,17 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         </Box>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
           <Button size="small" onClick={onSnooze} sx={{ px: 0.5, minWidth: 0 }}>
-            Sonra hatırlat
+            {t('Sonra hatırlat')}
           </Button>
           <Button size="small" onClick={onDismiss} sx={{ px: 0.5, minWidth: 0 }} color="inherit">
-            Bir daha gösterme
+            {t('Bir daha gösterme')}
           </Button>
           <Box sx={{ flex: 1 }} />
           <Button size="small" variant="outlined" disabled={step === 0} onClick={() => go(step - 1)}>
-            Geri
+            {t('Geri')}
           </Button>
           <Button size="small" variant="contained" onClick={last ? onFinish : () => go(step + 1)} autoFocus>
-            {last ? 'Bitir' : 'İleri'}
+            {last ? 'Bitir' : t('İleri')}
           </Button>
         </Stack>
       </Paper>
@@ -198,31 +199,31 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
   return (
     <Paper
       role="region"
-      aria-label="Rehber önerisi"
+      aria-label={t('Rehber önerisi')}
       elevation={6}
       sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <TourIcon color="action" sx={{ mt: 0.25 }} />
         <Box sx={{ flex: 1 }}>
-          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>Kısa bir tur ister misiniz?</Typography>
+          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {tour.title}: {tour.summary} {tour.steps.length} adım.
+            {tour.title}: {tour.summary} {tour.steps.length}{' '}{t('adım.')}
           </Typography>
         </Box>
-        <IconButton size="small" onClick={onHide} aria-label="Öneriyi gizle">
+        <IconButton size="small" onClick={onHide} aria-label={t('Öneriyi gizle')}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Stack>
       <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
         <Button size="small" color="inherit" onClick={onDismiss}>
-          Bir daha gösterme
+          {t('Bir daha gösterme')}
         </Button>
         <Button size="small" onClick={onSnooze}>
-          Sonra
+          {t('Sonra')}
         </Button>
         <Button size="small" variant="contained" onClick={onStart}>
-          Turu başlat
+          {t('Turu başlat')}
         </Button>
       </Stack>
     </Paper>

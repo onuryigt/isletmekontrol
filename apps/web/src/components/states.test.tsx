@@ -19,7 +19,7 @@ const themed = (ui: React.ReactNode, qc = new QueryClient({ defaultOptions: { qu
 
 describe('hata metinleri', () => {
   it('sunucuya hiç ulaşılamayınca bağlantıyı kontrol etmeyi söyler', () => {
-    expect(errorText(new TypeError('Failed to fetch'))).toBe(OFFLINE_TEXT);
+    expect(errorText(new TypeError('Failed to fetch'))).toBe(OFFLINE_TEXT) // Türkçe varsayılan: çeviri kaynak metinle aynı;
   });
 
   it('500 hatasında İngilizce sunucu metni yerine Türkçe açıklama verir', async () => {

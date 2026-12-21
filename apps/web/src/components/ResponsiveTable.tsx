@@ -3,6 +3,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import type { ReactNode } from 'react';
 import { Box, Button, Card, CardActionArea, Checkbox, MenuItem, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { EmptyState, ErrorAlert, Loading } from './common';
+import { t } from '../i18n';
 
 /**
  * Dar ekran (MUI `sm` altı) tablosu: geniş ekranda sayfanın kendi tablosu aynen
@@ -72,7 +73,7 @@ export function CardSortControl<K extends string>(props: { options: { key: K; la
       <TextField
         select
         size="small"
-        label="Sırala"
+        label={t('Sırala')}
         value={current}
         onChange={(e) => props.onSort(e.target.value as K)}
         sx={{ minWidth: 160, flex: 1 }}
@@ -81,7 +82,7 @@ export function CardSortControl<K extends string>(props: { options: { key: K; la
       >
         {!props.value && (
           <MenuItem value="" disabled>
-            Varsayılan
+            {t('Varsayılan')}
           </MenuItem>
         )}
         {props.options.map((o) => (
@@ -95,7 +96,7 @@ export function CardSortControl<K extends string>(props: { options: { key: K; la
         variant="outlined"
         disabled={!props.value}
         onClick={() => props.value && props.onSort(props.value)}
-        aria-label={`Sıralama yönü: ${props.dir === 'asc' ? 'artan' : 'azalan'}. Değiştir`}
+        aria-label={t('Sıralama yönü: {v}. Değiştir', { v: props.dir === 'asc' ? 'artan' : 'azalan' })}
         startIcon={props.dir === 'asc' ? <ArrowUpwardIcon fontSize="small" /> : <ArrowDownwardIcon fontSize="small" />}
       >
         {props.dir === 'asc' ? 'Artan' : 'Azalan'}
@@ -113,7 +114,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
     if (props.rows.length === 0 && props.empty !== undefined) return <EmptyBlock empty={props.empty} />;
     return <>{props.children}</>;
   }
-  if (props.loading) return <Loading label={`${props.label} yükleniyor`} />;
+  if (props.loading) return <Loading label={t('{label} yükleniyor', { label: props.label })} />;
   if (props.error) return <ErrorAlert error={props.error} onRetry={props.onRetry} />;
   if (props.rows.length === 0) {
     return props.empty !== undefined ? <EmptyBlock empty={props.empty} /> : null;
@@ -220,7 +221,7 @@ export function RowCard({ spec }: { spec: CardSpec }) {
         )}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           {spec.onOpen ? (
-            <CardActionArea onClick={spec.onOpen} aria-label={name ? `${name}: ayrıntıyı aç` : 'Ayrıntıyı aç'} sx={{ p: 1.5 }}>
+            <CardActionArea onClick={spec.onOpen} aria-label={name ? t('{name}: ayrıntıyı aç', { name }) : t('Ayrıntıyı aç')} sx={{ p: 1.5 }}>
               {body}
             </CardActionArea>
           ) : (

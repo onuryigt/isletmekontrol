@@ -9,8 +9,9 @@ import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
+import { t, tx } from '../../i18n';
 
-export const SECTORS = ['Kafe', 'Restoran', 'Pastane / Fırın', 'Perakende mağaza', 'Market', 'Güzellik / Kuaför', 'Spor salonu', 'Otel / Konaklama', 'Diğer'];
+export const SECTORS = [tx('Kafe'), tx('Restoran'), tx('Pastane / Fırın'), tx('Perakende mağaza'), tx('Market'), tx('Güzellik / Kuaför'), tx('Spor salonu'), tx('Otel / Konaklama'), tx('Diğer')];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -18,18 +19,18 @@ type SignupModel = Extract<BusinessModel, 'SINGLE' | 'MULTI_BRANCH'>;
 
 /** Kayıtta seçilen işletme yapısı. Franchise'ı yalnız destek ekibi açar. */
 export const SIGNUP_MODELS: { value: SignupModel; label: string; help: string }[] = [
-  { value: 'SINGLE', label: 'Tek işletme', help: 'Tek bir noktada çalışıyorum. Panel sade kalır, şube ayarları görünmez.' },
-  { value: 'MULTI_BRANCH', label: 'Birden fazla şubem var', help: 'Şubeleri ayrı yönetirim; şube listesi ve şubeye özel ayarlar açık olur.' },
+  { value: 'SINGLE', label: tx('Tek işletme'), help: tx('Tek bir noktada çalışıyorum. Panel sade kalır, şube ayarları görünmez.') },
+  { value: 'MULTI_BRANCH', label: tx('Birden fazla şubem var'), help: tx('Şubeleri ayrı yönetirim; şube listesi ve şubeye özel ayarlar açık olur.') },
 ];
 
 export function validateSignup(v: { fullName: string; email: string; password: string; businessName: string; phone: string }) {
   const errors: Record<string, string> = {};
-  if (v.fullName.trim().length < 2) errors.fullName = 'Adınızı ve soyadınızı yazın.';
-  if (!EMAIL.test(v.email.trim())) errors.email = 'Geçerli bir e-posta adresi yazın.';
-  if (v.password.length < 8) errors.password = 'Parola en az 8 karakter olmalı.';
-  if (v.businessName.trim().length < 2) errors.businessName = 'İşletmenizin adını yazın.';
-  if (!v.phone.trim()) errors.phone = 'Telefon numaranızı yazın.';
-  else if (!/^\+?[0-9 ]{10,20}$/.test(v.phone.trim())) errors.phone = 'Telefonu 05xx xxx xx xx biçiminde yazın.';
+  if (v.fullName.trim().length < 2) errors.fullName = t('Adınızı ve soyadınızı yazın.');
+  if (!EMAIL.test(v.email.trim())) errors.email = t('Geçerli bir e-posta adresi yazın.');
+  if (v.password.length < 8) errors.password = t('Parola en az 8 karakter olmalı.');
+  if (v.businessName.trim().length < 2) errors.businessName = t('İşletmenizin adını yazın.');
+  if (!v.phone.trim()) errors.phone = t('Telefon numaranızı yazın.');
+  else if (!/^\+?[0-9 ]{10,20}$/.test(v.phone.trim())) errors.phone = t('Telefonu 05xx xxx xx xx biçiminde yazın.');
   return errors;
 }
 
@@ -82,24 +83,24 @@ export function SignupPage() {
   }
 
   return (
-    <AuthShell title="Ücretsiz deneyin" subtitle="14 gün boyunca bütün özellikler açık. Kart bilgisi istemiyoruz." wide>
+    <AuthShell title={t('Ücretsiz deneyin')} subtitle={t('14 gün boyunca bütün özellikler açık. Kart bilgisi istemiyoruz.')} wide>
       <form onSubmit={submit} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
           <Typography variant="h6" component="h2">
-            Siz
+            {t('Siz')}
           </Typography>
-          <TextField label="Ad soyad" autoComplete="name" value={v.fullName} onChange={set('fullName')} error={!!show('fullName')} helperText={show('fullName')} />
+          <TextField label={t('Ad soyad')} autoComplete="name" value={v.fullName} onChange={set('fullName')} error={!!show('fullName')} helperText={show('fullName')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField label="E-posta" type="email" autoComplete="email" value={v.email} onChange={set('email')} error={!!show('email')} helperText={show('email')} />
             <TextField
-              label="Cep telefonu"
+              label={t('Cep telefonu')}
               type="tel"
               autoComplete="tel"
               value={v.phone}
               onChange={set('phone')}
               error={!!show('phone')}
-              helperText={show('phone') ?? 'Ücretsiz deneme her telefon numarasına bir kez verilir.'}
+              helperText={show('phone') ?? t('Ücretsiz deneme her telefon numarasına bir kez verilir.')}
             />
           </Stack>
           {phoneRequired && (
@@ -112,34 +113,33 @@ export function SignupPage() {
             />
           )}
           <TextField
-            label="Parola"
+            label={t('Parola')}
             type="password"
             autoComplete="new-password"
             value={v.password}
             onChange={set('password')}
             error={!!show('password')}
-            helperText={show('password') ?? 'En az 8 karakter.'}
+            helperText={show('password') ?? t('En az 8 karakter.')}
           />
           <Typography variant="h6" component="h2" sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
-            İşletmeniz
+            {t('İşletmeniz')}
           </Typography>
-          <TextField label="İşletme adı" value={v.businessName} onChange={set('businessName')} error={!!show('businessName')} helperText={show('businessName')} />
-          <TextField select label="Sektör (isteğe bağlı)" value={v.sector} onChange={set('sector')}>
-            <MenuItem value="">Seçilmedi</MenuItem>
+          <TextField label={t('İşletme adı')} value={v.businessName} onChange={set('businessName')} error={!!show('businessName')} helperText={show('businessName')} />
+          <TextField select label={t('Sektör (isteğe bağlı)')} value={v.sector} onChange={set('sector')}>
+            <MenuItem value="">{t('Seçilmedi')}</MenuItem>
             {SECTORS.map((s) => (
               <MenuItem key={s} value={s}>
-                {s}
+                {t(s)}
               </MenuItem>
             ))}
           </TextField>
           {intent && (
             <Alert severity="success" variant="outlined">
-              Seçtiğiniz plan: {intent.branches} şube, {intent.period === 'YEARLY' ? 'yıllık' : 'aylık'} ödeme. Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır
-              gelir, isterseniz değiştirirsiniz.
+              {t('Seçtiğiniz plan:')}{' '}{intent.branches}{' '}{t('şube,')}{' '}{intent.period === 'YEARLY' ? t('yıllık') : t('aylık')}{' '}{t('ödeme. Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır gelir, isterseniz değiştirirsiniz.')}
             </Alert>
           )}
           <FormControl>
-            <FormLabel id="signup-model">İşletme yapınız</FormLabel>
+            <FormLabel id="signup-model">{t('İşletme yapınız')}</FormLabel>
             <RadioGroup aria-labelledby="signup-model" value={model} onChange={(e) => setModel(e.target.value as SignupModel)}>
               {SIGNUP_MODELS.map((m) => (
                 <FormControlLabel
@@ -148,8 +148,8 @@ export function SignupPage() {
                   control={<Radio />}
                   label={
                     <span>
-                      <Typography component="span" fontWeight={600}>{m.label}</Typography>
-                      <Typography component="span" display="block" variant="body2" color="text.secondary">{m.help}</Typography>
+                      <Typography component="span" fontWeight={600}>{t(m.label)}</Typography>
+                      <Typography component="span" display="block" variant="body2" color="text.secondary">{t(m.help)}</Typography>
                     </span>
                   }
                   sx={{ alignItems: 'flex-start', mt: 1, '& .MuiRadio-root': { pt: 0.5 } }}
@@ -159,25 +159,25 @@ export function SignupPage() {
           </FormControl>
           <Alert severity="info" variant="outlined">
             {model === 'MULTI_BRANCH'
-              ? 'Hesabınız ilk şubenizle, işletme adıyla açılır. Diğer şubelerinizi panelde Şubeler sayfasından eklersiniz.'
-              : 'İşletmeniz işletme adıyla açılır. İleride şube açarsanız panelden çok şubeli yapıya geçebilirsiniz.'}{' '}
-            Ekip arkadaşlarınızı sonra ekleyebilirsiniz.
+              ? t('Hesabınız ilk şubenizle, işletme adıyla açılır. Diğer şubelerinizi panelde Şubeler sayfasından eklersiniz.')
+              : t('İşletmeniz işletme adıyla açılır. İleride şube açarsanız panelden çok şubeli yapıya geçebilirsiniz.')}{' '}
+            {t('Ekip arkadaşlarınızı sonra ekleyebilirsiniz.')}
           </Alert>
           <LegalConsent value={consent} onChange={setConsent} showError={touched} />
           <Button type="submit" variant="contained" size="large" disabled={busy}>
-            Hesabımı oluştur
+            {t('Hesabımı oluştur')}
           </Button>
         </Stack>
       </form>
       <Typography sx={{ mt: 3 }} color="text.secondary" textAlign="center">
-        Zaten hesabınız var mı?{' '}
+        {t('Zaten hesabınız var mı?')}{' '}
         <Link component={RouterLink} to="/giris">
-          Giriş yapın
+          {t('Giriş yapın')}
         </Link>
       </Typography>
       <Typography sx={{ mt: 1 }} color="text.secondary" textAlign="center" variant="body2">
         <Link component={RouterLink} to="/fiyatlar">
-          Fiyatları görün
+          {t('Fiyatları görün')}
         </Link>
       </Typography>
     </AuthShell>

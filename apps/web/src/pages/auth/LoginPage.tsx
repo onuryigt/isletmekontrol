@@ -6,6 +6,7 @@ import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { adminPath, isStaffSite, STAFF_ADMIN_BASE } from '../../lib/staffSite';
 import { AuthShell } from './AuthShell';
+import { t } from '../../i18n';
 
 export function LoginPage() {
   const { login } = useSession();
@@ -38,24 +39,24 @@ export function LoginPage() {
   }
 
   return (
-    <AuthShell title="Giriş yap" subtitle="İşletmenize ve ekibinize kaldığınız yerden devam edin.">
+    <AuthShell title={t('Giriş yap')} subtitle={t('İşletmenize ve ekibinize kaldığınız yerden devam edin.')}>
       <form onSubmit={submit} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
           <TextField label="E-posta" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-          <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <TextField label={t('Parola')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', minHeight: 36 }}>
-            Parolamı unuttum
+            {t('Parolamı unuttum')}
           </Link>
           <Button type="submit" variant="contained" size="large" disabled={busy || !email || !password}>
-            Giriş yap
+            {t('Giriş yap')}
           </Button>
         </Stack>
       </form>
       {!isStaffSite() && <Typography sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }} color="text.secondary" textAlign="center">
-        Hesabınız yok mu?{' '}
+        {t('Hesabınız yok mu?')}{' '}
         <Link component={RouterLink} to="/kayit">
-          Ücretsiz deneyin
+          {t('Ücretsiz deneyin')}
         </Link>
       </Typography>}
     </AuthShell>
