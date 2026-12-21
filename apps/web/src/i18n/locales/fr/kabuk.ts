@@ -902,6 +902,15 @@ const dict: Dictionary = {
   'Eğitim ihtiyaçları': 'Besoins de formation',
   'Eğitim ihtiyaçları ve şube özeti': 'Besoins de formation et synthèse par établissement',
   'Yüz yüze oturum: davet, yoklama, sertifika': 'Session en présentiel : invitation, présence, certificat',
+  // u-merkez G10: giriş ikinci adımı
+  'İki adımlı doğrulama': 'Vérification en deux étapes',
+  'Yedek kodlarınızdan birini girin.': 'Saisissez l’un de vos codes de secours.',
+  'Telefonunuzdaki doğrulayıcı uygulamanın gösterdiği 6 haneli kodu girin.': 'Saisissez le code à 6 chiffres affiché par l’application d’authentification de votre téléphone.',
+  'Yedek kod': 'Code de secours',
+  'Bu cihazı 30 gün hatırla': 'Se souvenir de cet appareil pendant 30 jours',
+  'Doğrulayıcı kodunu kullan': 'Utiliser le code d’authentification',
+  'Telefonum yanımda değil: yedek kod kullan': 'Je n’ai pas mon téléphone : utiliser un code de secours',
+  'Geri dön': 'Retour',
 };
 
 export default dict;
