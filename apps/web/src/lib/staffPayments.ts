@@ -74,6 +74,11 @@ export interface StaffEntry {
   periodEnd: string | null;
   method: StaffPaymentMethod | null;
   bankName: string | null;
+  /** k5-finans: havale ödemesinde paranın çıktığı hazine banka hesabı. */
+  bankAccountId?: string | null;
+  bankAccountName?: string | null;
+  /** k5-finans: ödeme banka ekstresindeki bu satıra eşlendi. */
+  bankLineId?: string | null;
   description: string | null;
   source: string;
   /** Prim paylaşımından aktarıldı; defterde değiştirilemez. */
@@ -105,6 +110,10 @@ export interface StaffFilter {
   kind?: string;
   category?: string;
   method?: string;
+  /** k5-finans: hazine banka hesabı süzgeci. */
+  bankAccountId?: string;
+  /** k5-finans: ekstreye eşlenmemiş havale ödemeleri. */
+  bankUnmatched?: boolean;
   q?: string;
   deleted?: boolean;
   sort?: string;
@@ -250,6 +259,16 @@ export const staffListPath = (f: StaffFilter) => `/staff-payments${financeQs(f)}
 export const useStaffPayments = (f: StaffFilter, enabled = true) => useStaffQuery<StaffList>('staff-payments', staffListPath(f), enabled);
 export const useStaffBalances = (q: { to?: string; businessId?: string; includeLeft?: boolean }) =>
   useStaffQuery<StaffBalances>('staff-balances', `/staff-payments/balances${financeQs(q)}`);
+/** k5-finans A13: personel ödemesinde seçilebilecek hazine banka hesapları. */
+export interface StaffBankAccount {
+  id: string;
+  name: string;
+  bankName: string | null;
+  businessId: string;
+  currency: string;
+  archived: boolean;
+}
+export const useStaffBankAccounts = (enabled = true) => useStaffQuery<{ items: StaffBankAccount[] }>('staff-bank-accounts', '/staff-payments/bank-accounts', enabled);
 export const useStaffPerson = (membershipId: string, enabled = true) =>
   useStaffQuery<StaffPersonSummary>('staff-person', `/staff-payments/people/${membershipId}`, !!membershipId && enabled);
 export const estimatePath = (q: EstimateQuery) => `/pay-estimates${financeQs(q)}`;

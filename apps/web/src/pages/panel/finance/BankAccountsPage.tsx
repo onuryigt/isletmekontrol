@@ -72,6 +72,9 @@ import {
   useBankLines,
   useCheques,
 } from '../../../lib/treasury';
+import { can } from '../../../lib/permissions';
+import { useAccess } from '../../../lib/session';
+import { CATEGORY_LABEL as STAFF_CATEGORY_LABEL, STAFF_PAYMENT_INVALIDATE, useStaffPayments } from '../../../lib/staffPayments';
 import { DayField, ExportButtons, MoneyField, todayKey } from './common';
 import { ImportsPanel, ImportWizard, KnownIbansPanel } from './BankImportWizard';
 import { BusinessSelect, NUM, PartySelect, ReasonDialog, useLedgerBranches } from './ledgerCommon';
@@ -297,17 +300,23 @@ function SuggestionRow(props: { line: BankLine; s: Suggestion; canApprove: boole
 function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClose(): void }) {
   const { line, account } = props;
   const incoming = line.amount > 0;
-  const [kind, setKind] = useState<MatchKind>('PARTY');
+  const [kind, setKind] = useState<MatchKind | 'STAFF'>('PARTY');
+  const { data: access } = useAccess();
+  const payrollView = can(access, 'PAYROLL_VIEW');
   const [partyId, setPartyId] = useState<string | null>(null);
   const [invoiceIds, setInvoiceIds] = useState<string[]>([]);
   const [remember, setRemember] = useState(!!line.counterpartyIban);
   const [expenseId, setExpenseId] = useState('');
   const [chequeId, setChequeId] = useState('');
+  const [staffEntryId, setStaffEntryId] = useState('');
   const [note, setNote] = useState('');
   const open = useOpenInvoices(kind === 'PARTY' ? partyId : null, incoming ? 'COLLECTION' : 'PAYMENT');
   const expenses = useExpenses({ from: shiftDay(line.date, -20), to: shiftDay(line.date, 10), branchId: line.branchId });
   const cheques = useCheques({ businessId: account.businessId, direction: incoming ? 'RECEIVED' : 'ISSUED', status: incoming ? 'PORTFOLIO' : 'ISSUED' }, kind === 'CHEQUE');
-  const match = useAccountMutation((api, body: MatchBody) => api.post<BankLine>(`/finance/bank-lines/${line.id}/match`, body), TREASURY_INVALIDATE);
+  // k5-finans A13: havale ile yapılmış, ekstreye henüz eşlenmemiş personel ödemeleri (yalnız personel ödemelerini görebilen kişiye).
+  const staff = useStaffPayments({ from: shiftDay(line.date, -20), to: shiftDay(line.date, 10), bankUnmatched: true }, kind === 'STAFF' && !incoming);
+  const staffItems = (staff.data?.items ?? []).filter((x) => !x.bankAccountId || x.bankAccountId === account.id);
+  const match = useAccountMutation((api, body: MatchBody) => api.post<BankLine>(`/finance/bank-lines/${line.id}/match`, body), [...TREASURY_INVALIDATE, ...STAFF_PAYMENT_INVALIDATE]);
   const body: MatchBody | null =
     kind === 'PARTY'
       ? partyId
@@ -317,7 +326,11 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
         ? expenseId
           ? { kind, expenseId, note: note.trim() || undefined }
           : null
-        : chequeId
+        : kind === 'STAFF'
+          ? staffEntryId
+            ? { kind, staffEntryId, note: note.trim() || undefined }
+            : null
+          : chequeId
           ? { kind, chequeId, note: note.trim() || undefined }
           : null;
   const expenseItems = (expenses.data?.items ?? []).filter(() => !incoming);
@@ -335,9 +348,10 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
               {line.counterpartyName ? ` · ${line.counterpartyName}` : ''}
             </Typography>
           </Paper>
-          <ToggleButtonGroup exclusive size="small" value={kind} onChange={(_, v: MatchKind | null) => v && setKind(v)} aria-label={t('Eşleme türü')} sx={{ flexWrap: 'wrap' }}>
+          <ToggleButtonGroup exclusive size="small" value={kind} onChange={(_, v: MatchKind | 'STAFF' | null) => v && setKind(v)} aria-label={t('Eşleme türü')} sx={{ flexWrap: 'wrap' }}>
             <ToggleButton value="PARTY">{incoming ? t('Müşteri tahsilatı') : t('Tedarikçi ödemesi')}</ToggleButton>
             {!incoming && <ToggleButton value="EXPENSE">{t('Gider')}</ToggleButton>}
+            {!incoming && payrollView && <ToggleButton value="STAFF">{t('Personel ödemesi')}</ToggleButton>}
             <ToggleButton value="CHEQUE">{incoming ? t('Alınan çek') : t('Verilen çek')}</ToggleButton>
           </ToggleButtonGroup>
 
@@ -414,6 +428,35 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
                     <MenuItem key={x.id} value={x.id}>
                       {fmtDate(x.businessDate)} · {x.categoryName}
                       {x.supplierName ? ` · ${x.supplierName}` : ''} · {fmtMoney(x.amount)}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </>
+          )}
+
+          {kind === 'STAFF' && (
+            <>
+              {staff.isPending && <Loading rows={1} />}
+              <ErrorAlert error={staff.error} />
+              {staff.data && (
+                <TextField
+                  select
+                  size="small"
+                  label={t('Personel ödemesi')}
+                  value={staffEntryId}
+                  onChange={(e) => setStaffEntryId(e.target.value)}
+                  helperText={t('Havale / EFT ile girilmiş, ekstreye henüz eşlenmemiş ödemeler (işlem tarihinin 20 gün öncesi ile 10 gün sonrası). Yeni kayıt açılmaz; ödeme bu hesaba bağlanır.')}
+                  required
+                >
+                  {staffItems.length === 0 && (
+                    <MenuItem value="" disabled>
+                      {t('Uygun personel ödemesi yok')}
+                    </MenuItem>
+                  )}
+                  {staffItems.map((x) => (
+                    <MenuItem key={x.id} value={x.id}>
+                      {fmtDate(x.entryDate)} · {x.personName} · {t(STAFF_CATEGORY_LABEL[x.category])} · {fmtMoney(x.amount)}
                     </MenuItem>
                   ))}
                 </TextField>

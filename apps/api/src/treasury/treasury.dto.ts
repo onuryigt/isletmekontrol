@@ -87,12 +87,14 @@ export class BankLineQueryDto {
 }
 
 export class MatchLineDto {
-  @IsIn(['PARTY', 'EXPENSE', 'CHEQUE']) kind!: 'PARTY' | 'EXPENSE' | 'CHEQUE';
+  /** k5-finans: STAFF — çıkış satırını havale ile yapılmış personel ödemesine eşler. */
+  @IsIn(['PARTY', 'EXPENSE', 'CHEQUE', 'STAFF']) kind!: 'PARTY' | 'EXPENSE' | 'CHEQUE' | 'STAFF';
   @ValidateIf((o: MatchLineDto) => o.kind === 'PARTY') @IsUUID() partyId?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) invoiceIds?: string[];
   @IsOptional() @IsBoolean() rememberIban?: boolean;
   @ValidateIf((o: MatchLineDto) => o.kind === 'EXPENSE') @IsUUID() expenseId?: string;
   @ValidateIf((o: MatchLineDto) => o.kind === 'CHEQUE') @IsUUID() chequeId?: string;
+  @ValidateIf((o: MatchLineDto) => o.kind === 'STAFF') @IsUUID() staffEntryId?: string;
   @IsOptional() @IsString() @Length(0, 300) note?: string;
 }
 

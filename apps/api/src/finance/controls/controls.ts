@@ -119,3 +119,21 @@ export function dueReminderText(v: { businessName: string; partyName: string; am
     sms: `${v.businessName}: ${v.amount} odemenizin vadesi ${v.due === v.today ? 'bugun' : date}. Odediyseniz dikkate almayin.`,
   };
 }
+
+/** k5-finans B13: PENDING satır bu kadar süre sonuç almadıysa gönderim yarıda kalmış sayılır. */
+export const DUE_SEND_STALE_MS = 15 * 60_000;
+/** k5-finans B13: kendiliğinden en çok bu kadar deneme (ilk gönderim dahil). */
+export const DUE_SEND_MAX_ATTEMPTS = 3;
+
+/**
+ * k5-finans B13: gönderim satırı ne zaman yeniden denenebilir? SENT asla;
+ * PENDING son denemeden 15 dk sonra; FAILED artan aralıkla (1. denemeden
+ * sonra 15 dk, 2.'den sonra 30 dk). Kendiliğinden deneme hakkı bittiyse null
+ * (yetkili kişi yine elle deneyebilir).
+ */
+export function dueSendRetryAt(row: { status: string; attempts: number; lastAttemptAt: Date }): Date | null {
+  if (row.status === 'SENT') return null;
+  if (row.attempts >= DUE_SEND_MAX_ATTEMPTS && row.status === 'FAILED') return null;
+  const wait = row.status === 'PENDING' ? DUE_SEND_STALE_MS : DUE_SEND_STALE_MS * 2 ** Math.max(0, row.attempts - 1);
+  return new Date(row.lastAttemptAt.getTime() + wait);
+}

@@ -6,7 +6,19 @@ import { ticketEntry } from '../../accounting/ticket-journal';
 import type { AccountRef } from '../../accounting/accounting';
 import { eAdisyonXml } from '../../sales/e-adisyon';
 import { disputeLinkScope, disputeLinkToken, disputeMail } from '../party-relations/dispute-mail';
-import { comparablePrevious, costJump, deviationPct, monthsBetween, overThreshold, plusDaysIso, vatPeriodRange } from './controls';
+import { comparablePrevious, costJump, deviationPct, dueSendRetryAt, monthsBetween, overThreshold, plusDaysIso, vatPeriodRange } from './controls';
+
+describe('vade hatırlatması yeniden deneme zamanı (k5-finans B13)', () => {
+  const at = new Date('2027-01-10T10:00:00.000Z');
+  const min = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+  it('PENDING 15 dk sonra; FAILED artan aralıkla; 3. başarısızdan sonra ve SENT için yok', () => {
+    expect(dueSendRetryAt({ status: 'PENDING', attempts: 1, lastAttemptAt: at })?.toISOString()).toBe(min(15));
+    expect(dueSendRetryAt({ status: 'FAILED', attempts: 1, lastAttemptAt: at })?.toISOString()).toBe(min(15));
+    expect(dueSendRetryAt({ status: 'FAILED', attempts: 2, lastAttemptAt: at })?.toISOString()).toBe(min(30));
+    expect(dueSendRetryAt({ status: 'FAILED', attempts: 3, lastAttemptAt: at })).toBeNull();
+    expect(dueSendRetryAt({ status: 'SENT', attempts: 1, lastAttemptAt: at })).toBeNull();
+  });
+});
 
 describe('fiyat sapması (A8)', () => {
   it('yüzdeyi bir ondalıkla hesaplar, eşiği mutlak değerle karşılaştırır', () => {
