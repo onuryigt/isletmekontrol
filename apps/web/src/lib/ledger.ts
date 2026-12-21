@@ -94,6 +94,8 @@ export interface Party {
   taxId: string | null;
   iban: string | null;
   paymentTermDays: number | null;
+  /** k4-muhasebe B13: bu cariye vade hatırlatması (e-posta/SMS) gönderilmez. */
+  noDueReminder?: boolean;
   note: string | null;
   archived: boolean;
   createdByName: string | null;

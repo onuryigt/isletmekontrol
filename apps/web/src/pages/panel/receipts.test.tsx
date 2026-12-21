@@ -333,6 +333,33 @@ describe('fişler sekmesi', () => {
     expect([q.get('sort'), q.get('dir'), q.get('format'), q.get('limit')]).toEqual(['table', 'asc', 'xlsx', null]);
   });
 
+  it('k4-muhasebe A1: kapalı adisyon satırı seçilir, seçilenler e-Adisyon olarak istenir; sayfadakilerin hepsi seçeneği durur', async () => {
+    const { api } = renderApp('/panel/fisler', { ...signedIn, routes: routes(ownerAccess(), { 'POST /sales/receipts/e-adisyon': 'zip' }) });
+    const table = await screen.findByRole('table', { name: 'Fişler' });
+    // İptal edilen fiş (1043) seçilemez; iki kapalı adisyon seçilebilir.
+    expect(within(table).queryByRole('checkbox', { name: 'Fiş 1043 seç' })).toBeNull();
+    const pickButton = screen.getByRole('button', { name: 'Seçilenleri e-Adisyon XML olarak indir (0)' });
+    expect(pickButton).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sayfadaki kapalı adisyonların hepsi (2)' })).toBeEnabled();
+
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'Fiş 1042 seç' }));
+    // Kutuya basmak fiş ayrıntısını açmaz.
+    expect(searchOf().get('fis')).toBeNull();
+    const ready = screen.getByRole('button', { name: 'Seçilenleri e-Adisyon XML olarak indir (1)' });
+    await userEvent.click(ready);
+    await waitFor(() => expect(api.find('POST', '/sales/receipts/e-adisyon')).toHaveLength(1));
+    expect(api.find('POST', '/sales/receipts/e-adisyon')[0].body).toEqual({ ids: [SALE_1] });
+    expect(await screen.findByText('1 adisyon XML olarak indi.')).toBeInTheDocument();
+    // İndirmeden sonra seçim temizlenir.
+    expect(screen.getByRole('button', { name: 'Seçilenleri e-Adisyon XML olarak indir (0)' })).toBeDisabled();
+
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'Sayfadaki kapalı adisyonların hepsini seç' }));
+    expect(screen.getByRole('button', { name: 'Seçilenleri e-Adisyon XML olarak indir (2)' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Sayfadaki kapalı adisyonların hepsi (2)' }));
+    await waitFor(() => expect(api.find('POST', '/sales/receipts/e-adisyon')).toHaveLength(2));
+    expect(api.find('POST', '/sales/receipts/e-adisyon')[1].body).toEqual({ ids: [SALE_1, SALE_3] });
+  });
+
   it('adresteki sıralama ilk açılışta uygulanır', async () => {
     const { api } = renderApp('/panel/fisler?sirala=tutar&yon=artan', { ...signedIn, routes: routes() });
     await screen.findByRole('table', { name: 'Fişler' });

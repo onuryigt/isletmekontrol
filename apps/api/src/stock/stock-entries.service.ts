@@ -100,8 +100,9 @@ export class StockEntriesService {
    * Son alış fiyatından sapma denetimi (satın alma ayarındaki yüzde eşiği).
    * Eşiği aşan satır varsa giriş onaysız yazılmaz: 409 `PRICE_DEVIATION` ve
    * satırlar döner; kullanıcı görüp `confirmPriceDeviation` ile yineler.
+   * Satın alma siparişinin teslim alımı da aynı denetimi çağırır (k4-muhasebe C6).
    */
-  private async checkPrices(tx: Tx, businessId: string, dto: CreateEntryDto) {
+  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | null }[]; confirmPriceDeviation?: boolean }) {
     const settings = await tx.purchaseSettings.findUnique({ where: { businessId }, select: { entryPriceAlert: true } });
     const threshold = settings ? settings.entryPriceAlert : 20;
     if (!threshold) return [];

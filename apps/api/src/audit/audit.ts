@@ -817,6 +817,7 @@ export const AUDIT_ACTIONS = {
   'training.need_updated': 'Eğitim ihtiyacı güncellendi',
   // u-muhasebe: muhasebe denetimleri
   'finance.control_settings_saved': 'Muhasebe denetim eşikleri değişti',
+  'finance.party_due_reminder_set': 'Cariye vade hatırlatması gönderme ayarı değişti',
   'finance.vat_period_locked': 'KDV beyanname dönemi kilitlendi',
   'finance.vat_period_unlocked': 'KDV beyanname kilidi kaldırıldı',
   'ledger.invoice_price_deviation_acknowledged': 'Fiyat sapması görülerek fatura onaylandı',

@@ -369,3 +369,65 @@ describe('tüketim', () => {
     expect(within(table).getByText('14')).toBeInTheDocument();
   });
 });
+
+describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
+  const usage = {
+    from: '2026-12-01',
+    to: '2026-12-13',
+    period: 'day',
+    threshold: 10,
+    periods: [{ period: '2026-12-01', recipe: 0, waste: 0, count: 0, recipeValue: 10000, wasteValue: 0, countValue: 2000, actual: 0, actualValue: 12000, deviation: 20 }],
+    items: [
+      { productId: 'p-sut', productName: 'Süt', productCode: 'STK-0002', unit: 'lt', recipe: 10, waste: 0, count: 2, recipeValue: 10000, wasteValue: 0, countValue: 2000, actual: 12, actualValue: 12000, deviation: 20, overThreshold: true },
+      { productId: 'p-un', productName: 'Un', productCode: 'STK-0003', unit: 'kg', recipe: 10, waste: 0, count: 0.5, recipeValue: 5000, wasteValue: 0, countValue: 250, actual: 10.5, actualValue: 5250, deviation: 5, overThreshold: false },
+    ],
+    total: { recipeValue: 15000, wasteValue: 0, countValue: 2250, actualValue: 17250, deviation: 15 },
+  };
+
+  it('eşiği aşan üründe "Sayım iste" o ürün için sayım kartı açar, "Reçeteyi düzelt" malzemeye süzülmüş reçetelere gider; eşik ayarlanır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/categories': { items: [] },
+        'GET /stock/usage': usage,
+        'GET /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 10, canManage: true },
+        'PUT /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 15, canManage: true },
+        'POST /stock/counts': { dryRun: false, created: ['c-9'], skipped: [], preview: [] },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Ürünlere göre kullanım' });
+    expect(screen.getByText('1 ürünün sapması %10 eşiğini aşıyor: sayım isteyin ya da reçetesini düzeltin.')).toBeInTheDocument();
+    expect(within(table).getAllByRole('button', { name: /sayım iste/ })).toHaveLength(1);
+    expect(within(table).getByRole('link', { name: 'Süt reçetelerini düzelt' })).toHaveAttribute('href', '/panel/stok/receteler?malzeme=p-sut');
+
+    await user.click(within(table).getByRole('button', { name: 'Süt için sayım iste' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Süt için sayım iste' });
+    await user.click(within(dialog).getByRole('button', { name: 'Sayım kartı aç' }));
+    await waitFor(() => expect(api.find('POST', '/stock/counts')).toHaveLength(1));
+    expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ productIds: ['p-sut'], warehouseIds: [expect.any(String)] });
+
+    // Eşik ayarı
+  });
+
+  it('sapma eşiği işletme ayarından değiştirilir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/categories': { items: [] },
+        'GET /stock/usage': usage,
+        'GET /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 10, canManage: true },
+        'PUT /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 15, canManage: true },
+      },
+    });
+    const field = await screen.findByRole('textbox', { name: 'Sapma eşiği (%)' });
+    await user.clear(field);
+    await user.type(field, '15');
+    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/stock/sale-deduction/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/stock/sale-deduction/settings')[0].body).toMatchObject({ usageDeviationAlert: 15, saleDeduction: true });
+  });
+});

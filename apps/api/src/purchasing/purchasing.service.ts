@@ -840,6 +840,14 @@ export class PurchasingService {
         return { l, ol, price };
       });
       const skipStock = await this.invoiceStocked(tx, id);
+      // k4-muhasebe C6: elle stok girişindeki son alış fiyatı sapma denetimi teslim alımında da.
+      // Fatura kalemleri zaten stoğa girdiyse (fatura onayında A8 sordu) yeniden sorulmaz.
+      const deviations = skipStock
+        ? []
+        : await this.entries.checkPrices(tx, order.businessId, {
+            lines: prepared.map(({ ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price })),
+            confirmPriceDeviation: dto.confirmPriceDeviation === true,
+          });
       let entryId: string | null = null;
       if (!skipStock) {
         const entry = await this.entries.createIn(tx, actor, {
@@ -878,7 +886,7 @@ export class PurchasingService {
         action: 'purchase.received',
         entityType: 'PURCHASE_ORDER',
         entityId: id,
-        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock },
+        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock, ...(deviations.length ? { priceDeviations: deviations } : {}) },
       });
       // Karne uyarısı: teslim puanı değiştirir (zamanında teslim, karşılama, fiyat).
       await checkScoreAlert(tx, access.accountId, order.businessId, order.supplierId, this.notifications, access.membershipId);

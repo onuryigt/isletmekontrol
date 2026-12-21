@@ -6,7 +6,7 @@ import { ticketEntry } from '../../accounting/ticket-journal';
 import type { AccountRef } from '../../accounting/accounting';
 import { eAdisyonXml } from '../../sales/e-adisyon';
 import { disputeLinkScope, disputeLinkToken, disputeMail } from '../party-relations/dispute-mail';
-import { costJump, deviationPct, monthsBetween, overThreshold, plusDaysIso, vatPeriodRange } from './controls';
+import { comparablePrevious, costJump, deviationPct, monthsBetween, overThreshold, plusDaysIso, vatPeriodRange } from './controls';
 
 describe('fiyat sapması (A8)', () => {
   it('yüzdeyi bir ondalıkla hesaplar, eşiği mutlak değerle karşılaştırır', () => {
@@ -138,5 +138,21 @@ describe('itiraz bağlantısı (B15)', () => {
     expect(m.text).toContain('200,00');
     expect(m.html).toContain('&lt;eksik&gt;');
     expect(m.html).not.toContain('<eksik>');
+  });
+});
+
+describe('k4-muhasebe: fiyat sapmasında birim çevirme', () => {
+  const kg = { family: 'MASS', ratio: 1000 };
+  const g = { family: 'MASS', ratio: 1 };
+  const lt = { family: 'VOLUME', ratio: 1000 };
+  it('aynı ailede önceki fiyat şimdiki birime çevrilir', () => {
+    // Önceki: gramı 0,25 TL; şimdi kg 250 TL → aynı fiyat.
+    expect(comparablePrevious({ unitNet: 25000, unit: 'kg', stock: kg }, { unitNet: 25, unit: 'g', stock: g })).toBe(25000);
+    expect(comparablePrevious({ unitNet: 30, unit: 'g', stock: g }, { unitNet: 25000, unit: 'kg', stock: kg })).toBe(25);
+  });
+  it('farklı aile ya da bağsız farklı birim karşılaştırılmaz', () => {
+    expect(comparablePrevious({ unitNet: 100, unit: 'kg', stock: kg }, { unitNet: 100, unit: 'lt', stock: lt })).toBeNull();
+    expect(comparablePrevious({ unitNet: 100, unit: 'kg', stock: kg }, { unitNet: 100, unit: 'g', stock: null })).toBeNull();
+    expect(comparablePrevious({ unitNet: 100, unit: 'Adet' }, { unitNet: 80, unit: 'adet' })).toBe(80);
   });
 });

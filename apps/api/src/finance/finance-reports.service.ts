@@ -2,6 +2,7 @@ import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { addDays } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LaborReportService } from '../payroll/labor-report.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -24,6 +25,8 @@ import {
   profitOf,
   ratioPct,
   REVENUE_SOURCE_LABEL,
+  revenueSourceChanges,
+  RevenueSourceTotals,
   RevenueSource,
   ScheduleKind,
   systemByLine,
@@ -402,7 +405,8 @@ export class FinanceReportsService {
             _sum: { amount: true },
           })
         : [];
-      const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+      const salesOn = access.moduleEnabled('SALES');
+      const revenue = await revenueDays(tx, branches, range.from, range.to, salesOn);
       const revenueOf = new Map<string, number>();
       // s-finans: gelirin kaynağa göre kırılımı. Ciro günü tek kaynaktan sayılır
       // (kasa verisi varsa o, yoksa elle ciro); cari tahsilatı ciroya eklenmez, ayrı katmandır.
@@ -453,6 +457,10 @@ export class FinanceReportsService {
         manual: buckets.reduce((a, b) => a + b.revenueBySource.manual, 0),
         collection: buckets.reduce((a, b) => a + b.revenueBySource.collection, 0),
       };
+      // k4-muhasebe 41: önceki eş uzunluktaki döneme göre kaynak bazında değişim (tutar ve yüzde).
+      const days = Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000) + 1;
+      const previousRange = { from: addDays(range.from, -days), to: addDays(range.from, -1) };
+      const previousSources = await this.revenueSourceTotals(tx, branches, previousRange.from, previousRange.to, salesOn);
       const total = buckets.reduce((a, b) => a + b.total, 0);
       const totalRevenue = buckets.reduce((a, b) => a + (b.revenue ?? 0), 0);
       const categories = [...catAcc.entries()]
@@ -471,8 +479,33 @@ export class FinanceReportsService {
         sourceLabels: { manual: 'Elle girilen', recurring: 'Sabit maliyet ödemesi', closing: 'Kasa kapanışından', invoice: 'Onaylı faturadan' },
         revenueSources,
         revenueSourceLabels: { till: 'Satış ekranı', manual: 'Elle girilen ciro', collection: 'Cari tahsilat' },
+        previousRange,
+        previousRevenueSources: previousSources,
+        revenueSourceChanges: revenueSourceChanges(revenueSources, previousSources),
       };
     });
+  }
+
+  /**
+   * Bir aralıkta gelirin kaynağa göre toplamı; `expenseChart` ile aynı kural:
+   * ciro günü tek kaynaktan (kasa verisi varsa o, yoksa elle ciro), cari tahsilatı ayrı.
+   */
+  private async revenueSourceTotals(tx: Tx, branches: FinBranch[], from: string, to: string, salesOn: boolean): Promise<RevenueSourceTotals> {
+    const out: RevenueSourceTotals = { till: 0, manual: 0, collection: 0 };
+    if (!branches.length) return out;
+    const revenue = await revenueDays(tx, branches, from, to, salesOn);
+    for (const k of new Set([...revenue.till.keys(), ...revenue.manual.keys()])) {
+      const [branchId, day] = k.split('|');
+      const r = revenue.of(branchId, day);
+      if (r.source === 'TILL') out.till += r.net ?? 0;
+      else if (r.source === 'MANUAL') out.manual += r.net ?? 0;
+    }
+    const c = await tx.ledgerInvoice.aggregate({
+      where: { branchId: { in: branches.map((b) => b.id) }, kind: 'COLLECTION', status: 'APPROVED', deletedAt: null, documentDate: { gte: dbDate(from), lte: dbDate(to) } },
+      _sum: { grandTotal: true },
+    });
+    out.collection = c._sum.grandTotal ?? 0;
+    return out;
   }
 
   private async closingExpenseRows(tx: Tx, access: Access, q: RangeQueryDto) {

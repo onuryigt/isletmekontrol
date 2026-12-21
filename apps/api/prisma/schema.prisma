@@ -4226,6 +4226,8 @@ model LedgerParty {
   note            String?
   createdById     String?   @map("created_by_id") @db.Uuid
   createdByName   String    @map("created_by_name")
+  /// k4-muhasebe B13: bu cariye vade hatırlatması (e-posta/SMS) gönderilmez.
+  noDueReminder   Boolean   @default(false) @map("no_due_reminder")
   archivedAt      DateTime? @map("archived_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
@@ -5895,6 +5897,8 @@ model StockSettings {
   deductSince    DateTime? @map("deduct_since") @db.Date
   /// Sayım farkı tutarı (kuruş, mutlak) bu eşiği aşan satır ikinci sayım ister (boş: kapalı).
   recountAmount  Int?      @map("recount_amount")
+  /// k4-muhasebe 49–50: tüketim raporunda ürün sapması (%) bu eşiği aşınca eylem bağlantıları (boş: kapalı).
+  usageDeviationAlert Int?  @default(10) @map("usage_deviation_alert")
   updatedById    String?   @map("updated_by_id") @db.Uuid
   updatedByName  String?   @map("updated_by_name")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -13661,6 +13665,10 @@ model FinanceControlSettings {
   vatCadence        String   @default("MONTHLY") @map("vat_cadence")
   /// Taksit ve ödeme sözü hatırlatması vadeden kaç gün önce (0: vade günü).
   dueReminderDays   Int      @default(0) @map("due_reminder_days")
+  /// k4-muhasebe B13: vade hatırlatması borçlu cariye e-postayla da gitsin (varsayılan kapalı).
+  dueReminderEmail  Boolean  @default(false) @map("due_reminder_email")
+  /// k4-muhasebe B13: vade hatırlatması borçlu cariye SMS ile de gitsin (varsayılan kapalı).
+  dueReminderSms    Boolean  @default(false) @map("due_reminder_sms")
   updatedByName     String?  @map("updated_by_name")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
@@ -13707,6 +13715,33 @@ model LedgerDueReminder {
   @@unique([accountId, kind, refId, dueDate])
   @@index([accountId])
   @@map("ledger_due_reminders")
+}
+
+/// k4-muhasebe B13: borçlu cariye giden vade hatırlatması (kime, hangi kanal, sonuç). Aynı vade ve kanal için tek satır.
+model LedgerDueReminderSend {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  partyId    String    @map("party_id") @db.Uuid
+  /// INSTALLMENT | PROMISE
+  kind       String
+  refId      String    @map("ref_id") @db.Uuid
+  dueDate    DateTime  @map("due_date") @db.Date
+  /// EMAIL | SMS
+  channel    String
+  /// E-posta adresi ya da maskelenmiş telefon.
+  recipient  String
+  amount     Int
+  /// PENDING | SENT | FAILED
+  status     String    @default("PENDING")
+  error      String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+  sentAt     DateTime? @map("sent_at")
+
+  @@unique([accountId, kind, refId, dueDate, channel])
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("ledger_due_reminder_sends")
 }
 
 /// u-merkez F4: şubenin resmi tatil kuralı (tatil listesi işletmenin `business_holidays`).

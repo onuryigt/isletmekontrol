@@ -9,7 +9,7 @@
 export type VatCadence = 'MONTHLY' | 'QUARTERLY';
 export const VAT_CADENCES: VatCadence[] = ['MONTHLY', 'QUARTERLY'];
 
-export const DEFAULT_CONTROLS = { priceDeviationPct: 10, costJumpPct: 10, vatCadence: 'MONTHLY' as VatCadence, dueReminderDays: 0 };
+export const DEFAULT_CONTROLS = { priceDeviationPct: 10, costJumpPct: 10, vatCadence: 'MONTHLY' as VatCadence, dueReminderDays: 0, dueReminderEmail: false, dueReminderSms: false };
 
 /** İki fiyat arasındaki yüzde değişim (bir ondalık). Önceki 0 ise null. */
 export function deviationPct(current: number, previous: number): number | null {
@@ -19,6 +19,33 @@ export function deviationPct(current: number, previous: number): number | null {
 
 /** Sapma eşiği aştı mı: mutlak yüzde eşiğe eşit ya da büyük. */
 export const overThreshold = (pct: number | null, threshold: number) => pct !== null && Math.abs(pct) >= threshold;
+
+/** Fiyat karşılaştırılacak satırın birimi: stok birimi (aile ve aile temel birimine oranı) ya da yalnız yazılı birim. */
+export interface PriceUnit {
+  /** Satır birim fiyatı (KDV hariç, satırın kendi biriminde). */
+  unitNet: number;
+  /** Faturada yazılı birim metni. */
+  unit: string;
+  /** Satır stok birimine bağlıysa ailesi ve aile temel birimi cinsinden oranı (kg = 1000 g). */
+  stock?: { family: string; ratio: number } | null;
+}
+
+/**
+ * k4-muhasebe: önceki alış fiyatını şimdiki satırın birimine çevirir. İki satır
+ * da stok birimine bağlı ve aynı ailedeyse (g ile kg) oranla çevrilir; aile
+ * farklıysa ya da biri bağlı değilse yazılı birim aynı olmadıkça
+ * karşılaştırılamaz (null: sapma hesaplanmaz).
+ */
+export function comparablePrevious(current: PriceUnit, previous: PriceUnit): number | null {
+  const a = current.stock;
+  const b = previous.stock;
+  if (a && b) {
+    if (a.family !== b.family || !(a.ratio > 0) || !(b.ratio > 0)) return null;
+    return Math.round((previous.unitNet / b.ratio) * a.ratio * 100) / 100;
+  }
+  const norm = (u: string) => u.trim().toLocaleLowerCase('tr-TR');
+  return norm(current.unit) === norm(previous.unit) ? previous.unitNet : null;
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -76,4 +103,19 @@ export function costJump(current: number | null, recorded: (number | null)[], th
   const baseline = current !== null && last !== undefined && last !== null && last !== current ? last : (before ?? null);
   const pct = current === null || baseline === null ? null : deviationPct(current, baseline);
   return { costBaseline: baseline, costChangePct: pct, costJump: pct !== null && pct >= thresholdPct, costJumpPct: thresholdPct };
+}
+
+/**
+ * k4-muhasebe B13: borçlu cariye giden vade hatırlatmasının metni. Yalnız
+ * alacak tarafında (cari bize borçlu) gönderilir. SMS metni Türkçe karaktersiz
+ * ve kısa tutulur.
+ */
+export function dueReminderText(v: { businessName: string; partyName: string; amount: string; due: string; today: string; what: string }) {
+  const date = `${v.due.slice(8, 10)}.${v.due.slice(5, 7)}.${v.due.slice(0, 4)}`;
+  const when = v.due === v.today ? 'bugün' : `${date} tarihinde`;
+  return {
+    subject: `Ödeme hatırlatması: ${v.businessName}`.slice(0, 150),
+    text: `Sayın ${v.partyName},\n\n${v.businessName} işletmesine ${v.what.toLocaleLowerCase('tr-TR')} kapsamında ${v.amount} tutarındaki ödemenizin vadesi ${when} doluyor.\n\nÖdemeyi yaptıysanız bu iletiyi dikkate almayın.\n${v.businessName}`,
+    sms: `${v.businessName}: ${v.amount} odemenizin vadesi ${v.due === v.today ? 'bugun' : date}. Odediyseniz dikkate almayin.`,
+  };
 }
