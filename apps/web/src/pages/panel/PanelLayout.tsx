@@ -119,6 +119,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import type { BusinessModel, MyAccess } from '../../api/types';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
+import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
@@ -336,6 +337,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK_PATHS.products, label: 'Ürün kartları', icon: <CategoryIcon />, permission: 'STOCK_VIEW', section: 'Tanımlar' },
       { to: STOCK2_PATHS.counts, label: 'Envanter sayımı', icon: <FactCheckIcon />, anyOf: COUNT_READERS, section: 'Günlük işler' },
       { to: STOCK2_PATHS.transfers, label: 'Depo transferi', icon: <SwapHorizIcon />, anyOf: TRANSFER_READERS, section: 'Günlük işler' },
+      { to: REQUEST_PATH, label: 'Ürün talepleri', icon: <ListAltIcon />, anyOf: REQUEST_READERS, models: WITH_BRANCHES, section: 'Günlük işler', keywords: 'talep sevkiyat sipariş merkez depo' },
       { to: STOCK2_PATHS.recipes, label: 'Reçeteler', icon: <MenuBookIcon />, anyOf: RECIPE_READERS, section: 'Tanımlar' },
       { to: STOCK2_PATHS.costs, label: 'Birim maliyetler', icon: <PriceCheckIcon />, anyOf: RECIPE_READERS, section: 'Tanımlar' },
       { to: STOCK2_PATHS.saleDeduction, label: 'Satıştan düşüm', icon: <SaleDeductionIcon />, anyOf: SALE_DEDUCTION_READERS, section: 'Tanımlar' },
