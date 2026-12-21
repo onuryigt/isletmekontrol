@@ -42,6 +42,8 @@ const dict: Record<string, string> = {
   "Bildirimler ve e-posta": "Notifications and email",
   "Alış faturasında tedarikçi bulunamazsa yeni cari kart açılabilir.": "If the supplier on a purchase invoice is not found, a new supplier record may be created.",
   "Masalar ve salonlar": "Tables and rooms",
+  "{saglayici} hesabınız ücretlendirilebilir. Paket kredisi kullanılmaz.": "Your {saglayici} account may be charged. No plan credits are used.",
+  "Serbest sorular ortak paketinizden kredi harcayabilir.": "Custom questions may use credits from your shared plan.",
   "Öneri alınamadı. Elle kuruluma devam edebilirsiniz.": "No suggestion available. You can continue manually.",
   "İşletmemi asistana anlat": "Describe my business to the assistant",
   "İşletmenizi kısaca anlatın": "Briefly describe your business",

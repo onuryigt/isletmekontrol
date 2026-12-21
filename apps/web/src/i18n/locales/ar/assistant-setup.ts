@@ -42,6 +42,8 @@ const dict: Record<string, string> = {
   "Bildirimler ve e-posta": "الإشعارات والبريد الإلكتروني",
   "Alış faturasında tedarikçi bulunamazsa yeni cari kart açılabilir.": "إذا لم يتم العثور على مورّد فاتورة الشراء، فقد يُنشأ سجل جديد للمورّد.",
   "Masalar ve salonlar": "الطاولات والصالات",
+  "{saglayici} hesabınız ücretlendirilebilir. Paket kredisi kullanılmaz.": "قد تُفرض رسوم على حسابك لدى {saglayici}. لن يُخصم رصيد من الباقة.",
+  "Serbest sorular ortak paketinizden kredi harcayabilir.": "قد تستهلك الأسئلة الحرة رصيدًا من الباقة المشتركة.",
   "Öneri alınamadı. Elle kuruluma devam edebilirsiniz.": "تعذر الحصول على اقتراح. يمكنك متابعة الإعداد يدوياً.",
   "İşletmemi asistana anlat": "وصف نشاطي للمساعد",
   "İşletmenizi kısaca anlatın": "صِف نشاطك باختصار",
