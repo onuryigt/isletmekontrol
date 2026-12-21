@@ -9,7 +9,7 @@ import { clean, coversAnyBranch, dayOf, ledgerScope } from '../finance/ledger-co
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { CreateTaxDto, GenerateTaxDto, TaxDoneDto, TaxQueryDto, UpdateTaxDto } from './treasury.dto';
-import { dayStr, dueReminder, periodLabel, TAX_KIND_INFO, TAX_KINDS, TaxKind, taxDrafts, taxState, tlText, TREASURY_READERS } from './treasury';
+import { dayStr, dueReminder, periodLabel, shiftReason, TAX_KIND_INFO, TAX_KINDS, TaxKind, taxDrafts, taxState, tlText, TREASURY_READERS } from './treasury';
 
 type EntryRow = Prisma.TaxCalendarEntryGetPayload<object>;
 const LINK = '/panel/finans/vergi-takvimi';
@@ -45,6 +45,8 @@ export class TaxCalendarService {
       title: r.title,
       dueDate: due,
       originalDueDate: dayOf(r.originalDueDate),
+      /** s-finans: son gün neden kaydı (hafta sonu, resmî tatil, bayram); elle düzeltilmiş tarihte de görünür. */
+      shiftReason: due > dayOf(r.originalDueDate) ? shiftReason(dayOf(r.originalDueDate), due) : null,
       status: r.status as 'OPEN' | 'DONE',
       state,
       daysLeft,

@@ -404,11 +404,30 @@ export class FinanceReportsService {
         : [];
       const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
       const revenueOf = new Map<string, number>();
+      // s-finans: gelirin kaynağa göre kırılımı. Ciro günü tek kaynaktan sayılır
+      // (kasa verisi varsa o, yoksa elle ciro); cari tahsilatı ciroya eklenmez, ayrı katmandır.
+      const sourceOf = new Map<string, { till: number; manual: number; collection: number }>();
+      const srcAt = (bk: string) => {
+        let s = sourceOf.get(bk);
+        if (!s) sourceOf.set(bk, (s = { till: 0, manual: 0, collection: 0 }));
+        return s;
+      };
       for (const k of new Set([...revenue.till.keys(), ...revenue.manual.keys()])) {
         const [branchId, day] = k.split('|');
         const bk = bucketOf(day, size);
-        revenueOf.set(bk, (revenueOf.get(bk) ?? 0) + (revenue.of(branchId, day).net ?? 0));
+        const r = revenue.of(branchId, day);
+        revenueOf.set(bk, (revenueOf.get(bk) ?? 0) + (r.net ?? 0));
+        if (r.source === 'TILL') srcAt(bk).till += r.net ?? 0;
+        else if (r.source === 'MANUAL') srcAt(bk).manual += r.net ?? 0;
       }
+      const collections = ids.length
+        ? await tx.ledgerInvoice.groupBy({
+            by: ['documentDate'],
+            where: { branchId: { in: ids }, kind: 'COLLECTION', status: 'APPROVED', deletedAt: null, documentDate: { gte: dbDate(range.from), lte: dbDate(range.to) } },
+            _sum: { grandTotal: true },
+          })
+        : [];
+      for (const c of collections) srcAt(bucketOf(dayOf(c.documentDate), size)).collection += c._sum.grandTotal ?? 0;
       const keys = bucketKeys(range.from, range.to, size);
       const acc = new Map(keys.map((k) => [k, { MANUAL: 0, RECURRING: 0, CLOSING: 0, INVOICE: 0 }]));
       const catAcc = new Map<string, Map<string, number>>();
@@ -426,8 +445,14 @@ export class FinanceReportsService {
         const a = acc.get(k)!;
         const total = a.MANUAL + a.RECURRING + a.CLOSING + a.INVOICE;
         const rev = revenueOf.get(k) ?? null;
-        return { key: k, label: bucketLabel(k, size), total, manual: a.MANUAL, recurring: a.RECURRING, closing: a.CLOSING, invoice: a.INVOICE, revenue: rev, ratioPct: ratioPct(total, rev) };
+        const src = sourceOf.get(k) ?? { till: 0, manual: 0, collection: 0 };
+        return { key: k, label: bucketLabel(k, size), total, manual: a.MANUAL, recurring: a.RECURRING, closing: a.CLOSING, invoice: a.INVOICE, revenue: rev, ratioPct: ratioPct(total, rev), revenueBySource: src };
       });
+      const revenueSources = {
+        till: buckets.reduce((a, b) => a + b.revenueBySource.till, 0),
+        manual: buckets.reduce((a, b) => a + b.revenueBySource.manual, 0),
+        collection: buckets.reduce((a, b) => a + b.revenueBySource.collection, 0),
+      };
       const total = buckets.reduce((a, b) => a + b.total, 0);
       const totalRevenue = buckets.reduce((a, b) => a + (b.revenue ?? 0), 0);
       const categories = [...catAcc.entries()]
@@ -444,6 +469,8 @@ export class FinanceReportsService {
         categories,
         total: { amount: total, manual: buckets.reduce((a, b) => a + b.manual, 0), recurring: buckets.reduce((a, b) => a + b.recurring, 0), closing: buckets.reduce((a, b) => a + b.closing, 0), invoice: buckets.reduce((a, b) => a + b.invoice, 0), revenue: totalRevenue, ratioPct: ratioPct(total, totalRevenue) },
         sourceLabels: { manual: 'Elle girilen', recurring: 'Sabit maliyet ödemesi', closing: 'Kasa kapanışından', invoice: 'Onaylı faturadan' },
+        revenueSources,
+        revenueSourceLabels: { till: 'Satış ekranı', manual: 'Elle girilen ciro', collection: 'Cari tahsilat' },
       };
     });
   }

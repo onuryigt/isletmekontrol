@@ -149,6 +149,8 @@ export interface StatementRow {
   credit: number;
   balance: number;
   counted: boolean;
+  /** cari2: alacak/ödeme sütununa giren iskonto (kasaya giren = credit − iskonto). */
+  settlementDiscount?: number;
 }
 
 export interface Statement {
@@ -161,6 +163,8 @@ export interface Statement {
   debit: number;
   credit: number;
   closing: number;
+  /** Onaylı satırlardaki iskonto toplamı (alacak/ödeme toplamının içinde). */
+  discount?: number;
   rows: StatementRow[];
   truncated: boolean;
   unapproved: { count: number; amount: number };

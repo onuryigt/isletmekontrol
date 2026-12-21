@@ -33,6 +33,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
@@ -210,6 +211,21 @@ export function StockCountsPage() {
               }
             />
           ) : (
+            <ResponsiveTable
+              label="Sayımlar"
+              rows={data.items}
+              rowKey={(c) => c.id}
+              card={(c) => ({
+                label: `${fmtDate(c.countDate)} ${c.warehouseName} sayımı`,
+                title: `${fmtDate(c.countDate)} · ${c.warehouseName}`,
+                subtitle: [scope.branches.length > 1 ? c.branchName : null, c.createdByName].filter(Boolean).join(' · '),
+                amount: <Money v={c.diffAmount} />,
+                amountLabel: 'Fark tutarı',
+                badge: <StatusBadge status={TONE[c.status]} label={c.statusLabel} />,
+                fields: [{ label: 'Sayılan', value: `${c.countedCount} / ${c.lineCount}` }],
+                onOpen: () => navigate(countPath(c.id)),
+              })}
+            >
             <TableContainer component={Card}>
               <Table size="small" aria-label="Sayımlar">
                 <TableHead>
@@ -249,6 +265,7 @@ export function StockCountsPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}
@@ -441,6 +458,45 @@ export function StockCountDetailPage() {
         {!c.blind && <FormControlLabel control={<Checkbox checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label="Yalnızca farklı olanlar" />}
       </Filters>
       <ErrorAlert error={enter.error ?? act.error} />
+      <ResponsiveTable
+        label="Sayım satırları"
+        rows={lines}
+        rowKey={(l) => l.id}
+        card={(l) => ({
+          label: l.productName,
+          title: l.productName,
+          subtitle: `${l.categoryName} · ${l.productCode}`,
+          amount: !c.blind && l.diffAmount !== null ? <Money v={l.diffAmount} /> : undefined,
+          amountLabel: !c.blind ? 'Fark tutarı' : undefined,
+          tone: !c.blind && l.diff ? (l.diff < 0 ? 'error' : 'success') : undefined,
+          select: approving
+            ? {
+                checked: l.approved,
+                disabled: l.countedQuantity === null || act.isPending,
+                onChange: (v) => act.mutate({ path: 'lines/approve', body: { productIds: [l.productId], approved: v } }),
+                label: `${l.productName}: satırı onayla`,
+              }
+            : undefined,
+          fields: [
+            { label: 'Sayılan', value: <QtyCell line={l} editable={editable && !l.outOfStock} busy={enter.isPending} onSave={(v) => enter.mutate([{ productId: l.productId, ...v }])} /> },
+            !c.blind && { label: 'Beklenen', value: l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}` },
+            !c.blind && { label: 'Fark', value: l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}` },
+            !!l.countedByName && { label: 'Sayan', value: l.countedByName },
+          ],
+          actions: editable ? (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={l.outOfStock}
+                  onChange={(e) => enter.mutate([{ productId: l.productId, ...(e.target.checked ? { outOfStock: true } : { quantity: null }) }])}
+                  slotProps={{ input: { 'aria-label': `${l.productName}: stokta yok` } }}
+                />
+              }
+              label="Stokta yok"
+            />
+          ) : undefined,
+        })}
+      >
       <TableContainer component={Card}>
         <Table size="small" aria-label="Sayım satırları">
           <TableHead>
@@ -509,6 +565,7 @@ export function StockCountDetailPage() {
           </TableBody>
         </Table>
       </TableContainer>
+      </ResponsiveTable>
       {camera && (
         <ScanDialog
           onText={(t) => {
@@ -592,6 +649,27 @@ export function StockCountCheckPage() {
                 Son sayımlarda sürekli eksik çıkan ürünler: {d.recurring.map((r) => `${r.productName} (${r.times} kez, ${fmtMoney(r.amount)})`).join(', ')}.
               </Alert>
             )}
+            <ResponsiveTable
+              label="Sayım kontrolü"
+              rows={d.items}
+              rowKey={(i) => i.productId}
+              card={(i) => ({
+                label: i.productName,
+                title: i.productName,
+                subtitle: i.categoryName,
+                amount: !d.blind && i.diffAmount !== null ? <Money v={i.diffAmount} /> : undefined,
+                amountLabel: !d.blind ? 'Fark tutarı' : undefined,
+                fields: [
+                  ...i.cells.map((cell) => ({
+                    label: d.warehouses.find((w) => w.id === cell.warehouseId)?.name ?? 'Depo',
+                    value: `${cell.counted === null ? '–' : fmtQty(cell.counted)}${cell.previousCounted !== null ? ` (önceki ${fmtQty(cell.previousCounted)}${cell.consumed !== null ? `, tüketim ${fmtQty(cell.consumed)}` : ''})` : ''}`,
+                  })),
+                  { label: 'Toplam sayılan', value: i.counted === null ? '–' : `${fmtQty(i.counted)} ${i.unit}` },
+                  !d.blind && { label: 'Beklenen', value: i.expected === null ? '–' : fmtQty(i.expected) },
+                  !d.blind && { label: 'Fark', value: i.diff === null ? '–' : fmtQty(i.diff) },
+                ],
+              })}
+            >
             <TableContainer component={Card}>
               <Table size="small" aria-label="Sayım kontrolü">
                 <TableHead>
@@ -653,6 +731,7 @@ export function StockCountCheckPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           </>
         ))}
     </>

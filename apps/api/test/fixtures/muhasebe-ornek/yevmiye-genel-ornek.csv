@@ -1,0 +1,20 @@
+﻿Fiş no;Tarih;Kaynak;Belge no;Fiş açıklaması;Satır;Hesap kodu;Hesap adı;Satır açıklaması;Borç (TL);Alacak (TL);Cari;Vergi no;Şube
+1;2027-03-02;Satış faturası;SF-2027-001;Toplu yemek satışı;1;120;Alıcılar;Örnek Yazılım AŞ;12000;0;Örnek Yazılım AŞ;1234567890;Kadıköy
+1;2027-03-02;Satış faturası;SF-2027-001;Toplu yemek satışı;2;600;Yurt içi satışlar;Yemek hizmeti;0;11111,11;Örnek Yazılım AŞ;1234567890;Kadıköy
+1;2027-03-02;Satış faturası;SF-2027-001;Toplu yemek satışı;3;391.10;Hesaplanan KDV %10;KDV %10;0;1111,11;Örnek Yazılım AŞ;1234567890;Kadıköy
+1;2027-03-02;Satış faturası;SF-2027-001;Toplu yemek satışı;4;659.01;Yuvarlama farkı;Yuvarlama farkı;222,22;0;Örnek Yazılım AŞ;1234567890;Kadıköy
+2;2027-03-05;Alış faturası;AF-778;Sebze alımı;1;153;Ticari mallar;Domates, biber;4500;0;Hal Toptancısı Ltd;9876543210;Kadıköy
+2;2027-03-05;Alış faturası;AF-778;Sebze alımı;2;191.01;İndirilecek KDV %1;KDV %1;45;0;Hal Toptancısı Ltd;9876543210;Kadıköy
+2;2027-03-05;Alış faturası;AF-778;Sebze alımı;3;320;Satıcılar;Hal Toptancısı Ltd;0;4545;Hal Toptancısı Ltd;9876543210;Kadıköy
+3;2027-03-10;Müşteri tahsilatı;TH-15;Havale tahsilatı;1;102;Bankalar;Havale/EFT;11760;0;Örnek Yazılım AŞ;1234567890;Kadıköy
+3;2027-03-10;Müşteri tahsilatı;TH-15;Havale tahsilatı;2;653;Komisyon giderleri;İskonto;240;0;Örnek Yazılım AŞ;1234567890;Kadıköy
+3;2027-03-10;Müşteri tahsilatı;TH-15;Havale tahsilatı;3;120;Alıcılar;Örnek Yazılım AŞ;0;12000;Örnek Yazılım AŞ;1234567890;Kadıköy
+4;2027-03-12;Tedarikçi ödemesi;OD-4;Tedarikçi ödemesi;1;320;Satıcılar;Hal Toptancısı Ltd;4545;0;Hal Toptancısı Ltd;9876543210;Kadıköy
+4;2027-03-12;Tedarikçi ödemesi;OD-4;Tedarikçi ödemesi;2;100;Kasa;Nakit;0;4545;Hal Toptancısı Ltd;9876543210;Kadıköy
+5;2027-03-15;Gider;;Elektrik faturası;1;770.01;Elektrik;Mart elektrik;833,34;0;;;Kadıköy
+5;2027-03-15;Gider;;Elektrik faturası;2;191.20;İndirilecek KDV %20;KDV %20;166,67;0;;;Kadıköy
+5;2027-03-15;Gider;;Elektrik faturası;3;100;Kasa;Nakit;0;1000;;;Kadıköy
+5;2027-03-15;Gider;;Elektrik faturası;4;659.01;Yuvarlama farkı;Yuvarlama farkı;0;0,01;;;Kadıköy
+6;2027-03-31;Maliyet kapanışı;KAP-2027-03;Mart 2027 maliyet kapanışı;1;621;Satılan ticari mallar maliyeti;Satılan malın maliyeti;3800;0;;;Kadıköy
+6;2027-03-31;Maliyet kapanışı;KAP-2027-03;Mart 2027 maliyet kapanışı;2;689;Diğer olağandışı gider ve zararlar;Zayi;125;0;;;Kadıköy
+6;2027-03-31;Maliyet kapanışı;KAP-2027-03;Mart 2027 maliyet kapanışı;3;153;Ticari mallar;Stok çıkışı;0;3925;;;Kadıköy

@@ -22,6 +22,7 @@ import {
   GenerateTaxDto,
   ImportStatementDto,
   KnownIbanDto,
+  LineExpenseDto,
   MatchLineDto,
   NoteDto,
   ReasonDto,
@@ -116,6 +117,12 @@ export class TreasuryController {
   @HttpCode(200)
   match(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: MatchLineDto) {
     return this.bank.match(a, id, dto);
+  }
+
+  @Post('bank-lines/:id/expense')
+  @HttpCode(200)
+  createExpense(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: LineExpenseDto) {
+    return this.bank.createExpense(a, id, dto);
   }
 
   @Post('bank-lines/:id/ignore')

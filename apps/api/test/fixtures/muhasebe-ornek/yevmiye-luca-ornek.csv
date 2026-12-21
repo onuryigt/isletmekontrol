@@ -1,0 +1,20 @@
+﻿Fiş No;Fiş Tarihi;Fiş Açıklama;Hesap Kodu;Evrak No;Evrak Tarihi;Detay Açıklama;Borç;Alacak
+1;02.03.2027;Toplu yemek satışı;120;SF-2027-001;02.03.2027;Örnek Yazılım AŞ · Örnek Yazılım AŞ;12000;0
+1;02.03.2027;Toplu yemek satışı;600;SF-2027-001;02.03.2027;Yemek hizmeti · Örnek Yazılım AŞ;0;11111,11
+1;02.03.2027;Toplu yemek satışı;391.10;SF-2027-001;02.03.2027;KDV %10 · Örnek Yazılım AŞ;0;1111,11
+1;02.03.2027;Toplu yemek satışı;659.01;SF-2027-001;02.03.2027;Yuvarlama farkı · Örnek Yazılım AŞ;222,22;0
+2;05.03.2027;Sebze alımı;153;AF-778;05.03.2027;Domates, biber · Hal Toptancısı Ltd;4500;0
+2;05.03.2027;Sebze alımı;191.01;AF-778;05.03.2027;KDV %1 · Hal Toptancısı Ltd;45;0
+2;05.03.2027;Sebze alımı;320;AF-778;05.03.2027;Hal Toptancısı Ltd · Hal Toptancısı Ltd;0;4545
+3;10.03.2027;Havale tahsilatı;102;TH-15;10.03.2027;Havale/EFT · Örnek Yazılım AŞ;11760;0
+3;10.03.2027;Havale tahsilatı;653;TH-15;10.03.2027;İskonto · Örnek Yazılım AŞ;240;0
+3;10.03.2027;Havale tahsilatı;120;TH-15;10.03.2027;Örnek Yazılım AŞ · Örnek Yazılım AŞ;0;12000
+4;12.03.2027;Tedarikçi ödemesi;320;OD-4;12.03.2027;Hal Toptancısı Ltd · Hal Toptancısı Ltd;4545;0
+4;12.03.2027;Tedarikçi ödemesi;100;OD-4;12.03.2027;Nakit · Hal Toptancısı Ltd;0;4545
+5;15.03.2027;Elektrik faturası;770.01;;15.03.2027;Mart elektrik;833,34;0
+5;15.03.2027;Elektrik faturası;191.20;;15.03.2027;KDV %20;166,67;0
+5;15.03.2027;Elektrik faturası;100;;15.03.2027;Nakit;0;1000
+5;15.03.2027;Elektrik faturası;659.01;;15.03.2027;Yuvarlama farkı;0;0,01
+6;31.03.2027;Mart 2027 maliyet kapanışı;621;KAP-2027-03;31.03.2027;Satılan malın maliyeti;3800;0
+6;31.03.2027;Mart 2027 maliyet kapanışı;689;KAP-2027-03;31.03.2027;Zayi;125;0
+6;31.03.2027;Mart 2027 maliyet kapanışı;153;KAP-2027-03;31.03.2027;Stok çıkışı;0;3925

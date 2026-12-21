@@ -1,0 +1,20 @@
+﻿FİŞ NO;TARİH;SATIR NO;HESAP KODU;BELGE NO;AÇIKLAMA;BORÇ;ALACAK;İŞYERİ
+1;02.03.2027;1;120;SF-2027-001;Örnek Yazılım AŞ · Örnek Yazılım AŞ;12000;0;Kadıköy
+1;02.03.2027;2;600;SF-2027-001;Yemek hizmeti · Örnek Yazılım AŞ;0;11111,11;Kadıköy
+1;02.03.2027;3;391.10;SF-2027-001;KDV %10 · Örnek Yazılım AŞ;0;1111,11;Kadıköy
+1;02.03.2027;4;659.01;SF-2027-001;Yuvarlama farkı · Örnek Yazılım AŞ;222,22;0;Kadıköy
+2;05.03.2027;1;153;AF-778;Domates, biber · Hal Toptancısı Ltd;4500;0;Kadıköy
+2;05.03.2027;2;191.01;AF-778;KDV %1 · Hal Toptancısı Ltd;45;0;Kadıköy
+2;05.03.2027;3;320;AF-778;Hal Toptancısı Ltd · Hal Toptancısı Ltd;0;4545;Kadıköy
+3;10.03.2027;1;102;TH-15;Havale/EFT · Örnek Yazılım AŞ;11760;0;Kadıköy
+3;10.03.2027;2;653;TH-15;İskonto · Örnek Yazılım AŞ;240;0;Kadıköy
+3;10.03.2027;3;120;TH-15;Örnek Yazılım AŞ · Örnek Yazılım AŞ;0;12000;Kadıköy
+4;12.03.2027;1;320;OD-4;Hal Toptancısı Ltd · Hal Toptancısı Ltd;4545;0;Kadıköy
+4;12.03.2027;2;100;OD-4;Nakit · Hal Toptancısı Ltd;0;4545;Kadıköy
+5;15.03.2027;1;770.01;;Mart elektrik;833,34;0;Kadıköy
+5;15.03.2027;2;191.20;;KDV %20;166,67;0;Kadıköy
+5;15.03.2027;3;100;;Nakit;0;1000;Kadıköy
+5;15.03.2027;4;659.01;;Yuvarlama farkı;0;0,01;Kadıköy
+6;31.03.2027;1;621;KAP-2027-03;Satılan malın maliyeti;3800;0;Kadıköy
+6;31.03.2027;2;689;KAP-2027-03;Zayi;125;0;Kadıköy
+6;31.03.2027;3;153;KAP-2027-03;Stok çıkışı;0;3925;Kadıköy
