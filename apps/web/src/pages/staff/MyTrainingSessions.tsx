@@ -23,6 +23,7 @@ import {
   useMyTrainingSessions,
   useSessionMutation,
 } from '../../lib/trainingSessions';
+import { t } from '../../i18n';
 
 export function CheckInCard() {
   const [code, setCode] = useState('');
@@ -33,27 +34,27 @@ export function CheckInCard() {
     setDone(null);
     checkIn.mutate(code.trim(), {
       onSuccess: (r) => {
-        setDone(r.already ? `${r.title}: yoklamada zaten varsınız.` : `${r.title}: yoklamaya yazıldınız.`);
+        setDone(r.already ? t('{title}: yoklamada zaten varsınız.', { title: r.title }) : t('{title}: yoklamaya yazıldınız.', { title: r.title }));
         setCode('');
       },
     });
   }
   return (
-    <Card variant="outlined" sx={{ p: 2 }} component="section" aria-label="Oturum yoklaması">
+    <Card variant="outlined" sx={{ p: 2 }} component="section" aria-label={t('Oturum yoklaması')}>
       <Typography fontWeight={600} sx={{ mb: 1 }}>
-        Oturumdayım
+        {t('Oturumdayım')}
       </Typography>
       <Stack direction="row" spacing={1} component="form" onSubmit={submit}>
         <TextField
           size="small"
-          label="Eğitmenin verdiği kod"
+          label={t('Eğitmenin verdiği kod')}
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           inputProps={{ maxLength: 12, autoCapitalize: 'characters', autoComplete: 'off' }}
           sx={{ flex: 1 }}
         />
         <Button type="submit" variant="contained" disabled={code.trim().length < 4 || checkIn.isPending}>
-          Yoklamaya yaz
+          {t('Yoklamaya yaz')}
         </Button>
       </Stack>
       {done && (
@@ -72,9 +73,9 @@ export function MySessionsSection() {
   if (q.isError) return <ErrorAlert error={q.error} />;
   if (!items.length) return null;
   return (
-    <Box component="section" aria-label="Oturumlarım">
+    <Box component="section" aria-label={t('Oturumlarım')}>
       <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
-        Yüz yüze oturumlar
+        {t('Yüz yüze oturumlar')}
       </Typography>
       <Stack spacing={1.5}>
         {items.map((s) => (
@@ -94,9 +95,9 @@ function MySessionCard({ s }: { s: MySession }) {
   const respond = useSessionMutation<{ answer: 'ACCEPT' | 'DECLINE'; reason?: string }>((a, v) => a.post(`/training-sessions/my/${s.id}/respond`, v));
   const badge =
     s.status === 'PLANNED' ? (
-      <StatusBadge status={s.checkedInAt ? 'ontrack' : rsvpTone(s.rsvp)} label={s.checkedInAt ? 'Yoklamada' : s.waitlistPosition ? `Bekleme listesi ${s.waitlistPosition}. sıra` : s.rsvpLabel} />
+      <StatusBadge status={s.checkedInAt ? 'ontrack' : rsvpTone(s.rsvp)} label={s.checkedInAt ? t('Yoklamada') : s.waitlistPosition ? t('Bekleme listesi {waitlistPosition}. sıra', { waitlistPosition: s.waitlistPosition }) : s.rsvpLabel} />
     ) : (
-      <StatusBadge status={s.status === 'DONE' && s.completedAt ? 'ontrack' : 'locked'} label={s.status === 'DONE' ? (s.completedAt ? 'Tamamladınız' : 'Katılmadınız') : SESSION_STATUS_LABEL[s.status]} />
+      <StatusBadge status={s.status === 'DONE' && s.completedAt ? 'ontrack' : 'locked'} label={s.status === 'DONE' ? (s.completedAt ? t('Tamamladınız') : t('Katılmadınız')) : SESSION_STATUS_LABEL[s.status]} />
     );
   // u-personel: oturumu telefon takvimine ekleme (.ics; bir gün ve bir saat önce uyarır).
   async function addToCalendar() {
@@ -127,56 +128,56 @@ function MySessionCard({ s }: { s: MySession }) {
       </Stack>
       <Typography variant="body2" color="text.secondary">
         {sessionWhen(s)} · {s.location} · {s.trainerName}
-        {s.seatsLeft != null && s.status === 'PLANNED' ? ` · ${s.seatsLeft} yer kaldı` : ''}
+        {s.seatsLeft != null && s.status === 'PLANNED' ? t(' · {seatsLeft} yer kaldı', { seatsLeft: s.seatsLeft }) : ''}
       </Typography>
       {s.cancelReason && (
         <Typography variant="body2" color="text.secondary">
-          İptal nedeni: {s.cancelReason}
+          {t('İptal nedeni:')}{' '}{s.cancelReason}
         </Typography>
       )}
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
         {s.canRespond && s.rsvp !== 'ACCEPTED' && s.rsvp !== 'WAITLIST' && (
           <Button size="small" variant="contained" onClick={() => respond.mutate({ answer: 'ACCEPT' })} disabled={respond.isPending}>
-            Katılacağım
+            {t('Katılacağım')}
           </Button>
         )}
         {s.canRespond && s.rsvp !== 'DECLINED' && (
           <Button size="small" onClick={() => setDeclining(true)} disabled={respond.isPending}>
-            Katılamayacağım
+            {t('Katılamayacağım')}
           </Button>
         )}
         {s.status === 'PLANNED' && s.rsvp !== 'DECLINED' && new Date(s.endsAt).getTime() > Date.now() && (
-          <Button size="small" variant="outlined" onClick={addToCalendar} aria-label={`${s.title} oturumunu takvime ekle`}>
-            Takvime ekle
+          <Button size="small" variant="outlined" onClick={addToCalendar} aria-label={t('{title} oturumunu takvime ekle', { title: s.title })}>
+            {t('Takvime ekle')}
           </Button>
         )}
         {s.certificateId && (
           <Button size="small" variant="outlined" onClick={download}>
-            Sertifika (PDF)
+            {t('Sertifika (PDF)')}
           </Button>
         )}
         {s.canRate && (
           <Button size="small" variant="outlined" onClick={() => setRating(true)}>
-            Değerlendir
+            {t('Değerlendir')}
           </Button>
         )}
         {s.rating != null && (
           <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-            Puanınız: {s.rating}/5
+            {t('Puanınız: {puan}/5', { puan: s.rating ?? '' })}
           </Typography>
         )}
       </Stack>
       <ErrorAlert error={respond.error ?? pdfError} />
       {rating && <FeedbackDialog sessionId={s.id} title={s.title} onClose={() => setRating(false)} />}
       <Dialog open={declining} onClose={() => setDeclining(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Katılamayacağım</DialogTitle>
+        <DialogTitle>{t('Katılamayacağım')}</DialogTitle>
         <DialogContent>
-          <TextField label="Neden (isteğe bağlı)" value={reason} onChange={(e) => setReason(e.target.value)} fullWidth sx={{ mt: 1 }} inputProps={{ maxLength: 300 }} />
+          <TextField label={t('Neden (isteğe bağlı)')} value={reason} onChange={(e) => setReason(e.target.value)} fullWidth sx={{ mt: 1 }} inputProps={{ maxLength: 300 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeclining(false)}>Vazgeç</Button>
+          <Button onClick={() => setDeclining(false)}>{t('Vazgeç')}</Button>
           <Button variant="contained" onClick={() => respond.mutate({ answer: 'DECLINE', reason: reason.trim() || undefined }, { onSuccess: () => setDeclining(false) })}>
-            Bildir
+            {t('Bildir')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -193,16 +194,16 @@ function FeedbackDialog({ sessionId, title, onClose }: { sessionId: string; titl
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <Typography variant="body2">Oturum işinize yaradı mı? Değerlendirmeniz adınız olmadan gösterilir.</Typography>
-          <Rating value={value} onChange={(_, v) => setValue(v)} size="large" aria-label="Puan" />
-          <TextField label="Kısa yorum (isteğe bağlı)" value={comment} onChange={(e) => setComment(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 1000 }} />
+          <Typography variant="body2">{t('Oturum işinize yaradı mı? Değerlendirmeniz adınız olmadan gösterilir.')}</Typography>
+          <Rating value={value} onChange={(_, v) => setValue(v)} size="large" aria-label={t('Puan')} />
+          <TextField label={t('Kısa yorum (isteğe bağlı)')} value={comment} onChange={(e) => setComment(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 1000 }} />
           <ErrorAlert error={send.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!value || send.isPending} onClick={() => send.mutate(undefined, { onSuccess: onClose })}>
-          Gönder
+          {t('Gönder')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -214,19 +215,19 @@ export function MyNeedsSection() {
   const [open, setOpen] = useState(false);
   const items = q.data?.items ?? [];
   return (
-    <Box component="section" aria-label="Eğitim ihtiyacım">
+    <Box component="section" aria-label={t('Eğitim ihtiyacım')}>
       <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
         <Typography variant="subtitle1" fontWeight={600} sx={{ flex: 1 }}>
-          Eğitim ihtiyacım
+          {t('Eğitim ihtiyacım')}
         </Typography>
         <Button size="small" onClick={() => setOpen(true)}>
-          Bildir
+          {t('Bildir')}
         </Button>
       </Stack>
       <ErrorAlert error={q.error} />
       {items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Bir konuda eğitime ihtiyacınız varsa bildirin; yöneticiniz kursa ya da oturuma bağlar.
+          {t('Bir konuda eğitime ihtiyacınız varsa bildirin; yöneticiniz kursa ya da oturuma bağlar.')}
         </Typography>
       ) : (
         <Stack spacing={1}>
@@ -245,7 +246,7 @@ export function MyNeedsSection() {
               )}
               {n.note && (
                 <Typography variant="body2" color="text.secondary">
-                  Not: {n.note}
+                  {t('Not:')}{' '}{n.note}
                 </Typography>
               )}
             </Card>
@@ -268,12 +269,12 @@ function MyNeedDialog({ onClose }: { onClose(): void }) {
   }
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth component="form" onSubmit={submit}>
-      <DialogTitle>Eğitim ihtiyacı bildir</DialogTitle>
+      <DialogTitle>{t('Eğitim ihtiyacı bildir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Konu" value={subject} onChange={(e) => setSubject(e.target.value)} required autoFocus inputProps={{ maxLength: 160 }} placeholder="Yeni kahve makinesi, kasa kapanışı…" />
-          <TextField label="Neden gerekli?" value={reason} onChange={(e) => setReason(e.target.value)} required multiline minRows={2} inputProps={{ maxLength: 1000 }} />
-          <TextField select label="Öncelik" value={priority} onChange={(e) => setPriority(e.target.value as NeedPriority)}>
+          <TextField label={t('Konu')} value={subject} onChange={(e) => setSubject(e.target.value)} required autoFocus inputProps={{ maxLength: 160 }} placeholder={t('Yeni kahve makinesi, kasa kapanışı…')} />
+          <TextField label={t('Neden gerekli?')} value={reason} onChange={(e) => setReason(e.target.value)} required multiline minRows={2} inputProps={{ maxLength: 1000 }} />
+          <TextField select label={t('Öncelik')} value={priority} onChange={(e) => setPriority(e.target.value as NeedPriority)}>
             {(Object.keys(NEED_PRIORITY_LABEL) as NeedPriority[]).map((k) => (
               <MenuItem key={k} value={k}>
                 {NEED_PRIORITY_LABEL[k]}
@@ -284,9 +285,9 @@ function MyNeedDialog({ onClose }: { onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={subject.trim().length < 3 || reason.trim().length < 3 || save.isPending}>
-          Bildir
+          {t('Bildir')}
         </Button>
       </DialogActions>
     </Dialog>

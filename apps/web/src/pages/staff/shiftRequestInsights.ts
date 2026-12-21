@@ -1,11 +1,12 @@
 /** Değişiklik iste: yeni saatlerin ya da takasın vardiya süresine etkisi. */
 import { hoursText, shiftMinutes } from './myShiftInsights';
+import { t } from '../../i18n';
 
 type Range = { startsAt: string; endsAt: string };
 
 /** "+1 sa", "−2 sa", "aynı süre". */
 export function diffText(minutes: number): string {
-  if (minutes === 0) return 'aynı süre';
+  if (minutes === 0) return t('aynı süre');
   return `${minutes > 0 ? '+' : '−'}${hoursText(Math.abs(minutes))}`;
 }
 
@@ -14,8 +15,8 @@ export function changeEffect(current: Range, next: Range): string {
   const now = shiftMinutes(current);
   const then = shiftMinutes(next);
   const d = then - now;
-  const tail = d === 0 ? 'süre aynı kalır' : `${hoursText(Math.abs(d))} ${d > 0 ? 'uzar' : 'kısalır'}`;
-  return `Vardiyanız ${hoursText(then)} olur (şimdi ${hoursText(now)}, ${tail}).`;
+  const tail = d === 0 ? t('süre aynı kalır') : `${hoursText(Math.abs(d))} ${d > 0 ? 'uzar' : t('kısalır')}`;
+  return t('Vardiyanız {hoursText} olur (şimdi {hoursText2}, {tail}).', { hoursText: hoursText(then), hoursText2: hoursText(now), tail });
 }
 
 /** Takas seçeneğinin yanında: "8 sa, +1 sa". */

@@ -24,6 +24,7 @@ import { fmtDateTime, fmtLongDay, fmtShiftRange, timeOf } from '../../lib/format
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useAvailableOpenShifts } from '../../lib/queries';
 import { openShiftSummary, summaryText, whenText } from './openShiftInsights';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 const title = (o: { startsAt: string; endsAt: string }) => `${fmtLongDay(o.startsAt)} ${timeOf(o.startsAt)}–${timeOf(o.endsAt)}`;
 
@@ -43,7 +44,7 @@ function OpenShiftCard({ item, highlighted, onApply }: { item: StaffOpenShift; h
     <Card
       ref={ref}
       component="section"
-      aria-label={`${title(item)} açık vardiya`}
+      aria-label={t('{title} açık vardiya', { title: title(item) })}
       sx={{ borderWidth: highlighted ? 2 : 1, borderStyle: 'solid', borderColor: highlighted ? 'primary.main' : 'divider' }}
     >
       <CardContent>
@@ -71,12 +72,12 @@ function OpenShiftCard({ item, highlighted, onApply }: { item: StaffOpenShift; h
         )}
         {item.myApplication?.note && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Notunuz: “{item.myApplication.note}”
+            {t('Notunuz: “{not}”', { not: item.myApplication.note ?? '' })}
           </Typography>
         )}
         {live && item.conflict && (
           <Alert severity="warning" sx={{ mt: 1 }}>
-            {applied ? item.conflict : `Başvuramazsınız: ${item.conflict}`}
+            {applied ? item.conflict : t('Başvuramazsınız: {conflict}', { conflict: item.conflict })}
           </Alert>
         )}
         {warning && (
@@ -86,12 +87,12 @@ function OpenShiftCard({ item, highlighted, onApply }: { item: StaffOpenShift; h
         )}
         {status?.label === 'Size verildi' && (
           <Button size="small" component={RouterLink} to="/m/vardiya" sx={{ mt: 0.5, px: 0 }}>
-            Vardiyamda gör
+            {t('Vardiyamda gör')}
           </Button>
         )}
         {item.myApplication?.decidedAt && !live && (
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-            Sonuç: {fmtDateTime(item.myApplication.decidedAt)}
+            {t('Sonuç:')}{' '}{fmtDateTime(item.myApplication.decidedAt)}
           </Typography>
         )}
         <Box sx={{ mt: 1 }}>
@@ -101,11 +102,11 @@ function OpenShiftCard({ item, highlighted, onApply }: { item: StaffOpenShift; h
           <Stack direction="row" justifyContent="flex-end">
             {applied ? (
               <Button onClick={() => withdraw.mutate()} disabled={withdraw.isPending}>
-                Başvuruyu geri çek
+                {t('Başvuruyu geri çek')}
               </Button>
             ) : (
               <Button variant="contained" onClick={() => onApply(item)} disabled={!item.canApply}>
-                Başvur
+                {t('Başvur')}
               </Button>
             )}
           </Stack>
@@ -121,10 +122,10 @@ function ApplyDialog({ item, onClose }: { item: StaffOpenShift; onClose(): void 
   const warning = availabilityWarning(item.availability);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Açık vardiyaya başvur</DialogTitle>
+      <DialogTitle>{t('Açık vardiyaya başvur')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
-          {fmtShiftRange(item)} · {item.branchName}. Yönetici başvuranlardan birini seçer; seçilirseniz vardiya planınıza yazılır ve size bildirim gelir.
+          {fmtShiftRange(item)} · {item.branchName}.{' '}{t('Yönetici başvuranlardan birini seçer; seçilirseniz vardiya planınıza yazılır ve size bildirim gelir.')}
         </DialogContentText>
         {warning && (
           <Alert severity="warning" sx={{ mb: 2 }}>
@@ -137,17 +138,17 @@ function ApplyDialog({ item, onClose }: { item: StaffOpenShift; onClose(): void 
           fullWidth
           multiline
           minRows={2}
-          label="Not (isteğe bağlı)"
-          placeholder="Ör. 18:00'den sonra gelebilirim"
+          label={t('Not (isteğe bağlı)')}
+          placeholder={t('Ör. 18:00\'den sonra gelebilirim')}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           slotProps={{ htmlInput: { maxLength: 200 } }}
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={apply.isPending} onClick={() => apply.mutate(note.trim() ? { note: note.trim() } : {}, { onSuccess: onClose })}>
-          Başvur
+          {t('Başvur')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -172,19 +173,19 @@ export function OpenShiftsPage() {
   const summary = list.isSuccess ? summaryText(openShiftSummary(all)) : null;
 
   return (
-    <StaffShell title="Açık vardiyalar">
+    <StaffShell title={t('Açık vardiyalar')}>
       <Typography color="text.secondary" sx={{ mb: 2 }}>
-        Yöneticinin yayınladığı, henüz kimseye verilmemiş vardiyalar. Başvurun; yönetici başvuranlardan birini seçer.
+        {t('Yöneticinin yayınladığı, henüz kimseye verilmemiş vardiyalar. Başvurun; yönetici başvuranlardan birini seçer.')}
       </Typography>
       <ErrorAlert error={list.error} />
       {summary && (
-        <Typography aria-label="Açık vardiya özeti" fontWeight={600} sx={{ mb: 2 }}>
+        <Typography aria-label={t('Açık vardiya özeti')} fontWeight={600} sx={{ mb: 2 }}>
           {summary}
         </Typography>
       )}
       {focusMissing && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Bu açık vardiya artık listede yok.
+          {t('Bu açık vardiya artık listede yok.')}
         </Alert>
       )}
       {list.isPending ? (
@@ -192,7 +193,7 @@ export function OpenShiftsPage() {
       ) : (
         <>
           {open.length === 0 ? (
-            <EmptyState title="Başvuruya açık vardiya yok" text="Yöneticiniz açık vardiya yayınlayınca burada görünür ve size bildirim gelir." />
+            <EmptyState title={t('Başvuruya açık vardiya yok')} text={t('Yöneticiniz açık vardiya yayınlayınca burada görünür ve size bildirim gelir.')} />
           ) : (
             <Stack spacing={1.5}>
               {open.map((o) => (
@@ -203,7 +204,7 @@ export function OpenShiftsPage() {
           {done.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
-                Sonuçlananlar
+                {t('Sonuçlananlar')}
               </Typography>
               <Stack spacing={1.5}>
                 {done.map((o) => (
@@ -213,7 +214,7 @@ export function OpenShiftsPage() {
             </Box>
           )}
           <Button component={RouterLink} to="/m/musaitlik" sx={{ mt: 2 }}>
-            Müsaitliğimi düzenle
+            {t('Müsaitliğimi düzenle')}
           </Button>
         </>
       )}

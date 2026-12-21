@@ -14,6 +14,7 @@ import { extractQrToken, makeQrReader, QR_ERROR_TEXT } from '../../lib/qr';
 import { useAccountMutation } from '../../lib/queries';
 import { AllowanceLine, CodeEntry, scanResultText, SecondConfirmDialog } from './AttendanceExtras';
 import { StaffShell } from './StaffShell';
+import { t as translate } from '../../i18n';
 
 function scanErrorText(err: unknown): string {
   if (err instanceof ApiError && err.code && QR_ERROR_TEXT[err.code] && /^(Bilgileri|Bu işlem|Bu kayıt)/.test(err.message)) {
@@ -48,7 +49,7 @@ export function QrScanPage() {
         return;
       }
       if (shopping) {
-        setLocalError('Kasadaki personel alımı QR kodunu okutun.');
+        setLocalError(translate('Kasadaki personel alımı QR kodunu okutun.'));
         return;
       }
       const terminal = text.match(/\/m\/pos-giris#([A-Za-z0-9_-]{43})$/);
@@ -83,7 +84,7 @@ export function QrScanPage() {
   }, []);
 
   return (
-    <StaffShell title={shopping ? 'Personel alımı' : 'QR ile giriş-çıkış'} back={shopping ? '/m/puanim' : '/m/giris-cikis'}>
+    <StaffShell title={shopping ? translate('Personel alımı') : translate('QR ile giriş-çıkış')} back={shopping ? '/m/puanim' : '/m/giris-cikis'}>
       <Card>
         <CardContent sx={{ textAlign: 'center', py: 3 }}>
           {result ? (
@@ -99,42 +100,42 @@ export function QrScanPage() {
               )}
               {result.break && (
                 <Typography color="text.secondary">
-                  {result.action === 'break-start' ? `${timeOf(result.break.startedAt)} itibarıyla moladasınız` : `Mola ${fmtDuration(result.break.minutes ?? 0)} sürdü`}
+                  {result.action === 'break-start' ? translate('{saat} itibarıyla moladasınız', { saat: timeOf(result.break.startedAt) }) : translate('Mola {sure} sürdü', { sure: fmtDuration(result.break.minutes ?? 0) })}
                 </Typography>
               )}
               <AllowanceLine allowance={result.allowance} />
               {result.action === 'break-start' && (result.breakTypes?.length ?? 0) > 0 && (
                 <Stack direction="row" spacing={1} alignItems="center">
-                  <TextField select size="small" label="Mola türü" value={typeId} onChange={(e) => setTypeId(e.target.value)} sx={{ minWidth: 180, textAlign: 'left' }}>
-                    <MenuItem value="">Genel mola</MenuItem>
+                  <TextField select size="small" label={translate('Mola türü')} value={typeId} onChange={(e) => setTypeId(e.target.value)} sx={{ minWidth: 180, textAlign: 'left' }}>
+                    <MenuItem value="">{translate('Genel mola')}</MenuItem>
                     {result.breakTypes!.map((t) => (
                       <MenuItem key={t.id} value={t.id}>
-                        {t.name} {t.paid ? '(ücretli)' : '(ücretsiz)'}
+                        {t.name} {t.paid ? translate('(ücretli)') : translate('(ücretsiz)')}
                       </MenuItem>
                     ))}
                   </TextField>
                   <Button variant="outlined" onClick={() => setType.mutate(typeId)} disabled={setType.isPending}>
-                    {setType.isSuccess ? 'Kaydedildi' : 'Türü kaydet'}
+                    {setType.isSuccess ? translate('Kaydedildi') : translate('Türü kaydet')}
                   </Button>
                 </Stack>
               )}
-              {setType.error && <Alert severity="error">{setType.error instanceof Error ? setType.error.message : 'Mola türü kaydedilemedi.'}</Alert>}
+              {setType.error && <Alert severity="error">{setType.error instanceof Error ? setType.error.message : translate('Mola türü kaydedilemedi.')}</Alert>}
               {result.overtime && (
                 <Alert severity="info" sx={{ textAlign: 'left' }}>
-                  {minutesLabel(result.overtime.declaredMinutes)} fazla mesai bildirildi. Yöneticiniz onaylayınca puantaja işlenir.
+                  {translate('{sure} fazla mesai bildirildi. Yöneticiniz onaylayınca puantaja işlenir.', { sure: minutesLabel(result.overtime.declaredMinutes) })}
                 </Alert>
               )}
               {result.closedMissingClockOut && (
                 <Alert severity="warning" sx={{ textAlign: 'left' }}>
-                  Önceki girişinizin çıkışı yapılmamıştı. O kaydın süresi sayılmıyor; çıkış saatini yöneticiniz girecek.
+                  {translate('Önceki girişinizin çıkışı yapılmamıştı. O kaydın süresi sayılmıyor; çıkış saatini yöneticiniz girecek.')}
                 </Alert>
               )}
               <Button component={RouterLink} to="/m/giris-cikis" variant="contained">
-                Tamam
+                {translate('Tamam')}
               </Button>
             </Stack>
           ) : scan.isPending ? (
-            <Typography>Kaydediliyor…</Typography>
+            <Typography>{translate('Kaydediliyor…')}</Typography>
           ) : (
             <>
               {(localError || (scan.error && !confirmRequired(scan.error))) && (
@@ -159,13 +160,13 @@ export function QrScanPage() {
                 <Stack spacing={2} alignItems="center">
                   <QrCodeScannerIcon sx={{ fontSize: 64 }} color="primary" />
                   <Typography color="text.secondary">
-                    {shopping ? 'Kasada gösterilen personel alımı QR kodunu okutun.' : "Şubedeki kiosk ekranında görünen QR'ı okutun. İçerideyseniz çıkış, değilseniz giriş yapılır."}
+                    {shopping ? translate('Kasada gösterilen personel alımı QR kodunu okutun.') : translate('Şubedeki kiosk ekranında görünen QR\'ı okutun. İçerideyseniz çıkış, değilseniz giriş yapılır.')}
                   </Typography>
                   <Button size="large" variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => setScanning(true)}>
-                    Kamerayı aç
+                    {translate('Kamerayı aç')}
                   </Button>
                   <Typography variant="body2" color="text.secondary">
-                    Telefonunuzun kendi kamerasıyla da okutabilirsiniz; açılan bağlantı sizi buraya getirir.
+                    {translate('Telefonunuzun kendi kamerasıyla da okutabilirsiniz; açılan bağlantı sizi buraya getirir.')}
                   </Typography>
                   {!shopping && <CodeEntry onResult={(r) => setResult(r)} />}
                 </Stack>
@@ -212,13 +213,13 @@ function Scanner({ onText, onError, onCancel }: { onText(t: string): void; onErr
     let stopped = false;
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        onError('Bu tarayıcı kamerayı açamıyor. Telefonunuzun kamera uygulamasıyla okutun.');
+        onError(translate('Bu tarayıcı kamerayı açamıyor. Telefonunuzun kamera uygulamasıyla okutun.'));
         return;
       }
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       } catch {
-        onError('Kameraya izin verilmedi. Tarayıcı ayarlarından kamera iznini açın ya da telefonunuzun kamerasıyla okutun.');
+        onError(translate('Kameraya izin verilmedi. Tarayıcı ayarlarından kamera iznini açın ya da telefonunuzun kamerasıyla okutun.'));
         return;
       }
       if (stopped || !videoRef.current) return;
@@ -253,11 +254,11 @@ function Scanner({ onText, onError, onCancel }: { onText(t: string): void; onErr
   return (
     <Stack spacing={2} alignItems="center">
       <Box sx={{ width: '100%', maxWidth: 360, aspectRatio: '1', bgcolor: 'black', borderRadius: 2, overflow: 'hidden' }}>
-        <video ref={videoRef} muted playsInline aria-label="Kamera görüntüsü" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <video ref={videoRef} muted playsInline aria-label={translate('Kamera görüntüsü')} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       </Box>
       <canvas ref={canvasRef} hidden />
-      <Typography color="text.secondary">QR'ı çerçevenin içine getirin.</Typography>
-      <Button onClick={onCancel}>Vazgeç</Button>
+      <Typography color="text.secondary">{translate('QR\'ı çerçevenin içine getirin.')}</Typography>
+      <Button onClick={onCancel}>{translate('Vazgeç')}</Button>
     </Stack>
   );
 }

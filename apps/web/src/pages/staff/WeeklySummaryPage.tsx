@@ -11,6 +11,7 @@ import { fmtTl } from '../../lib/bonus';
 import { fmtDuration } from '../../lib/format';
 import { isWeekParam, shortDay, useWeeklySummary, weekdayOf, weekLabel, workedChange, type WeeklySummary } from './weeklySummary';
 import { StaffShell } from './StaffShell';
+import { t as translate } from '../../i18n';
 
 function Figure({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
@@ -34,21 +35,21 @@ function Summary({ s }: { s: WeeklySummary }) {
       <Typography variant="h6" component="h2">
         {shortDay(s.weekStart)} – {shortDay(s.weekEnd)}
       </Typography>
-      {!s.complete && <Alert severity="info">Hafta sürüyor; rakamlar şu ana kadarki durumu gösterir.</Alert>}
-      {!s.hasActivity && <EmptyState title="Bu hafta kayıt yok" text="Bu hafta için vardiya, giriş-çıkış ya da görev bulunamadı." />}
+      {!s.complete && <Alert severity="info">{translate('Hafta sürüyor; rakamlar şu ana kadarki durumu gösterir.')}</Alert>}
+      {!s.hasActivity && <EmptyState title={translate('Bu hafta kayıt yok')} text={translate('Bu hafta için vardiya, giriş-çıkış ya da görev bulunamadı.')} />}
       {(a || s.shifts) && (
-        <Card component="section" aria-label="Çalışma" sx={{ p: 2 }}>
+        <Card component="section" aria-label={translate('Çalışma')} sx={{ p: 2 }}>
           <Typography fontWeight={600} sx={{ mb: 1 }}>
-            Çalışma
+            {translate('Çalışma')}
           </Typography>
           <Stack direction="row" useFlexGap flexWrap="wrap" spacing={2}>
-            {a && <Figure label="Çalışılan süre" value={fmtDuration(a.workedMinutes)} />}
-            {s.shifts && <Figure label={`Planlanan (${s.shifts.count} vardiya)`} value={fmtDuration(s.shifts.plannedMinutes)} />}
-            {a && <Figure label="Çalışılan gün" value={String(a.daysWorked)} />}
-            {a && <Figure label="Geç kalma" value={a.lateCount ? `${a.lateCount} kez` : 'Yok'} color={a.lateCount ? 'warning.main' : 'success.main'} />}
-            {a && a.absentCount > 0 && <Figure label="Gelinmeyen vardiya" value={String(a.absentCount)} color="error.main" />}
-            {a && a.onLeaveCount > 0 && <Figure label="İzinli gün" value={String(a.onLeaveCount)} />}
-            {a && a.breakCount > 0 && <Figure label="Mola" value={fmtDuration(a.breakMinutes)} />}
+            {a && <Figure label={translate('Çalışılan süre')} value={fmtDuration(a.workedMinutes)} />}
+            {s.shifts && <Figure label={translate('Planlanan ({count} vardiya)', { count: s.shifts.count })} value={fmtDuration(s.shifts.plannedMinutes)} />}
+            {a && <Figure label={translate('Çalışılan gün')} value={String(a.daysWorked)} />}
+            {a && <Figure label={translate('Geç kalma')} value={a.lateCount ? `${a.lateCount} kez` : 'Yok'} color={a.lateCount ? 'warning.main' : 'success.main'} />}
+            {a && a.absentCount > 0 && <Figure label={translate('Gelinmeyen vardiya')} value={String(a.absentCount)} color="error.main" />}
+            {a && a.onLeaveCount > 0 && <Figure label={translate('İzinli gün')} value={String(a.onLeaveCount)} />}
+            {a && a.breakCount > 0 && <Figure label={translate('Mola')} value={fmtDuration(a.breakMinutes)} />}
           </Stack>
           {change && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -57,20 +58,20 @@ function Summary({ s }: { s: WeeklySummary }) {
           )}
           {a && a.missingClockOut > 0 && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 0.5 }}>
-              {a.missingClockOut} kayıtta çıkış yapılmamış; yöneticiniz düzeltebilir.
+              {translate('{n} kayıtta çıkış yapılmamış; yöneticiniz düzeltebilir.', { n: a.missingClockOut })}
             </Typography>
           )}
         </Card>
       )}
       {(a || s.shifts) && (
-        <Card component="section" aria-label="Günler" sx={{ p: 2 }}>
+        <Card component="section" aria-label={translate('Günler')} sx={{ p: 2 }}>
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>Gün</TableCell>
-                <TableCell>Çalışılan</TableCell>
-                <TableCell>Planlanan</TableCell>
-                <TableCell>Not</TableCell>
+                <TableCell>{translate('Gün')}</TableCell>
+                <TableCell>{translate('Çalışılan')}</TableCell>
+                <TableCell>{translate('Planlanan')}</TableCell>
+                <TableCell>{translate('Not')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -83,11 +84,11 @@ function Summary({ s }: { s: WeeklySummary }) {
                   <TableCell>{d.plannedMinutes ? fmtDuration(d.plannedMinutes) : '–'}</TableCell>
                   <TableCell>
                     {d.onLeave ? (
-                      <Chip size="small" label="İzinli" />
+                      <Chip size="small" label={translate('İzinli')} />
                     ) : d.absent ? (
-                      <Chip size="small" color="error" label="Gelinmedi" />
+                      <Chip size="small" color="error" label={translate('Gelinmedi')} />
                     ) : d.late ? (
-                      <Chip size="small" color="warning" label="Geç kalındı" />
+                      <Chip size="small" color="warning" label={translate('Geç kalındı')} />
                     ) : null}
                   </TableCell>
                 </TableRow>
@@ -97,23 +98,23 @@ function Summary({ s }: { s: WeeklySummary }) {
         </Card>
       )}
       {t && (
-        <Card component="section" aria-label="Görevler" sx={{ p: 2 }}>
+        <Card component="section" aria-label={translate('Görevler')} sx={{ p: 2 }}>
           <Typography fontWeight={600} sx={{ mb: 1 }}>
-            Görevler
+            {translate('Görevler')}
           </Typography>
           <Stack direction="row" useFlexGap flexWrap="wrap" spacing={2}>
-            <Figure label="Tamamladığım" value={String(t.completedByMe)} />
-            <Figure label="Bana verilen" value={String(t.assigned)} />
-            {t.completionRate !== null && <Figure label="Tamamlanma" value={`%${t.completionRate}`} />}
-            {t.overdueOpen > 0 && <Figure label="Geciken açık görev" value={String(t.overdueOpen)} color="error.main" />}
-            {t.averageRating !== null && <Figure label={`Ortalama puan (${t.ratedCount} değerlendirme)`} value={`${t.averageRating} / 5`} />}
+            <Figure label={translate('Tamamladığım')} value={String(t.completedByMe)} />
+            <Figure label={translate('Bana verilen')} value={String(t.assigned)} />
+            {t.completionRate !== null && <Figure label={translate('Tamamlanma')} value={`%${t.completionRate}`} />}
+            {t.overdueOpen > 0 && <Figure label={translate('Geciken açık görev')} value={String(t.overdueOpen)} color="error.main" />}
+            {t.averageRating !== null && <Figure label={translate('Ortalama puan ({ratedCount} değerlendirme)', { ratedCount: t.ratedCount })} value={`${t.averageRating} / 5`} />}
           </Stack>
         </Card>
       )}
       {s.bonus && s.bonus.plans.length > 0 && (
-        <Card component="section" aria-label="Prim" sx={{ p: 2 }}>
+        <Card component="section" aria-label={translate('Prim')} sx={{ p: 2 }}>
           <Typography fontWeight={600} sx={{ mb: 1 }}>
-            Prim
+            {translate('Prim')}
           </Typography>
           {s.bonus.plans.map((p) => (
             <Box key={p.id} sx={{ py: 0.5 }}>
@@ -124,7 +125,7 @@ function Summary({ s }: { s: WeeklySummary }) {
             </Box>
           ))}
           <Typography variant="caption" color="text.secondary">
-            Prim dönemin tamamına göre hesaplanır; bu hafta ile sınırlı değildir.
+            {translate('Prim dönemin tamamına göre hesaplanır; bu hafta ile sınırlı değildir.')}
           </Typography>
         </Card>
       )}
@@ -139,7 +140,7 @@ export function WeeklySummaryPage() {
   const q = useWeeklySummary(week);
   const data = q.data;
   return (
-    <StaffShell title="Haftalık özetim">
+    <StaffShell title={translate('Haftalık özetim')}>
       <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
       {q.isPending ? (
         <Loading />
@@ -151,7 +152,7 @@ export function WeeklySummaryPage() {
               size="small"
               value={data.weekStart}
               onChange={(_, v: string | null) => v && setParams({ hafta: v }, { replace: true })}
-              aria-label="Hafta"
+              aria-label={translate('Hafta')}
               sx={{ flexWrap: 'wrap' }}
             >
               {data.weeks.map((w) => (
