@@ -3,7 +3,7 @@ import { FormEvent, ReactNode, useCallback, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { RowMenu } from './CatalogD1b';
 import { ConfirmDialog, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
-import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { BuyerForm, DocumentList, FiscalDoc, FiscalState, Office, Post } from '../../pos/FiscalTools';
@@ -12,7 +12,8 @@ import { BranchPicker, NoUnits, usePosBranch } from './common';
 type Row = {id:string;name:string};
 type Device = Row & {terminalId?:string; brand:string; deviceModel:string; serial:string; registration:string; connection:string;
   host?:string; port?:number; protocol:string; mode:string; version?:string; lastSeenAt?:string; lastActionAt?:string; lastReceipt?:string; lastZ?:string; online:boolean; error?:string};
-type Group = Row & {rateBp:number;fiscalDepartment?:number;history:{rateBp:number; at:string}[]};
+type Group = Row & {rateBp:number;fiscalDepartment?:number;history:{rateBp:number; at:string}[];pendingRateBp?:number|null;pendingFrom?:string|null};
+type TaxPreview = {products:number;sampleProducts:string[];openTickets:number;openLines:number;currentRateBp:number;rateBp:number};
 type Mapping = {id:string;type:string;account:string};
 type Config = {integration:string;tsmCode?:string;lastSyncAt?:string;fiscalOnSend:string;profiles:Record<string,string>;threshold:number;accounting:string;mappings:Mapping[]};
 type Data = {config?:Config;devices:Device[];terminals:Row[];profiles:Row[];groups:Group[];items:(Row & {taxRateBp:number;fiscalTaxGroupId?:string})[];
@@ -86,7 +87,7 @@ function Branch({id}:{id:string}) {
     <Stack component="fieldset" disabled={busy} spacing={2} sx={{border:0,minWidth:0,m:0,p:0}}>
       {tab===0 && <Devices d={d} save={save}/>}
       {tab===1 && <Tsm d={d} save={save}/>}
-      {tab===2 && <Taxes d={d} save={save}/>}
+      {tab===2 && <Taxes d={d} save={save} post={post}/>}
       {tab===3 && <Documents d={d} save={save} post={post} done={()=>void q.refetch()}/>}
       {tab===4 && <Settings d={d} save={save} accounting/>}
       {tab===5 && <Section title="Entegrasyonsuz kapananlar">
@@ -204,8 +205,17 @@ function Tsm({d,save}:Props) {
   </Section>;
 }
 
-export function Taxes({d,save}:Props) {
+export function Taxes({d,save,post}:Props & {post?:Post}) {
   const [remove,setRemove] = useState<Group>();
+  // u-muhasebe A6: oran değişikliğinde etki önizlemesi ve geçerlilik tarihi.
+  const [rateText,setRateText] = useState('');
+  const [preview,setPreview] = useState<TaxPreview>();
+  const [previewError,setPreviewError] = useState('');
+  const showPreview = async (g:Group,rateBp:number) => {
+    setPreview(undefined);setPreviewError('');
+    if (!post || !Number.isFinite(rateBp) || rateBp === g.rateBp) return;
+    try { setPreview(await post<TaxPreview>('group/'+g.id+'/preview',{rateBp})); } catch(e) { setPreviewError(errorText(e)); }
+  };
   const [busy,setBusy] = useState(false);
   const [order,sort] = useState('dept');
   const groups = [...d.groups].sort((a,b) => order === 'name' ? a.name.localeCompare(b.name, 'tr')
@@ -220,14 +230,27 @@ export function Taxes({d,save}:Props) {
           onClick={()=>void save('group',{name:'KDV %'+rate,rateBp:rate*100})}>%{rate} ekle</Button>)}
       </Stack>
       <form key={edit?.id ?? d.groups.length} onSubmit={submit(async v=>{
-        if(await save('group',{id:edit?.id,name:v('name'),rateBp:Math.round(Number(v('rate').replace(',','.'))*100),fiscalDepartment:Number(v('dept')) || null}))setEdit(undefined);
+        if(await save('group',{id:edit?.id,name:v('name'),rateBp:Math.round(Number(v('rate').replace(',','.'))*100),fiscalDepartment:Number(v('dept')) || null,
+          ...(edit && v('from') ? {effectiveFrom:v('from')} : {})})) {setEdit(undefined);setPreview(undefined);}
       })}><Box sx={grid}>
         <TextField required name="name" label="Grup adı" defaultValue={edit?.name}/>
-        <TextField required name="rate" label="KDV (%)" placeholder="0, 1, 10, 20 veya özel" defaultValue={edit && edit.rateBp/100}/>
+        <TextField required name="rate" label="KDV (%)" placeholder="0, 1, 10, 20 veya özel" defaultValue={edit && edit.rateBp/100}
+          onChange={e=>setRateText(e.target.value)}
+          onBlur={()=>{ if (edit && rateText) void showPreview(edit,Math.round(Number(rateText.replace(',','.'))*100)); }}/>
         <TextField name="dept" type="number" label="ÖKC departman sırası" defaultValue={edit?.fiscalDepartment}/>
+        {edit && <TextField name="from" type="date" label="Oran geçerlilik tarihi" helperText="Boş: hemen. İleri tarih: oran o gün değişir."
+          slotProps={{inputLabel:{shrink:true}}}/>}
         <Button variant="contained" type="submit">{edit?'Güncelle':'Grup ekle'}</Button>
-        {edit && <Button onClick={()=>setEdit(undefined)}>Vazgeç</Button>}
+        {edit && <Button onClick={()=>{setEdit(undefined);setPreview(undefined);}}>Vazgeç</Button>}
       </Box></form>
+      {previewError && <Alert severity="error">{previewError}</Alert>}
+      {edit && preview && <Alert severity={preview.openTickets ? 'warning' : 'info'} aria-label="Oran değişikliği önizlemesi">
+        %{preview.currentRateBp/100} → %{preview.rateBp/100}: {preview.products} ürünün oranı değişir
+        {preview.sampleProducts.length > 0 && ' ('+preview.sampleProducts.join(', ')+(preview.products > preview.sampleProducts.length ? '…' : '')+')'}.
+        {' '}{preview.openTickets
+          ? `${preview.openTickets} açık adisyonda bu ürünlerden ${preview.openLines} kalem var; yazılmış kalemler eski oranla kalır, yeni kalemler yeni oranla yazılır.`
+          : 'Açık adisyonda bu ürünlerden kalem yok.'}
+      </Alert>}
       <TextField select label="Grup sırası" value={order} onChange={e=>sort(e.target.value)}>
         <MenuItem value="name">Ad</MenuItem><MenuItem value="rate">KDV oranı</MenuItem><MenuItem value="dept">POS sırası</MenuItem>
       </TextField>
@@ -253,6 +276,10 @@ export function Taxes({d,save}:Props) {
           ]} />
         </Stack>
         <Typography variant="caption">{g.history.map(h=>date(h.at)+' · %'+h.rateBp/100).join(' → ')}</Typography>
+        {g.pendingFrom && g.pendingRateBp != null && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+          <Chip color="info" label={`${fmtDate(g.pendingFrom.slice(0,10))} tarihinden itibaren %${g.pendingRateBp/100}`}/>
+          <Button size="small" onClick={()=>void save('group/'+g.id+'/pending',{},'delete')}>Bekleyen değişikliği geri al</Button>
+        </Stack>}
       </Stack>)}
     </Section>
     <Section title="Ürün eşleme">
