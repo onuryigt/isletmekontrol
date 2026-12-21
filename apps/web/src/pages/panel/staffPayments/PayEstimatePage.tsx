@@ -318,7 +318,7 @@ export function PayEstimatePage() {
         </AccordionSummary>
         <AccordionDetails>
           <Typography variant="body2" component="div" color="text.secondary">
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
               <li>{translate('Aylık ücrette her gün için aylık ücretin o ayın gün sayısına bölünmüş payı yazılır. Devamsız gün ve ücretsiz izin (ücretsiz izin, rapor) günü bu pay kadar kesilir; hafta tatili, resmi tatil ve ücretli izin maaşa dahildir.')}</li>
               <li>{translate('Saatlik ücrette olağan çalışma saati ödenir. Ücretli izin günü ile o hafta çalışılmışsa hafta tatili ve resmi tatil, günlük olağan süre kadar ödenir.')}</li>
               <li>{translate('Fazla mesai süre × saat ücreti × fazla mesai katsayısıdır (aylık ücrette saat ücreti = aylık ücret / aylık saat). Varsayılan kaynak, yöneticinin onayladığı fazla mesaidir.')}</li>
