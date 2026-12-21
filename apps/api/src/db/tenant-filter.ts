@@ -152,6 +152,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LedgerInvoice: 'accountId',
   LedgerInvoiceLine: 'accountId',
   LedgerAllocation: 'accountId',
+  // cari2 (B): cari ilişkileri.
+  LedgerPaymentPlan: 'accountId',
+  LedgerPaymentPlanInstallment: 'accountId',
+  LedgerPaymentPromise: 'accountId',
+  LedgerStatementRound: 'accountId',
+  LedgerStatementLetter: 'accountId',
+  LedgerInvoiceDispute: 'accountId',
   StockUnit: 'accountId',
   StockWarehouse: 'accountId',
   StockCategory: 'accountId',

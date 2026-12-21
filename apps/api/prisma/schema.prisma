@@ -4272,6 +4272,8 @@ model LedgerInvoice {
   /// Yuvarlama farkı (kuruş, eksi olabilir).
   rounding          Int                   @default(0)
   grandTotal        Int                   @default(0) @map("grand_total")
+  /// cari2: ödeme ve tahsilatta iskonto (kuruş). Borcu kapatan = grandTotal + iskonto.
+  settlementDiscount Int                  @default(0) @map("settlement_discount")
   /// [{ rate, base, vat }]
   vatBreakdown      Json                  @default("[]") @map("vat_breakdown")
   createdById       String?               @map("created_by_id") @db.Uuid
@@ -6700,6 +6702,13 @@ enum IncomingEInvoiceStatus {
   IGNORED
 }
 
+/// Gelen ticari e-faturaya verilen yanıt.
+enum IncomingEInvoiceResponse {
+  NONE
+  ACCEPTED
+  REJECTED
+}
+
 /// Gelen e-Fatura (entegratörden ya da elle yüklenen UBL-TR XML). Hiç silinmez.
 model IncomingEInvoice {
   id              String                 @id @default(uuid()) @db.Uuid
@@ -6739,6 +6748,20 @@ model IncomingEInvoice {
   convertedByName String?                @map("converted_by_name")
   ignoredAt       DateTime?              @map("ignored_at")
   ignoredByName   String?                @map("ignored_by_name")
+  /// Ticari faturaya verilen kabul / ret yanıtı (yalnız TICARIFATURA).
+  responseStatus      IncomingEInvoiceResponse @default(NONE) @map("response_status")
+  respondedAt         DateTime?                @map("responded_at")
+  respondedById       String?                  @map("responded_by_id") @db.Uuid
+  respondedByName     String?                  @map("responded_by_name")
+  /// Ret gerekçesi ya da kabul notu.
+  responseNote        String?                  @map("response_note")
+  /// Yanıt entegratör üzerinden iletildi mi? Entegratör yoksa yalnız yerel kayıttır.
+  responseSent        Boolean                  @default(false) @map("response_sent")
+  responseSentAt      DateTime?                @map("response_sent_at")
+  responseProvider    String?                  @map("response_provider")
+  responseReference   String?                  @map("response_reference")
+  /// Son iletim denemesinin hatası (kullanıcıya gösterilir).
+  responseError       String?                  @map("response_error")
   /// Ham XML (en çok 2 MB).
   xml             String?
   createdById     String?                @map("created_by_id") @db.Uuid
@@ -6754,6 +6777,7 @@ model IncomingEInvoice {
   @@index([accountId])
   @@index([businessId, status, issueDate])
   @@index([businessId, senderTaxId])
+  @@index([businessId, responseStatus])
   @@map("incoming_einvoices")
 }
 
@@ -10324,4 +10348,175 @@ model ShiftDraft {
   @@index([branchId, startsAt])
   @@index([membershipId, startsAt])
   @@map("shift_drafts")
+}
+
+// ---------------------------------------------------------------------------
+// cari2 (B): cari ilişkileri. Taksit ve söz durumları saklanmaz; onaylı
+// ödeme ve tahsilatlardan hesaplanır. Dış tablolara (hesap, işletme, cari,
+// fatura) bağlar göçtedir; burada yalnız kendi tablolarımızın ilişkisi var.
+// ---------------------------------------------------------------------------
+
+/// Taksitli ödeme planı: carinin borcu ya da alacağı için taksitler.
+model LedgerPaymentPlan {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  partyId         String    @map("party_id") @db.Uuid
+  /// PAYABLE (borcumuz) | RECEIVABLE (alacağımız)
+  side            String
+  title           String
+  totalAmount     Int       @map("total_amount")
+  /// Bu günden (dahil) sonraki onaylı ödeme / tahsilatlar taksitlere sayılır.
+  countFrom       DateTime  @map("count_from") @db.Date
+  /// WEEK | MONTH | CUSTOM (elle düzeltilmiş)
+  interval        String
+  /// Plana konu açık faturalar (bilgi için).
+  invoiceIds      Json      @default("[]") @map("invoice_ids")
+  note            String?
+  /// ACTIVE | CANCELLED
+  status          String    @default("ACTIVE")
+  cancelReason    String?   @map("cancel_reason")
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledById   String?   @map("cancelled_by_id") @db.Uuid
+  cancelledByName String?   @map("cancelled_by_name")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String    @map("created_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  installments LedgerPaymentPlanInstallment[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([partyId, status])
+  @@map("ledger_payment_plans")
+}
+
+model LedgerPaymentPlanInstallment {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  planId    String   @map("plan_id") @db.Uuid
+  seq       Int
+  dueDate   DateTime @map("due_date") @db.Date
+  amount    Int
+
+  plan LedgerPaymentPlan @relation(fields: [accountId, planId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([planId, seq])
+  @@index([accountId])
+  @@map("ledger_payment_plan_installments")
+}
+
+/// Ödeme sözü: carinin (ya da bizim) belirli günde belirli tutarı ödeme sözü.
+model LedgerPaymentPromise {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  partyId         String    @map("party_id") @db.Uuid
+  side            String
+  givenOn         DateTime  @map("given_on") @db.Date
+  promiseDate     DateTime  @map("promise_date") @db.Date
+  amount          Int
+  promisedBy      String?   @map("promised_by")
+  note            String?
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelReason    String?   @map("cancel_reason")
+  cancelledByName String?   @map("cancelled_by_name")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String    @map("created_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([partyId, promiseDate])
+  @@index([businessId, promiseDate])
+  @@map("ledger_payment_promises")
+}
+
+/// Cari mutabakat turu: kesim tarihi itibarıyla seçilen carilere mektup.
+model LedgerStatementRound {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  cutoffDate    DateTime  @map("cutoff_date") @db.Date
+  title         String
+  note          String?
+  /// OPEN | CLOSED
+  status        String    @default("OPEN")
+  closedAt      DateTime? @map("closed_at")
+  closedByName  String?   @map("closed_by_name")
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  letters LedgerStatementLetter[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, cutoffDate])
+  @@map("ledger_statement_rounds")
+}
+
+/// Mutabakat mektubu: kesimdeki bakiyenin anlık görüntüsü ve cevap.
+model LedgerStatementLetter {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  roundId         String    @map("round_id") @db.Uuid
+  partyId         String    @map("party_id") @db.Uuid
+  partyName       String    @map("party_name")
+  partyEmail      String?   @map("party_email")
+  partyTaxId      String?   @map("party_tax_id")
+  payable         Int
+  receivable      Int
+  /// Net bakiye: alacağımız − borcumuz (artı: cari bize borçlu).
+  balance         Int
+  /// PENDING | AGREED | DISAGREED | NO_RESPONSE
+  response        String    @default("PENDING")
+  /// Karşı tarafın bildirdiği net bakiye (aynı işaret kuralıyla).
+  reportedBalance Int?      @map("reported_balance")
+  responseNote    String?   @map("response_note")
+  respondedAt     DateTime? @map("responded_at")
+  responseByName  String?   @map("response_by_name")
+  sentAt          DateTime? @map("sent_at")
+  sentByName      String?   @map("sent_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  round LedgerStatementRound @relation(fields: [accountId, roundId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([roundId, partyId])
+  @@index([accountId])
+  @@index([partyId])
+  @@map("ledger_statement_letters")
+}
+
+/// Fatura itirazı (gelir ya da gider faturası).
+model LedgerInvoiceDispute {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  invoiceId      String    @map("invoice_id") @db.Uuid
+  partyId        String?   @map("party_id") @db.Uuid
+  /// US | PARTY
+  raisedBy       String    @map("raised_by")
+  reason         String
+  amount         Int
+  /// OPEN | ACCEPTED | REJECTED
+  status         String    @default("OPEN")
+  resolutionNote String?   @map("resolution_note")
+  resolvedAt     DateTime? @map("resolved_at")
+  resolvedById   String?   @map("resolved_by_id") @db.Uuid
+  resolvedByName String?   @map("resolved_by_name")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdByName  String    @map("created_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([invoiceId])
+  @@index([partyId, status])
+  @@index([businessId, status])
+  @@map("ledger_invoice_disputes")
 }
