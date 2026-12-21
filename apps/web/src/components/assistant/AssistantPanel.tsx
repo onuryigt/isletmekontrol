@@ -672,14 +672,14 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         </Tooltip>
         {!supportView && (
           <>
-            <Tooltip title={translate('Yeni konuşma')}>
+            <Tooltip disableInteractive placement="left" title={translate('Yeni konuşma')}>
               <span>
                 <IconButton aria-label={translate('Yeni konuşma')} disabled={busy} onClick={() => selectConversation(null)}>
                   <AddCommentIcon fontSize="small" />
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title={translate('Geçmiş')}>
+            <Tooltip disableInteractive placement="left" title={translate('Geçmiş')}>
               <span>
                 <IconButton aria-label={translate('Konuşma geçmişi')} disabled={busy} aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
                   <HistoryIcon fontSize="small" />
