@@ -76,6 +76,7 @@ import { useSession } from '../../../lib/session';
 import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
+import { t as translate, currentLocale } from '../../../i18n';
 
 type Opt = { id: string; name: string; group?: string };
 
@@ -94,7 +95,7 @@ function MultiPicker({ label, options, value, onChange, helperText, disabled }: 
       disableCloseOnSelect
       filterSelectedOptions
       onChange={(_, v) => onChange(v.map((o) => o.id))}
-      noOptionsText="Eşleşen yok"
+      noOptionsText={translate('Eşleşen yok')}
       renderInput={(params) => <TextField {...params} label={label} helperText={helperText} slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': label } }} />}
     />
   );
@@ -126,7 +127,7 @@ function DateField({ label, value, onChange, helperText, width = 150 }: { label:
       placeholder="GG.AA.YYYY"
       onChange={(e) => onChange(maskDate(e.target.value))}
       error={bad}
-      helperText={bad ? 'Geçersiz gün' : helperText}
+      helperText={bad ? translate('Geçersiz gün') : helperText}
       slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 }, inputLabel: { shrink: true } }}
       sx={{ width }}
     />
@@ -144,7 +145,7 @@ function TimeField({ label, value, onChange, helperText, width = 120, size, aria
       placeholder="SS:DD"
       onChange={(e) => onChange(maskTime(e.target.value))}
       error={bad}
-      helperText={bad ? 'Geçersiz saat' : helperText}
+      helperText={bad ? translate('Geçersiz saat') : helperText}
       slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5, ...(ariaLabel ? { 'aria-label': ariaLabel } : {}) }, inputLabel: { shrink: true } }}
       sx={{ width }}
     />
@@ -187,7 +188,7 @@ export function PromotionDialog({
     const cat = new Map(menu.categories.map((c) => [c.id, c.name]));
     return menu.items
       .filter((i) => !i.archived)
-      .map((i) => ({ id: i.id, name: i.name, group: i.menuCategoryId ? (cat.get(i.menuCategoryId) ?? 'Kategorisiz') : 'Kategorisiz' }))
+      .map((i) => ({ id: i.id, name: i.name, group: i.menuCategoryId ? (cat.get(i.menuCategoryId) ?? translate('Kategorisiz')) : translate('Kategorisiz') }))
       .sort((a, b) => a.group.localeCompare(b.group, 'tr') || a.name.localeCompare(b.name, 'tr'));
   }, [menu]);
   const branches = menu.branches.map((b) => ({ id: b.id, name: b.name }));
@@ -210,19 +211,19 @@ export function PromotionDialog({
         <DialogContent dividers>
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label="Promosyon türü" value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ minWidth: 170 }}>
+              <TextField select label={translate('Promosyon türü')} value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ minWidth: 170 }}>
                 {Object.entries(PROMO_KINDS).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
               </TextField>
-              <TextField autoFocus label="Ad" required value={d.name} onChange={(e) => set({ name: e.target.value })} helperText="Satış ekranında kalemin yanında ve fişte görünür." slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ flex: 1 }} />
-              <TextField label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} helperText="İsteğe bağlı; personel için not." slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ flex: 1.4 }} />
+              <TextField autoFocus label={translate('Ad')} required value={d.name} onChange={(e) => set({ name: e.target.value })} helperText={translate('Satış ekranında kalemin yanında ve fişte görünür.')} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ flex: 1 }} />
+              <TextField label={translate('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} helperText={translate('İsteğe bağlı; personel için not.')} slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ flex: 1.4 }} />
             </Stack>
 
-            <Section title="Uygulama biçimi" hint={APPLY_MODE_HINT[d.applyMode]}>
+            <Section title={translate('Uygulama biçimi')} hint={APPLY_MODE_HINT[d.applyMode]}>
               <ToggleButtonGroup
                 exclusive
                 value={d.applyMode}
                 onChange={(_, v: ApplyMode | null) => v && set({ applyMode: v })}
-                aria-label="Uygulama biçimi"
+                aria-label={translate('Uygulama biçimi')}
                 sx={{ flexWrap: 'wrap' }}
               >
                 {(Object.keys(APPLY_MODE_LABEL) as ApplyMode[]).map((m) => (
@@ -234,46 +235,46 @@ export function PromotionDialog({
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
                 {d.applyMode === 'COUPON' && (
                   <TextField
-                    label="Kupon kodu"
+                    label={translate('Kupon kodu')}
                     value={d.couponCode}
                     onChange={(e) => set({ couponCode: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32) })}
-                    helperText="3–32 karakter: harf, rakam, - ve _. Büyük harfle saklanır."
+                    helperText={translate('3–32 karakter: harf, rakam, - ve _. Büyük harfle saklanır.')}
                     slotProps={{ htmlInput: { maxLength: 32, autoCapitalize: 'characters' } }}
                     sx={{ width: { xs: '100%', sm: 260 } }}
                   />
                 )}
                 <TextField
-                  label="Kullanım sınırı"
+                  label={translate('Kullanım sınırı')}
                   value={d.usageLimit}
                   onChange={(e) => set({ usageLimit: e.target.value.replace(/\D/g, '').slice(0, 7) })}
-                  helperText="Toplam kaç adisyonda uygulanabilir. Boş: sınırsız."
-                  slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">adisyon</InputAdornment> } }}
+                  helperText={translate('Toplam kaç adisyonda uygulanabilir. Boş: sınırsız.')}
+                  slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">{translate('adisyon')}</InputAdornment> } }}
                   sx={{ width: { xs: '100%', sm: 240 } }}
                 />
               </Stack>
             </Section>
 
             <Section
-              title="Kapsam"
+              title={translate('Kapsam')}
               hint={
                 conditional
-                  ? 'Kampanya koşullarında ürünler her koşulun içinde seçilir. Şube ve sipariş türü boşsa hepsinde geçerlidir.'
-                  : 'İndirimin uygulanacağı ürünler. Kategori ya da ürün seçmezseniz bütün ürünlere uygulanır. Şube ve sipariş türü boşsa hepsinde geçerlidir.'
+                  ? translate('Kampanya koşullarında ürünler her koşulun içinde seçilir. Şube ve sipariş türü boşsa hepsinde geçerlidir.')
+                  : translate('İndirimin uygulanacağı ürünler. Kategori ya da ürün seçmezseniz bütün ürünlere uygulanır. Şube ve sipariş türü boşsa hepsinde geçerlidir.')
               }
             >
               {!conditional && (
                 <>
-                  <MultiPicker label="Kategoriler" options={categories} value={d.categoryIds} onChange={(v) => set({ categoryIds: v })} />
-                  <MultiPicker label="Ürünler" options={items} value={d.itemIds} onChange={(v) => set({ itemIds: v })} />
+                  <MultiPicker label={translate('Kategoriler')} options={categories} value={d.categoryIds} onChange={(v) => set({ categoryIds: v })} />
+                  <MultiPicker label={translate('Ürünler')} options={items} value={d.itemIds} onChange={(v) => set({ itemIds: v })} />
                 </>
               )}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
                 {branches.length > 1 && (
                   <Box sx={{ flex: 1 }}>
-                    <MultiPicker label="Şubeler" options={branches} value={d.branchIds} onChange={(v) => set({ branchIds: v })} helperText="Boş: bütün şubeler" />
+                    <MultiPicker label={translate('Şubeler')} options={branches} value={d.branchIds} onChange={(v) => set({ branchIds: v })} helperText={translate('Boş: bütün şubeler')} />
                   </Box>
                 )}
-                <FormGroup row aria-label="Sipariş türleri" sx={{ flex: 1 }}>
+                <FormGroup row aria-label={translate('Sipariş türleri')} sx={{ flex: 1 }}>
                   {ORDER_TYPES.map((o) => (
                     <FormControlLabel
                       key={o}
@@ -283,51 +284,51 @@ export function PromotionDialog({
                   ))}
                 </FormGroup>
               </Stack>
-              {d.orderTypes.length === 0 && <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Sipariş türü seçilmedi: masada, gel-al ve paket serviste geçerli.</Typography>}
+              {d.orderTypes.length === 0 && <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{translate('Sipariş türü seçilmedi: masada, gel-al ve paket serviste geçerli.')}</Typography>}
             </Section>
 
             <Section
-              title="Koşul"
+              title={translate('Koşul')}
               hint={
                 conditional
-                  ? 'Kampanya koşulları "Etki" bölümünde. Burada yalnız sepet tutarı ve müşteri şartı.'
-                  : 'Promosyonun geçerli olması için adisyonda bulunması gerekenler. Tetikleyen ürün ("birincil ürün"): ör. burger alana içecek %50 — burger tetikleyen, içecek kapsamdaki üründür.'
+                  ? translate('Kampanya koşulları "Etki" bölümünde. Burada yalnız sepet tutarı ve müşteri şartı.')
+                  : translate('Promosyonun geçerli olması için adisyonda bulunması gerekenler. Tetikleyen ürün ("birincil ürün"): ör. burger alana içecek %50 — burger tetikleyen, içecek kapsamdaki üründür.')
               }
             >
               {!conditional && (
                 <>
-                  <MultiPicker label="Tetikleyen kategoriler" options={categories} value={d.triggerCategoryIds} onChange={(v) => set({ triggerCategoryIds: v })} />
-                  <MultiPicker label="Tetikleyen ürünler" options={items} value={d.triggerItemIds} onChange={(v) => set({ triggerItemIds: v })} />
+                  <MultiPicker label={translate('Tetikleyen kategoriler')} options={categories} value={d.triggerCategoryIds} onChange={(v) => set({ triggerCategoryIds: v })} />
+                  <MultiPicker label={translate('Tetikleyen ürünler')} options={items} value={d.triggerItemIds} onChange={(v) => set({ triggerItemIds: v })} />
                 </>
               )}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
                 {!conditional && (
                   <TextField
-                    label="Tetikleyenden en az"
+                    label={translate('Tetikleyenden en az')}
                     value={d.triggerQty}
                     disabled={!d.triggerItemIds.length && !d.triggerCategoryIds.length}
                     onChange={(e) => set({ triggerQty: e.target.value.replace(/\D/g, '').slice(0, 3) })}
-                    slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">adet</InputAdornment> } }}
+                    slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">{translate('adet')}</InputAdornment> } }}
                     sx={{ width: { xs: '100%', sm: 200 } }}
                   />
                 )}
                 <TextField
-                  label="En az sepet tutarı"
+                  label={translate('En az sepet tutarı')}
                   value={d.minSubtotal}
                   onChange={(e) => set({ minSubtotal: e.target.value })}
-                  helperText="Boş: tutar şartı yok"
+                  helperText={translate('Boş: tutar şartı yok')}
                   slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
                   sx={{ width: { xs: '100%', sm: 200 } }}
                 />
               </Stack>
-              <FormControlLabel control={<Switch checked={d.requireCustomer} onChange={(e) => set({ requireCustomer: e.target.checked })} />} label="Yalnız müşteri (sadakat) tanımlı adisyonda" />
+              <FormControlLabel control={<Switch checked={d.requireCustomer} onChange={(e) => set({ requireCustomer: e.target.checked })} />} label={translate('Yalnız müşteri (sadakat) tanımlı adisyonda')} />
             </Section>
 
-            <Section title="Etki" hint={`${d.applyMode === 'AUTO' ? 'Otomatik uygulanır' : 'Seçilince uygulanır'}; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.`}>
+            <Section title={translate('Etki')} hint={(d.applyMode === 'AUTO' ? translate('Otomatik uygulanır; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.') : translate('Seçilince uygulanır; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.'))}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }} flexWrap="wrap" useFlexGap>
                 <TextField
                   select
-                  label="Etki"
+                  label={translate('Etki')}
                   value={d.effectType}
                   onChange={(e) => {
                     const t = e.target.value as PromoEffect;
@@ -348,12 +349,12 @@ export function PromotionDialog({
                 </TextField>
                 {d.effectType === 'BUY_X_PAY_Y' ? (
                   <>
-                    <TextField label="Al (X)" value={d.buyQty} onChange={(e) => set({ buyQty: e.target.value.replace(/\D/g, '').slice(0, 2) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 140 }} />
-                    <TextField label="Öde (Y)" value={d.payQty} onChange={(e) => set({ payQty: e.target.value.replace(/\D/g, '').slice(0, 2) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 140 }} />
+                    <TextField label={translate('Al (X)')} value={d.buyQty} onChange={(e) => set({ buyQty: e.target.value.replace(/\D/g, '').slice(0, 2) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 140 }} />
+                    <TextField label={translate('Öde (Y)')} value={d.payQty} onChange={(e) => set({ payQty: e.target.value.replace(/\D/g, '').slice(0, 2) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 140 }} />
                   </>
                 ) : conditional ? null : (
                   <TextField
-                    label={d.effectType === 'PERCENT' ? 'Oran' : d.effectType === 'FIXED_PRICE' ? 'Birim fiyat' : d.scope === 'TICKET' ? 'Adisyondan indirim' : 'Adet başı indirim'}
+                    label={d.effectType === 'PERCENT' ? translate('Oran') : d.effectType === 'FIXED_PRICE' ? translate('Birim fiyat') : d.scope === 'TICKET' ? translate('Adisyondan indirim') : translate('Adet başı indirim')}
                     value={d.effectValue}
                     onChange={(e) => set({ effectValue: e.target.value })}
                     slotProps={{
@@ -366,11 +367,11 @@ export function PromotionDialog({
                 {!conditional && (
                   <TextField
                     select
-                    label="Uygulandığı yer"
+                    label={translate('Uygulandığı yer')}
                     value={d.scope}
                     onChange={(e) => set({ scope: e.target.value as PromoScope })}
                     sx={{ minWidth: 220 }}
-                    helperText={ticketOnlyEffects ? 'Sabit fiyat ve X al Y öde yalnız kalemlere uygulanır.' : undefined}
+                    helperText={ticketOnlyEffects ? translate('Sabit fiyat ve X al Y öde yalnız kalemlere uygulanır.') : undefined}
                   >
                     {(Object.keys(SCOPE_LABEL) as PromoScope[]).map((k) => (
                       <MenuItem key={k} value={k} disabled={k === 'TICKET' && ticketOnlyEffects}>
@@ -385,25 +386,25 @@ export function PromotionDialog({
               ) : (
                 <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
                   {d.effectType === 'BUY_X_PAY_Y'
-                    ? 'Kapsamdaki adetler fiyatına göre sıralanır; her X adette en ucuz (X − Y) adet bedava olur.'
+                    ? translate('Kapsamdaki adetler fiyatına göre sıralanır; her X adette en ucuz (X − Y) adet bedava olur.')
                     : d.effectType === 'FIXED_PRICE'
-                      ? 'Kapsamdaki ürünlerin birim fiyatı bu tutara iner (fiyatı zaten düşükse değişmez).'
+                      ? translate('Kapsamdaki ürünlerin birim fiyatı bu tutara iner (fiyatı zaten düşükse değişmez).')
                       : d.scope === 'TICKET'
-                        ? 'Kapsamdaki kalemlerin toplamından düşülür; kalem promosyonu almış kalemler hesaba katılmaz.'
-                        : 'Kapsamdaki her kaleme ayrı uygulanır.'}
+                        ? translate('Kapsamdaki kalemlerin toplamından düşülür; kalem promosyonu almış kalemler hesaba katılmaz.')
+                        : translate('Kapsamdaki her kaleme ayrı uygulanır.')}
                 </Typography>
               )}
             </Section>
 
-            <Section title="Zaman" hint={`Kalem promosyonu her kalemin sipariş saatine, adisyon promosyonu o anki saate göre değerlendirilir. Tarih ve saatler işletmenin saat diliminde (${timezone}).`}>
+            <Section title={translate('Zaman')} hint={translate('Kalem promosyonu her kalemin sipariş saatine, adisyon promosyonu o anki saate göre değerlendirilir. Tarih ve saatler işletmenin saat diliminde ({timezone}).', { timezone })}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }} flexWrap="wrap" useFlexGap>
-                <DateField label="Başlangıç günü" value={d.startDate} onChange={(v) => set({ startDate: v })} helperText="Boş: hemen" />
-                <TimeField label="Başlangıç saati" value={d.startTime} onChange={(v) => set({ startTime: v })} helperText="Boş: gün başı" />
-                <PromotionCalendar label="Başlangıç" timezone={timezone} date={d.startDate} time={d.startTime}
+                <DateField label={translate('Başlangıç günü')} value={d.startDate} onChange={(v) => set({ startDate: v })} helperText={translate('Boş: hemen')} />
+                <TimeField label={translate('Başlangıç saati')} value={d.startTime} onChange={(v) => set({ startTime: v })} helperText={translate('Boş: gün başı')} />
+                <PromotionCalendar label={translate('Başlangıç')} timezone={timezone} date={d.startDate} time={d.startTime}
                   onChange={(startDate, startTime) => set({ startDate, startTime })} />
-                <DateField label="Bitiş günü" value={d.endDate} onChange={(v) => set({ endDate: v })} helperText="Boş: süresiz" />
-                <TimeField label="Bitiş saati" value={d.endTime} onChange={(v) => set({ endTime: v })} helperText="Boş: gün sonu" />
-                <PromotionCalendar label="Bitiş" timezone={timezone} date={d.endDate} time={d.endTime} start={d.startDate}
+                <DateField label={translate('Bitiş günü')} value={d.endDate} onChange={(v) => set({ endDate: v })} helperText={translate('Boş: süresiz')} />
+                <TimeField label={translate('Bitiş saati')} value={d.endTime} onChange={(v) => set({ endTime: v })} helperText={translate('Boş: gün sonu')} />
+                <PromotionCalendar label={translate('Bitiş')} timezone={timezone} date={d.endDate} time={d.endTime} start={d.startDate}
                   onChange={(endDate, endTime) => set({ endDate, endTime })} />
               </Stack>
               <ToggleButtonGroup
@@ -411,20 +412,20 @@ export function PromotionDialog({
                 size="small"
                 value={d.scheduleMode}
                 onChange={(_, v: 'simple' | 'days' | null) => v && set({ scheduleMode: v, days: v === 'days' && d.scheduleMode === 'simple' ? simpleToDays(d) : d.days })}
-                aria-label="Program türü"
+                aria-label={translate('Program türü')}
               >
                 <ToggleButton value="simple" sx={{ minHeight: 44 }}>
-                  Her gün aynı saat
+                  {translate('Her gün aynı saat')}
                 </ToggleButton>
                 <ToggleButton value="days" sx={{ minHeight: 44 }}>
-                  Gün başına saat
+                  {translate('Gün başına saat')}
                 </ToggleButton>
               </ToggleButtonGroup>
               {d.scheduleMode === 'simple' ? (
                 <>
                   <Box>
                     <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }} id="pos-promo-days">
-                      Günler
+                      {translate('Günler')}
                     </Typography>
                     <ToggleButtonGroup size="small" value={d.weekdays} onChange={(_, v: number[]) => set({ weekdays: [...v].sort((a, b) => a - b) })} aria-labelledby="pos-promo-days" sx={{ flexWrap: 'wrap' }}>
                       {WEEKDAYS.map((w) => (
@@ -433,21 +434,21 @@ export function PromotionDialog({
                         </ToggleButton>
                       ))}
                     </ToggleButtonGroup>
-                    <Typography sx={{ fontSize: 12.5, color: ds.ink3, mt: 0.5 }}>{d.weekdays.length === 0 ? 'Gün seçilmedi: her gün geçerli.' : `${d.weekdays.length} gün seçili.`}</Typography>
+                    <Typography sx={{ fontSize: 12.5, color: ds.ink3, mt: 0.5 }}>{d.weekdays.length === 0 ? translate('Gün seçilmedi: her gün geçerli.') : translate('{n} gün seçili.', { n: d.weekdays.length })}</Typography>
                   </Box>
                   <Stack direction="row" spacing={2} alignItems="flex-start" flexWrap="wrap" useFlexGap>
-                    <TimeField label="Saat başlangıcı" value={d.dailyStart} onChange={(v) => set({ dailyStart: v })} width={150} />
-                    <TimeField label="Saat bitişi" value={d.dailyEnd} onChange={(v) => set({ dailyEnd: v })} width={150} />
+                    <TimeField label={translate('Saat başlangıcı')} value={d.dailyStart} onChange={(v) => set({ dailyStart: v })} width={150} />
+                    <TimeField label={translate('Saat bitişi')} value={d.dailyEnd} onChange={(v) => set({ dailyEnd: v })} width={150} />
                     {(d.dailyStart || d.dailyEnd) && (
                       <Button onClick={() => set({ dailyStart: '', dailyEnd: '' })} sx={{ minHeight: 44, mt: 0.5 }}>
-                        Saati kaldır
+                        {translate('Saati kaldır')}
                       </Button>
                     )}
                   </Stack>
                   <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
                     {crossesMidnight
-                      ? `Gece yarısını aşıyor: ${d.dailyStart}–${d.dailyEnd} aralığının gece yarısından sonraki kısmı bir önceki günün sayılır (ör. Cuma ${d.dailyStart}–${d.dailyEnd}, Cumartesi sabahını da kapsar).`
-                      : 'Boş: gün boyu. Bitiş saati dahil değildir.'}
+                      ? translate('Gece yarısını aşıyor: {dailyStart}–{dailyEnd} aralığının gece yarısından sonraki kısmı bir önceki günün sayılır (ör. Cuma {dailyStart2}–{dailyEnd2}, Cumartesi sabahını da kapsar).', { dailyStart: d.dailyStart, dailyEnd: d.dailyEnd, dailyStart2: d.dailyStart, dailyEnd2: d.dailyEnd })
+                      : translate('Boş: gün boyu. Bitiş saati dahil değildir.')}
                   </Typography>
                 </>
               ) : (
@@ -457,13 +458,13 @@ export function PromotionDialog({
             </Section>
 
             <Section
-              title="Öncelik"
-              hint="Promosyonlar yüksek öncelikten düşüğe değerlendirilir; listede sürükleyerek de sıralayabilirsiniz. Birleştirilemeyen promosyon, başka promosyon almış kaleme uygulanmaz; birleştirilemeyen bir promosyon almış kaleme de başka promosyon eklenmez."
+              title={translate('Öncelik')}
+              hint={translate('Promosyonlar yüksek öncelikten düşüğe değerlendirilir; listede sürükleyerek de sıralayabilirsiniz. Birleştirilemeyen promosyon, başka promosyon almış kaleme uygulanmaz; birleştirilemeyen bir promosyon almış kaleme de başka promosyon eklenmez.')}
             >
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
-                <TextField label="Öncelik" value={d.priority} onChange={(e) => set({ priority: e.target.value.replace(/[^\d-]/g, '').slice(0, 5) })} helperText="-1000 ile 1000 arası; büyük olan önce" slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: { xs: '100%', sm: 200 } }} />
-                <FormControlLabel control={<Switch checked={d.stackable} onChange={(e) => set({ stackable: e.target.checked })} />} label="Diğer promosyonlarla birleştirilebilir" />
-                <FormControlLabel control={<Switch checked={d.active} onChange={(e) => set({ active: e.target.checked })} />} label="Etkin" />
+                <TextField label={translate('Öncelik')} value={d.priority} onChange={(e) => set({ priority: e.target.value.replace(/[^\d-]/g, '').slice(0, 5) })} helperText={translate('-1000 ile 1000 arası; büyük olan önce')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: { xs: '100%', sm: 200 } }} />
+                <FormControlLabel control={<Switch checked={d.stackable} onChange={(e) => set({ stackable: e.target.checked })} />} label={translate('Diğer promosyonlarla birleştirilebilir')} />
+                <FormControlLabel control={<Switch checked={d.active} onChange={(e) => set({ active: e.target.checked })} />} label={translate('Etkin')} />
               </Stack>
             </Section>
 
@@ -479,18 +480,18 @@ export function PromotionDialog({
         </DialogContent>
         <DialogActions>
           <Button onClick={close} sx={{ minHeight: 44 }}>
-            Vazgeç
+            {translate('Vazgeç')}
           </Button>
           <Button type="submit" variant="contained" disabled={save.isPending} sx={{ minHeight: 44 }}>
-            {promotionId ? 'Kaydet' : 'Promosyonu ekle'}
+            {promotionId ? translate('Kaydet') : translate('Promosyonu ekle')}
           </Button>
         </DialogActions>
       </form>
       <ConfirmDialog
         open={confirmClose}
-        title="Kaydedilmemiş değişiklikler"
-        text="Promosyonda kaydedilmemiş değişiklikler var. Kapatırsanız kaybolur."
-        confirmLabel="Değişiklikleri at"
+        title={translate('Kaydedilmemiş değişiklikler')}
+        text={translate('Promosyonda kaydedilmemiş değişiklikler var. Kapatırsanız kaybolur.')}
+        confirmLabel={translate('Değişiklikleri at')}
         danger
         onClose={() => setConfirmClose(false)}
         onConfirm={onClose}
@@ -513,15 +514,15 @@ function ConditionsEditor({ conditions, onChange, categories, items }: { conditi
   return (
     <Stack spacing={1.5}>
       <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
-        Her koşul tekrarlıdır: her n birincil adet, m ikincil adede indirim kazandırır; indirimi en ucuz ikincil adetler alır. Ör. "1 burger → 1 içecek %50": 2 burger + 2 içecekte iki içecek indirimli.
+        {translate('Her koşul tekrarlıdır: her n birincil adet, m ikincil adede indirim kazandırır; indirimi en ucuz ikincil adetler alır. Ör. "1 burger → 1 içecek %50": 2 burger + 2 içecekte iki içecek indirimli.')}
       </Typography>
-      <Stack component="ol" spacing={1.5} aria-label="Kampanya koşulları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      <Stack component="ol" spacing={1.5} aria-label={translate('Kampanya koşulları')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {conditions.map((c, i) => (
-          <Card key={i} component="li" variant="outlined" aria-label={c.title || `Koşul ${i + 1}`} sx={{ p: 1.5 }}>
+          <Card key={i} component="li" variant="outlined" aria-label={c.title || translate('Koşul {n}', { n: i + 1 })} sx={{ p: 1.5 }}>
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={1} alignItems="flex-start">
-                <TextField size="small" label="Koşul adı" value={c.title} onChange={(e) => update(i, { title: e.target.value.slice(0, 80) })} sx={{ flex: 1 }} />
-                <IconButton aria-label={`${c.title || `Koşul ${i + 1}`} koşulunu sil`} onClick={() => onChange(conditions.filter((_, j) => j !== i))} sx={{ width: 44, height: 44 }}>
+                <TextField size="small" label={translate('Koşul adı')} value={c.title} onChange={(e) => update(i, { title: e.target.value.slice(0, 80) })} sx={{ flex: 1 }} />
+                <IconButton aria-label={translate('{kosul} koşulunu sil', { kosul: c.title || translate('Koşul {n}', { n: i + 1 }) })} onClick={() => onChange(conditions.filter((_, j) => j !== i))} sx={{ width: 44, height: 44 }}>
                   <DeleteOutlineIcon />
                 </IconButton>
               </Stack>
@@ -529,22 +530,22 @@ function ConditionsEditor({ conditions, onChange, categories, items }: { conditi
                 <Stack key={w} direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
                   <TextField
                     size="small"
-                    label={w === 'primary' ? 'Birincil adet' : 'İkincil adet'}
+                    label={w === 'primary' ? translate('Birincil adet') : translate('İkincil adet')}
                     value={c[w].qty}
                     onChange={(e) => side(i, w, { qty: e.target.value.replace(/\D/g, '').slice(0, 2) })}
                     slotProps={{ htmlInput: { inputMode: 'numeric' } }}
                     sx={{ width: { xs: '100%', md: 140 }, flexShrink: 0 }}
                   />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <MultiPicker label={w === 'primary' ? 'Birincil kategoriler' : 'İkincil kategoriler'} options={categories} value={c[w].categoryIds} onChange={(v) => side(i, w, { categoryIds: v })} />
+                    <MultiPicker label={w === 'primary' ? translate('Birincil kategoriler') : translate('İkincil kategoriler')} options={categories} value={c[w].categoryIds} onChange={(v) => side(i, w, { categoryIds: v })} />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <MultiPicker label={w === 'primary' ? 'Birincil ürünler' : 'İkincil ürünler'} options={items} value={c[w].itemIds} onChange={(v) => side(i, w, { itemIds: v })} />
+                    <MultiPicker label={w === 'primary' ? translate('Birincil ürünler') : translate('İkincil ürünler')} options={items} value={c[w].itemIds} onChange={(v) => side(i, w, { itemIds: v })} />
                   </Box>
                 </Stack>
               ))}
               <Stack direction="row" spacing={1.5} alignItems="flex-start" flexWrap="wrap" useFlexGap>
-                <TextField select size="small" label="İkincile etki" value={c.effectType} onChange={(e) => update(i, { effectType: e.target.value as CondEffect, effectValue: '' })} sx={{ minWidth: 180 }}>
+                <TextField select size="small" label={translate('İkincile etki')} value={c.effectType} onChange={(e) => update(i, { effectType: e.target.value as CondEffect, effectValue: '' })} sx={{ minWidth: 180 }}>
                   {(Object.keys(COND_EFFECT_LABEL) as CondEffect[]).map((k) => (
                     <MenuItem key={k} value={k}>
                       {COND_EFFECT_LABEL[k]}
@@ -553,11 +554,11 @@ function ConditionsEditor({ conditions, onChange, categories, items }: { conditi
                 </TextField>
                 <TextField
                   size="small"
-                  label={c.effectType === 'PERCENT' ? 'Oran' : c.effectType === 'AMOUNT' ? 'Adet başı indirim' : 'Birim fiyat'}
+                  label={c.effectType === 'PERCENT' ? translate('Oran') : c.effectType === 'AMOUNT' ? translate('Adet başı indirim') : translate('Birim fiyat')}
                   value={c.effectValue}
                   onChange={(e) => update(i, { effectValue: e.target.value })}
                   slotProps={{
-                    htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': `${c.title || `Koşul ${i + 1}`}: değer` },
+                    htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': translate('{kosul}: değer', { kosul: c.title || translate('Koşul {n}', { n: i + 1 }) }) },
                     input: c.effectType === 'PERCENT' ? { startAdornment: <InputAdornment position="start">%</InputAdornment> } : { endAdornment: <InputAdornment position="end">₺</InputAdornment> },
                   }}
                   sx={{ width: 180 }}
@@ -569,7 +570,7 @@ function ConditionsEditor({ conditions, onChange, categories, items }: { conditi
       </Stack>
       <Box>
         <Button startIcon={<AddIcon />} variant="outlined" disabled={conditions.length >= 20} onClick={() => onChange([...conditions, emptyCondition(conditions.length + 1)])} sx={{ minHeight: 44 }}>
-          Koşul ekle
+          {translate('Koşul ekle')}
         </Button>
       </Box>
     </Stack>
@@ -587,27 +588,27 @@ function DaySchedule({ days, onChange }: { days: DayDraft[]; onChange(d: DayDraf
   };
   return (
     <Stack spacing={1}>
-      <Stack component="ul" spacing={0.5} aria-label="Haftalık program" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      <Stack component="ul" spacing={0.5} aria-label={translate('Haftalık program')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {WEEKDAYS.map((w, i) => {
           const d = days[i];
           return (
             <Stack key={w.n} component="li" direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap aria-label={w.long} sx={{ minHeight: 48 }}>
               <FormControlLabel control={<Switch checked={d.on} onChange={(e) => setDay(i, { on: e.target.checked })} />} label={w.long} sx={{ width: 150, mr: 0 }} />
-              <TimeField size="small" ariaLabel={`${w.long} başlangıç`} value={d.start} onChange={(v) => setDay(i, { start: v })} width={100} />
+              <TimeField size="small" ariaLabel={translate('{long} başlangıç', { long: w.long })} value={d.start} onChange={(v) => setDay(i, { start: v })} width={100} />
               <Typography aria-hidden sx={{ color: ds.ink3 }}>
                 –
               </Typography>
-              <TimeField size="small" ariaLabel={`${w.long} bitiş`} value={d.end} onChange={(v) => setDay(i, { end: v })} width={100} />
-              <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{!d.on ? 'Geçerli değil' : !d.start && !d.end ? 'Tüm gün' : d.start && d.end && d.end < d.start ? 'Gece yarısını aşıyor' : ''}</Typography>
+              <TimeField size="small" ariaLabel={translate('{long} bitiş', { long: w.long })} value={d.end} onChange={(v) => setDay(i, { end: v })} width={100} />
+              <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{!d.on ? translate('Geçerli değil') : !d.start && !d.end ? translate('Tüm gün') : d.start && d.end && d.end < d.start ? translate('Gece yarısını aşıyor') : ''}</Typography>
             </Stack>
           );
         })}
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
         <Button variant="outlined" onClick={sameForAll} sx={{ minHeight: 44 }}>
-          Her gün aynı
+          {translate('Her gün aynı')}
         </Button>
-        <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>İlk dolu günün saatini bütün günlere uygular. Saat boşsa o gün tüm gün geçerlidir; bitiş saati dahil değildir.</Typography>
+        <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{translate('İlk dolu günün saatini bütün günlere uygular. Saat boşsa o gün tüm gün geçerlidir; bitiş saati dahil değildir.')}</Typography>
       </Stack>
     </Stack>
   );
@@ -690,29 +691,29 @@ function HeatPicker({ businessId, branchId, onApply }: { businessId: string; bra
     return (
       <Box>
         <Button variant="outlined" onClick={() => setOpen(true)} sx={{ minHeight: 44 }}>
-          Satış yoğunluğundan saat seç
+          {translate('Satış yoğunluğundan saat seç')}
         </Button>
       </Box>
     );
   }
   return (
-    <Box component="section" aria-label="Satış yoğunluk haritası" sx={{ border: `1px dashed ${ds.line2}`, borderRadius: 2, p: 1.5 }}>
-      <Typography sx={{ fontWeight: 600, fontSize: 14 }}>Satış yoğunluğu (son 8 hafta)</Typography>
+    <Box component="section" aria-label={translate('Satış yoğunluk haritası')} sx={{ border: `1px dashed ${ds.line2}`, borderRadius: 2, p: 1.5 }}>
+      <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{translate('Satış yoğunluğu (son 8 hafta)')}</Typography>
       <Typography sx={{ fontSize: 12.5, color: ds.ink3, mb: 1 }}>
-        Gün başına ortalama ciro; koyu hücreler en yoğun saatler. Happy hour için genelde sakin saatler seçilir. Hücrelere dokunarak (ya da oklar ve Boşluk ile) seçin, sonra "Programa aktar".
+        {translate('Gün başına ortalama ciro; koyu hücreler en yoğun saatler. Happy hour için genelde sakin saatler seçilir. Hücrelere dokunarak (ya da oklar ve Boşluk ile) seçin, sonra "Programa aktar".')}
       </Typography>
       {forbidden ? (
-        <Alert severity="info">Satış yoğunluğunu görmek için "Satışları görme" yetkisi gerekir.</Alert>
+        <Alert severity="info">{translate('Satış yoğunluğunu görmek için "Satışları görme" yetkisi gerekir.')}</Alert>
       ) : q.isError ? (
         <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
       ) : !data ? (
-        <Loading label="Satış yoğunluğu yükleniyor" rows={2} />
+        <Loading label={translate('Satış yoğunluğu yükleniyor')} rows={2} />
       ) : heat.length === 0 || !active.length ? (
-        <Alert severity="info">Son 8 haftada satış kaydı yok; harita boş. Saatleri elle girebilirsiniz.</Alert>
+        <Alert severity="info">{translate('Son 8 haftada satış kaydı yok; harita boş. Saatleri elle girebilirsiniz.')}</Alert>
       ) : (
         <>
           <Box sx={{ overflowX: 'auto' }}>
-            <Box role="grid" aria-label="Gün ve saate göre ortalama ciro" sx={{ display: 'grid', gridTemplateColumns: `44px repeat(${hours.length}, minmax(32px, 1fr))`, gap: '3px', minWidth: 44 + hours.length * 35 }}>
+            <Box role="grid" aria-label={translate('Gün ve saate göre ortalama ciro')} sx={{ display: 'grid', gridTemplateColumns: `44px repeat(${hours.length}, minmax(32px, 1fr))`, gap: '3px', minWidth: 44 + hours.length * 35 }}>
               <Box role="row" sx={{ display: 'contents' }}>
                 <Box role="columnheader" />
                 {hours.map((h) => (
@@ -742,7 +743,7 @@ function HeatPicker({ businessId, branchId, onApply }: { businessId: string; bra
                           }}
                           tabIndex={(focus ?? first) === k ? 0 : -1}
                           aria-pressed={on}
-                          aria-label={`${w.long} ${hh(h)}:00–${hh((h + 1) % 24)}:00, ${c ? `ortalama ${fmtMoney(c.avgNet)}` : 'satış yok'}`}
+                          aria-label={`${w.long} ${hh(h)}:00–${hh((h + 1) % 24)}:00, ${c ? translate('ortalama {tutar}', { tutar: fmtMoney(c.avgNet) }) : translate('satış yok')}`}
                           onClick={() => {
                             setFocus(k);
                             toggle(k);
@@ -772,18 +773,18 @@ function HeatPicker({ businessId, branchId, onApply }: { businessId: string; bra
           </Box>
           <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap alignItems="center">
             <Button variant="contained" disabled={!sel.size} onClick={apply} sx={{ minHeight: 44 }}>
-              Programa aktar ({sel.size} saat)
+              {translate('Programa aktar ({n} saat)', { n: sel.size })}
             </Button>
             <Button disabled={!sel.size} onClick={() => setSel(new Set())} sx={{ minHeight: 44 }}>
-              Seçimi temizle
+              {translate('Seçimi temizle')}
             </Button>
-            <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Her gün için seçilen ilk saatten son saatin sonuna kadar program kurulur; seçilmeyen günler kapanır.</Typography>
+            <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{translate('Her gün için seçilen ilk saatten son saatin sonuna kadar program kurulur; seçilmeyen günler kapanır.')}</Typography>
           </Stack>
         </>
       )}
       <Box sx={{ mt: 1 }}>
         <Button size="small" onClick={() => setOpen(false)}>
-          Haritayı kapat
+          {translate('Haritayı kapat')}
         </Button>
       </Box>
     </Box>
@@ -818,13 +819,13 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
 
   const go = () => {
     const filled = lines.filter((l) => l.itemId);
-    if (!filled.length) return setProblem('Sepete en az bir ürün ekleyin.');
+    if (!filled.length) return setProblem(translate('Sepete en az bir ürün ekleyin.'));
     const qtyOf = (t: string) => Number(t.replace(',', '.'));
-    if (filled.some((l) => !(qtyOf(l.qty) > 0 && qtyOf(l.qty) <= 9999))) return setProblem('Adetleri 0\'dan büyük girin.');
-    if (filled.some((l) => !/^\d+(?:[.,]\d{1,3})?$/.test(l.qty))) return setProblem('Adette en çok üç ondalık basamak kullanın.');
+    if (filled.some((l) => !(qtyOf(l.qty) > 0 && qtyOf(l.qty) <= 9999))) return setProblem(translate('Adetleri 0\'dan büyük girin.'));
+    if (filled.some((l) => !/^\d+(?:[.,]\d{1,3})?$/.test(l.qty))) return setProblem(translate('Adette en çok üç ondalık basamak kullanın.'));
     const day = ymdOf(date);
-    if (!day || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return setProblem('Sepet zamanını GG.AA.YYYY ve SS:DD olarak girin.');
-    if (!draft.body) return setProblem(`Taslakta sorun var: ${draft.problem}`);
+    if (!day || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return setProblem(translate('Sepet zamanını GG.AA.YYYY ve SS:DD olarak girin.'));
+    if (!draft.body) return setProblem(translate('Taslakta sorun var: {sorun}', { sorun: draft.problem }));
     setProblem(null);
     setTestedKey(key);
     run.mutate({
@@ -846,8 +847,8 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
   };
 
   return (
-    <Section title="Örnek sepetle dene" hint="Kaydetmeden önce bu taslağı örnek bir sepette deneyin: gerçek fiyatlama ve promosyon motoruyla kalem kalem indirim ve her promosyonun neden uygulandığı ya da uygulanmadığı. Hiçbir şey kaydedilmez.">
-      <Stack component="ul" spacing={1} aria-label="Örnek sepet" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+    <Section title={translate('Örnek sepetle dene')} hint={translate('Kaydetmeden önce bu taslağı örnek bir sepette deneyin: gerçek fiyatlama ve promosyon motoruyla kalem kalem indirim ve her promosyonun neden uygulandığı ya da uygulanmadığı. Hiçbir şey kaydedilmez.')}>
+      <Stack component="ul" spacing={1} aria-label={translate('Örnek sepet')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {lines.map((l, i) => (
           <Stack key={i} component="li" direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
             <Autocomplete
@@ -857,19 +858,19 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
               getOptionLabel={(o) => o.name}
               isOptionEqualToValue={(a, b) => a.id === b.id}
               onChange={(_, v) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, itemId: v?.id ?? '' } : x)))}
-              noOptionsText="Eşleşen yok"
-              renderInput={(params) => <TextField {...params} label={`Ürün ${i + 1}`} />}
+              noOptionsText={translate('Eşleşen yok')}
+              renderInput={(params) => <TextField {...params} label={translate('Ürün {n}', { n: i + 1 })} />}
               sx={{ flex: { xs: '1 1 100%', sm: 1 }, minWidth: 0 }}
             />
             <TextField
               size="small"
-              label="Adet"
+              label={translate('Adet')}
               value={l.qty}
               onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/[^\d,.]/g, '').slice(0, 7) } : x)))}
-              slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `Ürün ${i + 1} adedi` } }}
+              slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('Ürün {n} adedi', { n: i + 1 }) } }}
               sx={{ width: 90 }}
             />
-            <IconButton aria-label={`Ürün ${i + 1} satırını sil`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} sx={{ width: 44, height: 44 }}>
+            <IconButton aria-label={translate('Ürün {n} satırını sil', { n: i + 1 })} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} sx={{ width: 44, height: 44 }}>
               <DeleteOutlineIcon />
             </IconButton>
           </Stack>
@@ -877,13 +878,13 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       </Stack>
       <Box>
         <Button startIcon={<AddIcon />} onClick={() => setLines((ls) => [...ls, { itemId: '', qty: '1' }])} disabled={lines.length >= 100} sx={{ minHeight: 44 }}>
-          Ürün ekle
+          {translate('Ürün ekle')}
         </Button>
       </Box>
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems="flex-start">
-        <DateField label="Sepet günü" value={date} onChange={setDate} />
-        <TimeField label="Sepet saati" value={time} onChange={setTime} />
-        <TextField select label="Sipariş türü" value={orderType} onChange={(e) => setOrderType(e.target.value as OrderType)} sx={{ minWidth: 160 }}>
+        <DateField label={translate('Sepet günü')} value={date} onChange={setDate} />
+        <TimeField label={translate('Sepet saati')} value={time} onChange={setTime} />
+        <TextField select label={translate('Sipariş türü')} value={orderType} onChange={(e) => setOrderType(e.target.value as OrderType)} sx={{ minWidth: 160 }}>
           {ORDER_TYPES.map((o) => (
             <MenuItem key={o} value={o}>
               {ORDER_TYPE_TEXT[o]}
@@ -891,8 +892,8 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
           ))}
         </TextField>
         {menu.branches.length > 1 && (
-          <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 180 }} helperText={branchId ? undefined : 'Şube kısıtı denetlenmez'}>
-            <MenuItem value="">Şube seçilmedi</MenuItem>
+          <TextField select label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 180 }} helperText={branchId ? undefined : translate('Şube kısıtı denetlenmez')}>
+            <MenuItem value="">{translate('Şube seçilmedi')}</MenuItem>
             {menu.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -900,15 +901,15 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
             ))}
           </TextField>
         )}
-        <TextField label="Kupon kodları" value={coupons} onChange={(e) => setCoupons(e.target.value.toUpperCase())} helperText="Virgülle ayırın (isteğe bağlı)" sx={{ minWidth: 200 }} />
+        <TextField label={translate('Kupon kodları')} value={coupons} onChange={(e) => setCoupons(e.target.value.toUpperCase())} helperText={translate('Virgülle ayırın (isteğe bağlı)')} sx={{ minWidth: 200 }} />
       </Stack>
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
-        <FormControlLabel control={<Switch checked={hasCustomer} onChange={(e) => setHasCustomer(e.target.checked)} />} label="Müşteri tanımlı" />
-        <FormControlLabel control={<Switch checked={includeExisting} onChange={(e) => setIncludeExisting(e.target.checked)} />} label="Kayıtlı diğer promosyonlar da değerlendirilsin" />
+        <FormControlLabel control={<Switch checked={hasCustomer} onChange={(e) => setHasCustomer(e.target.checked)} />} label={translate('Müşteri tanımlı')} />
+        <FormControlLabel control={<Switch checked={includeExisting} onChange={(e) => setIncludeExisting(e.target.checked)} />} label={translate('Kayıtlı diğer promosyonlar da değerlendirilsin')} />
       </Stack>
       <Box>
         <Button variant="contained" color="secondary" onClick={go} disabled={run.isPending} sx={{ minHeight: 44 }}>
-          {run.isPending ? 'Hesaplanıyor…' : 'Sepeti dene'}
+          {run.isPending ? translate('Hesaplanıyor…') : translate('Sepeti dene')}
         </Button>
       </Box>
       {problem && (
@@ -918,13 +919,13 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
       )}
       <ErrorAlert error={run.error} />
       {r && !run.isPending && (
-        <Box aria-live="polite" component="section" aria-label="Simülasyon sonucu">
-          <Box component="ul" aria-label="Sepet kalemleri" sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${ds.line}`, borderRadius: 2 }}>
+        <Box aria-live="polite" component="section" aria-label={translate('Simülasyon sonucu')}>
+          <Box component="ul" aria-label={translate('Sepet kalemleri')} sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${ds.line}`, borderRadius: 2 }}>
             {r.lines.map((l) => (
               <Box component="li" key={l.index} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, px: 1.5, py: 1, borderBottom: `1px solid ${ds.line}`, alignItems: 'baseline' }}>
                 <Box sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' }}>
                   <Typography sx={{ fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>
-                    {l.quantity.toLocaleString('tr-TR')} × {l.name}
+                    {l.quantity.toLocaleString(currentLocale())} × {l.name}
                   </Typography>
                   {l.promotionName && <Typography sx={{ fontSize: 12.5, color: ds.good }}>{l.promotionName}</Typography>}
                 </Box>
@@ -934,16 +935,16 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
               </Box>
             ))}
             <Box component="li" sx={{ px: 1.5, py: 1, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, fontSize: 13.5 }}>
-              <span>Ara toplam</span>
+              <span>{translate('Ara toplam')}</span>
               <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                 {fmtMoney(r.totals.subtotal)}
               </Box>
-              <span>Promosyon indirimi</span>
+              <span>{translate('Promosyon indirimi')}</span>
               <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.good }}>
                 −{fmtMoney(r.totals.promoTotal)}
               </Box>
               <Box component="span" sx={{ fontWeight: 700 }}>
-                Toplam
+                {translate('Toplam')}
               </Box>
               <Box component="span" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                 {fmtMoney(r.totals.total)}
@@ -951,21 +952,21 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
             </Box>
           </Box>
           <Typography component="h4" sx={{ fontWeight: 700, fontSize: 14, mt: 1.5, mb: 0.5 }}>
-            Neden uygulandı / uygulanmadı
+            {translate('Neden uygulandı / uygulanmadı')}
           </Typography>
-          <Stack component="ul" spacing={0.5} aria-label="Promosyon açıklamaları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+          <Stack component="ul" spacing={0.5} aria-label={translate('Promosyon açıklamaları')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {r.promotions.length === 0 && (
               <Typography component="li" sx={{ fontSize: 13.5, color: ds.ink3 }}>
-                Değerlendirilen promosyon yok.
+                {translate('Değerlendirilen promosyon yok.')}
               </Typography>
             )}
             {r.promotions.map((n, i) => (
               <Stack key={`${n.promotionId ?? 'draft'}-${i}`} component="li" direction="row" spacing={1} alignItems="flex-start">
-                {n.applied ? <CheckCircleIcon fontSize="small" sx={{ color: ds.good, mt: '2px' }} aria-label="Uygulandı" /> : <RemoveCircleOutlineIcon fontSize="small" sx={{ color: ds.ink3, mt: '2px' }} aria-label="Uygulanmadı" />}
+                {n.applied ? <CheckCircleIcon fontSize="small" sx={{ color: ds.good, mt: '2px' }} aria-label={translate('Uygulandı')} /> : <RemoveCircleOutlineIcon fontSize="small" sx={{ color: ds.ink3, mt: '2px' }} aria-label={translate('Uygulanmadı')} />}
                 <Typography sx={{ fontSize: 13.5, overflowWrap: 'anywhere', minWidth: 0 }}>
                   <Box component="span" sx={{ fontWeight: 600 }}>
                     {n.name}
-                    {n.draft ? ' (bu taslak)' : ''}
+                    {n.draft ? ' ' + translate('(bu taslak)') : ''}
                   </Box>
                   {n.applied && n.amount ? ` · −${fmtMoney(n.amount)}` : ''} — {n.text}
                 </Typography>
@@ -973,10 +974,10 @@ function Simulator({ menu, businessId, timezone, draft, editingId }: { menu: Men
             ))}
           </Stack>
           {r.coupons.length > 0 && (
-            <Stack component="ul" spacing={0.5} aria-label="Kuponlar" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }}>
+            <Stack component="ul" spacing={0.5} aria-label={translate('Kuponlar')} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }}>
               {r.coupons.map((c) => (
                 <Typography key={c.code} component="li" sx={{ fontSize: 13.5, color: c.valid ? ds.good : ds.crit }}>
-                  {c.code}: {c.valid ? `geçerli (${c.name})` : c.message}
+                  {c.code}: {c.valid ? translate('geçerli ({ad})', { ad: c.name }) : c.message}
                 </Typography>
               ))}
             </Stack>

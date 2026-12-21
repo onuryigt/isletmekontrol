@@ -17,24 +17,25 @@ import { canSell, POS_LANGUAGES, type TerminalRole } from '../../../lib/posFloor
 import { languageNames } from '../../pos/terminalLanguage';
 import { ColorRulesEditor, ColorSwatch } from './ColorRulesEditor';
 import { dropKey, type Layer, parseTipPresets, setKey, valueText } from './settingsLayers';
+import { t as translate, tx } from '../../../i18n';
 
 /** Üst katman: işletme ayarında varsayılan, profilde işletme, terminalde profil (ya da profilsizse işletme). */
 export type ParentLayer = 'default' | 'business' | 'profile';
 
 const PARENT_TEXT: Record<ParentLayer, { from: string; reset: string }> = {
-  default: { from: 'Varsayılan', reset: 'Sıfırla' },
-  business: { from: 'İşletmeden', reset: 'İşletmeye bırak' },
-  profile: { from: 'Profilden', reset: 'Profile bırak' },
+  default: { from: tx('Varsayılan'), reset: tx('Sıfırla') },
+  business: { from: tx('İşletmeden'), reset: tx('İşletmeye bırak') },
+  profile: { from: tx('Profilden'), reset: tx('Profile bırak') },
 };
 
-const GROUPS = ['Akış', 'Masa', 'Cihaz', 'İşlemler', 'Ödeme'] as const;
+const GROUPS = [tx('Akış'), tx('Masa'), tx('Cihaz'), tx('İşlemler'), tx('Ödeme')] as const;
 
 function EnumField<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Record<T, string>; onChange(v: T): void; disabled?: boolean }) {
   return (
     <TextField select size="small" label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
       {(Object.keys(options) as T[]).map((k) => (
         <MenuItem key={k} value={k}>
-          {options[k]}
+          {translate(options[k])}
         </MenuItem>
       ))}
     </TextField>
@@ -85,7 +86,7 @@ export function SettingsEditor({
       case 'languages': {
         const active = value(k);
         return <Stack>
-          <TextField select label="Varsayılan dil" size="small" disabled={disabled} value={active[0]} onChange={e => {
+          <TextField select label={translate('Varsayılan dil')} size="small" disabled={disabled} value={active[0]} onChange={e => {
             const first = active.find(code => code === e.target.value);
             if (first) set(k, [first, ...active.filter(code => code !== first)]);
           }}>
@@ -121,7 +122,7 @@ export function SettingsEditor({
         const cur = value('staleMinutes');
         const choices = (STALE_CHOICES as readonly number[]).includes(cur) ? [...STALE_CHOICES] : [...STALE_CHOICES, cur].sort((a, b) => a - b);
         return (
-          <TextField select size="small" label="Eşik" value={String(cur)} disabled={disabled} onChange={(e) => set('staleMinutes', Number(e.target.value))} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
+          <TextField select size="small" label={translate('Eşik')} value={String(cur)} disabled={disabled} onChange={(e) => set('staleMinutes', Number(e.target.value))} sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}>
             {choices.map((m) => (
               <MenuItem key={m} value={String(m)}>
                 {staleText(m)}
@@ -131,7 +132,7 @@ export function SettingsEditor({
         );
       }
       case 'colorBase':
-        return <EnumField label="Sayım tabanı" value={value('colorBase')} options={COLOR_BASE_LABEL} disabled={disabled} onChange={(v) => set('colorBase', v)} />;
+        return <EnumField label={translate('Sayım tabanı')} value={value('colorBase')} options={COLOR_BASE_LABEL} disabled={disabled} onChange={(v) => set('colorBase', v)} />;
       case 'colorRules':
         return <ColorRulesEditor value={value('colorRules')} disabled={disabled} onChange={(v) => set('colorRules', v)} />;
       case 'defaultPaymentAmount':
@@ -148,21 +149,21 @@ export function SettingsEditor({
   return (
     <Stack spacing={3} sx={{ overflowWrap: 'anywhere', '& .MuiTextField-root': { maxWidth: '100%' }, '& button': { minHeight: 44 } }}>
       <Stack spacing={1} sx={{ p: 2, borderRadius: '12px', border: 1, borderColor: 'divider' }}>
-        <Typography fontWeight={700}>İşletme tipi</Typography>
+        <Typography fontWeight={700}>{translate('İşletme tipi')}</Typography>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
           {profiles.map(p => <Button key={p.id} disabled={disabled} aria-pressed={selected === p.id}
             variant={selected === p.id ? 'contained' : 'outlined'} onClick={() => setSelected(p.id)}>{p.name}</Button>)}
         </Stack>
-        <Typography variant="body2" color="text.secondary">{preset?.description ?? 'Bir başlangıç seçin veya aşağıdaki ayarları tek tek düzenleyin.'}</Typography>
+        <Typography variant="body2" color="text.secondary">{preset?.description ?? translate('Bir başlangıç seçin veya aşağıdaki ayarları tek tek düzenleyin.')}</Typography>
         {preset && <Button disabled={disabled} sx={{ alignSelf: 'flex-start' }} onClick={() => {
           onChange(applyProfile(preset, layer, keys)); setSelected(''); search(''); toggleOwn(true);
-        }}>Taslağa uygula</Button>}
+        }}>{translate('Taslağa uygula')}</Button>}
       </Stack>
       <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" spacing={1}>
-        <TextField size="small" type="search" label="Ayar ara" value={query} onChange={e => search(e.target.value)} />
-        <FormControlLabel control={<Switch checked={onlyOwn} onChange={(_, v) => toggleOwn(v)} />} label="Yalnız bu düzeyde değişenler" />
-        <Typography variant="body2" role="status">{visible.length + printRows.length} ayar</Typography>
-        {(query || onlyOwn) && <Button onClick={() => { search(''); toggleOwn(false); }}>Süzgeci temizle</Button>}
+        <TextField size="small" type="search" label={translate('Ayar ara')} value={query} onChange={e => search(e.target.value)} />
+        <FormControlLabel control={<Switch checked={onlyOwn} onChange={(_, v) => toggleOwn(v)} />} label={translate('Yalnız bu düzeyde değişenler')} />
+        <Typography variant="body2" role="status">{translate('{n} ayar', { n: visible.length + printRows.length })}</Typography>
+        {(query || onlyOwn) && <Button onClick={() => { search(''); toggleOwn(false); }}>{translate('Süzgeci temizle')}</Button>}
       </Stack>
       {GROUPS.map((g) => {
         const rows = visible.filter(m => m.group === g);
@@ -170,7 +171,7 @@ export function SettingsEditor({
         return (
           <Box key={g} component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
             <Typography component="legend" sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>
-              {g}
+              {translate(g)}
             </Typography>
             <Stack divider={<Box sx={{ borderTop: `1px solid ${ds.line}` }} />} sx={{ border: `1px solid ${ds.line}`, borderRadius: 3 }}>
               {rows.map((m) => {
@@ -181,35 +182,35 @@ export function SettingsEditor({
                 return (
                   <Stack key={m.key} data-setting={m.key} direction={{ xs: 'column', md: ['colorRules', 'languages'].includes(m.key) ? 'column' : 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: ['colorRules', 'languages'].includes(m.key) ? 'stretch' : 'center' }} sx={{ px: 2, py: 1.5 }}>
                     <Box sx={{ minWidth: 0, flex: 1 }}>
-                      {!isBool && <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{m.label}</Typography>}
-                      {isBool && control(m.key, m.label)}
-                      {m.hint && <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>{m.hint}</Typography>}
+                      {!isBool && <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{translate(m.label)}</Typography>}
+                      {isBool && control(m.key, translate(m.label))}
+                      {m.hint && <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>{translate(m.hint)}</Typography>}
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
-                        {own ? <StatusBadge status="info" label="Değiştirildi" /> : null}
+                        {own ? <StatusBadge status="info" label={translate('Değiştirildi')} /> : null}
                         <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
                           {m.key === 'colorRules' && <ColorRulesDots rules={parentValue as PosSettingsValues['colorRules']} />}
-                          {!own && parent === 'default' ? 'Varsayılan' : `${origin.from}: ${valueText(m.key, parentValue)}`}
+                          {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
-                          <Button size="small" disabled={disabled} onClick={() => onChange(dropKey(layer, m.key))} aria-label={`${m.label}: ${origin.reset}`}>
-                            {origin.reset}
+                          <Button size="small" disabled={disabled} onClick={() => onChange(dropKey(layer, m.key))} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
+                            {translate(origin.reset)}
                           </Button>
                         )}
                       </Stack>
                     </Box>
-                    {!isBool && <Box sx={{ minWidth: 0, maxWidth: { xs: '100%', md: ['colorRules', 'languages'].includes(m.key) ? '100%' : '50%' } }}>{control(m.key, m.label)}</Box>}
+                    {!isBool && <Box sx={{ minWidth: 0, maxWidth: { xs: '100%', md: ['colorRules', 'languages'].includes(m.key) ? '100%' : '50%' } }}>{control(m.key, translate(m.label))}</Box>}
                   </Stack>
                 );
               })}
               {printRows.filter((m) => m.group === g).map((m) => (
                 <Stack key={m.key} data-setting-print={m.key} direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ px: 2, py: 1.5 }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <Typography>{m.label}</Typography>
+                    <Typography>{translate(m.label)}</Typography>
                     <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>
-                      {m.hint}
+                      {translate(m.hint)}
                     </Typography>
                   </Box>
-                  <Button href={POS6_PATHS.printSettings} aria-label={`${m.label} · Yazdırma ayarları`}>Yazdırma ayarları</Button>
+                  <Button href={POS6_PATHS.printSettings} aria-label={translate('{ayar} · Yazdırma ayarları', { ayar: translate(m.label) })}>{translate('Yazdırma ayarları')}</Button>
                 </Stack>
               ))}
             </Stack>
@@ -259,7 +260,7 @@ function TipPresetsField({ label, value, onChange, disabled }: { label: string; 
         }
       }}
       error={!!problem}
-      helperText={problem ?? 'Virgülle ayırın: 5, 10, 15'}
+      helperText={problem ?? translate('Virgülle ayırın: 5, 10, 15')}
       sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}
     />
   );

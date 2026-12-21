@@ -3,20 +3,21 @@
  * yanıtının türleri. Dosya tarayıcıda okunur; sunucuya yalnız satırlar gider.
  */
 import type { Cell, Table } from '../../../lib/sheet';
+import { t, tx } from '../../../i18n';
 
 export type ProductColumn = 'category' | 'subCategory' | 'name' | 'code' | 'barcode' | 'extraBarcodes' | 'unit' | 'price' | 'tax' | 'description';
 
 export const PRODUCT_COLUMN_LABEL: Record<ProductColumn, string> = {
-  category: 'Kategori',
-  subCategory: 'Alt kategori',
-  name: 'Ürün',
-  code: 'Kod',
-  barcode: 'Barkod',
-  extraBarcodes: 'Ek barkodlar',
-  unit: 'Birim',
-  price: 'Fiyat (TL)',
-  tax: 'KDV (%)',
-  description: 'Açıklama',
+  category: tx('Kategori'),
+  subCategory: tx('Alt kategori'),
+  name: tx('Ürün'),
+  code: tx('Kod'),
+  barcode: tx('Barkod'),
+  extraBarcodes: tx('Ek barkodlar'),
+  unit: tx('Birim'),
+  price: tx('Fiyat (TL)'),
+  tax: tx('KDV (%)'),
+  description: tx('Açıklama'),
 };
 
 const fold = (s: string) =>
@@ -61,9 +62,9 @@ export function mapProductHeaders(headers: Cell[]): ProductMapping {
 
 /** Eksik zorunlu sütun: Ürün, Fiyat ve Kategori. */
 export function productMappingProblem(m: ProductMapping): string | null {
-  const missing = (['name', 'price', 'category'] as ProductColumn[]).filter((c) => m[c] === undefined).map((c) => `"${PRODUCT_COLUMN_LABEL[c]}"`);
+  const missing = (['name', 'price', 'category'] as ProductColumn[]).filter((c) => m[c] === undefined).map((c) => `"${t(PRODUCT_COLUMN_LABEL[c])}"`);
   if (!missing.length) return null;
-  return `Dosyada ${missing.join(', ')} ${missing.length > 1 ? 'sütunları' : 'sütunu'} yok. Örnek dosyadaki başlıkları kullanın.`;
+  return (missing.length > 1 ? t('Dosyada {sutunlar} sütunları yok. Örnek dosyadaki başlıkları kullanın.', { sutunlar: missing.join(', ') }) : t('Dosyada {sutun} sütunu yok. Örnek dosyadaki başlıkları kullanın.', { sutun: missing.join(', ') }));
 }
 
 export interface ProductImportRow {
@@ -105,11 +106,11 @@ export function productImportRows(table: Table, m: ProductMapping): ProductImpor
 export const SAMPLE_CSV =
   '\uFEFF' +
   [
-    'Kategori;Alt kategori;Ürün;Kod;Barkod;Ek barkodlar;Birim;Fiyat (TL);KDV (%);Açıklama',
-    'Kahveler;;Americano;AME;;;adet;75,50;10;Espresso ve sıcak su',
-    'Kahveler;Soğuk kahveler;Buzlu latte;;;;adet;90;10;',
-    'İçecekler;Meşrubat;Kola;;8690000000017;;adet;40;20;',
-    'Şarküteri;;Beyaz peynir;;;;kg;320;1;',
+    tx('Kategori;Alt kategori;Ürün;Kod;Barkod;Ek barkodlar;Birim;Fiyat (TL);KDV (%);Açıklama'),
+    tx('Kahveler;;Americano;AME;;;adet;75,50;10;Espresso ve sıcak su'),
+    tx('Kahveler;Soğuk kahveler;Buzlu latte;;;;adet;90;10;'),
+    tx('İçecekler;Meşrubat;Kola;;8690000000017;;adet;40;20;'),
+    tx('Şarküteri;;Beyaz peynir;;;;kg;320;1;'),
   ].join('\r\n') +
   '\r\n';
 

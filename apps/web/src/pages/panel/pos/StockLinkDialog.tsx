@@ -6,6 +6,7 @@ import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useProductLookup } from '../../../lib/stock';
 import { STOCK2_INVALIDATE } from '../../../lib/stock2';
 import { ProductPicker } from '../stock/common';
+import { t } from '../../../i18n';
 
 /**
  * "Stoğa ekle" (Kardo'nun ürün formundaki anahtarın karşılığı): hazır satılan
@@ -31,23 +32,23 @@ export function StockLinkDialog({ businessId, item, onClose }: { businessId: str
   );
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-stock-link-title">
-      <DialogTitle id="pos-stock-link-title">Stoğa ekle</DialogTitle>
+      <DialogTitle id="pos-stock-link-title">{t('Stoğa ekle')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
-          "{item.name}" her satışta seçtiğiniz stok kartından 1 birim düşsün. Maliyet ve kâr marjı kartın son alış fiyatından hesaplanır.
+          "{item.name}{t('" her satışta seçtiğiniz stok kartından 1 birim düşsün. Maliyet ve kâr marjı kartın son alış fiyatından hesaplanır.')}
         </DialogContentText>
-        {lookup.isPending ? <Loading rows={1} /> : <ProductPicker products={products} value={productId} onChange={(p) => setProductId(p?.id ?? '')} label="Stok kartı" fullWidth autoFocus />}
+        {lookup.isPending ? <Loading rows={1} /> : <ProductPicker products={products} value={productId} onChange={(p) => setProductId(p?.id ?? '')} label={t('Stok kartı')} fullWidth autoFocus />}
         {!lookup.isPending && products.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Bu işletmede stok kartı yok; önce Stok › Ürünler sayfasından ekleyin.
+            {t('Bu işletmede stok kartı yok; önce Stok › Ürünler sayfasından ekleyin.')}
           </Typography>
         )}
         <ErrorAlert error={lookup.error ?? save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!picked || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Stoğa ekle
+          {t('Stoğa ekle')}
         </Button>
       </DialogActions>
     </Dialog>
