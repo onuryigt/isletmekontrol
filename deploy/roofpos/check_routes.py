@@ -120,7 +120,7 @@ def chain(extra, trusted, probe):
         front = '{\n admin off\n persist_config off\n}\n' + front
         env = dict(os.environ, SITE_ADDRESS=f'http://kasa.example.com:{inner}', STAFF_SITE_ADDRESS='',
                    EXTRA_SITE_ADDRESSES=' '.join(f'http://{name}.roofpos.com:{inner}' for name in extra),
-                   TRUSTED_PROXY_ADDRESSES=trusted, ROOF_UPSTREAM=f'127.0.0.1:{inner}',
+                   APP_RELEASE='a1b2c3d4e5f6', TRUSTED_PROXY_ADDRESSES=trusted, ROOF_UPSTREAM=f'127.0.0.1:{inner}',
                    ROOF_STATUS_DIR=str(ROOT / 'status'), XDG_DATA_HOME=tmp, XDG_CONFIG_HOME=tmp)
         children = []
 
@@ -167,6 +167,7 @@ def test_chain():
             # The API sees the original host and the visitor, not the edge proxy or a forged header.
             assert json.loads(body) == {'host': site + '.roofpos.com', 'path': '/health/ready', 'ip': '127.0.0.9'}, body
             assert get(site, '/giris') == (200, 'APP'), site
+            assert 'window.__APP_RELEASE__="a1b2c3d4e5f6";' in get(site, '/runtime-config.js')[1], site
         assert json.loads(get('api', '/v1/me')[1])['path'] == '/v1/me'
         assert json.loads(get('status', '/ready')[1])['path'] == '/health/ready'
         assert json.loads(direct('/api/health')[1])['ip'] == '127.0.0.9'

@@ -45,6 +45,8 @@ services:
       # bu adreslerle yazar: personel adresi ayarlıysa orası, değilse APP_URL.
       APP_URL: https://${SITE_ADDRESS:?SITE_ADDRESS gerekli}
       STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-}
+      # roofpos-owner.js: yayındaki web sürümü bununla aynı değilse HQ açılmaz.
+      APP_RELEASE: ${IMAGE_TAG:-latest}
     depends_on:
       postgres:
         condition: service_healthy

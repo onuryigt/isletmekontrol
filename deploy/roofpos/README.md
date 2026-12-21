@@ -25,9 +25,15 @@ Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Ç
 node scripts/roofpos-owner.js check "$OWNER_EMAIL"
 ```
 
-`check` hem hesabı hem adresleri denetler: hq ve team dışarıdan HTTPS ile açılmalı, veritabanı hazır olmalı ve API her adresi kendi adıyla tanımalı. Biri eksikse hangisi olduğunu yazar. Migrate konteynerinin bu iki adrese HTTPS ile çıkabilmesi gerekir.
+`check` hem hesabı hem adresleri denetler. Her iki adreste:
 
-6. HQ ve Team sertifikaları, web sürümü, /api/health/ready ve gelen host eşleşiyorsa geçişi tamamlayın. Betik aynı denetimleri yineler; biri geçmezse hiçbir şey yazmaz ve eski yönetim adresi çalışmaya devam eder.
+- giriş sayfası (`/giris`) ve çağırdığı kod dosyası gelmeli,
+- `/runtime-config.js` içindeki web sürümü, migrate konteynerinin `APP_RELEASE` değeriyle aynı olmalı (`latest` kabul edilmez),
+- veritabanı hazır olmalı ve API adresi kendi adıyla tanımalı.
+
+Biri eksikse hangisi olduğunu yazar. Sahip zaten bağlıysa da aynı denetimleri yapar. Migrate konteynerinin bu iki adrese HTTPS ile çıkabilmesi gerekir. Sunucuda ayrı bir compose dosyası varsa migrate hizmetine `APP_RELEASE: ${IMAGE_TAG:-latest}` satırını ekleyin.
+
+6. HQ ve Team sertifikaları, giriş sayfası, web sürümü, /api/health/ready ve gelen host eşleşiyorsa geçişi tamamlayın. Betik aynı denetimleri yineler; biri geçmezse hiçbir şey yazmaz ve eski yönetim adresi çalışmaya devam eder.
 
 ```sh
 node scripts/roofpos-owner.js activate "$OWNER_EMAIL"

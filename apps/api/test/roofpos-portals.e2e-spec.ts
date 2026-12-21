@@ -77,6 +77,9 @@ describe('Roof POS HQ ve Team', () => {
     expect((await get('crm.justgida.com', '/platform/me', owner.token).expect(200)).body.isPlatformAdmin).toBe(true);
     expect(await bindOwner(url, owner.email, true, reachable)).toBe('HQ_TEAM_ETKIN');
     expect(await bindOwner(url, owner.email, true, reachable)).toBe('HQ_ZATEN_ETKIN');
+    // Bağlı sahipte de adresler denetlenir.
+    await expect(bindOwner(url, owner.email, false, async () => { throw Error('hazır değil'); })).rejects.toThrow('hazır değil');
+    expect(await bindOwner(url, owner.email, false, reachable)).toBe('HQ_ZATEN_ETKIN');
     await expect(bindOwner(url, second.email, true, reachable)).rejects.toThrow();
     const limited = new Client({ connectionString: testEnv().appUrl });
     await limited.connect();
@@ -85,18 +88,48 @@ describe('Roof POS HQ ve Team', () => {
     } finally { await limited.end(); }
   });
 
-  it('adres denetimi: boş 200, yanlış Host ve erişilemeyen adres kabul edilmez', async () => {
-    // Gerçek API'ye, verilen Host ile bağlanan sahte ağ.
-    const network = (hostFor: (host: string) => string) => async (url: string, init: { headers: { Origin: string } }) => {
-      const { hostname } = new URL(url);
-      const res = await request(app.getHttpServer()).get('/health/ready').set('Host', hostFor(hostname)).set('Origin', init.headers.Origin);
+  it('adres denetimi: eksik, boş ya da farklı sürümdeki web ile yanlış Host kabul edilmez', async () => {
+    const release = 'a1b2c3d4e5f6';
+    const html = '<div id="root"></div><script src="/runtime-config.js"></script><script type="module" crossorigin src="/assets/index-x1.js"></script>';
+    const reply = (text: string, type = 'text/html', status = 200) => new Response(text, { status, headers: { 'Content-Type': type } });
+    const site: Record<string, () => Response> = {
+      '/giris': () => reply(html),
+      '/assets/index-x1.js': () => reply('export {}', 'text/javascript'),
+      '/runtime-config.js': () => reply(`window.__APP_ERROR_DSN__="";window.__APP_RELEASE__="${release}";`, 'application/javascript'),
+    };
+    // Gerçek API'ye, verilen Host ile bağlanan sahte ağ. `broken` yalnız team adresini bozar.
+    const network = (hostFor: (host: string) => string, broken: typeof site = {}) => async (url: string, init: { headers?: { Origin: string } }) => {
+      const { hostname, pathname } = new URL(url);
+      if (pathname !== '/api/health/ready') return ((hostname === team && broken[pathname]) || site[pathname])();
+      const res = await request(app.getHttpServer()).get('/health/ready').set('Host', hostFor(hostname)).set('Origin', init.headers!.Origin);
       return { status: res.status, json: async () => res.body };
     };
-    await expect(verifyPortals(network(host => host))).resolves.toBeUndefined();
-    await expect(verifyPortals(network(() => 'kasa.justgida.com'))).rejects.toThrow('Host başlığı');
-    await expect(verifyPortals(network(() => hq))).rejects.toThrow('team.roofpos.com');
-    await expect(verifyPortals(async () => new Response('', { status: 200 }))).rejects.toThrow('hazır değil');
-    await expect(verifyPortals(async () => { throw new TypeError('fetch failed'); })).rejects.toThrow('hazır değil');
+    const same = (host: string) => host;
+    await expect(verifyPortals(network(same), release)).resolves.toBeUndefined();
+    await expect(verifyPortals(network(() => 'kasa.justgida.com'), release)).rejects.toThrow('Host başlığı');
+    await expect(verifyPortals(network(() => hq), release)).rejects.toThrow('team.roofpos.com');
+    for (const unknown of [undefined, '', 'latest']) await expect(verifyPortals(network(same), unknown ?? '')).rejects.toThrow('Beklenen sürüm');
+
+    const config = (text: string) => ({ '/runtime-config.js': () => reply(text, 'application/javascript') });
+    const cases: [typeof site, string][] = [
+      [{ '/giris': () => reply('') }, 'giriş sayfası'],
+      [{ '/giris': () => reply(html, 'text/html', 502) }, 'giriş sayfası'],
+      [{ '/giris': () => reply('<h1>Başka site</h1>') }, 'giriş sayfası'],
+      [{ '/giris': () => { throw new TypeError('fetch failed'); } }, 'giriş sayfası'],
+      // Eksik kod dosyasında sunucu 200 ile giriş sayfasını döndürür.
+      [{ '/assets/index-x1.js': () => reply(html) }, 'kodu yüklenmiyor'],
+      [config('window.__APP_RELEASE__="000000000000";'), 'yayında 000000000000'],
+      [config('window.__APP_RELEASE__="";'), 'yayında yok'],
+      [config(''), 'yayında yok'],
+    ];
+    for (const [broken, message] of cases) {
+      const failure = verifyPortals(network(same, broken), release);
+      await expect(failure).rejects.toThrow(message);
+      await expect(failure).rejects.toThrow(team);
+    }
+    const noApi = async (url: string, init: { headers?: { Origin: string } }) =>
+      url.endsWith('/api/health/ready') ? reply('') : network(same)(url, init);
+    await expect(verifyPortals(noApi, release)).rejects.toThrow('hazır değil');
   });
 
   it('sahip bağlıyken hiçbir kapıdan giremeyecek kişiye yetki ya da bağlantı verilmez', async () => {

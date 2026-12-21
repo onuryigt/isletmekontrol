@@ -21,14 +21,46 @@ async function probe(portal, origin, fetcher) {
   }
 }
 
+async function page(host, path, fetcher) {
+  try {
+    const res = await fetcher(`https://${host}${path}`, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+    return { ok: res.status === 200, type: res.headers.get('content-type') || '', text: await res.text() };
+  } catch {
+    return { ok: false, type: '', text: '' };
+  }
+}
+
+/**
+ * Sahip bağlanınca eski yönetim adresi kapanır; yeni adreste giriş ekranı da
+ * açılmalı. Giriş sayfası uygulamanın kendisi olmalı, çağırdığı kod dosyası
+ * gelmeli ve web sürümü bu betiğin sürümüyle aynı olmalı.
+ */
+async function verifyWeb(host, release, fetcher) {
+  const login = await page(host, '/giris', fetcher);
+  const bundle = /<script[^>]+src="(\/assets\/[^"]+\.js)"/.exec(login.text)?.[1];
+  if (!login.ok || !login.type.includes('text/html') || !login.text.includes('id="root"') ||
+      !login.text.includes('src="/runtime-config.js"') || !bundle) {
+    throw Error(`${host} giriş sayfası açılmıyor ya da eksik. Değişiklik yapılmadı.`);
+  }
+  // Eksik dosyada sunucu HTML döndürebilir; türü de denetlenir.
+  const code = await page(host, bundle, fetcher);
+  if (!code.ok || !code.type.includes('javascript') || !code.text) throw Error(`${host} giriş sayfasının kodu yüklenmiyor. Değişiklik yapılmadı.`);
+  const config = await page(host, '/runtime-config.js', fetcher);
+  const live = config.ok && /window\.__APP_RELEASE__="([^"]*)"/.exec(config.text)?.[1];
+  if (live !== release) throw Error(`${host} web sürümü farklı (beklenen ${release}, yayında ${live || 'yok'}). Değişiklik yapılmadı.`);
+}
+
 /**
  * İki adres gerçekten bu API'ye, doğru Host başlığıyla ulaşıyor mu. Yalnız 200
  * yetmez: adı tanımayan vekil boş gövdeyle 200 döner. API kendi kökenini kabul
  * edip ötekini PORTAL_DENIED ile reddediyorsa adresi doğru tanımış demektir.
  */
-async function verifyPortals(fetcher = fetch) {
+async function verifyPortals(fetcher = fetch, release = process.env.APP_RELEASE) {
+  // "latest" sürüm değildir: eski imaj da aynı adı taşır.
+  if (!release || release === 'latest') throw Error('Beklenen sürüm bilinmiyor (APP_RELEASE). Değişiklik yapılmadı.');
   for (const portal of PORTALS) {
     const host = `${portal}.roofpos.com`;
+    await verifyWeb(host, release, fetcher);
     const own = await probe(portal, `https://${host}`, fetcher);
     if (own.status !== 200 || own.body?.status !== 'ok' || own.body?.database !== 'ok') {
       throw Error(`${host} hazır değil (DNS, TLS ya da vekil). Değişiklik yapılmadı.`);
@@ -75,10 +107,10 @@ async function bindOwner(databaseUrl, email, apply = false, verify = verifyPorta
     return 'HQ_TEAM_ETKIN';
   });
   const state = await bind(false);
-  if (state === 'HQ_ZATEN_ETKIN') return state;
-  // Ağ denetimi işlemin dışında: tablo kilidi yanıt beklerken tutulmaz.
+  // Ağ denetimi işlemin dışında: tablo kilidi yanıt beklerken tutulmaz. Sahip
+  // zaten bağlıysa da koşar; `check` çalışan kurulumu da denetler.
   await verify();
-  return apply ? bind(true) : state;
+  return apply && state !== 'HQ_ZATEN_ETKIN' ? bind(true) : state;
 }
 
 /** Geri dönüş: e-posta bağlı sahiple aynı olmalı. Kişi ve rol kayıtlarına dokunmaz. */
