@@ -6,6 +6,7 @@ import {
   Card,
   CardActions,
   CardContent,
+  Checkbox,
   Chip,
   Dialog,
   DialogActions,
@@ -13,6 +14,7 @@ import {
   DialogTitle,
   FormControlLabel,
   Grid,
+  LinearProgress,
   Link,
   MenuItem,
   Stack,
@@ -39,7 +41,7 @@ import { useAccess } from '../../lib/session';
 import { overrideCountByMember, useAccountOverrides } from '../../lib/phase54';
 import type { AccountOverride } from '../../api/phase54';
 import { posRolePresets } from '../pos/rolePresets';
-import { copyPermissions, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf } from './roleInsights';
+import { copyPermissions, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, toggleGroup } from './roleInsights';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
 export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permissions' | 'role'> | undefined): Scope[] {
@@ -124,7 +126,7 @@ export function RolesPage() {
                     )}
                     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
                       <Chip size="small" label={`${count} kişi`} />
-                      <Chip size="small" variant="outlined" label={role.isOwner ? 'Bütün izinler' : `${role.permissions.length} izin`} />
+                      <Chip size="small" variant="outlined" label={role.isOwner ? 'Bütün izinler' : catalog.data ? `${role.permissions.length}/${catalog.data.length} izin` : `${role.permissions.length} izin`} />
                     </Stack>
                     {!role.isOwner && role.permissions.length > 0 && (
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
@@ -248,12 +250,29 @@ export function RoleDialog({
       .map(([permission, scope]) => ({ permission, scope })),
   });
   const save = useAccountMutation<void>((api) => (role ? api.patch(`/roles/${role.id}`, payload()) : api.post('/roles', payload())), ['roles', 'access']);
-  const chosen = Object.values(perms).filter(Boolean).length;
+  const chosen = catalog.filter((d) => perms[d.key]).length;
   const nameOk = name.trim().length >= 2;
+  const [query, setQuery] = useState('');
+  const optionsOf = (def: PermissionDef) => scopeOptions(def, access);
+  const visibleGroups = groupCatalog(catalog)
+    .map(([group, defs]) => [group, defs.filter((d) => matchesPermission(d, query))] as const)
+    .filter(([, defs]) => defs.length > 0);
+  const percent = catalog.length ? Math.round((chosen * 100) / catalog.length) : 0;
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{role ? `${role.name} rolünü düzenle` : 'Yeni rol'}</DialogTitle>
+      <Box sx={{ px: 3, pb: 1.5 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 0.5 }}>
+          <Typography variant="body2" color="text.secondary" aria-live="polite" data-testid="role-perm-counter">
+            {chosen}/{catalog.length} izin açık
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            %{percent}
+          </Typography>
+        </Stack>
+        <LinearProgress variant="determinate" value={percent} aria-label={`Açık izin oranı: ${chosen}/${catalog.length}`} />
+      </Box>
       <DialogContent dividers>
         <ErrorAlert error={save.error} />
         <Stack spacing={2}>
@@ -276,13 +295,48 @@ export function RoleDialog({
           <TextField label="Rol adı" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!role} error={save.isError && !nameOk} />
           <TextField label="Açıklama (isteğe bağlı)" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={2} />
           <Typography variant="body2" color="text.secondary">
-            Her izin için kapsam seçin. "Yok" seçili izinler bu role verilmez. Kendi sahip olmadığınız bir izni veya kapsamı başkasına veremezsiniz.
+            Her izin için kapsam seçin. "Yok" seçili izinler bu role verilmez. Kendi sahip olmadığınız bir izni veya kapsamı başkasına veremezsiniz. Grup başındaki kutu, gruptaki
+            bütün izinleri verebileceğiniz en geniş kapsamla açar ya da hepsini kapatır.
           </Typography>
-          {groupCatalog(catalog).map(([group, defs]) => (
-            <Box key={group}>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                {group}
-              </Typography>
+          <TextField
+            size="small"
+            label="İzin ara"
+            placeholder="Ör. indirim, vardiya, stok"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 60 } }}
+          />
+          {visibleGroups.length === 0 && (
+            <Typography variant="body2" color="text.secondary" role="status">
+              Aramaya uyan izin yok.
+            </Typography>
+          )}
+          {visibleGroups.map(([group, defs]) => {
+            const st = groupState(defs, perms, optionsOf);
+            return (
+            <Box key={group} component="section" aria-label={`${group} izinleri`}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
+                <Typography variant="subtitle2" component="h3">
+                  {group}{' '}
+                  <Typography component="span" variant="caption" color="text.secondary">
+                    {st.on}/{st.total}
+                  </Typography>
+                </Typography>
+                <FormControlLabel
+                  labelPlacement="start"
+                  label={<Typography variant="body2">Tümünü seç</Typography>}
+                  disabled={st.editable === 0}
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={st.all}
+                      indeterminate={!st.all && st.some}
+                      onChange={(e) => setPerms((p) => toggleGroup(defs, p, optionsOf, e.target.checked))}
+                      slotProps={{ input: { 'aria-label': `${group}: tümünü seç` } }}
+                    />
+                  }
+                />
+              </Stack>
               <Stack spacing={1}>
                 {defs.map((def) => {
                   const options = scopeOptions(def, access);
@@ -312,13 +366,11 @@ export function RoleDialog({
                 })}
               </Stack>
             </Box>
-          ))}
+            );
+          })}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Typography variant="body2" color="text.secondary" sx={{ mr: 'auto', pl: 2 }}>
-          {chosen} izin seçili
-        </Typography>
         <Button onClick={onClose}>Vazgeç</Button>
         <Button variant="contained" disabled={save.isPending || !nameOk} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           Kaydet
