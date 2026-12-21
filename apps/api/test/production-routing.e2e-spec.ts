@@ -123,7 +123,7 @@ describe('üretim: rota, adım ilerletme, başka şubeye üretim, menüden reçe
   it('iş emri adımları sırayla ilerler; bitmeyen adımla tamamlanmaz; olaylar değiştirilemez', async () => {
     const wo = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, lineId: firin, plannedDate: today(), quantity: 4 }).expect(201)).body;
     const id = wo.order.id;
-    expect(wo.order.steps).toEqual({ total: 3, closed: 0, current: 'Yoğurma' });
+    expect(wo.order.steps).toMatchObject({ total: 3, closed: 0, current: 'Yoğurma', diffMinutes: null });
     expect(wo.steps.map((s: any) => [s.stepNo, s.line?.name ?? null, s.plannedMinutes, s.status, s.actions])).toEqual([
       [1, 'Hamur hattı', 70, 'PENDING', []],
       [2, 'Fırın', 80, 'PENDING', []],
@@ -152,7 +152,7 @@ describe('üretim: rota, adım ilerletme, başka şubeye üretim, menüden reçe
     const last = await api(A).post(`/production/work-orders/${id}/steps/3/done`).send({ note: 'Tamam' }).expect(201);
     expect(last.body.steps.map((s: any) => s.status)).toEqual(['DONE', 'SKIPPED', 'DONE']);
     expect(last.body.steps[0].actualMinutes).toBe(0);
-    expect(last.body.order.steps).toEqual({ total: 3, closed: 3, current: null });
+    expect(last.body.order.steps).toMatchObject({ total: 3, closed: 3, current: null });
     const done = await api(A).post(`/production/work-orders/${id}/complete`).send({}).expect(201);
     expect(done.body.order.status).toBe('COMPLETED');
     expect(done.body.events.map((e: any) => e.type)).toEqual(['CREATE', 'START', 'STEP_START', 'RECORD', 'STEP_DONE', 'STEP_SKIP', 'STEP_START', 'STOP', 'START', 'STEP_DONE', 'COMPLETE']);
@@ -192,6 +192,50 @@ describe('üretim: rota, adım ilerletme, başka şubeye üretim, menüden reçe
     expect(ok.body.recipe.steps).toHaveLength(2);
   });
 
+  it('adımın gerçek süresinden duraklama düşülür; plan–gerçek farkı ve rota farkı', async () => {
+    const wo = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, lineId: firin, plannedDate: today(), quantity: 2 }).expect(201)).body.order;
+    await api(A).post(`/production/work-orders/${wo.id}/start`).send({}).expect(201);
+    await api(A).post(`/production/work-orders/${wo.id}/steps/1/start`).send({}).expect(201);
+    // Adım 60 dk önce başlamış; arada 30 dk iş emri durmuş gibi (olay günlüğüne yalnız eklenir).
+    const acc = await db.query(`SELECT account_id FROM production_work_orders WHERE id = $1`, [wo.id]);
+    await db.query(`UPDATE production_work_order_steps SET started_at = now() - interval '60 minutes' WHERE work_order_id = $1 AND step_no = 1`, [wo.id]);
+    for (const [type, back] of [
+      ['STOP', 50],
+      ['START', 20],
+    ] as const) {
+      await db.query(`INSERT INTO production_work_order_events (id, account_id, work_order_id, type, by_name, at) VALUES (gen_random_uuid(), $1, $2, $3, 'Deneme', now() - ($4 || ' minutes')::interval)`, [acc.rows[0].account_id, wo.id, type, String(back)]);
+    }
+    const live = await api(A).get(`/production/work-orders/${wo.id}`).expect(200);
+    expect(live.body.steps[0]).toMatchObject({ live: true, actualMinutes: 30, pausedMinutes: 30 });
+    const done = await api(A).post(`/production/work-orders/${wo.id}/steps/1/done`).send({}).expect(201);
+    const s1 = done.body.steps[0];
+    expect(s1).toMatchObject({ status: 'DONE', actualMinutes: 30, pausedMinutes: 30, live: false });
+    expect(s1.diffMinutes).toBe(30 - s1.plannedMinutes);
+    expect(done.body.order.steps).toMatchObject({ plannedMinutes: s1.plannedMinutes, actualMinutes: 30, diffMinutes: 30 - s1.plannedMinutes });
+    const xlsx = await api(A).get('/production/work-orders/export').query({ format: 'csv' }).expect(200);
+    expect(xlsx.text).toContain('Süre farkı (dk)');
+
+    // Sürüm geçmişinde rota farkı satır satır.
+    const v = (await api(A).get(`/production/recipes/${recipeId}/versions`).expect(200)).body.items;
+    const withSteps = v.filter((x: any) => x.steps);
+    const ilk = withSteps[withSteps.length - 1];
+    expect(ilk.stepChanges.map((c: any) => [c.kind, c.name])).toEqual([['added', 'Tek adım']]);
+    const ikinci = withSteps[withSteps.length - 2];
+    expect(ikinci.stepChanges).toEqual([
+      { kind: 'added', name: 'Yoğurma', details: ['1. sıra', '25 dk', 'hat Hamur hattı'] },
+      { kind: 'added', name: 'Pişirme', details: ['2. sıra', '35 dk', 'hat Fırın'] },
+      { kind: 'removed', name: 'Tek adım', details: ['1. sıradaydı'] },
+    ]);
+    const pending = (
+      await api(A)
+        .post(`/production/recipes/${recipeId}/versions`)
+        .send({ yieldQuantity: 2, lines: [{ productId: un, quantity: 2, unitId: unit.kg }], steps: [{ name: 'Yoğurma', lineId: hamurHatti, minutes: 20 }, { name: 'Pişirme', lineId: firin, minutes: 35 }], note: 'Yoğurma kısaldı' })
+        .expect(201)
+    ).body.items[0];
+    expect(pending.stepChanges).toEqual([{ kind: 'changed', name: 'Yoğurma', details: ['süre 25 → 20 dk'] }]);
+    await api(manager).post(`/production/versions/${pending.id}/reject`).send({ note: 'Gerek yok' }).expect(201);
+  });
+
   it('ürün başka şubenin deposuna doğrudan girer; geri alma oradan çıkarır', async () => {
     const kadikoy = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
     const kWh = (await api(A).post('/stock/warehouses').send({ branchId: kadikoy, name: 'Kadıköy depo' }).expect(201)).body.id;
@@ -222,6 +266,11 @@ describe('üretim: rota, adım ilerletme, başka şubeye üretim, menüden reçe
     const raw = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Ham', unitId: unit.kg, type: 'RAW' }).expect(201)).body.id;
     await api(A).post('/production/recipes/from-menu').send({ menuRecipeId: menu, stockProductId: raw, portionsPerBatch: 10 }).expect(400);
     await api(A).post('/production/recipes/from-menu').send({ menuRecipeId: recipeId, stockProductId: dilim, portionsPerBatch: 10 }).expect(400);
+    const opts = await api(A).get('/production/recipes/from-menu/options').query({ businessId: A.businessId }).expect(200);
+    expect(opts.body).toMatchObject({ canCreate: true, canLink: true });
+    expect(opts.body.menus.map((m: any) => m.name)).toContain('Kek dilimi');
+    expect(opts.body.menus.find((m: any) => m.name === 'Kek dilimi').lines).toEqual([expect.objectContaining({ productName: 'Un', quantity: 100, unit: 'g' })]);
+    expect(opts.body.cards.map((c: any) => c.name)).toEqual(['Hazır kek dilimi']);
     const made = await api(A).post('/production/recipes/from-menu').send({ menuRecipeId: menu, stockProductId: dilim, portionsPerBatch: 10, linkMenu: true }).expect(201);
     expect(made.body).toMatchObject({ yieldQuantity: 10, linked: true });
     const semi = await db.query(`SELECT r.kind, r.yield_quantity::float8 AS y, r.explode_on_sale AS e, l.base_quantity::float8 AS b FROM stock_recipes r JOIN stock_recipe_lines l ON l.recipe_id = r.id WHERE r.id = $1`, [made.body.id]);
@@ -229,6 +278,8 @@ describe('üretim: rota, adım ilerletme, başka şubeye üretim, menüden reçe
     const menuLines = await db.query(`SELECT product_id, base_quantity::float8 AS b FROM stock_recipe_lines WHERE recipe_id = $1 AND option_id IS NULL`, [menu]);
     expect(menuLines.rows).toEqual([{ product_id: dilim, b: 1 }]);
     await api(A).post('/production/recipes/from-menu').send({ menuRecipeId: menu, stockProductId: dilim, portionsPerBatch: 10 }).expect(400);
+    const after = await api(A).get('/production/recipes/from-menu/options').query({ businessId: A.businessId }).expect(200);
+    expect(after.body.cards).toEqual([]);
     // Yeni reçeteden iş emri açılır ve üretilir.
     const wo = (await api(A).post('/production/work-orders').send({ recipeId: made.body.id, sourceWarehouseId: merkez, plannedDate: today(), quantity: 20 }).expect(201)).body.order;
     await api(A).post(`/production/work-orders/${wo.id}/start`).send({}).expect(201);

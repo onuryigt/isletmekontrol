@@ -12,7 +12,7 @@ import { STOCK_INVALIDATE, stockQs } from './stock';
 export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 export type RequestFilter = RequestStatus | 'OPEN' | 'ALL';
 export type OrderStatus = 'DRAFT' | 'APPROVED' | 'SENT' | 'PARTIAL' | 'RECEIVED' | 'CLOSED' | 'CANCELLED';
-export type OrderFilter = OrderStatus | 'OPEN' | 'OVERDUE' | 'UNMATCHED' | 'ALL';
+export type OrderFilter = OrderStatus | 'OPEN' | 'OVERDUE' | 'UNMATCHED' | 'TO_RECEIVE' | 'ALL';
 export type CompareFlag = 'QTY' | 'PRICE' | 'NOT_ORDERED' | 'NOT_INVOICED';
 
 export interface PurchaseSettings {
@@ -38,6 +38,7 @@ export interface PurchaseSupplier {
   name: string;
   businessId: string;
   email: string | null;
+  phone?: string | null;
   schedule: SupplierSchedule | null;
 }
 

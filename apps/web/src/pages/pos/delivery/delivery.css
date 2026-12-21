@@ -68,6 +68,10 @@
 .p7 .cancelled {background:var(--critSoft);color:var(--crit)}
 .p7.kiosk {display:grid;align-content:center;gap:20px;text-align:center;justify-items:center}
 .p7.kiosk img {width:min(92vw,920px);height:56dvh;object-fit:contain}
+.p7.kiosk video {width:min(92vw,920px);height:56dvh;object-fit:contain}
+.p7.kiosk .kiosk-product {margin:0;display:grid;gap:12px;justify-items:center}
+.p7.kiosk .kiosk-product img {height:48dvh}
+.p7.kiosk .kiosk-product figcaption {font-size:clamp(24px,4vw,44px);display:flex;gap:16px;align-items:baseline}
 .p7.kiosk .card {width:min(100%,560px);padding:32px}
 .p7.kiosk button {min-height:64px;font-size:22px}
 .p7.kiosk h2 {font-size:clamp(30px,6vw,58px)}

@@ -115,6 +115,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/finans/fatura-kalemleri': 'Fatura satırlarında ürün ve fiyat araması',
   [EBELGE_PATHS.incoming]: 'Gelen ve giden e-Fatura, e-Arşiv belgeleri',
   [EBELGE_PATHS.matches]: 'Fatura kalemlerini stok ürünleriyle eşleyin',
+  [EBELGE_PATHS.batch]: 'Birden çok fatura belgesini birlikte okutun, onaylayın',
   '/panel/finans/kdv-raporlari': 'Dönemsel KDV özetleri',
   '/panel/finans/etiketler': 'Gelir ve gider etiketleri',
 
@@ -181,6 +182,8 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/yenilikler': 'Yeni özellikler ve değişiklikler',
   '/panel/yardim': 'Sık sorulan sorular ve yardım makaleleri',
   '/panel/destek': 'Destek ekibine talep açın, yanıtları izleyin',
+  '/panel/oneriler': 'Ürün ekibine öneri yazın, durumunu izleyin',
+  '/panel/sube-yazismalari': 'Genel merkez ile şube arasında okundu bilgili yazışma',
   '/panel/indirme': 'Kasa, personel ve telefon uygulamalarını indirin',
 };
 

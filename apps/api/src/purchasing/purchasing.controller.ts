@@ -7,6 +7,8 @@ import { CurrentAccess } from '../common/decorators';
 import type { ExportFile } from '../stock/stock-products.service';
 import { PurchasingInsightsService } from './purchasing-insights.service';
 import {
+  StockRequestOrderDto,
+  UnmatchQueryDto,
   CloseOrderDto,
   CreateOrderDto,
   CreateRequestDto,
@@ -170,8 +172,8 @@ export class PurchasingController {
   }
 
   @Delete('matches/:id')
-  unmatch(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.purchasing.unmatch(access, id);
+  unmatch(@CurrentAccess() access: Access, @Id() id: string, @Query() q: UnmatchQueryDto) {
+    return this.purchasing.unmatch(access, id, q);
   }
 
   // --- Öneri ve karne ---
@@ -184,6 +186,11 @@ export class PurchasingController {
   @Post('suggestions/order')
   fromSuggestions(@CurrentAccess() access: Access, @Body() dto: SuggestionOrderDto) {
     return this.insights.orderFromSuggestions(access, dto);
+  }
+
+  @Post('orders/from-stock-requests')
+  fromStockRequests(@CurrentAccess() access: Access, @Body() dto: StockRequestOrderDto) {
+    return this.insights.orderFromStockRequests(access, dto);
   }
 
   @Get('summary')

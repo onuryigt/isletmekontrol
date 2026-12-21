@@ -11,7 +11,7 @@ export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-u
 
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 export type AiFeature = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
-export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY';
+export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE';
 
 export interface AiModel {
   key: string;
@@ -114,27 +114,64 @@ export interface AiMessage {
   rating?: 1 | -1 | null;
 }
 
+/** s-ai: konuşma konu sekmeleri (hazır soru kategorileri + Genel). */
+export type ConversationTopic = AiCategory | 'GENERAL';
+export const TOPIC_LABEL: Record<ConversationTopic, string> = {
+  SALES: 'Satış ve ürünler',
+  FINANCE: 'Gelir ve gider',
+  STAFF: 'Personel',
+  OPERATIONS: 'Operasyon',
+  GENERAL: 'Genel',
+};
+export const TOPIC_KEYS = Object.keys(TOPIC_LABEL) as ConversationTopic[];
+
 export interface AiConversationRow {
   id: string;
   title: string;
   model: string | null;
+  topic: ConversationTopic;
+  archivedAt: string | null;
   messageCount: number;
   creditsUsed: number;
   lastMessageAt: string;
   createdAt: string;
 }
 
+export interface AiConversationList {
+  retentionDays: number;
+  topics: { key: ConversationTopic; label: string; count: number }[];
+  archivedCount: number;
+  items: AiConversationRow[];
+}
+
 export interface AiConversation {
   id: string;
   title: string;
   model: string | null;
+  topic?: ConversationTopic;
+  archivedAt?: string | null;
   creditsUsed: number;
   lastMessageAt: string;
   messages: AiMessage[];
 }
 
+/** s-ai: sohbete yüklenen faturadan taslak. */
+export interface InvoiceDraftResponse {
+  conversation: { id: string; title: string; topic: ConversationTopic };
+  messages: AiMessage[];
+  via: 'XML' | 'READER';
+  result: { status: 'APPLIED' | 'FAILED'; invoiceId?: string; path?: string | null; notes?: string[]; error?: string };
+}
+
+/** s-ai: faturadan taslak için kabul edilen dosyalar (okuyucu ve e-Fatura XML). */
+export const INVOICE_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.xml,image/jpeg,image/png,image/webp,application/pdf,text/xml,application/xml';
+export function isInvoiceFile(f: { name: string; type?: string }): boolean {
+  const n = f.name.toLowerCase();
+  return /\.(jpe?g|png|webp|pdf|xml)$/.test(n) || /^(image\/(jpeg|png|webp)|application\/pdf|(text|application)\/xml)$/.test(f.type ?? '');
+}
+
 export interface AskResponse {
-  conversation: { id: string; title: string };
+  conversation: { id: string; title: string; topic?: ConversationTopic };
   messages: AiMessage[];
   credits: number;
   balance: AiBalance;
@@ -237,6 +274,7 @@ export const KIND_LABEL: Record<AiCreditKind, string> = {
   USAGE: 'Kullanım',
   ADJUSTMENT: 'Düzeltme',
   EXPIRY: 'Süresi dolan',
+  PURCHASE: 'Satın alınan paket',
 };
 
 // ---------------------------------------------------------------------------
@@ -244,8 +282,13 @@ export const KIND_LABEL: Record<AiCreditKind, string> = {
 // ---------------------------------------------------------------------------
 
 export const useAiOverview = (enabled = true) => useAccountQuery<AiOverview>('ai', '/ai', enabled);
-export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest' }, enabled = true) =>
-  useAccountQuery<{ retentionDays: number; items: AiConversationRow[] }>('ai-conversations', `/ai/conversations${qs(f)}`, enabled, [f.q ?? '', f.sort ?? 'newest']);
+export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest'; topic?: ConversationTopic; archived?: boolean }, enabled = true) =>
+  useAccountQuery<AiConversationList>(
+    'ai-conversations',
+    `/ai/conversations${qs({ q: f.q, sort: f.sort, topic: f.topic, archived: f.archived ? '1' : undefined })}`,
+    enabled,
+    [f.q ?? '', f.sort ?? 'newest', f.topic ?? '', f.archived ? '1' : '0'],
+  );
 export const useConversation = (id: string | null) => useAccountQuery<AiConversation>('ai-conversation', `/ai/conversations/${id}`, !!id, [id]);
 
 export interface UsageFilter {
@@ -459,6 +502,9 @@ export interface OwnKeyActive {
   statusLabel?: string;
 }
 
+export type OwnKeyTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
+export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: 'Asistan soruları', INVOICE_READ: 'Fatura okuma', SHIFT_EXPLAIN: 'Vardiya açıklaması' };
+
 export interface OwnKeyProvider {
   provider: OwnKeyProviderId;
   label: string;
@@ -471,6 +517,8 @@ export interface OwnKeyProvider {
   configured: boolean;
   hint: string | null;
   model: string | null;
+  /** Görev başına model; boş görev ana modeli kullanır. */
+  taskModels?: Partial<Record<OwnKeyTask, string>>;
   active: boolean;
   status: OwnKeyStatus | null;
   statusLabel: string;

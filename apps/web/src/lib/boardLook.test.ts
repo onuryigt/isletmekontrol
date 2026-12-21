@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { contrastRatio, POS_BOARD_COLORS } from '../design/tokens';
-import { badgeFor, badgesOf, colorProblem, DEFAULT_BADGES, dominantFromPixels, MIN_CONTRAST, paletteOf, sampleColumns, suggestColors } from './boardLook';
+import { SOUNDS, SOUND_PATTERNS, soundLength, badgeFor, badgesOf, colorProblem, DEFAULT_BADGES, dominantFromPixels, MIN_CONTRAST, paletteOf, sampleColumns, suggestColors } from './boardLook';
 
 it('palet: özel renk yoksa tema, geçersizse yine tema', () => {
   expect(paletteOf({ theme: 'LIGHT' })).toEqual({ bg: POS_BOARD_COLORS.LIGHT.bg, ink: POS_BOARD_COLORS.LIGHT.ink, ready: POS_BOARD_COLORS.LIGHT.ready });
@@ -58,4 +58,17 @@ it('önizleme örnek verisi masa adı ve paket kipine uyar', () => {
   expect(sampleColumns({ deliveryMode: 'STRIP' }).delivery?.[0].channel).toBe('DELIVERY');
   expect(sampleColumns({ deliveryMode: 'HIDDEN' }).ready.some(e => e.channel === 'DELIVERY')).toBe(false);
   expect(sampleColumns({}).ready.some(e => e.channel === 'DELIVERY')).toBe(true);
+});
+
+describe('k-cihaz: numaratör sesleri', () => {
+  it('en az 8 ses var, her sesin deseni ve adı tanımlı, çalış süresi 2 sn altında', () => {
+    const kinds = Object.keys(SOUNDS);
+    expect(kinds.length).toBeGreaterThanOrEqual(8);
+    expect(Object.keys(SOUND_PATTERNS).sort()).toEqual([...kinds].sort());
+    for (const k of kinds) {
+      const len = soundLength(k as keyof typeof SOUNDS);
+      expect(len).toBeGreaterThan(0);
+      expect(len).toBeLessThan(2);
+    }
+  });
 });

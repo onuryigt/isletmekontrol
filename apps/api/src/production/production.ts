@@ -254,3 +254,69 @@ export function daysBetween(start: string, end: string): string[] {
   }
   return out;
 }
+
+/**
+ * Adımın çalışılan süresi: başlangıç–bitiş aralığından iş emrinin durduğu
+ * aralıklar (STOP → sonraki START; START yoksa bitişe kadar) düşülür.
+ * Dakika, yuvarlanmış. `paused` düşülen dakikadır.
+ */
+export function workedMinutes(start: Date, end: Date, events: readonly { type: string; at: Date }[]): { worked: number; paused: number } {
+  const s = start.getTime();
+  const e = Math.max(s, end.getTime());
+  let pausedMs = 0;
+  let stopAt: number | null = null;
+  const sorted = [...events].filter((x) => x.type === 'STOP' || x.type === 'START').sort((a, b) => a.at.getTime() - b.at.getTime());
+  const add = (from: number, to: number) => {
+    const a = Math.max(from, s);
+    const b = Math.min(to, e);
+    if (b > a) pausedMs += b - a;
+  };
+  for (const ev of sorted) {
+    const t = ev.at.getTime();
+    if (ev.type === 'STOP' && stopAt === null) stopAt = t;
+    else if (ev.type === 'START' && stopAt !== null) {
+      add(stopAt, t);
+      stopAt = null;
+    }
+  }
+  if (stopAt !== null) add(stopAt, e);
+  const paused = Math.round(pausedMs / 60_000);
+  return { worked: Math.max(0, Math.round((e - s) / 60_000) - paused), paused };
+}
+
+export type StepChangeKind = 'added' | 'removed' | 'changed';
+export interface StepChange {
+  kind: StepChangeKind;
+  name: string;
+  /** Değişen alanlar: "süre 30 → 25 dk", "hat Fırın → yok", "sıra 2 → 3". */
+  details: string[];
+}
+
+/**
+ * İki rota arasındaki fark, adım adıyla eşleştirilerek (büyük/küçük harf
+ * duyarsız). Aynı kalan adım listeye girmez. `lineName` hat kimliğini ada çevirir.
+ */
+export function stepDiff(before: readonly RouteStep[], after: readonly RouteStep[], lineName: (id: string | null) => string): StepChange[] {
+  const key = (n: string) => n.trim().toLocaleLowerCase('tr');
+  const old = new Map(before.map((s) => [key(s.name), s]));
+  const seen = new Set<string>();
+  const out: StepChange[] = [];
+  for (const s of after) {
+    const k = key(s.name);
+    const prev = old.get(k);
+    seen.add(k);
+    if (!prev) {
+      out.push({ kind: 'added', name: s.name, details: [`${s.stepNo}. sıra`, `${s.minutes} dk`, ...(s.setupMinutes ? [`hazırlık ${s.setupMinutes} dk`] : []), `hat ${lineName(s.lineId)}`] });
+      continue;
+    }
+    const d: string[] = [];
+    if (prev.stepNo !== s.stepNo) d.push(`sıra ${prev.stepNo} → ${s.stepNo}`);
+    if (prev.minutes !== s.minutes) d.push(`süre ${prev.minutes} → ${s.minutes} dk`);
+    if ((prev.setupMinutes ?? 0) !== (s.setupMinutes ?? 0)) d.push(`hazırlık ${prev.setupMinutes ?? 0} → ${s.setupMinutes ?? 0} dk`);
+    if ((prev.lineId ?? null) !== (s.lineId ?? null)) d.push(`hat ${lineName(prev.lineId)} → ${lineName(s.lineId)}`);
+    if (prev.name !== s.name) d.push(`ad "${prev.name}" → "${s.name}"`);
+    if (d.length) out.push({ kind: 'changed', name: s.name, details: d });
+  }
+  for (const s of before) if (!seen.has(key(s.name))) out.push({ kind: 'removed', name: s.name, details: [`${s.stepNo}. sıradaydı`] });
+  return out;
+}

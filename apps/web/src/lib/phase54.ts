@@ -182,7 +182,28 @@ export const SUPPORT_CATEGORY_OPTIONS: { value: string; label: string; hint: str
   { value: 'FEATURE', label: 'Yeni özellik isteği', hint: 'Olmasını istediğiniz bir şey.' },
   { value: 'BILLING', label: 'Muhasebe ve ödeme', hint: 'Abonelik, fatura ve ödeme.' },
 ];
-export const SUPPORT_STATUS_LABEL: Record<string, string> = { OPEN: 'Açık', ANSWERED: 'Yanıtlandı', CLOSED: 'Kapandı' };
+export const SUPPORT_STATUS_LABEL: Record<string, string> = { OPEN: 'Açık', ANSWERED: 'Yanıtlandı', CLOSED: 'Kapandı', CANCELLED: 'İptal edildi' };
+
+/** Dakikayı kısa süreye çevirir: 45 → "45 dk", 135 → "2 sa 15 dk", 3000 → "2 gün 2 sa". */
+export function durationText(min: number): string {
+  if (min < 60) return `${Math.max(0, Math.round(min))} dk`;
+  if (min < 1440) {
+    const h = Math.floor(min / 60);
+    const m = Math.round(min % 60);
+    return m ? `${h} sa ${m} dk` : `${h} sa`;
+  }
+  const d = Math.floor(min / 1440);
+  const h = Math.floor((min % 1440) / 60);
+  return h ? `${d} gün ${h} sa` : `${d} gün`;
+}
+
+/** Yanıt süresi göstergesinin metni; gösterilecek bir şey yoksa null. */
+export function timingText(t: { firstReplyMinutes: number | null; waitingMinutes: number | null; targetMinutes: number; overdue: boolean } | undefined): string | null {
+  if (!t) return null;
+  if (t.firstReplyMinutes !== null) return `İlk yanıt ${durationText(t.firstReplyMinutes)}${t.overdue ? ` (hedef ${durationText(t.targetMinutes)})` : ''}`;
+  if (t.waitingMinutes !== null) return `${durationText(t.waitingMinutes)} yanıt bekliyor${t.overdue ? ` · hedef ${durationText(t.targetMinutes)} aşıldı` : ` · hedef ${durationText(t.targetMinutes)}`}`;
+  return null;
+}
 export const SUPPORT_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,application/pdf';
 export function useSupportLimitMb() {
   const limits = useAccountQuery<{ supportFileMb: number }>('support-limits', '/support/limits');

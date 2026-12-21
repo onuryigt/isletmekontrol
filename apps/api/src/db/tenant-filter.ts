@@ -208,6 +208,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockTransferPhoto: 'accountId',
   StockProductRequest: 'accountId',
   StockProductRequestLine: 'accountId',
+  StockProductRequestShipment: 'accountId',
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',
@@ -222,6 +223,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PurchaseReceipt: 'accountId',
   PurchaseReceiptLine: 'accountId',
   PurchaseInvoiceMatch: 'accountId',
+  PurchaseInvoiceStockGuard: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
@@ -229,6 +231,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   SupportTicket: 'accountId',
   SupportMessage: 'accountId',
   SupportAttachment: 'accountId',
+  HqConversation: 'accountId',
+  HqMessage: 'accountId',
+  ProductFeedback: 'accountId',
   BranchWorkingHours: 'accountId',
   HrScoreSettings: 'accountId',
   EInvoiceSettings: 'accountId',
@@ -371,6 +376,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // rapor3: kişinin rapor kısayolları ve şube royalty oranları.
   ReportShortcut: 'accountId',
   BranchRoyaltyRate: 'accountId',
+  // s-rapor: paket platformu hakedişleri (elle girilir).
+  ChannelSettlement: 'accountId',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',
@@ -392,6 +399,19 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosAccountingMapping: 'accountId',
   PosAccountingRun: 'accountId',
   PosAccountingTransfer: 'accountId',
+  // Kapanış turu (k-fatura): toplu fatura okuma.
+  InvoiceReadBatch: 'accountId',
+  InvoiceReadItem: 'accountId',
+  // Müşteri uygulaması (k-mobil).
+  MobileContent: 'accountId',
+  MobileMemberSession: 'accountId',
+  MobileLoginCode: 'accountId',
+  MobilePushKey: 'accountId',
+  MobilePushSubscription: 'accountId',
+  MobilePushCampaign: 'accountId',
+  MobilePushDelivery: 'accountId',
+  MobilePointGift: 'accountId',
+  MobilePayment: 'accountId',
   // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı.
   TrainingCourse: 'accountId',
   TrainingLesson: 'accountId',

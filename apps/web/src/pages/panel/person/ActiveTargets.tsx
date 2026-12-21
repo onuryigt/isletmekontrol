@@ -70,7 +70,7 @@ function PlanRow({ plan, compact }: { plan: MyBonusPlan; compact?: boolean }) {
       </Stack>
       {plan.kind === 'TARGET' && plan.metric && (
         <Typography variant="body2" color="text.secondary">
-          {targetText({ metric: plan.metric, productMatch: plan.productMatch, categoryMatch: plan.categoryMatch ?? [], paymentMethods: plan.paymentMethods ?? [], targetScope: plan.targetScope ?? null })}
+          {targetText({ metric: plan.metric, productMatch: plan.productMatch, categoryMatch: plan.categoryMatch ?? [], paymentMethods: plan.paymentMethods ?? [], targetScope: plan.targetScope ?? null, attribution: plan.attribution })}
         </Typography>
       )}
       {c.salesUnavailable ? (

@@ -11,7 +11,7 @@ export type BadgeChannel = 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY' | 'KIOSK';
 export type BadgePlacement = 'ALL' | 'READY' | 'NONE';
 export interface BoardBadges { placement: BadgePlacement; items: Record<BadgeChannel, BoardBadge> }
 export type DeliveryMode = 'INLINE' | 'STRIP' | 'HIDDEN';
-export type BoardSound = 'BELL' | 'CHIME' | 'DING' | 'TRIPLE';
+export type BoardSound = 'BELL' | 'CHIME' | 'DING' | 'TRIPLE' | 'DOORBELL' | 'MARIMBA' | 'ARPEGGIO' | 'FANFARE' | 'GONG' | 'SWEEP';
 
 export interface BoardEntry { ticketId: string; number: string; channel?: string; table?: string; expiresAt?: string }
 export interface BoardColumns { queued: BoardEntry[]; preparing: BoardEntry[]; ready: BoardEntry[]; delivery?: BoardEntry[] }
@@ -22,6 +22,9 @@ export interface BoardLook {
   showTables?: boolean;
   showLogo?: boolean;
   soundKind?: string;
+  /** Ses düzeyi (%, 10–100) ve tekrar sayısı (1–3). */
+  soundVolume?: number;
+  soundRepeat?: number;
   deliveryMode?: string;
 }
 
@@ -38,7 +41,11 @@ export const DEFAULT_BADGES: BoardBadges = {
 export const BADGE_NAMES: Record<BadgeChannel, string> = { TAKEAWAY: 'Gel-al', DINE_IN: 'Masalı', DELIVERY: 'Paket', KIOSK: 'Kiosk' };
 export const PLACEMENTS: Record<BadgePlacement, string> = { NONE: 'Rozet gösterme', ALL: 'Tüm sütunlarda', READY: 'Yalnız “Hazır”da' };
 export const DELIVERY_MODES: Record<DeliveryMode, string> = { INLINE: 'Diğer siparişlerle aynı sütunlarda', STRIP: 'Hazır olunca ayrı şeritte', HIDDEN: 'Gösterme' };
-export const SOUNDS: Record<BoardSound, string> = { BELL: 'Zil', CHIME: 'Çan (iki ton)', DING: 'Kısa “ding”', TRIPLE: 'Üç kısa bip' };
+export const SOUNDS: Record<BoardSound, string> = {
+  BELL: 'Zil', CHIME: 'Çan (iki ton)', DING: 'Kısa “ding”', TRIPLE: 'Üç kısa bip', DOORBELL: 'Kapı zili (ding-dong)', MARIMBA: 'Marimba',
+  ARPEGGIO: 'Yükselen üç nota', FANFARE: 'Kısa fanfar', GONG: 'Gong', SWEEP: 'Yükselen ıslık',
+};
+export const SOUND_REPEATS: Record<string, string> = { 1: 'Bir kez', 2: 'İki kez', 3: 'Üç kez' };
 /** Uzaktan okunan büyük yazı için en az karşıtlık (WCAG, büyük metin). */
 export const MIN_CONTRAST = 3;
 
@@ -146,28 +153,49 @@ export async function dominantColor(src: string): Promise<string | null> {
 // ---- Sesler ----
 
 let audio: AudioContext | undefined;
-const PATTERNS: Record<BoardSound, [number, number, number][]> = {
-  // [frekans Hz, başlangıç sn, süre sn]
+/**
+ * Ses dosyası indirilmez: her ses Web Audio ile tarayıcıda üretilir.
+ * Nota: [frekans Hz, başlangıç sn, süre sn, dalga, bitiş frekansı (kayma), düzey 0–1].
+ */
+type Note = [number, number, number, OscillatorType?, number?, number?];
+export const SOUND_PATTERNS: Record<BoardSound, Note[]> = {
   BELL: [[880, 0, 0.5]],
   CHIME: [[660, 0, 0.35], [990, 0.3, 0.55]],
   DING: [[1320, 0, 0.25]],
   TRIPLE: [[880, 0, 0.12], [880, 0.18, 0.12], [880, 0.36, 0.12]],
+  DOORBELL: [[784, 0, 0.45, 'triangle'], [622, 0.4, 0.7, 'triangle']],
+  MARIMBA: [[523, 0, 0.18, 'triangle'], [659, 0.12, 0.18, 'triangle'], [784, 0.24, 0.35, 'triangle']],
+  ARPEGGIO: [[587, 0, 0.16], [740, 0.14, 0.16], [880, 0.28, 0.16], [1175, 0.42, 0.4]],
+  FANFARE: [[523, 0, 0.14, 'square', undefined, 0.5], [523, 0.16, 0.14, 'square', undefined, 0.5], [784, 0.32, 0.5, 'square', undefined, 0.5]],
+  GONG: [[110, 0, 1.6, 'sine'], [220, 0, 1.2, 'sine', undefined, 0.5], [331, 0, 0.9, 'sine', undefined, 0.3]],
+  SWEEP: [[600, 0, 0.45, 'sine', 1500]],
 };
+/** Tek çalışın süresi (sn): tekrarlar arasında kısa bir ara bırakılır. */
+export const soundLength = (kind: BoardSound) => Math.max(...SOUND_PATTERNS[kind].map(([, at, dur]) => at + dur));
+
 /** "Hazır" sesini çalar; tarayıcı bir dokunuştan önce sesi engelleyebilir. */
-export function playBoardSound(kind?: string) {
+export function playBoardSound(kind?: string, volume = 80, repeat = 1) {
   if (typeof window === 'undefined' || !window.AudioContext) return;
   audio ??= new AudioContext();
   void audio.resume().catch(() => { });
-  for (const [freq, at, dur] of PATTERNS[(kind as BoardSound) in PATTERNS ? kind as BoardSound : 'BELL']) {
-    const tone = audio.createOscillator();
-    const gain = audio.createGain();
-    const start = audio.currentTime + at;
-    tone.frequency.value = freq;
-    gain.gain.setValueAtTime(0.18, start);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(start);
-    tone.stop(start + dur);
+  const k: BoardSound = (kind as BoardSound) in SOUND_PATTERNS ? kind as BoardSound : 'BELL';
+  const level = 0.22 * Math.min(100, Math.max(10, volume)) / 100;
+  const gap = soundLength(k) + 0.35;
+  for (let r = 0; r < Math.min(3, Math.max(1, Math.round(repeat))); r++) {
+    for (const [freq, at, dur, wave = 'sine', to, rel = 1] of SOUND_PATTERNS[k]) {
+      const tone = audio.createOscillator();
+      const gain = audio.createGain();
+      const start = audio.currentTime + r * gap + at;
+      tone.type = wave;
+      tone.frequency.setValueAtTime(freq, start);
+      if (to) tone.frequency.exponentialRampToValueAtTime(to, start + dur);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, level * rel), start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(start);
+      tone.stop(start + dur + 0.02);
+    }
   }
 }
 

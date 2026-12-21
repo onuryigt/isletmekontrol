@@ -263,7 +263,7 @@ describe('asistan çekmecesi', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Konuşma geçmişi' }));
     const list = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
     expect(within(list).getByText('2 mesaj', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/yalnızca size görünür ve 90 gün saklanır/)).toBeInTheDocument();
+    expect(screen.getByText(/yalnızca size görünür ve son mesajdan sonra 90 gün saklanır/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Geçmişte ara'), 'geç');
     await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('q') === 'geç')).toBe(true));
 

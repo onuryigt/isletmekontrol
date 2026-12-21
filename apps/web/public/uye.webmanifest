@@ -1,0 +1,17 @@
+{
+  "name": "Üye kartım",
+  "short_name": "Kartım",
+  "description": "Sadakat kartı, kampanyalar ve bildirimler",
+  "lang": "tr",
+  "start_url": "/uye",
+  "scope": "/uye",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F6F5",
+  "theme_color": "#F3F6F5",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -7,6 +7,7 @@ import { Button, Stack } from '@mui/material';
 import { type RefObject, useState } from 'react';
 
 import { saveBlob } from '../../lib/download';
+import { PAPER_COLORS } from '../../design/tokens';
 
 /** Dosya adı için güvenli kısa ad ("Net ciro" → "net-ciro"). */
 export function chartFileName(title: string): string {
@@ -36,7 +37,7 @@ export function downloadSvg(svg: SVGSVGElement, name: string, background?: strin
 }
 
 /** PNG: iki kat çözünürlükte; arka plan verilmezse beyaz. */
-export function downloadPng(svg: SVGSVGElement, name: string, background = '#ffffff'): Promise<void> {
+export function downloadPng(svg: SVGSVGElement, name: string, background: string = PAPER_COLORS.paper): Promise<void> {
   const text = serialize(svg, background);
   const width = Number(svg.getAttribute('width')) || svg.clientWidth || 640;
   const height = Number(svg.getAttribute('height')) || svg.clientHeight || 300;

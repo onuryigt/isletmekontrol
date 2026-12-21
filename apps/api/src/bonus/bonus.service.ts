@@ -538,7 +538,10 @@ export class BonusService {
       unattributed = r.unattributed;
     }
     if (joinsTarget && !salesUnavailable && from < until) {
-      const r = attributeJoins(await this.loadJoins(tx, p.businessId, from, until), eligible);
+      const branchMembers = new Map<string, string[]>();
+      for (const m of members) for (const b of m.branchIds) branchMembers.set(b, [...(branchMembers.get(b) ?? []), m.id]);
+      const joins = await this.loadJoins(tx, p.businessId, from, until, p.attribution === 'BRANCH' ? scopeBranchIds : null);
+      const r = attributeJoins(joins, eligible, { mode: p.attribution, branchMembers });
       byMember = r.byMember;
       unattributed = r.unattributed;
     }
@@ -660,15 +663,22 @@ export class BonusService {
   }
 
   /**
-   * Dönemde işletmede açılan sadakat üyeleri (kaydedenle). Silinmiş
+   * Dönemde işletmede açılan sadakat üyeleri (kaydeden ve şubeyle). Silinmiş
    * (anonimleşmiş) üye sayılmaz: sahte kaydın silinmesi primi de düşürür.
-   * Üyede şube tutulmadığından plan şubeye bağlı olsa da sayım işletme
-   * düzeyindedir; kişi kapsamı plana dahil olanlarla sınırlanır.
+   * Kaydedene atıfta sayım işletme düzeyindedir (kişi kapsamı plana dahil
+   * olanlarla sınırlı). Şube toplamında (`branchIds` verilir) yalnız planın
+   * şubelerinde açılan üyeler sayılır; şubesi bilinmeyen üye de "yazılamayan"
+   * olarak görünsün diye dahil edilir.
    */
-  private async loadJoins(tx: Tx, businessId: string, from: Date, to: Date) {
+  private async loadJoins(tx: Tx, businessId: string, from: Date, to: Date, branchIds: string[] | null) {
     return tx.loyaltyMember.findMany({
-      where: { businessId, deletedAt: null, createdAt: { gte: from, lt: to } },
-      select: { createdById: true },
+      where: {
+        businessId,
+        deletedAt: null,
+        createdAt: { gte: from, lt: to },
+        ...(branchIds ? { OR: [{ branchId: { in: branchIds } }, { branchId: null }] } : {}),
+      },
+      select: { createdById: true, branchId: true },
     });
   }
 
@@ -839,8 +849,6 @@ export class BonusService {
       if (scope === 'PAYMENT' && paymentMethods.length === 0) throw new BadRequestException('Ödeme tipi hedefinde en az bir ödeme tipi seçin.');
       if (scope === 'PAYMENT' && metric === 'QUANTITY') throw new BadRequestException('Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.');
       if (metric === 'LOYALTY_MEMBERS' && scope !== 'ALL') throw new BadRequestException('Yeni sadakat üyesi hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.');
-      if (metric === 'LOYALTY_MEMBERS' && attribution === 'BRANCH')
-        throw new BadRequestException('Sadakat üyesinin hangi şubede kaydedildiği tutulmadığı için yeni üye hedefi yalnız "kaydedene" atfıyla kurulur; şube toplamı seçilemez.');
       const input: Tier[] | undefined = dto.tiers?.map((t) => ({ min: t.min, max: t.max ?? null, rate: t.rate ?? 0, fixed: t.fixed ?? 0 }));
       const tiers = input ?? (prev ? this.tiersOf(prev) : []);
       const { tiers: sorted, error } = normalizeTiers(tiers);

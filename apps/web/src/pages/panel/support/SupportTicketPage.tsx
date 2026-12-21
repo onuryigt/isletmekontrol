@@ -8,7 +8,7 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 import type { SupportTicketDetail } from '../../../api/phase54';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
-import { SUPPORT_KEYS, SUPPORT_STATUS_LABEL, useSupportLimitMb, useSupportTicket } from '../../../lib/phase54';
+import { SUPPORT_KEYS, SUPPORT_STATUS_LABEL, timingText, useSupportLimitMb, useSupportTicket } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
 import { STATUS_COLOR } from './SupportPage';
 import { ContextFacts, MessageList, ReplyBox, saveDownload } from './SupportThread';
@@ -64,15 +64,16 @@ export function SupportTicketPage() {
                   #{t.number} {t.subject}
                 </Typography>
                 <Chip size="small" color={STATUS_COLOR[t.status]} label={SUPPORT_STATUS_LABEL[t.status]} />
+                {timingText(t.timing) && <Chip size="small" variant="outlined" color={t.timing?.overdue ? 'error' : 'default'} label={timingText(t.timing)} />}
               </Stack>
               <MessageList messages={t.messages} download={(aid) => saveDownload(api.download(`/support/attachments/${aid}`, 'ek'))} />
               <Box sx={{ mt: 2 }}>
-                {t.status === 'CLOSED' && (
+                {(t.status === 'CLOSED' || t.status === 'CANCELLED') && (
                   <Alert severity="info" sx={{ mb: 1 }}>
-                    Bu talep kapandı. Yazarsanız yeniden açılır.
+                    {t.status === 'CANCELLED' ? 'Bu talebi iptal ettiniz.' : 'Bu talep kapandı.'} Yazarsanız yeniden açılır.
                   </Alert>
                 )}
-                <ReplyBox maxMb={maxMb} label="Mesajınız" submitLabel={t.status === 'CLOSED' ? 'Yaz ve yeniden aç' : 'Gönder'} send={send} />
+                <ReplyBox maxMb={maxMb} label="Mesajınız" submitLabel={t.status === 'CLOSED' || t.status === 'CANCELLED' ? 'Yaz ve yeniden aç' : 'Gönder'} send={send} />
               </Box>
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
@@ -85,7 +86,8 @@ export function SupportTicketPage() {
                   <Typography variant="body2">Açan: {t.createdByName}</Typography>
                   {t.phone && <Typography variant="body2">Telefon: {t.phone}</Typography>}
                   <Typography variant="body2">Açılış: {fmtDateTime(t.createdAt)}</Typography>
-                  {t.closedAt && (
+                  {t.cancelledAt && t.status === 'CANCELLED' && <Typography variant="body2">İptal: {fmtDateTime(t.cancelledAt)}</Typography>}
+                  {t.closedAt && t.status !== 'CANCELLED' && (
                     <Typography variant="body2">
                       Kapanış: {fmtDateTime(t.closedAt)}
                       {t.closedBySupport ? ' (destek ekibi)' : ''}
@@ -93,7 +95,7 @@ export function SupportTicketPage() {
                   )}
                 </Stack>
                 <ContextFacts context={t.context} />
-                {t.status !== 'CLOSED' && (
+                {t.status !== 'CLOSED' && t.status !== 'CANCELLED' && (
                   <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
                     {t.cancellable && (
                       <Button variant="outlined" color="error" onClick={() => setCancelling(true)}>

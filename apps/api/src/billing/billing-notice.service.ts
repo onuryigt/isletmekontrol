@@ -329,7 +329,8 @@ export class BillingNoticeService {
 }
 
 /** Ödeme kaydından makbuz/fatura açıklaması. */
-export function paymentDescription(p: { kind: string; branchCount: number; period: string; modules?: string[] }): string {
+export function paymentDescription(p: { kind: string; branchCount: number; period: string; modules?: string[]; aiCredits?: number | null }): string {
+  if (p.kind === 'AI_CREDITS') return `Yapay zekâ kredisi: ${(p.aiCredits ?? 0).toLocaleString('tr-TR')} kredi`;
   const mods = (p.modules ?? []).map((k) => getModule(k)?.label ?? k);
   const withModules = mods.length ? ` + ${mods.join(', ')}` : '';
   if (p.kind === 'UPGRADE') return `Abonelik farkı (${p.branchCount} şube${withModules})`;

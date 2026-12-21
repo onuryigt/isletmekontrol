@@ -181,6 +181,24 @@ export class AiWriteActionsService {
     }
   }
 
+  /**
+   * s-ai: asistanın kendi yazdığı taslak (ör. sohbete yüklenen faturadan).
+   * Dış asistanla aynı yol: ilgili servisle taslak yazılır, günlüğe
+   * "ASSISTANT" kaynağıyla düşer, panelden geri alınabilir.
+   */
+  async writeAssistantDraft(access: Access, tool: string, kind: WriteKind, payload: Record<string, unknown>, summary: string) {
+    try {
+      const { entityId, warnings } = await this.apply(access, kind, payload);
+      const row = await this.record(access, null, tool, kind, summary, payload, 'APPLIED', entityId, null);
+      return { ok: true as const, actionId: row.id, entityId, warnings, path: entityPath(kind, entityId) };
+    } catch (e) {
+      if (!isHttp(e)) throw e;
+      const message = errText(e);
+      const row = await this.record(access, null, tool, kind, summary, payload, 'FAILED', null, message);
+      return { ok: false as const, actionId: row.id, error: message };
+    }
+  }
+
   private async record(access: Access, conn: { id: string; name: string } | null, tool: string, kind: WriteKind, summary: string, payload: Record<string, unknown>, status: WriteStatus, entityId: string | null, error: string | null) {
     return this.db.run(access, async (tx) => {
       const r = await tx.aiWriteAction.create({

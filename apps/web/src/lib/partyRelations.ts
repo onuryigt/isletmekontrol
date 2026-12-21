@@ -133,8 +133,20 @@ export interface StatementLetter {
   responseByName: string | null;
   sentAt: string | null;
   sentByName: string | null;
+  /** Sistemden e-postayla gönderim (son gönderim, alıcı, sayı) ve karşı tarafın bağlantıyı açması. */
+  emailedAt?: string | null;
+  emailedTo?: string | null;
+  emailCount?: number;
+  linkOpenedAt?: string | null;
+  answeredVia?: 'PANEL' | 'LINK' | null;
   reference: string;
   mail: { to: string | null; subject: string; body: string; mailto: string };
+}
+
+/** Tura toplu e-posta gönderiminin sonucu. */
+export interface RoundEmailResult {
+  sent: { partyName: string; to: string }[];
+  skipped: { partyName: string; reason: string }[];
 }
 
 export interface RoundDetail extends RoundHead {

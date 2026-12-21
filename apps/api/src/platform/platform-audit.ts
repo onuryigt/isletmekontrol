@@ -87,6 +87,8 @@ export const PLATFORM_ACTIONS = {
   'support.listed': 'Destek talepleri görüntülendi',
   'support.viewed': 'Destek talebi görüntülendi',
   'support.replied': 'Destek talebi yanıtlandı',
+  'feedback.listed': 'Öneri kutusu görüntülendi',
+  'feedback.status_changed': 'Önerinin durumu değişti',
   'support.status_changed': 'Destek talebinin durumu değişti',
   'support.attachment_viewed': 'Destek talebinin eki açıldı',
   // Yenilikler (51. aşama)

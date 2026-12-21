@@ -22,7 +22,7 @@ const scope = { period: { fromDay: day, toDay: day }, branches: [{ id: 'şube' }
 type Rows = Record<string, unknown>[];
 const ctx = (q: object, route: (text: string) => Rows) => ({
   accountId: 'hesap', q, scope, limit: 20, offset: 0,
-  tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => route(text)) },
+  tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => route(text)), channelSettlement: { findMany: jest.fn(async () => []) } },
 }) as never;
 
 describe('ikram: reçete maliyeti ve kapsama', () => {

@@ -51,6 +51,7 @@ import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, type LookupProduct, parseQty } from '../../../lib/stock';
 import { STOCK2_PATHS } from '../../../lib/stock2';
+import { PURCHASE_INVALIDATE, PURCHASING_PATH, type PurchaseSupplier, usePurchasingMeta } from '../../../lib/purchasing';
 import {
   type ApproveBody,
   type CatalogProduct,
@@ -439,15 +440,27 @@ function isShortage(e: unknown) {
   return e instanceof ApiError && (e.code === 'INSUFFICIENT_STOCK' || e.status === 409);
 }
 
-function ShipDialog({ ids, labels, onClose, onDone }: { ids: string[]; labels: string[]; onClose(): void; onDone(): void }) {
+function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; labels: string[]; lines?: RequestDetail['lines']; onClose(): void; onDone(): void }) {
   const narrow = useNarrow();
   const [transferDate, setTransferDate] = useState(todayKey());
+  // Kısmi sevk (tek talep): satır başına şimdi gönderilecek miktar; boş = kalanın tamamı.
+  const open = (lines ?? []).filter((l) => (l.remaining ?? 0) > 0);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const partialLines = open
+    .filter((l) => qty[l.id] !== undefined && qty[l.id] !== '')
+    .map((l) => ({ lineId: l.id, quantity: parseQty(qty[l.id]) ?? 0 }));
+  const overflow = open.some((l) => {
+    const v = qty[l.id];
+    if (v === undefined || v === '') return false;
+    const n = parseQty(v);
+    return n === null || n < 0 || n > (l.remaining ?? 0);
+  });
   const [note, setNote] = useState('');
   const [result, setResult] = useState<ShipResult | null>(null);
   const ship = useAccountMutation((api, body: ShipBody) => requestApi.ship(api, body), REQUEST_INVALIDATE);
   const run = (force: boolean) =>
     ship.mutate(
-      { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}) },
+      { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}), ...(partialLines.length ? { lines: partialLines } : {}) },
       {
         onSuccess: (r) => {
           setResult(r);
@@ -471,7 +484,7 @@ function ShipDialog({ ids, labels, onClose, onDone }: { ids: string[]; labels: s
                   {t.transferNo}
                 </Link>
                 <Typography variant="body2" color="text.secondary">
-                  Talepler: {t.requests.map((r) => r.documentNo).join(', ')}
+                  Talepler: {t.requests.map((r) => (r.partial ? `${r.documentNo} (kısmen; kalan sonra)` : r.documentNo)).join(', ')}
                 </Typography>
               </Box>
             ))}
@@ -481,6 +494,34 @@ function ShipDialog({ ids, labels, onClose, onDone }: { ids: string[]; labels: s
             <Typography variant="body2" color="text.secondary">
               {labels.join(', ')}. Aynı tedarik deposundan aynı depoya gidenler tek transferde birleşir; onaylanan miktarlar gönderilir.
             </Typography>
+            {open.length > 0 && (
+              <Stack spacing={1} aria-label="Sevk miktarları">
+                <Typography variant="subtitle2">Şimdi gönderilecek miktar</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Boş bırakılan satırın kalanının tamamı gider. Eksik gönderilen satır için talep "kısmen sevk edildi" olur; kalan sonra gönderilir.
+                </Typography>
+                {open.map((l) => (
+                  <Stack key={l.id} direction="row" spacing={1} alignItems="center">
+                    <Typography variant="body2" sx={{ flex: 1 }}>
+                      {l.productName}
+                      <Typography component="span" variant="caption" color="text.secondary">
+                        {' '}
+                        · kalan {fmtQty(l.remaining ?? 0)} {l.unit}
+                      </Typography>
+                    </Typography>
+                    <TextField
+                      size="small"
+                      sx={{ width: 120 }}
+                      value={qty[l.id] ?? ''}
+                      placeholder={fmtQty(l.remaining ?? 0)}
+                      onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })}
+                      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${l.productName} sevk miktarı` } }}
+                    />
+                  </Stack>
+                ))}
+                {overflow && <Alert severity="error">Sevk miktarı 0 ile kalan arasında olmalı.</Alert>}
+              </Stack>
+            )}
             <DayField label="Transfer günü" value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
             <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
             {shortage ? (
@@ -503,7 +544,7 @@ function ShipDialog({ ids, labels, onClose, onDone }: { ids: string[]; labels: s
       <DialogActions>
         <Button onClick={onClose}>{result ? 'Kapat' : 'Vazgeç'}</Button>
         {!result && (
-          <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || !transferDate}>
+          <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || !transferDate || overflow}>
             Sevk et
           </Button>
         )}
@@ -573,6 +614,11 @@ function DetailLines({ r }: { r: RequestDetail }) {
             <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
               <Typography variant="body2">İstenen {fmtQty(l.quantity)} {l.unit}</Typography>
               <Typography variant="body2">Onaylanan {l.approvedQuantity === null ? '–' : `${fmtQty(l.approvedQuantity)} ${l.unit}`}</Typography>
+              {(l.shippedQuantity ?? 0) > 0 && (
+                <Typography variant="body2">
+                  Sevk edilen {fmtQty(l.shippedQuantity ?? 0)} {l.unit}
+                </Typography>
+              )}
               <Typography variant="body2" color="text.secondary">
                 Mevcut {fmtQty(l.available)} {l.stockUnit}
               </Typography>
@@ -613,6 +659,11 @@ function DetailLines({ r }: { r: RequestDetail }) {
               </TableCell>
               <TableCell align="right" sx={numCell}>
                 {l.approvedQuantity === null ? '–' : `${fmtQty(l.approvedQuantity)} ${l.unit}`}
+                {(l.shippedQuantity ?? 0) > 0 && (
+                  <Typography variant="caption" color="text.secondary" display="block">
+                    sevk {fmtQty(l.shippedQuantity ?? 0)}
+                  </Typography>
+                )}
               </TableCell>
               <TableCell align="right" sx={{ ...numCell, color: l.available > 0 ? undefined : 'warning.main' }}>
                 {fmtQty(l.available)} {l.stockUnit}
@@ -735,7 +786,7 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
         )}
       </DialogActions>
       {r && action === 'approve' && <ApproveDialog request={r} onClose={() => setAction(null)} onDone={() => setAction(null)} />}
-      {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} onClose={() => setAction(null)} onDone={() => undefined} />}
+      {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} lines={r.lines} onClose={() => setAction(null)} onDone={() => undefined} />}
       {r && action === 'reject' && (
         <ReasonDialog
           title="Talebi reddet"
@@ -811,7 +862,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
     setSelected(next);
   };
   const allOn = items.length > 0 && items.every((r) => selected.has(r.id));
-  const selectable = (r: RequestView) => (r.status === 'APPROVED' && r.can.ship) || (r.status === 'PENDING' && r.can.merge);
+  const selectable = (r: RequestView) => ((r.status === 'APPROVED' || r.status === 'PARTIAL') && r.can.ship) || (r.status === 'PENDING' && r.can.merge);
 
   return (
     <>
@@ -1022,6 +1073,100 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
 }
 
 // ---------------------------------------------------------------------------
+// Eksikten satın alma siparişi
+// ---------------------------------------------------------------------------
+
+function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehouseId: string; items: PendingDemand[]; suppliers: PurchaseSupplier[]; onClose(): void }) {
+  const narrow = useNarrow();
+  const active = suppliers;
+  const [rows, setRows] = useState(() => items.map((d) => ({ d, on: true, supplierId: d.lastSupplierId && active.some((s) => s.id === d.lastSupplierId) ? d.lastSupplierId : '', qty: String(d.shortage) })));
+  const [done, setDone] = useState<{ id: string; no: string }[] | null>(null);
+  const create = useAccountMutation(
+    (api, body: { warehouseId: string; requestIds: string[]; lines: { productId: string; supplierId: string; quantity: number }[] }) =>
+      api.post<{ orders: { id: string; no: string }[] }>('/purchasing/orders/from-stock-requests', body),
+    [...REQUEST_INVALIDATE, ...PURCHASE_INVALIDATE],
+  );
+  const picked = rows.filter((r) => r.on);
+  const invalid = picked.some((r) => !r.supplierId || !((parseQty(r.qty) ?? 0) > 0));
+  const submit = () =>
+    create.mutate(
+      {
+        warehouseId,
+        requestIds: [...new Set(picked.flatMap((r) => r.d.requestIds))],
+        lines: picked.map((r) => ({ productId: r.d.productId, supplierId: r.supplierId, quantity: parseQty(r.qty) ?? 0 })),
+      },
+      { onSuccess: (r) => setDone(r.orders) },
+    );
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+      <DialogTitle>Eksikten satın alma siparişi</DialogTitle>
+      <DialogContent>
+        {done ? (
+          <Stack spacing={1}>
+            <Alert severity="success">{done.length} taslak sipariş açıldı. Onaylayıp tedarikçiye Satın alma sayfasından gönderin.</Alert>
+            {done.map((o) => (
+              <Link key={o.id} component={RouterLink} to={`${PURCHASING_PATH}?sekme=siparisler&siparis=${o.id}`}>
+                {o.no}
+              </Link>
+            ))}
+          </Stack>
+        ) : (
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary">
+              Tedarik deposundaki eksik, tedarikçi başına taslak siparişe dönüşür; notuna talep numaraları yazılır. Tedarikçi, ürünün son alındığı yerden önerilir.
+            </Typography>
+            {rows.map((r, i) => (
+              <Stack key={r.d.productId} direction={narrow ? 'column' : 'row'} spacing={1} alignItems={narrow ? 'stretch' : 'center'}>
+                <FormControlLabel
+                  sx={{ flex: 1 }}
+                  control={<Checkbox checked={r.on} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} />}
+                  label={`${r.d.productName} · eksik ${fmtQty(r.d.shortage)} ${r.d.unit}`}
+                />
+                <TextField
+                  select
+                  size="small"
+                  label="Tedarikçi"
+                  sx={{ minWidth: 200 }}
+                  value={r.supplierId}
+                  disabled={!r.on}
+                  onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, supplierId: e.target.value } : x)))}
+                  slotProps={{ htmlInput: { 'aria-label': `${r.d.productName} tedarikçisi` } }}
+                >
+                  {active.map((s) => (
+                    <MenuItem key={s.id} value={s.id}>
+                      {s.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  size="small"
+                  label={`Miktar (${r.d.unit})`}
+                  sx={{ width: 130 }}
+                  value={r.qty}
+                  disabled={!r.on}
+                  onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))}
+                  slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+                />
+              </Stack>
+            ))}
+            {invalid && <Alert severity="info">Seçili her satıra tedarikçi ve sıfırdan büyük miktar girin.</Alert>}
+            <ErrorAlert error={create.error} />
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{done ? 'Kapat' : 'Vazgeç'}</Button>
+        {!done && (
+          <Button variant="contained" onClick={submit} disabled={create.isPending || picked.length === 0 || invalid}>
+            Sipariş aç
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Bekleyen talepler sekmesi
 // ---------------------------------------------------------------------------
 
@@ -1037,6 +1182,10 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
   const list = usePendingDemands(filter);
   const data = list.data;
   const items = (data?.items ?? []).filter((d) => !onlyShort || d.shortage > 0);
+  const shortItems = (data?.items ?? []).filter((d) => d.shortage > 0 && d.supplyWarehouseId === validSupply);
+  const [ordering, setOrdering] = useState(false);
+  const meta = usePurchasingMeta();
+  const canOrder = !!meta.data?.can.manage;
 
   return (
     <>
@@ -1061,7 +1210,12 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
               <StatTile label="Talep" value={data.total.requests} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mb: 1 }}>
+            {canOrder && (
+              <Button size="small" variant="outlined" disabled={!validSupply || shortItems.length === 0} onClick={() => setOrdering(true)} title={validSupply ? undefined : 'Önce tedarik deposunu seçin'}>
+                Eksikten satın alma siparişi
+              </Button>
+            )}
             <ExportButtons path={requestPaths.demandsExport(filter)} name="bekleyen-talepler" disabled={data.items.length === 0} />
           </Stack>
           {items.length === 0 ? (
@@ -1157,6 +1311,7 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
           </Typography>
         </>
       )}
+      {ordering && meta.data && <DemandOrderDialog warehouseId={validSupply} items={shortItems} suppliers={meta.data.suppliers} onClose={() => setOrdering(false)} />}
     </>
   );
 }

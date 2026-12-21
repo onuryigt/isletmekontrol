@@ -44,6 +44,7 @@ export const PAYMENT_KIND: Record<string, string> = {
   RENEWAL: 'Yenileme',
   UPGRADE: 'Şube artışı',
   CARD_UPDATE: 'Kart değişikliği',
+  AI_CREDITS: 'Yapay zekâ kredisi',
 };
 
 export const INVOICE_STATUS: Record<string, { label: string; color: Color }> = {

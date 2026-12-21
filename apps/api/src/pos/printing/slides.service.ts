@@ -28,6 +28,10 @@ export const MAX_SLIDE_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_SLIDE_VIDEO_BYTES = 25 * 1024 * 1024;
 const videoLimit = () => Math.min(MAX_SLIDE_VIDEO_BYTES, (operatingSettings()?.slideVideoMb ?? 25) * 1024 * 1024);
 export const SLIDE_DURATION = { min: 1, max: 300, default: 5 };
+/** k-cihaz: slaydın döndüğü ekran. Kardo'da kiosk slider ayrı uçtur; bizde tek slayt iki ekranda da dönebilir. */
+export const SLIDE_SCREENS = ['PAY', 'KIOSK', 'BOTH'] as const;
+export type SlideScreen = (typeof SLIDE_SCREENS)[number];
+const screensFor = (target: 'PAY' | 'KIOSK') => [target, 'BOTH'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^pos-slides\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/i;
 const MIME: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm' };
@@ -75,14 +79,16 @@ export interface SlideInput {
   durationSec?: number;
   startsAt?: string | null;
   endsAt?: string | null;
+  screen?: SlideScreen;
 }
 
 /** Şu an gösterilen slaytlar (müşteri ekranı): arşivde değil, zaman aralığında, şubeye uygun; ürün kartında fiyat canlı. */
-export async function activeSlides(tx: Tx, businessId: string, branchId: string, now = new Date()) {
+export async function activeSlides(tx: Tx, businessId: string, branchId: string, now = new Date(), target: 'PAY' | 'KIOSK' = 'PAY') {
   const rows = await tx.posSlide.findMany({
     where: {
       businessId,
       archivedAt: null,
+      screen: { in: screensFor(target) },
       OR: [{ branchId: null }, { branchId }],
       AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
     },
@@ -125,6 +131,7 @@ function slideView(r: SlideRow, products: Awaited<ReturnType<typeof productsOf>>
     startsAt: r.startsAt,
     endsAt: r.endsAt,
     sortOrder: r.sortOrder,
+    screen: r.screen as SlideScreen,
     archived: !!r.archivedAt,
     /** Şu an ekranda dönüyor mu. */
     live: !r.archivedAt && !expired && !pending,
@@ -192,7 +199,7 @@ export class PosSlidesService {
       if (!item || item.businessId !== dto.businessId || item.archivedAt) throw bad('POS_SLIDE_INVALID', 'Ürün bu işletmenin kataloğunda yok.');
       const t = this.times(dto.startsAt, dto.endsAt);
       const s = await tx.posSlide.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, branchId: dto.branchId ?? null, kind: 'PRODUCT', title: dto.title ?? null, menuItemId: dto.menuItemId, durationSec: dto.durationSec ?? SLIDE_DURATION.default, ...t, sortOrder: await this.nextSort(tx, dto.businessId) },
+        data: { accountId: access.accountId, businessId: dto.businessId, branchId: dto.branchId ?? null, screen: dto.screen ?? 'PAY', kind: 'PRODUCT', title: dto.title ?? null, menuItemId: dto.menuItemId, durationSec: dto.durationSec ?? SLIDE_DURATION.default, ...t, sortOrder: await this.nextSort(tx, dto.businessId) },
       });
       return this.view(tx, s);
     });
@@ -221,7 +228,7 @@ export class PosSlidesService {
     try {
       return await this.db.run(access, async (tx) => {
         const s = await tx.posSlide.create({
-          data: { accountId: access.accountId, businessId: dto.businessId, branchId: dto.branchId ?? null, kind: type.kind, title: dto.title ?? null, fileKey: key, mime: type.mime, sizeBytes: size, durationSec: dto.durationSec ?? SLIDE_DURATION.default, ...t, sortOrder: await this.nextSort(tx, dto.businessId) },
+          data: { accountId: access.accountId, businessId: dto.businessId, branchId: dto.branchId ?? null, screen: dto.screen ?? 'PAY', kind: type.kind, title: dto.title ?? null, fileKey: key, mime: type.mime, sizeBytes: size, durationSec: dto.durationSec ?? SLIDE_DURATION.default, ...t, sortOrder: await this.nextSort(tx, dto.businessId) },
         });
         return this.view(tx, s);
       });
@@ -231,13 +238,14 @@ export class PosSlidesService {
     }
   }
 
-  update(access: Access, id: string, dto: { title?: string | null; durationSec?: number; startsAt?: string | null; endsAt?: string | null; branchId?: string | null; archived?: boolean; menuItemId?: string }) {
+  update(access: Access, id: string, dto: { title?: string | null; durationSec?: number; startsAt?: string | null; endsAt?: string | null; branchId?: string | null; archived?: boolean; menuItemId?: string; screen?: SlideScreen }) {
     return this.db.run(access, async (tx) => {
       const s = await this.one(tx, access, id);
       if (dto.branchId !== undefined) await this.scope(tx, access, s.businessId, dto.branchId);
       const data: Prisma.PosSlideUpdateInput = { ...this.times(dto.startsAt, dto.endsAt, s) };
       if (dto.title !== undefined) data.title = dto.title || null;
       if (dto.durationSec !== undefined) data.durationSec = dto.durationSec;
+      if (dto.screen !== undefined) data.screen = dto.screen;
       if (dto.branchId !== undefined) data.branchId = dto.branchId;
       if (dto.archived !== undefined) data.archivedAt = dto.archived ? (s.archivedAt ?? new Date()) : null;
       if (dto.menuItemId !== undefined) {

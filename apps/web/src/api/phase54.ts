@@ -157,7 +157,15 @@ export interface AuditFacets {
 // ---- Destek ----
 
 export type SupportCategory = 'URGENT' | 'TECHNICAL' | 'SETUP' | 'TRAINING' | 'FEATURE' | 'BILLING';
-export type SupportStatus = 'OPEN' | 'ANSWERED' | 'CLOSED';
+export type SupportStatus = 'OPEN' | 'ANSWERED' | 'CLOSED' | 'CANCELLED';
+
+/** Yanıt süresi göstergesi (sunucu hesaplar). */
+export interface SupportTiming {
+  targetMinutes: number;
+  firstReplyMinutes: number | null;
+  waitingMinutes: number | null;
+  overdue: boolean;
+}
 
 export interface SupportTicket {
   id: string;
@@ -176,6 +184,9 @@ export interface SupportTicket {
   lastSupportReplyAt: string | null;
   closedAt: string | null;
   closedBySupport: boolean;
+  firstSupportReplyAt?: string | null;
+  cancelledAt?: string | null;
+  timing?: SupportTiming;
   createdAt: string;
   /** Hesap tarafı: talebi açan kişi, destek henüz yanıt vermemişken iptal edebilir. */
   cancellable?: boolean;
@@ -200,7 +211,9 @@ export interface SupportTicketList {
   items: SupportTicket[];
   seesAll: boolean;
   /** Süzgeçten bağımsız sayaçlar (kişinin görebildiği tüm talepler). */
-  counts?: { open: number; answered: number; closed: number; total: number };
+  counts?: { open: number; answered: number; closed: number; cancelled?: number; total: number };
+  /** Son 90 günde ortalama ilk yanıt süresi (dakika). */
+  avgFirstReplyMinutes?: number | null;
 }
 
 export interface PlatformSupportRow {
@@ -218,6 +231,8 @@ export interface PlatformSupportRow {
   last_message_at: string;
   last_support_reply_at: string | null;
   created_at: string;
+  first_support_reply_at?: string | null;
+  timing?: SupportTiming;
 }
 
 export interface PlatformSupportList {

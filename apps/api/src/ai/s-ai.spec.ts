@@ -1,0 +1,109 @@
+import 'reflect-metadata';
+import { draftToInvoiceBody, placeholderDocNo } from './invoice-draft';
+import { thinkingFor } from './own-key/effort';
+import { modelsOfRow, taskModelsOf } from './own-key/own-keys.service';
+import { HttpRequest, HttpResponse, OwnKeyClient } from './own-key/providers';
+import { topicOf } from './topics';
+
+const KEYS = {
+  claude: 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX1234',
+  openai: 'sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234',
+  xai: 'xai-ABCDEFGHIJKLMNOPQRSTUVWX1234',
+  gemini: 'AIzaABCDEFGHIJKLMNOPQRSTUVWX1234',
+} as const;
+
+function fake(res: HttpResponse) {
+  const calls: HttpRequest[] = [];
+  return { calls, transport: async (r: HttpRequest) => (calls.push(r), res) };
+}
+
+const input = { model: 'x', system: 'S', messages: [{ role: 'user' as const, content: 'Soru' }], maxOutputTokens: 600 };
+
+describe('konuşma konusu', () => {
+  it('hazır sorunun kategorisi önce gelir, yoksa anahtar sözcük, yoksa Genel', () => {
+    expect(topicOf('Bu ayki fatura ve gider toplamı')).toBe('FINANCE');
+    expect(topicOf('Yarınki vardiya planı')).toBe('STAFF');
+    expect(topicOf('Depodaki stok sayımı')).toBe('OPERATIONS');
+    expect(topicOf('Merhaba')).toBe('GENERAL');
+  });
+});
+
+describe('yüklenen faturadan taslak gövdesi', () => {
+  const base = {
+    documentNo: null,
+    documentDate: null,
+    dueDate: null,
+    supplierName: 'ABC Gıda',
+    supplierTaxId: null,
+    isReturn: false,
+    expectedTotal: null,
+    rounding: 0,
+    discount: 0,
+    warnings: [],
+    lines: [{ productName: ' Un ', quantity: 2.33333, unit: 'Kg', unitPrice: 10.555, vatRate: 9.6, vatIncluded: false, discount: 0 }],
+  } as any;
+  const now = new Date('2026-12-21T03:04:05Z');
+
+  it('okunamayan numara ve tarih yer tutucuyla dolar, not düşülür', () => {
+    const out = draftToInvoiceBody({ draft: base, branchId: 'b', kind: 'PURCHASE', partyId: null, fileName: 'f.jpg', today: '2026-12-21', now });
+    expect(out.payload.documentNo).toBe(placeholderDocNo(now));
+    expect(placeholderDocNo(now)).toBe('OKUNAN-20261221-030405');
+    expect(out.payload.documentDate).toBe('2026-12-21');
+    expect(out.notes.join(' ')).toMatch(/numara/);
+    expect(out.notes.join(' ')).toMatch(/ABC Gıda/);
+    const line = (out.payload.lines as any[])[0];
+    expect(line).toMatchObject({ productName: 'Un', quantity: 2.333, unitPrice: 10.56, vatRate: 10 });
+  });
+
+  it('kalemsiz belge reddedilir', () => {
+    expect(() => draftToInvoiceBody({ draft: { ...base, lines: [] }, branchId: 'b', kind: 'SALES', partyId: null, fileName: 'f', today: '2026-12-21', now })).toThrow();
+  });
+});
+
+describe('çaba seçimi → düşünme çabası', () => {
+  it('belgelenen modellerde ayar gider, diğerlerinde gitmez', () => {
+    expect(thinkingFor('claude', 'claude-opus-5-5', 'high')?.body).toEqual({ output_config: { effort: 'high' } });
+    expect(thinkingFor('claude', 'claude-sonnet-4-6', 'low')?.body).toEqual({ output_config: { effort: 'low' } });
+    expect(thinkingFor('claude', 'claude-3-5-haiku-latest', 'low')).toBeNull();
+    expect(thinkingFor('openai', 'gpt-5-mini', 'low')?.body).toEqual({ reasoning: { effort: 'low' } });
+    expect(thinkingFor('openai', 'gpt-4.1', 'low')).toBeNull();
+    expect(thinkingFor('xai', 'grok-4.7', 'high')?.body).toEqual({ reasoning_effort: 'high' });
+    expect(thinkingFor('xai', 'grok-4.3', 'high')?.body).toEqual({ reasoning_effort: 'medium' });
+    expect(thinkingFor('xai', 'grok-4', 'high')).toBeNull();
+    expect(thinkingFor('gemini', 'gemini-3.5-flash', 'high')).toBeNull();
+    expect(thinkingFor('claude', 'claude-opus-5-5', undefined)).toBeNull();
+  });
+
+  it('istek gövdesine yazılır, çıktı sınırı düşünme payı kadar büyür', async () => {
+    const c = fake({ status: 200, json: { content: [{ type: 'text', text: 'A' }], usage: {} } });
+    await new OwnKeyClient('claude', KEYS.claude, 'claude-opus-5-5', c.transport).complete({ ...input, effort: 'low' });
+    expect(c.calls[0]!.body).toMatchObject({ output_config: { effort: 'low' }, max_tokens: 2048 });
+
+    const o = fake({ status: 200, json: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'A' }] }], usage: {} } });
+    await new OwnKeyClient('openai', KEYS.openai, 'gpt-5', o.transport).complete({ ...input, effort: 'high' });
+    expect(o.calls[0]!.body).toMatchObject({ reasoning: { effort: 'high' }, max_output_tokens: 16000 });
+
+    const x = fake({ status: 200, json: { choices: [{ message: { content: 'A' } }], usage: {} } });
+    await new OwnKeyClient('xai', KEYS.xai, 'grok-4.6', x.transport).complete({ ...input, effort: 'medium' });
+    expect(x.calls[0]!.body).toMatchObject({ reasoning_effort: 'medium' });
+  });
+
+  it('desteklemeyen modelde eski gövde: yalnız yanıt uzunluğu', async () => {
+    const o = fake({ status: 200, json: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'A' }] }], usage: {} } });
+    await new OwnKeyClient('openai', KEYS.openai, 'gpt-4.1', o.transport).complete({ ...input, effort: 'high' });
+    expect(o.calls[0]!.body).not.toHaveProperty('reasoning');
+    expect((o.calls[0]!.body as any).max_output_tokens).toBe(600);
+
+    const g = fake({ status: 200, json: { candidates: [{ content: { parts: [{ text: 'A' }] } }], usageMetadata: {} } });
+    await new OwnKeyClient('gemini', KEYS.gemini, 'gemini-3.5-flash', g.transport).complete({ ...input, effort: 'high' });
+    expect((g.calls[0]!.body as any).generationConfig).toEqual({ maxOutputTokens: 600 });
+  });
+});
+
+describe('kendi anahtarda görev başına model', () => {
+  it('kayıttan yalnız bilinen görev ve geçerli model adı okunur', () => {
+    expect(taskModelsOf({ INVOICE_READ: 'gpt-5-mini', BAD: 'x', ASSISTANT: 'kötü ad!' })).toEqual({ INVOICE_READ: 'gpt-5-mini' });
+    expect(taskModelsOf(null)).toEqual({});
+    expect(modelsOfRow('gpt-5', { INVOICE_READ: 'gpt-5-mini', SHIFT_EXPLAIN: 'gpt-5' })).toEqual(['gpt-5', 'gpt-5-mini']);
+  });
+});

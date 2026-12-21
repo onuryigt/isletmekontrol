@@ -139,6 +139,10 @@ describe('Destek talebi', () => {
     mail.sent.length = 0;
     const r = await pf(helperSession).post(`/platform/support/tickets/${ticketId}/reply`).send({ body: 'Kasa ajanını güncelleyin lütfen.' }).expect(200);
     expect(r.body.status).toBe('ANSWERED');
+    // Yanıt süresi göstergesi: ilk yanıt zamanı yazılır, süre hesaplanır.
+    expect(r.body.firstSupportReplyAt).toBeTruthy();
+    expect(r.body.timing).toMatchObject({ targetMinutes: 240, waitingMinutes: null, overdue: false });
+    expect(typeof r.body.timing.firstReplyMinutes).toBe('number');
     await new Promise((res) => setTimeout(res, 50));
     const sent = mail.sent.find((m) => /yanıtlandı/.test(m.subject))!;
     expect(sent.text).toContain('Kasa ajanını güncelleyin');
@@ -186,12 +190,27 @@ describe('Destek talebi', () => {
     expect(before).toMatchObject({ open: 1, closed: 0, total: 1 });
 
     const c = await api(branchMgr2).post(`/support/tickets/${t.body.id}/cancel`).expect(200);
-    expect(c.body).toMatchObject({ status: 'CLOSED', closedBySupport: false, cancellable: false });
+    // Ayrı "İptal edildi" durumu.
+    expect(c.body).toMatchObject({ status: 'CANCELLED', closedBySupport: false, cancellable: false });
+    expect(c.body.cancelledAt).toBeTruthy();
+    expect(c.body.timing).toMatchObject({ firstReplyMinutes: null, waitingMinutes: null, overdue: false });
     expect(c.body.messages.at(-1).body).toContain('iptal edildi');
     await api(branchMgr2).post(`/support/tickets/${t.body.id}/cancel`).expect(400);
     const after = (await api(branchMgr2).get('/support/tickets?status=open').expect(200)).body;
     expect(after.items).toHaveLength(0);
-    expect(after.counts).toMatchObject({ open: 0, closed: 1, total: 1 });
+    expect(after.counts).toMatchObject({ open: 0, closed: 0, cancelled: 1, total: 1 });
+    expect((await api(branchMgr2).get('/support/tickets?status=active').expect(200)).body.items).toHaveLength(0);
+    expect((await api(branchMgr2).get('/support/tickets?status=cancelled').expect(200)).body.items[0].id).toBe(t.body.id);
+    // Platform kutusunda iptal edilen "süren"e girmez, kendi süzgecinde görünür.
+    const pActive = await pf(helperSession).get('/platform/support/tickets?status=active').expect(200);
+    expect(pActive.body.items.some((i: any) => i.id === t.body.id)).toBe(false);
+    const pCancelled = await pf(helperSession).get('/platform/support/tickets?status=cancelled').expect(200);
+    expect(pCancelled.body.items.find((i: any) => i.id === t.body.id)).toMatchObject({ status: 'CANCELLED', timing: { overdue: false } });
+    // İptalden sonra yazınca talep yeniden açılır.
+    const again = await api(branchMgr2).post(`/support/tickets/${t.body.id}/messages`).send({ body: 'Yine de bakalım.' }).expect(200);
+    expect(again.body).toMatchObject({ status: 'OPEN', cancelledAt: null });
+    expect(typeof again.body.timing.waitingMinutes).toBe('number');
+    await api(branchMgr2).post(`/support/tickets/${t.body.id}/cancel`).expect(200);
 
     const log = await api(A).get('/audit-trail?action=support.ticket_cancelled').expect(200);
     expect(log.body.items.some((i: any) => i.entityId === t.body.id)).toBe(true);

@@ -8,6 +8,7 @@ import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import {
   Alert,
   Box,
+  Checkbox,
   Button,
   Card,
   Chip,
@@ -16,13 +17,14 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
 
-import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
+import { ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import {
@@ -59,7 +61,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
   const approve = usePurchaseMutation((api, _: void) => api.post<PurchaseOrder>(`/purchasing/orders/${id}/approve`));
   const close = usePurchaseMutation((api, reason: string) => api.post<PurchaseOrder>(`/purchasing/orders/${id}/close`, { reason }));
   const undoReceipt = usePurchaseMutation((api, v: { receiptId: string; reason: string }) => api.post<PurchaseOrder>(`/purchasing/receipts/${v.receiptId}/cancel`, { reason: v.reason }));
-  const removeMatch = usePurchaseMutation((api, matchId: string) => api.delete<PurchaseOrder>(`/purchasing/matches/${matchId}`));
+  const removeMatch = usePurchaseMutation((api, v: { matchId: string; stock: 'KEEP' | 'RELEASE' }) => api.delete<PurchaseOrder & { stockGuard: boolean }>(`/purchasing/matches/${v.matchId}?confirm=1&stock=${v.stock}`));
   const { api } = useSession();
   const [pdf, setPdf] = useState<{ busy: boolean; error: unknown }>({ busy: false, error: null });
 
@@ -341,17 +343,61 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
           onConfirm={(reason) => undoReceipt.mutate({ receiptId: cancelReceipt, reason }, { onSuccess: () => { setCancelReceipt(null); setNotice('Teslim geri alındı.'); } })}
         />
       )}
-      <ConfirmDialog
-        open={!!unmatch}
-        title="Eşlemeyi kaldır"
-        text="Fatura ile sipariş arasındaki bağ kaldırılır. Eşleme sırasında iptal edilen stok girişi kendiliğinden geri gelmez."
-        confirmLabel="Eşlemeyi kaldır"
-        danger
-        busy={removeMatch.isPending}
-        error={removeMatch.error}
-        onClose={() => setUnmatch(null)}
-        onConfirm={() => unmatch && removeMatch.mutate(unmatch, { onSuccess: () => { setUnmatch(null); setNotice('Eşleme kaldırıldı.'); } })}
-      />
+      {unmatch && (
+        <UnmatchDialog
+          received={activeReceipts.some((r) => r.stockEntryId)}
+          busy={removeMatch.isPending}
+          error={removeMatch.error}
+          onClose={() => setUnmatch(null)}
+          onConfirm={(stock) =>
+            removeMatch.mutate(
+              { matchId: unmatch, stock },
+              {
+                onSuccess: (r) => {
+                  setUnmatch(null);
+                  setNotice(r.stockGuard ? 'Eşleme kaldırıldı. Fatura onaylansa da mal ikinci kez stoğa girmez (stok koruması).' : 'Eşleme kaldırıldı.');
+                },
+              },
+            )
+          }
+        />
+      )}
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Eşlemeyi kaldır: teslimle stoğa girmiş siparişte uyarı ve stok koruması
+// ---------------------------------------------------------------------------
+
+function UnmatchDialog({ received, busy, error, onClose, onConfirm }: { received: boolean; busy: boolean; error: unknown; onClose(): void; onConfirm(stock: 'KEEP' | 'RELEASE'): void }) {
+  const [release, setRelease] = useState(false);
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Eşlemeyi kaldır</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Typography variant="body2">Fatura ile sipariş arasındaki bağ kaldırılır. Eşleme sırasında iptal edilen stok girişi kendiliğinden geri gelmez.</Typography>
+          {received && (
+            <Alert severity="warning">
+              Bu siparişin malı teslimle stoğa girdi. Eşleme kalkınca fatura onaylanır ya da onayı kaldırılıp yeniden onaylanırsa mal ikinci kez stoğa girebilir. Stok koruması açık kalırsa girmez.
+            </Alert>
+          )}
+          {received && (
+            <FormControlLabel
+              control={<Checkbox checked={release} onChange={(e) => setRelease(e.target.checked)} />}
+              label="Fatura bu siparişin malı değil; onaylanınca stoğa girsin (korumayı kaldır)"
+            />
+          )}
+          <ErrorAlert error={error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button color="error" variant="contained" disabled={busy} onClick={() => onConfirm(release ? 'RELEASE' : 'KEEP')}>
+          Eşlemeyi kaldır
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }

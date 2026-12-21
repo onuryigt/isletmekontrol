@@ -1,10 +1,11 @@
 import { Alert, Box, Button, Chip, Switch, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSession } from '../../../../lib/session';
 import { Link } from 'react-router-dom';
 import { POS_BOARD_COLORS } from '../../../../design/tokens';
 import { ErrorAlert } from '../../../../components/common';
 import {
-  BADGE_CHANNELS, BADGE_NAMES, DELIVERY_MODES, PLACEMENTS, SOUNDS, badgesOf, colorProblem, dominantColor, paletteOf, playBoardSound, sampleColumns, suggestColors,
+  BADGE_CHANNELS, BADGE_NAMES, DELIVERY_MODES, PLACEMENTS, SOUND_REPEATS, SOUNDS, badgesOf, colorProblem, dominantColor, paletteOf, playBoardSound, sampleColumns, suggestColors,
   type BoardBadges, type BoardColors,
 } from '../../../../lib/boardLook';
 import { BoardView } from '../../../pos/board/BoardView';
@@ -14,13 +15,32 @@ import { Check, Count, KitchenPanel, Multi, Pick, Row, Section, channels, date, 
 interface Board {
   id: string; name: string; theme: string; readyMinutes: number; sound: boolean; active: boolean; stationIds: string[]; channels: string[]; connection: string; lastSeenAt: string;
   colors: BoardColors | null; showLogo: boolean; soundKind: string; showTables: boolean; badges: BoardBadges; deliveryMode: string;
+  soundVolume: number; soundRepeat: number; ownLogo?: boolean;
 }
 interface Address { path: string; qr: string }
-type Draft = Omit<Board, 'id' | 'connection' | 'lastSeenAt'>;
+type Draft = Omit<Board, 'id' | 'connection' | 'lastSeenAt' | 'ownLogo'>;
 const blank: Draft = {
   name: '', theme: 'DARK', readyMinutes: 10, sound: true, active: true, stationIds: [], channels: [],
   colors: null, showLogo: false, soundKind: 'BELL', showTables: false, badges: badgesOf(null), deliveryMode: 'INLINE',
+  soundVolume: 80, soundRepeat: 1,
 };
+
+/** Panoya özel logonun önizlemesi (oturumla okunur; yoksa boş). */
+function useBoardLogo(id: string, version: unknown) {
+  const { api } = useSession();
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!id) { setUrl(undefined); return; }
+    let live = true, made = '';
+    api.download('/pos/order-boards/' + id + '/logo', 'logo').then(f => {
+      if (!live || !f.blob.size || !URL.createObjectURL) return;
+      made = URL.createObjectURL(f.blob);
+      setUrl(made);
+    }).catch(() => live && setUrl(undefined));
+    return () => { live = false; if (made) URL.revokeObjectURL(made); setUrl(undefined); };
+  }, [api, id, version]);
+  return url;
+}
 export const themes: Record<string, string> = { DARK: 'Koyu', LIGHT: 'Açık', CONTRAST: 'Yüksek kontrast', BRAND: 'Deniz', BLUE_ORANGE: 'Mavi ve turuncu', WARM: 'Sıcak' };
 const COLOR_LABELS: Record<keyof BoardColors, string> = { bg: 'Zemin', ink: 'Yazı', ready: '“Hazır” rengi' };
 
@@ -42,6 +62,8 @@ function Boards({ branchId, businessId }: BranchProps) {
     return label(a).localeCompare(label(b), 'tr', { numeric: true }) * (sort.desc ? -1 : 1);
   });
   const save = useSave();
+  const editing = q.data?.boards.find(b => b.id === id);
+  const logoUrl = useBoardLogo(editing?.ownLogo ? id : '', editing);
   const url = location.origin + (address?.path ?? '');
   const path = '/pos/order-boards';
   const reset = () => { edit(''); set(blank); setHint(''); };
@@ -93,7 +115,8 @@ function Boards({ branchId, businessId }: BranchProps) {
         <Button onClick={() => {
           show(undefined); edit(b.id); setHint('');
           set({ name: b.name, theme: b.theme, active: b.active, readyMinutes: b.readyMinutes, sound: b.sound, stationIds: b.stationIds, channels: b.channels,
-            colors: b.colors ?? null, showLogo: !!b.showLogo, soundKind: b.soundKind ?? 'BELL', showTables: !!b.showTables, badges: badgesOf(b.badges), deliveryMode: b.deliveryMode ?? 'INLINE' });
+            colors: b.colors ?? null, showLogo: !!b.showLogo, soundKind: b.soundKind ?? 'BELL', showTables: !!b.showTables, badges: badgesOf(b.badges), deliveryMode: b.deliveryMode ?? 'INLINE',
+            soundVolume: b.soundVolume ?? 80, soundRepeat: b.soundRepeat ?? 1 });
         }}>Düzenle</Button>
         <Button onClick={() => { if (window.confirm('Eski bağlantı geçersiz olacak. Yenilensin mi?')) void save.run(async a => show(await a.post<Address>(path + '/' + b.id + '/rotate-key'))); }}>Bağlantıyı yenile</Button>
         <Button color="error" onClick={() => { if (window.confirm('Ekran silinsin mi?')) void save.run(async a => { await a.patch(path + '/' + b.id, { archived: true }); show(undefined); }); }}>Sil</Button>
@@ -124,13 +147,34 @@ function Boards({ branchId, businessId }: BranchProps) {
         {problem && <Alert severity="error" sx={{ mt: 1 }}>{problem} TV uzaktan okunur; daha koyu ya da daha açık bir renk seçin.</Alert>}
         {hint && <Alert severity="info" sx={{ mt: 1 }} onClose={() => setHint('')}>{hint}</Alert>}
       </Box>
-      <Check label="İşletme logosunu göster" value={draft.showLogo} onChange={showLogo => set({ ...draft, showLogo })} />
+      <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, minWidth: 0 }}>
+        <legend>Logo</legend>
+        <Row>
+          <Check label="TV’de logo göster" value={draft.showLogo} onChange={showLogo => set({ ...draft, showLogo })} />
+          {id ? <>
+            <Button component="label" disabled={save.busy}>{editing?.ownLogo ? 'Pano logosunu değiştir' : 'Bu panoya logo yükle'}
+              <input hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="Pano logosu seçin" onChange={e => {
+                const file = e.target.files?.[0]; e.target.value = '';
+                if (!file) return;
+                if (file.size > 1024 * 1024) { setHint('Logo en fazla 1 MB olabilir.'); return; }
+                const form = new FormData(); form.append('file', file);
+                void save.run(async a => { await a.upload(path + '/' + id + '/logo', form); set(d => ({ ...d, showLogo: true })); }, 'Pano logosu yüklendi.');
+              }} />
+            </Button>
+            {editing?.ownLogo && <Button color="error" disabled={save.busy} onClick={() => save.run(a => a.delete(path + '/' + id + '/logo'), 'Pano logosu kaldırıldı; işletme logosu gösterilecek.')}>Pano logosunu kaldır</Button>}
+          </> : <Typography variant="body2" color="text.secondary">Panoya özel logo, ekran kaydedildikten sonra yüklenir.</Typography>}
+        </Row>
+        <Typography variant="body2" color="text.secondary">{editing?.ownLogo ? 'Bu panonun kendi logosu gösterilir.' : 'Panoya özel logo yoksa işletme logosu gösterilir.'} PNG, JPEG ya da WebP, en çok 1 MB.</Typography>
+      </Box>
 
       <Typography component="h3" variant="subtitle1">Ses</Typography>
       <Row>
         <Check label="Sipariş hazır olunca ses çal" value={draft.sound} onChange={sound => set({ ...draft, sound })} />
         {draft.sound && <><Pick label="Ses türü" value={draft.soundKind} options={SOUNDS} onChange={soundKind => set({ ...draft, soundKind })} />
-          <Button onClick={() => playBoardSound(draft.soundKind)}>Dinle</Button></>}
+          <Pick label="Tekrar" value={String(draft.soundRepeat)} options={SOUND_REPEATS} onChange={v => set({ ...draft, soundRepeat: Number(v) })} />
+          <TextField size="small" type="number" label="Ses düzeyi (%)" sx={{ width: 140 }} value={draft.soundVolume}
+            slotProps={{ htmlInput: { min: 10, max: 100, step: 10 } }} onChange={e => set({ ...draft, soundVolume: Math.min(100, Math.max(10, Math.round(Number(e.target.value) || 10))) })} />
+          <Button onClick={() => playBoardSound(draft.soundKind, draft.soundVolume, draft.soundRepeat)}>Dinle</Button></>}
       </Row>
       {draft.sound && <Typography variant="body2" color="text.secondary">Tarayıcılar sesi ancak bir dokunuştan sonra çalar: TV’de sayfayı açınca ekrana bir kez dokunun.</Typography>}
 
@@ -153,9 +197,9 @@ function Boards({ branchId, businessId }: BranchProps) {
 
       <Typography component="h3" variant="subtitle1">Önizleme</Typography>
       <Box role="img" aria-label="Numaratör önizlemesi (örnek numaralar)" sx={{ maxWidth: 720 }}>
-        <BoardView compact title={draft.name.trim() || 'Numaratör'} look={draft} columns={sampleColumns(draft)} />
+        <BoardView compact title={draft.name.trim() || 'Numaratör'} look={draft} columns={sampleColumns(draft)} logoUrl={draft.showLogo ? logoUrl : undefined} />
       </Box>
-      <Typography variant="body2" color="text.secondary">Önizlemedeki numaralar örnektir; logo TV’de görünür.</Typography>
+      <Typography variant="body2" color="text.secondary">Önizlemedeki numaralar örnektir; işletme logosu yalnız TV’de görünür.</Typography>
 
       <Row>
         <Button variant="contained" disabled={save.busy || !draft.name.trim() || !q.data?.hasKds || !!problem} onClick={() => save.run(async a => {

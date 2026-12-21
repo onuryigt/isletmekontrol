@@ -254,3 +254,56 @@ export function renderDigest(input: DigestInput, data: DigestData): { subject: s
   ].join('');
   return { subject, text, html };
 }
+
+// ---------------------------------------------------------------------------
+// XLSX eki (s-rapor)
+// ---------------------------------------------------------------------------
+
+export interface DigestSheet {
+  name: string;
+  rows: (string | number | null)[][];
+  widths?: number[];
+}
+
+const tl = (kurus: number) => Math.round(kurus) / 100;
+
+/** Özetin seçilen bölümleri, sayılar sayı olarak (tutarlar TL). E-postaya XLSX eki olur. */
+export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'scopeLabel'>, data: DigestData): DigestSheet[] {
+  const t = data.totals;
+  const ch = data.compare?.change;
+  const sheets: DigestSheet[] = [
+    {
+      name: 'Özet',
+      widths: [28, 18, 22],
+      rows: [
+        [input.name],
+        ['Dönem', periodLabel(data.period)],
+        ['Kapsam', input.scopeLabel],
+        ...(data.compare ? [['Karşılaştırma', periodLabel(data.compare)]] : []),
+        [],
+        ['Gösterge', 'Değer', 'Önceki döneme göre (%)'],
+        ['Net ciro (TL)', tl(t.net), ch?.net ?? null],
+        ['Fiş sayısı', t.receipts, ch?.receipts ?? null],
+        ['Ortalama hesap (TL)', tl(t.avgBasket), ch?.avgBasket ?? null],
+        ['İndirim (TL)', tl(t.discount), null],
+        ['İptal fiş', t.cancelledCount, null],
+        ['İptal tutarı (TL)', tl(t.cancelledTotal), null],
+        ['İade fiş', t.returnCount, null],
+      ],
+    },
+  ];
+  const on = (k: SectionKey) => input.sections.includes(k);
+  if (on('branches')) sheets.push({ name: 'Şubeler', widths: [30, 30, 16, 10, 12], rows: [['İşletme', 'Şube', 'Net ciro (TL)', 'Fiş', 'Değişim (%)'], ...data.branches.map((b) => [b.businessName, b.branchName, tl(b.net), b.receipts, b.change])] });
+  if (on('products')) sheets.push({ name: 'Ürünler', widths: [36, 10, 16], rows: [['Ürün', 'Adet', 'Tutar (TL)'], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
+  if (on('categories')) sheets.push({ name: 'Kategoriler', widths: [30, 10, 16], rows: [['Kategori', 'Adet', 'Ciro (TL)'], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
+  if (on('payments')) sheets.push({ name: 'Ödeme tipleri', widths: [24, 16, 10], rows: [['Ödeme tipi', 'Tutar (TL)', 'Pay (%)'], ...data.payments.map((p) => [p.label, tl(p.amount), p.share])] });
+  if (on('hours')) sheets.push({ name: 'Saatler', widths: [14, 16, 10], rows: [['Saat', 'Net ciro (TL)', 'Fiş'], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
+  return sheets;
+}
+
+/** Ek dosya adı: "Gunluk-ozet_2026-12-20.xlsx" (ASCII, boşluksuz). */
+export function attachmentName(name: string, period: { from: string; to: string }): string {
+  const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', Ç: 'C', Ğ: 'G', İ: 'I', Ö: 'O', Ş: 'S', Ü: 'U' };
+  const base = name.replace(/[çğıöşüÇĞİÖŞÜ]/g, (c) => map[c] ?? c).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'rapor';
+  return `${base}_${period.from === period.to ? period.from : `${period.from}_${period.to}`}.xlsx`;
+}

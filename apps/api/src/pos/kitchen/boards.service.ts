@@ -39,7 +39,7 @@ function lookData(dto: CreateBoardDto | UpdateBoardDto): Prisma.PosOrderBoardUpd
     const b = parseBadges(dto.badges);
     data.badges = b ? (b as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
   }
-  for (const k of ['showLogo', 'soundKind', 'showTables', 'deliveryMode'] as const) if (dto[k] !== undefined) (data as Record<string, unknown>)[k] = dto[k];
+  for (const k of ['showLogo', 'soundKind', 'showTables', 'deliveryMode', 'soundVolume', 'soundRepeat'] as const) if (dto[k] !== undefined) (data as Record<string, unknown>)[k] = dto[k];
   return data;
 }
 
@@ -64,18 +64,25 @@ export interface BoardLook {
   colors: BoardColors | null;
   showLogo: boolean;
   soundKind: string;
+  soundVolume: number;
+  soundRepeat: number;
   showTables: boolean;
   badges: BoardBadges;
   deliveryMode: string;
+  /** Panoya özel logo yüklendi mi (yoksa işletme logosu). */
+  ownLogo: boolean;
 }
 
 const lookOf = (b: BoardRow): BoardLook => ({
   colors: colorsOf(b.colors),
   showLogo: b.showLogo,
   soundKind: b.soundKind,
+  soundVolume: b.soundVolume,
+  soundRepeat: b.soundRepeat,
   showTables: b.showTables,
   badges: badgesOf(b.badges),
   deliveryMode: b.deliveryMode,
+  ownLogo: !!b.logoKey,
 });
 
 export interface BoardScreen {
@@ -215,6 +222,31 @@ export class PosBoardsService {
     });
   }
 
+  // ---- Pano logosu (k-cihaz) ----
+
+  /** Panel önizlemesi için panonun kendi logosu; yoksa null. */
+  ownLogo(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { row } = await this.board(tx, access, id);
+      return row.logoKey && row.logoMime ? { fileKey: row.logoKey, mime: row.logoMime } : null;
+    });
+  }
+
+  /**
+   * Panoya logo bağlar ya da (null) kaldırır; eski dosyanın anahtarını döner ki
+   * çağıran dosyayı silsin. Logo açılınca "logo göster" de açılır.
+   */
+  setLogo(access: Access, id: string, logo: { fileKey: string; mime: string } | null) {
+    return this.db.run(access, async (tx) => {
+      const { row, business } = await this.board(tx, access, id);
+      const updated = await tx.posOrderBoard.update({
+        where: { id: row.id },
+        data: logo ? { logoKey: logo.fileKey, logoMime: logo.mime, showLogo: true } : { logoKey: null, logoMime: null },
+      });
+      return { board: this.view(updated), oldKey: row.logoKey !== logo?.fileKey ? row.logoKey : null, warnings: await this.warnings(tx, business) };
+    });
+  }
+
   // ---- TV ekranı (oturumsuz) ----
 
   /** Anahtar → pano (hesap, şube). Bulunamazsa 404 POS_BOARD_NOT_FOUND, kapalıysa 404 POS_BOARD_INACTIVE. */
@@ -233,8 +265,10 @@ export class PosBoardsService {
   async logoKey(key: string): Promise<{ accountId: string; fileKey: string; mime: string } | null> {
     const r = await this.resolve(key);
     return this.db.run({ accountId: r.accountId }, async (tx) => {
-      const b = await tx.posOrderBoard.findUnique({ where: { id: r.boardId }, select: { active: true, archivedAt: true, showLogo: true, businessId: true } });
+      const b = await tx.posOrderBoard.findUnique({ where: { id: r.boardId }, select: { active: true, archivedAt: true, showLogo: true, businessId: true, logoKey: true, logoMime: true } });
       if (!b || b.archivedAt || !b.active || !b.showLogo) return null;
+      // k-cihaz: panoya özel logo işletme logosundan önce gelir.
+      if (b.logoKey && b.logoMime && b.logoKey.startsWith(`${r.accountId}/settings/logo/${r.boardId}/`)) return { accountId: r.accountId, fileKey: b.logoKey, mime: b.logoMime };
       const biz = await tx.business.findUnique({ where: { id: b.businessId }, select: { logoKey: true, logoMime: true } });
       if (!biz?.logoKey || !biz.logoMime || !biz.logoKey.startsWith(`${r.accountId}/settings/logo/${b.businessId}/`)) return null;
       return { accountId: r.accountId, fileKey: biz.logoKey, mime: biz.logoMime };

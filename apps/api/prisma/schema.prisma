@@ -673,6 +673,9 @@ model Invitation {
   createdAt   DateTime  @default(now()) @map("created_at")
   /// D1b: davette belirlenen satış ekranı PIN'inin özeti; kabul edilince kişinin PIN'i olur.
   posPinHash  String?   @map("pos_pin_hash")
+  /// Davet e-postasının kaç kez gönderildiği (ilk gönderim dahil) ve son gönderim.
+  sendCount   Int       @default(1) @map("send_count")
+  lastSentAt  DateTime? @map("last_sent_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
@@ -1551,6 +1554,8 @@ enum PaymentKind {
   UPGRADE
   /// Kart değiştirme: küçük bir doğrulama tutarı çekilir ve hemen iade edilir.
   CARD_UPDATE
+  /// Yapay zekâ kredisi paketi (tek seferlik; abonelik dönemini değiştirmez).
+  AI_CREDITS
 }
 
 enum PaymentStatus {
@@ -1583,6 +1588,10 @@ model Payment {
   failureReason String?       @map("failure_reason")
   /// Tutar iade edildiyse (kart doğrulama) iade zamanı.
   refundedAt    DateTime?     @map("refunded_at")
+  /// AI_CREDITS: bakiyeye yüklenecek kredi (paket + hediye).
+  aiCredits     Int?          @map("ai_credits")
+  /// AI_CREDITS: satın alınan paketin anahtarı.
+  aiPack        String?       @map("ai_pack")
   createdById   String?       @map("created_by_id") @db.Uuid
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
@@ -6242,6 +6251,8 @@ enum AiCreditKind {
   ADJUSTMENT
   /// Ay sonunda kullanılmayan aylık kredinin düşülmesi (devretmez).
   EXPIRY
+  /// Satın alınan kredi paketi (devreder, süresi dolmaz).
+  PURCHASE
 }
 
 enum AiFeature {
@@ -6285,6 +6296,10 @@ model AiConversation {
   messageCount  Int      @default(0) @map("message_count")
   creditsUsed   Int      @default(0) @map("credits_used")
   lastMessageAt DateTime @default(now()) @map("last_message_at")
+  /// s-ai: konu sekmesi (SALES, FINANCE, STAFF, OPERATIONS, GENERAL).
+  topic         String   @default("GENERAL") @db.VarChar(16)
+  /// s-ai: arşivlenen konuşma "Arşiv" sekmesinde görünür.
+  archivedAt    DateTime? @map("archived_at")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -6984,6 +6999,8 @@ model LoyaltyMember {
   deletedAt      DateTime? @map("deleted_at")
   createdById    String?   @map("created_by_id") @db.Uuid
   createdByName  String    @map("created_by_name")
+  /// Üyeliğin açıldığı şube (personel kaydında). Eski kayıt ve katılım bağlantısında boş.
+  branchId       String?   @map("branch_id") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -7000,6 +7017,7 @@ model LoyaltyMember {
   @@index([businessId, phoneHash])
   @@index([businessId, name])
   @@index([partyId])
+  @@index([businessId, branchId, createdAt])
   @@map("loyalty_members")
 }
 
@@ -7168,6 +7186,10 @@ model SupportTicket {
   lastSupportReplyAt    DateTime? @map("last_support_reply_at")
   closedAt              DateTime? @map("closed_at")
   closedBySupport       Boolean   @default(false) @map("closed_by_support")
+  /// Destek ekibinin ilk yanıtı (yanıt süresi göstergesi).
+  firstSupportReplyAt   DateTime? @map("first_support_reply_at")
+  /// Açan kişi iptal ettiyse (durum CANCELLED).
+  cancelledAt           DateTime? @map("cancelled_at")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
 
@@ -9407,6 +9429,12 @@ model PosOrderBoard {
   badges       Json?
   /// Paket siparişler: INLINE, STRIP (ayrı şerit), HIDDEN.
   deliveryMode String    @default("INLINE") @map("delivery_mode")
+  /// k-cihaz: "hazır" sesinin düzeyi (%, 10–100) ve tekrar sayısı (1–3).
+  soundVolume  Int       @default(80) @map("sound_volume")
+  soundRepeat  Int       @default(1) @map("sound_repeat")
+  /// k-cihaz: panoya özel logo (yoksa işletme logosu); `<hesap>/settings/logo/<pano>/…`.
+  logoKey      String?   @map("logo_key")
+  logoMime     String?   @map("logo_mime")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
@@ -9436,6 +9464,8 @@ model PosSlide {
   archivedAt  DateTime? @map("archived_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
+  /// k-cihaz: hangi ekranda döner: PAY (müşteri ekranı), KIOSK (kiosk bekleme ekranı), BOTH.
+  screen      String    @default("PAY")
 
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -10319,6 +10349,8 @@ model AiOwnKey {
   inputUnits    BigInt    @default(0) @map("input_units")
   outputUnits   BigInt    @default(0) @map("output_units")
   /// Görev başına model: { "invoice": "model-adi" } (ai2). Boşsa `model`.
+  /// Anahtar: ASSISTANT | INVOICE_READ | SHIFT_EXPLAIN; değer model adı.
+  taskModels    Json      @default("{}") @map("task_models")
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid
@@ -10438,7 +10470,8 @@ model ShiftDraft {
   id           String   @id @default(uuid()) @db.Uuid
   accountId    String   @map("account_id") @db.Uuid
   branchId     String   @map("branch_id") @db.Uuid
-  membershipId String   @map("membership_id") @db.Uuid
+  /// Boş: kişisi atanmamış taslak; onaylanınca açık vardiya olarak yayınlanır.
+  membershipId String?  @map("membership_id") @db.Uuid
   startsAt     DateTime @map("starts_at")
   endsAt       DateTime @map("ends_at")
   note         String?
@@ -10845,7 +10878,10 @@ model ProductionWorkOrderStep {
   status         String    @default("PENDING")
   startedAt      DateTime? @map("started_at")
   finishedAt     DateTime? @map("finished_at")
+  /// Çalışılan süre: başlangıç–bitiş aralığından iş emrinin durduğu süre düşülmüş.
   actualMinutes  Int?      @map("actual_minutes")
+  /// Adım sürerken iş emrinin durduğu süre (dakika).
+  pausedMinutes  Int?      @map("paused_minutes")
   byName         String?   @map("by_name")
   note           String?
 
@@ -10889,7 +10925,7 @@ model StockProductRequest {
   supplyBusinessId  String    @map("supply_business_id") @db.Uuid
   supplyBranchId    String    @map("supply_branch_id") @db.Uuid
   supplyWarehouseId String    @map("supply_warehouse_id") @db.Uuid
-  /// PENDING, APPROVED, REJECTED, CANCELLED, SHIPPED
+  /// PENDING, APPROVED, REJECTED, CANCELLED, PARTIAL (kısmen sevk edildi), SHIPPED
   status            String    @default("PENDING")
   neededDate        DateTime? @map("needed_date") @db.Date
   note              String?
@@ -10922,6 +10958,8 @@ model StockProductRequestLine {
   quantity         Decimal  @db.Decimal(18, 4)
   /// Onaylanan miktar (aynı birimle); onaydan önce boş.
   approvedQuantity Decimal? @map("approved_quantity") @db.Decimal(18, 4)
+  /// Sevk edilen miktar (aynı birimle); kısmi sevkte artar, transfer iptalinde düşer.
+  shippedQuantity  Decimal  @default(0) @map("shipped_quantity") @db.Decimal(18, 4)
   note             String?
   sortOrder        Int      @default(0) @map("sort_order")
 
@@ -10929,6 +10967,41 @@ model StockProductRequestLine {
   @@index([requestId])
   @@index([productId])
   @@map("stock_product_request_lines")
+}
+
+/// Ürün talebinin bir sevki (kısmi sevkte birden çok). `lines`: [{ lineId, quantity }] (satırın birimiyle).
+model StockProductRequestShipment {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  requestId     String   @map("request_id") @db.Uuid
+  transferId    String   @map("transfer_id") @db.Uuid
+  lines         Json
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([requestId])
+  @@index([transferId])
+  @@map("stock_product_request_shipments")
+}
+
+/// Eşlemesi kaldırılan faturanın stok koruması: fatura teslim alınmış siparişle
+/// eşliyken mal teslimle stoğa girmişti; fatura yeniden onaylanınca ikinci kez girmez.
+model PurchaseInvoiceStockGuard {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  invoiceId     String   @unique @map("invoice_id") @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  reason        String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([orderId])
+  @@map("purchase_invoice_stock_guards")
 }
 
 /// Geri çağırma belgesi (tedarikçi yazısı, resmî yazı, laboratuvar sonucu, fotoğraf).
@@ -11286,14 +11359,42 @@ model ReportShortcut {
 model BranchRoyaltyRate {
   id          String   @id @default(uuid()) @db.Uuid
   accountId   String   @map("account_id") @db.Uuid
-  branchId    String   @unique @map("branch_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
   rateBp      Int      @map("rate_bp")
+  /// Oranın geçerli olduğu ilk gün (s-rapor). 2000-01-01 = bütün dönemler.
+  validFrom   DateTime @default(dbgenerated("'2000-01-01'::date")) @map("valid_from") @db.Date
   updatedById String?  @map("updated_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  @@unique([branchId, validFrom])
   @@index([accountId])
   @@map("branch_royalty_rates")
+}
+
+/// Paket platformunun bir dönem için ödediği gerçek hakediş (s-rapor, elle girilir).
+model ChannelSettlement {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  branchId         String   @map("branch_id") @db.Uuid
+  /// Kanal payları raporundaki platform adı (ör. Yemeksepeti).
+  platform         String   @db.VarChar(120)
+  periodFrom       DateTime @map("period_from") @db.Date
+  periodTo         DateTime @map("period_to") @db.Date
+  /// Platformun bildirdiği brüt satış (kuruş), isteğe bağlı.
+  grossAmount      Int?     @map("gross_amount")
+  /// Platformun kestiği komisyon ve kesintiler (kuruş), isteğe bağlı.
+  commissionAmount Int?     @map("commission_amount")
+  /// Hesaba geçen net hakediş (kuruş).
+  payoutAmount     Int      @map("payout_amount")
+  note             String?  @db.VarChar(500)
+  createdById      String?  @map("created_by_id") @db.Uuid
+  createdByName    String   @map("created_by_name") @db.VarChar(200)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([branchId, periodFrom])
+  @@map("channel_settlements")
 }
 
 /// Arka planda hazırlanan rapor dosyası (rapor3). İçerik yükleme klasöründe durur.
@@ -11351,6 +11452,8 @@ model ReportSubscription {
   nextRunAt    DateTime         @map("next_run_at")
   lastRunAt    DateTime?        @map("last_run_at")
   lastStatus   String?          @map("last_status")
+  /// E-postaya özetin XLSX eki eklensin mi (s-rapor).
+  attachXlsx   Boolean          @default(true) @map("attach_xlsx")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
   deliveries   ReportDelivery[]
@@ -11900,6 +12003,14 @@ model LedgerStatementLetter {
   responseByName  String?   @map("response_by_name")
   sentAt          DateTime? @map("sent_at")
   sentByName      String?   @map("sent_by_name")
+  /// E-postayla gönderim (k-fatura): son gönderim, alıcı ve sayısı.
+  emailedAt       DateTime? @map("emailed_at")
+  emailedTo       String?   @map("emailed_to")
+  emailCount      Int       @default(0) @map("email_count")
+  /// Karşı tarafın cevap bağlantısını ilk açtığı an.
+  linkOpenedAt    DateTime? @map("link_opened_at")
+  /// Cevabın geldiği yol: PANEL (elle kayıt) ya da LINK (karşı taraf bağlantıdan).
+  answeredVia     String?   @map("answered_via")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
@@ -12108,6 +12219,349 @@ model PosAccountingTransfer {
   @@index([accountId, branchId, status])
   @@index([accountId, branchId, updatedAt])
   @@map("pos_accounting_transfers")
+}
+
+/// Genel merkez ile şube arasındaki yazışma dizisi. Bir yanı genel merkez
+/// (hesap ya da işletme kapsamlı yönetici), öbür yanı şube.
+model HqConversation {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  number            Int
+  subject           String
+  /// GENERAL, OPERATIONS, STOCK, STAFF, FINANCE, TECHNICAL
+  category          String    @default("GENERAL")
+  /// NORMAL ya da URGENT
+  priority          String    @default("NORMAL")
+  /// OPEN ya da CLOSED
+  status            String    @default("OPEN")
+  /// Yazışmayı açan yan: HQ ya da BRANCH
+  startedBy         String    @map("started_by")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String    @map("created_by_name")
+  /// Aynı konu birden çok şubeye birlikte açıldıysa ortak kimlik.
+  groupId           String?   @map("group_id") @db.Uuid
+  /// Karşı yandan yanıt beklenen son zaman (isteğe bağlı).
+  replyDueAt        DateTime? @map("reply_due_at")
+  messageCount      Int       @default(0) @map("message_count")
+  lastMessageAt     DateTime  @default(now()) @map("last_message_at")
+  lastMessageSide   String    @map("last_message_side")
+  hqReadAt          DateTime? @map("hq_read_at")
+  hqReadByName      String?   @map("hq_read_by_name")
+  branchReadAt      DateTime? @map("branch_read_at")
+  branchReadByName  String?   @map("branch_read_by_name")
+  taskId            String?   @map("task_id") @db.Uuid
+  supportTicketId   String?   @map("support_ticket_id") @db.Uuid
+  closedAt          DateTime? @map("closed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, number])
+  @@unique([accountId, id])
+  @@index([accountId, branchId, lastMessageAt])
+  @@map("hq_conversations")
+}
+
+/// Yazışmadaki tek mesaj; isteğe bağlı tek dosya eki.
+model HqMessage {
+  id                 String   @id @default(uuid()) @db.Uuid
+  accountId          String   @map("account_id") @db.Uuid
+  conversationId     String   @map("conversation_id") @db.Uuid
+  /// HQ ya da BRANCH
+  side               String
+  authorMembershipId String?  @map("author_membership_id") @db.Uuid
+  authorName         String   @map("author_name")
+  body               String
+  fileKey            String?  @map("file_key")
+  fileName           String?  @map("file_name")
+  fileMime           String?  @map("file_mime")
+  fileSize           Int?     @map("file_size")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([conversationId, createdAt])
+  @@map("hq_messages")
+}
+
+/// Panelden ürün ekibine gönderilen öneri ya da geri bildirim. Platform
+/// panelinde durum ve ekip notu verilir; gönderen kişi panelde izler.
+model ProductFeedback {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id") @db.Uuid
+  /// IDEA, BUG, PRAISE, OTHER
+  kind                  String
+  title                 String
+  body                  String
+  /// Gönderildiği sayfa
+  page                  String?
+  /// 1-5 memnuniyet puanı (isteğe bağlı)
+  rating                Int?
+  /// NEW, REVIEWING, PLANNED, DONE, DECLINED
+  status                String    @default("NEW")
+  teamNote              String?   @map("team_note")
+  teamNoteAt            DateTime? @map("team_note_at")
+  createdByUserId       String?   @map("created_by_user_id") @db.Uuid
+  createdByMembershipId String?   @map("created_by_membership_id") @db.Uuid
+  createdByName         String    @map("created_by_name")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@map("product_feedback")
+}
+
+/// Kapanış turu (k-fatura): toplu fatura okuma partisi. Birden çok fotoğraf,
+/// PDF ya da e-Fatura XML'i sırayla okunur; her belge ayrı onaylanıp taslak
+/// alış faturasına aktarılır.
+model InvoiceReadBatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  name          String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  items InvoiceReadItem[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("invoice_read_batches")
+}
+
+/// Toplu okumadaki tek belge. Durum: QUEUED (sırada), READING, READ (okundu,
+/// onay bekliyor), FAILED, CONFIRMED (faturaya aktarıldı), DISMISSED (atlandı).
+model InvoiceReadItem {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  batchId         String    @map("batch_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  /// Okuma ve gösterim sırası (0'dan).
+  position        Int
+  fileName        String    @map("file_name")
+  mimeType        String    @map("mime_type")
+  sizeBytes       Int       @map("size_bytes")
+  /// Dosyanın SHA-256 özeti (aynı belgenin ikinci kez yüklenmesini yakalar).
+  fileHash        String    @map("file_hash")
+  /// Fotoğraf ya da PDF diskteki anahtarı; XML ise metni `xml` alanında.
+  storageKey      String?   @map("storage_key")
+  xml             String?
+  status          String    @default("QUEUED")
+  attempts        Int       @default(0)
+  error           String?
+  /// XML (yerel okuyucu) ya da READER (belge okuyucu).
+  via             String?
+  draft           Json?
+  supplierName    String?   @map("supplier_name")
+  supplierTaxId   String?   @map("supplier_tax_id")
+  documentNo      String?   @map("document_no")
+  documentDate    DateTime? @map("document_date") @db.Date
+  /// Okunan kalemlerin hesaplanan genel toplamı (kuruş).
+  draftTotal      Int?      @map("draft_total")
+  readAt          DateTime? @map("read_at")
+  readByName      String?   @map("read_by_name")
+  invoiceId       String?   @map("invoice_id") @db.Uuid
+  confirmedAt     DateTime? @map("confirmed_at")
+  confirmedByName String?   @map("confirmed_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  batch InvoiceReadBatch @relation(fields: [accountId, batchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([batchId, position])
+  @@index([businessId, fileHash])
+  @@index([businessId, status])
+  @@map("invoice_read_items")
+}
+
+// ---- k-mobil: müşteri uygulaması (telefona kurulan web uygulaması) ----
+// İlişkiler göçte yabancı anahtarla kurulur; mevcut modellere alan eklenmez.
+
+/// Uygulamada gösterilen içerik: hikâye (STORY), slider (SLIDER) ya da açılış duyurusu (POPUP).
+model MobileContent {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  kind          String
+  title         String
+  body          String?
+  /// https adresi ya da küçük görsel (data:image/...).
+  imageUrl      String?   @map("image_url")
+  /// Hikâye kareleri: [{imageUrl, caption}].
+  frames        Json?
+  linkUrl       String?   @map("link_url")
+  startsAt      DateTime? @map("starts_at")
+  endsAt        DateTime? @map("ends_at")
+  sortOrder     Int       @default(0) @map("sort_order")
+  active        Boolean   @default(true)
+  /// Uygulamada açılma sayısı (hikâye ve duyuru).
+  viewCount     Int       @default(0) @map("view_count")
+  updatedByName String?   @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId, kind, sortOrder])
+  @@map("mobile_contents")
+}
+
+/// Üyenin uygulama oturumu. Belirtecin yalnız özeti saklanır.
+model MobileMemberSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  tokenHash  String    @map("token_hash")
+  /// JOIN (uygulamadan üye olundu) ya da SMS (telefonla giriş).
+  method     String
+  expiresAt  DateTime  @map("expires_at")
+  lastSeenAt DateTime? @map("last_seen_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([memberId])
+  @@map("mobile_member_sessions")
+}
+
+/// Telefonla girişte SMS ile giden tek kullanımlık kod (yalnız özeti).
+model MobileLoginCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  usedAt     DateTime? @map("used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@map("mobile_login_codes")
+}
+
+/// Hesabın tarayıcı bildirimi (VAPID) anahtar çifti; sunucuda üretilir, dış hesap gerekmez.
+model MobilePushKey {
+  accountId  String   @id @map("account_id") @db.Uuid
+  publicKey  String   @map("public_key")
+  privateKey String   @map("private_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("mobile_push_keys")
+}
+
+/// Üyenin tarayıcı bildirim aboneliği.
+model MobilePushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  memberId      String    @map("member_id") @db.Uuid
+  endpoint      String
+  p256dh        String
+  auth          String
+  failCount     Int       @default(0) @map("fail_count")
+  lastSuccessAt DateTime? @map("last_success_at")
+  disabledAt    DateTime? @map("disabled_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@unique([accountId, endpoint])
+  @@index([memberId])
+  @@map("mobile_push_subscriptions")
+}
+
+/// Bildirim kampanyası: hedef kitle, metin ve gönderim sayıları.
+model MobilePushCampaign {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  title         String
+  body          String
+  url           String?
+  /// ALL, MIN_BALANCE (bakiyesi eşiğin üstünde), INACTIVE (eşik gündür gelmeyen).
+  audience      String    @default("ALL")
+  audienceValue Int?      @map("audience_value")
+  /// DRAFT ya da SENT.
+  status        String    @default("DRAFT")
+  targeted      Int       @default(0)
+  delivered     Int       @default(0)
+  failed        Int       @default(0)
+  sentAt        DateTime? @map("sent_at")
+  sentByName    String?   @map("sent_by_name")
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("mobile_push_campaigns")
+}
+
+/// Gönderim kaydı: kampanya ya da hediye bildirimi, üye başına.
+model MobilePushDelivery {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  campaignId     String?   @map("campaign_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  /// CAMPAIGN ya da GIFT.
+  kind           String
+  /// SENT, FAILED ya da NO_DEVICE.
+  status         String
+  error          String?
+  devices        Int       @default(0)
+  openedAt       DateTime? @map("opened_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([campaignId])
+  @@index([memberId, createdAt])
+  @@map("mobile_push_deliveries")
+}
+
+/// Üyeden üyeye puan hediyesi. Bakiye etkisi iki düzeltme hareketiyle yazılır.
+model MobilePointGift {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  fromMemberId String   @map("from_member_id") @db.Uuid
+  toMemberId   String   @map("to_member_id") @db.Uuid
+  points       Int
+  note         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([fromMemberId, createdAt])
+  @@index([toMemberId, createdAt])
+  @@index([businessId, createdAt])
+  @@map("mobile_point_gifts")
+}
+
+/// Uygulamadan alınan ödeme (sahte sağlayıcı; gerçek tahsilat kodla kapanmaz).
+model MobilePayment {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  amount         Int
+  note           String?
+  provider       String
+  providerRef    String?   @map("provider_ref")
+  /// PAID, FAILED, REFUNDED ya da CANCELLED.
+  status         String
+  closedAt       DateTime? @map("closed_at")
+  closedByName   String?   @map("closed_by_name")
+  closeReason    String?   @map("close_reason")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@index([memberId, createdAt])
+  @@map("mobile_payments")
 }
 
 // ---------------------------------------------------------------------------
