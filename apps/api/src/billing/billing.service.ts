@@ -465,7 +465,7 @@ export class BillingService {
           totalKurus: totals.totalKurus,
           periodStart: now,
           periodEnd: now,
-          aiCredits: totals.credits,
+          aiCredits: totals.totalCredits,
           aiPack: pack.key,
           createdById: access.userId,
         },
@@ -473,14 +473,14 @@ export class BillingService {
       return { paymentId: id, buyer: toBuyer(profile), methodRef: sub?.provider === this.provider.key ? sub.paymentMethodRef : null };
     });
     const res = await this.runCheckout(access.accountId, prepared.paymentId, {
-      description: `Yapay zekâ kredisi: ${totals.credits.toLocaleString('tr-TR')} kredi`,
+      description: `Yapay zekâ kredisi: ${totals.totalCredits.toLocaleString('tr-TR')} kredi`,
       totalKurus: totals.totalKurus,
       buyer: prepared.buyer,
       paymentMethodRef: prepared.methodRef,
     }, now, AI_CREDITS_PAGE);
     return res.status === 'REDIRECT'
       ? { status: 'REDIRECT' as const, redirectUrl: res.redirectUrl, paymentId: prepared.paymentId }
-      : { status: 'DONE' as const, paymentId: prepared.paymentId, credits: totals.credits };
+      : { status: 'DONE' as const, paymentId: prepared.paymentId, credits: totals.totalCredits };
   }
 
   /** Kredi paketi satın alma geçmişi (fatura durumuyla). */

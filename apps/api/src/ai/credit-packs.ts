@@ -29,7 +29,7 @@ export function findPack(key: string): CreditPack | undefined {
 
 export function packTotals(pack: CreditPack, vatPercent: number) {
   const taxKurus = Math.round((pack.netKurus * vatPercent) / 100);
-  return { netKurus: pack.netKurus, taxKurus, totalKurus: pack.netKurus + taxKurus, credits: pack.credits + pack.bonus };
+  return { netKurus: pack.netKurus, taxKurus, totalKurus: pack.netKurus + taxKurus, totalCredits: pack.credits + pack.bonus };
 }
 
 /**

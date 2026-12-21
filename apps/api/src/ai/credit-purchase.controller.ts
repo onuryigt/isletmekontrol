@@ -55,7 +55,7 @@ export class AiCreditPurchaseController {
       recommended: recommendPack(used30, monthlyFree),
       packs: CREDIT_PACKS.map((p) => {
         const t = packTotals(p, terms.vatPercent);
-        return { ...p, ...t, daysCovered: daysCovered(t.credits, used30, monthlyFree) };
+        return { ...p, ...t, daysCovered: daysCovered(t.totalCredits, used30, monthlyFree) };
       }),
     };
   }
