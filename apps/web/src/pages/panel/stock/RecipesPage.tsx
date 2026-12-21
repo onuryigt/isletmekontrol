@@ -14,6 +14,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -388,7 +389,9 @@ export function StockRecipesPage() {
   const [q, setQ] = useUrlParam('ara');
   const [archivedRaw, setArchived] = useUrlParam('arsiv');
   const archived = archivedRaw === '1';
-  const filter = { businessId: scope.businessId, kind, status: status === 'all' ? undefined : status, q: q.trim(), archived };
+  // 49–50: tüketim raporundan "Reçeteyi düzelt" — yalnız bu malzemeyi kullanan reçeteler.
+  const [ingredientId, setIngredient] = useUrlParam('malzeme');
+  const filter = { businessId: scope.businessId, kind, status: status === 'all' ? undefined : status, q: q.trim(), archived, ...(ingredientId ? { ingredientId } : {}) };
   const list = useRecipes(filter);
   const [editing, setEditing] = useState<Target | null>(null);
   const [archiving, setArchiving] = useState<RecipeRow | null>(null);
@@ -429,6 +432,7 @@ export function StockRecipesPage() {
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder={t('Ürün ya da kategori')} />
         <FormControlLabel control={<Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked ? '1' : '')} />} label={t('Arşivdekiler')} />
+        {ingredientId && <Chip label={t('Yalnız tüketim raporunda seçilen malzemeyi kullananlar')} onDelete={() => setIngredient('')} color="warning" />}
       </Filters>
       {list.isPending && scope.businessId && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error ?? ignore.error ?? toggleArchive.error} />
@@ -491,7 +495,7 @@ export function StockRecipesPage() {
                       </>
                     )}
                     {kind === 'SEMI' && <TableCell align="right">{t('Verim')}</TableCell>}
-                    {canManage && <TableCell align="right">{t('İşlem')}</TableCell>}
+                    {canManage && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>

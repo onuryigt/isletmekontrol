@@ -179,7 +179,7 @@ export function LedgerTagsPage() {
                       )}
                       {t.canManage && (
                         <Button size="small" color={t.archived ? 'primary' : 'error'} onClick={() => setToggling(t)} aria-label={t.archived ? translate('{name} etiketini arşivden geri al', { name: t.name }) : translate('{name} etiketini arşivle', { name: t.name })}>
-                          {t.archived ? 'Geri al' : translate('Arşivle')}
+                          {t.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
                         </Button>
                       )}
                     </TableCell>
@@ -200,7 +200,7 @@ export function LedgerTagsPage() {
               : translate('"{name}" yeni kayıtlara eklenemez. Takılı olduğu {usage} kayıtta durmaya devam eder; istediğiniz zaman geri alabilirsiniz.', { name: toggling.name, usage: toggling.usage })
             : ''
         }
-        confirmLabel={toggling?.archived ? translate('Geri al') : translate('Arşivle')}
+        confirmLabel={toggling?.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
         danger={!toggling?.archived}
         busy={toggle.isPending}
         error={toggle.error}

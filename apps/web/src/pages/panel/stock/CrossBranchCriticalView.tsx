@@ -49,7 +49,7 @@ export function CrossBranchCriticalView({ filter, filtered }: { filter: Critical
                   {t('Kritik seviye')}
                 </TableCell>
                 <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                  {t('Eksik')}
+                  {t('Eksik|miktar')}
                 </TableCell>
                 <TableCell align="right">{t('Önerilen')}</TableCell>
                 <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
@@ -82,7 +82,7 @@ export function CrossBranchCriticalView({ filter, filtered }: { filter: Critical
                   <TableCell align="right" sx={numCell}>
                     {showQty(r.suggestion, r.unit, r.displayUnit)}
                     <Typography variant="caption" color="text.secondary" display="block">
-                      {r.suggestionBasis === 'MAX' ? 'azamiye' : t('kritiğe')}
+                      {r.suggestionBasis === 'MAX' ? t('azamiye') : t('kritiğe')}
                     </Typography>
                   </TableCell>
                   <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>

@@ -58,6 +58,59 @@ export function packageNote(n: NoteRow) {
   return { id: n.id, text: n.text, ...(n.itemIds.length ? { itemIds: n.itemIds } : {}), ...(n.categoryIds.length ? { categoryIds: n.categoryIds } : {}) };
 }
 
+/** Ekranla aynı ayraç ve karşılaştırma (web `NoteEditor.noteChoice`). */
+const NOTE_SEP = '·';
+const fold = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
+
+/**
+ * k4-sadakat 4: kapsam dışı hazır notu satır notundan ayıklar (reddetmez).
+ * Satır notu serbest metindir; yalnız ayraçla ayrılmış bir parça, bu ürünün
+ * kapsamına girmeyen etkin bir hazır notla birebir aynıysa çıkarılır. Elle
+ * yazılan başka her metin olduğu gibi kalır. Ürün yoksa (kataloğa bağlı
+ * olmayan kalem) yalnız kapsamsız notlar geçerlidir; ekrandaki
+ * `notesForItem` ile aynı kural.
+ */
+export async function scopeLineNote(
+  tx: Tx,
+  businessId: string,
+  item: { id: string; menuCategoryId: string | null } | null,
+  note: string | null,
+): Promise<{ note: string | null; dropped: string[] }> {
+  if (!note) return { note, dropped: [] };
+  const scoped = await tx.posNotePreset.findMany({
+    where: { businessId, archivedAt: null, OR: [{ itemIds: { isEmpty: false } }, { categoryIds: { isEmpty: false } }] },
+    select: { text: true, itemIds: true, categoryIds: true },
+  });
+  if (!scoped.length) return { note, dropped: [] };
+  const chain = new Set<string>();
+  if (item?.menuCategoryId && scoped.some((p) => p.categoryIds.length)) {
+    const cats = await tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, parentId: true } });
+    const parent = new Map(cats.map((c) => [c.id, c.parentId]));
+    let cur: string | null = item.menuCategoryId;
+    while (cur && !chain.has(cur)) {
+      chain.add(cur);
+      cur = parent.get(cur) ?? null;
+    }
+  }
+  const allowed = (p: { itemIds: string[]; categoryIds: string[] }) =>
+    !!item && (p.itemIds.includes(item.id) || p.categoryIds.some((c) => chain.has(c)));
+  // Aynı metin hem kapsamlı hem kapsamsız (ya da bu ürünü kapsayan) bir notta varsa geçerlidir.
+  const open = new Set((await tx.posNotePreset.findMany({
+    where: { businessId, archivedAt: null, itemIds: { isEmpty: true }, categoryIds: { isEmpty: true } }, select: { text: true },
+  })).map((p) => fold(p.text)));
+  for (const p of scoped) if (allowed(p)) open.add(fold(p.text));
+  const banned = new Set(scoped.map((p) => fold(p.text)).filter((t) => !open.has(t)));
+  if (!banned.size) return { note, dropped: [] };
+  const dropped: string[] = [];
+  const kept = note.split(NOTE_SEP).filter((part) => {
+    if (!banned.has(fold(part))) return true;
+    dropped.push(part.trim());
+    return false;
+  });
+  if (!dropped.length) return { note, dropped };
+  return { note: kept.map((p) => p.trim()).filter(Boolean).join(` ${NOTE_SEP} `) || null, dropped };
+}
+
 /** Kapsamdaki ürün ve kategoriler bu işletmenin arşivlenmemiş kayıtları olmalı. */
 export async function checkNoteScope(tx: Tx, businessId: string, itemIds: string[], categoryIds: string[]) {
   const items = [...new Set(itemIds)];

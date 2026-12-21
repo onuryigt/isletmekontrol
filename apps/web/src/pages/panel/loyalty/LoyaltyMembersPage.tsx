@@ -43,6 +43,7 @@ import { useAccess } from '../../../lib/session';
 import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
+import { MemberBirthdayPanel } from './LoyaltyBirthday';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -162,6 +163,7 @@ function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branc
               </Grid>
             </Grid>
             <BalanceView program={m.program} member={m} />
+            {canEdit && !m.deleted && <MemberBirthdayPanel memberId={m.id} />}
             {!m.archivedAt && branchId && (
               <Card variant="outlined" sx={{ p: 2 }}>
                 <OperatePanel member={m} program={m.program} branchId={branchId} smsEnabled={smsEnabled} />

@@ -227,7 +227,7 @@ export function RecurringCostDetailPage() {
               fields: [
                 o.expense && {
                   label: t('Gider kaydı'),
-                  value: [`${fmtMoney(o.expense.amount)} · ${fmtDate(o.expense.businessDate)}`, o.expense.paymentMethodLabel, o.expense.documents ? `${o.expense.documents} belge` : null, o.expense.deleted ? 'gider silinmiş' : null].filter(Boolean).join(' · '),
+                  value: [`${fmtMoney(o.expense.amount)} · ${fmtDate(o.expense.businessDate)}`, o.expense.paymentMethodLabel, o.expense.documents ? t('{n} belge', { n: o.expense.documents }) : null, o.expense.deleted ? t('gider silinmiş') : null].filter(Boolean).join(' · '),
                 },
                 !!o.decidedAt && { label: t('Karar'), value: [o.decidedByName ?? '–', fmtDateTime(o.decidedAt), o.note].filter(Boolean).join(' · ') },
               ],

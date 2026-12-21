@@ -13,6 +13,21 @@ import { fmtDateTime } from '../../lib/format';
 
 const MARK = /\[(K\d{1,3})\]/g;
 
+/** k4-sadakat (78): kayıt kaynağının tür adı; etiket "Kişi: Ad" biçiminde gösterilir. */
+const KIND_NOUN: Record<NonNullable<AiSource['kind']>, string> = {
+  person: tx('Kişi'),
+  stockProduct: tx('Stok ürünü'),
+  sale: tx('Adisyon'),
+  invoice: tx('Fatura'),
+  party: tx('Cari'),
+};
+
+/** Kaynağın görünen adı: kayıtsa türüyle birlikte. */
+export function sourceLabel(src: AiSource): string {
+  const noun = src.kind ? KIND_NOUN[src.kind] : undefined;
+  return noun ? translate('{kind}: {label}', { kind: translate(noun), label: src.label }) : src.label;
+}
+
 /** Yanıt metni: imler kaynağa bağlantı (yolu yoksa yalnız etiket) olarak gösterilir. */
 export function AnswerText({ content, sources }: { content: string; sources: AiSource[] }) {
   const byRef = new Map(sources.filter((s) => s.ref).map((s) => [s.ref!, s]));
@@ -23,15 +38,15 @@ export function AnswerText({ content, sources }: { content: string; sources: AiS
     const src = byRef.get(m[1]!);
     if (!src) continue;
     parts.push(content.slice(last, m.index));
-    const name = translate('Kaynak {ref}: {label}', { ref: m[1]!, label: src.label });
+    const name = translate('Kaynak {ref}: {label}', { ref: m[1]!, label: sourceLabel(src) });
     parts.push(
       <sup key={`${m.index}-${m[1]}`}>
         {src.path ? (
-          <Link component={RouterLink} to={src.path} aria-label={name} title={src.label} underline="hover">
+          <Link component={RouterLink} to={src.path} aria-label={name} title={sourceLabel(src)} underline="hover">
             {m[1]}
           </Link>
         ) : (
-          <abbr title={src.label} aria-label={name}>
+          <abbr title={sourceLabel(src)} aria-label={name}>
             {m[1]}
           </abbr>
         )}

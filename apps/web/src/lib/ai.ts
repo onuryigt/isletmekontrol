@@ -101,6 +101,9 @@ export interface AiSource {
   ref?: string;
   /** Model yanıtta bu kaynağa atıf yaptı mı. */
   cited?: boolean;
+  /** k4-sadakat (78): kaynak tek bir kayıtsa türü ve kimliği; yol o kaydın ayrıntısını açar. */
+  kind?: 'person' | 'stockProduct' | 'sale' | 'invoice' | 'party';
+  id?: string;
 }
 
 /** Yanıtın dayanağı: panel verisi, eklenen belge, ikisi ya da hiçbiri. */
@@ -398,7 +401,7 @@ export const PARTY_FIELD_LABEL: Record<string, string> = {
 
 export function partyDiff(a: Pick<AiWriteAction, 'payload' | 'before'>): { field: string; label: string; before: string; after: string }[] {
   const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? translate('Evet') : translate('Hayır')) : String(v));
-  return Object.entries(a.payload ?? {}).map(([field, after]) => ({ field, label: PARTY_FIELD_LABEL[field] ?? field, before: show(a.before?.[field]), after: show(after) }));
+  return Object.entries(a.payload ?? {}).map(([field, after]) => ({ field, label: PARTY_FIELD_LABEL[field] ? translate(PARTY_FIELD_LABEL[field]) : field, before: show(a.before?.[field]), after: show(after) }));
 }
 
 // ---------------------------------------------------------------------------

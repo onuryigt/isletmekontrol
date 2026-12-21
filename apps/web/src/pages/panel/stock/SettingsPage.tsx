@@ -106,7 +106,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
   const canAdd = scope.branches.some((b) => b.canManage);
   const text = {
     archive: { title: translate('Depo arşivlensin mi?'), confirm: translate('Arşivle'), body: (w: Warehouse) => translate('"{depo}" deposu listelerden kalkar; hareket geçmişi korunur. Bakiyesi olan depo arşivlenemez.', { depo: w.name }) },
-    restore: { title: translate('Depo geri alınsın mı?'), confirm: translate('Geri al'), body: (w: Warehouse) => translate('"{depo}" deposu yeniden kullanılabilir olur.', { depo: w.name }) },
+    restore: { title: translate('Depo geri alınsın mı?'), confirm: translate('Geri al|arşiv'), body: (w: Warehouse) => translate('"{depo}" deposu yeniden kullanılabilir olur.', { depo: w.name }) },
     sales: { title: translate('Satış deposu değişsin mi?'), confirm: translate('Satış deposu yap'), body: (w: Warehouse) => translate('{sube} şubesinin satış deposu "{depo}" olur. Satıştan düşüm bu depodan yapılır; önceki satış deposu normal depo olarak kalır.', { sube: w.branchName, depo: w.name }) },
   };
   return (
@@ -139,7 +139,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
                   <TableCell>{translate('Şube')}</TableCell>
                   <TableCell>{translate('Durum')}</TableCell>
                   <TableCell align="right">{translate('Bakiyesi olan ürün')}</TableCell>
-                  <TableCell align="right">{translate('İşlemler')}</TableCell>
+                  <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -171,7 +171,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
                       )}
                       {w.canManage && w.archived && (
                         <Button size="small" onClick={() => setConfirm({ w, action: 'restore' })}>
-                          {translate('Geri al')}
+                          {translate('Geri al|arşiv')}
                         </Button>
                       )}
                     </TableCell>
@@ -303,7 +303,7 @@ function UnitsTab() {
                 <TableCell>{translate('Çevrim')}</TableCell>
                 <TableCell>{translate('Tür')}</TableCell>
                 <TableCell align="right">{translate('Kullanan ürün')}</TableCell>
-                <TableCell align="right">{translate('İşlemler')}</TableCell>
+                <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -330,7 +330,7 @@ function UnitsTab() {
                     )}
                     {data.canManage && u.archived && (
                       <Button size="small" onClick={() => setConfirm({ u, action: 'restore' })}>
-                        {translate('Geri al')}
+                        {translate('Geri al|arşiv')}
                       </Button>
                     )}
                   </TableCell>
@@ -346,7 +346,7 @@ function UnitsTab() {
           open
           title={confirm.action === 'archive' ? translate('Birim arşivlensin mi?') : translate('Birim geri alınsın mı?')}
           text={confirm.action === 'archive' ? translate('"{name}" birimi seçeneklerden kalkar; geçmiş kayıtlar değişmez. Ürünlerde kullanılan birim arşivlenemez.', { name: confirm.u.name }) : translate('"{name}" birimi yeniden seçilebilir olur.', { name: confirm.u.name })}
-          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al')}
+          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al|arşiv')}
           danger={confirm.action === 'archive'}
           busy={act.isPending}
           error={act.error}
@@ -435,7 +435,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                   <TableCell>{translate('Ad')}</TableCell>
                   <TableCell>{translate('Durum')}</TableCell>
                   <TableCell align="right">{kind === 'categories' ? translate('Ürün') : translate('Zayi kaydı')}</TableCell>
-                  <TableCell align="right">{translate('İşlemler')}</TableCell>
+                  <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -477,7 +477,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                       )}
                       {data.canManage && item.archived && (
                         <Button size="small" onClick={() => setConfirm({ item, action: 'restore' })}>
-                          {translate('Geri al')}
+                          {translate('Geri al|arşiv')}
                         </Button>
                       )}
                     </TableCell>
@@ -499,7 +499,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                 : translate('"{name}" nedeni yeni zayi kayıtlarında seçilemez; geçmiş kayıtlar değişmez.', { name: confirm.item.name })
               : translate('"{name}" yeniden seçilebilir olur.', { name: confirm.item.name })
           }
-          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al')}
+          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al|arşiv')}
           danger={confirm.action === 'archive'}
           busy={act.isPending}
           error={act.error}

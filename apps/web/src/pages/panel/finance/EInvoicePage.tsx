@@ -504,7 +504,7 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
               onClick={submit}
               disabled={pending || (kind === 'REJECT' && !note.trim())}
             >
-              {kind === 'ACCEPT' ? 'Kabul et' : kind === 'REJECT' ? 'Reddet' : translate('Yanıtı geri al')}
+              {kind === 'ACCEPT' ? translate('Kabul et') : kind === 'REJECT' ? translate('Reddet') : translate('Yanıtı geri al')}
             </Button>
           </>
         )}
@@ -561,7 +561,7 @@ function ResponseSection({ d, canRespond, onAction }: { d: WithResponse<Incoming
           </Stack>
           {status !== 'NONE' && (
             <Alert severity={d.responseSent ? 'success' : 'warning'}>
-              {d.respondedByName ?? translate('Bir kişi')} {status === 'ACCEPTED' ? 'kabul etti' : 'reddetti'}
+              {translate(status === 'ACCEPTED' ? '{kisi} kabul etti' : '{kisi} reddetti', { kisi: d.respondedByName ?? translate('Bir kişi') })}
               {d.respondedAt ? `, ${fmtDateTime(d.respondedAt)}` : ''}.
               {d.responseNote ? translate(' Gerekçe: {responseNote}.', { responseNote: d.responseNote }) : ''}{' '}
               {d.responseSent
@@ -608,7 +608,7 @@ function IncomingExportButton({ filter, disabled }: { filter: Record<string, str
   return (
     <>
       <Button variant="outlined" onClick={() => void run()} disabled={disabled || busy}>
-        {busy ? translate('Hazırlanıyor…') : "Excel'e aktar"}
+        {busy ? translate('Hazırlanıyor…') : translate("Excel'e aktar")}
       </Button>
       {error ? <ErrorAlert error={error} /> : null}
     </>
@@ -691,10 +691,10 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
             {rejected && d.status === 'NEW' && <Alert severity="warning">{translate('Bu e-Faturayı reddettiniz; alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın.')}</Alert>}
             {!d.stockEnabled && <Alert severity="info">{translate('Stok modülü kapalı: kalemler stok kartına bağlanmaz.')}</Alert>}
             <TableContainer component={Card} variant="outlined">
-              <Table size="small" aria-label={translate('Kalemler')}>
+              <Table size="small" aria-label={translate('Kalemler|belge')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>{translate('Kalem')}</TableCell>
+                    <TableCell>{translate('Kalem|belge')}</TableCell>
                     <TableCell align="right">{translate('Miktar')}</TableCell>
                     <TableCell align="right">{translate('Birim fiyat')}</TableCell>
                     <TableCell align="right">{translate('KDV')}</TableCell>

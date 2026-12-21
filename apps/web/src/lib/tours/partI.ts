@@ -23,7 +23,7 @@ export const PART_I_TOURS: TourDef[] = [
     summary: tx('Başka depodan ürün isteyin; gelen talepleri onaylayın, birleştirin ve sevk edin.'),
     steps: [
       { target: TITLE, title: tx('Ürün talepleri'), text: tx('Şubeler birbirinden ya da merkez depodan ürün ister. Tedarik eden taraf talebi onaylar ve transfer olarak sevk eder.') },
-      { target: PRIMARY, optional: true, title: tx('Yeni talep'), text: tx('Hangi depodan hangi üründen ne kadar istediğinizi seçip talebi gönderin.') },
+      { target: PRIMARY, optional: true, title: tx('Yeni talep|stok'), text: tx('Hangi depodan hangi üründen ne kadar istediğinizi seçip talebi gönderin.') },
       { target: TABS, title: tx('Talepler ve bekleyenler'), text: tx('Talepler sekmesi tek tek kayıtları gösterir. Bekleyen talepler size gelen talepleri ürün bazında toplar; eksik kalan ürünü buradan görürsünüz.') },
       { target: FILTERS, optional: true, title: tx('Süzün'), text: tx('Şubeyi, yönü (benim taleplerim ya da bana gelenler) ve durumu seçerek listeyi daraltın.') },
       { target: 'main [role="toolbar"][aria-label="Seçili talepler"]', optional: true, title: tx('Toplu sevk ve birleştirme'), text: tx('Talepleri soldaki kutularla seçin; onaylıları tek seferde sevk edin ya da aynı depodan aynı tedarik deposuna açılmış, onay bekleyen talepleri birleştirin. Talebe basınca ayrıntısı açılır.') },

@@ -428,7 +428,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
               <Table size="small" aria-label={translate('Teslim farkları')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>{translate('Teslim')}</TableCell>
+                    <TableCell>{translate('Teslim|stok')}</TableCell>
                     <TableCell>{translate('Belge')}</TableCell>
                     <TableCell>{translate('Kaynak → Hedef')}</TableCell>
                     <TableCell>{translate('Ürün')}</TableCell>

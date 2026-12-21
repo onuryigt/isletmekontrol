@@ -383,7 +383,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" color="text.secondary">
-                  {translate('Hedef')}
+                  {translate('Hedef|varış')}
                 </Typography>
                 <Typography>
                   {t.crossBusiness ? `${t.targetBusinessName} · ` : ''}
@@ -467,7 +467,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 <Typography variant="subtitle2">{translate('Fark (iade) faturası')}</Typography>
                 {(t.differenceInvoices ?? []).map((inv) => (
                   <Typography key={inv.id} variant="body2">
-                    {inv.kind === 'PURCHASE' ? translate('Alış iadesi') : translate('Satış iadesi')} {inv.documentNo} · {fmtMoney(inv.grandTotal)} · {inv.status === 'DRAFT' ? translate('Taslak (onayınızı bekliyor)') : inv.status === 'CANCELLED' ? translate('İptal') : inv.status === 'APPROVED' ? translate('Onaylı') : inv.status}
+                    {inv.kind === 'PURCHASE' ? translate('Alış iadesi') : translate('Satış iadesi')} {inv.documentNo} · {fmtMoney(inv.grandTotal)} · {inv.status === 'DRAFT' ? translate('Taslak (onayınızı bekliyor)') : inv.status === 'CANCELLED' ? translate('İptal|durum') : inv.status === 'APPROVED' ? translate('Onaylı') : inv.status}
                   </Typography>
                 ))}
               </Stack>
@@ -515,7 +515,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
         )}
         {t?.can.receive && (
           <Button variant="contained" onClick={() => setReceiving(true)} disabled={act.isPending}>
-            {translate('Teslim al')}
+            {translate('Teslim al|stok')}
           </Button>
         )}
       </DialogActions>
@@ -712,7 +712,7 @@ export function StockTransfersPage() {
                         <TableCell>{translate('Gün')}</TableCell>
                         <TableCell>{translate('Belge')}</TableCell>
                         <TableCell>{translate('Kaynak')}</TableCell>
-                        <TableCell>{translate('Hedef')}</TableCell>
+                        <TableCell>{translate('Hedef|varış')}</TableCell>
                         <TableCell>{translate('Durum')}</TableCell>
                         <TableCell align="right">{translate('Tutar')}</TableCell>
                       </TableRow>

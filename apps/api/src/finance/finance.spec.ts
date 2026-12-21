@@ -16,6 +16,7 @@ import {
   profitOf,
   ratioPct,
   resolveRevenue,
+  revenueSourceChanges,
   scheduleError,
   scheduleText,
   systemByLine,
@@ -235,5 +236,15 @@ describe('dönemler, sabit maliyet yayma ve tahmini kâr', () => {
     expect(diffText(-34_000)).toBe('340,00 TL açık');
     expect(diffText(12_000)).toBe('120,00 TL fazla');
     expect(diffText(0)).toBe('fark yok');
+  });
+});
+
+describe('revenueSourceChanges (k4-muhasebe 41)', () => {
+  it('kaynak bazında önceki döneme göre tutar ve yüzde değişimi; önceki sıfırsa yüzde yok', () => {
+    const c = revenueSourceChanges({ till: 150_000, manual: 0, collection: 20_000 }, { till: 100_000, manual: 40_000, collection: 0 });
+    expect(c.till).toEqual({ current: 150_000, previous: 100_000, diff: 50_000, pct: 50 });
+    expect(c.manual).toEqual({ current: 0, previous: 40_000, diff: -40_000, pct: -100 });
+    expect(c.collection).toEqual({ current: 20_000, previous: 0, diff: 20_000, pct: null });
+    expect(c.total).toEqual({ current: 170_000, previous: 140_000, diff: 30_000, pct: 21.4 });
   });
 });

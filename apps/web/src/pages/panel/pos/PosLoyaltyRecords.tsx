@@ -14,7 +14,7 @@ import { presetRange, RANGE_PRESETS, type RangePreset } from './loyaltyRange';
 import { currentLocale, t, tx } from '../../../i18n';
 
 const labels: Record<string, string> = {
-  POINTS: tx('Para puan'), PRODUCT: tx('Ürün puanı'), STAMP: tx('Damga'), DISCOUNT: tx('Yüzde indirim'),
+  POINTS: tx('Para puan|sadakat'), PRODUCT: tx('Ürün puanı'), STAMP: tx('Damga'), DISCOUNT: tx('Yüzde indirim'),
   EARN: tx('Kazanım|sadakat'), REDEEM: tx('Harcama'), EXPIRE: tx('Süre dolumu'), ADJUST: tx('Düzeltme'),
   PENDING: tx('Beklemede'), SUCCESS: tx('Tamamlandı'), REJECTED: tx('Reddedildi'), REVERSED: tx('Geri alındı (iade)'),
   OPEN: tx('Açık|durum'), PAID: tx('Kapandı'), CANCELLED: tx('İptal|durum'), MERGED: tx('Birleştirildi'),

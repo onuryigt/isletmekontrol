@@ -591,6 +591,35 @@ export function ratioPct(part: number, whole: number | null): number | null {
   return Math.round((part / whole) * 1000) / 10;
 }
 
+/** Gelirin kaynağa göre toplamı (kuruş). */
+export interface RevenueSourceTotals {
+  till: number;
+  manual: number;
+  collection: number;
+}
+
+/** Bir kaynağın önceki döneme göre değişimi. `pct` önceki dönem sıfırsa null (yeni kaynak). */
+export interface SourceChange {
+  current: number;
+  previous: number;
+  diff: number;
+  pct: number | null;
+}
+
+/**
+ * k4-muhasebe 41: gelir kaynağı dağılımında önceki eş döneme göre değişim.
+ * Toplam satırı da aynı kuralla döner; yüzde bir ondalıklı.
+ */
+export function revenueSourceChanges(current: RevenueSourceTotals, previous: RevenueSourceTotals): Record<keyof RevenueSourceTotals | 'total', SourceChange> {
+  const one = (c: number, p: number): SourceChange => ({ current: c, previous: p, diff: c - p, pct: p > 0 ? Math.round(((c - p) / p) * 1000) / 10 : null });
+  return {
+    till: one(current.till, previous.till),
+    manual: one(current.manual, previous.manual),
+    collection: one(current.collection, previous.collection),
+    total: one(current.till + current.manual + current.collection, previous.till + previous.manual + previous.collection),
+  };
+}
+
 /** TL metni (bildirim, e-posta ve işlem kaydı için). */
 export function tl(kurus: number): string {
   const sign = kurus < 0 ? '-' : '';

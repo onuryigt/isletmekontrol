@@ -44,7 +44,7 @@ Gerçek sürücünün ortam değişkenleri:
 
 | Değişken | Zorunlu | Anlamı |
 | --- | --- | --- |
-| `AI_API_KEY` | evet | Platformun sağlayıcı anahtarı. Biçimi sürücüyle uyuşmazsa sunucu başlamaz. Koda, günlüğe, yanıta yazılmaz. |
+| `AI_API_KEY` | hayır (panelde anahtar yoksa evet) | Platformun sağlayıcı anahtarı. Biçimi sürücüyle uyuşmazsa sunucu başlamaz. Koda, günlüğe, yanıta yazılmaz. **Tek kaynak (k4-sadakat):** Platform > Yapay zekâ panelinde bu sağlayıcı için mühürlü ve açık bir anahtar varsa sürücü onu kullanır (en geç 30 sn içinde geçerli olur); yoksa bu değişkeni. Panel kullanılmıyorsa kurulum asistanı da aynı değişkeni okur (`POS_ONBOARDING_AI_ENABLED=true` iken). Kural `apps/api/src/ai/platform-key.ts`'te. İkisi de yoksa serbest soru "platform yapılandırması" hatasıyla, kredi düşmeden döner. |
 | `AI_MODELS` | hayır | Virgüllü model listesi; ilki varsayılan. Boşsa sağlayıcının önerilen modelleri. |
 | `AI_TASK_MODELS` | hayır | Görev varsayılanı (`INVOICE_READ=…,SHIFT_EXPLAIN=…`); hesabın kendi görev sırası varsa o geçerlidir. |
 | `AI_MODEL_CREDITS` | hayır | Model başına kredi çarpanı (`model=1.5`). Boşsa öneri sınıfından: ucuz 0,5, orta 1, pahalı 3. |

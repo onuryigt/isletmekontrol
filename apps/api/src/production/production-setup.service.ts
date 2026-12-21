@@ -625,20 +625,38 @@ export class ProductionSetupService {
       requireAny(access, [...PRODUCTION_READERS]);
       await assertSeesBusiness(tx, access, q.businessId, PRODUCTION_READERS);
       const rows = await tx.stockRecipeVersion.findMany({ where: { businessId: q.businessId, status: 'PENDING' }, orderBy: { submittedAt: 'asc' } });
-      const recipes = rows.length ? await tx.stockRecipe.findMany({ where: { id: { in: rows.map((r) => r.recipeId) } }, select: { id: true, name: true } }) : [];
+      const recipes = rows.length ? await tx.stockRecipe.findMany({ where: { id: { in: rows.map((r) => r.recipeId) } }, select: { id: true, name: true, stockProductId: true } }) : [];
       const nameOf = new Map(recipes.map((r) => [r.id, r.name]));
+      const productOf = new Map(recipes.map((r) => [r.id, r.stockProductId]));
       const canApprove = access.coversBusiness('PRODUCTION_APPROVE', q.businessId);
+      const decides = (v: { submittedById: string | null }) => canApprove && !(v.submittedById && v.submittedById === access.userId);
+      // k4-muhasebe D4: karar verecek kişi kutudan onaylarken notun gerekip
+      // gerekmediğini önceden bilsin (onaydaki COST_NOTE_REQUIRED kuralıyla aynı hesap).
+      const data = rows.some(decides) ? await loadRecipeData(tx, q.businessId) : null;
+      const costOf = (v: (typeof rows)[number]) => {
+        const productId = productOf.get(v.recipeId);
+        if (!data || !productId || !decides(v)) return null;
+        const c = this.versionCost(data, productId, { yieldQuantity: v.yieldQuantity, lines: v.lines as unknown as VersionLine[] });
+        return { pct: c.pct, noteRequired: c.noteRequired };
+      };
       return {
-        items: rows.map((v) => ({
-          id: v.id,
-          recipeId: v.recipeId,
-          recipeName: nameOf.get(v.recipeId) ?? '',
-          versionNo: v.versionNo,
-          changeNote: v.changeNote,
-          submittedByName: v.submittedByName,
-          submittedAt: v.submittedAt.toISOString(),
-          canDecide: canApprove && !(v.submittedById && v.submittedById === access.userId),
-        })),
+        items: rows.map((v) => {
+          const cost = costOf(v);
+          return {
+            id: v.id,
+            recipeId: v.recipeId,
+            recipeName: nameOf.get(v.recipeId) ?? '',
+            versionNo: v.versionNo,
+            changeNote: v.changeNote,
+            submittedByName: v.submittedByName,
+            submittedAt: v.submittedAt.toISOString(),
+            canDecide: decides(v),
+            /** Onayda karar notu gerekir mi (maliyet eşiği aşıyor); yalnız karar verebilene. */
+            noteRequired: cost?.noteRequired ?? false,
+            /** Birim maliyet değişimi yüzdesi; hesaplanamazsa ya da karar veremeyene null. */
+            costPct: cost?.pct ?? null,
+          };
+        }),
       };
     });
   }

@@ -339,7 +339,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={decide.isPending}>
-          {action === 'pay' ? translate('Ödendi olarak kaydet') : 'Atla'}
+          {action === 'pay' ? translate('Ödendi olarak kaydet') : translate('Atla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -499,7 +499,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                     </Button>
                   )}
                   <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={c.archivedAt ? translate('{name} tanımını geri al', { name: c.name }) : translate('{name} tanımını arşivle', { name: c.name })}>
-                    {c.archivedAt ? 'Geri al' : translate('Arşivle')}
+                    {c.archivedAt ? translate('Geri al|arşiv') : translate('Arşivle')}
                   </Button>
                 </>
               ) : undefined,
@@ -548,7 +548,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                             </Button>
                           )}
                           <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={c.archivedAt ? translate('{name} tanımını geri al', { name: c.name }) : translate('{name} tanımını arşivle', { name: c.name })}>
-                            {c.archivedAt ? 'Geri al' : translate('Arşivle')}
+                            {c.archivedAt ? translate('Geri al|arşiv') : translate('Arşivle')}
                           </Button>
                         </>
                       )}

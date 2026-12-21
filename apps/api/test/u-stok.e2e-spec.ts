@@ -114,7 +114,7 @@ describe('üstünlük turu (stok)', () => {
     const receiveAt = async (price: number) => {
       const o = await api(manager).post('/purchasing/orders').send({ warehouseId: merkez, supplierId: supplier, lines: [{ productId: maya, unitId: unit.kg, quantity: 2, unitPrice: 2_000 }] }).expect(201);
       await api(manager).post(`/purchasing/orders/${o.body.id}/approve`).expect(201);
-      await api(A).post(`/purchasing/orders/${o.body.id}/receipts`).send({ lines: [{ orderLineId: o.body.lines[0].id, quantity: 2, unitPrice: price }] }).expect(201);
+      await api(A).post(`/purchasing/orders/${o.body.id}/receipts`).send({ lines: [{ orderLineId: o.body.lines[0].id, quantity: 2, unitPrice: price }], confirmPriceDeviation: true }).expect(201);
     };
     const notes = async () => (await db.query(`SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND kind = 'STOCK_SUPPLIER_SCORE_LOW'`, [A.accountId])).rows[0].n as number;
     await receiveAt(2_000);

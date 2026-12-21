@@ -395,7 +395,7 @@ export function resultStatus(r: Pick<InspectionRow, 'status' | 'passed' | 'criti
   if (r.status === 'CANCELLED') return { status: 'locked', label: t('İptal edildi') };
   if (r.status === 'COMPLETED') {
     if (r.criticalFailed > 0) return { status: 'critical', label: t('Kritik uygunsuzluk') };
-    return r.passed ? { status: 'ahead', label: t('Geçti') } : { status: 'behind', label: t('Kaldı') };
+    return r.passed ? { status: 'ahead', label: t('Geçti') } : { status: 'behind', label: t('Kaldı|sınav') };
   }
   if (r.overdue) return { status: 'critical', label: t('Gecikti') };
   return r.status === 'IN_PROGRESS' ? { status: 'info', label: t('Sürüyor') } : { status: 'ontrack', label: t('Planlandı') };

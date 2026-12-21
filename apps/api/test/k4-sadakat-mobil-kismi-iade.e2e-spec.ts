@@ -1,0 +1,141 @@
+import 'reflect-metadata';
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Client } from 'pg';
+import request from 'supertest';
+import { defaults } from '../src/pos/delivery/settings';
+import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
+import { kitchenApp } from './pos6-kit';
+
+jest.setTimeout(180_000);
+
+/**
+ * k4-sadakat 6: mobil ödemede kısmi iade. Birikim ödenen tutarı aşmaz (eşzamanlı istekte de),
+ * adisyondaki uygulama ödemesi ters kayıtla düzelir, neden ve yapan kişi kayıtta, başka işletme göremez.
+ */
+describe('k4-sadakat · mobil ödemede kısmi iade', () => {
+  let app: INestApplication, db: Client, a: DeliveryKit, b: DeliveryKit;
+  let appToken: string;
+  const http = () => request(app.getHttpServer());
+  const q = () => ({ businessId: a.businessId });
+  const refunds = (id: string) => `/mobile-admin/payments/${id}/refunds`;
+
+  /** Masada QR siparişi, garson onayı, uygulamadan ödeme (adisyonun tamamı; adisyon kapanır). */
+  async function tablePaid(quantity: number) {
+    const area = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name: 'Bölüm ' + randomUUID().slice(0, 6) }).expect(201)).body;
+    const layout = await a.api.put('/pos/areas/' + area.id + '/layout').send({ layoutVersion: 1, tables: [{ name: 'M' + randomUUID().slice(0, 4), shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200);
+    const table = layout.body.tables[0].id as string;
+    const menuToken = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === table).url.split('#')[1] as string;
+    const ticket = (await a.t.post('/pos/tickets').send({ tableId: table, clientOpId: randomUUID() }).expect(200)).body.ticket;
+    const menu = (await http().get('/pos/qr').set('x-menu-token', menuToken).expect(200)).body;
+    const session = randomUUID();
+    const requestId = randomUUID();
+    const placed = (await http().post('/pos/qr/order').set('x-menu-token', menuToken).send({ session, ticketToken: menu.ticketToken, requestId, lines: [{ ...a.line, quantity }] }).expect(201)).body;
+    await a.post('/qr/' + placed.id, { approve: true });
+    const m = (await http().post('/mobile-app/join').set({ 'x-app-token': appToken }).send({ name: 'Uygulama Üyesi', consent: true }).expect(201)).body;
+    const linked = (await http().post('/mobile-app/orders').set('x-member-session', m.session).send({ menuToken, session, requestId, payMode: 'APP' }).expect(201)).body;
+    expect(linked.payment).toEqual(expect.objectContaining({ status: 'PAID', posted: true }));
+    return { ticketId: ticket.id as string, paymentId: linked.payment.id as string };
+  }
+  const ticketPays = async (ticketId: string) =>
+    (await db.query(`SELECT id, amount, status, refunded_amount FROM pos_ticket_payments WHERE ticket_id = $1 AND kind = 'MOBILE' ORDER BY created_at`, [ticketId])).rows;
+  const payment = async (id: string) =>
+    (await db.query(`SELECT status, amount, refunded_amount, ticket_payment_id, refund_lock_at FROM mobile_payments WHERE id = $1`, [id])).rows[0];
+
+  beforeAll(async () => {
+    ({ app, db } = await kitchenApp());
+    a = await deliveryKit(app, 'İade A');
+    b = await deliveryKit(app, 'İade B');
+    for (const k of [a, b]) {
+      await k.api.put('/modules/LOYALTY').send({ enabled: true }).expect(200);
+      await k.api.put('/loyalty/program').send({ businessId: k.businessId, type: 'POINTS', active: true, name: 'Puan', earnRateBp: 500, expiryDays: 90 }).expect(200);
+    }
+    appToken = (await a.api.get('/mobile-admin').query(q()).expect(200)).body.appToken;
+    await a.save('/menu', { ...defaults.qr, published: true, orders: true });
+  });
+  afterAll(async () => { await db?.end(); await app?.close(); });
+
+  it('açık adisyon: tutarla kısmi iade birikir, aşım ve eşzamanlı aşım reddedilir, adisyondaki ödeme kalan tutarla yeniden işlenir', async () => {
+    const { ticketId, paymentId } = await tablePaid(1);
+    expect(await ticketPays(ticketId)).toEqual([expect.objectContaining({ amount: 10000, status: 'SUCCESS' })]);
+    // Kasada yeniden açılan adisyon (ürün eklenecek): ödeme açık adisyonda.
+    const paid = (await a.t.get(`/pos/tickets/${ticketId}`).expect(200)).body;
+    const pt = paid.ticket ?? paid;
+    expect((await a.t.post(`/pos/tickets/${ticketId}/commands`).send({ clientOpId: randomUUID(), version: pt.version, type: 'REOPEN', reason: 'Ürün eklenecek' }).expect(200)).body.ticket.status).toBe('OPEN');
+
+    // Başka işletme ne görür ne iade eder.
+    await b.api.get(refunds(paymentId)).query({ businessId: b.businessId }).expect(404);
+    await b.api.post(refunds(paymentId)).send({ businessId: b.businessId, amount: 100, reason: 'Başka hesap' }).expect(404);
+
+    const info = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body;
+    expect(info).toMatchObject({ amount: 10000, refundedAmount: 0, remaining: 10000, modes: { amount: null, lines: null } });
+    // Tutar ve kalem birlikte, neden yok: reddedilir.
+    await a.api.post(refunds(paymentId)).send({ ...q(), amount: 100, lines: [{ lineId: info.lines[0].id, quantity: 1 }], reason: 'İkisi' }).expect(400);
+    await a.api.post(refunds(paymentId)).send({ ...q(), amount: 100 }).expect(400);
+
+    const first = (await a.api.post(refunds(paymentId)).send({ ...q(), amount: 3000, reason: 'Eksik ürün' }).expect(200)).body;
+    expect(first).toMatchObject({ refund: { amount: 3000, ticketAction: 'REPOST' }, repost: 'POSTED', payment: { status: 'PAID', refundedAmount: 3000 } });
+    // Ters kayıt: eski uygulama ödemesi silindi, kalan 70 TL yeni ödeme olarak adisyonda; ödeme yeni satıra bağlı.
+    const pays = await ticketPays(ticketId);
+    expect(pays.map((p) => [p.amount, p.status])).toEqual([[10000, 'VOIDED'], [7000, 'SUCCESS']]);
+    expect((await payment(paymentId)).ticket_payment_id).toBe(pays[1].id);
+    const row = (await db.query(`SELECT amount, reason, by_name, by_membership_id, ticket_action, account_id FROM mobile_payment_refunds WHERE payment_id = $1`, [paymentId])).rows;
+    expect(row).toEqual([expect.objectContaining({ amount: 3000, reason: 'Eksik ürün', ticket_action: 'REPOST', account_id: a.accountId })]);
+    expect(row[0].by_name).toBeTruthy();
+    expect(row[0].by_membership_id).toBeTruthy();
+    expect((await db.query(`SELECT 1 FROM audit_logs WHERE account_id = $1 AND action = 'mobile.payment_partially_refunded' AND entity_id = $2`, [a.accountId, paymentId])).rowCount).toBe(1);
+
+    // Kalanı aşan iade reddedilir; hiçbir şey değişmez.
+    const over = (await a.api.post(refunds(paymentId)).send({ ...q(), amount: 8000, reason: 'Fazla' }).expect(409)).body;
+    expect(over).toMatchObject({ code: 'MOBILE_REFUND_EXCEEDS', remaining: 7000 });
+    expect((await payment(paymentId)).refunded_amount).toBe(3000);
+
+    // Aynı anda iki istek: toplam kalanı aşacak ikincisi geçmez.
+    const both = await Promise.all([4000, 4000].map((amount) => a.api.post(refunds(paymentId)).send({ ...q(), amount, reason: 'Eşzamanlı' })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await payment(paymentId)).toMatchObject({ refunded_amount: 7000, status: 'PAID', refund_lock_at: null });
+    expect((await ticketPays(ticketId)).filter((p) => p.status === 'SUCCESS').map((p) => p.amount)).toEqual([3000]);
+
+    // Son kısım: toplam ödenen tutara ulaşınca ödeme "İade edildi" olur, adisyonda uygulama ödemesi kalmaz.
+    const last = (await a.api.post(refunds(paymentId)).send({ ...q(), amount: 3000, reason: 'Kalan' }).expect(200)).body;
+    expect(last.payment).toMatchObject({ status: 'REFUNDED', refundedAmount: 10000 });
+    expect(last.repost).toBe('SKIPPED');
+    expect((await ticketPays(ticketId)).filter((p) => p.status === 'SUCCESS')).toEqual([]);
+    const t = (await a.t.get(`/pos/tickets/${ticketId}`).expect(200)).body;
+    expect((t.ticket ?? t)).toMatchObject({ status: 'OPEN', paidTotal: 0 });
+    await a.api.post(refunds(paymentId)).send({ ...q(), amount: 100, reason: 'Bitti' }).expect(409);
+    const hist = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body;
+    expect(hist.refunds.map((r: { amount: number }) => r.amount)).toEqual([3000, 4000, 3000]);
+    expect(hist.remaining).toBe(0);
+  });
+
+  it('kapalı adisyon: kalem seçimiyle adisyon iadesi uygulama ödemesinden yapılır; tutarla ve fazla adetle reddedilir', async () => {
+    const { ticketId, paymentId } = await tablePaid(2);
+    const t = (await a.t.get(`/pos/tickets/${ticketId}`).expect(200)).body;
+    expect((t.ticket ?? t).status).toBe('PAID');
+    const info = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body;
+    expect(info.modes.amount).toMatch(/kapandı/);
+    expect(info.modes.lines).toBeNull();
+    expect(info.lines).toEqual([expect.objectContaining({ quantity: 2, refundable: 2, total: 20000 })]);
+    const lineId = info.lines[0].id;
+
+    expect((await a.api.post(refunds(paymentId)).send({ ...q(), amount: 1000, reason: 'Tutar' }).expect(409)).body.code).toBe('MOBILE_REFUND_MODE');
+    await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 3 }], reason: 'Fazla adet' }).expect(400);
+
+    const done = (await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'Soğuk geldi' }).expect(200)).body;
+    expect(done).toMatchObject({ refund: { amount: 10000, ticketAction: 'TICKET_REFUND' }, payment: { status: 'PAID', refundedAmount: 10000 } });
+    // Adisyonun kendi iade belgesi (kasa ve raporlar bunu okur), tamamı uygulama ödemesinden.
+    const doc = (await db.query(`SELECT amount, kind, reason, note, by_name, sale_id FROM pos_refunds WHERE ticket_id = $1`, [ticketId])).rows;
+    expect(doc).toEqual([expect.objectContaining({ amount: 10000, kind: 'PARTIAL' })]);
+    expect(doc[0].note).toMatch(/Soğuk geldi/);
+    expect(doc[0].sale_id).toBeTruthy();
+    expect((await ticketPays(ticketId))).toEqual([expect.objectContaining({ amount: 20000, status: 'SUCCESS', refunded_amount: 10000 })]);
+    const after = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body;
+    expect(after.lines[0].refundable).toBe(1);
+    expect(after.remaining).toBe(10000);
+    // Kalan adet iade edilince ödeme tamamen iade edilmiş olur.
+    await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 2 }], reason: 'Fazla' }).expect(400);
+    const last = (await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'İkinci de soğuk' }).expect(200)).body;
+    expect(last.payment).toMatchObject({ status: 'REFUNDED', refundedAmount: 20000 });
+  });
+});

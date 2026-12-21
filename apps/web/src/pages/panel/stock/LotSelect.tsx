@@ -12,7 +12,7 @@ export function LotSelect({ warehouseId, productId, value, onChange, label, aria
     <TextField
       select
       size="small"
-      label={label ?? t('Parti')}
+      label={label ?? t('Parti|stok')}
       value={items.some((l) => l.id === value) ? value : ''}
       onChange={(e) => onChange(e.target.value)}
       disabled={lots.isPending}

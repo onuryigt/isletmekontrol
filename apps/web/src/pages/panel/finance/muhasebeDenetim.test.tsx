@@ -169,3 +169,36 @@ describe('fatura itirazı cevap sayfası', () => {
     expect(api.find('POST', '/public/itiraz/tok123/answer')[0].body).toEqual({ reply: 'REJECTED', name: 'Ahmet Yıldız', note: 'Tam teslim edildi' });
   });
 });
+
+describe('k4-muhasebe B13: borçluya vade hatırlatması', () => {
+  it('kanal anahtarları varsayılan kapalıdır, açılıp kaydedilir; gönderim geçmişi görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/finans/kdv-raporlari?sekme=beyanname', {
+      ...signedIn,
+      routes: {
+        ...base(),
+        'GET /finance/vat-locks': { cadence: 'MONTHLY', canManage: true, locks: [], preview: preview() },
+        'PUT /finance/control-settings': { ...settings, dueReminderEmail: true, dueReminderSms: false },
+        'GET /finance/due-reminder-sends': {
+          items: [
+            { id: 's1', partyId: 'p1', partyName: 'Müşteri Ayşe', kind: 'PROMISE', dueDate: '2026-12-20', channel: 'EMAIL', recipient: 'ayse@example.com', amount: 150000, status: 'SENT', error: null, createdAt: '2026-12-20T06:00:00Z', sentAt: '2026-12-20T06:00:01Z' },
+            { id: 's2', partyId: 'p1', partyName: 'Müşteri Ayşe', kind: 'PROMISE', dueDate: '2026-12-20', channel: 'SMS', recipient: '90532*****67', amount: 150000, status: 'FAILED', error: 'SMS gönderimi kapalı.', createdAt: '2026-12-20T06:00:00Z', sentAt: null },
+          ],
+        },
+      },
+    });
+    const email = await screen.findByRole('switch', { name: 'E-postayla gönder' });
+    const sms = screen.getByRole('switch', { name: 'SMS ile gönder' });
+    expect(email).not.toBeChecked();
+    expect(sms).not.toBeChecked();
+    await user.click(email);
+    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/finance/control-settings')).toHaveLength(1));
+    expect(api.find('PUT', '/finance/control-settings')[0].body).toMatchObject({ businessId: BUSINESS_ID, dueReminderEmail: true, dueReminderSms: false });
+
+    const table = await screen.findByRole('table', { name: 'Vade hatırlatması gönderim geçmişi' });
+    expect(table).toHaveTextContent('ayse@example.com');
+    expect(table).toHaveTextContent('Gönderildi');
+    expect(table).toHaveTextContent('Gönderilemedi');
+  });
+});

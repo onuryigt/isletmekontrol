@@ -96,7 +96,9 @@ export class StockCountsService {
           const cats = await tx.stockCategory.count({ where: { id: { in: categoryIds }, businessId: warehouse.businessId } });
           if (cats !== new Set(categoryIds).size) throw new BadRequestException('Kategori bu işletmeye ait değil.');
         }
-        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}) }, select: { id: true } });
+        const productIds = dto.productIds ? [...new Set(dto.productIds)] : null;
+        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
+        if (productIds && products.length !== productIds.length) throw new BadRequestException('Ürün bu işletmede yok ya da arşivde.');
         const existing = await tx.stockCount.findFirst({ where: { warehouseId, countDate, archivedAt: null }, select: { id: true } });
         if (existing) {
           skipped.push({ warehouseId, warehouseName: warehouse.name, countId: existing.id });
@@ -110,7 +112,7 @@ export class StockCountsService {
         });
         await tx.stockCountLine.createMany({ data: products.map((p) => ({ accountId: access.accountId, countId: count.id, productId: p.id })) });
         created.push(count.id);
-        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length } });
+        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length, ...(productIds ? { productIds } : {}) } });
       }
       return { dryRun: !!dto.dryRun, created, skipped, preview };
     });

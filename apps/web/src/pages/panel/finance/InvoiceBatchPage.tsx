@@ -255,7 +255,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
   const ready = d?.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked);
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
-      <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : 'Belge'}</DialogTitle>
+      <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
       <DialogContent>
         {q.isPending && <Loading />}
         <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
@@ -295,7 +295,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
             <Table size="small" aria-label={t('Okunan kalemler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>{t('Kalem')}</TableCell>
+                  <TableCell>{t('Kalem|belge')}</TableCell>
                   <TableCell align="right">{t('Miktar')}</TableCell>
                   <TableCell align="right">{t('Birim fiyat')}</TableCell>
                   <TableCell align="right">{t('KDV')}</TableCell>
@@ -694,7 +694,7 @@ export function InvoiceBatchPage() {
               <Table size="small" aria-label={t('Okuma partileri')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>{t('Parti')}</TableCell>
+                    <TableCell>{t('Parti|okuma')}</TableCell>
                     <TableCell>{t('Yükleyen')}</TableCell>
                     <TableCell align="right">{t('Belge')}</TableCell>
                     <TableCell align="right">{t('Onay bekleyen')}</TableCell>

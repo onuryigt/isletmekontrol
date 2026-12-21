@@ -665,15 +665,18 @@ export class MobileAppService {
       const p = await tx.mobilePayment.findFirst({ where: { id, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       if (p.status !== 'PAID') throw new ConflictException('Yalnız alınmış ödeme iade ya da iptal edilir.');
+      // k4-sadakat 6: süren kısmi iade bitmeden kapatılmaz.
+      if (p.refundLockAt && Date.now() - p.refundLockAt.getTime() < 2 * 60_000) throw new ConflictException('Bu ödemede kısmi iade sürüyor; biraz sonra yeniden deneyin.');
       return p;
     });
-    const r = await this.pay.refund({ reference: row.providerRef ?? row.id, amount: row.amount });
+    // k4-sadakat 6: daha önce kısmen iade edildiyse yalnız kalan iade edilir.
+    const r = await this.pay.refund({ reference: row.providerRef ?? row.id, amount: row.amount - row.refundedAmount });
     if (!r.ok) throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? 'İade yapılamadı.' });
     return this.db.run(access, async (tx) => {
       const name = await actorName(tx, access);
-      const u = await tx.mobilePayment.updateMany({ where: { id, status: 'PAID' }, data: { status: action === 'REFUND' ? 'REFUNDED' : 'CANCELLED', closedAt: new Date(), closedByName: name, closeReason: reason.trim().slice(0, 200) } });
+      const u = await tx.mobilePayment.updateMany({ where: { id, status: 'PAID', refundedAmount: row.refundedAmount }, data: { refundedAmount: row.amount, status: action === 'REFUND' ? 'REFUNDED' : 'CANCELLED', closedAt: new Date(), closedByName: name, closeReason: reason.trim().slice(0, 200) } });
       if (!u.count) throw new ConflictException('Ödeme bu arada değişti.');
-      await audit(tx, access, { action: action === 'REFUND' ? 'mobile.payment_refunded' : 'mobile.payment_cancelled', entityType: 'MOBILE_PAYMENT', entityId: id, meta: { amount: row.amount } });
+      await audit(tx, access, { action: action === 'REFUND' ? 'mobile.payment_refunded' : 'mobile.payment_cancelled', entityType: 'MOBILE_PAYMENT', entityId: id, meta: { amount: row.amount, refunded: row.amount - row.refundedAmount } });
       return tx.mobilePayment.findUnique({ where: { id } });
     });
   }

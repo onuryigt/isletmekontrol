@@ -76,6 +76,7 @@ export class PartiesService {
       taxId: p.taxId,
       iban: p.iban,
       paymentTermDays: p.paymentTermDays,
+      noDueReminder: p.noDueReminder,
       note: p.note,
       archived: !!p.archivedAt,
       createdByName: p.createdByName,

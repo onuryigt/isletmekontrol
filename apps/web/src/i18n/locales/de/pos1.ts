@@ -1343,6 +1343,7 @@ const dict: Dictionary = {
   'Paket şubesi': 'Lieferservice-Filiale',
   'Panelde ve raporlarda görünür.': 'Erscheint im Panel und in Berichten.',
   'Para puan': 'Geldpunkte',
+  'Para puan|sadakat': 'Geldpunkte',
   'Paraşüt': 'Paraşüt',
   'Pazartesiyi her güne uygula': 'Montag auf alle Tage übertragen',
   'Pembe': 'Rosa',

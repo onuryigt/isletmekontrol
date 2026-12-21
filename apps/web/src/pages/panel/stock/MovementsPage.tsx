@@ -37,7 +37,7 @@ export function MovementTable({ items, showProduct = true, showBranch = false }:
         fields: [
           m.enteredUnit !== m.unit && { label: translate('Girilen'), value: `${fmtQty(m.enteredQuantity)} ${m.enteredUnit}` },
           { label: translate('Depo'), value: showBranch ? `${m.warehouseName} · ${m.branchName}` : m.warehouseName },
-          { label: translate('Bakiye'), value: `${fmtQty(m.balanceAfter)} ${m.unit}` },
+          { label: translate('Bakiye|stok'), value: `${fmtQty(m.balanceAfter)} ${m.unit}` },
           { label: translate('Değer'), value: <Money v={m.value} /> },
           { label: translate('Neden ya da not'), value: [m.reasonLabel, m.note].filter(Boolean).join(' · ') || '–' },
           { label: translate('Kaydeden'), value: m.createdByName },
@@ -54,7 +54,7 @@ export function MovementTable({ items, showProduct = true, showBranch = false }:
               <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Depo')}</TableCell>
               <TableCell align="right">{translate('Miktar')}</TableCell>
               <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                {translate('Bakiye')}
+                {translate('Bakiye|stok')}
               </TableCell>
               <TableCell align="right" sx={{ display: { xs: 'none', lg: 'table-cell' } }}>
                 {translate('Değer')}

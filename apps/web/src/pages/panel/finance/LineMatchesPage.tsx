@@ -236,7 +236,7 @@ export function LineMatchesPage() {
           {t('Gelen e-Faturalar')}
         </Button>
       </Stack>
-      <Tabs data-tour="muh-eslesme-sekmeler" value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label={t('Görünüm')}>
+      <Tabs data-tour="muh-eslesme-sekmeler" value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label={t('Görünüm|liste')}>
         <Tab value="rules" label={t('Eşleşmeler')} />
         <Tab value="unmatched" label={unmatched.data ? t('Yalnızca eşlenmemiş ({total})', { total: unmatched.data.total }) : t('Yalnızca eşlenmemiş')} />
       </Tabs>
@@ -285,7 +285,7 @@ export function LineMatchesPage() {
                     <TableCell>
                       {ruleText(m)}
                       <Typography variant="caption" color="text.secondary" component="div">
-                        {m.source === 'LEARNED' ? t('Onaylanan faturadan öğrenildi') : `Elle eklendi${m.createdByName ? `: ${m.createdByName}` : ''}`}
+                        {m.source === 'LEARNED' ? t('Onaylanan faturadan öğrenildi') : `${t('Elle eklendi')}${m.createdByName ? `: ${m.createdByName}` : ''}`}
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.supplierTaxId ? `${m.supplierName ?? t('Kart yok')} (${m.supplierTaxId})` : t('Bütün tedarikçiler')}</TableCell>
@@ -331,7 +331,7 @@ export function LineMatchesPage() {
                         </Button>
                       )}
                       <Button size="small" onClick={() => toggle.mutate({ id: m.id, archive: !m.archivedAt })} disabled={toggle.isPending} aria-label={m.archivedAt ? t('{kural} eşleşmesini geri al', { kural: ruleText(m) }) : t('{kural} eşleşmesini arşivle', { kural: ruleText(m) })}>
-                        {m.archivedAt ? 'Geri al' : t('Arşivle')}
+                        {m.archivedAt ? t('Geri al|arşiv') : t('Arşivle')}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -363,7 +363,7 @@ export function LineMatchesPage() {
           {accept.data && (
             <Alert severity={accept.data.skipped.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => accept.reset()}>
               {t('{n} eşleşme kaydedildi.', { n: accept.data.created })}
-              {accept.data.skipped.length ? ` Atlanan: ${accept.data.skipped.map((x) => `${x.name} (${x.reason})`).join(', ')}` : ''}
+              {accept.data.skipped.length ? ` ${t('Atlanan: {liste}', { liste: accept.data.skipped.map((x) => `${x.name} (${x.reason})`).join(', ') })}` : ''}
             </Alert>
           )}
           <ErrorAlert error={accept.error ?? archiveUnused.error} />
@@ -403,7 +403,7 @@ export function LineMatchesPage() {
                       {u.name}
                       <Typography variant="caption" color="text.secondary" component="div">
                         {t('son {tarih}', { tarih: fmtDate(u.lastDate.slice(0, 10)) })}
-                        {u.barcode ? ` · barkod ${u.barcode}` : ''}
+                        {u.barcode ? t(' · barkod {barkod}', { barkod: u.barcode }) : ''}
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{u.supplierName ?? '–'}</TableCell>

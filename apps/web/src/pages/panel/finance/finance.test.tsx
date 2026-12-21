@@ -474,6 +474,35 @@ describe('gider ekranları', () => {
     expect(screen.getByText(/iki kaynak hiçbir zaman toplanmaz/)).toBeInTheDocument();
   });
 
+  it('k4-muhasebe 41: gelir kaynağı dağılımında önceki döneme göre değişim tutar ve yüzdeyle görünür', async () => {
+    const user = userEvent.setup();
+    const change = (current: number, previous: number, pct: number | null) => ({ current, previous, diff: current - previous, pct });
+    renderApp('/panel/finans/raporlar', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/reports/daily': { from: '2026-12-01', to: '2026-12-13', branches: [], days: [], byBranch: [], total: { revenue: 0, expenses: 0, net: 0, expenseRatioPct: null, diff: 0 }, sourceLabels: {}, wasteIncluded: false },
+        'GET /finance/reports/expenses': {
+          total: { amount: 45000, manual: 45000, recurring: 0, closing: 0, ratioPct: 15 },
+          sourceLabels: {}, categories: [],
+          buckets: [{ key: '2026-12-12', label: '12 Ara', revenue: 300000, total: 45000, ratioPct: 15, revenueBySource: { till: 300000, manual: 0, collection: 20000 } }],
+          revenueSources: { till: 300000, manual: 0, collection: 20000 },
+          revenueSourceLabels: { till: 'Satış ekranı', manual: 'Elle girilen ciro', collection: 'Cari tahsilat' },
+          previousRange: { from: '2026-11-18', to: '2026-11-30' },
+          revenueSourceChanges: { till: change(300000, 200000, 50), manual: change(0, 40000, -100), collection: change(20000, 0, null), total: change(320000, 240000, 33.3) },
+        },
+      },
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Gider grafiği' }));
+    const table = await screen.findByRole('table', { name: 'Gelir kaynağı dağılımı ve önceki döneme göre değişim' });
+    const rows = within(table).getAllByRole('row');
+    expect(rows[0]).toHaveTextContent('Önceki dönem (18 Kas 2026 – 30 Kas 2026)');
+    expect(rows[1]).toHaveTextContent(/Satış ekranı.*3\.000,00.*2\.000,00.*\+₺1\.000,00.*\+%50/);
+    expect(rows[2]).toHaveTextContent(/Elle girilen ciro.*-₺400,00.*-%100/);
+    expect(rows[3]).toHaveTextContent(/Cari tahsilat.*yeni/);
+    expect(rows[4]).toHaveTextContent(/Toplam.*\+%33,3/);
+  });
+
   it('raporlar: günlük özet ve tahmini kâr; kâr görünümü muhasebe olmadığını söyler', async () => {
     const user = userEvent.setup();
     const cell = { branchId: BRANCH_ID, revenue: 300000, revenueSource: 'TILL', receipts: 84, manualIgnored: false, expenses: 45000, cashExpenses: 15000, net: 255000, closingStatus: 'SUBMITTED', closingId: 'cl-1', diff: -9950, verdict: 'DIFF' };

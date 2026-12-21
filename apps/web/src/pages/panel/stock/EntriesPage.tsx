@@ -491,7 +491,7 @@ export function StockEntriesPage() {
               <StatTile label={t('Giriş tutarı')} value={fmtMoney(data.total.amount)} note={t('İptal edilenler hariç')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label={t('Giriş')} value={data.total.entryCount} note={t('Belge sayısı')} />
+              <StatTile label={t('Giriş|stok')} value={data.total.entryCount} note={t('Belge sayısı')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={t('Satır')} value={data.total.lineCount} />

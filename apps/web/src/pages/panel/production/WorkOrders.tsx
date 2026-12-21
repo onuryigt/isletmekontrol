@@ -68,7 +68,7 @@ const ACTION_LABEL: Record<WorkOrderAction, string> = {
   stop: tx('Durdur'),
   complete: tx('Tamamla'),
   cancel: tx('İptal et'),
-  reverse: tx('Geri al'),
+  reverse: tx('Geri al|kayıt'),
 };
 
 // ---------------------------------------------------------------------------
@@ -96,7 +96,7 @@ export function WorkOrdersTab({ scope }: { scope: StockScope }) {
         <Box sx={{ display: 'grid', gap: 1.5, mb: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
           <StatTile label={translate('Açık iş emri')} value={s.open} />
           <StatTile label={translate('Üretimde')} value={s.inProgress} />
-          <StatTile label={translate('Planlanan')} value={s.planned} note={s.paused ? `${s.paused} durduruldu` : undefined} />
+          <StatTile label={translate('Planlanan')} value={s.planned} note={s.paused ? translate('{n} durduruldu', { n: s.paused }) : undefined} />
           <StatTile label={translate('Tamamlanan')} value={s.completed} />
         </Box>
       )}
@@ -628,7 +628,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
                         <TableCell>{translate('Ürün')}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Tür')}</TableCell>
                         <TableCell align="right">{translate('Miktar')}</TableCell>
-                        <TableCell>{translate('Parti')}</TableCell>
+                        <TableCell>{translate('Parti|stok')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -697,7 +697,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
         <ReasonDialog
           title={translate('İş emri #{no} geri alınsın mı?', { no: o.no })}
           text={translate('Bütün stok hareketleri ters çevrilir: ürün depodan çıkar, malzemeler aynı partilere geri girer. Ürün kullanılmışsa geri alma yapılamaz.')}
-          confirmLabel={translate('Geri al')}
+          confirmLabel={translate('Geri al|kayıt')}
           busy={act.isPending}
           error={act.error}
           onClose={() => setDialog(null)}

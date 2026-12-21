@@ -3,7 +3,7 @@
  * kurallar, süre dolumu ve üye kartı. İşletme başına tek program; işletmenin
  * tamamında sadakat yöneten kişi değiştirir.
  */
-import { Alert, Button, Card, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -14,6 +14,7 @@ import { bpOf, FREQUENCY_LABEL, type Frequency, LOYALTY_INVALIDATE, type Loyalty
 import { useAccountMutation } from '../../../lib/queries';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
+import { BirthdaySettingsCard } from './LoyaltyBirthday';
 
 interface Form {
   type: ProgramType;
@@ -202,6 +203,11 @@ export function LoyaltyProgramPage() {
       {(units.scope.isPending || program.isPending) && <Loading />}
       <ErrorAlert error={units.scope.error ?? program.error} />
       {program.data && <ProgramForm key={program.data.businessId} program={program.data} />}
+      {program.data && (
+        <Box sx={{ mt: 2 }}>
+          <BirthdaySettingsCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
+        </Box>
+      )}
     </>
   );
 }

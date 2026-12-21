@@ -47,6 +47,7 @@ import {
   type FinanceBucket,
   financeQs,
   type ProfitReport,
+  type SourceChange,
   useFinanceReport,
 } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtMoneyWhole, fmtPct } from '../../../lib/format';
@@ -392,7 +393,7 @@ function Daily({ params }: { params: Record<string, string> }) {
                         </TableCell>
                         <TableCell align="right">
                           <Button size="small" onClick={() => setOpenDay(openDay === day.date ? null : day.date)} aria-expanded={openDay === day.date} aria-label={translate('{tarih} şube kırılımı', { tarih: fmtDate(day.date) })}>
-                            {openDay === day.date ? 'Gizle' : translate('Şubeler')}
+                            {openDay === day.date ? translate('Gizle') : translate('Şubeler')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -508,6 +509,7 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
                   { name: d.revenueSourceLabels.manual, values: d.buckets.map(b => b.revenueBySource?.manual ?? 0) },
                   { name: d.revenueSourceLabels.collection, values: d.buckets.map(b => b.revenueBySource?.collection ?? 0) },
                 ]}/>
+              {d.revenueSourceChanges && d.previousRange && <RevenueSourceChangeTable d={d} />}
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 {translate('Ciro bir gün için tek kaynaktan sayılır: satış ekranı verisi varsa o, yoksa elle girilen ciro. Cari tahsilatı (onaylı tahsilat belgeleri) ciroya eklenmez; cariye yazılan satışın sonradan kasaya giren kısmını ayrı katman olarak gösterir. Sistemde müşteriye abonelik satışı olmadığı için abonelik katmanı yoktur.')}
               </Typography>
@@ -876,5 +878,54 @@ export function FinanceReportsPage() {
       {tab === 'closing' && <ClosingExpenses params={params} />}
       {tab === 'profit' && <Profit params={params} />}
     </>
+  );
+}
+
+/** k4-muhasebe 41: gelir kaynağı dağılımı, önceki eş döneme göre değişim (tutar ve yüzde). */
+function RevenueSourceChangeTable({ d }: { d: ExpenseChartReport }) {
+  const ch = d.revenueSourceChanges!;
+  const prev = d.previousRange!;
+  const labels = d.revenueSourceLabels!;
+  const rows: { key: string; label: string; c: SourceChange; bold?: boolean }[] = [
+    { key: 'till', label: labels.till, c: ch.till },
+    { key: 'manual', label: labels.manual, c: ch.manual },
+    { key: 'collection', label: labels.collection, c: ch.collection },
+    { key: 'total', label: translate('Toplam'), c: ch.total, bold: true },
+  ];
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${fmtMoney(n)}`;
+  const pctText = (c: SourceChange) => (c.pct === null ? (c.current > 0 ? translate('yeni') : '–') : `${c.pct > 0 ? '+' : ''}${fmtPct(c.pct)}`);
+  return (
+    <TableContainer component={Card} sx={{ mb: 1 }}>
+      <Table size="small" aria-label={translate('Gelir kaynağı dağılımı ve önceki döneme göre değişim')}>
+        <TableHead>
+          <TableRow>
+            <TableCell>{translate('Kaynak')}</TableCell>
+            <TableCell align="right">{translate('Bu dönem')}</TableCell>
+            <TableCell align="right">{translate('Önceki dönem ({from} – {to})', { from: fmtDate(prev.from), to: fmtDate(prev.to) })}</TableCell>
+            <TableCell align="right">{translate('Değişim')}</TableCell>
+            <TableCell align="right">{translate('Değişim %')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.key} sx={r.bold ? { '& td': { fontWeight: 600 } } : undefined}>
+              <TableCell>{r.label}</TableCell>
+              <TableCell align="right" sx={num}>
+                {fmtMoney(r.c.current)}
+              </TableCell>
+              <TableCell align="right" sx={num}>
+                {fmtMoney(r.c.previous)}
+              </TableCell>
+              <TableCell align="right" sx={{ ...num, color: r.c.diff > 0 ? 'success.main' : r.c.diff < 0 ? 'error.main' : undefined }}>
+                {r.c.diff === 0 ? '–' : signed(r.c.diff)}
+              </TableCell>
+              <TableCell align="right" sx={num}>
+                {pctText(r.c)}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }

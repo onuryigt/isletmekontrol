@@ -24,6 +24,7 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
@@ -100,7 +101,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
     },
     { id: 'flag', header: t('Durum'), primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label={t('Fazla teslim')} /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label={t('Tamam')} /> : null), wideOnly: false },
     { id: 'ordered', header: t('Sipariş'), align: 'right', cell: (l) => `${fmtQty(l.quantity)} ${l.unit.abbreviation}` },
-    { id: 'received', header: t('Teslim'), align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
+    { id: 'received', header: t('Teslim|stok'), align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
     { id: 'remaining', header: t('Kalan'), align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
       ? [
@@ -156,7 +157,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             {o.note && <Alert severity="info" icon={false}>{t('Not:')}{' '}{o.note}</Alert>}
             {o.closeReason && (
               <Alert severity={o.status === 'CANCELLED' ? 'error' : 'warning'}>
-                {o.status === 'CANCELLED' ? t('İptal') : t('Eksikle kapatıldı')}: {o.closeReason}
+                {o.status === 'CANCELLED' ? t('İptal|durum') : t('Eksikle kapatıldı')}: {o.closeReason}
                 {o.closedByName ? ` (${o.closedByName})` : ''}
               </Alert>
             )}
@@ -192,7 +193,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
               )}
               {o.can.receive && (
                 <Button variant="contained" color="success" onClick={() => setPanel('receive')}>
-                  {t('Teslim al')}
+                  {t('Teslim al|stok')}
                 </Button>
               )}
               {o.can.match && (
@@ -270,7 +271,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                               {fmtDate(r.receiptDate)} · {r.receivedByName}
                             </Typography>
                             {r.late && <Chip size="small" color="warning" variant="outlined" label={t('Geç teslim')} />}
-                            {r.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={t('Geri alındı')} />}
+                            {r.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={t('Geri alındı|kayıt')} />}
                             {r.status === 'ACTIVE' && !r.stockEntryId && <Chip size="small" variant="outlined" label={t('Stok faturadan girdi')} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" display="block">
@@ -473,8 +474,17 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
   const [day, setDay] = useState(todayKey());
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  // k4-muhasebe C6: sunucu son alış fiyatından sapan satırları 409 PRICE_DEVIATION ile döndürürse
+  // satırlar gösterilir; kullanıcı onay kutusunu işaretleyip yeniden kaydeder.
+  const [deviation, setDeviation] = useState<{ message: string; rows: ReceiveDeviation[] } | null>(null);
+  const [confirmDeviation, setConfirmDeviation] = useState(false);
   const save = usePurchaseMutation((api, body: unknown) => api.post<PurchaseOrder & { receipt: { stockSkipped: boolean } }>(`/purchasing/orders/${order.id}/receipts`, body));
-  const set = (id: string, patch: Partial<ReceiveRow>) => setRows((rs) => rs.map((r) => (r.orderLineId === id ? { ...r, ...patch } : r)));
+  const set = (id: string, patch: Partial<ReceiveRow>) => {
+    setRows((rs) => rs.map((r) => (r.orderLineId === id ? { ...r, ...patch } : r)));
+    // Miktar ya da fiyat değişince eski uyarının onayı geçmez.
+    setDeviation(null);
+    setConfirmDeviation(false);
+  };
 
   const submit = () => {
     setFormError(null);
@@ -494,7 +504,21 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
       lines.push({ orderLineId: l.id, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
     }
     if (!lines.length) return setFormError(t('Teslim alınan en az bir satır girin.'));
-    save.mutate({ receiptDate: day, note: note.trim() || null, lines }, { onSuccess: (res) => onDone(!!res.receipt?.stockSkipped) });
+    if (deviation && !confirmDeviation) return setFormError(t('Fiyat sapmasını onaylamak için kutuyu işaretleyin ya da fiyatı düzeltin.'));
+    save.mutate(
+      { receiptDate: day, note: note.trim() || null, lines, ...(deviation && confirmDeviation ? { confirmPriceDeviation: true } : {}) },
+      {
+        onSuccess: (res) => onDone(!!res.receipt?.stockSkipped),
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
+            const d = err.details as { deviations?: ReceiveDeviation[] } | undefined;
+            save.reset();
+            setConfirmDeviation(false);
+            setDeviation({ message: err.message, rows: d?.deviations ?? [] });
+          }
+        },
+      },
+    );
   };
 
   return (
@@ -538,18 +562,54 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
               </Box>
             );
           })}
+          {deviation && (
+            <Alert severity="warning" role="group" aria-label={t('Fiyat sapması')}>
+              <Typography variant="body2" sx={{ mb: 0.5 }}>
+                {deviation.message}
+              </Typography>
+              <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
+                {deviation.rows.map((r) => (
+                  <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
+                    {t('{name}: son alış {last} / {unit}, girilen {next} / {unit} ({pct})', {
+                      name: r.name,
+                      last: fmtUnitCost(r.lastCost),
+                      next: fmtUnitCost(r.newCost),
+                      unit: r.unit,
+                      pct: `${r.pct > 0 ? '+' : ''}%${fmtQty(r.pct)}`,
+                    })}
+                  </Typography>
+                ))}
+              </Stack>
+              <FormControlLabel
+                sx={{ mt: 0.5 }}
+                control={<Checkbox checked={confirmDeviation} onChange={(e) => setConfirmDeviation(e.target.checked)} />}
+                label={t('Fiyatlar doğru; sapmayı gördüm, teslimi kaydet')}
+              />
+            </Alert>
+          )}
           {formError && <Alert severity="warning">{formError}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (!!deviation && !confirmDeviation)}>
           {t('Teslimi kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
   );
+}
+
+/** Sunucunun döndürdüğü fiyat sapması satırı (stok birimi başına kuruş); stok girişiyle aynı biçim. */
+interface ReceiveDeviation {
+  line: number;
+  productId: string;
+  name: string;
+  unit: string;
+  lastCost: number;
+  newCost: number;
+  pct: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -571,7 +631,7 @@ const compareColumns: Column<CompareRow>[] = [
   { id: 'name', header: tx('Ürün'), primary: true, cell: (r) => r.name },
   { id: 'flags', header: tx('Fark'), primary: true, cell: (r) => <FlagChips flags={r.flags} /> },
   { id: 'ordered', header: tx('Sipariş'), align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
-  { id: 'received', header: tx('Teslim'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
+  { id: 'received', header: tx('Teslim|stok'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
   { id: 'invoiced', header: tx('Fatura'), align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
   { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
   { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },

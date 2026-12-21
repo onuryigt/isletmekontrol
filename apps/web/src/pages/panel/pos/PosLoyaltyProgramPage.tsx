@@ -20,7 +20,7 @@ import { t as translate, tx } from '../../../i18n';
 type Rule = { itemId: string; points: number };
 type Item = { id: string; name: string; price: number; menuCategoryId: string | null; menuCategory: { name: string } | null };
 const icons = { Kahve: '☕', Pizza: '🍕', Lahmacun: '🫓', Şarap: '🍷', Restoran: '🍽', 'Kapaklı Bardak': '🥤' };
-const modes = { POINTS: tx('Para puan'), PRODUCT: tx('Ürün puanı'), STAMP: tx('Damga'), DISCOUNT: tx('Yüzde indirim') };
+const modes = { POINTS: tx('Para puan|sadakat'), PRODUCT: tx('Ürün puanı'), STAMP: tx('Damga'), DISCOUNT: tx('Yüzde indirim') };
 const steps = [tx('Mod seçimi'), tx('Kart görünümü'), tx('Puan kazandıracak ürünler'), tx('Ödül ürünleri')];
 
 interface Rules {
