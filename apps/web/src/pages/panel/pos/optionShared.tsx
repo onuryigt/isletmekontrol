@@ -1,12 +1,14 @@
 /**
  * POS-2 geriye dönük (d1c): Seçenekler listesi ve detay sayfalarının ortak
- * parçaları — adla kopyalama penceresi, bölüm "geçici kapalı" düğmesi ve
- * ad sütunu sıralama başlığı.
+ * parçaları — adla kopyalama penceresi, bölüm ve grup "geçici kapalı"
+ * düğmeleri, soru metni çevirileri ve ad sütunu sıralama başlığı.
  */
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TableSortLabel, TextField } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { type FormEvent, useId, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
+import { LANG_LABEL, LANGS, type Lang } from '../../../lib/posCatalog';
 import { copyName, type NameSort, nextNameSort } from '../../../lib/posOptionPages';
 import { POS_GROUPS_INVALIDATE, POS_SLOTS_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
@@ -97,4 +99,40 @@ export function pauseImpact(slot: { minSelect: number; usedBy: { name: string; a
   const alt = slot.usedBy.filter((u) => u.alternativeGroup);
   if (alt.length === slot.usedBy.length) return `Alternatif bölüm: ${names} diğer dalla satılır; bütün dallar kapalıysa satılamaz.`;
   return `Zorunlu bölüm: ${names} satış ekranından kalkar; eklenmek istenirse nedeni söylenir.`;
+}
+
+/** Soru metninin diğer dillerdeki karşılığı (boş dilde Türkçe soru gösterilir). */
+export function PromptI18nFields({ value, onChange, idPrefix }: { value: Partial<Record<Lang, string>>; onChange(v: Partial<Record<Lang, string>>): void; idPrefix: string }) {
+  const filled = LANGS.filter((l) => (value[l] ?? '').trim()).length;
+  const count = filled ? ` (${filled})` : '';
+  return (
+    <Accordion disableGutters variant="outlined" sx={{ borderRadius: 2, '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls={`${idPrefix}-langs`} id={`${idPrefix}-langs-h`} sx={{ minHeight: 48 }}>
+        <Typography>Soru metni: diğer diller{count}</Typography>
+      </AccordionSummary>
+      <AccordionDetails id={`${idPrefix}-langs`}>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Satış ekranı ve QR menü bu dilde açıldığında soru bu metinle sorulur. Boş bırakılan dilde Türkçe soru gösterilir.
+        </Typography>
+        <Stack spacing={1.5}>
+          {LANGS.map((l) => (
+            <TextField key={l} size="small" label={`${LANG_LABEL[l]} soru metni`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength: 120, lang: l } }} />
+          ))}
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+
+/** Seçim grubunu geçici kapatma/açma: arşivlemeden satıştan çeker. */
+export function usePauseGroup() {
+  return useAccountMutation((api, v: { id: string; paused: boolean }) => api.post(`/pos/option-groups/${v.id}/${v.paused ? 'pause' : 'resume'}`, {}), POS_GROUPS_INVALIDATE);
+}
+
+/** Kapalı grubun etkisi: zorunluysa bağlı ürünler satıştan düşer. */
+export function groupPauseImpact(group: { kind: string; minSelect: number; items: { name: string }[] }): string {
+  if (!group.items.length) return 'Hiçbir üründe kullanılmıyor.';
+  const names = group.items.map((i) => i.name).slice(0, 5).join(', ') + (group.items.length > 5 ? '…' : '');
+  if (group.kind !== 'PORTION' && group.minSelect === 0) return `İsteğe bağlı grup: ${names} satılmaya devam eder, bu soru sorulmaz.`;
+  return `Zorunlu grup: ${names} satış ekranından ve QR menüden kalkar; koşullu bağlandığı üründe koşul seçilince satış reddedilir.`;
 }

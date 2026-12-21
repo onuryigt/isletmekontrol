@@ -50,6 +50,11 @@ export interface CatalogGroup {
   showWhen?: string[];
   /** Ürün bağında gizlenen seçenekler (bu üründe yok sayılır; başka üründe görünür). */
   hidden?: string[];
+  /** Diğer dillerde ad ve soru metni (yalnız dolu diller). */
+  nameI18n?: Record<string, string>;
+  promptI18n?: Record<string, string>;
+  /** Grup geçici kapalı (yalnız zorunlu grupta tanımda kalır; seçenekleri seçilemez). */
+  paused?: boolean;
 }
 
 export interface CatalogComponent {
@@ -77,6 +82,9 @@ export interface CatalogSlot {
   components: CatalogComponent[];
   /** Bölüm geçici kapalı (bileşeni yok sayılır; zorunluysa menü satılamaz). */
   paused?: boolean;
+  /** Diğer dillerde ad ve soru metni (yalnız dolu diller). */
+  nameI18n?: Record<string, string>;
+  promptI18n?: Record<string, string>;
 }
 
 export interface CatalogItem {
@@ -172,6 +180,15 @@ export const groupActive = (g: Pick<CatalogGroup, 'showWhen'>, chosen: Set<strin
 /** Ürün bağında gizlenen seçenekler çıkarılmış gruplar. */
 export function visibleGroups(groups: CatalogGroup[]): CatalogGroup[] {
   return groups.map((g) => (g.hidden?.length ? { ...g, options: g.options.filter((o) => !g.hidden!.includes(o.id)) } : g));
+}
+
+/**
+ * Ürünün koşulsuz zorunlu ve geçici kapalı seçim grubu: varsa ürün satılamaz.
+ * Neden olan grubun adını döner (yoksa null). Koşullu grup ürünü kapatmaz;
+ * koşulu seçilirse doğrulayıcı reddeder.
+ */
+export function pausedGroupBlocker(groups: CatalogGroup[]): string | null {
+  return groups.find((g) => g.paused && !g.showWhen?.length && groupMin(g) > 0)?.name ?? null;
 }
 
 /**
@@ -283,6 +300,7 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
     const n = counts.get(g.id) ?? 0;
     const min = groupMin(g);
     const max = groupMax(g);
+    if (n < min && g.paused) throw new SelectionError('POS_OPTION_PAUSED', `${ownerName} şu an satılamıyor: "${g.name}" seçimi geçici kapalı.`, { groupId: g.id });
     if (n < min) missing.push({ groupId: g.id, name: g.name, min });
     if (max !== null && n > max) throw new SelectionError('POS_OPTION_TOO_MANY', `${g.name}: en çok ${max} seçim yapılabilir.`, { groupId: g.id });
   }

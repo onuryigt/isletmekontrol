@@ -7,7 +7,8 @@
  * Seçim grubunda seçenek kartında satır içi malzeme (reçete) düzenleyici ve
  * "Tüm seçeneklere uygula": malzeme grubu kullanan her ürünün menü
  * reçetesine yazılır (satışta stoktan düşer). Menü bölümünde "geçici
- * kapat" ve "Bileşen satışları" raporuna bağlantı.
+ * kapat" ve "Bileşen satışları" raporuna bağlantı. Seçim grubunda da
+ * "Geçici kapat / Satışa aç" (arşivlemeden satıştan çekme).
  */
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
@@ -33,7 +34,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
-import { CopyNameDialog, pauseImpact, touchSx, usePauseSlot } from './optionShared';
+import { CopyNameDialog, groupPauseImpact, pauseImpact, touchSx, usePauseGroup, usePauseSlot } from './optionShared';
 import { stockQuantityOf } from './StockOptionDialog';
 
 // ---- Ortak ----
@@ -100,8 +101,10 @@ export function PosOptionGroupPage() {
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const [notice, setNotice] = useState('');
   const archive = useAccountMutation((api, archived: boolean) => api.patch(`/pos/option-groups/${id}`, { archived }), POS_GROUPS_INVALIDATE);
+  const pause = usePauseGroup();
   const back = POS_PATHS.options;
 
   if (owner.isPending || (businessId && (groupsQ.isPending || menu.isPending))) return <Loading />;
@@ -112,6 +115,16 @@ export function PosOptionGroupPage() {
   if (!group || !menu.data) return null;
 
   const tab = groupTab(group);
+  const doPause = (paused: boolean) =>
+    pause.mutate(
+      { id: group.id, paused },
+      {
+        onSuccess: () => {
+          setPausing(false);
+          setNotice(paused ? 'Grup geçici kapatıldı; satış ekranında ve QR menüde sorulmaz.' : 'Grup yeniden satışta.');
+        },
+      },
+    );
   const doArchive = (archived: boolean) =>
     archive.mutate(archived, {
       onSuccess: () => {
@@ -133,6 +146,16 @@ export function PosOptionGroupPage() {
                 Düzenle
               </Button>
             )}
+            {!group.archived &&
+              (group.paused ? (
+                <Button variant="outlined" disabled={pause.isPending} onClick={() => doPause(false)} sx={touchSx}>
+                  Satışa aç
+                </Button>
+              ) : (
+                <Button variant="outlined" disabled={pause.isPending} onClick={() => (group.items.length ? setPausing(true) : doPause(true))} sx={touchSx}>
+                  Geçici kapat
+                </Button>
+              ))}
             <Button variant="outlined" onClick={() => setCopying(true)} sx={touchSx}>
               Kopyala
             </Button>
@@ -148,10 +171,15 @@ export function PosOptionGroupPage() {
           </Stack>
         }
       />
-      <ErrorAlert error={archive.error} />
+      <ErrorAlert error={archive.error ?? pause.error} />
       {notice && (
         <Alert severity="success" role="status" onClose={() => setNotice('')} sx={{ mb: 2 }}>
           {notice}
+        </Alert>
+      )}
+      {group.paused && !group.archived && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Geçici kapalı. {groupPauseImpact(group)}
         </Alert>
       )}
       {group.archived && (
@@ -164,6 +192,9 @@ export function PosOptionGroupPage() {
           <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
             <Fact label="Tür">
               <StatusBadge status={tab === 'portion' ? 'info' : tab === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[tab]} />
+            </Fact>
+            <Fact label="Durum">
+              {group.archived ? <StatusBadge status="locked" label="Arşivde" /> : group.paused ? <StatusBadge status="behind" label="Geçici kapalı" /> : <StatusBadge status="ahead" label="Satışta" />}
             </Fact>
             <Fact label="Seçim">{selectionText(group)}</Fact>
             <Fact label="Seçenek">{group.options.length}</Fact>
@@ -206,6 +237,16 @@ export function PosOptionGroupPage() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={pausing}
+        title="Grubu geçici kapat"
+        text={`"${group.name}" arşivlenmeden satıştan çekilir. ${groupPauseImpact(group)} İstediğiniz an "Satışa aç" ile geri alırsınız.`}
+        confirmLabel="Geçici kapat"
+        busy={pause.isPending}
+        error={pause.error}
+        onConfirm={() => doPause(true)}
+        onClose={() => setPausing(false)}
+      />
       <ConfirmDialog
         open={archiving}
         title="Grubu arşivle"

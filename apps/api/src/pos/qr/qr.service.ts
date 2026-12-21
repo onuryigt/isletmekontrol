@@ -21,7 +21,7 @@ import { json, settings } from '../delivery/settings';
 import { loadMenuDefs } from '../option-defs';
 import { sha256, StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { applyPromotions } from '../promotions';
-import { setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
+import { pausedGroupBlocker, setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { PosTicketsService } from '../tickets.service';
 import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
 
@@ -115,6 +115,7 @@ export class QrService {
         const meta = qr.products.find(p => p.itemId === row.id);
         if (!def || meta?.hidden || !effectivePrice(row, row.prices[0]).available) return [];
         if (def.kind === 'SET' && !setSellable(def.slots)) return [];
+        if (def.kind !== 'SET' && pausedGroupBlocker(def.groups)) return [];
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
           { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term ? 'TAKEAWAY' : 'DINE_IN' });
