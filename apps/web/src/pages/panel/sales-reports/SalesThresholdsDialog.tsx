@@ -173,7 +173,7 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
                 'workHoursDiff',
                 translate('Planlanan–gerçekleşen fark eşiği'),
                 translate('saat'),
-                translate('Dönemde planlanan vardiya ile gerçekleşen çalışma arasındaki fark bu kadarı aşan kişi, rapor aboneliğinin "Eşik uyarıları" bölümüne yazılır. Boş: uyarı yok.'),
+                translate('Dönemde planlanan vardiya ile gerçekleşen çalışma arasındaki farkı bu kadarı aşan kişi, rapor aboneliğinin "Eşik uyarıları" bölümüne yazılır. Boş: uyarı yok.'),
               )}
             </Stack>
             {thresholds.data?.updatedAt && (

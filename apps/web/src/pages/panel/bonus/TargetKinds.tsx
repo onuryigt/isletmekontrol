@@ -181,7 +181,7 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
           />
           <Typography variant="body2" color="text.secondary">
             {translate(
-              'Sayılan: listedeki ürünlerin satış adedi (iade düşer, ikram sayılmaz) ve dönemde kaydedilen yeni sadakat üyeleri. Ürün satışı satışı yapana, üye kaydedene yazılır; takım hedefinde şubenin toplamı herkese sayılır.',
+              'Sayılan: listedeki ürünlerin satış adedi (iade düşer, ikram sayılmaz) ve dönemde kaydedilen yeni sadakat üyeleri. Ürün satışı satana, üye kaydedene yazılır; takım hedefinde şubenin toplamı herkese sayılır.',
             )}
           </Typography>
         </>
