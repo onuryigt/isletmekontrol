@@ -5,30 +5,32 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
 import { navigationSelection } from '../../../components/shell/PanelIdentity';
+import { t, tx } from '../../../i18n';
 import { POS_PATHS } from '../../../lib/posPanel';
 import type { NavView } from '../PanelLayout';
 import { POS6_PATHS } from '../../pos/pos6Routes';
 
-const sections: { title: string; en: string; paths: string[] }[] = [
-  { title: 'Kasa ve salon', en: 'Register and floor', paths: [
+// Bölüm adları kabuk sözlüğünden gelir, çizimde t() ile çevrilir. Bağlantı adları PanelLayout'ta zaten çevrilmiş gelir.
+const sections: { title: string; paths: string[] }[] = [
+  { title: tx('Kasa ve salon'), paths: [
     POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
   ] },
-  { title: 'Menü ve fiyatlar', en: 'Menu and pricing', paths: [
+  { title: tx('Menü ve fiyatlar'), paths: [
     POS_PATHS.catalog, POS_PATHS.options, POS_PATHS.stockOuts, '/panel/satis-ekrani/fiyat-versiyonlari', POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', '/panel/satis-ekrani/sikayetler', POS6_PATHS.labels,
   ] },
-  { title: 'Paket servis', en: 'Delivery', paths: [
+  { title: tx('Paket servis'), paths: [
     '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/mutabakat', '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/fiyatlar',
   ] },
-  { title: 'Mutfak ve yazıcılar', en: 'Kitchen and printing', paths: [
+  { title: tx('Mutfak ve yazıcılar'), paths: [
     POS6_PATHS.stations, POS6_PATHS.printers, POS6_PATHS.printSettings, POS6_PATHS.templates, POS6_PATHS.printQueue,
   ] },
-  { title: 'Cihazlar ve ayarlar', en: 'Devices and settings', paths: [
+  { title: tx('Cihazlar ve ayarlar'), paths: [
     POS_PATHS.settings, POS_PATHS.terminals, POS6_PATHS.boards, POS6_PATHS.displays, POS6_PATHS.callButtons,
   ] },
-  { title: 'Kurallar ve onaylar', en: 'Rules and approvals', paths: [
+  { title: tx('Kurallar ve onaylar'), paths: [
     '/panel/satis-ekrani/onaylar', POS_PATHS.approvals, POS_PATHS.opsRules, '/panel/sadakat/kasa', POS_PATHS.staffPoints, POS_PATHS.staffWallets,
   ] },
-  { title: 'Raporlar ve kayıtlar', en: 'Reports and logs', paths: [
+  { title: tx('Raporlar ve kayıtlar'), paths: [
     POS_PATHS.paymentReports, POS6_PATHS.kitchenReport, POS6_PATHS.drawerLog, POS_PATHS.opsLog,
   ] },
 ];
@@ -42,8 +44,8 @@ export function posSections(items: NavView['items']) {
   })).filter(section => section.items.length > 0);
 }
 
-export function PosPanelMenu({ items, en, onNavigate, children }: {
-  items: NavView['items']; en: boolean; onNavigate(): void; children: ReactNode;
+export function PosPanelMenu({ items, onNavigate, children }: {
+  items: NavView['items']; onNavigate(): void; children: ReactNode;
 }) {
   const { pathname } = useLocation();
   const launcher = items.find(item => item.to === POS_PATHS.screen);
@@ -65,7 +67,7 @@ export function PosPanelMenu({ items, en, onNavigate, children }: {
       <Box sx={{ px: 1.5, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
         <Button fullWidth startIcon={<ArrowBackIcon />} onClick={() => setAll(!all)}
           sx={{ justifyContent: 'flex-start', minHeight: 44, color: 'text.secondary' }}>
-          {all ? (en ? 'Point of sale' : 'Satış ekranı') : (en ? 'All modules' : 'Tüm modüller')}
+          {all ? t('Satış ekranı') : t('Tüm modüller')}
         </Button>
         {!all && launcher && (
           <Button fullWidth variant="contained" component={NavLink} to={launcher.to} endIcon={launcher.icon}
@@ -75,7 +77,7 @@ export function PosPanelMenu({ items, en, onNavigate, children }: {
         )}
       </Box>
       {all ? children : (
-        <Box component="nav" aria-label={en ? 'Point of sale' : 'Satış ekranı'}
+        <Box component="nav" aria-label={t('Satış ekranı')}
           sx={{ px: 1, py: 1, flex: 1, overflowY: 'auto', overscrollBehavior: 'contain' }}>
           {grouped.map(section => {
             const open = expanded === section.title;
@@ -84,7 +86,7 @@ export function PosPanelMenu({ items, en, onNavigate, children }: {
                 <Button fullWidth aria-expanded={open} onClick={() => setExpanded(open ? undefined : section.title)}
                   endIcon={<ExpandMoreIcon sx={{ transform: open ? 'rotate(180deg)' : undefined }} />}
                   sx={{ justifyContent: 'space-between', minHeight: 44, color: current === section ? 'info.main' : 'text.primary' }}>
-                  {en ? section.en : section.title}
+                  {t(section.title)}
                 </Button>
                 {open && section.items.map(item => (
                   <ListItemButton key={item.to} component={NavLink} to={item.to} end={item.end} onClick={onNavigate}

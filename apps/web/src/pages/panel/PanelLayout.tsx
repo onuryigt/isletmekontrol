@@ -633,7 +633,6 @@ function PanelShell({ pos }: { pos: boolean }) {
   };
   usePanelLanguageSync(access);
   const { t, language, dir } = useLanguage();
-  const en = language === 'en';
   // Menü adları veri olarak durur (birçok ekip ekler); çizerken çevrilir.
   const groups = useMemo(() => language === 'tr' ? nav.groups : nav.groups.map((g) => ({
     ...g, label: t(g.label), items: g.items.map((n) => ({ ...n, section: n.section && t(n.section), label: t(n.label) })),
@@ -732,7 +731,7 @@ function PanelShell({ pos }: { pos: boolean }) {
         </Button>
       </Box>
       {posGroup ? (
-        <PosPanelMenu key={location.pathname} items={posGroup.items} en={en} onNavigate={() => setOpen(false)}>
+        <PosPanelMenu key={location.pathname} items={posGroup.items} onNavigate={() => setOpen(false)}>
           {mainMenu}
         </PosPanelMenu>
       ) : mainMenu}

@@ -85,7 +85,7 @@ import { useDebounced } from '../../lib/useDebounced';
 import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
-import { t as translate } from '../../i18n';
+import { currentLocale, t as translate } from '../../i18n';
 
 type View = 'chat' | 'history';
 
@@ -96,7 +96,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
   const labelW = 120;
   const width = 360;
   const barW = width - labelW - 70;
-  const fmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+  const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
       <svg role="img" aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
@@ -238,24 +238,24 @@ function EditConversationDialog({ row, onClose }: { row: AiConversationRow | nul
   });
   return (
     <Dialog open={!!row} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Konuşmayı düzenle</DialogTitle>
+      <DialogTitle>{translate('Konuşmayı düzenle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <ErrorAlert error={save.error} />
-          <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value.slice(0, 80))} autoFocus fullWidth />
-          <TextField select label="Konu" value={topic} onChange={(e) => setTopic(e.target.value as ConversationTopic)} fullWidth>
+          <TextField label={translate('Başlık')} value={title} onChange={(e) => setTitle(e.target.value.slice(0, 80))} autoFocus fullWidth />
+          <TextField select label={translate('Konu')} value={topic} onChange={(e) => setTopic(e.target.value as ConversationTopic)} fullWidth>
             {TOPIC_KEYS.map((k) => (
               <MenuItem key={k} value={k}>
-                {TOPIC_LABEL[k]}
+                {translate(TOPIC_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => save.mutate()} disabled={!title.trim() || save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -287,8 +287,8 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
     },
   });
   const total = list.data?.topics?.reduce((a, t) => a + t.count, 0) ?? 0;
-  const emptyText = term ? 'Aramaya uyan konuşma yok.' : tab === 'ARCHIVE' ? 'Arşivde konuşma yok.' : tab === 'ALL' ? 'Henüz konuşma yok.' : 'Bu konuda konuşma yok.';
-  const topics = list.data?.topics ?? TOPIC_KEYS.map((k) => ({ key: k, label: TOPIC_LABEL[k], count: 0 }));
+  const emptyText = term ? translate('Aramaya uyan konuşma yok.') : tab === 'ARCHIVE' ? translate('Arşivde konuşma yok.') : tab === 'ALL' ? translate('Henüz konuşma yok.') : translate('Bu konuda konuşma yok.');
+  const topics = list.data?.topics ?? TOPIC_KEYS.map((k) => ({ key: k, label: translate(TOPIC_LABEL[k]), count: 0 }));
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" spacing={1} alignItems="center">
@@ -298,12 +298,12 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
           <MenuItem value="oldest">{translate('En eski')}</MenuItem>
         </Select>
       </Stack>
-      <Tabs value={tab} onChange={(_e, v: TopicTab) => setTab(v)} variant="scrollable" scrollButtons="auto" aria-label="Konu sekmeleri" sx={{ minHeight: 36 }}>
-        <Tab value="ALL" label={`Hepsi (${total})`} sx={{ minHeight: 36, py: 0.5 }} />
+      <Tabs value={tab} onChange={(_e, v: TopicTab) => setTab(v)} variant="scrollable" scrollButtons="auto" aria-label={translate('Konu sekmeleri')} sx={{ minHeight: 36 }}>
+        <Tab value="ALL" label={translate('Hepsi ({total})', { total })} sx={{ minHeight: 36, py: 0.5 }} />
         {topics.map((t) => (
           <Tab key={t.key} value={t.key} label={`${t.label} (${t.count})`} sx={{ minHeight: 36, py: 0.5 }} />
         ))}
-        <Tab value="ARCHIVE" label={`Arşiv (${list.data?.archivedCount ?? 0})`} sx={{ minHeight: 36, py: 0.5 }} />
+        <Tab value="ARCHIVE" label={translate('Arşiv ({v})', { v: list.data?.archivedCount ?? 0 })} sx={{ minHeight: 36, py: 0.5 }} />
       </Tabs>
       <ErrorAlert error={list.error ?? archive.error} />
       {list.isPending ? (
@@ -327,18 +327,18 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
                   {c.title}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {TOPIC_LABEL[c.topic] ?? c.topic} · {fmtDateTime(c.lastMessageAt)} · {c.messageCount} mesaj · {c.creditsUsed ? fmtCredits(c.creditsUsed) : 'kredisiz'}
+                  {translate(TOPIC_LABEL[c.topic] ?? c.topic)} · {fmtDateTime(c.lastMessageAt)} · {translate('{n} mesaj', { n: c.messageCount })} · {c.creditsUsed ? fmtCredits(c.creditsUsed) : translate('kredisiz')}
                 </Typography>
               </Box>
-              <Tooltip title="Yeniden adlandır ya da konusunu değiştir">
-                <IconButton aria-label={`${c.title} konuşmasını düzenle`} onClick={() => setEditing(c)}>
+              <Tooltip title={translate('Yeniden adlandır ya da konusunu değiştir')}>
+                <IconButton aria-label={translate('{title} konuşmasını düzenle', { title: c.title })} onClick={() => setEditing(c)}>
                   <EditIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-              <Tooltip title={c.archivedAt ? 'Arşivden çıkar' : 'Arşivle'}>
+              <Tooltip title={c.archivedAt ? translate('Arşivden çıkar') : translate('Arşivle')}>
                 <span>
                   <IconButton
-                    aria-label={c.archivedAt ? `${c.title} konuşmasını arşivden çıkar` : `${c.title} konuşmasını arşivle`}
+                    aria-label={c.archivedAt ? translate('{title} konuşmasını arşivden çıkar', { title: c.title }) : translate('{title} konuşmasını arşivle', { title: c.title })}
                     onClick={() => archive.mutate({ id: c.id, archived: !c.archivedAt })}
                     disabled={archive.isPending}
                   >
@@ -346,8 +346,8 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
                   </IconButton>
                 </span>
               </Tooltip>
-              <Tooltip title="Konuşmayı sil">
-                <IconButton aria-label={`${c.title} konuşmasını sil`} onClick={() => setDeleting({ id: c.id, title: c.title })}>
+              <Tooltip title={translate('Konuşmayı sil')}>
+                <IconButton aria-label={translate('{title} konuşmasını sil', { title: c.title })} onClick={() => setDeleting({ id: c.id, title: c.title })}>
                   <DeleteIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
@@ -356,7 +356,7 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
         </Stack>
       )}
       <Typography variant="caption" color="text.secondary">
-        Konuşmalar yalnızca size görünür ve son mesajdan sonra {list.data?.retentionDays ?? 90} gün saklanır (arşivdekiler dahil). Konu ilk sorudan kendiliğinden seçilir; değiştirebilirsiniz.
+        {translate('Konuşmalar yalnızca size görünür ve son mesajdan sonra {gun} gün saklanır (arşivdekiler dahil). Konu ilk sorudan kendiliğinden seçilir; değiştirebilirsiniz.', { gun: list.data?.retentionDays ?? 90 })}
       </Typography>
       <EditConversationDialog row={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
@@ -474,7 +474,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
     e.target.value = '';
     if (!f) return;
     if (!isInvoiceFile(f)) {
-      setAttachError('Fatura için fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası seçin.');
+      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası seçin.'));
       return;
     }
     setAttachError(null);
@@ -650,24 +650,24 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
           {o.features.invoiceRead && canInvoice && !invoiceFile && (
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
               <Button size="small" startIcon={<ReceiptIcon fontSize="small" />} onClick={() => invoiceRef.current?.click()} disabled={!o.features.assistant}>
-                Fatura fotoğrafı ya da PDF'inden taslak
+                {translate('Fatura fotoğrafı ya da PDF\'inden taslak')}
               </Button>
               <Button size="small" component={RouterLink} to="/panel/finans/faturalar/yeni">
-                Fatura formunda oku
+                {translate('Fatura formunda oku')}
               </Button>
             </Stack>
           )}
           {invoiceFile && (
             <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1.5 }} data-testid="ai-invoice-draft">
               <Stack spacing={1}>
-                <Chip size="small" sx={{ alignSelf: 'flex-start' }} icon={<ReceiptIcon fontSize="small" />} label={`Fatura: ${invoiceFile.name}`} onDelete={() => setInvoiceFile(null)} />
+                <Chip size="small" sx={{ alignSelf: 'flex-start' }} icon={<ReceiptIcon fontSize="small" />} label={translate('Fatura: {name}', { name: invoiceFile.name })} onDelete={() => setInvoiceFile(null)} />
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  <ToggleButtonGroup size="small" exclusive value={invoiceKind} onChange={(_e, v) => v && setInvoiceKind(v)} aria-label="Fatura türü">
-                    <ToggleButton value="PURCHASE">Alış</ToggleButton>
-                    <ToggleButton value="SALES">Satış</ToggleButton>
+                  <ToggleButtonGroup size="small" exclusive value={invoiceKind} onChange={(_e, v) => v && setInvoiceKind(v)} aria-label={translate('Fatura türü')}>
+                    <ToggleButton value="PURCHASE">{translate('Alış')}</ToggleButton>
+                    <ToggleButton value="SALES">{translate('Satış')}</ToggleButton>
                   </ToggleButtonGroup>
                   {branchList.length > 1 && (
-                    <TextField select size="small" label="Şube" value={invoiceBranch} onChange={(e) => setInvoiceBranch(e.target.value)} sx={{ minWidth: 180 }}>
+                    <TextField select size="small" label={translate('Şube')} value={invoiceBranch} onChange={(e) => setInvoiceBranch(e.target.value)} sx={{ minWidth: 180 }}>
                       {branchList.map((b) => (
                         <MenuItem key={b.id} value={b.id}>
                           {b.name}
@@ -681,11 +681,11 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                     onClick={() => invoiceDraft.mutate({ file: invoiceFile, branchId: draftBranch, kind: invoiceKind })}
                     disabled={!draftBranch || invoiceDraft.isPending}
                   >
-                    {invoiceDraft.isPending ? 'Okunuyor…' : 'Taslak çıkar'}
+                    {invoiceDraft.isPending ? translate('Okunuyor…') : translate('Taslak çıkar')}
                   </Button>
                 </Stack>
                 <Typography variant="caption" color="text.secondary">
-                  Belge fatura okuyucusuyla okunur (kredi ya da hesabınızın kendi yapay zekâ anahtarı). Taslak kesinleşmez; açıp kontrol edersiniz, geri alınabilir.
+                  {translate('Belge fatura okuyucusuyla okunur (kredi ya da hesabınızın kendi yapay zekâ anahtarı). Taslak kesinleşmez; açıp kontrol edersiniz, geri alınabilir.')}
                 </Typography>
               </Stack>
             </Box>
@@ -712,7 +712,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Tooltip title={canDoc ? `Belge ekle (.txt, .csv, .md, .json${canInvoice && o.features.invoiceRead ? '; fatura fotoğrafı ya da PDF' : ''})` : 'Belge okuma için sağlayıcı gerekir'}>
+                      <Tooltip title={canDoc ? (canInvoice && o.features.invoiceRead ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
                           <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={!o.features.assistant}>
                             <AttachFileIcon fontSize="small" />

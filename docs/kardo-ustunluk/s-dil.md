@@ -134,3 +134,21 @@ Dal: `kardo/s-dil` (taban `origin/kardo/ustunluk`). Göç aralığı 20270301140
 - Bu turdaki ölçü: 932 metinlik birinci aşama ≈ 820 benzersiz anahtar; sarma + elle düzeltme ≈ yarım gün, 6 dile çeviri ≈ 1 gün.
 - Panel gövdeleri ≈ 22.800 metin ≈ 12–15 bin benzersiz anahtar. Tek kişi için sarma 8–10 gün, çeviri (6 dil) 15–20 gün. Alanlara bölünüp 6–8 paralel ekiple ~1 hafta. Önerilen sıra: pano ve kişiler (en çok görülen), stok, finans, satın alma, raporlar, ayarlar; `panel/pos` (satış ekranı yönetimi, 4.899) ayrı ekip.
 - Her ekip sonunda tek dosyalık sözlük çakışması olur; sözlük dosyalarını alanlara bölmek (`locales/de/stock.ts` gibi) ikinci aşamanın ilk işi olmalı.
+
+## Ek: ikinci aşama hazırlığı (koordinatör isteği, 21 Ara)
+
+- **Sözlük parçaları.**
+  - Sözlük `src/i18n/locales/<dil>/<parça>.ts` düzenine geçti; birinci aşama `kabuk.ts` oldu (artık 895 anahtar).
+  - Yükleyici `import.meta.glob` ile yalnız seçilen dilin parçalarını birleştiriyor.
+  - Aynı anahtar iki parçada farklı çevrilirse `i18n.test.ts` düşüyor.
+  - `i18n-sar.mjs` artık klasör alıyor ve `--alan <parça>` ile çevrilecekleri `src/i18n/cevrilecek/<parça>.json`'a yazıyor.
+  - Yeni `i18n-parca.mjs`'in üç komutu var: `durum`, `eksik` ve `yaz`. `yaz` çevirileri parçaya yazar; boş çeviriyi, yer tutucu uyumsuzluğunu ve çelişkiyi reddeder.
+- **Düşen test geçti.**
+  - Ortak daldan gelen 16 yeni menü metninin çevirisi eklendi. "Hesaplar" artık günlük hesap ekranına gidiyor; çevirisi "Daily accounts" / "Tagesabrechnung" … oldu.
+  - `ColumnMapper`, `AssistantPanel` ve `HelpBubble` sarıldı; bölünmüş cümleler birleştirildi.
+  - Fransızcada "şube" kabuktaki çoğunluğa uyduruldu ("établissement").
+- **Tarih ve sayı biçimi.**
+  - `lib/format.ts` ve ortak bileşenlerdeki `tr-TR` sabitleri etkin dilin yerel ayarına bağlandı (`numberFormat`, `dateFormat`, `currentLocale`). Para birimi TL (₺) kaldı.
+  - Sayfa gövdelerinde 180'i aşkın dosyada `tr-TR` sabiti duruyor; bunlar ikinci aşama ekiplerinin işi.
+- **PosPanelMenu** yalnız İngilizceyi biliyordu. `en` özelliği kaldırıldı; bölüm adları `tx()` + `t()` ile kabuk sözlüğünden geliyor.
+- **Yönerge:** `docs/kardo-ustunluk/06-dil-ikinci-asama.md`. İçinde adımlar, elle bakılacak durumlar, 60 terimlik 6 dilli sözlük, kalite denetimi ve 10 ekiplik alan tablosu var.

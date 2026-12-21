@@ -42,7 +42,7 @@ import { useSession } from '../../lib/session';
 import { shrinkPhoto } from '../../pages/staff/TaskPhotos';
 import { ErrorAlert } from '../common';
 import { Meter, StatusBadge } from '../ui';
-import { t as translate } from '../../i18n';
+import { currentLocale, t as translate } from '../../i18n';
 
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
 const MAX_PHOTOS = 4;
@@ -109,7 +109,7 @@ export function LiveScoreCard({ live, passPct }: { live: LiveScore; passPct: num
           </Typography>
           <Typography sx={{ fontSize: 28, fontWeight: 600, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{pctText(live.pct)}</Typography>
           <Typography variant="caption" color="text.secondary">
-            {translate('{alinan} / {olasi} puan · geçme eşiği %{esik}', { alinan: live.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 }), olasi: live.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 }), esik: passPct })}
+            {translate('{alinan} / {olasi} puan · geçme eşiği %{esik}', { alinan: live.earned.toLocaleString(currentLocale(), { maximumFractionDigits: 2 }), olasi: live.possible.toLocaleString(currentLocale(), { maximumFractionDigits: 2 }), esik: passPct })}
           </Typography>
         </Box>
         <Stack spacing={0.75} alignItems="flex-end">
