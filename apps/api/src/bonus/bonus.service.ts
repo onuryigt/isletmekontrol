@@ -18,6 +18,7 @@ import {
   BonusPlanKind,
   evaluateRewards,
   evaluateTiers,
+  countsJoins,
   isSalesMetric,
   KIND_LABEL,
   MAX_CUSTOM_DAYS,
@@ -513,15 +514,17 @@ export class BonusService {
     const scopeBranchIds = await this.scopeBranchIds(tx, p);
 
     const rules = this.pointRulesOf(p);
-    const joinsTarget = p.kind === 'TARGET' && !isSalesMetric(p.metric);
-    const needSales = (p.kind === 'TARGET' && !joinsTarget) || rules.length > 0;
+    const joinsTarget = p.kind === 'TARGET' && countsJoins(p.metric);
+    const needSales = (p.kind === 'TARGET' && isSalesMetric(p.metric, p.productMatch)) || rules.length > 0;
+    // Abonelik satışında ürün kısmı satışla ölçülüyorsa sadakat modülü kapalıyken yalnız üyelik kısmı atlanır.
+    const joinsAvailable = joinsTarget && access.moduleEnabled('LOYALTY');
     const salesUnavailable: SalesUnavailable = needSales && !access.moduleEnabled('SALES')
       ? 'SALES_MODULE_OFF'
-      : joinsTarget && !access.moduleEnabled('LOYALTY')
+      : joinsTarget && !joinsAvailable && !needSales
         ? 'LOYALTY_MODULE_OFF'
         : null;
     const scope = this.scopeOf(p);
-    const needItems = p.kind === 'POINTS' || p.metric === 'QUANTITY' || scope === 'PRODUCT' || scope === 'CATEGORY';
+    const needItems = p.kind === 'POINTS' || p.metric === 'QUANTITY' || p.metric === 'SUBSCRIPTIONS' || scope === 'PRODUCT' || scope === 'CATEGORY';
     const needPayments = p.kind === 'TARGET' && scope === 'PAYMENT';
 
     let byMember = new Map<string, number>();
@@ -537,13 +540,14 @@ export class BonusService {
       byMember = r.byMember;
       unattributed = r.unattributed;
     }
-    if (joinsTarget && !salesUnavailable && from < until) {
+    if (joinsAvailable && !salesUnavailable && from < until) {
       const branchMembers = new Map<string, string[]>();
       for (const m of members) for (const b of m.branchIds) branchMembers.set(b, [...(branchMembers.get(b) ?? []), m.id]);
       const joins = await this.loadJoins(tx, p.businessId, from, until, p.attribution === 'BRANCH' ? scopeBranchIds : null);
       const r = attributeJoins(joins, eligible, { mode: p.attribution, branchMembers });
-      byMember = r.byMember;
-      unattributed = r.unattributed;
+      // Abonelik satışı: satılan abonelik ürünleri ile yeni üyeler toplanır.
+      for (const [id, v] of r.byMember) byMember.set(id, (byMember.get(id) ?? 0) + v);
+      unattributed = (unattributed ?? 0) + r.unattributed;
     }
 
     const shown = opts.only ? members.filter((m) => m.id === opts.only) : members;
@@ -849,6 +853,8 @@ export class BonusService {
       if (scope === 'PAYMENT' && paymentMethods.length === 0) throw new BadRequestException('Ödeme tipi hedefinde en az bir ödeme tipi seçin.');
       if (scope === 'PAYMENT' && metric === 'QUANTITY') throw new BadRequestException('Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.');
       if (metric === 'LOYALTY_MEMBERS' && scope !== 'ALL') throw new BadRequestException('Yeni sadakat üyesi hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.');
+      if (metric === 'SUBSCRIPTIONS' && scope !== 'ALL')
+        throw new BadRequestException('Abonelik/üyelik satışı hedefi kategori ya da ödeme tipiyle daraltılamaz; abonelik ürünlerini listeye yazın.');
       const input: Tier[] | undefined = dto.tiers?.map((t) => ({ min: t.min, max: t.max ?? null, rate: t.rate ?? 0, fixed: t.fixed ?? 0 }));
       const tiers = input ?? (prev ? this.tiersOf(prev) : []);
       const { tiers: sorted, error } = normalizeTiers(tiers);
@@ -858,7 +864,8 @@ export class BonusService {
         ...base,
         metric,
         targetScope: scope,
-        productMatch: scope === 'PRODUCT' ? productMatch : [],
+        // Abonelik satışında liste, sayılacak abonelik ürünleridir (boş: yalnız üyelikler).
+        productMatch: scope === 'PRODUCT' || metric === 'SUBSCRIPTIONS' ? productMatch : [],
         categoryMatch: scope === 'CATEGORY' ? categoryMatch : [],
         paymentMethods: scope === 'PAYMENT' ? paymentMethods : [],
         tiers: sorted as unknown as Prisma.InputJsonValue,

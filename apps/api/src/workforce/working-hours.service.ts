@@ -64,13 +64,17 @@ export class WorkingHoursService {
   // Çalışma saatleri raporu
   // ---------------------------------------------------------------------------
 
-  async report(access: Access, q: WorkingHoursQueryDto) {
+  /**
+   * `opts.branchIds` (kapatma turu, 51): rapor aboneliğinin şube kapsamı; verilirse
+   * yalnız bu şubelerin vardiya ve kayıtları sayılır (yetki süzgecine ek olarak).
+   */
+  async report(access: Access, q: WorkingHoursQueryDto, opts: { branchIds?: string[] } = {}) {
     return this.db.run(access, async (tx) => {
       const vis = await visibility(tx, access, 'REPORT_VIEW');
       if (vis.kind === 'none') throw new ForbiddenException('Raporları görme yetkiniz yok.');
       const scope = vis.kind === 'own' ? { membershipId: access.membershipId } : branchFilter(vis)!;
       const p = await this.period(tx, q, 93, vis.kind === 'branches' ? vis.branchIds : null);
-      const filter = [scope, q.branchId ? { branchId: q.branchId } : {}, q.membershipId ? { membershipId: q.membershipId } : {}];
+      const filter = [scope, q.branchId ? { branchId: q.branchId } : {}, q.membershipId ? { membershipId: q.membershipId } : {}, opts.branchIds ? { branchId: { in: opts.branchIds } } : {}];
       const [shifts, records] = await Promise.all([
         tx.shift.findMany({
           where: { AND: [{ startsAt: { gte: p.start, lt: p.end } }, ...filter] },

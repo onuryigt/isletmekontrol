@@ -20,7 +20,7 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   { key: 'mobile', label: 'Müşteri uygulaması', description: 'Aktif üye, yeni kurulum, bildirim açılma oranı, uygulamadan sipariş ve puan ortalaması; önceki döneme göre değişim.' },
   // u-rapor-satis (28, 58)
   { key: 'chart', label: 'Satış grafiği (görsel)', description: 'Günlükte saat saat, haftalıkta gün gün net ciro sütun grafiği; e-postaya görsel (SVG) olarak eklenir.' },
-  { key: 'alerts', label: 'Eşik uyarıları', description: 'Olağandışı ikram yapan personel-günler ve saat başı cirosu alt eşiğin altında kalan personel (Satış raporu eşikleri). Uyarı yoksa "uyarı yok" yazar.' },
+  { key: 'alerts', label: 'Eşik uyarıları', description: 'Olağandışı ikram yapan personel-günler, saat başı cirosu alt eşiğin altında kalan personel ve planlanan–gerçekleşen çalışma farkı eşiği aşan kişiler (Satış raporu eşikleri). Uyarı yoksa "uyarı yok" yazar.' },
 ];
 
 export type Frequency = 'DAILY' | 'WEEKLY';

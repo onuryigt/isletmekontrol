@@ -367,7 +367,7 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
     return (
       <Stack spacing={0.5}>
         <Typography variant="body2">
-          <b>{translate('Ölçülen:')}</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' ? '' : ` · ${translate(ATTRIBUTION_LABEL[p.attribution])}`}
+          <b>{translate('Ölçülen:')}</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' || p.metric === 'SUBSCRIPTIONS' ? '' : ` · ${translate(ATTRIBUTION_LABEL[p.attribution])}`}
         </Typography>
         {p.tiers.map((t, i) => (
           <Typography variant="body2" key={i}>
@@ -933,6 +933,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
   const setReward = (i: number, patch: Partial<PlanForm['rewards'][number]>) => set({ rewards: f.rewards.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
   const unit = metricUnit(f.metric);
   const membersTarget = kind === 'TARGET' && f.metric === 'LOYALTY_MEMBERS';
+  const subsTarget = kind === 'TARGET' && f.metric === 'SUBSCRIPTIONS';
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -1002,18 +1003,28 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
 
             <TextField
               select
-              label={membersTarget ? translate('Üye kime yazılır') : translate('Satış kime yazılır')}
+              label={membersTarget ? translate('Üye kime yazılır') : subsTarget ? translate('Abonelik satışı kime yazılır') : translate('Satış kime yazılır')}
               value={f.attribution}
               onChange={(e) => set({ attribution: e.target.value as PlanForm['attribution'] })}
               helperText={
                 membersTarget
                   ? translate('Kaydedene: yeni üye kaydı açan kişiye yazılır. Şube toplamı: üyeliğin açıldığı şubedeki üyeler o şubedeki herkese sayılır; şubesi bilinmeyen eski üyeler sayılmaz.')
-                  : translate('Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.')
+                  : subsTarget
+                    ? translate('Kişiye: abonelik ürününü satana, yeni üyeyi kaydedene yazılır. Şube toplamı: şubenin abonelik satışı ve şubede açılan üyeler herkese sayılır.')
+                    : translate('Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.')
               }
             >
               {(['SHIFT', 'BRANCH'] as const).map((k) => (
                 <MenuItem key={k} value={k}>
-                  {membersTarget ? (k === 'SHIFT' ? translate('Üyeyi kaydeden kişiye') : translate('Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)')) : translate(ATTRIBUTION_LABEL[k])}
+                  {membersTarget
+                    ? k === 'SHIFT'
+                      ? translate('Üyeyi kaydeden kişiye')
+                      : translate('Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)')
+                    : subsTarget
+                      ? k === 'SHIFT'
+                        ? translate('Satana ve üyeyi kaydedene')
+                        : translate('Şubenin toplamı herkese (takım hedefi)')
+                      : translate(ATTRIBUTION_LABEL[k])}
                 </MenuItem>
               ))}
             </TextField>

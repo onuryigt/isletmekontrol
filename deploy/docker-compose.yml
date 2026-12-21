@@ -99,6 +99,23 @@ services:
       PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES: ${PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
       # Ürün lansmanı: lansman gününde ürünü hedef şubelerde kasada satışa açar (k-ag).
       PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES: ${PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES:-10}
+      # Kapatma turu (k4-personel): kodda olup burada eksik kalan zamanlayıcılar (verilmezse kapalı kalıyorlardı).
+      # Vardiya/görev hatırlatmaları, geç kalma ve çıkış unutma bildirimleri, zamanlanmış duyurular.
+      SCHEDULED_NOTICES_INTERVAL_MINUTES: ${SCHEDULED_NOTICES_INTERVAL_MINUTES:-1}
+      # Gider ve kasa: eksik kasa kapanışı hatırlatması, sabit maliyet ödemeleri, vergi takvimi.
+      FINANCE_JOBS_INTERVAL_MINUTES: ${FINANCE_JOBS_INTERVAL_MINUTES:-15}
+      # Mola denetimi: süren molada hak aşımı ve unutulan mola bildirimi.
+      BREAK_MONITOR_INTERVAL_MINUTES: ${BREAK_MONITOR_INTERVAL_MINUTES:-5}
+      # Son kullanma tarihi geçen partiye satış ekranı engeli.
+      LOT_EXPIRY_SYNC_INTERVAL_MINUTES: ${LOT_EXPIRY_SYNC_INTERVAL_MINUTES:-30}
+      # Süresi dolan "tükendi" işaretini kaldırıp kasalara anlık menü olayı gönderir.
+      POS_STOCK_OUT_REOPEN_INTERVAL_MINUTES: ${POS_STOCK_OUT_REOPEN_INTERVAL_MINUTES:-1}
+      # Şube belgesi bitiş uyarıları (boşsa personel belgesi aralığı kullanılır).
+      BRANCH_DOCUMENT_CHECK_INTERVAL_MINUTES: ${BRANCH_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
+      # Muhasebe aktarım sırası (kod varsayılanı 60; 0 kapalı).
+      ACCOUNTING_TRANSFER_INTERVAL_MINUTES: ${ACCOUNTING_TRANSFER_INTERVAL_MINUTES:-60}
+      # Yazdırma kuyruğu adımı (milisaniye; kod varsayılanı 2000; 0 kapalı).
+      PRINT_QUEUE_TICK_MS: ${PRINT_QUEUE_TICK_MS:-2000}
       PERSONNEL_DATA_KEY: ${PERSONNEL_DATA_KEY:-}
       PERSONNEL_FILE_MAX_MB: ${PERSONNEL_FILE_MAX_MB:-8}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).

@@ -17,10 +17,11 @@ export interface SurveySummary {
   form: { id: string; name: string };
   from: string;
   to: string;
-  totals: { responses: number; yesPct: number | null };
-  days: { day: string; responses: number; yesPct: number | null; noCount: number; shiftPeople: number; missing: number }[];
-  questions: { questionId: string; text: string; yes: number; no: number; yesPct: number | null }[];
-  people: { membershipId: string; personName: string; responses: number; yesPct: number | null }[];
+  /** `weightedYesPct`: soru ağırlığıyla evet yüzdesi (kapatma turu, P19); `yesPct` düz. */
+  totals: { responses: number; yesPct: number | null; weightedYesPct?: number | null };
+  days: { day: string; responses: number; yesPct: number | null; weightedYesPct?: number | null; noCount: number; shiftPeople: number; missing: number }[];
+  questions: { questionId: string; text: string; weight?: number; yes: number; no: number; yesPct: number | null }[];
+  people: { membershipId: string; personName: string; responses: number; yesPct: number | null; weightedYesPct?: number | null }[];
   responses: { day: string; personName: string; branchName: string; yesCount: number; total: number; no: string[]; createdAt: string }[];
 }
 
@@ -71,7 +72,10 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
         ) : (
           <Stack spacing={2}>
             <Alert severity="info">
-              {translate('{n} yanıt · ortalama evet {oran}', { n: s.totals.responses, oran: pctText(s.totals.yesPct) })}
+              {translate('{n} yanıt · ağırlıklı evet {w} · düz evet {d}', { n: s.totals.responses, w: pctText(s.totals.weightedYesPct ?? null), d: pctText(s.totals.yesPct) })}
+              <Typography variant="caption" component="div" color="text.secondary">
+                {translate('Ağırlıklı yüzde soru bankasındaki ağırlığı kullanır: ağırlığı yüksek sorunun "Evet"i daha çok sayılır. Düz yüzdede her soru eşittir.')}
+              </Typography>
             </Alert>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
@@ -83,10 +87,11 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
                 rowKey={(d) => d.day}
                 card={(d) => ({
                   title: dayText(d.day),
-                  amount: pctText(d.yesPct),
-                  amountLabel: translate('Evet'),
+                  amount: pctText(d.weightedYesPct ?? null),
+                  amountLabel: translate('Ağırlıklı evet'),
                   tone: d.missing ? 'warning' : undefined,
                   fields: [
+                    { label: translate('Düz evet'), value: pctText(d.yesPct) },
                     { label: translate('Yanıt'), value: d.responses },
                     { label: translate('"Hayır"'), value: d.noCount },
                     { label: translate('Vardiyası olup doldurmayan'), value: d.missing },
@@ -98,7 +103,8 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
                     <TableRow>
                       <TableCell>{translate('Tarih')}</TableCell>
                       <TableCell align="right">{translate('Yanıt')}</TableCell>
-                      <TableCell align="right">{translate('Evet')}</TableCell>
+                      <TableCell align="right">{translate('Ağırlıklı evet')}</TableCell>
+                      <TableCell align="right">{translate('Düz evet')}</TableCell>
                       <TableCell align="right">{translate('"Hayır"')}</TableCell>
                       <TableCell align="right">{translate('Vardiyası olup doldurmayan')}</TableCell>
                     </TableRow>
@@ -108,6 +114,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
                       <TableRow key={d.day}>
                         <TableCell>{dayText(d.day)}</TableCell>
                         <TableCell align="right">{d.responses}</TableCell>
+                        <TableCell align="right">{pctText(d.weightedYesPct ?? null)}</TableCell>
                         <TableCell align="right">{pctText(d.yesPct)}</TableCell>
                         <TableCell align="right">{d.noCount}</TableCell>
                         <TableCell align="right">{d.missing ? <Chip size="small" color="warning" label={d.missing} /> : 0}</TableCell>
@@ -125,6 +132,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
                 <TableHead>
                   <TableRow>
                     <TableCell>{translate('Soru')}</TableCell>
+                    <TableCell align="right">{translate('Ağırlık')}</TableCell>
                     <TableCell align="right">{translate('Evet')}</TableCell>
                     <TableCell align="right">{translate('"Hayır"')}</TableCell>
                   </TableRow>
@@ -133,6 +141,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
                   {s.questions.map((x) => (
                     <TableRow key={x.questionId}>
                       <TableCell>{x.text}</TableCell>
+                      <TableCell align="right">{x.weight ?? 1}</TableCell>
                       <TableCell align="right">{pctText(x.yesPct)}</TableCell>
                       <TableCell align="right">{x.no}</TableCell>
                     </TableRow>
@@ -146,7 +155,11 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
               </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 {s.people.map((p) => (
-                  <Chip key={p.membershipId} variant="outlined" label={translate('{personName}: {responses} gün, evet {pctText}', { personName: p.personName, responses: p.responses, pctText: pctText(p.yesPct) })} />
+                  <Chip
+                    key={p.membershipId}
+                    variant="outlined"
+                    label={translate('{ad}: {n} gün, ağırlıklı evet {w}, düz evet {d}', { ad: p.personName, n: p.responses, w: pctText(p.weightedYesPct ?? null), d: pctText(p.yesPct) })}
+                  />
                 ))}
               </Stack>
             </Box>

@@ -3,6 +3,7 @@
  * Hesap sunucuda yapılır; burada yalnızca gösterim ve form ↔ istek dönüşümü.
  */
 import type { BonusMetric, BonusPlan, BonusPlanKind, BonusPeriod, BonusAttribution, BonusTargetScope, BonusTier } from '../api/types';
+import { t, tx } from '../i18n';
 import { splitMatch } from './counts';
 
 const tl = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -35,6 +36,7 @@ export function metricUnit(metric: BonusMetric): string {
   if (metric === 'REVENUE') return 'TL';
   if (metric === 'QUANTITY') return 'adet';
   if (metric === 'LOYALTY_MEMBERS') return 'üye';
+  if (metric === 'SUBSCRIPTIONS') return t('abonelik');
   return 'fiş';
 }
 
@@ -42,15 +44,18 @@ export function metricUnit(metric: BonusMetric): string {
  * Formdaki "Hedef türü" seçimi: satış türleri ve sadakat üyeliği.
  * Üyelik hedefi sunucuda genel (ALL) kapsam + LOYALTY_MEMBERS ölçütüdür.
  */
-export type TargetKind = BonusTargetScope | 'MEMBERS';
+export type TargetKind = BonusTargetScope | 'MEMBERS' | 'SUBSCRIPTIONS';
 export const TARGET_KIND_LABEL: Record<TargetKind, string> = {
   ALL: 'Genel satış hedefi',
   PRODUCT: 'Ürün satış hedefi',
   CATEGORY: 'Kategori satış hedefi',
   PAYMENT: 'Ödeme tipi hedefi',
   MEMBERS: 'Sadakat üyeliği hedefi',
+  // Kapatma turu (P14): abonelik ürünü satışı + yeni sadakat üyesi.
+  SUBSCRIPTIONS: tx('Abonelik/üyelik satışı hedefi'),
 };
-export const targetKindOf = (f: Pick<PlanForm, 'metric' | 'targetScope'>): TargetKind => (f.metric === 'LOYALTY_MEMBERS' ? 'MEMBERS' : (f.targetScope ?? 'ALL'));
+export const targetKindOf = (f: Pick<PlanForm, 'metric' | 'targetScope'>): TargetKind =>
+  f.metric === 'LOYALTY_MEMBERS' ? 'MEMBERS' : f.metric === 'SUBSCRIPTIONS' ? 'SUBSCRIPTIONS' : (f.targetScope ?? 'ALL');
 
 /** Planın neyi ölçtüğü: "Satılan ürün adedi · ürün: latte, mocha". */
 export function targetText(
@@ -59,6 +64,10 @@ export function targetText(
   const scope = p.targetScope ?? (p.metric === 'QUANTITY' ? 'PRODUCT' : 'ALL');
   const metric = METRIC_LABEL[p.metric];
   if (p.metric === 'LOYALTY_MEMBERS') return `${metric} · ${p.attribution === 'BRANCH' ? 'üyeliğin açıldığı şubenin toplamı herkese' : 'üyeyi kaydeden kişiye'}`;
+  if (p.metric === 'SUBSCRIPTIONS')
+    return p.productMatch.length
+      ? t('{olcu} · abonelik ürünleri: {urunler} + yeni sadakat üyeleri', { olcu: t(metric), urunler: p.productMatch.join(', ') })
+      : t('{olcu} · yalnız yeni sadakat üyeleri', { olcu: t(metric) });
   if (scope === 'PRODUCT') return `${metric} · ürün: ${p.productMatch.join(', ')}`;
   if (scope === 'CATEGORY') return `${metric} · kategori: ${(p.categoryMatch ?? []).join(', ')}`;
   if (scope === 'PAYMENT') return `${metric} · ödeme tipi: ${(p.paymentMethods ?? []).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ')}`;
@@ -69,6 +78,7 @@ export const METRIC_LABEL: Record<BonusMetric, string> = {
   QUANTITY: 'Satılan ürün adedi',
   RECEIPTS: 'Fiş (adisyon) sayısı',
   LOYALTY_MEMBERS: 'Yeni sadakat üyesi',
+  SUBSCRIPTIONS: tx('Abonelik/üyelik satışı'),
 };
 export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
   SHIFT: 'Satışı yapana; garson bilinmiyorsa mesaidekilere bölünür',
@@ -82,6 +92,7 @@ export function fmtMetric(metric: BonusMetric | null, v: number | null | undefin
   if (metric === 'QUANTITY') return `${fmtNum(v)} adet`;
   if (metric === 'RECEIPTS') return `${fmtNum(v)} fiş`;
   if (metric === 'LOYALTY_MEMBERS') return `${fmtNum(v)} üye`;
+  if (metric === 'SUBSCRIPTIONS') return t('{n} abonelik', { n: fmtNum(v) });
   return fmtNum(v);
 }
 
@@ -254,8 +265,10 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
     if (scope === 'PAYMENT' && methods.length === 0) return { error: 'Ödeme tipi hedefinde en az bir ödeme tipi seçin.' };
     if (scope === 'PAYMENT' && f.metric === 'QUANTITY') return { error: 'Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.' };
     if (f.metric === 'LOYALTY_MEMBERS' && scope !== 'ALL') return { error: 'Sadakat üyeliği hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.' };
+    if (f.metric === 'SUBSCRIPTIONS' && scope !== 'ALL') return { error: t('Abonelik/üyelik satışı hedefi kategori ya da ödeme tipiyle daraltılamaz.') };
     body.targetScope = scope;
-    body.productMatch = scope === 'PRODUCT' ? match : [];
+    // Abonelik satışında liste, sayılacak abonelik ürünleridir (boş: yalnız yeni üyeler).
+    body.productMatch = scope === 'PRODUCT' || f.metric === 'SUBSCRIPTIONS' ? match : [];
     body.categoryMatch = scope === 'CATEGORY' ? categories : [];
     body.paymentMethods = scope === 'PAYMENT' ? methods : [];
     const tiers = [];
