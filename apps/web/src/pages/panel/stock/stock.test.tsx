@@ -144,6 +144,7 @@ const FULL_STOCK_MENU = [
   'Satıştan düşüm',
   'Stok hareketleri',
   'Tüketim',
+  'Partiler ve geri çağırma',
   'Stok tanımları',
 ];
 
@@ -291,6 +292,7 @@ describe('ürün kartları', () => {
       barcodes: ['86900031', '86900048'],
       brand: null,
       notes: null,
+      trackLots: false,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
