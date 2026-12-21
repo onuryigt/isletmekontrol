@@ -109,6 +109,8 @@ export interface Product {
   maxLevel: number | null;
   /** Parti ve son kullanma takibi. */
   trackLots?: boolean;
+  /** Şubeler merkezden ya da depodan talep edebilir. */
+  requestable?: boolean;
   listPrice: number | null;
   lastCost: number | null;
   lastCostAt: string | null;
@@ -531,7 +533,7 @@ export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE
 // İzin grupları ve adresler
 // ---------------------------------------------------------------------------
 
-export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
+export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
 export const STOCK_ENTRY_READERS = ['STOCK_VIEW', 'STOCK_ENTRY'] as const;
 export const STOCK_WASTE_READERS = ['STOCK_VIEW', 'STOCK_WASTE'] as const;
 

@@ -37,7 +37,7 @@ describe('modül kaydı', () => {
     expect(getModule('STOCK')).toMatchObject({
       defaultEnabled: false,
       requires: [],
-      permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'],
+      permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'],
     });
     expect(moduleOfPermission('STOCK_ADJUST')).toBe('STOCK');
     // 50. aşama: envanter sayımı ve depo transferi de stok modülündedir.

@@ -106,6 +106,8 @@ export const PERMISSIONS = [
   // 50. aşama: envanter sayımı girme ve depo transferi ayrı izinlerdir.
   { key: 'STOCK_COUNT', label: 'Envanter sayımı aç, say ve onaya gönder', group: 'Stok', scopes: ABR },
   { key: 'STOCK_TRANSFER', label: 'Depo transferi gönder, teslim al ve iptal et', group: 'Stok', scopes: ABR },
+  // Kardo üstünlük turu (sevkiyat): şubenin merkezden ya da depodan ürün istemesi; onay ve sevk STOCK_TRANSFER ister.
+  { key: 'STOCK_REQUEST', label: 'Merkezden ya da depodan ürün talebi oluştur, düzelt ve geri çek', group: 'Stok', scopes: ABR },
   // 54. aşama: işlem geçmişi ekranı ve destek talepleri.
   { key: 'AUDIT_VIEW', label: 'İşlem geçmişini gör ve dışa aktar (kim, ne zaman, neyi değiştirdi)', group: 'Hesap', scopes: A },
   { key: 'SUPPORT_CREATE', label: 'Destek talebi aç ve yazışmayı sürdür', group: 'Hesap', scopes: ABR },

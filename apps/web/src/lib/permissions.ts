@@ -63,6 +63,7 @@ export type PermissionKey =
   | 'INSPECTION_VIEW'
   | 'STOCK_COUNT'
   | 'STOCK_TRANSFER'
+  | 'STOCK_REQUEST'
   | 'AUDIT_VIEW'
   | 'SUPPORT_CREATE'
   | 'LOYALTY_MANAGE'

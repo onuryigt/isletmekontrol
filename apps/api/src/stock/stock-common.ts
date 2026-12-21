@@ -13,7 +13,7 @@ import { moduleDisabled } from '../modules/errors';
 import { dayIn, parseDay } from '../workforce/dates';
 import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, MAX_UNITS, nameKey, UnitFamily } from './stock';
 
-export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
+export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
 export type StockPermission = (typeof STOCK_PERMISSIONS)[number];
 
 /** Bakiye, fiyat ve hareketleri görenler. */
