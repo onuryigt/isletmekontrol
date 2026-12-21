@@ -392,6 +392,11 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosAccountingMapping: 'accountId',
   PosAccountingRun: 'accountId',
   PosAccountingTransfer: 'accountId',
+  // k-merkez: merkez ofis carisi, ekstre onayı, ücret çizelgesi ve dönem faturası.
+  FranchiseLedgerEntry: 'accountId',
+  FranchiseStatementAck: 'accountId',
+  FranchiseFeeItem: 'accountId',
+  FranchiseFeeBill: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

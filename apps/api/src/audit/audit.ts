@@ -713,6 +713,17 @@ export const AUDIT_ACTIONS = {
   'pos.accounting_mappings_changed': 'Ödeme yöntemi → muhasebe hesabı eşlemesi değişti',
   'pos.accounting_tested': 'Muhasebe programı bağlantısı sınandı',
   'pos.accounting_run_manual': 'Kapalı adisyonlar muhasebeye elle aktarıldı',
+  // k-merkez: merkez ofis muhasebesi ve şube ücret çizelgesi
+  'franchise.entry_created': 'Merkez ofis carisine hareket yazıldı',
+  'franchise.transfer_created': 'Şubeler arası mahsup fişi yazıldı',
+  'franchise.shared_cost_created': 'Ortak gider şubelere dağıtıldı',
+  'franchise.entry_voided': 'Merkez ofis cari hareketi iptal edildi',
+  'franchise.statement_answered': 'Şube dönem ekstresini onayladı ya da itiraz etti',
+  'franchise.fee_saved': 'Şube ücret kalemi eklendi ya da değişti',
+  'franchise.fee_archived': 'Şube ücret kalemi arşivlendi',
+  'franchise.bills_generated': 'Dönem ücret faturası taslakları hesaplandı',
+  'franchise.bill_issued': 'Şube ücret faturası kesildi ve cariye yazıldı',
+  'franchise.bill_voided': 'Şube ücret faturası iptal edildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
