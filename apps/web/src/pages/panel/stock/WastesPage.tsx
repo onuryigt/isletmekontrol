@@ -62,6 +62,7 @@ import {
   useUrlRange,
   WarehouseSelect,
 } from './common';
+import { LotSelect } from './LotSelect';
 
 const GROUPS: { key: WasteGroupBy; label: string; title: string }[] = [
   { key: 'reason', label: 'Neden', title: 'Nedene göre' },
@@ -78,10 +79,11 @@ interface LineDraft {
   reasonId: string;
   note: string;
   photo: File | null;
+  lotId: string;
 }
 
 let lineSeq = 0;
-const emptyLine = (reasonId = ''): LineDraft => ({ key: ++lineSeq, productId: '', quantity: '', unitId: '', reasonId, note: '', photo: null });
+const emptyLine = (reasonId = ''): LineDraft => ({ key: ++lineSeq, productId: '', quantity: '', unitId: '', reasonId, note: '', photo: null, lotId: '' });
 
 function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?: string; scope: StockScope; onClose(): void }) {
   const warehouses = scope.warehouses;
@@ -113,7 +115,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) =>
     setLines((all) => {
-      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '' } : l));
+      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '', lotId: '' } : l));
       const last = next[next.length - 1];
       return p && last.key === key && next.length < 50 ? [...next, emptyLine(last.reasonId)] : next;
     });
@@ -131,7 +133,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
       if (!quantity || quantity <= 0) return setError(`${name}: miktarı sıfırdan büyük bir sayı olarak girin.`);
       if (!l.unitId) return setError(`${name}: birimi seçin.`);
       if (!l.reasonId) return setError(`${name}: zayi nedenini seçin.`);
-      out.push({ productId: l.productId, quantity, unitId: l.unitId, reasonId: l.reasonId, note: l.note.trim() || null });
+      out.push({ productId: l.productId, quantity, unitId: l.unitId, reasonId: l.reasonId, note: l.note.trim() || null, ...(l.lotId ? { lotId: l.lotId } : {}) });
     }
     setError(null);
     setShortage(null);
@@ -215,6 +217,11 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
                       <IconButton size="small" aria-label={`${i + 1}. satırı sil`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
                         <DeleteOutlineIcon fontSize="small" />
                       </IconButton>
+                      {p?.trackLots && (
+                        <Box sx={{ gridColumn: '1 / -1', maxWidth: 520 }}>
+                          <LotSelect warehouseId={warehouseId} productId={p.id} value={l.lotId} onChange={(lotId) => setLine(l.key, { lotId })} ariaLabel={`${i + 1}. satır parti`} />
+                        </Box>
+                      )}
                     </Box>
                   );
                 })}

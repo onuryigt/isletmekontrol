@@ -4,6 +4,8 @@ import { StockEntriesService } from './stock-entries.service';
 import { StockInvoiceEffect } from './stock-invoices';
 import { StockLedger } from './stock-ledger';
 import { StockLevelsService } from './stock-levels.service';
+import { StockLotsController } from './stock-lots.controller';
+import { StockLotsService } from './stock-lots.service';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { StockProductsService } from './stock-products.service';
 import { StockRecipesService } from './stock-recipes.service';
@@ -16,7 +18,7 @@ import { StockController } from './stock.controller';
 import { Stock2Controller } from './stock2.controller';
 
 /** Stok (49. aşama; 50. aşamada reçete, maliyet, satıştan düşüm, sayım, transfer): app.module.ts bunları tek satırla ekler. */
-export const STOCK_CONTROLLERS = [StockController, Stock2Controller];
+export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController];
 export const STOCK_PROVIDERS = [
   StockLedger,
   StockPhotoStorage,
@@ -32,4 +34,5 @@ export const STOCK_PROVIDERS = [
   StockTransfersService,
   StockReportsService,
   StockInvoiceEffect,
+  StockLotsService,
 ];

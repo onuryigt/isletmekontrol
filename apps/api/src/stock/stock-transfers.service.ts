@@ -219,6 +219,7 @@ export class StockTransfersService {
         productId: l.targetProductId,
         type: 'TRANSFER_IN' as const,
         quantity: l.targetQuantity,
+        lotSourceProductId: l.productId,
         unitCost: cross ? (l.targetCost ?? undefined) : undefined,
         businessDate: day,
         sourceType: 'STOCK_TRANSFER',

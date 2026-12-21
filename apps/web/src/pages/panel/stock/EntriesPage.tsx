@@ -68,10 +68,12 @@ interface LineDraft {
   quantity: string;
   unitId: string;
   unitPrice: string;
+  lotNo: string;
+  expiryDate: string;
 }
 
 let lineSeq = 0;
-const emptyLine = (): LineDraft => ({ key: ++lineSeq, productId: '', brand: '', quantity: '', unitId: '', unitPrice: '' });
+const emptyLine = (): LineDraft => ({ key: ++lineSeq, productId: '', brand: '', quantity: '', unitId: '', unitPrice: '', lotNo: '', expiryDate: '' });
 
 /** Satır tutarı (kuruş): miktar x birim fiyat. Eksik ya da geçersizse null. */
 export function lineTotal(quantity: string, unitPrice: string): number | null {
@@ -118,7 +120,9 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
       if (!l.unitId) return setError(`${name}: birimi seçin.`);
       const price = l.unitPrice.trim() ? kurusOf(l.unitPrice) : null;
       if (l.unitPrice.trim() && price === null) return setError(`${name}: birim fiyat geçerli bir tutar olmalı.`);
-      out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice: price, brand: l.brand.trim() || null });
+      const tracked = products.find((p) => p.id === l.productId)?.trackLots;
+      if (tracked && l.expiryDate && l.expiryDate < entryDate) return setError(`${name}: son kullanma tarihi giriş gününden önce olamaz.`);
+      out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice: price, brand: l.brand.trim() || null, ...(tracked ? { lotNo: l.lotNo.trim() || null, expiryDate: l.expiryDate || null } : {}) });
     }
     setError(null);
     save.mutate({ warehouseId, entryDate, supplierName: supplierName.trim() || null, invoiceNo: invoiceNo.trim() || null, note: note.trim() || null, lines: out }, { onSuccess: onClose });
@@ -209,6 +213,22 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                   <IconButton size="small" aria-label={`${i + 1}. satırı sil`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
+                  {p?.trackLots && (
+                    <Box sx={{ gridColumn: '1 / -1', display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: '220px 180px 1fr' }, alignItems: 'start' }}>
+                      <TextField
+                        size="small"
+                        label="Parti no"
+                        value={l.lotNo}
+                        onChange={(e) => setLine(l.key, { lotNo: e.target.value })}
+                        helperText="Boş bırakılırsa giriş gününden verilir."
+                        slotProps={{ htmlInput: { maxLength: 60, 'aria-label': `${i + 1}. satır parti no` } }}
+                      />
+                      <DayField label="Son kullanma" value={l.expiryDate} onChange={(expiryDate) => setLine(l.key, { expiryDate })} min={entryDate} />
+                      <Typography variant="caption" color="text.secondary" sx={{ pt: 1, display: { xs: 'none', md: 'block' } }}>
+                        Parti takipli ürün: çıkışlar en yakın son kullanma tarihli partiden düşer.
+                      </Typography>
+                    </Box>
+                  )}
                 </Box>
               );
             })}

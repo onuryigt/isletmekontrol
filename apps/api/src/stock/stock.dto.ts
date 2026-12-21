@@ -131,6 +131,8 @@ export class CreateProductDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_BARCODES) @IsString({ each: true }) @Length(1, 80, { each: true }) barcodes?: string[];
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 80) brand?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
+  /** Parti ve son kullanma takibi. */
+  @IsOptional() @IsBoolean() trackLots?: boolean;
 }
 
 export class UpdateProductDto {
@@ -146,6 +148,8 @@ export class UpdateProductDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_BARCODES) @IsString({ each: true }) @Length(1, 80, { each: true }) barcodes?: string[];
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 80) brand?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
+  /** Parti ve son kullanma takibi. */
+  @IsOptional() @IsBoolean() trackLots?: boolean;
 }
 
 /** İçe aktarma: web dosyayı okur, satırları başlık anahtarlarıyla gönderir. */
@@ -218,6 +222,10 @@ export class EntryLineDto {
   /** Girilen birim başına kuruş. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) unitPrice?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 80) brand?: string | null;
+  /** Parti takipli üründe parti numarası (boşsa giriş gününden üretilir). */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 60, { message: 'Parti numarası 1–60 karakter olmalı.' }) lotNo?: string | null;
+  /** Parti takipli üründe son kullanma tarihi (YYYY-AA-GG). */
+  @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) expiryDate?: string | null;
 }
 
 export class CreateEntryDto {
@@ -249,6 +257,8 @@ export class WasteLineDto {
   @IsUUID() unitId!: string;
   @IsUUID() reasonId!: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+  /** Parti takipli üründe zayinin düşeceği parti (boşsa en yakın son kullanma tarihli partiden). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() lotId?: string | null;
 }
 
 export class CreateWastesDto {

@@ -107,6 +107,8 @@ export interface Product {
   displayUnit: UnitRef | null;
   criticalLevel: number | null;
   maxLevel: number | null;
+  /** Parti ve son kullanma takibi. */
+  trackLots?: boolean;
   listPrice: number | null;
   lastCost: number | null;
   lastCostAt: string | null;
@@ -146,6 +148,8 @@ export interface LookupProduct {
   displayUnitId: string | null;
   family: UnitFamily;
   lastCost: number | null;
+  /** Parti ve son kullanma takibi açık mı. */
+  trackLots?: boolean;
 }
 
 export interface ProductLookup {
@@ -539,6 +543,7 @@ export const STOCK_PATHS = {
   movements: '/panel/stok/hareketler',
   wastes: '/panel/stok/zayi',
   settings: '/panel/stok/tanimlar',
+  lots: '/panel/stok/partiler',
 } as const;
 
 export const productPath = (id: string, tab?: string) => `${STOCK_PATHS.products}/${id}${tab ? `?sekme=${tab}` : ''}`;
@@ -562,6 +567,10 @@ export const STOCK_INVALIDATE = [
   'stock-units',
   'stock-categories',
   'stock-waste-reasons',
+  'stock-lots',
+  'stock-lot',
+  'stock-recalls',
+  'stock-recall',
   'notifications',
   'notifications-count',
 ];

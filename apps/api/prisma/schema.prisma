@@ -220,6 +220,9 @@ model Account {
   stockCounts             StockCount[]
   stockCountLines         StockCountLine[]
   stockTransfers          StockTransfer[]
+  stockLots               StockLot[]
+  stockLotAllocations     StockLotAllocation[]
+  stockRecalls            StockRecall[]
   stockTransferLines      StockTransferLine[]
   einvoiceSettings        EInvoiceSettings[]
   incomingEInvoices       IncomingEInvoice[]
@@ -4762,6 +4765,7 @@ model StockWarehouse {
   counts       StockCount[]
   transfersOut StockTransfer[] @relation("StockTransferSource")
   transfersIn  StockTransfer[] @relation("StockTransferTarget")
+  lots         StockLot[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4813,6 +4817,8 @@ model StockProduct {
   /// Son alış fiyatı: stok birimi başına kuruş (stok değeri bununla hesaplanır).
   lastCost      Decimal?         @map("last_cost") @db.Decimal(18, 6)
   lastCostAt    DateTime?        @map("last_cost_at") @db.Date
+  /// Parti (lot) ve son kullanma takibi: girişte parti sorulur, çıkışlar en yakın son kullanma tarihli partiden düşer.
+  trackLots     Boolean          @default(false) @map("track_lots")
   archivedAt    DateTime?        @map("archived_at")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String           @map("created_by_name")
@@ -4835,6 +4841,8 @@ model StockProduct {
   countLines          StockCountLine[]
   transferLines       StockTransferLine[]   @relation("StockTransferLineProduct")
   transferTargetLines StockTransferLine[]   @relation("StockTransferLineTargetProduct")
+  lots                StockLot[]
+  recalls             StockRecall[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -10140,4 +10148,97 @@ model AiOwnKey {
 
   @@unique([accountId, provider])
   @@map("ai_own_keys")
+
+/// Parti (lot): bir deponun bir üründeki parti bakiyesi. Miktarlar stok birimiyle tutulur.
+/// Kalan miktar yalnız hareket defteriyle (`StockLedger`) değişir; her değişim `StockLotAllocation` satırıdır.
+model StockLot {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  businessId       String    @map("business_id") @db.Uuid
+  branchId         String    @map("branch_id") @db.Uuid
+  warehouseId      String    @map("warehouse_id") @db.Uuid
+  productId        String    @map("product_id") @db.Uuid
+  lotNo            String    @map("lot_no")
+  expiryDate       DateTime? @map("expiry_date") @db.Date
+  /// Partiye toplam giren miktar ve kalan miktar (stok birimi).
+  receivedQuantity Decimal   @default(0) @map("received_quantity") @db.Decimal(18, 4)
+  remaining        Decimal   @default(0) @db.Decimal(18, 4)
+  /// Transferle gelen partide kaynak depodaki parti.
+  parentLotId      String?   @map("parent_lot_id") @db.Uuid
+  /// Partiyi açan belge (STOCK_ENTRY, STOCK_TRANSFER ...).
+  sourceType       String    @map("source_type")
+  sourceId         String?   @map("source_id") @db.Uuid
+  /// Süren geri çağırma: dolu iken hiçbir otomatik çıkış bu partiden düşmez.
+  recallId         String?   @map("recall_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  account     Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  warehouse   StockWarehouse       @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
+  product     StockProduct         @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  allocations StockLotAllocation[]
+
+  @@unique([accountId, id])
+  @@unique([warehouseId, productId, lotNo])
+  @@index([accountId])
+  @@index([productId, warehouseId, expiryDate])
+  @@index([businessId, lotNo])
+  @@map("stock_lots")
+}
+
+/// Parti payı: bir hareketin bir partiye düşen kısmı (işaretli, stok birimi). Yalnız eklenir.
+model StockLotAllocation {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  lotId      String   @map("lot_id") @db.Uuid
+  movementId String   @map("movement_id") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  warehouseId String  @map("warehouse_id") @db.Uuid
+  sourceType String   @map("source_type")
+  sourceId   String?  @map("source_id") @db.Uuid
+  quantity   Decimal  @db.Decimal(18, 4)
+  createdAt  DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamp(6)
+
+  account Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lot     StockLot @relation(fields: [accountId, lotId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([lotId, createdAt])
+  @@index([sourceType, sourceId, productId, warehouseId])
+  @@map("stock_lot_allocations")
+}
+
+/// Parti geri çağırma: işletmenin aldığı bir partiyi (bütün depolardaki ve transferle gittiği şubelerdeki kopyalarıyla) kullanımdan çeker.
+/// Kapanış, açan kişiden başka biri tarafından yapılır (dört göz).
+model StockRecall {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  productId         String    @map("product_id") @db.Uuid
+  lotNo             String    @map("lot_no")
+  /// SUPPLIER (tedarikçi bildirimi), INTERNAL (iç kalite kontrol), OFFICIAL (resmî talep).
+  source            String
+  reason            String
+  responsibleUserId String?   @map("responsible_user_id") @db.Uuid
+  responsibleName   String    @map("responsible_name")
+  /// OPEN, CLOSED, CANCELLED.
+  status            String    @default("OPEN")
+  /// Kapanışta kalan miktara ne yapıldı: WASTED (zayi yazıldı), RETURNED (tedarikçiye iade), RELEASED (sorun yok, kullanıma açıldı).
+  disposition       String?
+  disposedQuantity  Decimal?  @map("disposed_quantity") @db.Decimal(18, 4)
+  openedById        String?   @map("opened_by_id") @db.Uuid
+  openedByName      String    @map("opened_by_name")
+  openedAt          DateTime  @default(now()) @map("opened_at")
+  closedById        String?   @map("closed_by_id") @db.Uuid
+  closedByName      String?   @map("closed_by_name")
+  closedAt          DateTime? @map("closed_at")
+  closeNote         String?   @map("close_note")
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, status])
+  @@map("stock_recalls")
 }

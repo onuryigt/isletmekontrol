@@ -2,19 +2,23 @@
  * Stok genel bakış: stok değeri, kritik seviyedeki ürünler, bu haftanın
  * zayisi, bu ayın girişleri ve son hareketler. Her kutu ilgili ekrana gider.
  */
-import { Box, Button, Grid, Link, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Grid, Link, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { fmtQty, productPath, STOCK_PATHS, stockQs, useStockOverview } from '../../../lib/stock';
+import { useLots } from '../../../lib/stock-lots';
 import { BranchSelect, Filters, numCell, useStockScope } from './common';
 import { signedQty } from './MovementsPage';
 
 export function StockOverviewPage() {
   const scope = useStockScope();
   const overview = useStockOverview({ branchId: scope.branchId });
+  // Son kullanma uyarısı: yalnız parti takibi kullanan işletmelerde görünür; okunamazsa sessizce gizlenir.
+  const lots = useLots({ branchId: scope.branchId || undefined, state: 'SOON' });
+  const expiry = lots.data?.summary;
   const data = overview.data;
   const branchQs = stockQs({ sube: scope.branchId });
   const wasteTrend = data ? data.wasteWeek.cost - data.wasteWeek.previousCost : 0;
@@ -61,6 +65,27 @@ export function StockOverviewPage() {
             )
           }
         />
+      )}
+
+      {data && data.productCount > 0 && expiry && (expiry.expired > 0 || expiry.soon > 0 || expiry.recalled > 0) && (
+        <Alert
+          severity={expiry.expired > 0 || expiry.recalled > 0 ? 'warning' : 'info'}
+          sx={{ mb: 2 }}
+          action={
+            <Button size="small" color="inherit" component={RouterLink} to={`${STOCK_PATHS.lots}${stockQs({ sube: scope.branchId, durum: expiry.expired > 0 ? 'EXPIRED' : 'SOON' })}`}>
+              Partileri gör
+            </Button>
+          }
+        >
+          {[
+            expiry.expired > 0 ? `${expiry.expired} partinin son kullanma tarihi geçti (${fmtMoney(expiry.expiredValue)})` : null,
+            expiry.soon > 0 ? `${expiry.soon} parti ${lots.data!.soonDays} gün içinde bitecek (${fmtMoney(expiry.soonValue)})` : null,
+            expiry.recalled > 0 ? `${expiry.recalled} parti geri çağrıldı` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          .
+        </Alert>
       )}
 
       {data && data.productCount > 0 && (
