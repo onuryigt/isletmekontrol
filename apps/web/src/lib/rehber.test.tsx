@@ -6,13 +6,20 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import type { MyAccess } from '../api/types';
 import { NAV_GROUPS, navFor } from '../pages/panel/PanelLayout';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { findTour, introTourFor, pageTourFor, pathSlug, sectionProgress, suggestedTour, TOUR_SECTIONS, tourForPath, tourIsHere, TOURS } from './guides';
+import { canSeeTour, findTour, introTourFor, pageTourFor, pathSlug, sectionProgress, suggestedTour, TOUR_SECTIONS, tourForPath, tourIsHere, TOURS } from './guides';
 
 const KEY_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+/** Bütün izinleri olan hesap sahibi (izin anahtarı listesinden bağımsız). */
+function fullOwner(businessModel: 'FRANCHISE' | 'SINGLE'): MyAccess {
+  const base = ownerAccess();
+  return { ...base, account: { ...base.account, businessModel }, permissions: new Proxy({}, { get: () => 'ACCOUNT' }) as MyAccess['permissions'] };
+}
 
 describe('tur listesi', () => {
   it('anahtarlar sunucunun kabul ettiği biçimde, benzersiz; her tur en az iki adım', () => {
@@ -39,12 +46,17 @@ describe('tur listesi', () => {
   });
 
   it('sahibin menüsündeki her sayfanın elle yazılmış turu var; alt sayfada tanıtım çıkar', () => {
-    const access = ownerAccess();
-    const groups = navFor(access).groups;
-    const items = groups.flatMap((g) => g.items).filter((i) => !i.to.startsWith('/pos'));
-    const withTour = items.filter((i) => TOURS.some((t) => t.path === i.to));
-    expect(items.filter((i) => !withTour.includes(i)).map((i) => i.to)).toEqual([]);
-    for (const i of items) expect(pageTourFor(access, i.to, groups), i.to).toBeTruthy();
+    // Gerçek hesap sahibi bütün izinlere sahiptir (deneme verisindeki izin listesi eksik kalabiliyor);
+    // şubeli ve tek şubeli işletmenin menüsü birlikte denetlenir.
+    for (const businessModel of ['FRANCHISE', 'SINGLE'] as const) {
+      const access = fullOwner(businessModel);
+      const groups = navFor(access).groups;
+      // `/satis` satış ekranını yeni sekmede açar; sayfası panelde değil.
+      const items = groups.flatMap((g) => g.items).filter((i) => !i.to.startsWith('/pos') && i.to !== '/satis');
+      const missing = items.filter((i) => !TOURS.some((t) => t.path === i.to && canSeeTour(access, t)));
+      expect(missing.map((i) => i.to), businessModel).toEqual([]);
+      for (const i of items) expect(pageTourFor(access, i.to, groups), i.to).toBeTruthy();
+    }
   });
 });
 
