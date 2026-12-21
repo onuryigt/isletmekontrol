@@ -30,9 +30,10 @@ export const PAYMENT_METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] 
 export const MAX_CUSTOM_DAYS = 366;
 /**
  * LOYALTY_MEMBERS (abonelik/üyelik hedefi): dönemde kişinin kaydettiği yeni
- * sadakat üyesi sayısı. Satışa değil `LoyaltyMember.createdById` alanına bakar;
- * üye kaydında şube tutulmadığı için yalnız "kaydedene" (SHIFT) atfıyla
- * kullanılır, şube toplamı (BRANCH) bu ölçütte kapalıdır.
+ * sadakat üyesi sayısı. Satışa değil `LoyaltyMember.createdById` alanına bakar.
+ * SHIFT: üye, kaydı açan kişiye yazılır. BRANCH: üyeliğin açıldığı şubenin
+ * (`LoyaltyMember.branchId`) toplamı o şubedeki her uygun kişiye sayılır;
+ * şubesi bilinmeyen (eski kayıt, katılım bağlantısı) üye "yazılamayan" kalır.
  */
 export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
 export type BonusAttribution = 'BRANCH' | 'SHIFT';
@@ -80,25 +81,43 @@ export const isSalesMetric = (metric: BonusMetric) => metric !== 'LOYALTY_MEMBER
 
 /** Planın atıf açıklaması; yeni üye hedefinde üye, kaydı açan kişiye yazılır. */
 export function attributionLabel(kind: BonusPlanKind, metric: BonusMetric, attribution: BonusAttribution): string {
-  if (kind === 'TARGET' && metric === 'LOYALTY_MEMBERS') return 'Üyeyi kaydeden kişiye yazılır';
+  if (kind === 'TARGET' && metric === 'LOYALTY_MEMBERS')
+    return attribution === 'BRANCH' ? 'Üyeliğin açıldığı şubenin toplamı herkese sayılır (takım hedefi)' : 'Üyeyi kaydeden kişiye yazılır';
   return ATTRIBUTION_LABEL[attribution];
 }
 
-/** Sadakat üyesi kaydı: kaydı açan personel (katılım bağlantısıyla gelen üyede boş). */
+/** Sadakat üyesi kaydı: kaydı açan personel ve açıldığı şube (katılım bağlantısıyla gelen üyede ikisi de boş). */
 export interface MemberJoinFact {
   createdById: string | null;
+  branchId?: string | null;
 }
 
 /**
- * Yeni üyeleri kaydeden kişiye yazar. Kaydedeni bilinmeyen (katılım
- * bağlantısı) ya da plana dahil olmayan kişinin kaydettiği üye
- * "yazılamayan" sayılır.
+ * Yeni üyeleri kişilere yazar.
+ *
+ * - SHIFT (varsayılan): kaydeden kişiye. Kaydedeni bilinmeyen (katılım
+ *   bağlantısı) ya da plana dahil olmayan kişinin kaydettiği üye
+ *   "yazılamayan" sayılır.
+ * - BRANCH: üyeliğin açıldığı şubede çalışan her uygun kişiye tam sayılır
+ *   (takım hedefi). Şubesi bilinmeyen ya da şubesinde uygun kimse olmayan
+ *   üye "yazılamayan" sayılır.
  */
-export function attributeJoins(joins: MemberJoinFact[], eligible: Set<string>): AttributionResult {
+export function attributeJoins(
+  joins: MemberJoinFact[],
+  eligible: Set<string>,
+  opts: { mode?: BonusAttribution; branchMembers?: Map<string, string[]> } = {},
+): AttributionResult {
   const byMember = new Map<string, number>();
+  const add = (id: string) => byMember.set(id, (byMember.get(id) ?? 0) + 1);
   let unattributed = 0;
   for (const j of joins) {
-    if (j.createdById && eligible.has(j.createdById)) byMember.set(j.createdById, (byMember.get(j.createdById) ?? 0) + 1);
+    if (opts.mode === 'BRANCH') {
+      const members = j.branchId ? (opts.branchMembers?.get(j.branchId) ?? []).filter((id) => eligible.has(id)) : [];
+      if (members.length === 0) unattributed += 1;
+      for (const id of members) add(id);
+      continue;
+    }
+    if (j.createdById && eligible.has(j.createdById)) add(j.createdById);
     else unattributed += 1;
   }
   return { byMember, unattributed, total: joins.length };

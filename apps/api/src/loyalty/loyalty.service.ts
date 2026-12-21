@@ -400,6 +400,23 @@ export class LoyaltyService {
     return partyId;
   }
 
+  /**
+   * Üyeliğin açıldığı şube (prim hedefinde şube toplamı için). Verilen şube
+   * kişinin yetki alanında ve bu işletmede olmalı. Verilmezse kişinin bu
+   * işletmede sadakat yetkisi olan tek bir etkin şubesi varsa o yazılır;
+   * birden çoksa ya da hiç yoksa boş kalır (tahmin edilmez).
+   */
+  private async joinBranch(tx: Tx, access: Access, businessId: string, branchId: string | undefined): Promise<string | null> {
+    if (branchId) {
+      const b = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
+      if (b.businessId !== businessId) throw new BadRequestException('Şube bu işletmede değil.');
+      return b.id;
+    }
+    const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true, businessId: true } });
+    const mine = branches.filter((b) => LOYALTY_ALL.some((perm) => access.coversBranch(perm, b)));
+    return mine.length === 1 ? mine[0].id : null;
+  }
+
   createMember(access: Access, dto: CreateMemberDto) {
     requireLoyalty(access, LOYALTY_ALL);
     return this.db.run(access, async (tx) => {
@@ -409,6 +426,7 @@ export class LoyaltyService {
       const manager = await coversAnyBranch(tx, access, dto.businessId, MANAGE);
       const partyId = manager ? await this.validParty(tx, dto.businessId, dto.partyId) : null;
       const actor = await actorName(tx, access);
+      const branchId = await this.joinBranch(tx, access, dto.businessId, dto.branchId);
       let row: LoyaltyMember | null = null;
       for (let i = 0; i < 5 && !row; i++) {
         const code = newMemberCode();
@@ -426,6 +444,7 @@ export class LoyaltyService {
             lastActivityAt: new Date(),
             createdById: access.membershipId,
             createdByName: actor,
+            branchId,
           },
         });
       }
