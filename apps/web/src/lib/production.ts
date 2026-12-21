@@ -76,7 +76,43 @@ export const EVENT_LABEL: Record<string, string> = {
   COMPLETE: 'Tamamlandı',
   CANCEL: 'İptal edildi',
   REVERSE: 'Geri alındı',
+  STEP_START: 'Adım başladı',
+  STEP_DONE: 'Adım bitti',
+  STEP_SKIP: 'Adım atlandı',
 };
+
+// --- Operasyon rotası (son tur) ---
+
+export type StepStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'SKIPPED';
+export type StepAction = 'start' | 'done' | 'skip';
+export const STEP_TONE: Record<StepStatus, 'default' | 'info' | 'success' | 'warning'> = { PENDING: 'default', IN_PROGRESS: 'info', DONE: 'success', SKIPPED: 'warning' };
+export const STEP_ACTION_LABEL: Record<StepAction, string> = { start: 'Başlat', done: 'Bitir', skip: 'Atla' };
+
+export interface RecipeStep {
+  stepNo: number;
+  name: string;
+  lineId: string | null;
+  lineName: string | null;
+  minutes: number;
+  setupMinutes: number;
+  note: string | null;
+}
+
+export interface WorkOrderStep {
+  id: string;
+  stepNo: number;
+  name: string;
+  line: { id: string; name: string } | null;
+  plannedMinutes: number;
+  actualMinutes: number | null;
+  status: StepStatus;
+  statusLabel: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  byName: string | null;
+  note: string | null;
+  actions: StepAction[];
+}
 
 export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = { DRAFT: 'Taslak', LOCKED: 'Kilitli' };
 
@@ -105,6 +141,8 @@ export interface ProductionRecipe {
   unit: string;
   yieldQuantity: number;
   batchMinutes: number | null;
+  stepCount: number;
+  routeMinutes: number | null;
   category: { id: string; name: string } | null;
   lineCount: number;
   unitCost: number | null;
@@ -149,6 +187,8 @@ export interface RecipeVersion {
   yieldQuantity: number;
   batchMinutes: number | null;
   lines: VersionLine[];
+  /** null: sürüm adımları değiştirmiyor. */
+  steps: RecipeStep[] | null;
   changeNote: string;
   submittedByName: string | null;
   submittedAt: string;
@@ -160,7 +200,7 @@ export interface RecipeVersion {
 }
 
 export interface VersionList {
-  recipe: { id: string; name: string; yieldQuantity: number; batchMinutes: number | null; lines: VersionLine[] };
+  recipe: { id: string; name: string; yieldQuantity: number; batchMinutes: number | null; lines: VersionLine[]; steps: RecipeStep[] };
   canPropose: boolean;
   canApprove: boolean;
   items: RecipeVersion[];
@@ -202,6 +242,9 @@ export interface WorkOrder {
   planId: string | null;
   sourceWarehouse: { id: string; name: string };
   outputWarehouse: { id: string; name: string };
+  /** Ürün başka şubenin deposuna giriyorsa o şube. */
+  outputBranch: { id: string; name: string } | null;
+  steps: { total: number; closed: number; current: string | null } | null;
   plannedDate: string;
   plannedQuantity: number;
   producedQuantity: number;
@@ -254,6 +297,7 @@ export interface WorkOrderMovement {
 
 export interface WorkOrderDetail {
   order: WorkOrder;
+  steps: WorkOrderStep[];
   recipeLines: { productId: string; productName: string; unit: string; perBatch: number }[];
   yieldQuantity: number;
   events: WorkOrderEvent[];
@@ -289,6 +333,7 @@ export interface PlanItem {
   quantity: number;
   batches: number;
   minutes: number | null;
+  stepCount: number;
   warehouseId: string;
   workOrder: { id: string; no: number; status: WorkOrderStatus; statusLabel: string; produced: number } | null;
 }

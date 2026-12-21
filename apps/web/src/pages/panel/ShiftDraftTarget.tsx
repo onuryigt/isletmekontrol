@@ -33,12 +33,26 @@ export interface DraftSkip {
 }
 
 /** Taslağa yazma sonucu: yazılan ve atlanan satır sayısı, atlananların nedenleri. */
-export function DraftOutcome({ created, skipped, skippedCount, warnings }: { created: number; skipped: DraftSkip[]; skippedCount?: number; warnings?: number }) {
+export function DraftOutcome({
+  created,
+  skipped,
+  skippedCount,
+  warnings,
+  unassigned,
+}: {
+  created: number;
+  skipped: DraftSkip[];
+  skippedCount?: number;
+  warnings?: number;
+  /** Yazılanlardan kişisi atanmamış olanlar (onayda açık vardiya olur). */
+  unassigned?: number;
+}) {
   const total = skippedCount ?? skipped.length;
   return (
     <Box>
       <Alert severity={created ? 'success' : 'warning'}>
         {created ? `${created} vardiya taslağa yazıldı.` : 'Hiçbir satır taslağa yazılamadı.'}
+        {unassigned ? ` ${unassigned} tanesi atanmamış: kişi atayabilir ya da onayda açık vardiya olarak yayınlayabilirsiniz.` : ''}
         {total ? ` ${total} satır atlandı.` : ''}
         {warnings ? ` ${warnings} planlama uyarısı var; onaylamadan önce taslaklara bakın.` : ''} Kimseye bildirim gitmedi.
       </Alert>

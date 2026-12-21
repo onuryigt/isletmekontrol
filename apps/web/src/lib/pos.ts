@@ -1024,6 +1024,8 @@ export interface PayFields {
   tip?: number;
   lines?: { lineId: string; quantity?: number }[];
   partyId?: string;
+  /** Anlaşmalı şirket çalışan kodu (cari ödemesi şirketin carisine, çalışan limitiyle). */
+  employeeCode?: string;
   staffMembershipId?: string;
   staffPin?: string;
   loyaltyCode?: string;

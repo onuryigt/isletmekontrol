@@ -202,6 +202,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ProductionPlanItem: 'accountId',
   ProductionWorkOrder: 'accountId',
   ProductionWorkOrderEvent: 'accountId',
+  StockRecipeStep: 'accountId',
+  ProductionWorkOrderStep: 'accountId',
   // Kardo üstünlük turu (sevkiyat): teslim farkı fotoğrafı ve ürün talepleri.
   StockTransferPhoto: 'accountId',
   StockProductRequest: 'accountId',

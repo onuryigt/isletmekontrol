@@ -31,7 +31,7 @@ export function PosMyPinPage() {
         <Loading rows={1} />
       ) : d ? (
         <SectionCard title="Satış ekranı PIN'i" padding={2.5}>
-          <Stack spacing={1.5} alignItems="flex-start">
+          <Stack spacing={1.5} alignItems="flex-start" data-tour="g-pinim-durum">
             {d.locked ? <StatusBadge status="critical" label="Kilitli" /> : d.hasPin ? <StatusBadge status="ahead" label="PIN belirlendi" /> : <StatusBadge status="behind" label="PIN yok" />}
             <Typography color="text.secondary">
               {d.hasPin

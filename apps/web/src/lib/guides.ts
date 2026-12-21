@@ -12,7 +12,7 @@ import { INSPECTION_ANY } from './inspections';
 import { LEDGER_READERS } from './ledger';
 import { modelAllows } from './businessModel';
 import { moduleOn } from './modules';
-import { activeItem, type MenuGroupLike } from './navMenu';
+import { activeItem, itemMatches, type MenuGroupLike } from './navMenu';
 import { can, canAny, isOwner } from './permissions';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
@@ -20,6 +20,11 @@ import { PART_A_TOURS } from './tours/partA';
 import { PART_B_TOURS } from './tours/partB';
 import { PART_C_TOURS } from './tours/partC';
 import { PART_D_TOURS } from './tours/partD';
+import { PART_E_TOURS } from './tours/partE';
+import { PART_F_TOURS } from './tours/partF';
+import { PART_G_TOURS } from './tours/partG';
+import { PART_H_TOURS } from './tours/partH';
+import { PART_I_TOURS } from './tours/partI';
 import { MENU, PRIMARY, TABLE, TABS, TITLE, TOUR_SECTIONS, type TourDef } from './tours/types';
 
 export { TOUR_SECTIONS };
@@ -275,7 +280,7 @@ const CORE_TOURS: TourDef[] = [
 ];
 
 /** Bütün turlar: bölüm sırasına göre dizilir, aynı bölümde yazıldıkları sırada kalır. */
-export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS]
+export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS, ...PART_E_TOURS, ...PART_F_TOURS, ...PART_G_TOURS, ...PART_H_TOURS, ...PART_I_TOURS]
   .map((t, i) => ({ t, i }))
   .sort((a, b) => TOUR_SECTIONS.indexOf(a.t.section) - TOUR_SECTIONS.indexOf(b.t.section) || a.i - b.i)
   .map(({ t }) => t);
@@ -290,10 +295,32 @@ export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boo
 
 export const toursFor = (access: MyAccess | undefined | null) => TOURS.filter((t) => canSeeTour(access, t));
 
-/** Sayfanın turu (aynı sayfada birden çok varsa ilki). */
+/** Adresi yol ve sorgu olarak ayırır (`/a?sekme=b` → `/a`, `?sekme=b`). */
+function splitPath(pathname: string): [string, string] {
+  const i = pathname.indexOf('?');
+  const path = (i < 0 ? pathname : pathname.slice(0, i)).replace(/\/+$/, '') || '/';
+  return [path, i < 0 ? '' : pathname.slice(i)];
+}
+
+/** Tur bu adreste mi açılır (sorgulu tur yalnız sorgu değerleri de tutunca). */
+export function tourIsHere(tour: Pick<TourDef, 'path'>, pathname: string): boolean {
+  const [clean, search] = splitPath(pathname);
+  return itemMatches({ to: tour.path, end: true }, clean, search);
+}
+
+/**
+ * Sayfanın turu (aynı sayfada birden çok varsa ilki). Adres sorgu da
+ * taşıyabilir: yolunda sorgu olan tur (ör. `?sekme=gunluk-hesap`) yalnız o
+ * sorgu değerleri adreste de varsa eşleşir ve sorgusuz turdan önce gelir.
+ */
 export function tourForPath(access: MyAccess | undefined | null, pathname: string): TourDef | undefined {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  return toursFor(access).find((t) => t.path === clean && t.key !== 'kabuk') ?? toursFor(access).find((t) => t.path === clean);
+  const [clean, search] = splitPath(pathname);
+  const visible = toursFor(access);
+  return (
+    visible.find((t) => t.path.includes('?') && itemMatches({ to: t.path, end: true }, clean, search)) ??
+    visible.find((t) => t.path === clean && t.key !== 'kabuk') ??
+    visible.find((t) => t.path === clean)
+  );
 }
 
 /** Anahtar için yol parçası: Türkçe harfler ASCII'ye çevrilir, gerisi tireye. */
@@ -315,10 +342,10 @@ export function pathSlug(path: string): string {
  */
 export function introTourFor(groups: readonly MenuGroupLike[] | undefined, pathname: string): TourDef | undefined {
   if (!groups?.length) return undefined;
-  const hit = activeItem(groups as MenuGroupLike[], pathname);
+  const [clean, search] = splitPath(pathname);
+  const hit = activeItem(groups as MenuGroupLike[], clean, search);
   if (!hit) return undefined;
   const { group, item } = hit;
-  const clean = pathname.replace(/\/+$/, '') || '/';
   const where = item.section ? `${group.label} › ${item.section}` : group.label;
   return {
     key: `sayfa-${pathSlug(item.to)}`.slice(0, 60).replace(/-+$/, ''),
@@ -375,9 +402,9 @@ export function sectionProgress(tours: readonly TourDef[], progress: GuideProgre
  */
 export function suggestedTour(access: MyAccess | undefined | null, pathname: string, progress: GuideProgressList | undefined): TourDef | undefined {
   if (!progress || progress.suggestionsOff) return undefined;
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  return toursFor(access).find((t) => {
-    if (t.path !== clean) return false;
+  // Sekmeye özgü tur (`?sekme=`) sayfanın genel turundan önce önerilir.
+  const here = toursFor(access).filter((t) => tourIsHere(t, pathname));
+  return [...here.filter((t) => t.path.includes('?')), ...here.filter((t) => !t.path.includes('?'))].find((t) => {
     const row = progress.items.find((i) => i.guideKey === t.key);
     return !row || row.suggest;
   });

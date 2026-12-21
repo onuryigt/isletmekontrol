@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -16,6 +16,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     label: 'Satış ve ciro uyarıları',
     description: 'Hedefin altında kapanan gün, gün içinde hedefin gerisinde kalan ya da satışı duran şube.',
     permission: 'SALES_VIEW',
+  },
+  {
+    code: 'COMPLAINTS',
+    label: 'Müşteri şikâyetleri',
+    description: 'Süresinde açıklanmayıp size devredilen şikâyetler. E-postası varsayılan açıktır.',
+    permission: 'POS_MANAGE',
   },
   { code: 'SHIFTS', label: 'Vardiyalar', description: 'Size yazılan, değişen ya da iptal edilen vardiyalar.' },
   { code: 'TASKS', label: 'Görevler', description: 'Size verilen ve tamamlanan görevler.' },
@@ -102,6 +108,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('WEEKLY_SUMMARY')) return 'WEEKLY_SUMMARY';
   if (kind === 'POS_ORDER_NOTIFY' || kind === 'POS_PAYMENT_NOTIFY') return 'SALES';
   if (kind.startsWith('SALES_')) return 'SALES';
+  if (kind.startsWith('POS_COMPLAINT_')) return 'COMPLAINTS';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
   if (kind.startsWith('LEAVE_')) return 'LEAVES';
@@ -135,9 +142,19 @@ export function pushOn(pref: StoredPreference | null | undefined, cat: Notificat
   return inAppOn(pref, cat) && !pref.mutedPush.includes(cat);
 }
 
+/**
+ * E-postası varsayılan açık kategoriler: tercih kaydı olmayan kişide açık sayılır,
+ * yeni tercih kaydına da açık yazılır; var olan kayıtlara göçle eklendi
+ * (`20270301143100_complaint_email_default`). Kişi kapatabilir.
+ */
+export const EMAIL_DEFAULT_ON: readonly NotificationCategory[] = ['COMPLAINTS'];
+
+/** Tercih kaydı olmayan kişinin varsayılanı (ilk kayıt bunun üstüne yazılır). */
+export const DEFAULT_PREFERENCE: StoredPreference = { mutedInApp: [], mutedPush: [], emailOn: [...EMAIL_DEFAULT_ON] };
+
 export function emailOn(pref: StoredPreference | null | undefined, cat: NotificationCategory): boolean {
   if (cat === 'ACCOUNT') return true;
-  if (!pref) return false;
+  if (!pref) return EMAIL_DEFAULT_ON.includes(cat);
   return inAppOn(pref, cat) && (pref.emailOn ?? []).includes(cat);
 }
 
@@ -155,9 +172,10 @@ export interface CategoryChoice {
 
 /** Kullanıcının gönderdiği seçimleri saklanacak listelere çevirir. Kilitli kategori her zaman açık. */
 export function toStored(choices: CategoryChoice[], previous?: StoredPreference | null): { mutedInApp: string[]; mutedPush: string[]; emailOn: string[] } {
-  const mutedInApp = new Set(previous?.mutedInApp ?? []);
-  const mutedPush = new Set(previous?.mutedPush ?? []);
-  const email = new Set(previous?.emailOn ?? []);
+  const base = previous ?? DEFAULT_PREFERENCE;
+  const mutedInApp = new Set(base.mutedInApp ?? []);
+  const mutedPush = new Set(base.mutedPush ?? []);
+  const email = new Set(base.emailOn ?? []);
   for (const c of choices) {
     const def = CATEGORIES.find((x) => x.code === c.code);
     if (!def || def.locked) continue;

@@ -129,16 +129,22 @@ describe('kişiler: çoklu rol süzgeci', () => {
 // ---------------------------------------------------------------------------
 
 describe('sadakat üyeliği hedefi', () => {
-  it('form gövdesi: genel kapsam, yeni üye ölçütü; şube toplamıyla kurulamaz', () => {
+  it('form gövdesi: genel kapsam, yeni üye ölçütü; şube toplamıyla da kurulabilir', () => {
     const f = { ...emptyForm('TARGET', 'biz'), name: 'Üye kazanımı', metric: 'LOYALTY_MEMBERS' as const, targetScope: 'ALL' as const };
     f.tiers = [{ key: 'k', min: '0', max: '', rate: '5', fixed: '' }];
     const ok = formToBody(f, 'create');
     expect(ok.body).toMatchObject({ metric: 'LOYALTY_MEMBERS', targetScope: 'ALL', attribution: 'SHIFT', productMatch: [], tiers: [{ min: 0, max: null, rate: 5, fixed: 0 }] });
-    expect(formToBody({ ...f, attribution: 'BRANCH' }, 'create').error).toMatch(/kaydeden kişiye/);
+    const branch = formToBody({ ...f, attribution: 'BRANCH' }, 'create');
+    expect(branch.error).toBeUndefined();
+    expect(branch.body).toMatchObject({ metric: 'LOYALTY_MEMBERS', attribution: 'BRANCH' });
+    expect(formToBody({ ...f, targetScope: 'PRODUCT', productMatch: 'latte' }, 'create').error).toMatch(/daraltılamaz/);
     expect(targetText({ metric: 'LOYALTY_MEMBERS', productMatch: [], categoryMatch: [], paymentMethods: [], targetScope: 'ALL' })).toBe('Yeni sadakat üyesi · üyeyi kaydeden kişiye');
+    expect(targetText({ metric: 'LOYALTY_MEMBERS', productMatch: [], categoryMatch: [], paymentMethods: [], targetScope: 'ALL', attribution: 'BRANCH' })).toBe(
+      'Yeni sadakat üyesi · üyeliğin açıldığı şubenin toplamı herkese',
+    );
   });
 
-  it('hedef formunda "Sadakat üyeliği hedefi" seçilince ölçü yeni üye olur, şube toplamı kapanır', async () => {
+  it('hedef formunda "Sadakat üyeliği hedefi" seçilince ölçü yeni üye olur, şube toplamı da seçilebilir', async () => {
     const access = ownerAccess();
     const { api } = renderApp('/panel/prim', {
       ...signedIn,
@@ -157,12 +163,11 @@ describe('sadakat üyeliği hedefi', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Ölçülen' })).toHaveTextContent('Yeni sadakat üyesi');
     expect(within(dialog).getByText(/Katılım bağlantısıyla kendi kaydolan üye kimseye yazılmaz/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Üye kime yazılır' }));
-    expect(await screen.findByRole('option', { name: /Şubenin toplamı/ })).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.keyboard('{Escape}');
+    await userEvent.click(await screen.findByRole('option', { name: /açıldığı şubenin toplamı/ }));
     await userEvent.type(within(dialog).getByLabelText('üye başına TL'), '5');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/bonus/plans')).toHaveLength(1));
-    expect(api.find('POST', '/bonus/plans')[0].body).toMatchObject({ metric: 'LOYALTY_MEMBERS', targetScope: 'ALL', attribution: 'SHIFT' });
+    expect(api.find('POST', '/bonus/plans')[0].body).toMatchObject({ metric: 'LOYALTY_MEMBERS', targetScope: 'ALL', attribution: 'BRANCH' });
   });
 });
 

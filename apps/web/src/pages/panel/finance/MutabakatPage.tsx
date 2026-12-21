@@ -504,7 +504,7 @@ function Rounds({ onOpen }: { onOpen(id: string): void }) {
           Bir tur, kesim tarihindeki bakiyeleri dondurur; her cari için PDF mektup ve e-posta metni hazırlanır, cevaplar burada izlenir.
         </Typography>
         {creatable.length > 0 && (
-          <Button variant="contained" onClick={() => setCreating(true)}>
+          <Button variant="contained" onClick={() => setCreating(true)} data-tour="h-mutabakat-yeni">
             Yeni tur
           </Button>
         )}

@@ -80,12 +80,19 @@ export async function categoryParents(tx: Tx, businessId: string) {
   return new Map(rows.map(r => [r.id, r.parentId]));
 }
 
-/** Boş süzgeç bütün katalogdur. Üst kategori seçiliyse alt kategorideki ürünler de dahildir. */
+/**
+ * Boş süzgeç bütün katalogdur. Seçili kategorinin bütün alt ağacı dahildir
+ * (derin ağaçta torun kategori de; yalnız doğrudan üst değil).
+ */
 export function viewAllows(view: Pick<MenuView, 'categoryIds' | 'itemIds'> | null, item: { id: string; menuCategoryId: string | null }, parents: Map<string, string | null>) {
   if (!view || (!view.categoryIds.length && !view.itemIds.length)) return true;
   if (view.itemIds.includes(item.id)) return true;
-  const category = item.menuCategoryId;
-  return !!category && (view.categoryIds.includes(category) || view.categoryIds.includes(parents.get(category) ?? ''));
+  const seen = new Set<string>();
+  for (let c = item.menuCategoryId; c && !seen.has(c); c = parents.get(c) ?? null) {
+    if (view.categoryIds.includes(c)) return true;
+    seen.add(c);
+  }
+  return false;
 }
 
 /** Sunucudaki son denetim: saat dışındaki ve görünüm dışındaki ürün siparişe girmez. */

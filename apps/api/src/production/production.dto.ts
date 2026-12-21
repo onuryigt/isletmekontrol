@@ -3,7 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, 
 
 import { MAX_QUANTITY } from '../stock/stock';
 import { RecipeLineDto } from '../stock/stock2.dto';
-import { MAX_PLAN_ITEMS, MAX_VERSION_LINES, WORK_ORDER_STATUSES } from './production';
+import { MAX_PLAN_ITEMS, MAX_STEPS, MAX_VERSION_LINES, WORK_ORDER_STATUSES } from './production';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -42,10 +42,46 @@ export class RecipeSettingsDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(10080) batchMinutes?: number | null;
 }
 
+// --- Operasyon rotası (son tur) ---
+
+export class RecipeStepDto {
+  @IsString() @Length(1, 60, { message: 'Adım adı 1–60 karakter olmalı.' }) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() lineId?: string | null;
+  /** Bir sefer için adım süresi (dakika). */
+  @IsInt() @Min(1, { message: 'Adım süresi en az 1 dakika olmalı.' }) @Max(10080) minutes!: number;
+  /** İş emri başına bir kez hazırlık süresi (dakika). */
+  @IsOptional() @IsInt() @Min(0) @Max(1440) setupMinutes?: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class RecipeStepsDto {
+  @IsArray() @ArrayMaxSize(MAX_STEPS, { message: `Reçetede en çok ${MAX_STEPS} adım olabilir.` }) @ValidateNested({ each: true }) @Type(() => RecipeStepDto) steps!: RecipeStepDto[];
+}
+
+export class StepActionDto {
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+}
+
+export class SkipStepDto {
+  @IsString() @Length(3, 500, { message: 'Adımı atlama gerekçesini yazın (en az 3 karakter).' }) note!: string;
+}
+
+export class FromMenuDto {
+  @IsUUID() menuRecipeId!: string;
+  /** Üretilecek yarı mamul kartı (türü SEMI, reçetesi olmayan). */
+  @IsUUID() stockProductId!: string;
+  /** Bir seferde kaç porsiyon (menü reçetesi × bu sayı malzeme, verim bu sayı). */
+  @IsNumber(QTY, QTY_MSG) @Min(1) @Max(10000) portionsPerBatch!: number;
+  /** Menü reçetesi bundan sonra hazır ürünü (porsiyon başına 1) düşsün mü. */
+  @IsOptional() @IsBoolean() linkMenu?: boolean;
+}
+
 export class ProposeVersionDto {
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) yieldQuantity!: number;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(10080) batchMinutes?: number | null;
   @IsArray() @ArrayMinSize(1, { message: 'Reçeteye en az bir malzeme ekleyin.' }) @ArrayMaxSize(MAX_VERSION_LINES) @ValidateNested({ each: true }) @Type(() => RecipeLineDto) lines!: RecipeLineDto[];
+  /** Verilirse sürüm onaylanınca reçetenin adımları bununla değişir; verilmezse adımlar olduğu gibi kalır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_STEPS) @ValidateNested({ each: true }) @Type(() => RecipeStepDto) steps?: RecipeStepDto[];
   @IsString() @Length(3, 500, { message: 'Değişikliğin nedenini yazın (en az 3 karakter).' }) note!: string;
 }
 
