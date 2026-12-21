@@ -272,7 +272,7 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (showUnit) out.table(['Ürün', 'Birim', 'Tutar'], w, { ...base, invert: b.invert, bold: true });
       else out.table(['Ürün', 'Tutar'], [w[1]], { ...base, invert: b.invert, bold: true });
       for (const l of d.lines) {
-        const name = `${qty(l.quantity)} x ${l.name}`;
+        const name = `${qty(l.quantity)}${l.unit ? ' ' + l.unit : ''} x ${l.name}`;
         const total = l.treat ? 'İKRAM' : money(l.total);
         if (showUnit) out.table([name, money(l.unitPrice), total], w, base);
         else out.table([name, total], [w[1]], base);

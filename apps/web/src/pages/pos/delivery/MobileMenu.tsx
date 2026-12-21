@@ -4,6 +4,7 @@ import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { parseKg, kgText } from '../../../lib/posCatalog';
+import { allergenName } from '../../../lib/allergens';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { newOpId } from '../posApi';
@@ -14,6 +15,8 @@ import type { Client, Line, Style } from './types';
 type Group = Omit<SaleOptionGroup, 'options'> & { options: { id: string; active: boolean; name: string; priceDelta: number; isDefault: boolean }[] };
 type Item = {
   id: string; name: string; saleUnit?: string; names?: Record<string, string>; category?: string; description?: string; imageUrl?: string; calories?: number;
+  /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
+  categoryPath?: string[]; descriptions?: Record<string, string>; allergenCodes?: string[];
   tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
   slots: { id: string; name: string; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
@@ -125,7 +128,25 @@ function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; se
       {quick && <button id="quick-order" disabled={busy || invalidWeight}>Garson onayına gönder</button>}</div>
   </form>;
 }
-type BranchMenu = { name: string; branches: { name: string; token: string }[] };
+/** M11: ürünün kategori yolu ("Ana › Alt › Alt2"); yol yoksa boş. */
+export const pathOf = (i: Pick<Item, 'categoryPath'>) => (i.categoryPath?.length ? i.categoryPath.join(' › ') : '');
+
+/**
+ * Misafir menüsünü kategori yoluna göre bölümler (bölüm sırası ilk ürünün
+ * sırası; bölüm içinde menü sırası korunur). Arama ad ve kategori yolunda.
+ */
+export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[], text: (i: T) => string, search: string) {
+  const q = search.toLocaleLowerCase('tr');
+  const out = new Map<string, T[]>();
+  for (const i of items) {
+    if (q && !(text(i) + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(q)) continue;
+    const key = pathOf(i);
+    out.set(key, [...(out.get(key) ?? []), i]);
+  }
+  return [...out].map(([path, list]) => ({ path, items: list }));
+}
+
+type BranchMenu ={ name: string; branches: { name: string; token: string }[] };
 export function BranchChoices({ menu }: { menu: BranchMenu }) {
   return <main className="p7 full"><div className="guest stack">
     <h1>{menu.name}</h1><h2>Şube seçin</h2>
@@ -256,18 +277,22 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         </details>}
         <button className="go" disabled={!price || busy} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
-      {m.items.map(i => {
+      {menuSections(m.items, i => (i.names?.[lang] || i.name) + ' ' + pathOf(i), search).map(({ path, items }, _n, all) => {
+        const grouped = all.length > 1 || !!path;
+        const Title = grouped ? 'h3' : 'h2';
+        const list = items.map(i => {
         const name = i.names?.[lang] || i.name;
-        if (!(name + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))) return null;
+        const description = i.descriptions?.[lang] || i.description;
+        const allergens = i.allergens || (i.allergenCodes?.length ? i.allergenCodes.map(allergenName).join(', ') : '');
         return <article className="card stack" key={i.id}>
           <div className="row spread">
-            <div>{i.category && <small>{i.category}</small>}<h2 lang={lang}>{name}</h2>{i.tag && <span className="tag">{i.tag}</span>}
+            <div>{!grouped && i.category && <small>{i.category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}
               {i.price !== null && <span className="amount">{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>
             {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
-          <p>{i.description} {i.calories != null && i.calories + ' kcal'}</p>
-          {i.allergens && <strong>Alerjenler · {i.allergens}</strong>}
+          {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
+          {allergens && <strong>Alerjenler · {allergens}</strong>}
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');
             setCurrent(i.id);
@@ -281,8 +306,12 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           {current === i.id && (canOrder && !i.soldOut ? <GuestForm item={i} quick={!cart.length && !q.direct} busy={busy || cart.length >= 40} send={(line, quick) => {
             if (quick) void send('ORDER', line);
             else { change([...cart, line]); setCurrent(''); }
-          }} /> : <p>{i.soldOut ? 'Ürün tükendi.' : i.description || name}</p>)}
+          }} /> : <p>{i.soldOut ? 'Ürün tükendi.' : description || name}</p>)}
         </article>;
+        });
+        return grouped
+          ? <section className="stack" key={path || '-'} aria-label={path || 'Diğer'}><h2>{path || 'Diğer'}</h2>{list}</section>
+          : <div className="stack" key="-">{list}</div>;
       })}
       {!reset && <Feedback api={api} session={session} />}
       {!reset && <footer className="row">

@@ -13,6 +13,7 @@ import { ticketPromoLines, ticketPromotions } from '../promo-ops';
 import { applyPromotions } from '../promotions';
 import { resolveSelection, SelectionError } from '../selection';
 import { livePayments, opsPolicy } from '../ticket-ops';
+import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories, type MenuChannel } from './visibility';
 import { autoServiceCharge } from '../tickets.service';
 
 export const unavailable = () => new BadRequestException('Ürün satışta değil veya tükendi.');
@@ -38,11 +39,16 @@ export function guestActor(term: TerminalCtx, kiosk: boolean): StaffCtx {
   };
 }
 
-export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[]) {
+export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR') {
   const { accountId, businessId, branchId } = ctx;
   const ids = [...new Set(lines.map(l => l.menuItemId))];
-  const count = await tx.posMenuItem.count({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false } });
-  if (count !== ids.length || qr.products.some(p => p.hidden && ids.includes(p.itemId))) throw unavailable();
+  const rows = await tx.posMenuItem.findMany({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false }, select: { menuCategoryId: true } });
+  if (rows.length !== ids.length || qr.products.some(p => p.hidden && ids.includes(p.itemId))) throw unavailable();
+  // M22: kanalda kapalı kategorinin (ya da üst kategorisinin) ürünü sipariş edilemez.
+  if (rows.some(r => r.menuCategoryId)) {
+    const hidden = hiddenCategoryIds(await loadVisibilityCategories(tx, businessId), channel);
+    if (rows.some(r => hiddenByCategory(hidden, r.menuCategoryId))) throw unavailable();
+  }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);
   await applyChannel(tx, branchId, 'QR_ORDER', defs);
   const at = new Date();
