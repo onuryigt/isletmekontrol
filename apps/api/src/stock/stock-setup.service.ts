@@ -25,6 +25,7 @@ import {
   ensureWarehouses,
   ensureWasteReasons,
   requireAny,
+  STOCK_LOOKUP_READERS,
   STOCK_PERMISSIONS,
   visibleBranches,
 } from './stock-common';
@@ -46,7 +47,7 @@ export class StockSetupService {
 
   /** Sabit listeler: arayüz etiketleri buradan alır. */
   meta(access: Access) {
-    requireAny(access, STOCK_PERMISSIONS);
+    requireAny(access, STOCK_LOOKUP_READERS);
     return {
       unitFamilies: Object.entries(UNIT_FAMILIES).map(([key, f]) => ({ key, label: f.label, base: f.base })),
       productTypes: Object.entries(PRODUCT_TYPES).map(([key, label]) => ({ key, label })),
@@ -72,7 +73,7 @@ export class StockSetupService {
   }
 
   units(access: Access, q: { includeArchived?: boolean }) {
-    requireAny(access, STOCK_PERMISSIONS);
+    requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
       await ensureUnits(tx, access.accountId);
       const rows = await tx.stockUnit.findMany({
@@ -173,9 +174,9 @@ export class StockSetupService {
   // --- Depolar (şubeye bağlı) ---
 
   warehouses(access: Access, q: WarehouseQueryDto) {
-    requireAny(access, STOCK_PERMISSIONS);
+    requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
-      const branches = await visibleBranches(tx, access, STOCK_PERMISSIONS, q);
+      const branches = await visibleBranches(tx, access, STOCK_LOOKUP_READERS, q);
       await ensureWarehouses(tx, branches);
       const rows = await tx.stockWarehouse.findMany({
         where: { branchId: { in: branches.map((b) => b.id) }, ...(q.includeArchived ? {} : { archivedAt: null }) },

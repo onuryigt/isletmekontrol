@@ -18,6 +18,8 @@ export type StockPermission = (typeof STOCK_PERMISSIONS)[number];
 
 /** Bakiye, fiyat ve hareketleri görenler. */
 export const STOCK_READERS = ['STOCK_VIEW'] as const satisfies readonly StockPermission[];
+/** Seçici listeleri (birim, depo, ürün araması): stok izinlerine ek olarak üretim izinleri de okur (ikinci tur, üretim). */
+export const STOCK_LOOKUP_READERS = [...STOCK_PERMISSIONS, 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
 
 /** İzinlerden en az biri gerekir. Modül kapalıysa 403 MODULE_DISABLED. */
 export function requireAny(access: Access, perms: readonly PermissionKey[]) {

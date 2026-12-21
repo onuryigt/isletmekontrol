@@ -126,7 +126,10 @@ export type MovementType =
   | 'COUNT_CORRECTION'
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
-  | 'TRANSFER_REVERSAL';
+  | 'TRANSFER_REVERSAL'
+  | 'PRODUCTION_CONSUME'
+  | 'PRODUCTION_OUTPUT'
+  | 'PRODUCTION_REVERSAL';
 
 export type MovementDirection = 'IN' | 'OUT' | 'BOTH';
 
@@ -145,6 +148,10 @@ export const MOVEMENT_TYPES: Record<MovementType, { label: string; direction: Mo
   TRANSFER_OUT: { label: 'Depo transferi (çıkış)', direction: 'OUT' },
   TRANSFER_IN: { label: 'Depo transferi (giriş)', direction: 'IN' },
   TRANSFER_REVERSAL: { label: 'Depo transferi iptali', direction: 'BOTH' },
+  // Üretim (ikinci tur): iş emri.
+  PRODUCTION_CONSUME: { label: 'Üretim (malzeme çıkışı)', direction: 'OUT' },
+  PRODUCTION_OUTPUT: { label: 'Üretim (ürün girişi)', direction: 'IN' },
+  PRODUCTION_REVERSAL: { label: 'Üretim geri alma', direction: 'BOTH' },
 };
 
 export const MOVEMENT_TYPE_KEYS = Object.keys(MOVEMENT_TYPES) as MovementType[];
