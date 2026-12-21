@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { API_BASE } from '../../../config';
+import { fmtMoney } from '../../../lib/format';
 import { GuestMenu, type Menu } from './MobileMenu';
 import { useRead } from './shared';
 import type { Client } from './types';
@@ -10,16 +11,34 @@ export function SalesKiosk({ api }: { api: Client }) {
   return <KioskSession key={turn} api={api} reset={reset} />;
 }
 
+/** Panelden yönetilen kiosk slaytı (Müşteri ekranı ve slaytlar sayfası, "Kiosk" ya da "İkisi"). */
+export type KioskSlide = {
+  id: string; kind: 'IMAGE' | 'VIDEO' | 'PRODUCT'; title: string | null; url: string | null; durationSec: number;
+  product: { id: string; name: string; price: number; imageUrl: string | null } | null;
+};
+
+/** Gösterilecek slaytlar: paneldeki kiosk slaytları; yoksa QR ayarındaki eski görsel listesi (6 sn). */
+export function kioskReel(data: (Menu & { kioskSlides?: KioskSlide[] }) | undefined): KioskSlide[] {
+  if (data?.kioskSlides?.length) return data.kioskSlides;
+  return (data?.style.slides ?? []).map((url, i) => ({ id: 'qr' + i, kind: 'IMAGE', title: null, url, durationSec: 6, product: null }));
+}
+
 function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
-  const { data, error, refresh } = useRead<Menu>(api, '');
+  const { data, error, refresh } = useRead<Menu & { kioskSlides?: KioskSlide[] }>(api, '');
   const [active, start] = useState(false);
   const [slide, next] = useState(0);
-  const slides = data?.style.slides ?? [];
+  const reel = kioskReel(data);
+  const current = reel.length ? reel[slide % reel.length] : undefined;
   useEffect(() => {
     if (!active) {
-      const interval = slides.length > 1 ? setInterval(() => next(n => n + 1), 6000) : undefined;
+      const step = reel.length > 1 ? setTimeout(() => next(n => n + 1), Math.max(1, current?.durationSec ?? 6) * 1000) : undefined;
+      return () => clearTimeout(step);
+    }
+  }, [active, reel.length, current?.durationSec, slide]);
+  useEffect(() => {
+    if (!active) {
       const timer = setTimeout(reset, 60000);
-      return () => { clearInterval(interval); clearTimeout(timer); };
+      return () => clearTimeout(timer);
     }
     let timer: ReturnType<typeof setTimeout>;
     const touch = () => { clearTimeout(timer); timer = setTimeout(reset, 90000); };
@@ -31,11 +50,16 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
       window.removeEventListener('pointerdown', touch);
       window.removeEventListener('keydown', touch);
     };
-  }, [active, slides.length, reset]);
+  }, [active, reset]);
   if (active && data) return <GuestMenu menu={data} api={api} reset={reset} />;
-  const photo = slides[slide % slides.length] || data?.style.cover;
+  const cover = data?.style.cover;
   return <main className="p7 full kiosk">
-    {photo && <img src={API_BASE + photo} alt="" />}
+    {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? 'Kiosk videosu'} />
+      : current?.kind === 'PRODUCT' && current.product ? <figure key={current.id} className="kiosk-product" aria-label={current.title ?? current.product.name}>
+        {current.product.imageUrl && <img src={API_BASE + current.product.imageUrl} alt="" />}
+        <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price)}</span></figcaption>
+      </figure>
+      : (current?.url || cover) ? <img key={current?.id ?? 'cover'} src={API_BASE + (current?.url || cover)} alt={current?.title ?? ''} /> : null}
     <div className="card stack">
       <h1>{data?.name ?? 'Kiosk'}</h1>
       {error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p>

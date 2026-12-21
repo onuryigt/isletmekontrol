@@ -30,6 +30,7 @@ import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readTok
 import { categoryParents, checkOrderRules, guestNameOf, hasWindow, tableView, viewAllows, viewWindow, windowOpen, windowText, withGuestName, type MenuView } from './menu-rules';
 import { guestTranslations } from './guest-i18n';
 import { resolveSlug } from './menu-slug';
+import { activeSlides } from '../printing/slides.service';
 
 const closed = () => new ForbiddenException('Bu masada açık adisyon gerekli.');
 const kioskKey = (term: TerminalCtx, session: string) => ['kiosk', term.accountId, term.branchId, term.terminalId, session].join(':');
@@ -180,8 +181,10 @@ export class QrService {
       const { products, slides, kiosk, ...style } = qr;
       if (term) {
         const session = randomUUID();
+        // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
+        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product }));
         return { name: branch.name, minimum, open, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
-          style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, items };
+          style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items };
       }
       return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items };
     });
