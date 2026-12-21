@@ -56,6 +56,32 @@ describe('numaratör sütunları', () => {
     expect(boardColumns(orders, { ...opts, channels: ['QUICK'] }).queued).toEqual([]);
   });
 
+  it('masa adı yalnız açıkken ve masalı siparişte; girdide kanal rozet için taşınır', () => {
+    const orders = [
+      order({ ticketId: 'a', channel: 'DINE_IN', tableName: ' Bahçe 5 ', items: [it_('SENT')] }),
+      order({ ticketId: 'b', channel: 'TAKEAWAY', tableName: 'Bahçe 6', items: [it_('SENT')] }),
+    ];
+    expect(boardColumns(orders, opts).queued.map((e) => e.table)).toEqual([undefined, undefined]);
+    const on = boardColumns(orders, { ...opts, showTables: true }).queued;
+    expect(on.map((e) => [e.channel, e.table])).toEqual([['DINE_IN', 'Bahçe 5'], ['TAKEAWAY', undefined]]);
+  });
+
+  it('paket siparişler: aynı sütunda, ayrı şeritte (yalnız hazır olanlar) ya da gizli', () => {
+    const orders = [
+      order({ ticketId: 'p1', ticketNumber: 1, channel: 'DELIVERY', items: [it_('READY', 1)] }),
+      order({ ticketId: 'p2', ticketNumber: 2, channel: 'DELIVERY', items: [it_('SENT')] }),
+      order({ ticketId: 'g', ticketNumber: 3, channel: 'TAKEAWAY', items: [it_('READY', 2)] }),
+    ];
+    const inline = boardColumns(orders, opts);
+    expect(inline.delivery).toBeUndefined();
+    expect(inline.ready.map((e) => e.number)).toEqual(['1', '3']);
+    expect(inline.queued.map((e) => e.number)).toEqual(['2']);
+    const strip = boardColumns(orders, { ...opts, deliveryMode: 'STRIP' });
+    expect(strip).toMatchObject({ queued: [], preparing: [], ready: [{ number: '3' }], delivery: [{ number: '1', channel: 'DELIVERY' }] });
+    const hidden = boardColumns(orders, { ...opts, deliveryMode: 'HIDDEN' });
+    expect(hidden).toEqual({ queued: [], preparing: [], ready: [expect.objectContaining({ number: '3' })] });
+  });
+
   it('kanal', () => {
     expect([channelOf('DINE_IN', true), channelOf('TAKEAWAY', false), channelOf('DELIVERY', false), channelOf('PICKUP', false), channelOf('TAKEAWAY', true)]).toEqual(['DINE_IN', 'QUICK', 'DELIVERY', 'TAKEAWAY', 'DINE_IN']);
   });

@@ -24,8 +24,24 @@ import { loadBranch } from '../../workforce/workplace';
 import { sha256 } from '../pos-auth.service';
 import { DEFAULT_PRINT_SETTINGS } from '../printing/print-settings';
 import { PosReceiptsService } from '../printing/receipts.service';
-import { boardColumns, channelOf, type BoardColumns } from './board';
+import { boardColumns, channelOf, type BoardColumns, type BoardDeliveryMode } from './board';
+import { badgesOf, colorsOf, parseBadges, parseColors, type BoardBadges, type BoardColors } from './board-look';
 import { BoardQueryDto, CreateBoardDto, UpdateBoardDto } from './kitchen.dto';
+
+/** Görünüm alanları: DTO'dan doğrulanmış veriye (yalnız gönderilenler). */
+function lookData(dto: CreateBoardDto | UpdateBoardDto): Prisma.PosOrderBoardUpdateInput {
+  const data: Prisma.PosOrderBoardUpdateInput = {};
+  if (dto.colors !== undefined) {
+    const c = parseColors(dto.colors);
+    data.colors = c ? (c as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+  }
+  if (dto.badges !== undefined) {
+    const b = parseBadges(dto.badges);
+    data.badges = b ? (b as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+  }
+  for (const k of ['showLogo', 'soundKind', 'showTables', 'deliveryMode'] as const) if (dto[k] !== undefined) (data as Record<string, unknown>)[k] = dto[k];
+  return data;
+}
 
 const PERM = 'POS_MANAGE';
 export const BOARD_KEY_PREFIX = 'ipb_';
@@ -43,8 +59,27 @@ type BoardRow = Prisma.PosOrderBoardGetPayload<object>;
 const cipherId = (accountId: string, id: string) => 'pos-board:' + accountId + ':' + id;
 export const newBoardKey = () => BOARD_KEY_PREFIX + randomBytes(24).toString('base64url');
 
+/** TV'nin çizim için ihtiyaç duyduğu görünüm. */
+export interface BoardLook {
+  colors: BoardColors | null;
+  showLogo: boolean;
+  soundKind: string;
+  showTables: boolean;
+  badges: BoardBadges;
+  deliveryMode: string;
+}
+
+const lookOf = (b: BoardRow): BoardLook => ({
+  colors: colorsOf(b.colors),
+  showLogo: b.showLogo,
+  soundKind: b.soundKind,
+  showTables: b.showTables,
+  badges: badgesOf(b.badges),
+  deliveryMode: b.deliveryMode,
+});
+
 export interface BoardScreen {
-  board: { id: string; name: string; theme: string; readyMinutes: number; sound: boolean };
+  board: { id: string; name: string; theme: string; readyMinutes: number; sound: boolean } & BoardLook;
   businessName: string;
   branchName: string;
   serverNow: string;
@@ -82,6 +117,7 @@ export class PosBoardsService {
       connection: !b.lastSeenAt ? 'NEVER' : now - b.lastSeenAt.getTime() > BOARD_STALE_MS ? 'STALE' : 'ONLINE',
       connectionLabel: !b.lastSeenAt ? 'Henüz bağlanmadı' : null,
       createdAt: b.createdAt,
+      ...lookOf(b),
     };
   }
 
@@ -112,10 +148,12 @@ export class PosBoardsService {
       const kds = await tx.posPrinter.count({ where: { branchId: b.id, kind: 'KDS', archivedAt: null } });
       if (!kds) throw bad('POS_BOARD_NEEDS_KDS', 'Numaratör mutfak ekranındaki (KDS) "hazır" bilgisini gösterir; önce bu şubeye bir KDS ekranı ekleyin.');
       await this.checkStations(tx, b.businessId, dto.stationIds);
+      const look = lookData(dto) as Prisma.PosOrderBoardUncheckedCreateInput;
       const key = newBoardKey();
       const id = randomUUID();
       const row = await tx.posOrderBoard.create({
         data: {
+          ...look,
           id, keyCipher: sealConnectionSecret(cipherId(access.accountId, id), key),
           accountId: access.accountId,
           businessId: b.businessId,
@@ -150,7 +188,7 @@ export class PosBoardsService {
         await tx.posOrderBoard.update({ where: { id }, data: { archivedAt: new Date(), active: false } });
         return { archived: true };
       }
-      const data: Prisma.PosOrderBoardUpdateInput = {};
+      const data: Prisma.PosOrderBoardUpdateInput = lookData(dto);
       for (const k of ['name', 'theme', 'readyMinutes', 'sound', 'active', 'stationIds', 'channels'] as const) if (dto[k] !== undefined) (data as Record<string, unknown>)[k] = dto[k];
       const updated = await tx.posOrderBoard.update({ where: { id: row.id }, data });
       return { board: this.view(updated), warnings: await this.warnings(tx, business) };
@@ -188,6 +226,21 @@ export class PosBoardsService {
     return { accountId: hit.account_id, branchId: hit.branch_id, boardId: hit.board_id };
   }
 
+  /**
+   * TV'deki işletme logosunun dosya anahtarı. Pano "logo göster" kapalıysa,
+   * kapalı ya da silinmişse, ya da logo bu işletmenin klasöründe değilse null.
+   */
+  async logoKey(key: string): Promise<{ accountId: string; fileKey: string; mime: string } | null> {
+    const r = await this.resolve(key);
+    return this.db.run({ accountId: r.accountId }, async (tx) => {
+      const b = await tx.posOrderBoard.findUnique({ where: { id: r.boardId }, select: { active: true, archivedAt: true, showLogo: true, businessId: true } });
+      if (!b || b.archivedAt || !b.active || !b.showLogo) return null;
+      const biz = await tx.business.findUnique({ where: { id: b.businessId }, select: { logoKey: true, logoMime: true } });
+      if (!biz?.logoKey || !biz.logoMime || !biz.logoKey.startsWith(`${r.accountId}/settings/logo/${b.businessId}/`)) return null;
+      return { accountId: r.accountId, fileKey: biz.logoKey, mime: biz.logoMime };
+    });
+  }
+
   /** Ekranın verisi: sütunlar, tema, ses; son bağlantı güncellenir. */
   async screen(key: string): Promise<BoardScreen & { accountId: string; branchId: string }> {
     const r = await this.resolve(key);
@@ -206,13 +259,13 @@ export class PosBoardsService {
         select: { ticketId: true },
       })).map(o => o.ticketId) : []);
       const columns = boardColumns(
-        orders.map((o) => ({ ticketId: o.ticketId, ticketNumber: o.ticketNumber, callNumber: o.callNumber, stationId: o.stationId, channel: kioskTickets.has(o.ticketId) ? 'KIOSK' : channelOf(o.orderType, !!o.tableName), sentAt: o.sentAt, items: o.items })),
-        { stationIds: b.stationIds, channels: b.channels, readyMinutes: b.readyMinutes, now },
+        orders.map((o) => ({ ticketId: o.ticketId, ticketNumber: o.ticketNumber, callNumber: o.callNumber, stationId: o.stationId, channel: kioskTickets.has(o.ticketId) ? 'KIOSK' : channelOf(o.orderType, !!o.tableName), sentAt: o.sentAt, items: o.items, tableName: o.tableName })),
+        { stationIds: b.stationIds, channels: b.channels, readyMinutes: b.readyMinutes, now, showTables: b.showTables, deliveryMode: b.deliveryMode as BoardDeliveryMode },
       );
       return {
         accountId: r.accountId,
         branchId: r.branchId,
-        board: { id: b.id, name: b.name, theme: b.theme, readyMinutes: b.readyMinutes, sound: b.sound },
+        board: { id: b.id, name: b.name, theme: b.theme, readyMinutes: b.readyMinutes, sound: b.sound, ...lookOf(b) },
         businessName: b.branch.business.name,
         branchName: b.branch.name,
         serverNow: now.toISOString(),
