@@ -19,7 +19,9 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Grid,
   IconButton,
+  MenuItem,
   Link,
   Radio,
   RadioGroup,
@@ -33,7 +35,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -43,9 +45,11 @@ import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { invoicePath } from '../../../lib/ledger';
-import { can } from '../../../lib/permissions';
+import { moduleOn } from '../../../lib/modules';
+import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
+import { useWarehouses, type Warehouse } from '../../../lib/stock';
 import { DayField, FinanceBranchSelect } from './common';
 import { BusinessSelect, type LedgerBranch, PartySelect, useLedgerBranches } from './ledgerCommon';
 
@@ -82,6 +86,8 @@ interface BatchItem {
   totalGap: number | null;
   duplicate: string | null;
   invoiceId: string | null;
+  warehouseSet: boolean;
+  warehouseId: string | null;
   confirmedByName: string | null;
 }
 
@@ -91,6 +97,7 @@ interface BatchDetail {
   name: string;
   createdAt: string;
   createdByName: string;
+  defaultWarehouseId: string | null;
   counts: Counts;
   busy: boolean;
   items: BatchItem[];
@@ -156,7 +163,65 @@ function Flags({ item }: { item: BatchItem }) {
   );
 }
 
-function ItemDialog({ id, branches, businessId, onClose }: { id: string; branches: LedgerBranch[]; businessId: string; onClose(): void }) {
+/** Belgenin ekranda önizlemesi: fotoğraf görüntü olarak, PDF tarayıcının PDF görüntüleyicisinde. */
+function FilePreview({ item }: { item: BatchItem }) {
+  const { api, accountId } = useSession();
+  const previewable = item.hasFile && item.via !== 'XML' && (item.mimeType.startsWith('image/') || item.mimeType === 'application/pdf');
+  const q = useQuery({
+    queryKey: ['invoice-batch-file', accountId, item.id],
+    queryFn: async () => (await api.download(`${BASE}/items/${item.id}/file`, item.fileName)).blob,
+    enabled: previewable && !!accountId,
+    staleTime: Infinity,
+  });
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!q.data) return;
+    const u = URL.createObjectURL(q.data);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [q.data]);
+  if (!previewable) {
+    return (
+      <Box data-tour="muh-toplu-okuma-onizleme" sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          {item.via === 'XML' ? 'e-Fatura XML dosyası: alanlar doğrudan belgeden okundu, görüntü yok.' : 'Bu dosya önizlenemiyor; indirip açın.'}
+        </Typography>
+      </Box>
+    );
+  }
+  return (
+    <Box data-tour="muh-toplu-okuma-onizleme" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, overflow: 'hidden', bgcolor: 'background.default', position: { md: 'sticky' }, top: { md: 0 } }}>
+      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
+      {url && item.mimeType === 'application/pdf' && <Box component="iframe" src={url} title={`${item.fileName} önizleme`} sx={{ width: '100%', height: { xs: 420, md: 640 }, border: 0, display: 'block' }} />}
+      {url && item.mimeType.startsWith('image/') && <Box component="img" src={url} alt={`${item.fileName} önizleme`} sx={{ width: '100%', height: 'auto', maxHeight: { xs: 480, md: 720 }, objectFit: 'contain', display: 'block' }} />}
+    </Box>
+  );
+}
+
+/** Stoğa giriş deposu seçimi. `inheritLabel` verilirse ilk seçenek partinin varsayılanıdır. */
+function WarehouseSelect(props: { warehouses: Warehouse[]; value: string; onChange(v: string): void; label: string; inheritLabel?: string; disabled?: boolean; helperText?: string }) {
+  return (
+    <TextField select size="small" label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)} disabled={props.disabled} helperText={props.helperText} sx={{ minWidth: 220 }}>
+      {props.inheritLabel && <MenuItem value="__inherit">{props.inheritLabel}</MenuItem>}
+      <MenuItem value="">Stoğa işleme</MenuItem>
+      {props.warehouses.map((w) => (
+        <MenuItem key={w.id} value={w.id}>
+          {w.name} · {w.branchName}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+function useBusinessWarehouses(businessId: string) {
+  const { data: access } = useAccess();
+  const ok = moduleOn(access, 'STOCK') && canAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']);
+  const q = useWarehouses({}, ok);
+  return { ok, items: (q.data?.items ?? []).filter((w) => !w.archived && w.businessId === businessId) };
+}
+
+function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: { id: string; branches: LedgerBranch[]; businessId: string; defaultWarehouseId: string | null; onClose(): void }) {
   const q = useBatchQuery<ItemDetail>('invoice-batch-item', `${BASE}/items/${id}`);
   const { api } = useSession();
   const d = q.data;
@@ -169,6 +234,10 @@ function ItemDialog({ id, branches, businessId, onClose }: { id: string; branche
   const [acceptSuggestions, setAcceptSuggestions] = useState(true);
   const [fileError, setFileError] = useState<unknown>(null);
   const confirm = useAccountMutation((a, body: object) => a.post<{ invoiceId: string }>(`${BASE}/items/${id}/confirm`, body), INVALIDATE);
+  const wh = useBusinessWarehouses(businessId);
+  const setWarehouse = useAccountMutation((a, body: object) => a.post(`${BASE}/items/${id}/warehouse`, body), INVALIDATE);
+  const whValue = !d ? '__inherit' : d.warehouseSet ? (d.warehouseId ?? '') : '__inherit';
+  const defaultName = defaultWarehouseId ? (wh.items.find((w) => w.id === defaultWarehouseId)?.name ?? 'seçili depo') : 'stoğa işleme';
   const supplierOk = !!d?.supplier && d.supplier.isSupplier && !d.supplier.archived;
   const partyMode = mode ?? (supplierOk ? 'found' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
   const no = documentNo ?? d?.documentNo ?? '';
@@ -190,7 +259,12 @@ function ItemDialog({ id, branches, businessId, onClose }: { id: string; branche
         {q.isPending && <Loading />}
         <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
         {d && (
-          <Stack spacing={2} sx={{ mt: 1 }}>
+          <Grid container spacing={2} sx={{ mt: 0.5 }}>
+          <Grid size={{ xs: 12, md: 5 }}>
+            <FilePreview item={d} />
+          </Grid>
+          <Grid size={{ xs: 12, md: 7 }}>
+          <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Chip size="small" color={TONE[d.status]} label={d.statusLabel} />
               {d.via && <Chip size="small" variant="outlined" label={d.via === 'XML' ? 'e-Fatura XML' : 'Belge okuyucu'} />}
@@ -276,10 +350,25 @@ function ItemDialog({ id, branches, businessId, onClose }: { id: string; branche
                   {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => setPicked(p?.id ?? null)} label="Tedarikçi" required />}
                 </Box>
                 {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label="Önerilen stok kartlarını da kabul et" />}
-                <ErrorAlert error={confirm.error} />
+                {d.stockEnabled && wh.ok && (
+                  <Box data-tour="muh-toplu-okuma-depo">
+                    <WarehouseSelect
+                      warehouses={wh.items}
+                      label="Stoğa giriş deposu"
+                      inheritLabel={`Partinin deposu (${defaultName})`}
+                      value={whValue}
+                      disabled={setWarehouse.isPending}
+                      onChange={(v) => setWarehouse.mutate(v === '__inherit' ? { inherit: true } : { warehouseId: v || null })}
+                      helperText="Fatura onaylanınca eşleşen kalemler bu depoya giriş olarak yazılır."
+                    />
+                  </Box>
+                )}
+                <ErrorAlert error={confirm.error ?? setWarehouse.error} />
               </Stack>
             )}
           </Stack>
+          </Grid>
+          </Grid>
         )}
       </DialogContent>
       <DialogActions>
@@ -324,7 +413,7 @@ function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; br
           {!res && (
             <>
               <Alert severity="info">
-                Onay bekleyen {batch.counts.READ} belgeden tedarikçisi vergi numarasıyla bulunan (ya da açılması seçilen) ve mükerrer görünmeyenler taslak alış faturası olur. Atlanan her belgenin nedeni listelenir.
+                Onay bekleyen {batch.counts.READ} belgeden tedarikçisi vergi numarasıyla bulunan (ya da açılması seçilen) ve mükerrer görünmeyenler taslak alış faturası olur. Stoğa giriş deposu belgeye özel seçilmediyse partinin deposudur. Atlanan her belgenin nedeni listelenir.
               </Alert>
               {writable.length === 0 ? <Alert severity="warning">Bu işletmede fatura girebildiğiniz şube yok.</Alert> : <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />}
               <FormControlLabel control={<Checkbox checked={createParties} onChange={(e) => setCreateParties(e.target.checked)} />} label="Kartı olmayan tedarikçi için kart aç" />
@@ -375,6 +464,8 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
   const [confirmAll, setConfirmAll] = useState(false);
   const act = useAccountMutation((a, v: { path: string; body?: object }) => a.post(v.path, v.body ?? {}), INVALIDATE);
   const b = q.data;
+  const wh = useBusinessWarehouses(b?.businessId ?? '');
+  const whName = (wid: string | null) => (wid ? (wh.items.find((w) => w.id === wid)?.name ?? 'Depo') : 'Stoğa işleme');
   const move = (index: number, dir: -1 | 1) => {
     if (!b) return;
     const ids = b.items.map((i) => i.id);
@@ -431,6 +522,17 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                 {b.busy ? ` · ${b.counts.QUEUED + b.counts.READING} belge okunuyor…` : ''}
               </Typography>
             </Box>
+            {canWrite && wh.ok && (
+              <Box data-tour="muh-toplu-okuma-varsayilan-depo">
+                <WarehouseSelect
+                  warehouses={wh.items}
+                  label="Partinin stoğa giriş deposu"
+                  value={b.defaultWarehouseId ?? ''}
+                  disabled={act.isPending}
+                  onChange={(v) => act.mutate({ path: `${BASE}/${id}/warehouse`, body: { warehouseId: v || null } })}
+                />
+              </Box>
+            )}
             {canWrite && b.counts.READ > 0 && (
               <Button variant="contained" onClick={() => setConfirmAll(true)}>
                 Uygun olanları onayla
@@ -449,7 +551,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
               amount: i.draftTotal !== null ? fmtMoney(i.draftTotal) : undefined,
-              fields: [{ label: 'Sıra', value: String(index + 1) }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: 'Uyarı', value: <Flags item={i} /> }],
+              fields: [{ label: 'Sıra', value: String(index + 1) }, wh.ok && { label: 'Depo', value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: 'Uyarı', value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
             })}
@@ -463,6 +565,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                   <TableCell>Tedarikçi</TableCell>
                   <TableCell>Belge</TableCell>
                   <TableCell align="right">Okunan toplam</TableCell>
+                  {wh.ok && <TableCell>Depo</TableCell>}
                   <TableCell>Uyarı</TableCell>
                   <TableCell />
                 </TableRow>
@@ -478,6 +581,15 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                     <TableCell>{i.supplierName ?? '—'}</TableCell>
                     <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
                     <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal) : '—'}</TableCell>
+                    {wh.ok && (
+                      <TableCell>
+                        {i.warehouseSet ? whName(i.warehouseId) : (
+                          <Typography variant="body2" color="text.secondary">
+                            {whName(b.defaultWarehouseId)} (parti)
+                          </Typography>
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell>
                       <Flags item={i} />
                     </TableCell>
@@ -487,7 +599,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               </TableBody>
             </Table>
           </ResponsiveTable>
-          {open && <ItemDialog key={open} id={open} branches={branches} businessId={b.businessId} onClose={() => setOpen(null)} />}
+          {open && <ItemDialog key={open} id={open} branches={branches} businessId={b.businessId} defaultWarehouseId={b.defaultWarehouseId} onClose={() => setOpen(null)} />}
           {confirmAll && <ConfirmAllDialog batch={b} branches={branches} onClose={() => setConfirmAll(false)} />}
         </Stack>
       )}

@@ -18,6 +18,10 @@ export class EmailLetterDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(3, 200) to?: string | null;
 }
 
+export class RoundMailSettingsDto {
+  @IsBoolean() attachPdf!: boolean;
+}
+
 export class EmailRoundDto {
   /** Daha önce gönderilenleri de yeniden gönder. */
   @IsOptional() @Transform(bool) @IsBoolean() resend?: boolean;
@@ -47,6 +51,12 @@ export class StatementMailController {
   @HttpCode(200)
   emailRound(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: EmailRoundDto) {
     return this.svc.emailRound(access, id, dto.resend === true);
+  }
+
+  @Post('statement-rounds/:id/email-settings')
+  @HttpCode(200)
+  emailSettings(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RoundMailSettingsDto) {
+    return this.svc.roundEmailSettings(access, id, dto.attachPdf);
   }
 }
 
