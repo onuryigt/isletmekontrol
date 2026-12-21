@@ -428,7 +428,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Kabul')} value={numberFormat().format(first.totals.accepted)} />
+              <StatTile label={t('Kabul|durum')} value={numberFormat().format(first.totals.accepted)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Ret')} value={numberFormat().format(first.totals.rejected)} trend={first.totals.rejected ? 'bad' : 'neutral'} />

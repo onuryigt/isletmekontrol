@@ -650,7 +650,7 @@ function TemplatesTab({ onUse }: { onUse(templateId: string): void }) {
                           </Button>
                         )}
                         <Button size="small" onClick={() => (t.archived ? toggle.mutate(t) : setArchiving(t))}>
-                          {t.archived ? translate('Geri al') : translate('Arşivle')}
+                          {t.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
                         </Button>
                       </Stack>
                     </TableCell>

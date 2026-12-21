@@ -125,7 +125,7 @@ export function PosApprovalsPage() {
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField select size="small" label={translate('İşlem')} value={values.islem} onChange={(e) => set({ islem: e.target.value })} sx={{ minWidth: 180 }}>
+              <TextField select size="small" label={translate('İşlem|olay')} value={values.islem} onChange={(e) => set({ islem: e.target.value })} sx={{ minWidth: 180 }}>
                 <MenuItem value="">{translate('Hepsi')}</MenuItem>
                 {APPROVAL_ACTION_OPTIONS.map((o) => (
                   <MenuItem key={o.value} value={o.value}>

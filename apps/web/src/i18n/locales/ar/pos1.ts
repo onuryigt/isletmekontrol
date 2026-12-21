@@ -827,7 +827,7 @@ const dict: Dictionary = {
   'Geçici kapat': 'إيقاف مؤقت',
   'Geçmiş işlemlerde eski ad kalır; yeni işlemlerde yeni ad yazılır.': 'يبقى الاسم القديم في العمليات السابقة؛ ويُكتب الاسم الجديد في العمليات الجديدة.',
   'Geçti': 'نجح',
-  'Gel-al': 'الاستلام من المكان',
+  'Gel-al': 'سفري',
   'Genişlik (hücre)': 'العرض (خلايا)',
   'Geri al (Ctrl+Z)': 'تراجع (Ctrl+Z)',
   'Geri alınamayan işlemler. Yalnız işletme sahibi ya da işletme yöneticisi yapabilir.': 'عمليات لا يمكن التراجع عنها. يجريها مالك المنشأة أو مديرها فقط.',

@@ -610,7 +610,7 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
                 <Stack key={r.id} component="li" direction="row" spacing={1} alignItems="center" aria-label={r.name}>
                   <Typography sx={{ color: ds.ink3, textDecoration: 'line-through' }}>{r.name}</Typography>
                   <Button size="small" disabled={busy} onClick={() => patch.mutate({ id: r.id, body: { archived: false } })} aria-label={translate('{ad} sebebini arşivden geri al', { ad: r.name })}>
-                    {translate('Geri al')}
+                    {translate('Geri al|arşiv')}
                   </Button>
                 </Stack>
               ))}

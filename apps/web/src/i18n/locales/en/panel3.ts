@@ -1018,7 +1018,7 @@ const dict: Dictionary = {
   'İşletme': 'Business',
   'İşletme adını yazın.': 'Enter the business name.',
   'İşletme ayarı ({gun})': 'Business setting ({gun})',
-  'İşverene toplam maliyeti girin (brüt ücret ve primler dahil). Personel maliyeti oranı bu tutarla hesaplanır. Ücreti yalnızca izni olanlar görür.': 'Enter the total cost to the employer (including gross wage and bonuses). The staff cost ratio is calculated from this amount. Only those with permission can see wages.',
+  'İşverene toplam maliyeti girin (brüt ücret ve primler dahil). Personel maliyeti oranı bu tutarla hesaplanır. Ücreti yalnızca izni olanlar görür.': 'Enter the total cost to the employer (including gross wage and social security contributions). The staff cost ratio is calculated from this amount. Only those with permission can see wages.',
   'İyi': 'Good',
   'İzin': 'Leave',
   'İzin ara': 'Search permissions',

@@ -89,7 +89,7 @@ export function AreaTables({ area, dirty }: { area: AreaAdmin; dirty?: boolean }
                   <Typography sx={{ fontSize: 14, color: ds.ink2, flex: 1 }}>{t.name}</Typography>
                   <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{translate('{sandalye} sandalye', { sandalye: t.seats })}</Typography>
                   <Button size="small" disabled={restore.isPending || dirty} onClick={() => restore.mutate(t.id)} aria-label={translate('{masa} masasını arşivden geri al', { masa: t.name })}>
-                    {translate('Geri al')}
+                    {translate('Geri al|arşiv')}
                   </Button>
                 </Stack>
               ))}

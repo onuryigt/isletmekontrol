@@ -110,7 +110,7 @@ export function PlanViewSwitch({ value, onChange }: { value: PlanView; onChange(
       exclusive
       size="small"
       value={value}
-      aria-label={translate('Görünüm')}
+      aria-label={translate('Görünüm|liste')}
       onChange={(_, v: PlanView | null) => v && v !== value && onChange(v)}
       sx={{ '@media print': { display: 'none' } }}
     >

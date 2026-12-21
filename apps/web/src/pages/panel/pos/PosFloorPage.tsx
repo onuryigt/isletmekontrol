@@ -212,7 +212,7 @@ function AreaList(props: {
                 <Stack key={a.id} component="li" direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1 }}>
                   <Typography sx={{ fontSize: 14, color: ds.ink2 }}>{a.name}</Typography>
                   <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(a.id)} aria-label={translate('{ad} bölümünü arşivden geri al', { ad: a.name })}>
-                    {translate('Geri al')}
+                    {translate('Geri al|arşiv')}
                   </Button>
                 </Stack>
               ))}

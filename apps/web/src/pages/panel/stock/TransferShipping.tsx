@@ -140,7 +140,7 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
                   <Typography variant="body2" color="text.secondary">
                     {translate('Gönderilen {miktar}', { miktar: `${fmtQty(l.quantity)} ${l.unit}` })}
                   </Typography>
-                  {differs && <Chip size="small" color="warning" label={short ? translate('Eksik') : over ? translate('Fazla') : translate('Hasarlı')} />}
+                  {differs && <Chip size="small" color="warning" label={short ? translate('Eksik|miktar') : over ? translate('Fazla') : translate('Hasarlı')} />}
                 </Stack>
                 <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: '120px 120px 170px 1fr' } }}>
                   <QtyField label={translate('Gelen')} value={d.received} onChange={(received) => setDraft(l.id, { received })} slotProps={{ htmlInput: { 'aria-label': translate('{sira}. satır gelen miktar', { sira: i + 1 }) } }} />

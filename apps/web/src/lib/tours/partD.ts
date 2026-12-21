@@ -78,7 +78,7 @@ export const PART_D_TOURS: TourDef[] = [
     summary: tx('Hak edişler, ödemeler ve kişi bakiyesi.'),
     steps: [
       { target: TITLE, title: tx('Personel ödemeleri'), text: tx('Maaş, prim, BES, fazla mesai ve yol gibi hak edişler ile yapılan ödemeler. Kalan tutar işletmenin kişiye borcudur.') },
-      { target: 'main [aria-label="Görünüm"]', optional: true, title: tx('Görünüm'), text: tx('Kişi bakiyeleri ile bütün kayıtlar arasında geçin.') },
+      { target: 'main [aria-label="Görünüm"]', optional: true, title: tx('Görünüm|liste'), text: tx('Kişi bakiyeleri ile bütün kayıtlar arasında geçin.') },
       { target: 'main [aria-label="Kişi bakiyeleri"]', optional: true, title: tx('Bakiyeler'), text: tx('Her kişinin hak edişi, ödenen ve kalan tutarı. Ayrılanları da göstermek için kutuyu işaretleyin.') },
     ],
   },

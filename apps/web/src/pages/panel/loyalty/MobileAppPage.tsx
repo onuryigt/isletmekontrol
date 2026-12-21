@@ -354,7 +354,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
   const [partial, setPartial] = useState<string>();
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
-  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal')}</Button></> : null);
+  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal|eylem')}</Button></> : null);
   const refunded = (r: Payment) => (r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount)}` : '');
   return (
     <Stack spacing={2}>

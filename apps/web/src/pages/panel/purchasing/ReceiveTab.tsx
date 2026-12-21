@@ -45,7 +45,7 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'status', header: t('Durum'), cell: (o) => <OrderStatusChip status={o.status} label={o.statusLabel} /> },
     { id: 'supplier', header: t('Tedarikçi'), cell: (o) => o.supplier.name },
     { id: 'warehouse', header: t('Teslim yeri'), cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
-    { id: 'lines', header: t('Kalem'), cell: (o) => t('{n} kalem bekliyor', { n: o.lines.filter((l) => l.remaining > 0).length }) },
+    { id: 'lines', header: t('Kalem|stok'), cell: (o) => t('{n} kalem bekliyor', { n: o.lines.filter((l) => l.remaining > 0).length }) },
     {
       id: 'act',
       header: '',

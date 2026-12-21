@@ -202,7 +202,7 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
                   <Stack key="a" direction="row" spacing={0.5} justifyContent="flex-end">
                     {archived ? (
                       <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(t.id)} aria-label={translate('{name} geri al', { name: t.name })}>
-                        {translate('Geri al')}
+                        {translate('Geri al|arşiv')}
                       </Button>
                     ) : (
                       <>
@@ -407,7 +407,7 @@ function Pool({ archived, query }: { archived: boolean; query: string }) {
                   <Stack key="a" direction="row" spacing={0.5} justifyContent="flex-end">
                     {archived ? (
                       <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={translate('{text} geri al', { text: i.text })}>
-                        {translate('Geri al')}
+                        {translate('Geri al|arşiv')}
                       </Button>
                     ) : (
                       <>

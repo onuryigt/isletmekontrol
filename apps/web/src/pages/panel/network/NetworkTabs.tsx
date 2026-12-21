@@ -612,7 +612,7 @@ function LaunchCard({ l }: { l: Launch }) {
           {l.canManage && l.status === 'PLANNED' && l.itemId && <Button size="small" variant="outlined" disabled={live.isPending} onClick={() => setConfirm('live')}>{translate('Kasada satışa aç')}</Button>}
           {l.canManage && l.status === 'PLANNED' && !l.itemId && <Button size="small" onClick={() => status.mutate('LIVE')}>{translate('Satışta say')}</Button>}
           {l.canManage && l.status === 'LIVE' && l.liveAt && <Button size="small" color="inherit" disabled={live.isPending} onClick={() => setConfirm('revert')}>{translate('Satışı geri al')}</Button>}
-          {l.canManage && l.status === 'PLANNED' && <Button size="small" color="inherit" onClick={() => status.mutate('CANCELLED')}>{translate('İptal')}</Button>}
+          {l.canManage && l.status === 'PLANNED' && <Button size="small" color="inherit" onClick={() => status.mutate('CANCELLED')}>{translate('İptal|eylem')}</Button>}
         </Stack>
       </Stack>
       {l.status === 'PLANNED' && l.itemId && l.autoLive && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Lansman günü ürün hedef şubelerde kasada kendiliğinden satışa açılır.')}</Typography>}
