@@ -1,0 +1,151 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+
+const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+const KEYS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'STOCK_VIEW', 'STOCK_ENTRY'];
+const BATCH = 'b0000000-0000-4000-8000-000000000001';
+const ITEM = 'i0000000-0000-4000-8000-000000000001';
+const BASE = '/finance/invoice-reader/batches';
+
+function access(): MyAccess {
+  const a = ownerAccess();
+  return { ...a, permissions: { ...a.permissions, ...Object.fromEntries(KEYS.map((k) => [k, 'ACCOUNT'])) }, modules: { FINANCE: true, STOCK: true } } as MyAccess;
+}
+
+const scope = {
+  items: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', canView: true, canCreate: true, canApprove: true, canDelete: true, canManage: true }],
+  businesses: [{ id: BUSINESS_ID, name: 'Yılmaz Kafe', canManageDefinitions: true }],
+};
+const warehouses = {
+  branches: [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', canManage: true }],
+  items: [
+    { id: 'w-main', name: 'Ana depo', branchId: BRANCH_ID, businessId: BUSINESS_ID, branchName: 'Kadıköy', isSales: true, archived: false, stockedProducts: 1, canManage: true },
+    { id: 'w-cold', name: 'Soğuk oda', branchId: BRANCH_ID, businessId: BUSINESS_ID, branchName: 'Kadıköy', isSales: false, archived: false, stockedProducts: 0, canManage: true },
+  ],
+};
+
+const item = (over: Record<string, unknown> = {}) => ({
+  id: ITEM,
+  position: 0,
+  fileName: 'fis-1.png',
+  mimeType: 'image/png',
+  sizeBytes: 100,
+  hasFile: true,
+  status: 'READ',
+  statusLabel: 'Onay bekliyor',
+  attempts: 1,
+  error: null,
+  via: 'READER',
+  supplierName: 'Manav Ali',
+  supplierTaxId: null,
+  documentNo: 'OKU1',
+  documentDate: '2026-12-19',
+  lineCount: 1,
+  draftTotal: 12000,
+  expectedTotal: 12000,
+  totalGap: 0,
+  duplicate: null,
+  invoiceId: null,
+  warehouseSet: false,
+  warehouseId: null,
+  confirmedByName: null,
+  ...over,
+});
+
+const batch = (over: Record<string, unknown> = {}) => ({
+  id: BATCH,
+  businessId: BUSINESS_ID,
+  name: 'Pazartesi',
+  createdAt: '2026-12-20T08:00:00Z',
+  createdByName: 'Ayşe Yılmaz',
+  defaultWarehouseId: 'w-main',
+  counts: { QUEUED: 0, READING: 0, READ: 1, FAILED: 0, CONFIRMED: 0, DISMISSED: 0 },
+  busy: false,
+  items: [item()],
+  ...over,
+});
+
+const detail = {
+  ...item(),
+  stockEnabled: true,
+  warnings: [],
+  supplier: null,
+  lines: [{ index: 0, productName: 'Domates', quantity: 2, unit: 'kg', unitPrice: 5000, vatRate: 1, match: null, suggestion: null }],
+};
+
+const routes = (extra: Record<string, unknown> = {}) => ({
+  ...signedInRoutes(access()),
+  'GET /finance/ledger/scope': scope,
+  'GET /stock/warehouses': warehouses,
+  'GET /finance/parties': { items: [], truncated: false, partialScope: false, cities: [], totals: { count: 0, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true },
+  [`GET ${BASE}`]: { items: [] },
+  [`GET ${BASE}/${BATCH}`]: batch(),
+  [`GET ${BASE}/items/${ITEM}`]: detail,
+  [`GET ${BASE}/items/${ITEM}/file`]: { ok: true },
+  ...extra,
+});
+
+describe('Toplu fatura okuma', () => {
+  const created = vi.fn(() => 'blob:onizleme');
+  const revoked = vi.fn();
+  beforeEach(() => {
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked });
+  });
+  afterEach(() => {
+    created.mockClear();
+    revoked.mockClear();
+  });
+
+  it('partinin varsayılan deposu gösterilir ve değiştirilince sunucuya yazılır', async () => {
+    const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({ [`POST ${BASE}/${BATCH}/warehouse`]: (r: FakeRequest) => batch({ defaultWarehouseId: (r.body as { warehouseId: string | null }).warehouseId }) }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Pazartesi' })).toBeInTheDocument();
+    // Belge kendi deposunu seçmediği için partinin deposu (Ana depo) yazılır.
+    const table = screen.getByRole('table', { name: 'Partideki belgeler' });
+    expect(within(table).getByText('Ana depo (parti)')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Partinin stoğa giriş deposu' }));
+    await userEvent.click(await screen.findByRole('option', { name: /Soğuk oda/ }));
+    await waitFor(() => expect(api.find('POST', `${BASE}/${BATCH}/warehouse`)).toHaveLength(1));
+    expect(api.find('POST', `${BASE}/${BATCH}/warehouse`)[0].body).toEqual({ warehouseId: 'w-cold' });
+  });
+
+  it('belge penceresi fotoğrafı okunan alanların yanında önizler ve belgeye özel depo seçtirir', async () => {
+    const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({ [`POST ${BASE}/items/${ITEM}/warehouse`]: batch() }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('img', { name: 'fis-1.png önizleme' })).toHaveAttribute('src', 'blob:onizleme');
+    expect(api.find('GET', `${BASE}/items/${ITEM}/file`)).toHaveLength(1);
+    expect(within(dialog).getByText('Domates')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Stoğa giriş deposu' }));
+    expect(await screen.findByRole('option', { name: 'Partinin deposu (Ana depo)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Stoğa işleme' }));
+    await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/warehouse`)).toHaveLength(1));
+    expect(api.find('POST', `${BASE}/items/${ITEM}/warehouse`)[0].body).toEqual({ warehouseId: null });
+  });
+
+  it('PDF tarayıcının görüntüleyicisinde önizlenir', async () => {
+    const pdf = { ...detail, fileName: 'fatura.pdf', mimeType: 'application/pdf' };
+    renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: routes({ [`GET ${BASE}/items/${ITEM}`]: pdf }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe[title="fatura.pdf önizleme"]')).not.toBeNull());
+  });
+
+  it('XML belgede önizleme yerine açıklama çıkar, dosya indirilmez', async () => {
+    const xml = { ...detail, fileName: 'hal.xml', mimeType: 'application/xml', via: 'XML' };
+    const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: routes({ [`GET ${BASE}/items/${ITEM}`]: xml }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+    expect(await screen.findByText(/e-Fatura XML dosyası/)).toBeInTheDocument();
+    expect(api.find('GET', `${BASE}/items/${ITEM}/file`)).toHaveLength(0);
+  });
+});

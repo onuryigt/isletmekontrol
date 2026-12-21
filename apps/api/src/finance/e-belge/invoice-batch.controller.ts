@@ -70,6 +70,16 @@ export class ConfirmItemDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @T(() => ConfirmLineDto) lines?: ConfirmLineDto[];
 }
 
+export class BatchWarehouseDto {
+  @ValidateIf(nullable) @IsUUID() warehouseId!: string | null;
+}
+
+export class ItemWarehouseDto {
+  @IsOptional() @ValidateIf(nullable) @IsUUID() warehouseId?: string | null;
+  /** true: partinin varsayılan deposuna dön. */
+  @IsOptional() @IsBoolean() inherit?: boolean;
+}
+
 export class ConfirmAllDto {
   @IsUUID() branchId!: string;
   @IsOptional() @IsBoolean() createParties?: boolean;
@@ -120,6 +130,12 @@ export class InvoiceBatchController {
     return this.svc.dismiss(access, id, dto.dismissed !== false);
   }
 
+  @Post('items/:id/warehouse')
+  @HttpCode(200)
+  itemWarehouse(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ItemWarehouseDto) {
+    return this.svc.setItemWarehouse(access, id, dto.warehouseId ?? null, dto.inherit === true);
+  }
+
   @Post('items/:id/confirm')
   @HttpCode(200)
   confirm(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ConfirmItemDto) {
@@ -129,6 +145,12 @@ export class InvoiceBatchController {
   @Get(':id')
   detail(@CurrentAccess() access: Access, @Id() id: string) {
     return this.svc.detail(access, id);
+  }
+
+  @Post(':id/warehouse')
+  @HttpCode(200)
+  batchWarehouse(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: BatchWarehouseDto) {
+    return this.svc.setBatchWarehouse(access, id, dto.warehouseId);
   }
 
   @Post(':id/order')

@@ -11,7 +11,7 @@ export const INVOICE_ISSUER = Symbol('INVOICE_ISSUER');
 export interface PaidInvoice {
   accountId: string;
   paymentId: string;
-  kind: 'NEW' | 'RENEWAL' | 'UPGRADE';
+  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'AI_CREDITS';
   description: string;
   netKurus: number;
   taxKurus: number;

@@ -26,6 +26,7 @@ import type { NotificationCategoryPref, NotificationPreferences, QuietHours } fr
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
 import { describeRange, QuietRangeFields, TimeZoneField } from './QuietHours';
+import { t } from '../i18n';
 
 type Choice = Pick<NotificationCategoryPref, 'code' | 'inApp' | 'push' | 'email'>;
 type Field = 'inApp' | 'push' | 'email';
@@ -57,41 +58,41 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
     setChoices((cs) => cs?.map((c) => (c.code === code ? { ...c, [field]: value } : c)) ?? cs);
 
   const data = prefs.data;
-  const quietError = quiet?.enabled && quiet.start === quiet.end ? 'Başlangıç ve bitiş saati aynı olamaz.' : null;
+  const quietError = quiet?.enabled && quiet.start === quiet.end ? t('Başlangıç ve bitiş saati aynı olamaz.') : null;
   const columns: { field: Field; label: string }[] = [
-    { field: 'inApp', label: 'Uygulamada' },
-    { field: 'push', label: 'Telefonda' },
+    { field: 'inApp', label: t('Uygulamada') },
+    { field: 'push', label: t('Telefonda') },
     { field: 'email', label: 'E-postada' },
   ];
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Bildirim ayarları</DialogTitle>
+      <DialogTitle>{t('Bildirim ayarları')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={prefs.error ?? save.error} />
         {!data || !choices || !quiet ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
-            <CircularProgress size={24} aria-label="Yükleniyor" />
+            <CircularProgress size={24} aria-label={t('Yükleniyor')} />
           </Box>
         ) : (
           <>
             {!data.pushEnabled ? (
               <Alert severity="info" sx={{ mb: 2 }}>
-                Telefon bildirimleri bu sunucuda henüz açılmadı. Seçimleriniz saklanır, açıldığında geçerli olur.
+                {t('Telefon bildirimleri bu sunucuda henüz açılmadı. Seçimleriniz saklanır, açıldığında geçerli olur.')}
               </Alert>
             ) : data.devices === 0 ? (
               <Alert severity="info" sx={{ mb: 2 }}>
-                Telefon bildirimi için mobil uygulamaya giriş yapıp bildirim iznini verin.
+                {t('Telefon bildirimi için mobil uygulamaya giriş yapıp bildirim iznini verin.')}
               </Alert>
             ) : null}
             {!data.emailEnabled && (
               <Alert severity="info" sx={{ mb: 2 }}>
-                E-posta bildirimleri bu sunucuda henüz açılmadı. Seçimleriniz saklanır, açıldığında geçerli olur.
+                {t('E-posta bildirimleri bu sunucuda henüz açılmadı. Seçimleriniz saklanır, açıldığında geçerli olur.')}
               </Alert>
             )}
-            <Table size="small" aria-label="Bildirim türleri">
+            <Table size="small" aria-label={t('Bildirim türleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Bildirim</TableCell>
+                  <TableCell>{t('Bildirim')}</TableCell>
                   {columns.map((col) => (
                     <TableCell key={col.field} align="center">
                       {col.label}
@@ -109,7 +110,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                           {cat.label}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {cat.locked ? `${cat.description} Kapatılamaz.` : cat.description}
+                          {cat.locked ? t('{description} Kapatılamaz.', { description: cat.description }) : cat.description}
                         </Typography>
                       </TableCell>
                       {columns.map((col) => (
@@ -131,12 +132,12 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
             <Stack spacing={1.5}>
               <FormControlLabel
                 control={<Switch checked={quiet.enabled} onChange={(e) => setQuiet({ ...quiet, enabled: e.target.checked })} />}
-                label="Sessiz saatler"
+                label={t('Sessiz saatler')}
               />
               <Typography variant="body2" color="text.secondary">
                 {quiet.enabled
-                  ? `${describeRange(quiet.start, quiet.end)} arasında telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.`
-                  : 'Açarsanız seçtiğiniz saatlerde telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.'}
+                  ? t('{describeRange} arasında telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.', { describeRange: describeRange(quiet.start, quiet.end) })
+                  : t('Açarsanız seçtiğiniz saatlerde telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.')}
               </Typography>
               {quiet.enabled && (
                 <>
@@ -150,7 +151,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!choices || !quiet || !!quietError || save.isPending}
@@ -160,7 +161,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
             save.mutate({ categories: choices.filter((c) => !data?.categories.find((x) => x.code === c.code)?.locked), quietHours: quiet })
           }
         >
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

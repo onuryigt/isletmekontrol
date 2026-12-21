@@ -487,6 +487,11 @@ export class PartyRelationsService {
   // Cari mutabakat turları
   // -------------------------------------------------------------------------
 
+  /** Turu yönetebilir mi (işletmenin bütün şubelerinde cari yazma yetkisi). */
+  canManageRounds(tx: Tx, access: Access, businessId: string) {
+    return this.hasFullScope(tx, access, businessId, PARTY_WRITERS);
+  }
+
   /** Tur tam bakiye ister: kullanıcı işletmenin bütün şubelerini görmeli. */
   private async hasFullScope(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[]) {
     const all = await this.businessBranchIds(tx, businessId);
@@ -642,6 +647,8 @@ export class PartyRelationsService {
       closedByName: r.closedByName,
       createdByName: r.createdByName,
       createdAt: r.createdAt,
+      /** E-postayla gönderilen mektuba PDF eklenir mi. */
+      emailAttachPdf: r.emailAttachPdf,
     };
   }
 

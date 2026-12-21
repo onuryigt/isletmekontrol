@@ -29,7 +29,7 @@ import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { RegionBranchSelect } from './BranchFilter';
 import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffPanel, TaxPanel } from './SalesInsights';
 import { SalesTargets } from './SalesTargets';
 import { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters } from './salesFilters';
@@ -133,7 +133,7 @@ export function SalesPage() {
               ))}
             </TextField>
           )}
-          <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
+          <RegionBranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
           <TextField select label="Karşılaştır" value={filters.compare} onChange={(e) => set({ compare: e.target.value as SalesFilters['compare'] })} sx={{ minWidth: 200 }}>
             <MenuItem value="">Karşılaştırma yok</MenuItem>
             <MenuItem value="previous">Önceki dönem</MenuItem>

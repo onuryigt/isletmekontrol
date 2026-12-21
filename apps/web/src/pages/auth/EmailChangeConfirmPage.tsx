@@ -5,6 +5,7 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { errorText } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
+import { t, useLanguage } from '../../i18n';
 
 /**
  * E-posta değişikliği onayı (54. aşama). Anahtar adresin # kısmında gelir
@@ -13,6 +14,7 @@ import { AuthShell } from './AuthShell';
  * yapmasın.
  */
 export function EmailChangeConfirmPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { api, token: signedIn, refreshMe } = useSession();
   const qc = useQueryClient();
   const location = useLocation();
@@ -29,25 +31,25 @@ export function EmailChangeConfirmPage() {
 
   const next = (
     <Button component={RouterLink} to={signedIn ? '/' : '/giris'} variant={confirm.isSuccess ? 'contained' : 'text'} fullWidth sx={{ mt: 1 }}>
-      {signedIn ? 'Panele git' : 'Giriş yap'}
+      {signedIn ? 'Panele git' : t('Giriş yap')}
     </Button>
   );
 
   if (!linkToken) {
     return (
-      <AuthShell title="E-posta değişikliği">
+      <AuthShell title={t('E-posta değişikliği')}>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın.
+          {t('Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın.')}
         </Alert>
         {next}
       </AuthShell>
     );
   }
   return (
-    <AuthShell title="E-posta değişikliği">
+    <AuthShell title={t('E-posta değişikliği')}>
       {confirm.isSuccess ? (
         <Alert severity="success" sx={{ mb: 2 }}>
-          E-posta adresiniz {confirm.data.email} olarak değişti. Bundan sonra bu adresle giriş yapın.
+          {t('E-posta adresiniz {email} olarak değişti. Bundan sonra bu adresle giriş yapın.', { email: confirm.data.email })}
         </Alert>
       ) : (
         <>
@@ -56,9 +58,9 @@ export function EmailChangeConfirmPage() {
               {errorText(confirm.error)}
             </Alert>
           )}
-          <Typography sx={{ mb: 2 }}>Hesabınızın e-posta adresini bu bağlantının gönderildiği adresle değiştirmek için onaylayın.</Typography>
+          <Typography sx={{ mb: 2 }}>{t('Hesabınızın e-posta adresini bu bağlantının gönderildiği adresle değiştirmek için onaylayın.')}</Typography>
           <Button variant="contained" fullWidth onClick={() => confirm.mutate()} disabled={confirm.isPending}>
-            Adresimi değiştir
+            {t('Adresimi değiştir')}
           </Button>
         </>
       )}

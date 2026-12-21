@@ -40,6 +40,7 @@ import { fmtDate, fmtMoney } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { parseTl } from './WageDialog';
+import { SalesTargetsTransfer } from './SalesTargetsTransfer';
 
 export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
@@ -300,9 +301,10 @@ export function SalesTargets() {
 
   return (
     <Box component="section" aria-label="Ciro hedefleri" sx={{ mt: 3 }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
-        Ciro hedefleri
-      </Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
+        <Typography variant="h6">Ciro hedefleri</Typography>
+        <SalesTargetsTransfer canManage={rows.some((r) => r.canManage)} />
+      </Stack>
       <ErrorAlert error={q.error} />
       <TableContainer component={Card}>
         <Table size="small" aria-label="Ciro hedefleri">

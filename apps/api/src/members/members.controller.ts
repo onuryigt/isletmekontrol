@@ -58,6 +58,14 @@ export class MembersController {
     return this.service.listInvitations(access);
   }
 
+  /** Bekleyen ya da süresi dolmuş daveti yeni bağlantıyla yeniden gönderir. */
+  @RequirePermission('MEMBER_MANAGE')
+  @RequireVerifiedEmail()
+  @Post('invitations/:id/resend')
+  resend(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.resendInvitation(access, id);
+  }
+
   @RequirePermission('MEMBER_MANAGE')
   @Delete('invitations/:id')
   revoke(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {

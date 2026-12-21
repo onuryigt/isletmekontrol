@@ -127,7 +127,8 @@ describe('Excel ile ürün içe aktarma (panel)', () => {
     await openTab(user, 'Yeni ürünleri içe al');
     const dialog = await screen.findByRole('dialog', { name: 'Excel ile ürün içe aktarma' });
     fireEvent.change(within(dialog).getByLabelText('Ürün dosyası'), { target: { files: [new File(['Ürün;Barkod\nLatte;123'], 'eksik.csv')] } });
-    expect(await within(dialog).findByText(/"Fiyat \(TL\)", "Kategori" sütunları yok/)).toBeInTheDocument();
+    // Eksik zorunlu alanı artık ortak sütun eşleme aracı söyler.
+    expect(await within(dialog).findByText(/Zorunlu alan seçilmedi: (?=.*Fiyat \(TL\))(?=.*Kategori)/)).toBeInTheDocument();
     const file = new File(['Kategori;Ürün;Fiyat\nKahve;Latte;90'], 'a.csv');
     fireEvent.drop(within(dialog).getByRole('group', { name: 'Ürün dosyası bırakma alanı' }), { dataTransfer: { files: [file, file] } });
     expect(await within(dialog).findByText('Her seferinde bir ürün dosyası bırakın.')).toBeInTheDocument();

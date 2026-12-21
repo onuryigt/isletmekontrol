@@ -12,6 +12,7 @@ import { memo, useCallback, useRef } from 'react';
 
 import type { SensitiveValue } from '../../api/types';
 import { COUNTRIES, type ProfileFieldDef, type ProfileForm, PROFILE_SECTIONS } from '../../lib/personnel';
+import { t } from '../../i18n';
 
 export interface ProfileFieldsProps {
   form: ProfileForm;
@@ -55,13 +56,13 @@ const FieldInput = memo(function FieldInput({ def, value, dense, stored, clearin
           disabled={clearing}
           onChange={(e) => set(e.target.value)}
           autoComplete="off"
-          placeholder={stored?.set ? 'Değiştirmek için yenisini yazın' : undefined}
-          helperText={clearing ? 'Kaydedince silinecek.' : stored?.set ? `Kayıtlı: ${stored.masked ?? 'var'}. ${def.helper ?? ''}` : def.helper}
+          placeholder={stored?.set ? t('Değiştirmek için yenisini yazın') : undefined}
+          helperText={clearing ? t('Kaydedince silinecek.') : stored?.set ? t('Kayıtlı: {v}. {v2}', { v: stored.masked ?? 'var', v2: def.helper ?? '' }) : def.helper}
           slotProps={stored?.set ? { inputLabel: { shrink: true } } : undefined}
         />
         {stored?.set && onClearToggle && (
           <Button size="small" color={clearing ? 'primary' : 'error'} onClick={() => onClearToggle(def.field)} sx={{ mt: 0.5 }}>
-            {clearing ? 'Silmekten vazgeç' : `Kayıtlı ${def.label.toLocaleLowerCase('tr')} bilgisini sil`}
+            {clearing ? t('Silmekten vazgeç') : t('Kayıtlı {alan} bilgisini sil', { alan: def.label.toLocaleLowerCase('tr') })}
           </Button>
         )}
       </Box>
@@ -70,7 +71,7 @@ const FieldInput = memo(function FieldInput({ def, value, dense, stored, clearin
   if (def.kind === 'select') {
     return (
       <TextField {...common} select onChange={(e) => set(e.target.value)}>
-        <MenuItem value="">Belirtilmedi</MenuItem>
+        <MenuItem value="">{t('Belirtilmedi')}</MenuItem>
         {Object.entries(def.options ?? {}).map(([k, label]) => (
           <MenuItem key={k} value={k}>
             {label}
@@ -83,7 +84,7 @@ const FieldInput = memo(function FieldInput({ def, value, dense, stored, clearin
     const known = COUNTRIES.some((c) => c.code === value);
     return (
       <TextField {...common} select onChange={(e) => set(e.target.value)}>
-        <MenuItem value="">Belirtilmedi</MenuItem>
+        <MenuItem value="">{t('Belirtilmedi')}</MenuItem>
         {!known && value && <MenuItem value={value}>{value}</MenuItem>}
         {COUNTRIES.map((c) => (
           <MenuItem key={c.code} value={c.code}>

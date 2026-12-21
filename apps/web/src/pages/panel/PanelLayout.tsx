@@ -97,6 +97,8 @@ import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
 import DownloadForOfflineIcon from '@mui/icons-material/DownloadForOfflineOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import QrCodeIcon from '@mui/icons-material/QrCode2';
+import SchoolIcon from '@mui/icons-material/SchoolOutlined';
+import VolunteerActivismIcon from '@mui/icons-material/VolunteerActivismOutlined';
 import {
   Alert,
   AppBar,
@@ -152,7 +154,8 @@ import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
-import { usePanelLanguage } from './panelLanguage';
+import { LanguageDirection, useLanguage } from '../../i18n';
+import { LanguageMenu, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
 import { POS_PATHS } from '../../lib/posPanel';
@@ -322,6 +325,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW', section: 'Ekip' },
       { to: '/panel/belgeler', label: 'Belge takibi', icon: <FolderSharedIcon />, permission: 'PERSONNEL_VIEW', section: 'Ekip' },
+      { to: '/panel/egitim', label: 'Eğitimler', icon: <SchoolIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip' },
       { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests', section: 'Planlama' },
@@ -337,6 +341,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/personel-odemeleri', label: 'Personel ödemeleri', icon: <RequestPageIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
       { to: '/panel/tahmini-maas', label: 'Tahmini maaş', icon: <CalculateIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
+      { to: '/panel/prim-paylasimi', label: 'Prim paylaşımı', icon: <VolunteerActivismIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
       { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'], models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
@@ -484,6 +489,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/isletmeler', label: 'İşletme bilgileri', icon: <StoreIcon />, permission: 'BUSINESS_VIEW', models: SINGLE_ONLY, keywords: 'işletme şube adres vergi' },
       { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW', models: WITH_BRANCHES },
       { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW', models: WITH_BRANCHES },
+      { to: '/panel/sube-agi', label: 'Şube ağı', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW', models: WITH_BRANCHES },
       { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
       { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
       { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
@@ -574,8 +580,9 @@ function initials(name: string) {
 
 /** Onay kutusu rozeti: sayıyı kendi okur, böylece yanıt gelince yalnız rozet yeniden çizilir. */
 function ApprovalsBadge() {
+  const { t } = useLanguage();
   const total = useApprovalSummary(true).data?.total ?? 0;
-  return total > 0 ? <Badge badgeContent={total} color="error" aria-label={`${total} onay bekliyor`} sx={{ mr: 1.5 }} /> : null;
+  return total > 0 ? <Badge badgeContent={total} color="error" aria-label={t('{n} onay bekliyor', { n: total })} sx={{ mr: 1.5 }} /> : null;
 }
 
 export function PanelLayout() {
@@ -587,7 +594,9 @@ export function PanelLayout() {
   return (
     <ThemeProvider theme={theme}>
       {pos && <CssBaseline />}
-      <PanelShell pos={pos} />
+      <LanguageDirection>
+        <PanelShell pos={pos} />
+      </LanguageDirection>
     </ThemeProvider>
   );
 }
@@ -616,28 +625,31 @@ function PanelShell({ pos }: { pos: boolean }) {
     setCollapsed(v);
     writeCollapsed(menuScope, v);
   };
-  const { en, label, toggle } = usePanelLanguage(access?.membershipId);
-  const groups = en ? nav.groups.map((g) => ({
-    ...g, label: label(g.label), items: g.items.map((n) => ({ ...n, section: n.section && label(n.section), label: n.to === AI_PATH ? 'Assistant' : label(n.label) })),
-  })) : nav.groups;
+  usePanelLanguageSync(access);
+  const { t, language, dir } = useLanguage();
+  const en = language === 'en';
+  // Menü adları veri olarak durur (birçok ekip ekler); çizerken çevrilir.
+  const groups = useMemo(() => language === 'tr' ? nav.groups : nav.groups.map((g) => ({
+    ...g, label: t(g.label), items: g.items.map((n) => ({ ...n, section: n.section && t(n.section), label: t(n.label) })),
+  })), [nav.groups, language, t]);
   useRecentPages(menuScope, groups);
   const bubbleHidden = useBubbleHidden(menuScope);
   const hit = activeItem(groups, location.pathname, location.search);
-  const currentPage = hit && { label: hit.item.label, group: hit.item.section ? `${hit.group.label} › ${hit.item.section}` : hit.group.label, desc: en ? undefined : navDescription(hit.item) };
+  const currentPage = hit && { label: hit.item.label, group: hit.item.section ? `${hit.group.label} › ${hit.item.section}` : hit.group.label, desc: navDescription(hit.item) };
   const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
   const badges = { shiftRequests: waitingCount(shiftRequests.data) };
   const status = access?.account.status;
   const daysLeft = status === 'TRIAL' ? trialDaysLeft(access?.account.trialEndsAt) : null;
   const onBillingPage = location.pathname === '/panel/abonelik';
 
-  const posGroup = pos && groups.find(g => g.label === label(POS_NAV_GROUP.label));
+  const posGroup = pos && groups.find(g => g.label === t(POS_NAV_GROUP.label));
   const badgeFor = (n: NavItem) =>
     n.badge === 'approvals' ? (
       <ApprovalsBadge />
     ) : n.badge === 'releaseNotes' ? (
       <ReleaseNotesBadge />
     ) : (
-      n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={`${badges[n.badge]} onay bekliyor`} sx={{ mr: 1.5 }} />
+      n.badge && badges[n.badge] > 0 && <Badge badgeContent={badges[n.badge]} color="error" aria-label={t('{n} onay bekliyor', { n: badges[n.badge] })} sx={{ mr: 1.5 }} />
     );
   const lockedMenu = nav.locked.length > 0 && (
           <List
@@ -647,7 +659,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             sx={{ mb: 1.5 }}
             subheader={
               <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.75, fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
-                {en ? 'Not in your plan' : 'Paketinizde yok'}
+                {t('Paketinizde yok')}
               </Typography>
             }
           >
@@ -657,38 +669,38 @@ function PanelShell({ pos }: { pos: boolean }) {
                 component={NavLink}
                 to={`${MODULES_PATH}?modul=${n.module}`}
                 onClick={() => setOpen(false)}
-                aria-label={`${MODULE_LABEL[n.module]}: paketinizde yok, ekleyin`}
+                aria-label={t('{modul}: paketinizde yok, ekleyin', { modul: t(MODULE_LABEL[n.module]) })}
                 sx={{ mb: 0.25, py: 0.6, color: 'text.secondary', '& .MuiListItemIcon-root': { color: 'text.secondary', opacity: 0.7 }, '& .MuiListItemIcon-root svg': { fontSize: 19 } }}
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>
-                <ListItemText primary={label(MODULE_LABEL[n.module])} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
+                <ListItemText primary={t(MODULE_LABEL[n.module])} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
                 <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'text.primary', border: '1px solid', borderColor: 'divider', borderRadius: 999, px: 1, py: 0.1 }}>
-                  {en ? 'Add' : 'Ekle'}
+                  {t('Ekle')}
                 </Box>
               </ListItemButton>
             ))}
           </List>
   );
   const mainMenu = (
-    <NavMenu groups={groups} en={en} badge={badgeFor} onNavigate={() => setOpen(false)} scope={menuScope} footer={lockedMenu || undefined} />
+    <NavMenu groups={groups} badge={badgeFor} onNavigate={() => setOpen(false)} scope={menuScope} footer={lockedMenu || undefined} />
   );
   const rail = desktop && collapsed;
 
   const drawer = rail ? (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', alignItems: 'center' }}>
       <Tooltip title={access?.account.name ?? ''} placement="right">
-        <IconButton onClick={(e) => setAccountMenu(e.currentTarget)} aria-label={en ? 'Switch account' : 'Hesap değiştir'} aria-haspopup="menu" sx={{ mt: 1.5, mb: 0.5 }}>
+        <IconButton onClick={(e) => setAccountMenu(e.currentTarget)} aria-label={t('Hesap değiştir')} aria-haspopup="menu" sx={{ mt: 1.5, mb: 0.5 }}>
           <Avatar variant="rounded" sx={{ width: 32, height: 32, fontSize: 13, bgcolor: 'info.main', color: 'info.contrastText' }}>{initials(access?.account.name ?? '?')}</Avatar>
         </IconButton>
       </Tooltip>
       <Divider flexItem />
-      <NavRail groups={groups} en={en} badge={badgeFor} onNavigate={() => setOpen(false)} />
+      <NavRail groups={groups} badge={badgeFor} onNavigate={() => setOpen(false)} />
     </Box>
   ) : (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', '@media (max-height: 530px)': { height: 'auto' } }}>
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ px: 2.5, py: 2 }}>
         <PanelIdentity />
-        {!desktop && <IconButton aria-label={en ? 'Close menu' : 'Menüyü kapat'} onClick={() => setOpen(false)}><CloseIcon /></IconButton>}
+        {!desktop && <IconButton aria-label={t('Menüyü kapat')} onClick={() => setOpen(false)}><CloseIcon /></IconButton>}
       </Stack>
       <Box sx={{ px: 1.5, pb: 1 }}>
         <Button
@@ -701,7 +713,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           aria-controls={accountMenu ? 'panel-accounts' : undefined}
           sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left', px: 1.5, py: 1,
             bgcolor: theme.palette.ds.surface2, '&:hover, &[aria-expanded="true"]': { borderColor: 'info.main' } }}
-          aria-label={en ? 'Switch account' : 'Hesap değiştir'}
+          aria-label={t('Hesap değiştir')}
         >
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="body2" component="div" fontWeight={600} noWrap title={access?.account.name}>
@@ -724,7 +736,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           <ListItemIcon>
             <PhoneIphoneIcon />
           </ListItemIcon>
-          <ListItemText primary={en ? 'Mobile view' : 'Mobil görünüm'} secondary={en ? 'Staff screen' : 'Personel ekranı'} />
+          <ListItemText primary={t('Mobil görünüm')} secondary={t('Personel ekranı')} />
         </ListItemButton>
       </List>
     </Box>
@@ -734,9 +746,10 @@ function PanelShell({ pos }: { pos: boolean }) {
     <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
       <Drawer
         variant={desktop ? 'permanent' : 'temporary'}
+        anchor={dir === 'rtl' ? 'right' : 'left'}
         open={desktop || open}
         onClose={() => setOpen(false)}
-        sx={{ width: desktop ? (rail ? RAIL : drawerWidth) : undefined, flexShrink: 0, '& .MuiDrawer-paper': { width: rail ? RAIL : drawerWidth, maxWidth: '92vw', bgcolor: 'background.paper', boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider', overflowX: 'hidden' } }}
+        sx={{ width: desktop ? (rail ? RAIL : drawerWidth) : undefined, flexShrink: 0, '& .MuiDrawer-paper': { width: rail ? RAIL : drawerWidth, maxWidth: '92vw', bgcolor: 'background.paper', boxSizing: 'border-box', borderRight: dir === 'rtl' ? 0 : '1px solid', borderLeft: dir === 'rtl' ? '1px solid' : 0, borderColor: 'divider', overflowX: 'hidden' } }}
       >
         {drawer}
       </Drawer>
@@ -745,26 +758,25 @@ function PanelShell({ pos }: { pos: boolean }) {
           <Toolbar sx={{ px: { xs: 1, sm: 2 }, '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
             <IconButton edge="start" onClick={() => desktop ? collapse(!collapsed) : setOpen(true)}
               aria-expanded={desktop ? !collapsed : open}
-              aria-label={desktop && !collapsed ? (en ? 'Close menu' : 'Menüyü kapat') : (en ? 'Open menu' : 'Menüyü aç')} sx={{ ml: 0, mr: { xs: 0, sm: 1 } }}>
+              aria-label={desktop && !collapsed ? t('Menüyü kapat') : t('Menüyü aç')} sx={{ ml: 0, mr: { xs: 0, sm: 1 } }}>
               <MenuIcon />
             </IconButton>
             {desktop && <ShellCrumbs groups={groups} access={access} />}
             {/* 360–419 px'te üst çubuk dolu: sayfa turu orada yardım menüsünden açılır. */}
-            {!compactTools && <PageGuideChip access={access} en={en} compact={!desktop} groups={nav.groups} />}
+            {!compactTools && <PageGuideChip access={access} compact={!desktop} groups={nav.groups} />}
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }} noWrap>
               {!phone && access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
-            <SearchButton compact={!desktop || (tablet && !collapsed)} en={en} />
-            {!compactTools && <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
-              aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>}
-            <HelpMenuButton access={access} en={en} bubbleHidden={bubbleHidden && !pos} onShowBubble={() => writeBubbleHidden(menuScope, false)} groups={nav.groups} />
+            <SearchButton compact={!desktop || (tablet && !collapsed)} />
+            {!compactTools && <LanguageMenu access={access} />}
+            <HelpMenuButton access={access} bubbleHidden={bubbleHidden && !pos} onShowBubble={() => writeBubbleHidden(menuScope, false)} groups={nav.groups} />
             {!compactTools && <ColorModeButton />}
             <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
               <NotificationBell variant="panel" />
             </Box>
             <Tooltip title={user?.fullName ?? ''}>
-              <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label={en ? 'User menu' : 'Kullanıcı menüsü'}>
+              <IconButton onClick={(e) => setUserMenu(e.currentTarget)} aria-label={t('Kullanıcı menüsü')}>
                 <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 13 }}>{initials(user?.fullName ?? '?')}</Avatar>
               </IconButton>
             </Tooltip>
@@ -779,12 +791,12 @@ function PanelShell({ pos }: { pos: boolean }) {
               owner && access?.account.statusReason === 'CLOSING' ? (
                 location.pathname === '/panel/gizlilik' ? undefined : (
                   <Button color="inherit" size="small" component={NavLink} to="/panel/gizlilik">
-                    Kapatmayı geri al
+                    {t('Kapatmayı geri al')}
                   </Button>
                 )
               ) : owner && access?.account.statusReason !== 'MANUAL' && !onBillingPage ? (
                 <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
-                  Aboneliğe git
+                  {t('Aboneliğe git')}
                 </Button>
               ) : undefined
             }
@@ -798,11 +810,11 @@ function PanelShell({ pos }: { pos: boolean }) {
             square
             action={
               <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
-                Abone ol
+                {t('Abone ol')}
               </Button>
             }
           >
-            {daysLeft === 0 ? 'Deneme süreniz bugün bitiyor.' : `Deneme sürenizin bitmesine ${daysLeft} gün var.`} Abone olursanız kalan deneme günleri kaybolmaz.
+            {daysLeft === 0 ? t('Deneme süreniz bugün bitiyor.') : t('Deneme sürenizin bitmesine {n} gün var.', { n: daysLeft })} {t('Abone olursanız kalan deneme günleri kaybolmaz.')}
           </Alert>
         )}
         <EmailVerifyBanner />
@@ -861,7 +873,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           <ListItemIcon>
             <SwapHorizIcon fontSize="small" />
           </ListItemIcon>
-          {en ? 'All accounts' : 'Bütün hesaplar'}
+          {t('Bütün hesaplar')}
         </MenuItem>
       </Menu>
       <Menu anchorEl={userMenu} open={!!userMenu} onClose={() => setUserMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
@@ -877,7 +889,7 @@ function PanelShell({ pos }: { pos: boolean }) {
         <Divider />
         <Box sx={{ px: 2, py: 1.25, minWidth: 260 }}>
           <ColorModeSwitch />
-          {compactTools && <Button onClick={toggle}>{en ? 'Menu language · Türkçe' : 'Menü dili · English'}</Button>}
+          {compactTools && <LanguageMenu access={access} wide />}
           {userMenu && location.pathname !== AI_PATH && can(access, 'AI_USE') && (
             <Box sx={{ mt: 1, maxWidth: 310 }}><ConversationEstimate /></Box>
           )}
@@ -892,7 +904,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           <ListItemIcon>
             <AccountCircleIcon fontSize="small" />
           </ListItemIcon>
-          {en ? 'My account' : 'Hesabım'}
+          {t('Hesabım')}
         </MenuItem>
         {can(access, 'SUPPORT_CREATE') && (
           <MenuItem
@@ -904,7 +916,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             <ListItemIcon>
               <SupportAgentIcon fontSize="small" />
             </ListItemIcon>
-            {en ? 'Contact support' : 'Destek talebi aç'}
+            {t('Destek talebi aç')}
           </MenuItem>
         )}
         <MenuItem
@@ -916,7 +928,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           <ListItemIcon>
             <FolderSharedIcon fontSize="small" />
           </ListItemIcon>
-          {en ? 'My file' : 'Dosyam'}
+          {t('Dosyam')}
         </MenuItem>
         <MenuItem
           onClick={() => {
@@ -928,7 +940,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           <ListItemIcon>
             <LogoutIcon fontSize="small" />
           </ListItemIcon>
-          {en ? 'Sign out' : 'Çıkış yap'}
+          {t('Çıkış yap')}
         </MenuItem>
       </Menu>
     </Box>

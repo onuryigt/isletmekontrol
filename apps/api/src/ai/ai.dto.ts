@@ -89,7 +89,7 @@ export class InvoiceDraftQueryDto {
 export class UsageQueryDto {
   @IsOptional() @Matches(DAY, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY, DAY_MSG) to?: string;
-  @IsOptional() @IsIn(['MONTHLY_GRANT', 'USAGE', 'ADJUSTMENT', 'EXPIRY']) kind?: 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY';
+  @IsOptional() @IsIn(['MONTHLY_GRANT', 'USAGE', 'ADJUSTMENT', 'EXPIRY', 'PURCHASE']) kind?: 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE';
   @IsOptional() @IsIn(['ASSISTANT', 'DOCUMENT', 'SHIFT_EXPLAIN', 'INVOICE_READ']) feature?: 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
   @IsOptional() @IsUUID() membershipId?: string;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';

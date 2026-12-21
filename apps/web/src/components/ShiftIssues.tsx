@@ -7,6 +7,7 @@ import type { ShiftAlternative } from '../api/types';
 import { useDs } from '../design/ds';
 import { hoursText, issueLabel, type ShownIssue } from '../lib/shiftIssues';
 import { ErrorAlert } from './common';
+import { t } from '../i18n';
 
 /**
  * Engel ya da uyarı kutusu: başlık, altında her sorun kendi satırında
@@ -61,8 +62,8 @@ export function ShiftAlternatives({ title, people, onPick }: { title: string; pe
       </Typography>
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
         {people.map((p) => {
-          const week = p.weekMinutes ? `bu hafta ${hoursText(p.weekMinutes)}` : 'bu hafta vardiyası yok';
-          const note = p.warnings.length ? `${p.warnings.length} uyarı` : null;
+          const week = p.weekMinutes ? t('bu hafta {saat}', { saat: hoursText(p.weekMinutes) }) : t('bu hafta vardiyası yok');
+          const note = p.warnings.length ? t('{length} uyarı', { length: p.warnings.length }) : null;
           return (
             <Chip
               key={p.membershipId}
@@ -71,7 +72,7 @@ export function ShiftAlternatives({ title, people, onPick }: { title: string; pe
               color={p.warnings.length ? 'warning' : 'default'}
               label={`${p.personName} · ${note ?? week}`}
               title={[p.roleName, week, ...p.warnings.map((w) => w.message)].join('\n')}
-              aria-label={`${p.personName} kişisine ver (${[p.roleName, week, note].filter(Boolean).join(', ')})`}
+              aria-label={t('{personName} kişisine ver ({join})', { personName: p.personName, join: [p.roleName, week, note].filter(Boolean).join(', ') })}
               onClick={() => onPick(p.membershipId)}
             />
           );
@@ -88,18 +89,18 @@ export function ShiftAlternatives({ title, people, onPick }: { title: string; pe
 export function ShiftWarningDialog(props: { issues: ShownIssue[] | null; busy?: boolean; error?: unknown; onConfirm(): void; onClose(): void }) {
   return (
     <Dialog open={!!props.issues} onClose={props.onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Bu vardiyada uyarı var</DialogTitle>
+      <DialogTitle>{t('Bu vardiyada uyarı var')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
-        <ShiftIssueBox tone="warn" title="Kaydetmeden önce bakın" issues={props.issues ?? []} />
+        <ShiftIssueBox tone="warn" title={t('Kaydetmeden önce bakın')} issues={props.issues ?? []} />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          Yine de kaydederseniz vardiya bu haliyle yazılır.
+          {t('Yine de kaydederseniz vardiya bu haliyle yazılır.')}
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={props.onConfirm} disabled={props.busy}>
-          Yine de kaydet
+          {t('Yine de kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

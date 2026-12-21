@@ -294,7 +294,7 @@ describe('cari ve fatura menüsü', () => {
   };
 
   it('yalnızca fatura giren kişi menüyü görür; izni olmayan görmez', () => {
-    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Satış faturaları', 'Alış faturaları', 'Tedarikçiler', 'Müşteri işletmeler', 'Cari mutabakat', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'Etiketler', 'Anlaşmalı şirketler']);
+    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Satış faturaları', 'Alış faturaları', 'Tedarikçiler', 'Müşteri işletmeler', 'Cari mutabakat', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'Toplu fatura okuma', 'Etiketler', 'Anlaşmalı şirketler']);
     expect(group({ ...staffAccess(), modules: { FINANCE: true } } as MyAccess)).toBeUndefined();
   });
 

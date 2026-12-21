@@ -3,6 +3,7 @@ import { Box, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
 import { useDs } from '../design/ds';
+import { t } from '../i18n';
 
 /** Tarayıcının çevrim içi durumunu izler. */
 export function useOnline(): boolean {
@@ -31,7 +32,7 @@ export function OfflineBanner() {
   return (
     <Box role="alert" sx={{ display: 'flex', gap: 1, alignItems: 'center', px: 2, py: 1.25, bgcolor: ds.warnSoft, color: ds.ink, borderBottom: `1px solid ${ds.line}` }}>
       <CloudOffIcon fontSize="small" sx={{ color: ds.warn }} aria-hidden />
-      <Typography variant="body2">İnternet bağlantısı yok. Giriş, çıkış ve mola bağlantı gelince kaydedilebilir.</Typography>
+      <Typography variant="body2">{t('İnternet bağlantısı yok. Giriş, çıkış ve mola bağlantı gelince kaydedilebilir.')}</Typography>
     </Box>
   );
 }

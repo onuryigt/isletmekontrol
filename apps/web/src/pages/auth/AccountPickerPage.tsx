@@ -9,15 +9,17 @@ import { EmptyState, ErrorAlert } from '../../components/common';
 import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '../../components/PhoneVerification';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
+import { t, tx, useLanguage } from '../../i18n';
 
 const STATUS: Record<AccountStatus, { label: string; color: 'default' | 'success' | 'warning' | 'error' | 'info' }> = {
-  TRIAL: { label: 'Deneme', color: 'info' },
-  ACTIVE: { label: 'Etkin', color: 'success' },
-  READ_ONLY: { label: 'Salt okunur', color: 'warning' },
-  SUSPENDED: { label: 'Askıda', color: 'error' },
+  TRIAL: { label: tx('Deneme'), color: 'info' },
+  ACTIVE: { label: tx('Etkin'), color: 'success' },
+  READ_ONLY: { label: tx('Salt okunur'), color: 'warning' },
+  SUSPENDED: { label: tx('Askıda'), color: 'error' },
 };
 
 export function AccountPickerPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { accounts, user, selectAccount, logout } = useSession();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -28,11 +30,11 @@ export function AccountPickerPage() {
   }
 
   return (
-    <AuthShell title="Hesap seçin" subtitle={user ? `${user.fullName}, hangi hesapla devam etmek istersiniz?` : undefined} wide>
+    <AuthShell title={t('Hesap seçin')} subtitle={user ? `${user.fullName}, hangi hesapla devam etmek istersiniz?` : undefined} wide>
       {accounts.length === 0 ? (
         <EmptyState
-          title="Henüz bir hesaba üye değilsiniz"
-          text="Kendi işletmeniz için yeni bir hesap açabilir ya da sizi davet eden kişiden bağlantı isteyebilirsiniz."
+          title={t('Henüz bir hesaba üye değilsiniz')}
+          text={t('Kendi işletmeniz için yeni bir hesap açabilir ya da sizi davet eden kişiden bağlantı isteyebilirsiniz.')}
         />
       ) : (
         <Stack spacing={1.5}>
@@ -48,7 +50,7 @@ export function AccountPickerPage() {
                       {a.role.name}
                     </Typography>
                   </Stack>
-                  <Chip size="small" label={STATUS[a.status].label} color={STATUS[a.status].color} variant="outlined" />
+                  <Chip size="small" label={t(STATUS[a.status].label)} color={STATUS[a.status].color} variant="outlined" />
                   {a.status !== 'SUSPENDED' && <ChevronRightIcon color="action" />}
                 </Stack>
               </CardActionArea>
@@ -58,10 +60,10 @@ export function AccountPickerPage() {
       )}
       <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 3 }} justifyContent="space-between">
         <Button startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-          Yeni hesap aç
+          {t('Yeni hesap aç')}
         </Button>
         <Button color="inherit" onClick={logout}>
-          Çıkış yap
+          {t('Çıkış yap')}
         </Button>
       </Stack>
       <NewAccountDialog open={creating} onClose={() => setCreating(false)} onCreated={choose} />
@@ -112,16 +114,15 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Yeni hesap aç</DialogTitle>
+        <DialogTitle>{t('Yeni hesap aç')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={error} />
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Ayrı bir firma için ayrı hesap açın. Hesaplar birbirinin verisini görmez. Ücretsiz deneme kişi ve telefon numarası başına bir
-            kez verilir; daha önce deneme kullandıysanız yeni hesap abone olunca açılır.
+            {t('Ayrı bir firma için ayrı hesap açın. Hesaplar birbirinin verisini görmez. Ücretsiz deneme kişi ve telefon numarası başına bir kez verilir; daha önce deneme kullandıysanız yeni hesap abone olunca açılır.')}
           </Typography>
           <Stack spacing={2}>
             {needsPhone && (
-              <TextField label="Cep telefonu" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <TextField label={t('Cep telefonu')} type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
             )}
             {mustVerify && (
               <PhoneCodeInput
@@ -132,14 +133,14 @@ export function NewAccountDialog({ open, onClose, onCreated }: { open: boolean; 
                 send={() => api.post<PhoneCodeSent>('/me/phone/code', { phone: phone.trim(), purpose: 'NEW_ACCOUNT' }, { account: false })}
               />
             )}
-            <TextField label="Hesap (firma) adı" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
-            <TextField label="İlk işletmenin adı" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+            <TextField label={t('Hesap (firma) adı')} value={accountName} onChange={(e) => setAccountName(e.target.value)} />
+            <TextField label={t('İlk işletmenin adı')} value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy || accountName.trim().length < 2 || businessName.trim().length < 2}>
-            Hesabı aç
+            {t('Hesabı aç')}
           </Button>
         </DialogActions>
       </form>

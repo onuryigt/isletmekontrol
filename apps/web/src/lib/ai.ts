@@ -11,7 +11,7 @@ export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-u
 
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 export type AiFeature = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
-export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY';
+export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE';
 
 export interface AiModel {
   key: string;
@@ -274,6 +274,7 @@ export const KIND_LABEL: Record<AiCreditKind, string> = {
   USAGE: 'Kullanım',
   ADJUSTMENT: 'Düzeltme',
   EXPIRY: 'Süresi dolan',
+  PURCHASE: 'Satın alınan paket',
 };
 
 // ---------------------------------------------------------------------------

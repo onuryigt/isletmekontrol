@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { effectiveLanguage } from '../accounts/languages';
 import { Access } from '../access/access';
 import { provisionAccount } from '../accounts/provision';
 import { effectiveAccountState } from '../billing/account-state';
@@ -159,11 +160,12 @@ export class AuthService {
   }
 
   async myAccess(access: Access) {
-    const { account, role } = await this.db.run(access, async (tx) => ({
+    const { account, role, own } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
       }),
+      own: await tx.membership.findUnique({ where: { id: access.membershipId }, select: { language: true } }),
       role: await tx.role.findUnique({
         where: { id: access.roleId },
         select: { id: true, name: true, isOwner: true },
@@ -173,6 +175,9 @@ export class AuthService {
       account: account && withEffectiveStatus(account),
       role,
       membershipId: access.membershipId,
+      /** Panel dili: kişinin kendi seçimi (boşsa hesabın varsayılanı) ve sonuç. */
+      myLanguage: own?.language ?? null,
+      language: account ? effectiveLanguage(account, own?.language) : 'tr',
       permissions: access.permissionMap(),
       /** Kişiye özel izin istisnalarıyla değişen izinler (54. aşama). */
       overrides: access.overrideMap(),

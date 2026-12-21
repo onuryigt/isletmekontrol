@@ -9,14 +9,15 @@ import { useState } from 'react';
 
 import { saveBlob } from '../../lib/download';
 import { buildCsv, buildXlsx, type ExportTable, fileNameOf, printHtml } from './exportTable';
+import { t as translate, tx } from '../../i18n';
 
 export type ExportFormat = 'xlsx' | 'csv' | 'pdf' | 'print';
 
 const ITEMS: { format: ExportFormat; label: string; hint: string }[] = [
-  { format: 'xlsx', label: 'Excel', hint: '.xlsx dosyası' },
-  { format: 'csv', label: 'CSV', hint: 'Noktalı virgülle ayrılmış' },
-  { format: 'pdf', label: 'PDF', hint: 'Yazdırma penceresinde "PDF olarak kaydet"' },
-  { format: 'print', label: 'Yazdır', hint: 'Sade tablo sayfası' },
+  { format: 'xlsx', label: tx('Excel'), hint: tx('.xlsx dosyası') },
+  { format: 'csv', label: 'CSV', hint: tx('Noktalı virgülle ayrılmış') },
+  { format: 'pdf', label: 'PDF', hint: tx('Yazdırma penceresinde "PDF olarak kaydet"') },
+  { format: 'print', label: tx('Yazdır'), hint: tx('Sade tablo sayfası') },
 ];
 
 /** Yazdırma sayfasını gizli bir çerçevede açar; açılır pencere engelinden etkilenmez. */
@@ -60,7 +61,7 @@ export function ExportMenu({
   table,
   formats = ['xlsx', 'csv', 'pdf', 'print'],
   disabled,
-  label = 'Dışa aktar',
+  label = translate('Dışa aktar'),
 }: {
   /** Menü açılınca çağrılır; ekrandaki süzülmüş satırları verir. */
   table: () => ExportTable;
@@ -92,7 +93,7 @@ export function ExportMenu({
               exportTable(table(), i.format);
             }}
           >
-            <ListItemText primary={i.label} secondary={i.hint} />
+            <ListItemText primary={translate(i.label)} secondary={translate(i.hint)} />
           </MenuItem>
         ))}
       </Menu>
