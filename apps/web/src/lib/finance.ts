@@ -571,6 +571,17 @@ export interface ExpenseChartReport {
   /** s-finans: gelirin kaynağa göre toplamı (cari tahsilatı ciroya dahil değil). */
   revenueSources?: { till: number; manual: number; collection: number };
   revenueSourceLabels?: { till: string; manual: string; collection: string };
+  /** k4-muhasebe 41: önceki eş uzunluktaki dönem ve kaynak bazında değişim (sunucu hesaplar). */
+  previousRange?: { from: string; to: string };
+  revenueSourceChanges?: Record<'till' | 'manual' | 'collection' | 'total', SourceChange>;
+}
+
+/** Önceki döneme göre değişim; `pct` önceki dönem sıfırsa null. */
+export interface SourceChange {
+  current: number;
+  previous: number;
+  diff: number;
+  pct: number | null;
 }
 
 export interface ClosingExpensesReport {
