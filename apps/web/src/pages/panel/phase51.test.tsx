@@ -38,7 +38,9 @@ describe('komut paleti', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const dialog = await screen.findByRole('dialog', { name: 'Komut paleti' });
     const input = within(dialog).getByRole('combobox', { name: 'Komut paletinde ara' });
-    expect(within(dialog).getByText('Sık kullanılanlar')).toBeInTheDocument();
+    // Kabuk: boş aramada az önce açılan sayfa (Kişiler) "Son açılanlar"da gelir.
+    expect(within(dialog).getByText('Son açılanlar')).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('option')[0]).toHaveTextContent('Kişiler');
 
     await user.type(input, 'puan');
     expect(within(dialog).getAllByRole('option')[0]).toHaveTextContent('Puantaj');

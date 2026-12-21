@@ -1,6 +1,26 @@
 import { useState } from 'react';
 
 const english: Record<string, string> = {
+  // Kabuk: menü grupları ve alt başlıklar.
+  "QR menü": "QR menu",
+  "Muhasebe": "Accounting",
+  "Yapay zekâ ve entegrasyonlar": "AI and integrations",
+  "Yardım ve destek": "Help and support",
+  "Rapor merkezi": "Report hub",
+  "Ekip": "Team",
+  "Planlama": "Planning",
+  "Mesai": "Attendance",
+  "İzin ve görev": "Leave and tasks",
+  "Ücret ve prim": "Pay and bonuses",
+  "İletişim": "Communication",
+  "Günlük işler": "Daily work",
+  "Tanımlar": "Definitions",
+  "Hareket ve tüketim": "Movements and usage",
+  "Satış": "Sales",
+  "Finans": "Finance",
+  "Çalışan": "Staff",
+  "Müşteri": "Customers",
+  "Operasyon": "Operations",
   "Genel": "General",
   "Genel bakış": "Overview",
   "Raporlar": "Reports",
