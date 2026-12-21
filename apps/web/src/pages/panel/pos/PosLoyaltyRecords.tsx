@@ -35,6 +35,9 @@ interface Row {
   visitCount?: number;
   lastVisitAt?: string | null;
   archivedAt?: string | null;
+  frozenAt?: string | null;
+  frozenReason?: string | null;
+  campaignReady?: boolean;
   posWallet?: { email: string | null; verifiedAt: string | null; consentAt: string | null };
 }
 interface ProductRow { itemId: string | null; name: string; category: string | null; quantity: number; uses: number; discount: number }
@@ -54,6 +57,7 @@ const headers = {
 const searchLabel: Record<string, string> = {
   tickets: 'Adisyon no veya müşteri', cards: 'Ad, telefon, kod veya izinli e-posta', history: 'Müşteri adı veya telefon',
 };
+const EXPORT_NAME: Record<string, string> = { cards: 'sadakat-kartlari', tickets: 'sadakat-adisyonlari', history: 'sadakat-hareketleri' };
 const rangeLabel: Record<string, string> = { cards: 'Kayıt tarihi', products: 'Ödeme tarihi' };
 const empty: Record<string, string> = {
   products: 'Seçilen aralıkta sadakatle indirim uygulanmış ürün yok.',
@@ -70,6 +74,13 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
   const [selected, select] = useState<Row | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; row: Row } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportMenu, setExportMenu] = useState<HTMLElement | null>(null);
+  const [freezing, setFreezing] = useState<Row | null>(null);
+  const [notice, setNotice] = useState('');
+  const verify = useAccountMutation((api, row: Row) => api.post<{ sent: boolean; status: string; retryAfterSec?: number }>('/pos-admin/loyalty/control/verify-email', { businessId, memberId: row.id }),
+    ['pos-loyalty-records']);
+  const unfreeze = useAccountMutation((api, row: Row) => api.post('/pos-admin/loyalty/control/members/' + row.id + '/unfreeze', { businessId }),
+    ['pos-loyalty-records', 'pos-loyalty-control', 'loyalty-members']);
   const [exportError, setExportError] = useState<unknown>(null);
   const archive = useAccountMutation((api, row: Row) => api.post('/loyalty/members/' + row.id + (row.archivedAt ? '/restore' : '/archive')),
     ['pos-loyalty-records', 'pos-loyalty', 'loyalty-members']);
@@ -80,19 +91,21 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
   const range = useMemo(() => presetRange(preset), [preset]);
   const query = { businessId, view, ...filters, ...range, ...(cards ? order : {}) };
   const path = '/pos-admin/loyalty/records' + financeQs(query);
-  const records = useQuery({ queryKey: ['pos-loyalty-records', accountId, path], queryFn: () => api.get<{ items: Row[] } & Partial<ProductReport>>(path) });
+  const records = useQuery({ queryKey: ['pos-loyalty-records', accountId, path], queryFn: () => api.get<{ items: Row[]; verifyEmail?: boolean } & Partial<ProductReport>>(path) });
   const rows = records.data?.items ?? [];
   const set = (patch: Partial<typeof filters>) => setFilters({ ...filters, ...patch, offset: 0 });
   const sortBy = (sort: Sort) => {
     setOrder(order.sort === sort ? { sort, dir: order.dir === 'asc' ? 'desc' : 'asc' } : { sort, dir: sort === 'name' ? 'asc' : 'desc' });
     set({});
   };
-  async function download() {
+  async function download(format: 'xlsx' | 'csv') {
+    setExportMenu(null);
     setExporting(true);
     setExportError(null);
     try {
       const { offset: _offset, ...rest } = query as typeof query & { offset?: number };
-      saveBlob((await api.download('/pos-admin/loyalty/records/export' + financeQs(rest), 'sadakat-kartlari.csv')).blob, 'sadakat-kartlari.csv');
+      const name = EXPORT_NAME[view] + '.' + format;
+      saveBlob((await api.download('/pos-admin/loyalty/records/export' + financeQs({ ...rest, format }), name)).blob, name);
     } catch (e) {
       setExportError(e);
     } finally {
@@ -101,8 +114,9 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
   }
   const cells = (r: Row) => {
     if (cards) return [r.name, r.code, r.balance, r.visitCount ?? 0, r.lastVisitAt ? fmtDay(r.lastVisitAt) : '—',
-      r.posWallet?.email ? r.posWallet.email + (r.posWallet.verifiedAt ? ' ✓' : ' · Doğrulanmadı') : '—', r.posWallet?.consentAt ? 'Var' : 'Yok',
-      r.archivedAt ? 'Arşivde' : 'Etkin', r.createdAt ? fmtDay(r.createdAt) : '—',
+      r.posWallet?.email ? r.posWallet.email + (r.posWallet.verifiedAt ? ' · Doğrulandı' : ' · Doğrulanmadı') : '—',
+      r.posWallet?.consentAt ? (r.campaignReady === false ? 'Var · doğrulama bekliyor' : 'Var') : 'Yok',
+      r.archivedAt ? 'Arşivde' : r.frozenAt ? <Box component="span" title={r.frozenReason ?? undefined}>Dondurulmuş</Box> : 'Etkin', r.createdAt ? fmtDay(r.createdAt) : '—',
       <Stack direction="row">
         {!r.archivedAt && <Button onClick={() => select(r)}>{r.posWallet ? 'Düzenle' : 'Cüzdana kaydet'}</Button>}
         <Button aria-haspopup="menu" aria-label={r.name + ' kart işlemleri'} onClick={(e) => setMenu({ anchor: e.currentTarget, row: r })}>⋮</Button>
@@ -146,12 +160,25 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
           <MenuItem value="">Defter hareketleri</MenuItem>
           {['PENDING', 'SUCCESS', 'REJECTED', 'REVERSED'].map((s) => <MenuItem key={s} value={s}>{labels[s]}</MenuItem>)}
         </TextField>}
-        {cards && <Button variant="outlined" startIcon={<DownloadIcon />} disabled={exporting} onClick={download}>Dışa aktar (Excel)</Button>}
+        {!products && <Button variant="outlined" startIcon={<DownloadIcon />} disabled={exporting} aria-haspopup="menu" onClick={(e) => setExportMenu(e.currentTarget)}>Dışa aktar</Button>}
       </Stack>
-      {cards && <Typography variant="body2" color="text.secondary">Dosyaya e-posta yalnız kampanya izni veren üyeler için yazılır.</Typography>}
-      <ErrorAlert error={records.error ?? archive.error ?? exportError} />
+      <Menu anchorEl={exportMenu} open={!!exportMenu} onClose={() => setExportMenu(null)}>
+        <MenuItem onClick={() => download('xlsx')}>Excel (.xlsx)</MenuItem>
+        <MenuItem onClick={() => download('csv')}>CSV</MenuItem>
+      </Menu>
+      {cards && <Typography variant="body2" color="text.secondary">Dosyaya e-posta yalnız kampanya izni veren{records.data?.verifyEmail ? ' ve adresini doğrulayan' : ''} üyeler için yazılır.</Typography>}
+      {notice && <Alert severity="info" onClose={() => setNotice('')}>{notice}</Alert>}
+      <ErrorAlert error={records.error ?? archive.error ?? exportError ?? verify.error ?? unfreeze.error} />
       <Menu anchorEl={menu?.anchor} open={!!menu} onClose={() => setMenu(null)}>
         {menu && !menu.row.archivedAt && <MenuItem onClick={() => { select(menu.row); setMenu(null); }}>Cüzdanı düzenle</MenuItem>}
+        {menu && menu.row.posWallet?.email && !menu.row.posWallet.verifiedAt && <MenuItem disabled={verify.isPending} onClick={() => {
+          const row = menu.row;
+          setMenu(null);
+          verify.mutate(row, { onSuccess: (r) => setNotice(verifyText(r.status, r.retryAfterSec)) });
+        }}>Doğrulama bağlantısı gönder</MenuItem>}
+        {menu && !menu.row.archivedAt && (menu.row.frozenAt
+          ? <MenuItem disabled={unfreeze.isPending} onClick={() => { unfreeze.mutate(menu.row); setMenu(null); }}>Dondurmayı kaldır</MenuItem>
+          : <MenuItem onClick={() => { setFreezing(menu.row); setMenu(null); }}>Hesabı dondur</MenuItem>)}
         {menu && <MenuItem disabled={archive.isPending} onClick={() => { archive.mutate(menu.row); setMenu(null); }}>
           {menu.row.archivedAt ? 'Kartı etkinleştir' : 'Kartı arşivle'}
         </MenuItem>}
@@ -173,6 +200,7 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
         <Button disabled={rows.length <= 50} onClick={() => setFilters({ ...filters, offset: filters.offset + 50 })}>Sonraki</Button>
       </Box>}
     </Stack>
+    {freezing && <Freeze row={freezing} businessId={businessId} close={() => setFreezing(null)} />}
     {selected && (cards ? <Wallet row={selected} businessId={businessId} close={() => select(null)} /> : (
       <Dialog open onClose={() => select(null)}>
         <DialogTitle>Adisyon #{selected.number} · {labels[selected.status]}</DialogTitle>
@@ -210,10 +238,41 @@ function Products({ report }: { report?: ProductReport }) {
   </TableContainer>;
 }
 
+/** Doğrulama gönderiminin sonucu (sunucunun durum kodundan). */
+export function verifyText(status: string, retryAfterSec?: number) {
+  return ({
+    sent: 'Doğrulama bağlantısı e-postaya gönderildi. Üye bağlantıyı açınca adres doğrulanmış sayılır.',
+    already: 'Adres zaten doğrulanmış.',
+    cooldown: `Bağlantı az önce gönderildi; ${retryAfterSec ?? 60} saniye sonra yeniden deneyin.`,
+    failed: 'Doğrulama iletisi gönderilemedi. Posta ayarlarını kontrol edip yeniden deneyin.',
+  } as Record<string, string>)[status] ?? '';
+}
+
+function Freeze({ row, businessId, close }: { row: Row; businessId: string; close(): void }) {
+  const [reason, setReason] = useState('');
+  const save = useAccountMutation((api) => api.post('/pos-admin/loyalty/control/members/' + row.id + '/freeze', { businessId, reason: reason.trim() }),
+    ['pos-loyalty-records', 'pos-loyalty-control', 'loyalty-members']);
+  return <Dialog open onClose={close} fullWidth maxWidth="xs">
+    <DialogTitle>{row.name} · Hesabı dondur</DialogTitle>
+    <DialogContent>
+      <Stack spacing={1.5} sx={{ mt: 1 }}>
+        <Typography variant="body2">Dondurulan hesapta kasada puan kazanılmaz ve harcanmaz; bakiye korunur. İşlem denetim kaydına yazılır.</Typography>
+        <TextField autoFocus label="Neden" value={reason} onChange={(e) => setReason(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
+        <ErrorAlert error={save.error} />
+      </Stack>
+    </DialogContent>
+    <DialogActions>
+      <Button onClick={close}>İptal</Button>
+      <Button variant="contained" color="warning" disabled={reason.trim().length < 3 || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: close })}>Dondur</Button>
+    </DialogActions>
+  </Dialog>;
+}
+
 function Wallet({ row, businessId, close }: { row: Row; businessId: string; close(): void }) {
   const [email, setEmail] = useState(row.posWallet?.email ?? '');
   const [consent, allow] = useState(!!row.posWallet?.consentAt);
-  const save = useAccountMutation((api) => api.put('/pos-admin/loyalty/wallet', { businessId, memberId: row.id, email: email.trim() || null, consent }), ['pos-loyalty-records']);
+  const [result, setResult] = useState('');
+  const save = useAccountMutation((api) => api.put<{ saved: boolean; verification: string }>('/pos-admin/loyalty/wallet', { businessId, memberId: row.id, email: email.trim() || null, consent }), ['pos-loyalty-records']);
   return <Dialog open onClose={close}>
     <DialogTitle>{row.name} · Üye cüzdanı</DialogTitle>
     <DialogContent>
@@ -221,12 +280,15 @@ function Wallet({ row, businessId, close }: { row: Row; businessId: string; clos
         <TextField label="E-posta" type="email" value={email} onChange={(e) => { setEmail(e.target.value); allow(false); }} />
         <FormControlLabel label="Üye kampanya iletilerine izin verdi" control={<Checkbox checked={consent} disabled={!email.trim()} onChange={(_, v) => allow(v)} />} />
         <Alert severity="info">Adres değişince önceki izin ve doğrulama kaldırılır.</Alert>
+        {result && <Alert severity="success">{result}</Alert>}
         <ErrorAlert error={save.error} />
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>İptal</Button>
-      <Button variant="contained" onClick={() => save.mutate(undefined, { onSuccess: close })} disabled={save.isPending}>Kaydet</Button>
+      <Button onClick={close}>{result ? 'Kapat' : 'İptal'}</Button>
+      <Button variant="contained" disabled={save.isPending || !!result} onClick={() => save.mutate(undefined, {
+        onSuccess: (r) => { const text = verifyText(r.verification); if (text) setResult(text); else close(); },
+      })}>Kaydet</Button>
     </DialogActions>
   </Dialog>;
 }
