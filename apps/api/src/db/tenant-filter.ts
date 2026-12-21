@@ -390,6 +390,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosAccountingMapping: 'accountId',
   PosAccountingRun: 'accountId',
   PosAccountingTransfer: 'accountId',
+  // Kapanış turu (k-fatura): toplu fatura okuma.
+  InvoiceReadBatch: 'accountId',
+  InvoiceReadItem: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
