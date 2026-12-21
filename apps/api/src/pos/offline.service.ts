@@ -25,7 +25,7 @@ import { jobView } from './printing/print-queue.service';
 import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
-import { PosTicketsService, type TicketView } from './tickets.service';
+import { type DroppedNote, PosTicketsService, type TicketView } from './tickets.service';
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
@@ -47,6 +47,8 @@ export interface ReplayResult {
   ticket?: TicketView;
   /** ADD_ITEM: eklenen/birleşen üst kalemler (sırayla); tekrar gelen istekte de. */
   addedLineIds?: string[];
+  /** k5-kapanis (9): sunucunun ayıkladığı kapsam dışı hazır notlar (yalnız varsa). */
+  droppedNotes?: DroppedNote[];
   error?: ReplayError;
   /**
    * §24: ana kasa üzerinden gelen nakit ödeme adisyona (tamamı ya da bir kısmı)
@@ -206,9 +208,10 @@ export class PosOfflineService {
         }
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
         const added = ids?.length ? { addedLineIds: ids } : {};
+        const dropped = (r as { droppedNotes?: DroppedNote[] }).droppedNotes;
         // Aynı ödeme öteki yoldan işlenmişse sonucu kayıtlı ödeme ve farktan verilir.
         const seen = r.duplicate && isPayOp(op) ? await this.recordedPay(ctx, op, !!relayTerminalId) : null;
-        results.push(seen ?? { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added });
+        results.push(seen ?? { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added, ...(dropped?.length ? { droppedNotes: dropped } : {}) });
       } catch (e) {
         if (ticketId) failed.add(ticketId);
         if (e instanceof PayRace) {

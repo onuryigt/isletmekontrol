@@ -30,7 +30,7 @@ Olağandışı yavaş uç: `GET /overview/pano-stream`. Uç doğru davranıyor (
 | C6 `PRICE_DEVIATION` (elle stok girişi) | Panel `EntriesPage` | Sapma gösterilip onayla yineleniyor. Başka çağıran yok (onaylı alış faturasından giriş `createIn` ile yazılır, C6'ya girmez). | Değişmedi. |
 | C7 `RECOUNT_REQUIRED` (sayım onayı) | Panel `CountsPage` | Eşitlemeden önce ikinci sayım gereken satırlar ve uyarı gösteriliyor. Mobil yalnız sayım giriyor, onaylamıyor. | Değişmedi. |
 | D4 `COST_NOTE_REQUIRED` (reçete sürümü onayı) | Reçete sürümleri penceresi | Not alanı var. | Değişmedi. |
-| D4 | Üretim › "Onay bekleyenler" listesindeki "Onayla" | Notsuz gönderiyordu; 400 yalnız hata metni olarak görünüyordu, not yazacak yer yoktu. | Bu hata gelince not alanının olduğu sürümler penceresi açılıyor (`Recipes.tsx`). Test: `production.test.tsx` "karar notu isteyen sürüm…". |
+| D4 | Üretim › "Onay bekleyenler" listesindeki "Onayla" | Notsuz gönderiyordu; 400 yalnız hata metni olarak görünüyordu, not yazacak yer yoktu. | Bu hata gelince not alanının olduğu sürümler penceresi açılıyor (`Recipes.tsx`). Test: `production.test.tsx` "karar notu isteyen sürüm…". **Sonraki not (k5-kapanis):** bu davranış artık yok; k4-muhasebe onu "Onay bekleyenler" kutusunda notu doğrudan soran pencereyle değiştirdi (`Recipes.tsx`, bkz. `k4-muhasebe.md` D4). |
 
 ## Değişen dosyalar
 

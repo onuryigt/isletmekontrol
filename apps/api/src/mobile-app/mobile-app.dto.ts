@@ -98,6 +98,10 @@ export class AppProfileDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(31) birthDay?: number | null;
   @IsOptional() @IsBoolean() autoOff?: boolean;
 }
+/** k5-kapanis: üyenin ticari ileti izni (kendi kart ekranından). */
+export class AppConsentDto {
+  @IsBoolean() consent!: boolean;
+}
 export class AppOrderDto {
   @IsString() @Length(10, 200) menuToken!: string;
   @IsString() @Length(4, 100) session!: string;

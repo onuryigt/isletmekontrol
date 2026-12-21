@@ -27,7 +27,7 @@ import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
+import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -309,7 +309,7 @@ export class AiService {
       const bal = await this.credit(tx, access.accountId, settings, now);
       const myUsage = await memberUsage(tx, access.membershipId, now);
       // Öne çıkan dört soru: yetkide olan öne çıkanlar, eksikse diğerleriyle tamamlanır.
-      const avail = this.tools.available(access);
+      const avail = this.tools.presets(access);
       const ordered = [...avail.filter((t) => t.featured), ...avail.filter((t) => !t.featured)];
       const featured = new Set(ordered.slice(0, 4).map((t) => t.key));
       const presets = ordered.map((t) => ({ key: t.key, question: t.question, category: t.category, categoryLabel: CATEGORY_LABEL[t.category], featured: featured.has(t.key) }));
@@ -553,22 +553,24 @@ export class AiService {
     if (dto.conversationId) await this.db.run(access, (tx) => this.ownConversation(tx, access, dto.conversationId!));
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const toolKey = dto.tool ?? matchTool(dto.text);
+    // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
+    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text) } : {};
 
     let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string };
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
     const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
-      const r = await this.tools.run(toolKey, access, now);
+      const r = await this.tools.run(toolKey, access, now, toolInput);
       reply = { content: r.text, sources: r.sources, data: { ...(r.table ? { table: r.table } : {}), grounding: r.denied ? 'none' : 'data', asOf: now.toISOString() }, intent: toolKey, model: null, credits: 0 };
     } else if (!own && !this.provider.available) {
-      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.available(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
+      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.presets(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
     } else {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
       // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
       const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
-      const context = toolKey ? await this.tools.run(toolKey, access, now) : null;
+      const context = toolKey ? await this.tools.run(toolKey, access, now, toolInput) : null;
       // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
       const usable = context && !context.denied ? context : null;
       const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
@@ -700,7 +702,7 @@ export class AiService {
   }
 
   private helpText(access: Access, document: boolean): string {
-    const presets = this.tools.available(access).slice(0, 6).map((t) => `• ${t.question}`);
+    const presets = this.tools.presets(access).slice(0, 6).map((t) => `• ${t.question}`);
     const head = document
       ? 'Belge okumak için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.'
       : 'Bu soruyu hazır sorularla eşleştiremedim. Serbest soru için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.';

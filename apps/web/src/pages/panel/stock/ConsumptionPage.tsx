@@ -328,12 +328,24 @@ function UsageThresholdField({ businessId }: { businessId: string }) {
   );
 }
 
-/** 49–50: o ürün için bugünün sayım kartını açar (yalnız o ürün satırıyla). */
+/** k5-kapanis (49–50): sunucunun "Sayım iste" sonucu (depo başına). */
+type CountOutcome = { warehouseId: string; warehouseName: string; countId: string | null; outcome: 'CREATED' | 'ADDED' | 'ALREADY' | 'CLOSED' | 'EXISTS'; status: string | null; added: number };
+
+function outcomeText(r: CountOutcome, name: string) {
+  const v = { name, depo: r.warehouseName };
+  if (r.outcome === 'CREATED') return translate('{depo} deposunda bugün için yeni sayım kartı açıldı; {name} bu kartta.', v);
+  if (r.outcome === 'ADDED') return translate('{name}, {depo} deposundaki bugünün açık sayım kartına eklendi.', v);
+  if (r.outcome === 'ALREADY') return translate('{name} {depo} deposundaki bugünün açık sayım kartında zaten var.', v);
+  return translate('{depo} deposunda bugünün sayım kartı onaya gönderilmiş ya da onaylanmış; aynı gün ikinci kart açılamaz. Ürün eklenmedi.', v);
+}
+
+/** 49–50: o ürünü bugünün açık sayım kartına ekler; kart yoksa yalnız o ürünle yeni kart açar. */
 function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: { product: { productId: string; productName: string }; warehouses: { id: string; name: string }[]; initialWarehouse?: string; onClose(): void }) {
   const navigate = useNavigate();
   const [warehouseId, setWarehouseId] = useState(initialWarehouse && warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse : (warehouses[0]?.id ?? ''));
+  const [result, setResult] = useState<CountOutcome | null>(null);
   const create = useAccountMutation(
-    (api, body: Record<string, unknown>) => api.post<{ created: string[]; skipped: { warehouseName: string; countId: string }[] }>('/stock/counts', body),
+    (api, body: Record<string, unknown>) => api.post<{ created: string[]; skipped: { warehouseName: string; countId: string }[]; results?: CountOutcome[] }>('/stock/counts', body),
     STOCK2_INVALIDATE,
   );
   const submit = () =>
@@ -341,6 +353,9 @@ function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: 
       { warehouseIds: [warehouseId], productIds: [product.productId], note: translate('Tüketim raporu: {name} sapması', { name: product.productName }) },
       {
         onSuccess: (res) => {
+          const r = res.results?.[0];
+          if (r) return setResult(r);
+          // Eski sunucu yanıtı (sonuç listesi yok): karta git.
           const id = res.created[0] ?? res.skipped[0]?.countId;
           if (id) navigate(countPath(id));
         },
@@ -350,23 +365,39 @@ function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: 
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('{name} için sayım iste', { name: product.productName })}</DialogTitle>
       <DialogContent>
-        <Typography variant="body2" sx={{ mb: 2 }}>
-          {translate('Bugün için yalnız bu ürünün sayılacağı bir sayım kartı açılır. Depoda bugünün sayım kartı zaten varsa o açılır.')}
-        </Typography>
-        <TextField select fullWidth size="small" label={translate('Depo')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-          {warehouses.map((w) => (
-            <MenuItem key={w.id} value={w.id}>
-              {w.name}
-            </MenuItem>
-          ))}
-        </TextField>
+        {result ? (
+          <Alert severity={result.outcome === 'CLOSED' ? 'warning' : 'success'} role="status">
+            {outcomeText(result, product.productName)}
+          </Alert>
+        ) : (
+          <>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              {translate('Depoda bugünün açık sayım kartı varsa ürün o karta eklenir; yoksa yalnız bu ürünle yeni kart açılır.')}
+            </Typography>
+            <TextField select fullWidth size="small" label={translate('Depo')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+              {warehouses.map((w) => (
+                <MenuItem key={w.id} value={w.id}>
+                  {w.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          </>
+        )}
         <ErrorAlert error={create.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={!warehouseId || create.isPending}>
-          {translate('Sayım kartı aç')}
-        </Button>
+        <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
+        {result ? (
+          result.countId && (
+            <Button variant="contained" onClick={() => navigate(countPath(result.countId!))}>
+              {translate('Sayım kartına git')}
+            </Button>
+          )
+        ) : (
+          <Button variant="contained" onClick={submit} disabled={!warehouseId || create.isPending}>
+            {translate('Sayım iste')}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );

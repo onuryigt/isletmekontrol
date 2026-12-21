@@ -360,6 +360,55 @@ describe('fişler sekmesi', () => {
     expect(api.find('POST', '/sales/receipts/e-adisyon')[1].body).toEqual({ ids: [SALE_1, SALE_3] });
   });
 
+  it('k5-kapanis 6: seçilen kapalı adisyonlar PDF (birleşik ya da zip) ve SAP Excel olarak istenir', async () => {
+    const { api } = renderApp('/panel/fisler', {
+      ...signedIn,
+      routes: routes({ ...ownerAccess(), permissions: { ...ownerAccess().permissions, FINANCE_VIEW: 'ACCOUNT' } }, { 'POST /sales/receipts/e-adisyon/pdf': 'pdf', 'POST /sales/receipts/e-adisyon/sap': 'xlsx' }),
+    });
+    const table = await screen.findByRole('table', { name: 'Fişler' });
+    expect(screen.getByRole('button', { name: 'Seçilenleri PDF olarak indir (0)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Seçilenleri SAP Excel olarak indir (0)' })).toBeDisabled();
+
+    // Tek adisyon: biçim seçimi yok, gövdede yalnız ids.
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'Fiş 1042 seç' }));
+    expect(screen.queryByRole('combobox', { name: 'PDF biçimi' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Seçilenleri PDF olarak indir (1)' }));
+    await waitFor(() => expect(api.find('POST', '/sales/receipts/e-adisyon/pdf')).toHaveLength(1));
+    expect(api.find('POST', '/sales/receipts/e-adisyon/pdf')[0].body).toEqual({ ids: [SALE_1] });
+    expect(await screen.findByText('1 adisyon PDF olarak indi.')).toBeInTheDocument();
+
+    // İki adisyon: birleşik PDF varsayılan, zip seçilebilir.
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'Sayfadaki kapalı adisyonların hepsini seç' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'PDF biçimi' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Her adisyon ayrı PDF (zip)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Seçilenleri PDF olarak indir (2)' }));
+    await waitFor(() => expect(api.find('POST', '/sales/receipts/e-adisyon/pdf')).toHaveLength(2));
+    expect(api.find('POST', '/sales/receipts/e-adisyon/pdf')[1].body).toEqual({ ids: [SALE_1, SALE_3], mode: 'zip' });
+
+    // SAP: geçersiz şirket kodu düğmeyi kapatır; geçerli kod gövdeye girer.
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'Sayfadaki kapalı adisyonların hepsini seç' }));
+    const code = screen.getByRole('textbox', { name: 'SAP şirket kodu' });
+    await userEvent.type(code, 'T-1');
+    expect(screen.getByText('En çok 4 harf ya da rakam.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Seçilenleri SAP Excel olarak indir (2)' })).toBeDisabled();
+    await userEvent.clear(code);
+    await userEvent.type(code, 'TR01');
+    await userEvent.click(screen.getByRole('button', { name: 'Seçilenleri SAP Excel olarak indir (2)' }));
+    await waitFor(() => expect(api.find('POST', '/sales/receipts/e-adisyon/sap')).toHaveLength(1));
+    expect(api.find('POST', '/sales/receipts/e-adisyon/sap')[0].body).toEqual({ ids: [SALE_1, SALE_3], companyCode: 'TR01' });
+    expect(await screen.findByText('2 adisyon SAP Excel olarak indi.')).toBeInTheDocument();
+  });
+
+  it('k5-kapanis 6: finans görme yetkisi olmayan kişi SAP Excel düğmesini görmez, PDF düğmesini görür', async () => {
+    const access = ownerAccess();
+    expect(access.permissions.FINANCE_VIEW).toBeUndefined();
+    renderApp('/panel/fisler', { ...signedIn, routes: routes(access) });
+    await screen.findByRole('table', { name: 'Fişler' });
+    expect(screen.getByRole('button', { name: 'Seçilenleri PDF olarak indir (0)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /SAP Excel/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'SAP şirket kodu' })).toBeNull();
+  });
+
   it('adresteki sıralama ilk açılışta uygulanır', async () => {
     const { api } = renderApp('/panel/fisler?sirala=tutar&yon=artan', { ...signedIn, routes: routes() });
     await screen.findByRole('table', { name: 'Fişler' });

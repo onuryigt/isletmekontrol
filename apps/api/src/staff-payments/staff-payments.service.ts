@@ -169,7 +169,58 @@ export class StaffPaymentsService {
     return me?.user.fullName ?? '';
   }
 
-  private view(e: StaffLedgerEntry, personName: string, docs: DocRow[], canManage: boolean) {
+  /**
+   * k5-finans A13: havale ödemesinde seçilen banka hesabını denetler. Yalnız
+   * ödeme + havale/EFT'de seçilir; hesap arşivde olmamalı ve yetkilinin
+   * kapsadığı bir işletmenin olmalı.
+   */
+  private async bankAccountFor(tx: Tx, access: Access, id: string | null | undefined, kind: string, method: string | null): Promise<string | null> {
+    if (!id) return null;
+    if (kind !== 'PAYMENT' || method !== 'BANK_TRANSFER') throw new BadRequestException('Banka hesabı yalnız havale / EFT ödemesinde seçilir.');
+    const bank = await tx.bankAccount.findUnique({ where: { id }, select: { id: true, businessId: true, archivedAt: true } });
+    if (!bank) throw new BadRequestException('Banka hesabı bulunamadı.');
+    const visible = access.visibleBusinessIds(PAYROLL_MANAGE);
+    if (!visible || (visible !== 'ALL' && !visible.includes(bank.businessId))) throw new ForbiddenException('Bu banka hesabının işletmesi yetki alanınızda değil.');
+    if (bank.archivedAt) throw new BadRequestException('Arşivlenmiş banka hesabı seçilemez.');
+    return bank.id;
+  }
+
+  /** k5-finans A13: kayıtların banka hesabı adları ve eşlendikleri ekstre satırları. */
+  private async bankExtras(tx: Tx, rows: { id: string; bankAccountId: string | null }[]) {
+    const bankIds = [...new Set(rows.map((r) => r.bankAccountId).filter((x): x is string => !!x))];
+    const [banks, lines] = await Promise.all([
+      bankIds.length ? tx.bankAccount.findMany({ where: { id: { in: bankIds } }, select: { id: true, name: true } }) : [],
+      rows.length ? tx.bankStatementLine.findMany({ where: { staffEntryId: { in: rows.map((r) => r.id) }, status: 'MATCHED' }, select: { id: true, staffEntryId: true } }) : [],
+    ]);
+    return { names: new Map(banks.map((b) => [b.id, b.name])), lines: new Map(lines.map((l) => [l.staffEntryId!, l.id])) };
+  }
+
+  /** k5-finans A13: ödeme bir ekstre satırına eşlendiyse satır kimliği. */
+  private async matchedLine(tx: Tx, entryId: string): Promise<string | null> {
+    const l = await tx.bankStatementLine.findFirst({ where: { staffEntryId: entryId, status: 'MATCHED' }, select: { id: true } });
+    return l?.id ?? null;
+  }
+
+  private bankMatchedConflict() {
+    return new ConflictException({ statusCode: 409, code: 'STAFF_PAYMENT_BANK_MATCHED', message: 'Bu ödeme banka ekstresindeki bir satıra eşlenmiş. Tutarı, türü, ödeme şeklini ya da hesabı değiştirmek veya silmek için önce eşlemeyi geri alın.' });
+  }
+
+  /** k5-finans A13: personel ödemesinde seçilebilecek banka hesapları (yetkilinin işletmeleri). */
+  async bankAccounts(access: Access) {
+    this.requireView(access);
+    return this.db.run(access, async (tx) => {
+      const visible = access.visibleBusinessIds(PAYROLL_VIEW);
+      if (!visible) return { items: [] };
+      const rows = await tx.bankAccount.findMany({
+        where: visible === 'ALL' ? {} : { businessId: { in: visible } },
+        orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }],
+        select: { id: true, name: true, bankName: true, businessId: true, currency: true, archivedAt: true },
+      });
+      return { items: rows.map((b) => ({ id: b.id, name: b.name, bankName: b.bankName, businessId: b.businessId, currency: b.currency, archived: !!b.archivedAt })) };
+    });
+  }
+
+  private view(e: StaffLedgerEntry, personName: string, docs: DocRow[], canManage: boolean, bank: { name: string | null; lineId: string | null } = { name: null, lineId: null }) {
     return {
       id: e.id,
       membershipId: e.membershipId,
@@ -182,6 +233,10 @@ export class StaffPaymentsService {
       periodEnd: day(e.periodEnd),
       method: e.method,
       bankName: e.bankName,
+      bankAccountId: e.bankAccountId,
+      bankAccountName: bank.name,
+      /** k5-finans: ödeme banka ekstresindeki bu satıra eşlendi. */
+      bankLineId: bank.lineId,
       description: e.description,
       source: ledgerSource(e),
       locked: isBonusShareEntry(e.sourceKey),
@@ -233,11 +288,17 @@ export class StaffPaymentsService {
       if (q.from) date.gte = dbDay(q.from);
       if (q.to) date.lte = dbDay(q.to);
       const term = q.q?.trim();
+      // k5-finans A13: ekstreye eşlenmemiş havale ödemeleri (ekstre eşleme ekranı için).
+      const matchedIds = q.bankUnmatched
+        ? (await tx.bankStatementLine.findMany({ where: { staffEntryId: { not: null }, status: 'MATCHED' }, select: { staffEntryId: true } })).map((l) => l.staffEntryId!)
+        : [];
       const base: Prisma.StaffLedgerEntryWhereInput = {
         membershipId: { in: ids },
         ...(q.from || q.to ? { entryDate: date } : {}),
         ...(q.category ? { category: q.category } : {}),
         ...(q.method ? { method: q.method } : {}),
+        ...(q.bankAccountId ? { bankAccountId: q.bankAccountId } : {}),
+        ...(q.bankUnmatched ? { kind: 'PAYMENT' as const, method: 'BANK_TRANSFER' as const, ...(matchedIds.length ? { id: { notIn: matchedIds } } : {}) } : {}),
         ...(term
           ? {
               OR: [
@@ -266,6 +327,7 @@ export class StaffPaymentsService {
       const truncated = rows.length > LIST_LIMIT;
       const items = rows.slice(0, LIST_LIMIT);
       const docs = await this.docsOf(tx, items.map((e) => e.id));
+      const bx = await this.bankExtras(tx, items);
       const totals = { accrued: 0, paid: 0, balance: 0, count: 0 };
       const byCategory = new Map<string, { category: string; accrued: number; paid: number }>();
       for (const s of sums) {
@@ -283,7 +345,12 @@ export class StaffPaymentsService {
       }
       totals.balance = totals.accrued - totals.paid;
       return {
-        items: items.map((e) => this.view(e, people.get(e.membershipId)?.name ?? '', docs.get(e.id) ?? [], this.canManage(access, people.get(e.membershipId)))),
+        items: items.map((e) =>
+          this.view(e, people.get(e.membershipId)?.name ?? '', docs.get(e.id) ?? [], this.canManage(access, people.get(e.membershipId)), {
+            name: e.bankAccountId ? (bx.names.get(e.bankAccountId) ?? null) : null,
+            lineId: bx.lines.get(e.id) ?? null,
+          }),
+        ),
         truncated,
         totals,
         byCategory: [...byCategory.values()].sort((a, b) => b.accrued + b.paid - (a.accrued + a.paid)),
@@ -307,6 +374,8 @@ export class StaffPaymentsService {
       { header: 'Dönem', value: (x) => (x.periodStart ? `${x.periodStart} – ${x.periodEnd}` : '') },
       { header: 'Ödeme şekli', value: (x) => (x.method ? METHOD_LABEL[x.method] : '') },
       { header: 'Banka', value: (x) => x.bankName ?? '' },
+      { header: 'Hesap', value: (x) => x.bankAccountName ?? '' },
+      { header: 'Ekstreye eşlendi', value: (x) => (x.bankLineId ? 'Evet' : '') },
       { header: 'Açıklama', value: (x) => x.description ?? '' },
       { header: 'Kaynak', value: (x) => SOURCE_LABEL[x.source] ?? x.source },
       { header: 'Giren', value: (x) => x.createdByName },
@@ -314,11 +383,11 @@ export class StaffPaymentsService {
       ...(q.deleted ? [{ header: 'Silen', value: (x: Row) => x.deletedByName ?? '' }] : []),
     ];
     const base = `personel-odemeleri${q.deleted ? '-silinenler' : ''}${q.from ? `_${q.from}` : ''}${q.to ? `_${q.to}` : ''}`;
-    const meta = { from: q.from ?? null, to: q.to ?? null, membershipId: q.membershipId ?? null, rows: r.items.length, format };
+    const meta = { from: q.from ?? null, to: q.to ?? null, membershipId: q.membershipId ?? null, kind: q.kind ?? null, category: q.category ?? null, method: q.method ?? null, bankAccountId: q.bankAccountId ?? null, rows: r.items.length, format };
     if (format === 'xlsx') {
       const table: XlsxCell[][] = [columns.map((c) => c.header), ...r.items.map((x) => columns.map((c) => c.value(x) as XlsxCell))];
       table.push([], ['Toplam hak ediş (TL)', tl(r.totals.accrued)], ['Toplam ödeme (TL)', tl(r.totals.paid)], ['Kalan (TL)', tl(r.totals.balance)]);
-      return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: 'Personel ödemeleri', rows: table, widths: [12, 24, 11, 13, 14, 14, 24, 14, 18, 36, 13, 20, 8, 20] }]), meta };
+      return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: 'Personel ödemeleri', rows: table, widths: [12, 24, 11, 13, 14, 14, 24, 14, 18, 22, 10, 36, 13, 20, 8, 20] }]), meta };
     }
     return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, r.items), meta };
   }
@@ -399,6 +468,7 @@ export class StaffPaymentsService {
     return this.db.run(access, async (tx) => {
       const m = await this.person(tx, access, PAYROLL_MANAGE, dto.membershipId);
       const name = await this.actorName(tx, access);
+      const bankAccountId = await this.bankAccountFor(tx, access, dto.bankAccountId, dto.kind, payment ? (dto.method ?? null) : null);
       const row = await tx.staffLedgerEntry.create({
         data: {
           accountId: access.accountId,
@@ -410,6 +480,7 @@ export class StaffPaymentsService {
           ...period,
           method: payment ? (dto.method ?? null) : null,
           bankName: payment ? (dto.bankName ?? null) : null,
+          bankAccountId,
           description: dto.description ?? null,
           source: 'MANUAL',
           createdById: access.membershipId,
@@ -420,9 +491,10 @@ export class StaffPaymentsService {
         action: 'staff_payment.created',
         entityType: 'STAFF_PAYMENT',
         entityId: row.id,
-        meta: { membershipId: dto.membershipId, member: m.user.fullName, kind: dto.kind, category: dto.category, entryDate: dto.entryDate },
+        meta: { membershipId: dto.membershipId, member: m.user.fullName, kind: dto.kind, category: dto.category, entryDate: dto.entryDate, bankAccountId },
       });
-      return this.view(row, m.user.fullName, [], true);
+      const bx = await this.bankExtras(tx, [row]);
+      return this.view(row, m.user.fullName, [], true, { name: bankAccountId ? (bx.names.get(bankAccountId) ?? null) : null, lineId: null });
     });
   }
 
@@ -454,16 +526,27 @@ export class StaffPaymentsService {
       );
       const payment = kind === 'PAYMENT';
       const name = await this.actorName(tx, access);
+      const method = payment ? (dto.method === undefined ? row.method : dto.method) : null;
+      // k5-finans A13: havale dışına çıkan ödemede hesap kendiliğinden düşer; açıkça verilen hesap denetlenir.
+      const bankAccountId =
+        dto.bankAccountId !== undefined
+          ? await this.bankAccountFor(tx, access, dto.bankAccountId, kind, method)
+          : payment && method === 'BANK_TRANSFER'
+            ? row.bankAccountId
+            : null;
+      const amount = dto.amount ?? row.amount;
+      if ((kind !== row.kind || amount !== row.amount || method !== row.method || bankAccountId !== row.bankAccountId) && (await this.matchedLine(tx, id))) throw this.bankMatchedConflict();
       const updated = await tx.staffLedgerEntry.update({
         where: { id },
         data: {
           kind,
           category: dto.category ?? row.category,
-          amount: dto.amount ?? row.amount,
+          amount,
           entryDate: dbDay(entryDate),
           ...period,
-          method: payment ? (dto.method === undefined ? row.method : dto.method) : null,
+          method,
           bankName: payment ? (dto.bankName === undefined ? row.bankName : dto.bankName) : null,
+          bankAccountId,
           description: dto.description === undefined ? row.description : dto.description,
           updatedById: access.membershipId,
           updatedByName: name,
@@ -477,7 +560,8 @@ export class StaffPaymentsService {
         meta: { membershipId: row.membershipId, member: m.user.fullName, kind: updated.kind, category: updated.category, entryDate, changed },
       });
       const docs = await this.docsOf(tx, [id]);
-      return this.view(updated, m.user.fullName, docs.get(id) ?? [], true);
+      const bx = await this.bankExtras(tx, [updated]);
+      return this.view(updated, m.user.fullName, docs.get(id) ?? [], true, { name: updated.bankAccountId ? (bx.names.get(updated.bankAccountId) ?? null) : null, lineId: bx.lines.get(id) ?? null });
     });
   }
 
@@ -489,6 +573,8 @@ export class StaffPaymentsService {
       this.assertNotSelf(access, row.membershipId);
       const m = await this.person(tx, access, PAYROLL_MANAGE, row.membershipId);
       if (row.deletedAt) return;
+      // k5-finans A13: ekstreye eşlenmiş ödeme silinirse banka satırı boşta "eşlendi" kalırdı.
+      if (await this.matchedLine(tx, id)) throw this.bankMatchedConflict();
       const name = await this.actorName(tx, access);
       await tx.staffLedgerEntry.update({ where: { id }, data: { deletedAt: new Date(), deletedById: access.membershipId, deletedByName: name } });
       await audit(tx, access, {

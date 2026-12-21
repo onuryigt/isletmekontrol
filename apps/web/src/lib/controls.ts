@@ -73,12 +73,19 @@ export interface DueReminderSend {
   amount: number;
   status: 'PENDING' | 'SENT' | 'FAILED';
   error: string | null;
+  /** k5-finans: kaç kez denendi; kendiliğinden en çok `maxAttempts`. */
+  attempts: number;
+  maxAttempts: number;
+  lastAttemptAt: string;
+  nextRetryAt: string | null;
+  /** Yetkili kişi elle yeniden deneyebilir mi. */
+  canRetry: boolean;
   createdAt: string;
   sentAt: string | null;
 }
 
 export const useDueReminderSends = (businessId: string | undefined, partyId?: string) =>
-  useAccountQuery<{ items: DueReminderSend[] }>('due-reminder-sends', `/finance/due-reminder-sends?businessId=${businessId}${partyId ? `&partyId=${partyId}` : ''}`, !!businessId, [businessId, partyId]);
+  useAccountQuery<{ canManage?: boolean; items: DueReminderSend[] }>('due-reminder-sends', `/finance/due-reminder-sends?businessId=${businessId}${partyId ? `&partyId=${partyId}` : ''}`, !!businessId, [businessId, partyId]);
 
 export const useControlSettings = (businessId: string | undefined) =>
   useAccountQuery<ControlSettings>('finance-controls', `/finance/control-settings?businessId=${businessId}`, !!businessId, [businessId]);

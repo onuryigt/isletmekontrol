@@ -132,6 +132,10 @@ export class McpController {
           name: t.key,
           title: t.question,
           description: `${t.description} (Grup: ${CATEGORY_LABEL[t.category]}. Salt okunur.)`,
+          // k5-kapanis (78): tek kayıt araçları arama metni ister.
+          ...(t.input
+            ? { inputSchema: { type: 'object', properties: { q: { type: 'string', minLength: 1, maxLength: 80, description: t.input.description } }, required: ['q'], additionalProperties: false } }
+            : {}),
         })),
         ...writeTools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, readOnly: t.kind === null })),
       ],
@@ -146,7 +150,7 @@ export class McpController {
           }
         }
         try {
-          const r = await this.tools.run(name, access, this.connections.now());
+          const r = await this.tools.run(name, access, this.connections.now(), { q: typeof args.q === 'string' ? args.q : undefined });
           return {
             text: toolText(r),
             structured: { tool: r.tool, text: r.text, table: r.table ?? null, sources: r.sources, data: r.data ?? null },

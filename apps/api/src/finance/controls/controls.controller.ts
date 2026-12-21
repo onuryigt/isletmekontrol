@@ -70,6 +70,13 @@ export class FinanceControlsController {
     return this.svc.dueReminderSends(access, q.businessId, q.partyId);
   }
 
+  /** k5-finans B13: başarısız ya da takılı gönderimi elle yeniden dene (FINANCE_MANAGE / FINANCE_APPROVE). */
+  @Post('due-reminder-sends/:id/retry')
+  @HttpCode(200)
+  retryDueReminderSend(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.svc.retryDueReminderSend(access, id);
+  }
+
   @Put('parties/:id/due-reminder')
   partyDueReminder(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PartyDueReminderDto) {
     return this.svc.setPartyNoDueReminder(access, id, dto.noDueReminder);

@@ -127,7 +127,7 @@ export interface Suggestion {
 }
 
 export interface LineMatch {
-  kind: MatchKind | 'IGNORED';
+  kind: MatchKind | 'STAFF' | 'IGNORED';
   partyId: string | null;
   partyName: string | null;
   documentId: string | null;
@@ -136,6 +136,9 @@ export interface LineMatch {
   expenseLabel: string | null;
   chequeId: string | null;
   chequeLabel: string | null;
+  /** k5-finans: personel ödemesine (havale) eşlendi. */
+  staffEntryId?: string | null;
+  staffLabel?: string | null;
   /** s-finans: gider bu satırdan açıldı (eşleme geri alınınca silinir). */
   expenseCreated?: boolean;
   note: string | null;
@@ -183,7 +186,8 @@ export interface LineFilter {
 export type MatchBody =
   | { kind: 'PARTY'; partyId: string; invoiceIds?: string[]; rememberIban?: boolean; note?: string }
   | { kind: 'EXPENSE'; expenseId: string; note?: string }
-  | { kind: 'CHEQUE'; chequeId: string; note?: string };
+  | { kind: 'CHEQUE'; chequeId: string; note?: string }
+  | { kind: 'STAFF'; staffEntryId: string; note?: string };
 
 export interface KnownIban {
   id: string;
@@ -201,7 +205,7 @@ export const LINE_STATUS_LABEL: Record<LineStatus, string> = { OPEN: tx('Eşlenm
 export const LINE_STATUS_BADGE: Record<LineStatus, Status> = { OPEN: 'behind', MATCHED: 'ahead', IGNORED: 'locked' };
 export const CONFIDENCE_LABEL: Record<Confidence, string> = { HIGH: tx('Güçlü'), MEDIUM: tx('Orta'), LOW: tx('Zayıf') };
 export const CONFIDENCE_COLOR: Record<Confidence, 'success' | 'warning' | 'default'> = { HIGH: 'success', MEDIUM: 'warning', LOW: 'default' };
-export const MATCH_KIND_LABEL: Record<MatchKind | 'IGNORED', string> = { PARTY: tx('Cari'), EXPENSE: tx('Gider'), CHEQUE: tx('Çek / senet'), IGNORED: tx('Yok sayıldı') };
+export const MATCH_KIND_LABEL: Record<MatchKind | 'STAFF' | 'IGNORED', string> = { PARTY: tx('Cari'), EXPENSE: tx('Gider'), CHEQUE: tx('Çek / senet'), STAFF: tx('Personel ödemesi'), IGNORED: tx('Yok sayıldı') };
 
 /** Önerinin kısa metni: "Tahsilat · Deniz Ltd · F-12". */
 export function suggestionTitle(s: Suggestion, amount: number): string {
@@ -218,6 +222,7 @@ export function matchTitle(m: LineMatch): string {
   if (m.kind === 'IGNORED') return translate('Yok sayıldı');
   if (m.kind === 'PARTY') return [m.partyName, m.documentNo].filter(Boolean).join(' · ') || translate('Cari');
   if (m.kind === 'EXPENSE') return m.expenseLabel ?? translate('Gider');
+  if (m.kind === 'STAFF') return m.staffLabel ?? translate('Personel ödemesi');
   return m.chequeLabel ?? translate('Çek / senet');
 }
 

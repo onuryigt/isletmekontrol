@@ -394,7 +394,7 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
         'GET /stock/usage': usage,
         'GET /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 10, canManage: true },
         'PUT /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 15, canManage: true },
-        'POST /stock/counts': { dryRun: false, created: ['c-9'], skipped: [], preview: [] },
+        'POST /stock/counts': { dryRun: false, created: ['c-9'], skipped: [], preview: [], results: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-9', outcome: 'CREATED', status: 'OPEN', added: 1 }] },
       },
     });
     const table = await screen.findByRole('table', { name: 'Ürünlere göre kullanım' });
@@ -404,11 +404,41 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
 
     await user.click(within(table).getByRole('button', { name: 'Süt için sayım iste' }));
     const dialog = await screen.findByRole('dialog', { name: 'Süt için sayım iste' });
-    await user.click(within(dialog).getByRole('button', { name: 'Sayım kartı aç' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sayım iste' }));
     await waitFor(() => expect(api.find('POST', '/stock/counts')).toHaveLength(1));
     expect(api.find('POST', '/stock/counts')[0].body).toMatchObject({ productIds: ['p-sut'], warehouseIds: [expect.any(String)] });
+    expect(await within(dialog).findByText('Merkez depo deposunda bugün için yeni sayım kartı açıldı; Süt bu kartta.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sayım kartına git' })).toBeInTheDocument();
 
     // Eşik ayarı
+  });
+
+  it('k5: "Sayım iste" bugünün açık kartına eklendiğini, zaten olduğunu ya da kartın kapalı olduğunu söyler', async () => {
+    const outcomes = [
+      { outcome: 'ADDED', text: 'Süt, Merkez depo deposundaki bugünün açık sayım kartına eklendi.', go: true },
+      { outcome: 'ALREADY', text: 'Süt Merkez depo deposundaki bugünün açık sayım kartında zaten var.', go: true },
+      { outcome: 'CLOSED', text: 'Merkez depo deposunda bugünün sayım kartı onaya gönderilmiş ya da onaylanmış; aynı gün ikinci kart açılamaz. Ürün eklenmedi.', go: true },
+    ];
+    for (const o of outcomes) {
+      const user = userEvent.setup({ delay: null });
+      const { unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim', {
+        ...signedIn,
+        routes: {
+          ...baseRoutes(stockAccess()),
+          'GET /stock/categories': { items: [] },
+          'GET /stock/usage': usage,
+          'GET /stock/sale-deduction/settings': { saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: '2026-12-01', recountAmount: null, usageDeviationAlert: 10, canManage: true },
+          'POST /stock/counts': { dryRun: false, created: [], skipped: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-1' }], preview: [], results: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-1', outcome: o.outcome, status: o.outcome === 'CLOSED' ? 'APPROVED' : 'OPEN', added: o.outcome === 'ADDED' ? 1 : 0 }] },
+        },
+      });
+      const table = await screen.findByRole('table', { name: 'Ürünlere göre kullanım' });
+      await user.click(within(table).getByRole('button', { name: 'Süt için sayım iste' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Süt için sayım iste' });
+      await user.click(within(dialog).getByRole('button', { name: 'Sayım iste' }));
+      expect(await within(dialog).findByText(o.text)).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Sayım kartına git' })).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('sapma eşiği işletme ayarından değiştirilir', async () => {

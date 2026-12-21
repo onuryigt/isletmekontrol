@@ -59,6 +59,7 @@ import { ticketLabel } from './offline/labels';
 import { useOffline } from './offline/OfflineContext';
 import { localPrintReady } from './offline/localPrint';
 import { NoteDialog } from './NoteEditor';
+import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
 import { usePayments } from './payment/usePayments';
@@ -430,6 +431,9 @@ export function SaleScreen({
   opsRef.current = opsCtl;
   onResultRef.current = (cmd, res) => {
     opsRef.current?.onResult(cmd, res);
+    // k5-kapanis (9): sunucu kapsam dışı hazır notu ayıkladıysa kısa bilgi.
+    const dropped = droppedNotesText(res.droppedNotes);
+    if (dropped) setNotice({ severity: 'info', text: dropped });
     if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || tr('Ürün', 'Product');
     opsRef.current.offerCampaigns(name, res.campaignChoices);

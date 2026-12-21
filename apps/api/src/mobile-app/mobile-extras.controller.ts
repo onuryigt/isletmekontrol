@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe,
 import { Access } from '../access/access';
 import { CurrentAccess, Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, ReplyDto, ReportQueryDto } from './mobile-app.dto';
+import { AppConsentDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, ReplyDto, ReportQueryDto } from './mobile-app.dto';
 import { AutoKind, MobileExtrasService } from './mobile-extras.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -45,6 +45,11 @@ export class MobileExtrasAppController {
   @Put('profile')
   profile(@Headers('x-member-session') session: string, @Body() dto: AppProfileDto) {
     return this.x.saveProfile(session, dto);
+  }
+
+  @Put('consent')
+  consent(@Headers('x-member-session') session: string, @Body() dto: AppConsentDto) {
+    return this.x.saveConsent(session, dto.consent);
   }
 
   @Post('orders')

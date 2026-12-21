@@ -41,6 +41,8 @@ import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers, useSaleAlertSummary, useSalesList } from '../../lib/queries';
 import {
   alertSummaryPath,
+  eAdisyonExportRequest,
+  type EAdisyonPdfMode,
   parseReceiptFilters,
   PAYMENT_FILTERS,
   type PaymentFilter,
@@ -58,6 +60,7 @@ import {
   receiptTitle,
   salesListExportPath,
   salesListPath,
+  SAP_COMPANY_CODE,
 } from '../../lib/receipts';
 import { useAccess, useSession } from '../../lib/session';
 import { saveBlob } from '../../lib/download';
@@ -478,7 +481,11 @@ export const eAdisyonEligible = (r: SaleListRow) => r.status !== 'OPEN' && r.sta
  */
 export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleListRow[]; selected?: string[]; onDone?(): void }) {
   const { api } = useSession();
+  const access = useAccess();
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: string | null }>({ busy: false, note: null, error: null });
+  // k5-kapanis 6: birden çok adisyonun PDF'i tek birleşik dosya ya da zip; SAP şirket kodu boşsa sunucu 1000 yazar.
+  const [pdfMode, setPdfMode] = useState<EAdisyonPdfMode>('merged');
+  const [companyCode, setCompanyCode] = useState('');
   const closed = rows.filter(eAdisyonEligible).slice(0, E_ADISYON_MAX).map((r) => r.id);
   const run = async (ids: string[], picked: boolean) => {
     setState({ busy: true, note: null, error: null });
@@ -492,6 +499,21 @@ export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleList
     }
   };
   const chosen = selected.slice(0, E_ADISYON_MAX);
+  const code = companyCode.trim();
+  const codeError = code !== '' && !SAP_COMPANY_CODE.test(code);
+  const canSap = can(access.data, 'FINANCE_VIEW');
+  const runExtra = async (kind: 'pdf' | 'sap') => {
+    setState({ busy: true, note: null, error: null });
+    try {
+      const req = eAdisyonExportRequest(kind, chosen, { mode: pdfMode, companyCode: code });
+      const { blob, filename } = await api.download(req.path, req.fallback, { postBody: req.body });
+      saveBlob(blob, filename);
+      setState({ busy: false, note: kind === 'pdf' ? translate('{n} adisyon PDF olarak indi.', { n: chosen.length }) : translate('{n} adisyon SAP Excel olarak indi.', { n: chosen.length }), error: null });
+      onDone?.();
+    } catch (e) {
+      setState({ busy: false, note: null, error: errorText(e) });
+    }
+  };
   return (
     <>
       <Button
@@ -506,6 +528,52 @@ export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleList
       <Button size="small" variant="text" disabled={!closed.length || state.busy} onClick={() => void run(closed, false)} title={translate('Bu sayfadaki kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}>
         {translate('Sayfadaki kapalı adisyonların hepsi ({n})', { n: closed.length })}
       </Button>
+      {chosen.length > 1 && (
+        <TextField
+          select
+          size="small"
+          label={translate('PDF biçimi')}
+          value={pdfMode}
+          onChange={(e) => setPdfMode(e.target.value as EAdisyonPdfMode)}
+          sx={{ minWidth: 170 }}
+        >
+          <MenuItem value="merged">{translate('Tek birleşik PDF')}</MenuItem>
+          <MenuItem value="zip">{translate('Her adisyon ayrı PDF (zip)')}</MenuItem>
+        </TextField>
+      )}
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={!chosen.length || state.busy}
+        onClick={() => void runExtra('pdf')}
+        title={translate('Seçtiğiniz kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}
+      >
+        {translate('Seçilenleri PDF olarak indir ({n})', { n: chosen.length })}
+      </Button>
+      {canSap && (
+        <>
+          <TextField
+            size="small"
+            label={translate('SAP şirket kodu')}
+            placeholder="1000"
+            value={companyCode}
+            onChange={(e) => setCompanyCode(e.target.value)}
+            error={codeError}
+            helperText={codeError ? translate('En çok 4 harf ya da rakam.') : undefined}
+            sx={{ width: 130 }}
+            slotProps={{ htmlInput: { maxLength: 4 } }}
+          />
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={!chosen.length || state.busy || codeError}
+            onClick={() => void runExtra('sap')}
+            title={translate('Muhasebe aktarımındaki SAP toplu kayıt şablonu; hesap kodları hesap planı eşlemenizden gelir.')}
+          >
+            {translate('Seçilenleri SAP Excel olarak indir ({n})', { n: chosen.length })}
+          </Button>
+        </>
+      )}
       {state.note && (
         <Typography variant="caption" color="text.secondary" role="status">
           {state.note}

@@ -40,6 +40,7 @@ import {
   type StaffFilter,
   type StaffLedgerKind,
   useStaffBalances,
+  useStaffBankAccounts,
   useStaffPayments,
 } from '../../../lib/staffPayments';
 import { activePreset, presetRange, RANGE_PRESETS } from '../reportInsights';
@@ -150,6 +151,7 @@ export function StaffPaymentsPage() {
     kind: pick<StaffLedgerKind>(params.get('tur'), ['ACCRUAL', 'PAYMENT']),
     category: pick(params.get('kalem'), CATEGORIES),
     method: pick(params.get('sekil'), METHODS),
+    bankAccountId: validId(params.get('hesap')) || undefined,
     q: params.get('ara')?.trim() || undefined,
     deleted: view === 'silinenler',
     sort: pick(params.get('sirala'), ['amount', 'person', 'category'] as const),
@@ -159,11 +161,13 @@ export function StaffPaymentsPage() {
   // Kişi seçeneklerini listenin kendisi verir (yetki alanındaki kişiler).
   const people = useStaffPayments({ ...filter, membershipId: undefined }).data?.people ?? [];
   const onFilter = (p: Partial<StaffFilter>) => {
-    const map: Record<string, string> = { sort: 'sirala', dir: 'yon', membershipId: 'kisi', kind: 'tur', category: 'kalem', method: 'sekil', q: 'ara' };
+    const map: Record<string, string> = { sort: 'sirala', dir: 'yon', membershipId: 'kisi', kind: 'tur', category: 'kalem', method: 'sekil', bankAccountId: 'hesap', q: 'ara' };
     patch(Object.fromEntries(Object.entries(p).map(([k, v]) => [map[k] ?? k, v === undefined ? null : String(v)])));
   };
   const preset = from && to ? activePreset({ from, to }) : null;
-  const activeCount = ['kisi', 'tur', 'kalem', 'sekil', 'ara', 'isletme'].filter((k) => params.get(k)).length + (from || to ? 1 : 0);
+  const activeCount = ['kisi', 'tur', 'kalem', 'sekil', 'hesap', 'ara', 'isletme'].filter((k) => params.get(k)).length + (from || to ? 1 : 0);
+  // k5-finans A13: hazine banka hesabı süzgeci.
+  const banks = useStaffBankAccounts(view !== 'bakiyeler').data?.items ?? [];
   const person = people.find((p) => p.membershipId === filter.membershipId);
 
   return (
@@ -239,9 +243,20 @@ export function StaffPaymentsPage() {
                 </MenuItem>
               ))}
             </TextField>
+            {banks.length > 0 && (
+              <TextField select size="small" label={t('Ödenen hesap')} value={banks.some((b) => b.id === filter.bankAccountId) ? filter.bankAccountId : ''} onChange={(e) => patch({ hesap: e.target.value || null })} sx={{ minWidth: 170 }}>
+                <MenuItem value="">{t('Bütün hesaplar')}</MenuItem>
+                {banks.map((b) => (
+                  <MenuItem key={b.id} value={b.id}>
+                    {b.name}
+                    {b.archived ? ' ' + t('(arşivde)') : ''}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             <TextField size="small" label={t('Ara')} placeholder={t('Kişi, açıklama ya da banka')} value={params.get('ara') ?? ''} onChange={(e) => patch({ ara: e.target.value || null })} slotProps={{ htmlInput: { maxLength: 80 } }} />
             {activeCount > 0 && (
-              <Button size="small" onClick={() => patch({ kisi: null, tur: null, kalem: null, sekil: null, ara: null, from: null, to: null, isletme: null })}>
+              <Button size="small" onClick={() => patch({ kisi: null, tur: null, kalem: null, sekil: null, hesap: null, ara: null, from: null, to: null, isletme: null })}>
                 {t('Süzgeçleri temizle ({n})', { n: activeCount })}
               </Button>
             )}

@@ -48,6 +48,8 @@ const dict: Dictionary = {
   '"{arama}" için satışa kapalı ürün bulunamadı.': 'Снятых с продажи товаров по запросу "{arama}" не найдено.',
   '"{arama}" için seçenek bulunamadı.': 'Опций по запросу "{arama}" не найдено.',
   '"{arama}" için ürün bulunamadı.': 'Товаров по запросу "{arama}" не найдено.',
+  '"{not}" notu {urun} için geçerli değil, çıkarıldı.': 'Заметка "{not}" не относится к {urun}; удалена.',
+  '"{notlar}" notları {urun} için geçerli değil, çıkarıldı.': 'Заметки "{notlar}" не относятся к {urun}; удалены.',
   '“{sablon}” kalıcı olarak silinecek. Daha önce bu şablonla yazılmış açıklamalar değişmez. Yalnız gizlemek istiyorsanız arşivleyin.': '«{sablon}» будет удалён навсегда. Пояснения, ранее написанные по этому шаблону, не изменятся. Если нужно только скрыть, отправьте его в архив.',
   '"{secenek}" {n} ürüne eklendi; {grup}. {receteler}': '"{secenek}" добавлена к товарам: {n}; {grup}. {receteler}',
   '“Hazır” rengi': 'Цвет «Готово»',

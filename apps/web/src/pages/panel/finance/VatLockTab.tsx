@@ -91,10 +91,17 @@ const SEND_STATUS: Record<DueReminderSend['status'], { label: string; color: 'de
 export function DueReminderSendsCard({ businessId, partyId }: { businessId: string; partyId?: string }) {
   const q = useDueReminderSends(businessId, partyId);
   const rows = q.data?.items ?? [];
+  // k5-finans B13: başarısız ya da takılı gönderimi yetkili kişi yeniden dener.
+  const retry = useAccountMutation((api, id: string) => api.post<DueReminderSend>(`/finance/due-reminder-sends/${id}/retry`, {}), INVALIDATE);
   return (
     <SectionCard title={t('Vade hatırlatması gönderim geçmişi')} subtitle={t('Borçlu cariye giden e-posta ve SMS hatırlatmaları')}>
       {q.isPending && <Loading rows={1} />}
-      <ErrorAlert error={q.error} />
+      <ErrorAlert error={q.error ?? retry.error} />
+      {rows.length > 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          {t('Gönderilemeyen hatırlatma artan aralıkla en çok {n} kez kendiliğinden denenir; yarıda kalan gönderim 15 dakika sonra yeniden denenir.', { n: rows[0].maxAttempts })}
+        </Typography>
+      )}
       {q.data && !rows.length && (
         <Typography variant="body2" color="text.secondary">
           {t('Henüz hatırlatma gönderilmedi.')}
@@ -112,6 +119,8 @@ export function DueReminderSendsCard({ businessId, partyId }: { businessId: stri
                 <TableCell>{t('Kime')}</TableCell>
                 <TableCell align="right">{t('Tutar')}</TableCell>
                 <TableCell>{t('Sonuç')}</TableCell>
+                <TableCell>{t('Deneme|gönderim')}</TableCell>
+                {q.data?.canManage && <TableCell />}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -125,7 +134,29 @@ export function DueReminderSendsCard({ businessId, partyId }: { businessId: stri
                   <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
                   <TableCell>
                     <Chip size="small" label={t(SEND_STATUS[r.status].label)} color={SEND_STATUS[r.status].color} title={r.error ?? undefined} />
+                    {r.status === 'FAILED' && r.error && (
+                      <Typography variant="caption" color="text.secondary" component="div">
+                        {r.error}
+                      </Typography>
+                    )}
                   </TableCell>
+                  <TableCell>
+                    {r.attempts}/{r.maxAttempts}
+                    {r.nextRetryAt && r.status === 'FAILED' && (
+                      <Typography variant="caption" color="text.secondary" component="div">
+                        {t('Sonraki deneme: {zaman}', { zaman: fmtDateTime(r.nextRetryAt) })}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  {q.data?.canManage && (
+                    <TableCell>
+                      {r.canRetry && (
+                        <Button size="small" disabled={retry.isPending} onClick={() => retry.mutate(r.id)} aria-label={t('{kime} için yeniden dene', { kime: r.recipient })}>
+                          {t('Yeniden dene')}
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

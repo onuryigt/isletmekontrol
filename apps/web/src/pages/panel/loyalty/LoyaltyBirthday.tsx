@@ -243,6 +243,7 @@ export function MemberBirthdayPanel({ memberId }: { memberId: string }) {
           <Typography variant="subtitle2">{translate('Doğum günü: {tarih}', { tarih: date })}</Typography>
           <Typography variant="body2" color="text.secondary">
             {d.contactConsentAt ? translate('İletişim izni {tarih}', { tarih: fmtDate(d.contactConsentAt.slice(0, 10)) }) : translate('İletişim izni yok: kutlama gönderilmez.')}
+            {d.contactConsentAt && d.contactConsentSource ? ` · ${d.contactConsentSource === 'MEMBER' ? translate('üye kendi kart ekranından verdi') : translate('panelden kaydedildi')}` : ''}
             {d.optedOut ? ` · ${translate('Üye otomatik bildirimleri kapatmış.')}` : ''}
           </Typography>
         </Box>

@@ -197,6 +197,7 @@ export class LoyaltyBirthdayService {
         birthMonth: prof?.birthMonth ?? null,
         birthDay: prof?.birthDay ?? null,
         contactConsentAt: m.contactConsentAt?.toISOString() ?? null,
+        contactConsentSource: m.contactConsentAt ? (m.contactConsentSource ?? 'PANEL') : null,
         optedOut: prof?.autoOff ?? false,
         hasPhone: !!m.phone,
         sends: sends.map((s) => this.sendView(s)),
@@ -222,10 +223,12 @@ export class LoyaltyBirthdayService {
       let consent = m.contactConsentAt;
       if (dto.contactConsent !== undefined && dto.contactConsent !== !!m.contactConsentAt) {
         consent = dto.contactConsent ? new Date() : null;
-        await tx.loyaltyMember.update({ where: { id: memberId }, data: { contactConsentAt: consent } });
+        // k5-kapanis: izni kim verdi (panel); geri alınınca zaman ve kaynak birlikte silinir.
+        await tx.loyaltyMember.update({ where: { id: memberId }, data: { contactConsentAt: consent, contactConsentSource: consent ? 'PANEL' : null } });
       }
       await audit(tx, access, { action: 'loyalty.member_birthday_saved', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, birthday: month !== null, contactConsent: !!consent } });
-      return { memberId, birthMonth: month, birthDay: day, contactConsentAt: consent?.toISOString() ?? null };
+      const source = consent ? (consent === m.contactConsentAt ? (m.contactConsentSource ?? 'PANEL') : 'PANEL') : null;
+      return { memberId, birthMonth: month, birthDay: day, contactConsentAt: consent?.toISOString() ?? null, contactConsentSource: source };
     });
   }
 

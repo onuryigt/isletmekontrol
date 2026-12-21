@@ -88,6 +88,10 @@ export class StockCountsService {
       const created: string[] = [];
       const skipped: { warehouseId: string; warehouseName: string; countId: string }[] = [];
       const preview: { warehouseId: string; warehouseName: string; branchName: string; lineCount: number }[] = [];
+      // k5-kapanis (49–50): her depo için ne olduğu. CREATED yeni kart; ADDED ürün(ler) bugünün açık kartına
+      // eklendi; ALREADY ürün(ler) kartta zaten vardı; CLOSED bugünün kartı gönderilmiş/onaylanmış (aynı gün
+      // ikinci kart açılamaz: `stock_counts_warehouse_day_key`); EXISTS ürünsüz istekte kart zaten var.
+      const results: { warehouseId: string; warehouseName: string; countId: string | null; outcome: 'CREATED' | 'ADDED' | 'ALREADY' | 'CLOSED' | 'EXISTS'; status: string | null; added: number }[] = [];
       for (const warehouseId of [...new Set(dto.warehouseIds)]) {
         const { warehouse, branch } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_COUNT'], { active: true });
         const countDate = documentDay(dto.countDate, branch.tz);
@@ -99,9 +103,21 @@ export class StockCountsService {
         const productIds = dto.productIds ? [...new Set(dto.productIds)] : null;
         const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
         if (productIds && products.length !== productIds.length) throw new BadRequestException('Ürün bu işletmede yok ya da arşivde.');
-        const existing = await tx.stockCount.findFirst({ where: { warehouseId, countDate, archivedAt: null }, select: { id: true } });
+        const existing = await tx.stockCount.findFirst({ where: { warehouseId, countDate, archivedAt: null }, select: { id: true, status: true } });
         if (existing) {
           skipped.push({ warehouseId, warehouseName: warehouse.name, countId: existing.id });
+          const base = { warehouseId, warehouseName: warehouse.name, countId: existing.id, status: existing.status };
+          if (!productIds) results.push({ ...base, outcome: 'EXISTS', added: 0 });
+          else if (existing.status !== 'OPEN') results.push({ ...base, outcome: 'CLOSED', added: 0 });
+          else {
+            const have = new Set((await tx.stockCountLine.findMany({ where: { countId: existing.id, productId: { in: products.map((p) => p.id) } }, select: { productId: true } })).map((l) => l.productId));
+            const missing = products.filter((p) => !have.has(p.id));
+            if (missing.length && !dto.dryRun) {
+              await tx.stockCountLine.createMany({ data: missing.map((p) => ({ accountId: access.accountId, countId: existing.id, productId: p.id })) });
+              await audit(tx, access, { action: 'stock.count_lines_added', entityType: 'STOCK_COUNT', entityId: existing.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), productIds: missing.map((p) => p.id) } });
+            }
+            results.push({ ...base, outcome: missing.length ? 'ADDED' : 'ALREADY', added: missing.length });
+          }
           continue;
         }
         preview.push({ warehouseId, warehouseName: warehouse.name, branchName: branch.name, lineCount: products.length });
@@ -112,9 +128,10 @@ export class StockCountsService {
         });
         await tx.stockCountLine.createMany({ data: products.map((p) => ({ accountId: access.accountId, countId: count.id, productId: p.id })) });
         created.push(count.id);
+        results.push({ warehouseId, warehouseName: warehouse.name, countId: count.id, outcome: 'CREATED', status: count.status, added: products.length });
         await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length, ...(productIds ? { productIds } : {}) } });
       }
-      return { dryRun: !!dto.dryRun, created, skipped, preview };
+      return { dryRun: !!dto.dryRun, created, skipped, preview, results };
     });
   }
 

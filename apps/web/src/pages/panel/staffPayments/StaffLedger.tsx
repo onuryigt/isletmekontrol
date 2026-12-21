@@ -60,6 +60,7 @@ import {
   type StaffPaymentCategory,
   type StaffPaymentMethod,
   staffListPath,
+  useStaffBankAccounts,
   useStaffPayments,
   useStaffPerson,
 } from '../../../lib/staffPayments';
@@ -151,6 +152,7 @@ interface Draft {
   periodEnd: string;
   method: StaffPaymentMethod | '';
   bankName: string;
+  bankAccountId: string;
   description: string;
 }
 
@@ -175,6 +177,7 @@ export function StaffEntryDialog(props: {
           periodEnd: entry.periodEnd ?? '',
           method: entry.method ?? '',
           bankName: entry.bankName ?? '',
+          bankAccountId: entry.bankAccountId ?? '',
           description: entry.description ?? '',
         }
       : {
@@ -187,6 +190,7 @@ export function StaffEntryDialog(props: {
           periodEnd: '',
           method: props.initialKind === 'PAYMENT' ? 'BANK_TRANSFER' : '',
           bankName: '',
+          bankAccountId: '',
           description: '',
         },
   );
@@ -200,6 +204,11 @@ export function StaffEntryDialog(props: {
   useEffect(() => {
     if (!entry && suggestedBank) setD((x) => (x.bankName ? x : { ...x, bankName: suggestedBank }));
   }, [entry, suggestedBank]);
+  // k5-finans A13: havale ödemesinde paranın çıktığı hazine banka hesabı (isteğe bağlı).
+  const transfer = payment && d.method === 'BANK_TRANSFER';
+  const banks = useStaffBankAccounts(transfer);
+  const bankChoices = (banks.data?.items ?? []).filter((b) => !b.archived || b.id === d.bankAccountId);
+  const bankLocked = !!entry?.bankLineId;
 
   const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
     const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await api.post<StaffEntry>('/staff-payments', body);
@@ -231,6 +240,7 @@ export function StaffEntryDialog(props: {
         periodEnd: d.periodEnd || null,
         method: payment ? d.method || null : null,
         bankName: payment ? d.bankName.trim() || null : null,
+        bankAccountId: transfer ? d.bankAccountId || null : null,
         description: d.description.trim() || null,
       },
       { onSuccess: props.onClose },
@@ -312,6 +322,30 @@ export function StaffEntryDialog(props: {
               </datalist>
             </Stack>
           )}
+          {transfer && (
+            <TextField
+              select
+              size="small"
+              label={t('Ödenen hesap (isteğe bağlı)')}
+              value={bankChoices.some((b) => b.id === d.bankAccountId) ? d.bankAccountId : ''}
+              onChange={(e) => set({ bankAccountId: e.target.value })}
+              disabled={bankLocked}
+              helperText={
+                bankLocked
+                  ? t('Ödeme banka ekstresindeki bir satıra eşlendi; hesabı değiştirmek için önce eşlemeyi geri alın.')
+                  : t('Hazine banka hesaplarınızdan. Ödeme yeniden kayıt açmaz: ekstre içe aktarılınca bu ödemeye eşlenir.')
+              }
+              fullWidth
+            >
+              <MenuItem value="">{t('Seçilmedi')}</MenuItem>
+              {bankChoices.map((b) => (
+                <MenuItem key={b.id} value={b.id}>
+                  {b.name}
+                  {b.bankName ? ` · ${b.bankName}` : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
           <TextField size="small" label={t('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {entry ? (
             <StaffDocuments entryId={entry.id} documents={entry.documents} canManage={entry.canManage} />
@@ -356,6 +390,7 @@ function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): v
     [t('Dönem'), e.periodStart && e.periodEnd ? `${fmtDate(e.periodStart)} – ${fmtDate(e.periodEnd)}` : '–'],
     [t('Ödeme şekli'), e.method ? t(METHOD_LABEL[e.method]) : '–'],
     [t('Banka'), e.bankName ?? '–'],
+    [t('Ödenen hesap'), e.bankAccountName ? `${e.bankAccountName}${e.bankLineId ? ` · ${t('ekstreye eşlendi')}` : ''}` : '–'],
     [t('Açıklama'), e.description ?? '–'],
     [t('Kaynak'), t(SOURCE_LABEL[e.source] ?? e.source)],
     [t('Giren|kişi'), `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
@@ -543,7 +578,7 @@ export function StaffLedgerList(props: {
                           </Stack>
                           {(e.source !== 'MANUAL' || e.method) && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              {[e.source !== 'MANUAL' ? (SOURCE_LABEL[e.source] ?? e.source) : null, e.method ? t(METHOD_LABEL[e.method]) : null, e.bankName].filter(Boolean).join(' · ')}
+                              {[e.source !== 'MANUAL' ? (SOURCE_LABEL[e.source] ?? e.source) : null, e.method ? t(METHOD_LABEL[e.method]) : null, e.bankName, e.bankAccountName, e.bankLineId ? t('ekstreye eşlendi') : null].filter(Boolean).join(' · ')}
                             </Typography>
                           )}
                         </TableCell>

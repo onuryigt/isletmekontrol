@@ -25,6 +25,10 @@ export class StaffPaymentListQueryDto {
   @IsOptional() @IsIn(STAFF_LEDGER_KINDS) kind?: StaffLedgerKind;
   @IsOptional() @IsIn(STAFF_PAYMENT_CATEGORIES) category?: StaffPaymentCategory;
   @IsOptional() @IsIn(STAFF_PAYMENT_METHODS) method?: StaffPaymentMethod;
+  /** k5-finans: yalnız bu banka hesabından yapılan ödemeler. */
+  @IsOptional() @IsUUID() bankAccountId?: string;
+  /** k5-finans: yalnız banka ekstresine henüz eşlenmemiş havale ödemeleri (ekstre eşleme ekranı için). */
+  @IsOptional() @Transform(bool) @IsBoolean() bankUnmatched?: boolean;
   /** Açıklamada, kişi adında ya da bankada arama. */
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80) q?: string;
   /** Silinenler sekmesi. */
@@ -55,6 +59,8 @@ export class CreateStaffPaymentDto {
   /** Yalnızca ödemede. */
   @IsOptional() @ValidateIf(nullable) @IsIn(STAFF_PAYMENT_METHODS) method?: StaffPaymentMethod | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf(nullable) @IsString() @Length(1, 80) bankName?: string | null;
+  /** k5-finans: havale ödemesinde paranın çıktığı banka hesabı (isteğe bağlı). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() bankAccountId?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf(nullable) @IsString() @Length(1, 300) description?: string | null;
 }
 
@@ -67,6 +73,7 @@ export class UpdateStaffPaymentDto {
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, { message: 'Dönem sonu YYYY-AA-GG olmalı.' }) periodEnd?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsIn(STAFF_PAYMENT_METHODS) method?: StaffPaymentMethod | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf(nullable) @IsString() @Length(1, 80) bankName?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() bankAccountId?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf(nullable) @IsString() @Length(1, 300) description?: string | null;
 }
 

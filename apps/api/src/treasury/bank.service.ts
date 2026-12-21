@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { assertPeriodOpen } from '../accounting/period-lock';
+import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
 import { actorName, businessToday, coveredBranch, dbDate, ensureCategories, requireAny } from '../finance/finance-common';
 import { clean, coversAnyBranch, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
 import { ChequesService } from './cheques.service';
@@ -415,12 +416,16 @@ export class BankService {
     const docIds = [...new Set(lines.map((l) => l.documentId).filter(Boolean) as string[])];
     const expIds = [...new Set(lines.map((l) => l.expenseId).filter(Boolean) as string[])];
     const chqIds = [...new Set(lines.map((l) => l.chequeId).filter(Boolean) as string[])];
-    const [parties, docs, exps, chqs] = await Promise.all([
+    const staffIds = [...new Set(lines.map((l) => l.staffEntryId).filter(Boolean) as string[])];
+    const [parties, docs, exps, chqs, staff] = await Promise.all([
       partyIds.length ? tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } }) : [],
       docIds.length ? tx.ledgerInvoice.findMany({ where: { id: { in: docIds } }, select: { id: true, documentNo: true } }) : [],
       expIds.length ? tx.expense.findMany({ where: { id: { in: expIds } }, select: { id: true, businessDate: true, category: { select: { name: true } } } }) : [],
       chqIds.length ? tx.cheque.findMany({ where: { id: { in: chqIds } }, select: { id: true, serialNo: true, instrument: true } }) : [],
+      staffIds.length ? tx.staffLedgerEntry.findMany({ where: { id: { in: staffIds } }, select: { id: true, entryDate: true, membership: { select: { user: { select: { fullName: true } } } } } }) : [],
     ]);
+    // k5-finans A13: personel ödemesine eşlenen satırda kişi ve ödeme günü.
+    const sn = new Map(staff.map((s) => [s.id, `${dayOf(s.entryDate)} · ${s.membership.user.fullName}`]));
     const pn = new Map(parties.map((p) => [p.id, p.name]));
     const dn = new Map(docs.map((d) => [d.id, d.documentNo]));
     const en = new Map(exps.map((e) => [e.id, `${dayOf(e.businessDate)} · ${e.category.name}`]));
@@ -462,7 +467,7 @@ export class BankService {
           l.status === 'OPEN'
             ? null
             : {
-                kind: (l.matchKind ?? 'IGNORED') as 'PARTY' | 'EXPENSE' | 'CHEQUE' | 'IGNORED',
+                kind: (l.matchKind ?? 'IGNORED') as 'PARTY' | 'EXPENSE' | 'CHEQUE' | 'STAFF' | 'IGNORED',
                 partyId: l.partyId,
                 partyName: l.partyId ? (pn.get(l.partyId) ?? null) : null,
                 documentId: l.documentId,
@@ -472,6 +477,8 @@ export class BankService {
                 expenseCreated: l.expenseCreated,
                 chequeId: l.chequeId,
                 chequeLabel: l.chequeId ? (cn.get(l.chequeId) ?? null) : null,
+                staffEntryId: l.staffEntryId,
+                staffLabel: l.staffEntryId ? (sn.get(l.staffEntryId) ?? null) : null,
                 note: l.matchNote,
                 byName: l.matchedByName ?? '',
                 at: (l.matchedAt ?? l.createdAt).toISOString(),
@@ -636,6 +643,24 @@ export class BankService {
       if (await tx.bankStatementLine.findFirst({ where: { expenseId: exp.id }, select: { id: true } })) throw new ConflictException('Bu gider başka bir ekstre satırına eşlenmiş.');
       data.expenseId = exp.id;
       summary = `gider kaydı ${dayOf(exp.businessDate)} (${tlText(exp.amount)})`;
+    } else if (dto.kind === 'STAFF') {
+      // k5-finans A13: havale ile yapılan personel ödemesi. Yeni hareket yazılmaz;
+      // ekstre satırı ödemeye bağlanır (çift kayıt olmaz).
+      if (incoming) throw new BadRequestException('Giriş satırı personel ödemesine eşlenmez.');
+      if (!access.has('PAYROLL_VIEW')) throw new ForbiddenException('Personel ödemesine eşlemek için personel ödemelerini görme yetkisi gerekir.');
+      const entry = await tx.staffLedgerEntry.findUnique({ where: { id: dto.staffEntryId }, include: { membership: { include: { user: { select: { fullName: true } }, units: { select: { businessId: true, branchId: true } } } } } });
+      if (!entry || entry.deletedAt) throw new BadRequestException('Personel ödemesi bulunamadı.');
+      if (!coversPerson(access, 'PAYROLL_VIEW', expandUnits(entry.membership.units, await activeBranches(tx)))) throw new ForbiddenException('Bu kişinin ödemelerini görme yetkiniz yok.');
+      if (entry.kind !== 'PAYMENT') throw new BadRequestException('Yalnız ödeme kaydı eşlenir (hak ediş değil).');
+      if (entry.method !== null && entry.method !== 'BANK_TRANSFER') throw new BadRequestException('Bu ödeme havale / EFT ile yapılmamış.');
+      if (entry.bankAccountId && entry.bankAccountId !== bank.id) throw new BadRequestException('Bu ödeme başka bir banka hesabından yapılmış.');
+      if (entry.amount !== abs) throw new BadRequestException(`Ödeme tutarı (${tlText(entry.amount)}) satır tutarına (${tlText(abs)}) eşit değil.`);
+      if (await tx.bankStatementLine.findFirst({ where: { staffEntryId: entry.id, status: 'MATCHED' }, select: { id: true } })) throw new ConflictException('Bu personel ödemesi başka bir ekstre satırına eşlenmiş.');
+      if (entry.bankAccountId !== bank.id || entry.method !== 'BANK_TRANSFER') {
+        await tx.staffLedgerEntry.update({ where: { id: entry.id }, data: { bankAccountId: bank.id, method: 'BANK_TRANSFER', updatedById: access.membershipId, updatedByName: actor } });
+      }
+      data.staffEntryId = entry.id;
+      summary = `personel ödemesi ${dayOf(entry.entryDate)} · ${entry.membership.user.fullName} (${tlText(entry.amount)})`;
     } else {
       const chq = await tx.cheque.findFirst({ where: { id: dto.chequeId, businessId: line.businessId } });
       if (!chq) throw new BadRequestException('Çek ya da senet bulunamadı.');
@@ -657,11 +682,11 @@ export class BankService {
   }
 
   private permsFor(kind: string) {
-    return kind === 'EXPENSE' ? ['FINANCE_MANAGE', 'INVOICE_APPROVE'] : ['INVOICE_APPROVE'];
+    return kind === 'EXPENSE' || kind === 'STAFF' ? ['FINANCE_MANAGE', 'INVOICE_APPROVE'] : ['INVOICE_APPROVE'];
   }
 
   match(access: Access, id: string, dto: MatchLineDto) {
-    requireAny(access, dto.kind === 'EXPENSE' ? ['FINANCE_MANAGE', 'INVOICE_APPROVE'] : ['INVOICE_APPROVE']);
+    requireAny(access, dto.kind === 'EXPENSE' || dto.kind === 'STAFF' ? ['FINANCE_MANAGE', 'INVOICE_APPROVE'] : ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
       const { line, bank } = await this.loadLine(tx, access, id, this.permsFor(dto.kind));
       await this.applyMatch(tx, access, line, bank, dto, 'MANUAL');
@@ -765,7 +790,7 @@ export class BankService {
       }
       await tx.bankStatementLine.update({
         where: { id },
-        data: { status: 'OPEN', matchKind: null, partyId: null, documentId: null, expenseId: null, chequeId: null, matchNote: null, matchedById: null, matchedByName: null, matchedAt: null, fxRate: null, expenseCreated: false },
+        data: { status: 'OPEN', matchKind: null, partyId: null, documentId: null, expenseId: null, chequeId: null, staffEntryId: null, matchNote: null, matchedById: null, matchedByName: null, matchedAt: null, fxRate: null, expenseCreated: false },
       });
       await audit(tx, access, { action: 'bank.line_unmatched', entityType: 'BANK_LINE', entityId: id, meta: { bankAccount: bank.name, date: dayOf(line.txnDate), amount: line.amount, kind: line.matchKind, reason, effect } });
       return (await this.lineViews(tx, access, [await tx.bankStatementLine.findUniqueOrThrow({ where: { id } })], true))[0];

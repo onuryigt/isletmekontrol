@@ -46,6 +46,8 @@ export interface MemberBirthday {
   birthMonth: number | null;
   birthDay: number | null;
   contactConsentAt: string | null;
+  /** k5-kapanis: izni kim verdi (PANEL işletme, MEMBER üye kendi kart ekranından); eski sunucuda yok. */
+  contactConsentSource?: 'PANEL' | 'MEMBER' | null;
   optedOut: boolean;
   hasPhone: boolean;
   sends: BirthdaySend[];

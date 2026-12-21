@@ -394,3 +394,20 @@ export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; erro
     errors,
   };
 }
+
+// ---- k5-kapanis 6: e-Adisyon PDF'i ve SAP Excel'i ----
+
+/** Birden çok adisyonun PDF'i: tek birleşik dosya ya da her biri ayrı PDF olan zip. */
+export type EAdisyonPdfMode = 'merged' | 'zip';
+
+/** SAP şirket kodu (BUKRS): en çok 4 harf ya da rakam (sunucudaki kuralla aynı). */
+export const SAP_COMPANY_CODE = /^[A-Za-z0-9]{1,4}$/;
+
+/** Seçili adisyonların PDF ya da SAP Excel isteği (yol, yedek dosya adı, gövde). */
+export function eAdisyonExportRequest(kind: 'pdf' | 'sap', ids: string[], opts: { mode?: EAdisyonPdfMode; companyCode?: string } = {}): { path: string; fallback: string; body: Record<string, unknown> } {
+  if (kind === 'pdf') {
+    return { path: '/sales/receipts/e-adisyon/pdf', fallback: ids.length > 1 && opts.mode === 'zip' ? 'e-adisyon-pdf.zip' : 'e-adisyon.pdf', body: ids.length > 1 ? { ids, mode: opts.mode ?? 'merged' } : { ids } };
+  }
+  const code = opts.companyCode?.trim();
+  return { path: '/sales/receipts/e-adisyon/sap', fallback: 'e-adisyon-sap.xlsx', body: code ? { ids, companyCode: code } : { ids } };
+}

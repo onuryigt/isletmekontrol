@@ -5669,6 +5669,8 @@ model StaffLedgerEntry {
   /// Yalnızca ödemede.
   method        StaffPaymentMethod?
   bankName      String?              @map("bank_name")
+  /// k5-finans: havale ödemesinde paranın çıktığı banka hesabı (isteğe bağlı).
+  bankAccountId String?              @map("bank_account_id") @db.Uuid
   description   String?
   /// MANUAL, BONUS (prim "ödendi" işareti), ESTIMATE (tahmini maaştan).
   source        String               @default("MANUAL")
@@ -5693,6 +5695,7 @@ model StaffLedgerEntry {
   @@index([accountId])
   @@index([membershipId, entryDate])
   @@index([accountId, entryDate])
+  @@index([bankAccountId])
   @@map("staff_ledger_entries")
 }
 
@@ -7059,6 +7062,8 @@ model LoyaltyMember {
   consentAt      DateTime  @map("consent_at")
   /// k4-sadakat: ticari ileti (kutlama) için iletişim izni. Boş: izin yok.
   contactConsentAt DateTime? @map("contact_consent_at")
+  /// k5-kapanis: iletişim izninin kaynağı (PANEL: işletme girdi, MEMBER: üye kendi kart ekranından). İzin yoksa boş.
+  contactConsentSource String? @map("contact_consent_source")
   /// Müşteri cari kartı (Gider ve kasa açıksa).
   partyId        String?   @map("party_id") @db.Uuid
   /// Damga sayısı ya da puan (kuruş).
@@ -11833,6 +11838,8 @@ model BankStatementLine {
   documentId       String?   @map("document_id") @db.Uuid
   expenseId        String?   @map("expense_id") @db.Uuid
   chequeId         String?   @map("cheque_id") @db.Uuid
+  /// k5-finans: satır bir personel ödemesine (havale) eşlendi.
+  staffEntryId     String?   @map("staff_entry_id") @db.Uuid
   matchNote        String?   @map("match_note")
   /// s-finans: döviz hesabında eşleme anındaki kur (cari belgesi TL'ye bu kurla çevrildi).
   fxRate           Decimal?  @map("fx_rate") @db.Decimal(18, 6)
@@ -11850,6 +11857,7 @@ model BankStatementLine {
   @@index([accountId])
   @@index([bankAccountId, txnDate])
   @@index([businessId, status])
+  @@index([staffEntryId])
   @@map("bank_statement_lines")
 }
 
@@ -13735,6 +13743,10 @@ model LedgerDueReminderSend {
   /// PENDING | SENT | FAILED
   status     String    @default("PENDING")
   error      String?
+  /// k5-finans: kaç kez gönderilmeye çalışıldı (ilk gönderim 1).
+  attempts      Int      @default(1)
+  /// k5-finans: son denemenin başladığı an; takılan PENDING ve FAILED yeniden denemesi buna bakar.
+  lastAttemptAt DateTime @default(now()) @map("last_attempt_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   sentAt     DateTime? @map("sent_at")
 
