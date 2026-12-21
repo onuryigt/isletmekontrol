@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Put } from '@nestjs/common';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 import { Access } from '../access/access';
-import { AllowWhenReadOnly, CurrentAccess } from '../common/decorators';
+import { AllowWhenReadOnly, CurrentAccess, OwnerOnly } from '../common/decorators';
 import { GUIDE_STATUSES, GuideStatusCode, MAX_REMIND_DAYS, MAX_STEP } from './guides';
 import { GuidesService } from './guides.service';
 
@@ -24,6 +24,13 @@ export class GuidesController {
   @Get('progress')
   list(@CurrentAccess() access: Access) {
     return this.guides.list(access);
+  }
+
+  /** Ekibin rehber tamamlanması: yalnız hesap sahibi, salt okunur. */
+  @OwnerOnly()
+  @Get('team')
+  team(@CurrentAccess() access: Access) {
+    return this.guides.team(access);
   }
 
   @AllowWhenReadOnly()
