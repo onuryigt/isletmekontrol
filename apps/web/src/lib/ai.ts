@@ -5,7 +5,7 @@
 import { API_BASE } from '../config';
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
-import { numberFormat, t as translate, tx } from '../i18n';
+import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
 export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions'];
@@ -599,10 +599,12 @@ const CHART_UNITS = new Map([
   ['kg', 'kg'], ['g', 'g'], ['gr', 'g'], ['lt', 'l'], ['l', 'l'], ['ml', 'ml'],
 ]);
 
+const STOCK_UNITS = new Set(['adet', 'kg', 'g', 'l', 'ml']);
+const CURRENCIES = new Set(['TRY', 'USD', 'EUR', 'GBP']);
 type ChartCell = { value: number; unit: string; dot?: 'group' | 'decimal' };
 
 /** Nokta veya virgül tek başına binlik de ondalık da olabilir. Yazım tek anlamlı
- * değilse tabloyu olduğu gibi bırak. Örn. "1.234" belirsiz, "1.234 ₺" Türkçe para. */
+ * değilse tabloyu olduğu gibi bırak. Sunucu stok miktarını birimiyle Türkçe verir. */
 function chartCell(raw: string | number): ChartCell | null {
   if (typeof raw === 'number') {
     return Number.isFinite(raw) && Math.abs(raw) <= Number.MAX_SAFE_INTEGER ? { value: raw, unit: '' } : null;
@@ -621,15 +623,15 @@ function chartCell(raw: string | number): ChartCell | null {
   if (/^\d+$/.test(digits)) {
     normalized = digits;
   } else if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(digits)
-      && (unit === 'TRY' || digits.includes(',') || digits.split('.').length > 2)) {
+      && (unit === 'TRY' || STOCK_UNITS.has(unit) || digits.includes(',') || digits.split('.').length > 2)) {
     dot = 'group';
     normalized = digits.replace(/\./g, '').replace(',', '.');
   } else if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(digits)
       && (digits.includes('.') || digits.split(',').length > 2)) {
     dot = 'decimal';
     normalized = digits.replace(/,/g, '');
-  } else if (/^\d+[.,]\d+$/.test(digits) && !/^[1-9]\d{0,2}[.,]\d{3}$/.test(digits)) {
-    if (digits.includes('.')) dot = 'decimal';
+  } else if (/^\d+[.,]\d+$/.test(digits) && (STOCK_UNITS.has(unit) || !/^[1-9]\d{0,2}[.,]\d{3}$/.test(digits))) {
+    dot = digits.includes('.') ? 'decimal' : 'group';
     normalized = digits.replace(',', '.');
   } else {
     return null;
@@ -661,7 +663,7 @@ const identifiers = new Set([
   'telefon', 'tel', 'vkn', 'tckn', 'tarih', 'date', 'kimlik',
 ]);
 const measures = new Set([
-  'ciro', 'satış', 'satışlar', 'gelir', 'gider', 'tutar', 'tutarı', 'fiyat', 'fiyatı', 'adet', 'miktar',
+  'ciro', 'satış', 'satışlar', 'kuver', 'gelir', 'gider', 'tutar', 'tutarı', 'fiyat', 'fiyatı', 'adet', 'miktar',
   'miktarı', 'sayı', 'sayısı', 'toplam', 'stok', 'kalan', 'zayi', 'maliyet', 'kar', 'kâr', 'zarar',
   'marj', 'pay', 'oran', 'oranı', 'değişim', 'fark', 'indirim', 'iade', 'tahsilat', 'nakit', 'kart',
   'fiş', 'bekleyen', 'kayıt', 'başvuru', 'borç', 'alacak', 'fazla', 'sınır', 'planlı', 'süre', 'gecikme', 'mesai', 'dakika', 'çalışma', 'mola', 'sipariş', 'misafir', 'değer', 'yüzde',
@@ -690,6 +692,7 @@ export function chartSeries(table: AiMessage['table']): ChartSeries[] {
   const labels = rows.slice(0, 12).map((row) => String(row[labelIndex] ?? '').trim());
   if (labels.some((label) => !label)) return [];
   const series: ChartSeries[] = [];
+  const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 3 });
   for (let c = 1; c < columns.length; c++) {
     const column = columns[c].trim();
     if (c === labelIndex || c === quantityUnit || c === currency || !column || isId[c] || columns.filter((name) => name.trim() === column).length !== 1) continue;
@@ -699,25 +702,35 @@ export function chartSeries(table: AiMessage['table']): ChartSeries[] {
     if (cells.some((cell) => cell.unit !== unit)) continue;
     // Aynı sütunda nokta hem binlik hem ondalık görünüyorsa bir yorumu dayatma.
     if (cells.some(cell => cell.dot === 'group') && cells.some(cell => cell.dot === 'decimal')) continue;
-    const headerUnits = new Set(headers[c].flatMap(word => CHART_UNITS.get(word) ?? []));
+    // "Kişi başı satış" ve "Geçen hafta aynı saat" ölçünün bağlamını anlatır.
+    // "(kişi)" ve "(saat)" gibi açık birimler ise hücreyle uyuşmalıdır.
+    const explicit = column.match(/\([^()]*\)/g)?.flatMap(headerWords) ?? [];
+    const headerUnits = new Set(headers[c]
+      .filter(w => !['kişi', 'saat'].includes(w) || headers[c].length === 1 || explicit.includes(w))
+      .flatMap(word => CHART_UNITS.get(word) ?? []));
     if (headerUnits.size > 1 || (unit && headerUnits.size && !headerUnits.has(unit))) continue;
     const headerUnit = headerUnits.values().next().value;
     if (!unit && !isMeasure[c]) continue;
     // Birim sütunu miktarı niteler. Ciroya kg, miktara para birimi ekleme.
-    const quantity = headers[c].some(w => /^(miktar[ı]?|adet|quantity|menge|cantidad|quantité|количество|الكمية)$/.test(w));
-    const monetary = headers[c].some(w => /^(ciro|tutar[ı]?|fiyat[ı]?|maliyet|gelir|gider|tahsilat|revenue|amount|price|cost|umsatz|betrag|importe|precio|montant|prix|выручка|сумма|المبلغ|السعر)$/.test(w));
+    const declared = unit || headerUnit || '';
+    const quantity = STOCK_UNITS.has(declared) || headers[c].some(w => /^(miktar[ı]?|adet|quantity|menge|cantidad|quantité|количество|الكمية)$/.test(w));
+    const monetary = CURRENCIES.has(declared) || headers[c].some(w => /^(ciro|tutar[ı]?|fiyat[ı]?|maliyet|gelir|gider|tahsilat|revenue|amount|price|cost|umsatz|betrag|importe|precio|montant|prix|выручка|сумма|المبلغ|السعر)$/.test(w));
+    if (quantity && monetary) continue;
     const unitColumn = monetary ? currency : quantity ? quantityUnit : -1;
     let suffix = '';
     if (unitColumn >= 0) {
       const units = new Set(rows.map(row => CHART_UNITS.get(String(row[unitColumn] ?? '').trim().toLowerCase())));
       const shared = units.values().next().value;
       if (!shared || units.size !== 1 || (unit && unit !== shared) || (headerUnit && headerUnit !== shared)) continue;
-      if (monetary && !['TRY', 'USD', 'EUR', 'GBP'].includes(shared)) continue;
+      if (monetary ? !CURRENCIES.has(shared) : CURRENCIES.has(shared)) continue;
       if (!unit && !headerUnit) suffix = ' ' + String(rows[0][unitColumn]).trim();
     }
     series.push({
       data: { column, points: labels.map((label, i) => ({ label, value: cells[i].value })) },
-      display: labels.map((_, i) => String(rows[i][c]) + suffix),
+      display: labels.map((_, i) => {
+        const raw = rows[i][c];
+        return (typeof raw === 'number' ? fmt.format(raw) : raw) + suffix;
+      }),
     });
   }
   return series;

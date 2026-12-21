@@ -1,4 +1,5 @@
 const dict: Record<string, string> = {
+  "Kişisel sınırınız doldu. Hazır soruları ücretsiz kullanabilirsiniz.": "Has alcanzado tu límite personal. Las preguntas predefinidas siguen siendo gratuitas.",
   "En çok ciro hangi kategoride?": "¿Qué categoría genera más ingresos?",
   "En yoğun saat hangisi?": "¿En qué hora hubo más tickets?",
   "Nakit ve kartla ne kadar tahsil edildi?": "¿Cuánto se cobró en efectivo y con tarjeta?",
