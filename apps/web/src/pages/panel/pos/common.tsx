@@ -13,6 +13,7 @@ import { pinProblem, type PosUnitBranch, usePosUnits } from '../../../lib/posPan
 import { useSearchParams } from 'react-router-dom';
 import { readSharedBranch, useSharedBranch } from '../../../lib/sharedBranch';
 import { useSession } from '../../../lib/session';
+import { t as translate, tx } from '../../../i18n';
 
 /** Dar ekran (telefon): tablolar yerine kart listesi. */
 export const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
@@ -35,7 +36,7 @@ export function usePosBusiness(initial = '') {
 export function BusinessPicker({ businesses, value, onChange }: { businesses: { id: string; name: string }[]; value: string | undefined; onChange(id: string): void }) {
   if (businesses.length < 2) return null;
   return (
-    <TextField select size="small" label="İşletme" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
+    <TextField select size="small" label={translate('İşletme')} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
       {businesses.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {b.name}
@@ -57,7 +58,7 @@ export function BranchPicker({ branches, value, onChange }: { branches: PosUnitB
   if (branches.length < 2) return null;
   const multi = new Set(branches.map((b) => b.businessId)).size > 1;
   return (
-    <TextField select size="small" label="Şube" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
+    <TextField select size="small" label={translate('Şube')} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
       {branches.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {multi ? `${b.businessName} · ${b.name}` : b.name}
@@ -71,12 +72,12 @@ export function BranchPicker({ branches, value, onChange }: { branches: PosUnitB
 export function NoUnits() {
   return (
     <Alert severity="info">
-      Satış ekranını yönetebileceğiniz bir şube yok. Rolünüze "Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN'lerini yönet" izni bir şube ya da işletme için verilmeli.
+      {translate('Satış ekranını yönetebileceğiniz bir şube yok. Rolünüze "Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN\'lerini yönet" izni bir şube ya da işletme için verilmeli.')}
     </Alert>
   );
 }
 
-const COLOR_NAMES = ['Mavi', 'Yeşil', 'Kırmızı', 'Hardal', 'Mor', 'Turkuaz', 'Pembe', 'Gri'];
+const COLOR_NAMES = [tx('Mavi'), tx('Yeşil'), tx('Kırmızı'), tx('Hardal'), tx('Mor'), tx('Turkuaz'), tx('Pembe'), tx('Gri')];
 
 /** Renk seçimi: sabit paletten biri ya da renksiz. Klavyeyle sağ/sol oklarla gezilir. */
 export function ColorField({ value, onChange, label = 'Renk' }: { value: string | null; onChange(c: string | null): void; label?: string }) {
@@ -112,7 +113,7 @@ export function ColorField({ value, onChange, label = 'Renk' }: { value: string 
       >
         {options.map((c, i) => {
           const selected = c === current;
-          const name = c ? COLOR_NAMES[i - 1] : 'Renk yok';
+          const name = c ? translate(COLOR_NAMES[i - 1]) : translate('Renk yok');
           return (
             <Tooltip key={c ?? 'none'} title={name}>
               <Box
@@ -183,7 +184,7 @@ export function PinDialog({
     e.preventDefault();
     const p = pinProblem(pin);
     if (p) return setProblem(p);
-    if (pin !== again) return setProblem('İki PIN aynı değil.');
+    if (pin !== again) return setProblem(translate('İki PIN aynı değil.'));
     setProblem(null);
     onSubmit(pin);
   };
@@ -196,17 +197,17 @@ export function PinDialog({
           {intro && <DialogContentText sx={{ mb: 2 }}>{intro}</DialogContentText>}
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
-              label="Yeni PIN"
+              label={translate('Yeni PIN')}
               type="password"
               value={pin}
               onChange={(e) => setPin(digits(e.target.value))}
               autoFocus
               autoComplete="new-password"
-              helperText="4-6 rakam. 1111 ya da 1234 gibi kolay tahmin edilen PIN'ler kabul edilmez."
+              helperText={translate('4-6 rakam. 1111 ya da 1234 gibi kolay tahmin edilen PIN\'ler kabul edilmez.')}
               slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, pattern: '[0-9]*' } }}
             />
             <TextField
-              label="PIN'i tekrar yazın"
+              label={translate('PIN\'i tekrar yazın')}
               type="password"
               value={again}
               onChange={(e) => setAgain(digits(e.target.value))}
@@ -223,9 +224,9 @@ export function PinDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy}>
-            PIN'i kaydet
+            {translate('PIN\'i kaydet')}
           </Button>
         </DialogActions>
       </form>

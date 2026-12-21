@@ -16,6 +16,7 @@ import {
   overlaps,
 } from '../../../lib/posFloor';
 import { fixtureClash } from '../../../lib/posFloor';
+import { t as translate } from '../../../i18n';
 
 export type Rotation = 0 | 90 | 180 | 270;
 export type Grid = { cols: number; rows: number };
@@ -203,7 +204,7 @@ export function addFixture(d: Draft, grid: Grid, kind: FixtureKind, at?: { x: nu
   const spot = at ? { x: clamp(at.x, 0, grid.cols - w), y: clamp(at.y, 0, grid.rows - h), w, h } : spotFor(d, grid, w, h);
   if (!spot) return null;
   const id = newKey('f');
-  const f: LayoutFixture = { id, kind, x: spot.x, y: spot.y, w, h, rotation: 0, ...(kind === 'LABEL' ? { label: 'Yazı' } : {}) };
+  const f: LayoutFixture = { id, kind, x: spot.x, y: spot.y, w, h, rotation: 0, ...(kind === 'LABEL' ? { label: translate('Yazı') } : {}) };
   return { draft: { ...d, fixtures: [...d.fixtures, f] }, sel: { kind: 'fixture', key: id } };
 }
 
@@ -276,16 +277,16 @@ export const fixtureName = (f: Pick<LayoutFixture, 'kind' | 'label'>) => (f.kind
 /** Ekran okuyucu adı: "Masa 3, 2. sütun 1. satır, 4 sandalye". */
 export function itemLabel(it: DraftTable | LayoutFixture, kind: ItemKind, openTickets = 0): string {
   const f = footprint(it);
-  const where = `${it.x + 1}. sütun ${it.y + 1}. satır`;
-  const size = f.w > 1 || f.h > 1 ? `, ${f.w}×${f.h} hücre` : '';
-  const turned = it.rotation ? `, ${it.rotation}° döndürülmüş` : '';
+  const where = translate('{sutun}. sütun {satir}. satır', { sutun: it.x + 1, satir: it.y + 1 });
+  const size = f.w > 1 || f.h > 1 ? translate(', {en}×{boy} hücre', { en: f.w, boy: f.h }) : '';
+  const turned = it.rotation ? translate(', {derece}° döndürülmüş', { derece: it.rotation }) : '';
   if (kind === 'table') {
     const t = it as DraftTable;
-    const open = openTickets ? `, ${openTickets} açık adisyon` : '';
-    return `${t.name.trim() || 'Adsız masa'}, ${where}, ${t.seats} sandalye${size}${turned}${open}`;
+    const open = openTickets ? translate(', {adisyon} açık adisyon', { adisyon: openTickets }) : '';
+    return `${t.name.trim() || translate('Adsız masa')}, ${where}, ${translate('{sandalye} sandalye', { sandalye: t.seats })}${size}${turned}${open}`;
   }
   const x = it as LayoutFixture;
-  const name = x.kind === 'LABEL' ? `Yazı: ${x.label?.trim() || 'boş'}` : FIXTURE_LABEL[x.kind];
+  const name = x.kind === 'LABEL' ? translate('Yazı: {yazi}', { yazi: x.label?.trim() || translate('boş') }) : translate(FIXTURE_LABEL[x.kind]);
   return `${name}, ${where}${size}${turned}`;
 }
 
