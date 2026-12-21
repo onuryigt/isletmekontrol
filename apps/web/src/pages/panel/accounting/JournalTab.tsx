@@ -12,6 +12,7 @@ const LAYOUT_HINT: Record<string, string> = {
   LUCA: 'Fiş no, fiş tarihi, hesap kodu, evrak no ve tarihi, detay açıklama, borç, alacak; GG.AA.YYYY tarih.',
   LOGO: 'Fiş no, tarih, satır no, hesap kodu, belge no, açıklama, borç, alacak, işyeri; GG.AA.YYYY tarih.',
   MIKRO: 'Fiş tarihi, fiş sıra no, satır no, hesap kodu, açıklama, evrak no, borç, alacak; GG.AA.YYYY tarih.',
+  SAP: 'Her fiş bir SAP belgesi (belge türü SA): belge ve kayıt tarihi, şirket kodu, referans, başlık metni, kayıt anahtarı (40 borç, 50 alacak), hesap, tutar, kalem metni; metinler SAP alan uzunluğuna kırpılır. Excel dosyasında belge başına "SAP denetimi" sayfası (denge, 999 kalem sınırı, kırpılan alanlar) vardır.',
 };
 
 function todayIso() {
@@ -72,10 +73,12 @@ export function JournalTab({ businessId }: { businessId: string }) {
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [layout, setLayout] = useState('GENEL');
+  const [companyCode, setCompanyCode] = useState('1000');
+  const companyError = layout === 'SAP' && !/^[A-Za-z0-9]{1,4}$/.test(companyCode) ? 'Şirket kodu en çok 4 harf ya da rakam.' : null;
   const rangeError = !from || !to ? 'Tarih aralığını seçin.' : to < from ? 'Bitiş tarihi başlangıçtan önce olamaz.' : null;
   const journal = useJournal(businessId, from, to, !rangeError);
   const j = journal.data;
-  const exportPath = (format: 'csv' | 'xlsx') => `/accounting/journal/export${qs({ businessId, from, to, layout, format })}`;
+  const exportPath = (format: 'csv' | 'xlsx') => `/accounting/journal/export${qs({ businessId, from, to, layout, format, ...(layout === 'SAP' ? { companyCode } : {}) })}`;
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
@@ -92,9 +95,12 @@ export function JournalTab({ businessId }: { businessId: string }) {
             </MenuItem>
           ))}
         </TextField>
+        {layout === 'SAP' && (
+          <TextField size="small" label="SAP şirket kodu" value={companyCode} onChange={(e) => setCompanyCode(e.target.value.trim())} error={!!companyError} helperText={companyError ?? 'BUKRS'} sx={{ width: 140 }} inputProps={{ maxLength: 4 }} />
+        )}
         <Stack direction="row" gap={1}>
-          <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${from}-${to}.xlsx`} label="Excel" disabled={!!rangeError || !j?.entryCount} />
-          <DownloadButton path={exportPath('csv')} name={`yevmiye-${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !j?.entryCount} />
+          <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${from}-${to}.xlsx`} label="Excel" disabled={!!rangeError || !!companyError || !j?.entryCount} />
+          <DownloadButton path={exportPath('csv')} name={`yevmiye-${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !!companyError || !j?.entryCount} />
         </Stack>
       </Stack>
       <Typography variant="caption" color="text.secondary">
