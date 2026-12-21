@@ -1,0 +1,378 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import {
+  defaultReceiptLines,
+  type MatchCandidates,
+  type OrderList,
+  permilleText,
+  type PurchaseOrder,
+  type PurchaseRequest,
+  type PurchaseSummary,
+  type PurchasingMeta,
+  rateText,
+  scheduleText,
+  type SuggestionList,
+} from '../../../lib/purchasing';
+import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+import { baseRoutes, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
+
+const SUP_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const SUP_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const PATH = '/panel/stok/satin-alma';
+
+const meta = (over: Partial<PurchasingMeta> = {}): PurchasingMeta => ({
+  businesses: [{ id: BUSINESS_ID, name: 'Yılmaz Kafe', settings: { approvalLimit: 500000, coverDays: 7, historyDays: 28, priceTolerance: 20 }, canManage: true }],
+  branches: [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID }],
+  warehouses: [{ id: WH_MAIN, name: 'Ana depo', branchId: BRANCH_ID, businessId: BUSINESS_ID, isSales: true, branchName: 'Kadıköy' }],
+  suppliers: [
+    { id: SUP_A, name: 'Anadolu Gıda', businessId: BUSINESS_ID, email: 'siparis@anadolu.test', schedule: { weekdays: [1, 4], leadDays: 1, minOrderAmount: 100000, email: null, note: null } },
+    { id: SUP_B, name: 'Bereket Süt', businessId: BUSINESS_ID, email: null, schedule: null },
+  ],
+  statuses: { request: { SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', ORDERED: 'Siparişe dönüştü', CANCELLED: 'Geri çekildi' }, order: { DRAFT: 'Taslak', APPROVED: 'Onaylandı', SENT: 'Tedarikçiye gönderildi', PARTIAL: 'Kısmen teslim alındı', RECEIVED: 'Teslim alındı', CLOSED: 'Eksikle kapatıldı', CANCELLED: 'İptal edildi' }, source: { MANUAL: 'Elle' } },
+  can: { request: true, manage: true, receive: true, prices: true },
+  ...over,
+});
+
+const order = (over: Partial<PurchaseOrder> = {}): PurchaseOrder => ({
+  id: 'o-1',
+  no: 'S-00001',
+  number: 1,
+  businessId: BUSINESS_ID,
+  status: 'APPROVED',
+  statusLabel: 'Onaylandı',
+  source: 'MANUAL',
+  sourceLabel: 'Elle',
+  supplier: { id: SUP_B, name: 'Bereket Süt', email: null },
+  branch: { id: BRANCH_ID, name: 'Kadıköy' },
+  warehouse: { id: WH_MAIN, name: 'Ana depo' },
+  orderDate: '2026-12-14',
+  expectedDate: '2026-12-16',
+  overdue: false,
+  note: null,
+  totalAmount: 450000,
+  receivedAmount: 180000,
+  createdByName: 'Ayşe Yılmaz',
+  createdAt: '2026-12-14T08:00:00Z',
+  approvedByName: 'Ali Kaya',
+  approvedAt: '2026-12-14T09:00:00Z',
+  sentAt: null,
+  sentByName: null,
+  closedAt: null,
+  closedByName: null,
+  closeReason: null,
+  lines: [
+    { id: 'ol-1', product: { id: 'p-sut', name: 'Süt', code: 'STK-0002', trackLots: false }, unit: { id: 'u-adet', abbreviation: 'adet' }, quantity: 10, receivedQuantity: 4, remaining: 6, over: false, unitPrice: 45000, lineTotal: 450000, note: null },
+  ],
+  receipts: [],
+  matches: [],
+  requests: [],
+  approvalNeedsSecondPerson: false,
+  can: { edit: false, approve: false, send: true, receive: true, close: true, match: true, cancelReceipt: true },
+  ...over,
+});
+
+const orderList = (items: PurchaseOrder[] = [], counts: Partial<OrderList['counts']> = {}): OrderList => ({ items, counts: { open: 0, overdue: 0, unmatched: 0, drafts: 0, ...counts } });
+
+const summary = (over: Partial<PurchaseSummary> = {}): PurchaseSummary => ({
+  range: { from: '2026-09-21', to: '2026-12-20' },
+  orderedAmount: 1250000,
+  receivedAmount: 900000,
+  openOrders: 3,
+  overdueOrders: 2,
+  unmatchedOrders: 1,
+  pendingRequests: 4,
+  approvedRequests: 1,
+  draftOrders: 2,
+  topSuppliers: [{ supplier: { id: SUP_A, name: 'Anadolu Gıda' }, orderedAmount: 1000000, score: 92, grade: 'A' }],
+  attention: [{ supplier: { id: SUP_B, name: 'Bereket Süt' }, score: 58, grade: 'D', late: 3, shortOrders: 2 }],
+  ...over,
+});
+
+const routes = (extra: Record<string, unknown> = {}, m: PurchasingMeta = meta()) => ({
+  ...baseRoutes(stockAccess()),
+  'GET /purchasing/meta': m,
+  'GET /purchasing/summary': summary(),
+  'GET /purchasing/orders': orderList([order()], { open: 1 }),
+  'GET /purchasing/requests': { items: [], counts: {} },
+  ...extra,
+});
+
+describe('satın alma yardımcıları', () => {
+  it('oran, binde sapma, takvim metni ve teslim varsayılanı', () => {
+    expect(rateText(0.935)).toBe('%93,5');
+    expect(rateText(null)).toBe('–');
+    expect(permilleText(35)).toBe('+%3,5');
+    expect(permilleText(-12)).toBe('−%1,2');
+    expect(permilleText(0)).toBe('%0');
+    expect(scheduleText({ weekdays: [1, 4], leadDays: 1, minOrderAmount: null, email: null, note: null })).toBe('Pzt, Per · 1 gün önceden');
+    expect(scheduleText(null)).toBe('Takvim yok');
+    expect(defaultReceiptLines(order())).toEqual([{ orderLineId: 'ol-1', quantity: 6, unitPrice: 45000 }]);
+  });
+});
+
+describe('satın alma ekranı', () => {
+  it('sekmeleri gösterir; özet kutucuğu ilgili süzgeçle siparişlere götürür', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes() });
+    const tabs = await screen.findByRole('tablist', { name: 'Satın alma bölümleri' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Özet', 'Talepler', 'Siparişler', 'Sipariş önerisi', 'Tedarikçiler', 'Ayarlar']);
+    expect(within(tabs).getByRole('tab', { name: 'Özet' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('region', { name: 'Dikkat isteyen tedarikçiler' })).toHaveTextContent('Bereket Süt');
+
+    await user.click(screen.getByRole('button', { name: 'Geciken siparişler: 2' }));
+    await waitFor(() => expect(within(tabs).getByRole('tab', { name: 'Siparişler' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(api.find('GET', '/purchasing/orders').some((c) => c.query.get('status') === 'OVERDUE')).toBe(true));
+    expect(screen.getByTestId('location').getAttribute('data-search')).toBe('?sekme=siparisler&durum=OVERDUE');
+    expect(await screen.findByRole('table', { name: 'Satın alma siparişleri' })).toHaveTextContent('Bereket Süt');
+  });
+
+  it('fiyat görme izni olmayan kişide özet, öneri ve karne sekmeleri yoktur', async () => {
+    renderApp(PATH, { ...signedIn, routes: routes({}, meta({ can: { request: true, manage: false, receive: true, prices: false }, businesses: [{ ...meta().businesses[0], canManage: false }] })) });
+    const tabs = await screen.findByRole('tablist', { name: 'Satın alma bölümleri' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Talepler', 'Siparişler']);
+    expect(within(tabs).getByRole('tab', { name: 'Talepler' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('sipariş yoksa boş durumu ve ilk adımı gösterir', async () => {
+    renderApp(`${PATH}?sekme=siparisler`, { ...signedIn, routes: routes({ 'GET /purchasing/orders': orderList([]) }) });
+    expect(await screen.findByText('Henüz satın alma siparişi yok')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Yeni sipariş' })).toHaveLength(2);
+  });
+});
+
+describe('sipariş önerisi', () => {
+  const list = (): SuggestionList => ({
+    warehouse: { id: WH_MAIN, name: 'Ana depo' },
+    branch: { id: BRANCH_ID, name: 'Kadıköy' },
+    today: '2026-12-21',
+    historyDays: 28,
+    coverDays: 7,
+    canOrder: true,
+    items: [
+      {
+        product: { id: 'p-sut', name: 'Süt', code: 'STK-0002' },
+        unit: { id: 'u-adet', abbreviation: 'adet' },
+        supplier: { id: SUP_A, name: 'Anadolu Gıda' },
+        stock: 4,
+        incoming: 0,
+        critical: 10,
+        max: null,
+        dailyUse: 3,
+        deliveryDate: '2026-12-24',
+        quantity: 25,
+        urgency: 'CRITICAL',
+        projected: -5,
+        target: 20,
+        daysUntilDelivery: 3,
+        coverDays: 4,
+        why: ['Şubede şu an 4 adet var; kritik seviye 10 adet.', 'Son 28 günde günlük ortalama 3 adet tüketildi.'],
+        deviations: ['Son 7 günde tüketim ortalamanın %40 üstünde; miktarı gözden geçirin.'],
+        unitCost: 4500,
+        estimatedAmount: 112500,
+      },
+    ],
+    suppliers: [{ supplier: { id: SUP_A, name: 'Anadolu Gıda' }, count: 1, amount: 112500, minOrderAmount: 200000, deliveryDate: '2026-12-24', belowMinimum: true }],
+  });
+
+  it('"Neden?" gerekçeyi açar; grup siparişi düzenlenen miktarla gider', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=oneri&depo=${WH_MAIN}`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/suggestions': list(), 'POST /purchasing/suggestions/order': { orders: [order({ id: 'o-9', no: 'S-00009', status: 'DRAFT', supplier: { id: SUP_A, name: 'Anadolu Gıda', email: null } })] } }),
+    });
+    const group = await screen.findByRole('region', { name: 'Anadolu Gıda' });
+    expect(api.find('GET', '/purchasing/suggestions')[0].query.get('warehouseId')).toBe(WH_MAIN);
+    expect(within(group).getByText('Kritik')).toBeInTheDocument();
+    expect(within(group).getByText(/en az sipariş tutarının altında/)).toBeInTheDocument();
+    expect(within(group).getByText(/ortalamanın %40 üstünde/)).toBeInTheDocument();
+    expect(within(group).queryByText(/kritik seviye 10 adet/)).toBeNull();
+
+    const why = within(group).getByRole('button', { name: 'Neden?' });
+    expect(why).toHaveAttribute('aria-expanded', 'false');
+    await user.click(why);
+    const reasons = await within(group).findByRole('list', { name: 'Süt öneri gerekçesi' });
+    expect(reasons).toHaveTextContent('Şubede şu an 4 adet var; kritik seviye 10 adet.');
+    expect(within(group).getByRole('button', { name: 'Gerekçeyi gizle' })).toHaveAttribute('aria-expanded', 'true');
+
+    const qty = within(group).getByLabelText('Süt önerilen miktar');
+    expect(qty).toHaveValue('25');
+    await user.clear(qty);
+    await user.type(qty, '30');
+    await user.click(within(group).getByRole('button', { name: 'Anadolu Gıda için sipariş oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')).toHaveLength(1));
+    expect(api.find('POST', '/purchasing/suggestions/order')[0].body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_A, quantity: 30 }] });
+    expect(await screen.findByText(/1 taslak sipariş oluşturuldu/)).toBeInTheDocument();
+  });
+});
+
+describe('sipariş ayrıntısı', () => {
+  it('teslim al penceresi her satırda kalan miktarla açılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/orders/o-1': order(), 'POST /purchasing/orders/o-1/receipts': { ...order({ status: 'RECEIVED' }), receipt: { id: 'r-1', stockEntryId: 'e-1', stockSkipped: false } } }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    expect(await within(dialog).findByRole('table', { name: 'Sipariş satırları' })).toHaveTextContent('6 adet');
+    await user.click(within(dialog).getByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    expect(within(recv).getByLabelText('Süt alınan miktar')).toHaveValue('6');
+    expect(within(recv).getByLabelText('Süt birim fiyat')).toHaveValue('450,00');
+    expect(within(recv).queryByLabelText('Süt parti no')).toBeNull();
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1));
+    const body = api.find('POST', '/purchasing/orders/o-1/receipts')[0].body as { lines: unknown[]; receiptDate: string };
+    expect(body.lines).toEqual([{ orderLineId: 'ol-1', quantity: 6, unitPrice: null, lotNo: null, expiryDate: null }]);
+    expect(body.receiptDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
+  });
+
+  it('dört göz: sınır üstü sipariş önceden uyarır, sunucu reddederse nedenini gösterir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const message = 'Tutar onay sınırının üstünde; siparişi açan kişi onaylayamaz. Başka bir yetkili onaylamalı.';
+    renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order({ status: 'DRAFT', statusLabel: 'Taslak', approvalNeedsSecondPerson: true, can: { edit: true, approve: true, send: false, receive: false, close: true, match: false, cancelReceipt: false } }),
+        'POST /purchasing/orders/o-1/approve': reply(403, { statusCode: 403, code: 'FOUR_EYES', message }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    expect(await within(dialog).findByText(/Tutar onay sınırının üstünde: siparişi açan kişi onaylayamaz/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+
+  it('fatura eşlemede fark varsa not zorunludur; mükerrer stok girişi iptalini bildirir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const candidates: MatchCandidates = {
+      order: { id: 'o-1', no: 'S-00001', totalAmount: 450000 },
+      tolerance: 20,
+      items: [
+        {
+          invoiceId: 'inv-1',
+          documentNo: 'F-1',
+          documentDate: '2026-12-16',
+          status: 'APPROVED',
+          total: 495000,
+          sameBranch: true,
+          score: 86,
+          coverage: 1,
+          quantityDiff: true,
+          priceDiff: true,
+          rows: [{ productId: 'p-sut', name: 'Süt', unit: 'adet', ordered: 10, received: 4, invoiced: 10, orderPrice: 45000, invoicePrice: 49500, quantityDiff: 6, priceDiffPermille: 100, flags: ['QTY', 'PRICE'] }],
+        },
+      ],
+    };
+    const matched = { ...order({ status: 'PARTIAL' }), match: { id: 'm-1', comparison: candidates.items[0], stockEntryCancelled: true } };
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/orders/o-1': order({ status: 'PARTIAL' }), 'GET /purchasing/orders/o-1/match-candidates': candidates, 'POST /purchasing/orders/o-1/matches': matched }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Fatura eşle' }));
+    const card = await within(dialog).findByRole('region', { name: 'Fatura F-1' });
+    expect(within(card).getByText('Uyum puanı 86')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Satır karşılaştırması' }));
+    const table = within(card).getByRole('table', { name: 'F-1 karşılaştırması' });
+    expect(within(table).getByText('Miktar farkı')).toBeInTheDocument();
+    expect(within(table).getByText('Fiyat farkı')).toBeInTheDocument();
+    expect(within(table).getByText('+%10')).toBeInTheDocument();
+
+    const match = within(card).getByRole('button', { name: 'F-1 faturasını eşle' });
+    expect(match).toBeDisabled();
+    await user.type(within(card).getByLabelText(/F-1 eşleme notu/), 'Eksik teslim, kalan gelecek hafta');
+    expect(match).toBeEnabled();
+    await user.click(match);
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/matches')).toHaveLength(1));
+    expect(api.find('POST', '/purchasing/orders/o-1/matches')[0].body).toEqual({ invoiceId: 'inv-1', note: 'Eksik teslim, kalan gelecek hafta' });
+    expect(await within(dialog).findByText(/mükerrer stok girişi iptal edildi/)).toBeInTheDocument();
+  });
+
+  it('tedarikçiye gönderimde metni gösterir, e-posta gönderilmediğini söyler ve gönderildi işaretler', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        'GET /purchasing/orders/o-1/message': { to: null, subject: 'Sipariş S-00001 · Yılmaz Kafe', body: 'Merhaba,\n\n1. Süt: 10 adet', sent: false, note: '' },
+        'POST /purchasing/orders/o-1/send': order({ status: 'SENT', statusLabel: 'Tedarikçiye gönderildi' }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Tedarikçiye gönder' }));
+    const send = await screen.findByRole('dialog', { name: 'Tedarikçiye gönder: S-00001' });
+    expect(await within(send).findByText(/Sistem e-posta göndermez/)).toBeInTheDocument();
+    expect(within(send).getByLabelText('Konu')).toHaveValue('Sipariş S-00001 · Yılmaz Kafe');
+    await user.click(within(send).getByRole('button', { name: 'Gönderildi olarak işaretle' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/send')).toHaveLength(1));
+  });
+});
+
+describe('talepler', () => {
+  const request = (over: Partial<PurchaseRequest> = {}): PurchaseRequest => ({
+    id: 'r-1',
+    no: 'T-00001',
+    businessId: BUSINESS_ID,
+    status: 'APPROVED',
+    statusLabel: 'Onaylandı',
+    branch: { id: BRANCH_ID, name: 'Kadıköy' },
+    warehouse: { id: WH_MAIN, name: 'Ana depo' },
+    neededBy: null,
+    note: null,
+    requestedByName: 'Ali Kaya',
+    createdAt: '2026-12-20T08:00:00Z',
+    decidedByName: 'Ayşe Yılmaz',
+    decidedAt: '2026-12-20T09:00:00Z',
+    decisionNote: null,
+    lines: [{ id: 'rl-1', product: { id: 'p-un', name: 'Un', code: 'STK-0001' }, unit: { id: 'u-kg', abbreviation: 'kg' }, quantity: 5, note: null, order: null }],
+    can: { decide: false, cancel: false, order: true },
+    ...over,
+  });
+
+  it('tedarikçisi bilinmeyen satırda tedarikçi seçtirip yeniden gönderir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=talepler`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/requests': { items: [request()], counts: { APPROVED: 1 } },
+        'POST /purchasing/requests/to-orders': (req: { body: { suppliers?: unknown[] } }) =>
+          req.body.suppliers
+            ? { orders: [order({ id: 'o-5', no: 'S-00005', status: 'DRAFT', supplier: { id: SUP_A, name: 'Anadolu Gıda', email: null } })] }
+            : reply(400, { statusCode: 400, code: 'SUPPLIER_REQUIRED', message: 'Tedarikçisi seçilmemiş ürünler: Un.', lineIds: ['rl-1'] }),
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Satın alma talepleri' });
+    await user.click(within(table).getByRole('checkbox', { name: 'T-00001 talebini seç' }));
+    await user.click(screen.getByRole('button', { name: 'Siparişe dönüştür (1)' }));
+    const step = await screen.findByRole('dialog', { name: 'Tedarikçi seçin' });
+    await user.click(within(step).getByLabelText(/Un tedarikçisi/));
+    await user.click(await screen.findByRole('option', { name: 'Anadolu Gıda' }));
+    await user.click(within(step).getByRole('button', { name: 'Siparişleri oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/requests/to-orders')).toHaveLength(2));
+    expect(api.find('POST', '/purchasing/requests/to-orders')[1].body).toEqual({ requestIds: ['r-1'], suppliers: [{ requestLineId: 'rl-1', supplierId: SUP_A }] });
+    expect(await screen.findByText(/1 taslak sipariş oluşturuldu/)).toBeInTheDocument();
+  });
+
+  it('ret gerekçesi olmadan reddedilemez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=talepler`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/requests': { items: [request({ status: 'SUBMITTED', statusLabel: 'Onay bekliyor', decidedByName: null, can: { decide: true, cancel: true, order: false } })], counts: { SUBMITTED: 1 } },
+        'POST /purchasing/requests/r-1/reject': request({ status: 'REJECTED', statusLabel: 'Reddedildi' }),
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Satın alma talepleri' });
+    await user.click(within(table).getByRole('button', { name: 'T-00001 talebini reddet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'T-00001 talebini reddet' });
+    const confirm = within(dialog).getByRole('button', { name: 'Reddet' });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/Gerekçe/), 'Stok yeterli');
+    await user.click(confirm);
+    await waitFor(() => expect(api.find('POST', '/purchasing/requests/r-1/reject')[0]?.body).toEqual({ note: 'Stok yeterli' }));
+  });
+});

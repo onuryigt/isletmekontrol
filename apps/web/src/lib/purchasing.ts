@@ -1,0 +1,432 @@
+/**
+ * Satın alma: talep, sipariş, teslim alma, fatura eşleme, sipariş önerisi ve
+ * tedarikçi karnesi için yanıt tipleri, sorgular ve ekran hesapları.
+ * Tutarlar kuruştur; fiyat görme izni olmayan kişide sunucu fiyatları `null` döner.
+ */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
+import { ApiError } from '../api/client';
+import { useSession } from './session';
+import { STOCK_INVALIDATE, stockQs } from './stock';
+
+export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
+export type RequestFilter = RequestStatus | 'OPEN' | 'ALL';
+export type OrderStatus = 'DRAFT' | 'APPROVED' | 'SENT' | 'PARTIAL' | 'RECEIVED' | 'CLOSED' | 'CANCELLED';
+export type OrderFilter = OrderStatus | 'OPEN' | 'OVERDUE' | 'UNMATCHED' | 'ALL';
+export type CompareFlag = 'QTY' | 'PRICE' | 'NOT_ORDERED' | 'NOT_INVOICED';
+
+export interface PurchaseSettings {
+  /** Kuruş; null = sınır yok. */
+  approvalLimit: number | null;
+  coverDays: number;
+  historyDays: number;
+  /** Binde fiyat toleransı. */
+  priceTolerance: number;
+}
+
+export interface SupplierSchedule {
+  /** 1 = Pazartesi … 7 = Pazar. */
+  weekdays: number[];
+  leadDays: number;
+  minOrderAmount: number | null;
+  email: string | null;
+  note: string | null;
+}
+
+export interface PurchaseSupplier {
+  id: string;
+  name: string;
+  businessId: string;
+  email: string | null;
+  schedule: SupplierSchedule | null;
+}
+
+export interface PurchasingMeta {
+  businesses: { id: string; name: string; settings: PurchaseSettings; canManage: boolean }[];
+  branches: { id: string; name: string; businessId: string }[];
+  warehouses: { id: string; name: string; branchId: string; businessId: string; isSales: boolean; branchName: string }[];
+  suppliers: PurchaseSupplier[];
+  statuses: { request: Record<RequestStatus, string>; order: Record<OrderStatus, string>; source: Record<string, string> };
+  can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
+}
+
+export interface PurchaseRequest {
+  id: string;
+  no: string;
+  businessId: string;
+  status: RequestStatus;
+  statusLabel: string;
+  branch: { id: string; name: string };
+  warehouse: { id: string; name: string };
+  neededBy: string | null;
+  note: string | null;
+  requestedByName: string;
+  createdAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  lines: {
+    id: string;
+    product: { id: string; name: string; code: string };
+    unit: { id: string; abbreviation: string };
+    quantity: number;
+    note: string | null;
+    order: { id: string; no: string; status: OrderStatus } | null;
+  }[];
+  can: { decide: boolean; cancel: boolean; order: boolean };
+}
+
+export interface RequestList {
+  items: PurchaseRequest[];
+  counts: Partial<Record<RequestStatus, number>>;
+}
+
+export interface OrderLine {
+  id: string;
+  product: { id: string; name: string; code: string; trackLots: boolean };
+  unit: { id: string; abbreviation: string };
+  quantity: number;
+  receivedQuantity: number;
+  remaining: number;
+  over: boolean;
+  unitPrice: number | null;
+  lineTotal: number | null;
+  note: string | null;
+}
+
+export interface OrderReceipt {
+  id: string;
+  receiptDate: string;
+  status: 'ACTIVE' | 'CANCELLED';
+  receivedByName: string;
+  note: string | null;
+  stockEntryId: string | null;
+  late: boolean;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  lines: { orderLineId: string; productName: string; unit: string; quantity: number; unitPrice: number | null }[];
+}
+
+export interface CompareRow {
+  productId: string | null;
+  name: string;
+  unit: string;
+  ordered: number;
+  received: number;
+  invoiced: number;
+  orderPrice: number | null;
+  invoicePrice: number | null;
+  quantityDiff: number;
+  priceDiffPermille: number | null;
+  flags: CompareFlag[];
+}
+
+export interface Comparison {
+  rows: CompareRow[];
+  quantityDiff: boolean;
+  priceDiff: boolean;
+  coverage: number;
+}
+
+export interface OrderMatch {
+  id: string;
+  invoiceId: string;
+  documentNo: string;
+  documentDate: string | null;
+  invoiceStatus: string | null;
+  total: number | null;
+  quantityDiff: boolean;
+  priceDiff: boolean;
+  note: string | null;
+  matchedByName: string;
+  matchedAt: string;
+  summary: Comparison | null;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  no: string;
+  number: number;
+  businessId: string;
+  status: OrderStatus;
+  statusLabel: string;
+  source: string;
+  sourceLabel: string;
+  supplier: { id: string; name: string; email: string | null };
+  branch: { id: string; name: string };
+  warehouse: { id: string; name: string };
+  orderDate: string;
+  expectedDate: string | null;
+  overdue: boolean;
+  note: string | null;
+  totalAmount: number | null;
+  receivedAmount: number | null;
+  createdByName: string;
+  createdAt: string;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  sentAt: string | null;
+  sentByName: string | null;
+  closedAt: string | null;
+  closedByName: string | null;
+  closeReason: string | null;
+  lines: OrderLine[];
+  receipts: OrderReceipt[];
+  matches: OrderMatch[];
+  requests: { id: string; no: string }[];
+  approvalNeedsSecondPerson: boolean;
+  can: { edit: boolean; approve: boolean; send: boolean; receive: boolean; close: boolean; match: boolean; cancelReceipt: boolean };
+}
+
+export interface OrderList {
+  items: PurchaseOrder[];
+  counts: { open: number; overdue: number; unmatched: number; drafts: number };
+}
+
+export interface MatchCandidate extends Comparison {
+  invoiceId: string;
+  documentNo: string;
+  documentDate: string;
+  status: string;
+  total: number;
+  sameBranch: boolean;
+  score: number;
+}
+
+export interface MatchCandidates {
+  order: { id: string; no: string; totalAmount: number };
+  tolerance: number;
+  items: MatchCandidate[];
+}
+
+export interface OrderMessage {
+  to: string | null;
+  subject: string;
+  body: string;
+  sent: boolean;
+  note: string;
+}
+
+export interface SuggestionItem {
+  product: { id: string; name: string; code: string };
+  unit: { id: string; abbreviation: string };
+  supplier: { id: string; name: string } | null;
+  stock: number;
+  incoming: number;
+  critical: number | null;
+  max: number | null;
+  dailyUse: number;
+  deliveryDate: string;
+  quantity: number;
+  urgency: 'CRITICAL' | 'SOON';
+  projected: number;
+  target: number;
+  daysUntilDelivery: number;
+  coverDays: number;
+  why: string[];
+  deviations: string[];
+  unitCost: number | null;
+  estimatedAmount: number | null;
+}
+
+export interface SuggestionGroup {
+  supplier: { id: string; name: string } | null;
+  count: number;
+  amount: number | null;
+  minOrderAmount: number | null;
+  deliveryDate: string | null;
+  belowMinimum: boolean;
+}
+
+export interface SuggestionList {
+  warehouse: { id: string; name: string };
+  branch: { id: string; name: string };
+  today: string;
+  historyDays: number;
+  coverDays: number;
+  canOrder: boolean;
+  items: SuggestionItem[];
+  suppliers: SuggestionGroup[];
+}
+
+export interface ScoreRow {
+  supplier: { id: string; name: string };
+  orderedAmount: number | null;
+  receivedAmount: number | null;
+  openOrders: number;
+  overdueOrders: number;
+  unmatchedOrders: number;
+  diffMatches: number;
+  orders: number;
+  receivedOrders: number;
+  onTime: number;
+  late: number;
+  onTimeRate: number | null;
+  fillRate: number | null;
+  shortOrders: number;
+  avgPriceDeviationPermille: number | null;
+  avgLeadDays: number | null;
+  score: number | null;
+  grade: 'A' | 'B' | 'C' | 'D' | null;
+}
+
+export interface Scorecard {
+  range: { from: string; to: string };
+  rows: ScoreRow[];
+}
+
+export interface PurchaseSummary {
+  range: { from: string; to: string };
+  orderedAmount: number | null;
+  receivedAmount: number | null;
+  openOrders: number;
+  overdueOrders: number;
+  unmatchedOrders: number;
+  pendingRequests: number;
+  approvedRequests: number;
+  draftOrders: number;
+  topSuppliers: { supplier: { id: string; name: string }; orderedAmount: number | null; score: number | null; grade: ScoreRow['grade'] }[];
+  attention: { supplier: { id: string; name: string }; score: number | null; grade: ScoreRow['grade']; late: number; shortOrders: number }[];
+}
+
+// ---------------------------------------------------------------------------
+// Sabitler ve ekran hesapları
+// ---------------------------------------------------------------------------
+
+export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const;
+export const PURCHASING_PATH = '/panel/stok/satin-alma';
+
+export const REQUEST_FILTERS: { key: RequestFilter; label: string }[] = [
+  { key: 'OPEN', label: 'Açık (onay bekleyen ve onaylı)' },
+  { key: 'SUBMITTED', label: 'Onay bekliyor' },
+  { key: 'APPROVED', label: 'Onaylandı' },
+  { key: 'ORDERED', label: 'Siparişe dönüştü' },
+  { key: 'REJECTED', label: 'Reddedildi' },
+  { key: 'CANCELLED', label: 'Geri çekildi' },
+  { key: 'ALL', label: 'Tümü' },
+];
+
+export const ORDER_FILTERS: { key: OrderFilter; label: string }[] = [
+  { key: 'ALL', label: 'Tümü' },
+  { key: 'OPEN', label: 'Açık (taslak dahil)' },
+  { key: 'DRAFT', label: 'Taslak' },
+  { key: 'OVERDUE', label: 'Geciken' },
+  { key: 'UNMATCHED', label: 'Faturası eşlenmemiş' },
+  { key: 'APPROVED', label: 'Onaylandı' },
+  { key: 'SENT', label: 'Tedarikçiye gönderildi' },
+  { key: 'PARTIAL', label: 'Kısmen teslim alındı' },
+  { key: 'RECEIVED', label: 'Teslim alındı' },
+  { key: 'CLOSED', label: 'Eksikle kapatıldı' },
+  { key: 'CANCELLED', label: 'İptal edildi' },
+];
+
+export const ORDER_STATUS_TONE: Record<OrderStatus, 'default' | 'info' | 'success' | 'warning' | 'error' | 'primary'> = {
+  DRAFT: 'default',
+  APPROVED: 'info',
+  SENT: 'primary',
+  PARTIAL: 'warning',
+  RECEIVED: 'success',
+  CLOSED: 'success',
+  CANCELLED: 'error',
+};
+
+export const REQUEST_STATUS_TONE: Record<RequestStatus, 'default' | 'info' | 'success' | 'warning' | 'error'> = {
+  SUBMITTED: 'warning',
+  APPROVED: 'info',
+  ORDERED: 'success',
+  REJECTED: 'error',
+  CANCELLED: 'default',
+};
+
+export const FLAG_LABEL: Record<CompareFlag, { label: string; tone: 'warning' | 'error' | 'info' }> = {
+  QTY: { label: 'Miktar farkı', tone: 'warning' },
+  PRICE: { label: 'Fiyat farkı', tone: 'error' },
+  NOT_ORDERED: { label: 'Siparişte yok', tone: 'info' },
+  NOT_INVOICED: { label: 'Faturada yok', tone: 'warning' },
+};
+
+export const WEEKDAYS: { n: number; short: string; label: string }[] = [
+  { n: 1, short: 'Pzt', label: 'Pazartesi' },
+  { n: 2, short: 'Sal', label: 'Salı' },
+  { n: 3, short: 'Çar', label: 'Çarşamba' },
+  { n: 4, short: 'Per', label: 'Perşembe' },
+  { n: 5, short: 'Cum', label: 'Cuma' },
+  { n: 6, short: 'Cmt', label: 'Cumartesi' },
+  { n: 7, short: 'Paz', label: 'Pazar' },
+];
+
+const pctFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
+
+/** 0–1 oranı yüzde metni: 0.935 → "%93,5". */
+export const rateText = (r: number | null | undefined) => (r === null || r === undefined ? '–' : `%${pctFmt.format(r * 100)}`);
+
+/** Binde değer yüzde metni, işaretli: 35 → "+%3,5", -12 → "−%1,2". */
+export function permilleText(p: number | null | undefined): string {
+  if (p === null || p === undefined) return '–';
+  if (p === 0) return '%0';
+  return `${p > 0 ? '+' : '−'}%${pctFmt.format(Math.abs(p) / 10)}`;
+}
+
+/** Teslim takvimi kısa metni: "Pzt, Per · 1 gün önceden". */
+export function scheduleText(s: SupplierSchedule | null | undefined): string {
+  if (!s) return 'Takvim yok';
+  const days = s.weekdays.length ? WEEKDAYS.filter((d) => s.weekdays.includes(d.n)).map((d) => d.short).join(', ') : 'Her gün';
+  return `${days} · ${s.leadDays} gün önceden`;
+}
+
+/** Teslim al penceresinin başlangıç satırları: her satırda kalan miktar. */
+export function defaultReceiptLines(order: Pick<PurchaseOrder, 'lines'>) {
+  return order.lines.map((l) => ({ orderLineId: l.id, quantity: l.remaining, unitPrice: l.unitPrice }));
+}
+
+/** Sunucu hatasının makine kodu ve gövdesi. */
+export function apiCode(e: unknown): string | undefined {
+  return e instanceof ApiError ? e.code : undefined;
+}
+export function apiDetails<T>(e: unknown): T | undefined {
+  return e instanceof ApiError ? (e.details as T | undefined) : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Sorgular
+// ---------------------------------------------------------------------------
+
+/** Satın alma kaydı değişince yenilenecek listeler; teslim alma stoğu da etkiler. */
+export const PURCHASE_INVALIDATE = [
+  'purchasing-meta',
+  'purchase-requests',
+  'purchase-orders',
+  'purchase-order',
+  'purchase-candidates',
+  'purchase-message',
+  'purchase-suggestions',
+  'purchase-scorecard',
+  'purchase-summary',
+  ...STOCK_INVALIDATE,
+];
+
+function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = false) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+    placeholderData: keep ? keepPreviousData : undefined,
+  });
+}
+
+type Scope = { businessId?: string; branchId?: string };
+
+export const usePurchasingMeta = () => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta');
+export const usePurchaseRequests = (f: Scope & { status?: RequestFilter }, enabled = true) =>
+  usePurchaseQuery<RequestList>('purchase-requests', `/purchasing/requests${stockQs(f)}`, enabled, true);
+export const usePurchaseOrders = (f: Scope & { status?: OrderFilter; supplierId?: string; q?: string; from?: string; to?: string }, enabled = true) =>
+  usePurchaseQuery<OrderList>('purchase-orders', `/purchasing/orders${stockQs(f)}`, enabled, true);
+export const usePurchaseOrder = (id: string | null) => usePurchaseQuery<PurchaseOrder>('purchase-order', `/purchasing/orders/${id}`, !!id);
+export const useMatchCandidates = (id: string, enabled: boolean) => usePurchaseQuery<MatchCandidates>('purchase-candidates', `/purchasing/orders/${id}/match-candidates`, enabled);
+export const useOrderMessage = (id: string, enabled: boolean) => usePurchaseQuery<OrderMessage>('purchase-message', `/purchasing/orders/${id}/message`, enabled);
+export const useSuggestions = (f: { warehouseId?: string; coverDays?: number }) =>
+  usePurchaseQuery<SuggestionList>('purchase-suggestions', `/purchasing/suggestions${stockQs(f)}`, !!f.warehouseId);
+export const useScorecard = (f: Scope & { from?: string; to?: string }, enabled = true) =>
+  usePurchaseQuery<Scorecard>('purchase-scorecard', `/purchasing/scorecard${stockQs(f)}`, enabled, true);
+export const usePurchaseSummary = (f: Scope, enabled = true) => usePurchaseQuery<PurchaseSummary>('purchase-summary', `/purchasing/summary${stockQs(f)}`, enabled, true);

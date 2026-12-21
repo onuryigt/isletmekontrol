@@ -61,6 +61,7 @@ import SpaceDashboardIcon from '@mui/icons-material/SpaceDashboard';
 import WarehouseIcon from '@mui/icons-material/Warehouse';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import SaleDeductionIcon from '@mui/icons-material/ShoppingCartCheckout';
+import PurchasingIcon from '@mui/icons-material/ShoppingCart';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import EditNoteIcon from '@mui/icons-material/EditNote';
@@ -128,6 +129,7 @@ import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, STOCK2_PATHS, TRANSFER_READERS } from '../../lib/stock2';
+import { PURCHASING_PATH } from '../../lib/purchasing';
 import { useShiftRequestsToDecide } from '../../lib/queries';
 import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
@@ -336,6 +338,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: STOCK_PATHS.products, label: 'Ürün kartları', icon: <CategoryIcon />, permission: 'STOCK_VIEW', section: 'Tanımlar' },
       { to: STOCK2_PATHS.counts, label: 'Envanter sayımı', icon: <FactCheckIcon />, anyOf: COUNT_READERS, section: 'Günlük işler' },
       { to: STOCK2_PATHS.transfers, label: 'Depo transferi', icon: <SwapHorizIcon />, anyOf: TRANSFER_READERS, section: 'Günlük işler' },
+      { to: PURCHASING_PATH, label: 'Satın alma', icon: <PurchasingIcon />, anyOf: ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'], section: 'Günlük işler' },
       { to: STOCK2_PATHS.recipes, label: 'Reçeteler', icon: <MenuBookIcon />, anyOf: RECIPE_READERS, section: 'Tanımlar' },
       { to: STOCK2_PATHS.costs, label: 'Birim maliyetler', icon: <PriceCheckIcon />, anyOf: RECIPE_READERS, section: 'Tanımlar' },
       { to: STOCK2_PATHS.saleDeduction, label: 'Satıştan düşüm', icon: <SaleDeductionIcon />, anyOf: SALE_DEDUCTION_READERS, section: 'Tanımlar' },
