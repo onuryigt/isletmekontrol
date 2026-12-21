@@ -34,19 +34,24 @@ describe('Kanıtlı günlük şube özeti', () => {
     });
   });
 
-  it('duraklamış seçimi yalnız diğer alanlar kaydedilince korur, açık kapatmada ve yeni seçimde bırakır', () => {
+  it('kayıtlı seçimi yalnız diğer alanlar kaydedilince korur, açık kapatmada ve yeni seçimde bırakır', () => {
     const other = { ...branch, id: 'c' };
     const off = { enabled: false, sendHour: 15, risksOnly: true };
     const kept = { assistantBriefBranchId: 'b', assistantBriefHour: 15, assistantBriefRisksOnly: true, assistantBriefNextAt: pref.assistantBriefNextAt };
     for (const input of [off, { ...off, branchId: null }]) {
       expect(briefUpdate(input, [], pref, today)).toEqual(kept);
       expect(briefUpdate(input, [other], pref, today)).toEqual(kept);
-      // Şubeye ulaşılıyorsa kapatma eskisi gibi seçimi siler.
-      expect(briefUpdate(input, [branch], pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
+      // Ekran duraklamış hâli gösterirken erişim geri geldi: seçim kalır, gönderim yeni saate göre kurulur.
+      expect(briefUpdate(input, [other, branch], pref, today)).toEqual({ ...kept, assistantBriefNextAt: new Date('2026-10-10T12:00:00Z') });
+      expect(briefUpdate(input, [branch], { ...pref, assistantBriefLastDay: new Date('2026-10-09') }, today))
+        .toEqual({ ...kept, assistantBriefNextAt: new Date('2026-10-11T12:00:00Z') });
+      expect(briefUpdate(input, [branch], { ...pref, assistantBriefBranchId: null }, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
       expect(briefUpdate(input, [], null, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
     }
-    // Ekran açıkken modül kapandı: kişi etkin gördüğü özeti şubesiyle birlikte kapatır.
-    expect(briefUpdate({ ...off, branchId: 'b' }, [], pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
+    // Kişi etkin gördüğü özeti şubesiyle birlikte kapatır; ekran açıkken modül kapanmış olsa da seçim silinir.
+    for (const branches of [[branch], []]) {
+      expect(briefUpdate({ ...off, branchId: 'b' }, branches, pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
+    }
     expect(briefUpdate({ ...off, enabled: true, branchId: 'c' }, [other], pref, today)).toMatchObject({ assistantBriefBranchId: 'c' });
   });
 

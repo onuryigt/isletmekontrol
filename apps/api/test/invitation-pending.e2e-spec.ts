@@ -123,14 +123,21 @@ describe('aynı adrese bekleyen ikinci davet', () => {
     expect(await pending(d.email)).toHaveLength(1);
   });
 
-  it('eskiden kalmış iki bekleyen davetin her biri yeniden gönderilebilir', async () => {
+  it('eskiden kalmış iki bekleyen davetin her biri yeniden gönderilebilir, biri kabul edilince kişi üye sayılır', async () => {
     const d = draft();
     const old = (await send(d).expect(201)).body;
     await age(old.id, true);
     const fresh = (await send(d).expect(201)).body;
     await age(fresh.id, false);
     await db.query("UPDATE invitations SET expires_at = now() + interval '1 day' WHERE id = $1", [old.id]);
-    for (const id of [old.id, fresh.id]) await api().post(`/invitations/${id}/resend`).expect(201);
+    await api().post(`/invitations/${old.id}/resend`).expect(201);
+    const { token } = (await api().post(`/invitations/${fresh.id}/resend`).expect(201)).body;
+    await accept(token).expect(200);
+    // Öteki davet hâlâ bekliyor; yine de kişinin üye olduğu söylenir.
+    expect(await pending(d.email)).toHaveLength(1);
+    const again = await send(d).expect(409);
+    expect(again.body.message).toBe('Bu kişi zaten hesapta.');
+    expect(again.body.code).toBeUndefined();
   });
 
   it('şube yetkilisine yönetemediği davetin ayrıntısını, yetkisiz istekte varlığını söylemez', async () => {

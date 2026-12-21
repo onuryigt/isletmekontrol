@@ -181,4 +181,27 @@ describe('Asistan özeti • kişisel bildirim ve e-posta', () => {
     await api().post(`/branches/${owner.branchId}/restore`);
     expect((await saved()).id).toBeNull();
   });
+
+  it('ekran duraklamışken erişim geri gelirse yalnız saati kaydetmek seçimi silmez', async () => {
+    now = at(8, 8);
+    const put = async (assistantBrief: object) => (await api().put(path).send({ assistantBrief }).expect(200)).body;
+    await put(brief());
+    await api().put('/modules/SALES').send({ enabled: false }).expect(200);
+    const stale = (await api().get(path).expect(200)).body;
+    expect(stale).toMatchObject({ assistantBriefPaused: true, assistantBrief: { enabled: false, branchId: null, sendHour: 9 } });
+    await api().put('/modules/SALES').send({ enabled: true }).expect(200);
+
+    expect(await put({ ...stale.assistantBrief, sendHour: 12 })).toMatchObject({
+      assistantBriefPaused: false, assistantBriefNextAt: at(8, 12).toISOString(),
+      assistantBrief: { enabled: true, branchId: owner.branchId, sendHour: 12 },
+    });
+    expect(await briefs().runAccount(owner.accountId, at(8, 9))).toBe(0);
+    now = at(8, 12);
+    expect(await briefs().runAccount(owner.accountId, now)).toBe(1);
+
+    // Şubeyi taşıyan açık kapatma seçimi siler; sonraki saat kaydı onu geri getirmez.
+    const off = await put(brief({ enabled: false }));
+    expect(off).toMatchObject({ assistantBriefPaused: false, assistantBriefNextAt: null, assistantBrief: { enabled: false, branchId: null } });
+    expect(await put({ ...off.assistantBrief, sendHour: 10 })).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: false, branchId: null, sendHour: 10 } });
+  });
 });
