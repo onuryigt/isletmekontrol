@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import type { MyAccess } from '../../api/types';
+import type { Leave, MyAccess } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { actualText, actualTotals } from './LeavesPanelPage';
 import { limitNote, parseLimit } from './pos/PosStaffWalletsPage';
 import { type BudgetBranch, type BudgetMonth, type BudgetOverview, budgetChangeText, parseBudgetInputs, suggestInputs } from './SalesBudgets';
 
@@ -156,5 +157,31 @@ describe('personel indirimi aylık limiti', () => {
     await user.type(field, '1.500{Enter}');
     await waitFor(() => expect(api.find('PUT', `/pos-admin/staff-points/wallets/${MEMBER}`)).toHaveLength(1));
     expect(api.find('PUT', `/pos-admin/staff-points/wallets/${MEMBER}`)[0].body).toEqual({ businessId: BUSINESS_ID, dailyPoints: 50, monthlyLimit: 1500 });
+  });
+});
+
+describe('izinde planlanan ile gerçekleşen', () => {
+  const leave = (over: Partial<Leave>): Leave => ({
+    id: 'l1', membershipId: 'm-1', personName: 'Ayşe Yılmaz', type: 'ANNUAL', startDate: '2026-12-01', endDate: '2026-12-05', days: 5, note: null, status: 'APPROVED', decidedAt: null, decisionNote: null, createdAt: '2026-11-20T08:00:00Z', ...over,
+  });
+  const worked = { plannedDays: 5, elapsedDays: 5, workedDays: 2, workedMinutes: 210, actualDays: 3, diffDays: -2 };
+
+  it('hücre metni ve toplam', () => {
+    expect(actualText(null)).toBeNull();
+    expect(actualText({ ...worked, workedDays: 0, workedMinutes: 0, actualDays: 5, diffDays: 0 })).toEqual({ text: '5 gün izinli, fark yok', warn: false });
+    expect(actualText(worked)).toEqual({ text: '3 gün izinli · 2 gün çalıştı (3 sa 30 dk) · fark -2 gün', warn: true });
+    expect(actualTotals([leave({ actual: worked }), leave({ id: 'l2', membershipId: 'm-2', actual: { ...worked, workedDays: 0, workedMinutes: 0, actualDays: 5, diffDays: 0 } }), leave({ id: 'l3' })])).toEqual({ planned: 10, actual: 8, worked: 2, people: 1 });
+    expect(actualTotals([leave({})])).toBeNull();
+  });
+
+  it('Tümü sekmesinde Gerçekleşen sütunu ve özet', async () => {
+    renderApp('/panel/izinler?sekme=tumu', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /leaves': [leave({ actual: worked }), leave({ id: 'l2', personName: 'Can Kaya', status: 'PENDING', actual: null })] },
+    });
+    const table = await screen.findByRole('table', { name: 'İzin talepleri' });
+    expect(within(table).getByRole('columnheader', { name: 'Gerçekleşen' })).toBeInTheDocument();
+    expect(within(table).getByText(/2 gün çalıştı/)).toBeInTheDocument();
+    expect(screen.getByText(/planlanan 5 gün, gerçekleşen 3 gün \(1 kişi izin günlerinde toplam 2 gün giriş yaptı\)/)).toBeInTheDocument();
   });
 });
