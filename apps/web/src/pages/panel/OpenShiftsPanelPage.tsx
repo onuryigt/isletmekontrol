@@ -28,24 +28,25 @@ import { AvailabilityConfirmDialog } from '../../components/AvailabilityConfirm'
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { APPLICATION_STATUS, availabilityConflict, availabilityWarning } from '../../lib/availability';
-import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtShiftRange, shiftTimes, timeOf } from '../../lib/format';
+import { addDays, dayKey, fmtDateTime, fmtLongDay, fmtNumber, fmtShiftRange, shiftTimes, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { OPEN_SHIFT_INVALIDATE, useAccountMutation, useBranches, useBusinesses, useOpenShifts } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { arrangeOpen, hoursToStart, openShiftStats, startRisk, startsInText, takers } from './openShiftInsights';
 import { Row, SimpleTable } from './SalesInsights';
+import { currentLocale, t, tx } from '../../i18n';
 
 type TabKey = 'OPEN' | 'DONE';
 
 const STATE: Record<OpenShiftState, { label: string; color: 'info' | 'success' | 'default' | 'warning' }> = {
-  OPEN: { label: 'Başvuruya açık', color: 'info' },
-  FILLED: { label: 'Verildi', color: 'success' },
-  CANCELLED: { label: 'Kaldırıldı', color: 'default' },
-  PAST: { label: 'Süresi geçti', color: 'default' },
+  OPEN: { label: tx('Başvuruya açık'), color: 'info' },
+  FILLED: { label: tx('Verildi'), color: 'success' },
+  CANCELLED: { label: tx('Kaldırıldı'), color: 'default' },
+  PAST: { label: tx('Süresi geçti'), color: 'default' },
 };
 
-const cardName = (o: { startsAt: string; endsAt: string }) => `${fmtLongDay(o.startsAt)} ${timeOf(o.startsAt)}–${timeOf(o.endsAt)} açık vardiya`;
+const cardName = (o: { startsAt: string; endsAt: string }) => t('{gun} {bas}–{bit} açık vardiya', { gun: fmtLongDay(o.startsAt), bas: timeOf(o.startsAt), bit: timeOf(o.endsAt) });
 
 /** Bir başvuru: not, çakışma, müsaitlik uyarısı ve Seç. */
 function ApplicantRow({
@@ -65,7 +66,7 @@ function ApplicantRow({
   const warning = waiting ? availabilityWarning(app.availability) : null;
   const s = APPLICATION_STATUS[app.status];
   return (
-    <Box component="li" aria-label={`${app.fullName} başvurusu`} sx={{ listStyle: 'none', py: 1 }}>
+    <Box component="li" aria-label={t('{kisi} başvurusu', { kisi: app.fullName })} sx={{ listStyle: 'none', py: 1 }}>
       <Stack direction="row" spacing={1} alignItems="center">
         <Typography fontWeight={600} sx={{ flex: 1 }}>
           {openPerson ? (
@@ -76,10 +77,10 @@ function ApplicantRow({
             app.fullName
           )}
         </Typography>
-        {!waiting && <Chip size="small" color={s.color} variant="outlined" label={s.label} />}
+        {!waiting && <Chip size="small" color={s.color} variant="outlined" label={t(s.label)} />}
         {waiting && (
           <Button size="small" variant="contained" onClick={onSelect} disabled={busy || !!app.conflict}>
-            Seç
+            {t('Seç')}
           </Button>
         )}
       </Stack>
@@ -90,7 +91,7 @@ function ApplicantRow({
       )}
       {waiting && app.conflict && (
         <Alert severity="warning" sx={{ mt: 0.5 }}>
-          Seçilemez: {app.conflict}
+          {t('Seçilemez: {neden}', { neden: app.conflict })}
         </Alert>
       )}
       {warning && (
@@ -99,7 +100,7 @@ function ApplicantRow({
         </Typography>
       )}
       <Typography variant="caption" color="text.secondary">
-        Başvuru: {fmtDateTime(app.createdAt)}
+        {t('Başvuru: {zaman}', { zaman: fmtDateTime(app.createdAt) })}
       </Typography>
     </Box>
   );
@@ -147,9 +148,9 @@ function OpenShiftCard({ item, highlighted, openPerson }: { item: OpenShift; hig
           <Typography fontWeight={700} sx={{ flex: 1 }}>
             {fmtShiftRange(item)} · {item.branchName}
           </Typography>
-          {risk === 'empty' && <StatusBadge status="critical" label={`${startsInText(hoursToStart(item, now))} sonra başlıyor, başvuran yok`} />}
-          {risk === 'soon' && <StatusBadge status="behind" label={`${startsInText(hoursToStart(item, now))} sonra başlıyor`} />}
-          <Chip size="small" color={state.color} label={item.state === 'FILLED' && item.filledName ? `Verildi: ${item.filledName}` : state.label} />
+          {risk === 'empty' && <StatusBadge status="critical" label={t('{sure} sonra başlıyor, başvuran yok', { sure: startsInText(hoursToStart(item, now)) })} />}
+          {risk === 'soon' && <StatusBadge status="behind" label={t('{sure} sonra başlıyor', { sure: startsInText(hoursToStart(item, now)) })} />}
+          <Chip size="small" color={state.color} label={item.state === 'FILLED' && item.filledName ? t('Verildi: {kisi}', { kisi: item.filledName }) : t(state.label)} />
         </Stack>
         {item.note && (
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
@@ -157,21 +158,21 @@ function OpenShiftCard({ item, highlighted, openPerson }: { item: OpenShift; hig
           </Typography>
         )}
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Yayın: {fmtDateTime(item.createdAt)}
-          {item.filledAt ? ` · Seçim: ${fmtDateTime(item.filledAt)}` : ''}
-          {item.cancelledAt ? ` · Kaldırıldı: ${fmtDateTime(item.cancelledAt)}` : ''}
+          {t('Yayın: {zaman}', { zaman: fmtDateTime(item.createdAt) })}
+          {item.filledAt ? ' · ' + t('Seçim: {zaman}', { zaman: fmtDateTime(item.filledAt) }) : ''}
+          {item.cancelledAt ? ' · ' + t('Kaldırıldı: {zaman}', { zaman: fmtDateTime(item.cancelledAt) }) : ''}
         </Typography>
         <Divider sx={{ my: 1 }} />
         {item.applications.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            {live ? 'Henüz başvuran yok. Şubedeki personele bildirim gitti.' : 'Başvuran olmadı.'}
+            {live ? t('Henüz başvuran yok. Şubedeki personele bildirim gitti.') : t('Başvuran olmadı.')}
           </Typography>
         ) : (
           <>
             <Typography variant="body2" fontWeight={600}>
-              {live ? `Başvuranlar (${waiting.length})` : 'Başvuranlar'}
+              {live ? t('Başvuranlar ({n})', { n: waiting.length }) : t('Başvuranlar')}
             </Typography>
-            <Box component="ul" aria-label="Başvuranlar" sx={{ m: 0, p: 0 }}>
+            <Box component="ul" aria-label={t('Başvuranlar')} sx={{ m: 0, p: 0 }}>
               {item.applications.map((a) => (
                 <ApplicantRow key={a.id} app={a} live={live} busy={select.isPending} onSelect={() => choose(a.id)} openPerson={openPerson} />
               ))}
@@ -183,7 +184,7 @@ function OpenShiftCard({ item, highlighted, openPerson }: { item: OpenShift; hig
         {live && (
           <Stack direction="row" justifyContent="flex-end">
             <Button color="error" onClick={() => setCancelling(true)} disabled={cancel.isPending}>
-              Yayından kaldır
+              {t('Yayından kaldır')}
             </Button>
           </Stack>
         )}
@@ -197,9 +198,9 @@ function OpenShiftCard({ item, highlighted, openPerson }: { item: OpenShift; hig
       />
       <ConfirmDialog
         open={cancelling}
-        title="Yayından kaldır"
-        text={waiting.length ? `Bu açık vardiya kaldırılacak; başvuran ${waiting.length} kişiye bildirim gider.` : 'Bu açık vardiya kaldırılacak.'}
-        confirmLabel="Yayından kaldır"
+        title={t('Yayından kaldır')}
+        text={waiting.length ? t('Bu açık vardiya kaldırılacak; başvuran {n} kişiye bildirim gider.', { n: waiting.length }) : t('Bu açık vardiya kaldırılacak.')}
+        confirmLabel={t('Yayından kaldır')}
         danger
         busy={cancel.isPending}
         error={cancel.error}
@@ -216,28 +217,28 @@ function OpenShiftTiles({ stats }: { stats: ReturnType<typeof openShiftStats> })
     <Grid container spacing={1.5} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Açık vardiya"
+          label={t('Açık vardiya')}
           value={stats.open}
           trend={stats.emptySoon ? 'bad' : 'neutral'}
-          note={stats.emptySoon ? `${stats.emptySoon} tanesi 48 saat içinde başlıyor, başvuran yok` : stats.open ? 'yakında başlayan boş vardiya yok' : 'şu an yayında olan yok'}
+          note={stats.emptySoon ? t('{n} tanesi 48 saat içinde başlıyor, başvuran yok', { n: stats.emptySoon }) : stats.open ? t('yakında başlayan boş vardiya yok') : t('şu an yayında olan yok')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Seçim bekleyen" value={stats.awaitingChoice} note="başvurusu olan, henüz kimse seçilmemiş" />
+        <StatTile label={t('Seçim bekleyen')} value={stats.awaitingChoice} note={t('başvurusu olan, henüz kimse seçilmemiş')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Doldurma oranı"
+          label={t('Doldurma oranı')}
           value={stats.fillPct === null ? '—' : `%${stats.fillPct}`}
           trend={stats.unfilled ? 'bad' : 'neutral'}
-          note={stats.filled + stats.unfilled ? `son 30 günde ${stats.filled} verildi, ${stats.unfilled} boş kaldı` : 'son 30 günde sonuçlanan yok'}
+          note={stats.filled + stats.unfilled ? t('son 30 günde {filled} verildi, {unfilled} boş kaldı', { filled: stats.filled, unfilled: stats.unfilled }) : t('son 30 günde sonuçlanan yok')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Doldurma süresi"
+          label={t('Doldurma süresi')}
           value={stats.medianFillHours === null ? '—' : startsInText(stats.medianFillHours)}
-          note={stats.avgApplicants === null ? 'yayından seçime, ortanca' : `vardiya başına ortalama ${stats.avgApplicants.toLocaleString('tr-TR')} başvuru`}
+          note={stats.avgApplicants === null ? t('yayından seçime, ortanca') : t('vardiya başına ortalama {n} başvuru', { n: fmtNumber(stats.avgApplicants, 3) })}
         />
       </Grid>
     </Grid>
@@ -257,9 +258,9 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
   function submit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
-    if (!branchId || !day || !start || !end) return setFormError('Şube, gün ve saatleri girin.');
+    if (!branchId || !day || !start || !end) return setFormError(t('Şube, gün ve saatleri girin.'));
     const { startsAt, endsAt } = shiftTimes(day, start, end);
-    if (startsAt.getTime() <= Date.now()) return setFormError('Açık vardiya ileri bir saat için yayınlanabilir.');
+    if (startsAt.getTime() <= Date.now()) return setFormError(t('Açık vardiya ileri bir saat için yayınlanabilir.'));
     publish.mutate(
       { branchId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), ...(note.trim() ? { note: note.trim() } : {}) },
       { onSuccess: onClose },
@@ -270,7 +271,7 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Açık vardiya yayınla</DialogTitle>
+        <DialogTitle>{t('Açık vardiya yayınla')}</DialogTitle>
         <DialogContent>
           {formError && (
             <Alert severity="error" sx={{ mb: 2 }}>
@@ -280,26 +281,26 @@ function PublishDialog({ branches, businesses, initialBranch, onClose }: { branc
           <ErrorAlert error={publish.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <BranchSelect branches={branches} businesses={businesses} value={branchId} onChange={setBranchId} required fullWidth />
-            <TextField type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField type="date" label={t('Gün')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
             <Stack direction="row" spacing={2}>
-              <TextField fullWidth type="time" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField fullWidth type="time" label={t('Başlangıç')} value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField
                 fullWidth
                 type="time"
-                label="Bitiş"
+                label={t('Bitiş')}
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
-                helperText={overnight ? 'Ertesi gün biter.' : ' '}
+                helperText={overnight ? t('Ertesi gün biter.') : ' '}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. akşam servisi, kasa" slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <TextField label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Örn. akşam servisi, kasa')} slotProps={{ htmlInput: { maxLength: 200 } }} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={publish.isPending || !branchId}>
-            Yayınla
+            {t('Yayınla')}
           </Button>
         </DialogActions>
       </form>
@@ -342,39 +343,38 @@ export function OpenShiftsPanelPage() {
   return (
     <>
       <PageHeader
-        title="Açık vardiyalar"
-        subtitle="Kimseye verilmemiş vardiyayı yayınlayın; şubedeki personel başvurur, siz birini seçersiniz. Seçilen kişinin vardiyası plana kendiliğinden yazılır."
+        title={t('Açık vardiyalar')}
+        subtitle={t('Kimseye verilmemiş vardiyayı yayınlayın; şubedeki personel başvurur, siz birini seçersiniz. Seçilen kişinin vardiyası plana kendiliğinden yazılır.')}
         action={
           <Stack direction="row" spacing={1}>
             <Button component={RouterLink} to="/panel/vardiya">
-              Vardiya planı
+              {t('Vardiya planı')}
             </Button>
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setPublishing(true)} disabled={!branches.data?.length}>
-              Açık vardiya yayınla
+              {t('Açık vardiya yayınla')}
             </Button>
           </Stack>
         }
       />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
-        <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} aria-label="Açık vardiya durumu">
-          <Tab value="OPEN" label={openList.length ? `Açık (${openList.length})` : 'Açık'} />
-          <Tab value="DONE" label="Sonuçlanan" />
+        <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} aria-label={t('Açık vardiya durumu')}>
+          <Tab value="OPEN" label={openList.length ? t('Açık ({n})', { n: openList.length }) : t('Açık')} />
+          <Tab value="DONE" label={t('Sonuçlanan')} />
         </Tabs>
         <Box sx={{ flex: 1 }} />
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Tüm şubeler" />
+          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={t('Tüm şubeler')} />
         )}
       </Stack>
       {open.isSuccess && <OpenShiftTiles stats={stats} />}
       {tab === 'OPEN' && withApplicants > 0 && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {withApplicants} açık vardiyada seçim bekleyen başvuru var.
+          {t('{n} açık vardiyada seçim bekleyen başvuru var.', { n: withApplicants })}
         </Alert>
       )}
       {tab === 'OPEN' && focusedDone && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Bu açık vardiya artık açık değil: {STATE[focusedDone.state].label.toLocaleLowerCase('tr')}
-          {focusedDone.state === 'FILLED' && focusedDone.filledName ? ` (${focusedDone.filledName})` : ''}.
+          {t('Bu açık vardiya artık açık değil: {durum}.', { durum: t(STATE[focusedDone.state].label).toLocaleLowerCase(currentLocale()) + (focusedDone.state === 'FILLED' && focusedDone.filledName ? ` (${focusedDone.filledName})` : '') })}
         </Alert>
       )}
       <ErrorAlert error={current.error} />
@@ -382,9 +382,9 @@ export function OpenShiftsPanelPage() {
         <Loading />
       ) : list.length === 0 ? (
         tab === 'OPEN' ? (
-          <EmptyState title="Açık vardiya yok" text="Bir vardiyaya kimseyi bulamadığınızda yayınlayın; şubedeki personele bildirim gider." />
+          <EmptyState title={t('Açık vardiya yok')} text={t('Bir vardiyaya kimseyi bulamadığınızda yayınlayın; şubedeki personele bildirim gider.')} />
         ) : (
-          <EmptyState title="Henüz sonuçlanan yok" text="Son 30 günde verilen, kaldırılan ya da süresi geçen açık vardiyalar burada görünür." />
+          <EmptyState title={t('Henüz sonuçlanan yok')} text={t('Son 30 günde verilen, kaldırılan ya da süresi geçen açık vardiyalar burada görünür.')} />
         )
       ) : (
         <Stack spacing={1.5}>
@@ -395,8 +395,8 @@ export function OpenShiftsPanelPage() {
       )}
       {people.length > 0 && (
         <Box sx={{ mt: 3 }}>
-          <SectionCard title="Kim açık vardiya alıyor" subtitle="Açık vardiyalar ve son 30 günde sonuçlananlar">
-            <SimpleTable head={['Kişi', 'Başvuru', 'Aldığı']} label="Başvuranlar ve alanlar">
+          <SectionCard title={t('Kim açık vardiya alıyor')} subtitle={t('Açık vardiyalar ve son 30 günde sonuçlananlar')}>
+            <SimpleTable head={[t('Kişi'), t('Başvuru'), t('Aldığı')]} label={t('Başvuranlar ve alanlar')}>
               {people.slice(0, 8).map((p) => (
                 <Row
                   key={p.id}
