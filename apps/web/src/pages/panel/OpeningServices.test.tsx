@@ -81,9 +81,9 @@ const writes = (api: { calls: { method: string; path: string }[] }) => api.calls
 const toBusiness = (guide: Guide) => userEvent.click(guide.getByText('İşletme'));
 
 /** Asistandan öneri ister; öneri henüz onaylanmaz. */
-async function ask(guide: Guide) {
+async function ask(guide: Guide, description = 'Pastane, paket servis var.') {
   await userEvent.click(guide.getByRole('button', { name: 'İşletmemi asistana anlat' }));
-  fireEvent.change(await guide.findByLabelText('İşletmenizi kısaca anlatın'), { target: { value: 'Pastane, paket servis var.' } });
+  fireEvent.change(await guide.findByLabelText('İşletmenizi kısaca anlatın'), { target: { value: description } });
   await userEvent.click(guide.getByRole('checkbox'));
   await userEvent.click(guide.getByRole('button', { name: 'Öneri al' }));
   return guide.findByRole('button', { name: 'Formu doldur ve kontrol et' });
@@ -234,6 +234,85 @@ describe('Açılışta hizmet seçimi', () => {
     const { guide: fresh } = await openGuide();
     expect(await fresh.findByRole('button', { name: 'Hizmet seçin' })).toBeInTheDocument();
     expect(fresh.queryByRole('link', { name: NAMES.delivery })).toBeNull();
+  });
+});
+
+describe('Tarayıcı sekmesine dönüş', () => {
+  it('açık hizmet seçici denetim yenilenince açık, kapatılan seçici kapalı kalır', async () => {
+    let answer: (() => void) | undefined;
+    let wait = false;
+    const { api, guide } = await openGuide({
+      ['GET ' + readinessPath(BRANCH_ID)]: () => wait ? new Promise(resolve => { answer = () => resolve(readiness()); }) : readiness(),
+    });
+    await userEvent.click(await guide.findByRole('button', { name: 'Hizmet seçin' }));
+    await userEvent.click(option(guide, 'delivery'));
+
+    /** Denetim sürerken rehberin yerini yükleniyor çubuğu alır; seçici yeniden kurulur. */
+    async function comeBack() {
+      const before = api.find('GET', readinessPath(BRANCH_ID)).length;
+      wait = true;
+      act(() => { window.dispatchEvent(new Event('visibilitychange')); });
+      expect(await guide.findByRole('progressbar', { name: 'Şube ayarları kontrol ediliyor' })).toBeInTheDocument();
+      expect(guide.queryByRole('link', { name: NAMES.delivery })).toBeNull();
+      expect(api.find('GET', readinessPath(BRANCH_ID))).toHaveLength(before + 1);
+      await act(async () => { answer!(); });
+      expect(await guide.findByRole('link', { name: NAMES.delivery })).toBeInTheDocument();
+    }
+
+    await comeBack();
+    expect(guide.getByRole('button', { name: 'Kapat' })).toHaveAttribute('aria-expanded', 'true');
+    expect(pressed(guide)).toEqual(['delivery']);
+    await userEvent.click(guide.getByRole('button', { name: 'Kapat' }));
+    await comeBack();
+    expect(guide.getByRole('button', { name: 'Hizmetleri düzenle' })).toHaveAttribute('aria-expanded', 'false');
+    expect(guide.queryByRole('group', { name: 'Hangi hizmetleri sunuyorsunuz?' })).toBeNull();
+  });
+});
+
+describe('Önerilen işletme adı', () => {
+  const text = 'Kıyı Kahve bir Pastane, masaya servis var.';
+  const named = { ['POST ' + aiPath + '/business']: { name: 'Kıyı Kahve', sector: 'Pastane', services: ['tables'] } };
+  const nameField = (guide: Guide) => guide.getByLabelText(/İşletme adı/);
+  const typeName = (guide: Guide, value: string) => fireEvent.change(nameField(guide), { target: { value } });
+  const saved = async (api: Awaited<ReturnType<typeof openGuide>>['api'], guide: Guide) => {
+    await userEvent.click(guide.getByRole('button', { name: 'Kaydet ve devam et' }));
+    await waitFor(() => expect(api.find('PUT', '/onboarding/business')).toHaveLength(1));
+    return api.find('PUT', '/onboarding/business')[0].body;
+  };
+
+  it('elle yazılan adın yerine geçmez, önerinin kalanı uygulanır', async () => {
+    const { api, guide } = await openGuide(named);
+    await toBusiness(guide);
+    typeName(guide, 'Elle Yazılan');
+    await userEvent.click(await ask(guide, text));
+    expect(nameField(guide)).toHaveValue('Elle Yazılan');
+    expect(guide.getByLabelText('Sektör')).toHaveValue('Pastane');
+    expect(pressed(guide)).toEqual(['tables']);
+    expect(guide.getByText('Öneri · Kıyı Kahve')).toBeInTheDocument();
+    expect(await saved(api, guide)).toMatchObject({ name: 'Elle Yazılan', sector: 'Pastane' });
+  });
+
+  it('önerilen ad ayrıca uygulanabilir; uygulamak kaydetmez', async () => {
+    const { api, guide } = await openGuide(named);
+    await toBusiness(guide);
+    typeName(guide, 'Elle Yazılan');
+    await userEvent.click(await ask(guide, text));
+    await userEvent.click(guide.getByRole('button', { name: 'Uygula' }));
+    expect(nameField(guide)).toHaveValue('Kıyı Kahve');
+    expect(guide.queryByRole('button', { name: 'Uygula' })).toBeNull();
+    expect(guide.queryByText('Öneri · Kıyı Kahve')).toBeNull();
+    expect(writes(api)).toEqual(['POST ' + aiPath + '/business']);
+    expect(await saved(api, guide)).toMatchObject({ name: 'Kıyı Kahve', sector: 'Pastane' });
+  });
+
+  it('dokunulmamış ad onaylanan öneriyle dolar, ayrıca uygulama istenmez', async () => {
+    const { guide } = await openGuide(named);
+    await toBusiness(guide);
+    const approve = await ask(guide, text);
+    expect(nameField(guide)).toHaveValue('Yılmaz Kafe');
+    await userEvent.click(approve);
+    expect(nameField(guide)).toHaveValue('Kıyı Kahve');
+    expect(guide.queryByRole('button', { name: 'Uygula' })).toBeNull();
   });
 });
 
