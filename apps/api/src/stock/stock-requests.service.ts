@@ -13,17 +13,20 @@
  * STOCK_REQUEST (ya da STOCK_TRANSFER); onay, ret, geri alma ve sevk tedarik
  * eden şubede STOCK_TRANSFER ister. Her adım denetim kaydına yazılır.
  */
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { membersCoveringBranch } from '../notifications/recipients';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, ZERO } from './stock';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
+import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
 import type { ReasonDto } from './stock2.dto';
@@ -35,6 +38,7 @@ const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const satis
 export const REQUEST_STATUS_LABEL = {
   PENDING: 'Onay bekliyor',
   APPROVED: 'Onaylandı',
+  PARTIAL: 'Kısmen sevk edildi',
   REJECTED: 'Reddedildi',
   CANCELLED: 'Geri çekildi',
   SHIPPED: 'Sevk edildi',
@@ -56,7 +60,29 @@ export class StockRequestsService {
   constructor(
     private readonly db: PrismaService,
     private readonly transfers: StockTransfersService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
+
+  /**
+   * Talep eden tarafa bildirim: talebi açan kişi ve talep eden şubede talep
+   * izni olanlar (işlemi yapan hariç).
+   */
+  private async notifyRequester(tx: Tx, access: Access, r: RequestRow, kind: string, title: string, body: string) {
+    if (!this.notifications) return;
+    const branch = await tx.branch.findUnique({ where: { id: r.branchId }, select: { id: true, businessId: true } });
+    if (!branch) return;
+    const opener = r.requestedById ? await tx.membership.findFirst({ where: { userId: r.requestedById, status: 'ACTIVE' }, select: { id: true } }) : null;
+    const covering = await membersCoveringBranch(tx, access.accountId, 'STOCK_REQUEST', branch);
+    await this.notifications.notify(tx, access.accountId, {
+      kind,
+      title,
+      body,
+      link: `/panel/stok/urun-talepleri?talep=${r.id}`,
+      branchId: r.branchId,
+      recipients: [opener?.id, ...covering],
+      exclude: access.membershipId,
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Seçenekler: tedarik depoları ve talep edilebilir ürünler
@@ -243,6 +269,7 @@ export class StockRequestsService {
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'APPROVED', decidedAt: new Date(), decidedByName: name, decisionNote: dto.note?.trim() || null } });
       const reduced = approved.filter((a, i) => !a.qty.eq(lines[i].quantity)).length;
       await audit(tx, access, { action: 'stock.request_approved', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length, changedLines: reduced } });
+      await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_APPROVED', `Ürün talebiniz onaylandı: ${r.documentNo}`, reduced ? `${name} onayladı; ${reduced} satırda miktar düşürüldü.` : `${name} onayladı. Sevk edilince ayrıca bildirilir.`);
       return this.detailIn(tx, access, id);
     });
   }
@@ -257,6 +284,7 @@ export class StockRequestsService {
       const reason = dto.reason.trim();
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'REJECTED', decidedAt: new Date(), decidedByName: name, decisionNote: reason } });
       await audit(tx, access, { action: 'stock.request_rejected', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, reason } });
+      await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_REJECTED', `Ürün talebiniz reddedildi: ${r.documentNo}`, `${name}: ${reason}`);
       return this.detailIn(tx, access, id);
     });
   }
@@ -320,9 +348,12 @@ export class StockRequestsService {
   }
 
   /**
-   * Onaylı talepleri sevk eder: aynı tedarik deposundan aynı depoya giden
-   * talepler tek transferde birleşir (aynı ürün ve birimin miktarları
-   * toplanır). Transfer yolda olarak gönderilir.
+   * Onaylı (ya da kısmen sevk edilmiş) talepleri sevk eder: aynı tedarik
+   * deposundan aynı depoya giden talepler tek transferde birleşir (aynı ürün
+   * ve birimin miktarları toplanır). Transfer yolda olarak gönderilir.
+   * Kısmi sevk: `lines` ile satır başına şimdi gönderilecek miktar verilir
+   * (kalandan çok olamaz); verilmeyen satırın kalanının tamamı gider. Kalanı
+   * olan talep "kısmen sevk edildi" olur ve yeniden sevk edilebilir.
    */
   ship(access: Access, dto: ShipRequestsDto) {
     requireAny(access, SUPPLIERS);
@@ -330,26 +361,36 @@ export class StockRequestsService {
       const ids = [...new Set(dto.ids)];
       const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { documentNo: 'asc' }] });
       if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
-      const bad = rows.find((r) => r.status !== 'APPROVED');
+      const bad = rows.find((r) => r.status !== 'APPROVED' && r.status !== 'PARTIAL');
       if (bad) throw new ConflictException(`${bad.documentNo} onaylı değil; yalnız onaylı talepler sevk edilir.`);
       for (const sb of new Set(rows.map((r) => r.supplyBranchId))) await coveredBranch(tx, access, sb, SUPPLIERS, { active: true });
       const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
+      const override = new Map((dto.lines ?? []).map((l) => [l.lineId, dec(l.quantity)]));
+      for (const lineId of override.keys()) if (!lines.some((l) => l.id === lineId)) throw new BadRequestException('Sevk satırı seçilen taleplere ait değil.');
+      const sendOf = new Map<string, Dec>();
+      for (const l of lines) {
+        const remaining = lineRemaining(l);
+        const qty = override.get(l.id) ?? remaining;
+        if (qty.gt(remaining)) throw new BadRequestException(`Sevk miktarı kalandan (${Number(remaining)}) çok olamaz.`);
+        sendOf.set(l.id, qty);
+      }
+      const active = rows.filter((r) => lines.some((l) => l.requestId === r.id && sendOf.get(l.id)!.gt(0)));
+      if (!active.length) throw new BadRequestException(`${rows.map((r) => r.documentNo).join(', ')}: sevk edilecek miktar yok.`);
       const groups = new Map<string, RequestRow[]>();
-      for (const r of rows) groups.set(`${r.supplyWarehouseId}:${r.warehouseId}`, [...(groups.get(`${r.supplyWarehouseId}:${r.warehouseId}`) ?? []), r]);
+      for (const r of active) groups.set(`${r.supplyWarehouseId}:${r.warehouseId}`, [...(groups.get(`${r.supplyWarehouseId}:${r.warehouseId}`) ?? []), r]);
       const name = await actorName(tx, access);
       const out = [];
       for (const group of groups.values()) {
         const sum = new Map<string, { productId: string; unitId: string; quantity: Dec }>();
         for (const r of group)
           for (const l of lines.filter((x) => x.requestId === r.id)) {
-            const qty = l.approvedQuantity ?? l.quantity;
+            const qty = sendOf.get(l.id)!;
             if (qty.isZero()) continue;
             const key = `${l.productId}:${l.unitId}`;
             const s = sum.get(key) ?? { productId: l.productId, unitId: l.unitId, quantity: ZERO };
             s.quantity = s.quantity.plus(qty);
             sum.set(key, s);
           }
-        if (!sum.size) throw new BadRequestException(`${group.map((r) => r.documentNo).join(', ')}: sevk edilecek miktar yok.`);
         const docs = group.map((r) => r.documentNo).join(', ');
         const note = [dto.note?.trim(), `Ürün talebi: ${docs}`].filter(Boolean).join(' · ').slice(0, 500);
         const t = await this.transfers.createIn(tx, access, {
@@ -361,10 +402,28 @@ export class StockRequestsService {
           force: dto.force,
           lines: [...sum.values()].map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity) })),
         });
-        await tx.stockProductRequest.updateMany({ where: { id: { in: group.map((r) => r.id) } }, data: { status: 'SHIPPED', transferId: t.id } });
-        for (const r of group)
-          await audit(tx, access, { action: 'stock.request_shipped', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo, transfer: t.documentNo, shippedBy: name, mergedWith: group.length - 1 } });
-        out.push({ transferId: t.id, transferNo: t.documentNo, requests: group.map((r) => ({ id: r.id, documentNo: r.documentNo })) });
+        const shipped: { id: string; documentNo: string; partial: boolean }[] = [];
+        for (const r of group) {
+          const mine = lines.filter((x) => x.requestId === r.id);
+          const sent = mine.filter((l) => sendOf.get(l.id)!.gt(0));
+          for (const l of sent) await tx.stockProductRequestLine.update({ where: { id: l.id }, data: { shippedQuantity: l.shippedQuantity.plus(sendOf.get(l.id)!) } });
+          const partial = mine.some((l) => lineRemaining(l).sub(sendOf.get(l.id)!).gt(0));
+          await tx.stockProductRequestShipment.create({
+            data: { accountId: access.accountId, requestId: r.id, transferId: t.id, lines: sent.map((l) => ({ lineId: l.id, quantity: sendOf.get(l.id)!.toString() })), createdByName: name },
+          });
+          await tx.stockProductRequest.update({ where: { id: r.id }, data: { status: partial ? 'PARTIAL' : 'SHIPPED', transferId: t.id } });
+          await audit(tx, access, { action: 'stock.request_shipped', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo, transfer: t.documentNo, shippedBy: name, mergedWith: group.length - 1, partial } });
+          await this.notifyRequester(
+            tx,
+            access,
+            r,
+            'STOCK_REQUEST_SHIPPED',
+            partial ? `Ürün talebiniz kısmen sevk edildi: ${r.documentNo}` : `Ürün talebiniz sevk edildi: ${r.documentNo}`,
+            `${t.documentNo} transferiyle yola çıktı${partial ? '; kalan sonra gönderilecek' : ''}. Gelince satır satır teslim alın.`,
+          );
+          shipped.push({ id: r.id, documentNo: r.documentNo, partial });
+        }
+        out.push({ transferId: t.id, transferNo: t.documentNo, requests: shipped });
       }
       return { transfers: out };
     });
@@ -395,7 +454,8 @@ export class StockRequestsService {
   private async context(tx: Tx, rows: RequestRow[]) {
     const branchIds = [...new Set(rows.flatMap((r) => [r.branchId, r.supplyBranchId]))];
     const whIds = [...new Set(rows.flatMap((r) => [r.warehouseId, r.supplyWarehouseId]))];
-    const trIds = [...new Set(rows.map((r) => r.transferId).filter((x): x is string => !!x))];
+    const shipments = rows.length ? await tx.stockProductRequestShipment.findMany({ where: { requestId: { in: rows.map((r) => r.id) } }, orderBy: { createdAt: 'asc' } }) : [];
+    const trIds = [...new Set([...rows.map((r) => r.transferId), ...shipments.map((x) => x.transferId)].filter((x): x is string => !!x))];
     const [branches, whs, trs, lines] = await Promise.all([
       branchIds.length ? tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true, businessId: true, business: { select: { name: true } } } }) : [],
       whIds.length ? tx.stockWarehouse.findMany({ where: { id: { in: whIds } }, select: { id: true, name: true } }) : [],
@@ -407,12 +467,16 @@ export class StockRequestsService {
       wh: new Map(whs.map((w) => [w.id, w.name])),
       tr: new Map(trs.map((t) => [t.id, t])),
       lines: lines as LineRow[],
+      shipments,
     };
   }
 
   private view(access: Access, r: RequestRow, ctx: Awaited<ReturnType<StockRequestsService['context']>>) {
     const tr = r.transferId ? ctx.tr.get(r.transferId) : undefined;
-    const status: ViewStatus = r.status === 'SHIPPED' && tr?.status === 'RECEIVED' ? 'RECEIVED' : (r.status as ViewStatus);
+    const ships = ctx.shipments.filter((x) => x.requestId === r.id);
+    const shipTransfers = (ships.length ? ships.map((x) => ctx.tr.get(x.transferId)) : [tr]).filter((t): t is NonNullable<typeof t> => !!t);
+    // Teslim alındı: bütün sevklerin transferleri teslim alınmış.
+    const status: ViewStatus = r.status === 'SHIPPED' && shipTransfers.length > 0 && shipTransfers.every((t) => t.status === 'RECEIVED') ? 'RECEIVED' : (r.status as ViewStatus);
     const b = ctx.branch.get(r.branchId);
     const sb = ctx.branch.get(r.supplyBranchId);
     const lines = ctx.lines.filter((l) => l.requestId === r.id);
@@ -443,6 +507,11 @@ export class StockRequestsService {
       decisionNote: r.decisionNote,
       mergedIntoId: r.mergedIntoId,
       transfer: tr ? { id: tr.id, documentNo: tr.documentNo, status: tr.status, hasDifference: tr.hasDifference } : null,
+      /** Bütün sevkler (kısmi sevkte birden çok transfer). */
+      shipments: ships.map((x) => {
+        const t = ctx.tr.get(x.transferId);
+        return { id: x.id, transferId: x.transferId, documentNo: t?.documentNo ?? '', status: t?.status ?? null, createdAt: x.createdAt, createdByName: x.createdByName, lineCount: shipmentLines(x.lines).length };
+      }),
       lineCount: lines.length,
       role: isSupplier ? (isRequester ? 'BOTH' : 'SUPPLIER') : 'REQUESTER',
       can: {
@@ -451,7 +520,7 @@ export class StockRequestsService {
         approve: r.status === 'PENDING' && isSupplier,
         reject: (r.status === 'PENDING' || r.status === 'APPROVED') && isSupplier,
         revert: (r.status === 'APPROVED' || r.status === 'REJECTED') && isSupplier,
-        ship: r.status === 'APPROVED' && isSupplier,
+        ship: (r.status === 'APPROVED' || r.status === 'PARTIAL') && isSupplier,
         merge: r.status === 'PENDING' && (isRequester || isSupplier),
       },
     };
@@ -465,13 +534,14 @@ export class StockRequestsService {
       const ctx = await this.context(tx, rows);
       let items = rows.map((r) => this.view(access, r, ctx));
       if (q.status === 'SHIPPED') items = items.filter((i) => i.status === 'SHIPPED');
+      if (q.status === 'PARTIAL') items = items.filter((i) => i.status === 'PARTIAL');
       if (q.status === 'RECEIVED') items = items.filter((i) => i.status === 'RECEIVED');
       const count = (s: ViewStatus) => items.filter((i) => i.status === s).length;
       return {
         from: range.fromDay,
         to: range.toDay,
         items,
-        total: { count: items.length, pending: count('PENDING'), approved: count('APPROVED'), shipped: count('SHIPPED') },
+        total: { count: items.length, pending: count('PENDING'), approved: count('APPROVED'), partial: count('PARTIAL'), shipped: count('SHIPPED') },
         canCreate: REQUESTERS.some((p) => access.has(p)),
         canSupply: SUPPLIERS.some((p) => access.has(p)),
       };
@@ -505,6 +575,8 @@ export class StockRequestsService {
           stockUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
           quantity: Number(l.quantity),
           approvedQuantity: l.approvedQuantity === null ? null : Number(l.approvedQuantity),
+          shippedQuantity: Number(l.shippedQuantity),
+          remaining: r.status === 'APPROVED' || r.status === 'PARTIAL' ? Number(lineRemaining(l)) : 0,
           available: levelOf.get(l.productId) ?? 0,
           note: l.note,
         };
@@ -564,7 +636,7 @@ export class StockRequestsService {
   private async demandRows(tx: Tx, access: Access, q: PendingDemandQueryDto) {
     const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_TRANSFER'], { businessId: q.businessId, branchId: q.branchId });
     const requests = await tx.stockProductRequest.findMany({
-      where: { supplyBranchId: { in: branches.map((b) => b.id) }, status: { in: q.includePending ? ['APPROVED', 'PENDING'] : ['APPROVED'] }, ...(q.supplyWarehouseId ? { supplyWarehouseId: q.supplyWarehouseId } : {}) },
+      where: { supplyBranchId: { in: branches.map((b) => b.id) }, status: { in: q.includePending ? ['APPROVED', 'PARTIAL', 'PENDING'] : ['APPROVED', 'PARTIAL'] }, ...(q.supplyWarehouseId ? { supplyWarehouseId: q.supplyWarehouseId } : {}) },
       orderBy: { createdAt: 'asc' },
     });
     const ctx = await this.context(tx, requests);
@@ -577,13 +649,14 @@ export class StockRequestsService {
       const r = reqOf.get(l.requestId)!;
       const p = productOf.get(l.productId);
       if (!p) continue;
-      const qty = r.status === 'APPROVED' ? (l.approvedQuantity ?? l.quantity) : l.quantity;
+      const ready = r.status === 'APPROVED' || r.status === 'PARTIAL';
+      const qty = ready ? lineRemaining(l) : l.quantity;
       if (qty.isZero()) continue;
       const base = convertQuantity(qty, units.get(l.unitId)!, units.get(p.unitId)!);
       const key = `${r.supplyWarehouseId}:${l.productId}`;
       const g = groups.get(key) ?? { supplyWarehouseId: r.supplyWarehouseId, productId: l.productId, quantity: ZERO, approved: ZERO, pending: ZERO, requestIds: new Set<string>(), branches: new Set<string>(), neededDate: null };
       g.quantity = g.quantity.plus(base);
-      if (r.status === 'APPROVED') g.approved = g.approved.plus(base);
+      if (ready) g.approved = g.approved.plus(base);
       else g.pending = g.pending.plus(base);
       g.requestIds.add(r.id);
       g.branches.add(ctx.branch.get(r.branchId)?.name ?? '');
