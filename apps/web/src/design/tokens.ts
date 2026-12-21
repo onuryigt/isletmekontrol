@@ -144,6 +144,13 @@ export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: 
   WARM: { bg: '#fff2df', ink: '#47200e', ready: '#a63309' },
   BRAND: { bg: brandColors.graphite, ink: darkTokens.ink, ready: brandColors.mint },
 };
+/** Numaratörde sipariş türü rozetlerinin varsayılan renkleri, rozet yazısı ve logodan renk önerisinin sabitleri. */
+export const POS_BOARD_BADGE_COLORS = {
+  TAKEAWAY: '#E07A1F', DINE_IN: '#2E9E6B', DELIVERY: '#7C5CE0', KIOSK: '#2F7FD8', ink: '#FFFFFF',
+} as const;
+export const POS_BOARD_SUGGEST = {
+  white: '#FFFFFF', black: '#000000', ready: '#FFD166',
+} as const;
 export const POS_KDS_NIGHT = {
   bg: darkTokens.bg, surface: darkTokens.surface2, ink: darkTokens.ink, accent: brandColors.mint,
 } as const;

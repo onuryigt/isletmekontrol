@@ -258,44 +258,61 @@ describe('ayarlar: renk tabanı ve yazdırma bağlantıları (D3-6, D3-13)', () 
 
 describe('tükenen ürünler sayfası (D3-8)', () => {
   afterEach(() => { vi.useRealTimers(); });
-  const items = [
+  // Sayfa artık bütün kataloğu kategori kartlarında gösterir; tükendi işaretleri panodan gelir.
+  const board = (marks: unknown[]) => ({
+    branch: { id: BRANCH_ID, name: 'Kadıköy', timezone: 'Europe/Istanbul' },
+    categories: [],
+    items: [
+      { id: 'i1', name: 'Tost', categoryId: null, saleUnit: 'PIECE', groupIds: ['g1'] },
+      { id: 'i2', name: 'Ayran', categoryId: null, saleUnit: 'PIECE', groupIds: [] },
+    ],
+    optionGroups: [{ id: 'g1', name: 'Süt', options: [{ id: 'o1', name: 'Yulaf' }] }],
+    marks,
+  });
+  const marks = [
     { id: 's1', kind: 'ITEM', menuItemId: 'i1', optionId: null, name: 'Tost', remaining: null, soldOut: true, setByName: 'Selin Sorumlu', createdAt: '2026-12-13T22:15:00Z' },
     { id: 's2', kind: 'OPTION', menuItemId: null, optionId: 'o1', name: 'Süt: Yulaf', remaining: null, soldOut: true, setByName: 'Ali Garson', createdAt: '2026-12-10T08:15:00.000Z' },
     { id: 's3', kind: 'ITEM', menuItemId: 'i2', optionId: null, name: 'Ayran', remaining: 3, soldOut: false, setByName: 'Selin Sorumlu', createdAt: '2026-12-13T22:15:00Z' },
   ];
+  const row = (name: string) => within(screen.getByRole('list', { name: 'Kategorisiz' })).getAllByRole('listitem').find((li) => li.textContent?.startsWith(name))!;
 
-  it('kim/ne zaman listelenir; "Satışa aç" onayla DELETE gider', async () => {
+  it('kim/ne zaman listelenir; "Satışa aç" onayla açar', async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-14T01:00:00Z'));
-    let rows = items;
+    let rows = marks;
     const { api } = renderApp('/panel/satis-ekrani/tukenenler', {
       ...signedIn,
       routes: routes({
-        'GET /pos/branch-stock-outs': () => ({ branch: { id: BRANCH_ID, name: 'Kadıköy', timezone: 'Europe/Istanbul' }, items: rows }),
-        'DELETE /pos/branch-stock-outs/s1': () => {
+        'GET /pos/branch-stock-outs/board': () => board(rows),
+        'PUT /pos/branch-stock-outs': () => {
           rows = rows.filter((r) => r.id !== 's1');
           return { ok: true };
         },
       }),
     });
-    const table = await screen.findByRole('table', { name: 'Tükenenler' });
-    const tost = within(table).getByRole('row', { name: /Tost/ });
-    expect(within(tost).getByText('Ürün')).toBeInTheDocument();
+    await screen.findByRole('list', { name: 'Kategorisiz' });
+    const tost = row('Tost');
     expect(within(tost).getByText('Tükendi')).toBeInTheDocument();
-    expect(within(tost).getByText('Selin Sorumlu')).toBeInTheDocument();
-    expect(within(tost).getByText('Bugün 01:15')).toBeInTheDocument();
-    expect(within(table).getByRole('row', { name: /Süt: Yulaf/ })).toHaveTextContent('Seçenek');
-    expect(within(table).getByRole('row', { name: /Ayran/ })).toHaveTextContent('3 kaldı');
+    expect(tost).toHaveTextContent('Selin Sorumlu · Bugün 01:15');
+    expect(row('Ayran')).toHaveTextContent('3 kaldı');
     await user.click(within(tost).getByRole('button', { name: 'Tost: satışa aç' }));
     const dlg = await screen.findByRole('dialog', { name: 'Satışa aç' });
     await user.click(within(dlg).getByRole('button', { name: 'Satışa aç' }));
-    await waitFor(() => expect(api.find('DELETE', '/pos/branch-stock-outs/s1')).toHaveLength(1));
-    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Tükenenler' })).queryByRole('row', { name: /Tost/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(api.find('PUT', '/pos/branch-stock-outs')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/branch-stock-outs')[0].body).toEqual({ branchId: BRANCH_ID, out: false, menuItemId: 'i1' });
+    expect(await screen.findByRole('button', { name: 'Tost: satışa kapat' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Seçenekler/ }));
+    const yulaf = within(screen.getByRole('list', { name: 'Süt' })).getAllByRole('listitem')[0];
+    expect(yulaf).toHaveTextContent('Tükendi');
+    expect(yulaf).toHaveTextContent('Ali Garson · 10 Aralık 11:15');
   });
 
   it('boş liste açıklamalı', async () => {
-    renderApp('/panel/satis-ekrani/tukenenler', { ...signedIn, routes: routes({ 'GET /pos/branch-stock-outs': { branch: { id: BRANCH_ID, name: 'Kadıköy' }, items: [] } }) });
-    expect(await screen.findByText('Şu an tükenen ürün yok')).toBeInTheDocument();
+    const user = userEvent.setup();
+    renderApp('/panel/satis-ekrani/tukenenler', { ...signedIn, routes: routes({ 'GET /pos/branch-stock-outs/board': board([]) }) });
+    await user.click(await screen.findByRole('switch', { name: 'Yalnız satışa kapalılar' }));
+    expect(screen.getByText('Satışa kapalı ürün yok')).toBeInTheDocument();
+    expect(screen.getByText('Kadıköy şubesinde her şey satışta.')).toBeInTheDocument();
   });
 });
