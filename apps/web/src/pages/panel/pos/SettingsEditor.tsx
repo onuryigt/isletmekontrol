@@ -71,7 +71,7 @@ export function SettingsEditor({
   const match = (s: string) => s.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
   const visible = SETTING_META.filter(m => (!known || known.has(m.key)) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
-    (parent === 'default' || !['mobileTips', 'breakQr'].includes(m.key)) &&
+    (parent === 'default' || !['mobileTips', 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
     (!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
 

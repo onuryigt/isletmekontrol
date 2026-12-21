@@ -16,6 +16,7 @@
  * edilmez.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { readLayer } from '../pos/settings';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -61,6 +62,24 @@ export interface SalesFigures {
   cancelledCount: number;
 }
 
+/**
+ * Ortalama sepetin tabanı (işletme ayarıyla cari/ikram adisyonları dışarıda
+ * kalabilir). Yanıt biçimini değiştirmemek için rakamların dışında tutulur.
+ */
+const basketOf = new WeakMap<SalesFigures, { gross: number; receipts: number }>();
+
+/** İşletme ayarı açıksa ortalama sepet cari hesaba yazılan ve tamamı ikram adisyonlar olmadan hesaplanır. */
+export function basketBasis(gross: number, receipts: number, plainGross: number, plainReceipts: number, exclude: boolean) {
+  const g = exclude ? plainGross : gross;
+  const r = exclude ? plainReceipts : receipts;
+  return { basketGross: g, basketReceipts: r, avgBasket: r ? Math.round(g / r) : 0 };
+}
+
+function withBasket(fig: SalesFigures, gross: number, receipts: number): SalesFigures {
+  basketOf.set(fig, { gross, receipts });
+  return fig;
+}
+
 export type LaborDay = Omit<LaborFigures, 'missingRate'> & {
   /** Personel maliyeti / net ciro (%), yalnızca ciro da görülebiliyorsa. */
   ratio: number | null;
@@ -72,14 +91,18 @@ const emptySales = (): SalesFigures => ({ net: 0, gross: 0, returns: 0, receipts
 function addSales(a: SalesFigures, b: SalesFigures): SalesFigures {
   const gross = a.gross + b.gross;
   const receipts = a.receipts + b.receipts;
-  return {
+  const ba = basketOf.get(a) ?? { gross: a.gross, receipts: a.receipts };
+  const bb = basketOf.get(b) ?? { gross: b.gross, receipts: b.receipts };
+  const basketGross = ba.gross + bb.gross;
+  const basketReceipts = ba.receipts + bb.receipts;
+  return withBasket({
     net: a.net + b.net,
     gross,
     returns: a.returns + b.returns,
     receipts,
-    avgBasket: receipts ? Math.round(gross / receipts) : 0,
+    avgBasket: basketReceipts ? Math.round(basketGross / basketReceipts) : 0,
     cancelledCount: a.cancelledCount + b.cancelledCount,
-  };
+  }, basketGross, basketReceipts);
 }
 
 @Injectable()
@@ -296,14 +319,24 @@ export class OverviewService {
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
           COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE')::int AS receipts,
-          COUNT(s.id) FILTER (WHERE s.status = 'CANCELLED')::int AS cancelled
+          COUNT(s.id) FILTER (WHERE s.status = 'CANCELLED')::int AS cancelled,
+          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
+            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
+          COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
+            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
         FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we
         GROUP BY 1, 2`);
+      const businessIds = [...new Set(branches.map((b) => b.businessId))];
+      const posSettings = await tx.posSettings.findMany({ where: { businessId: { in: businessIds } }, select: { businessId: true, settings: true } });
+      const excluding = new Set(posSettings.filter((p) => readLayer(p.settings).averageExcludesAccountAndTreat === true).map((p) => p.businessId));
+      const businessOf = new Map(branches.map((b) => [b.id, b.businessId]));
       for (const r of rows) {
         const gross = num(r.gross);
         const returns = num(r.returns);
         const receipts = num(r.receipts);
-        const fig: SalesFigures = { net: gross - returns, gross, returns, receipts, avgBasket: receipts ? Math.round(gross / receipts) : 0, cancelledCount: num(r.cancelled) };
+        const exclude = excluding.has(businessOf.get(String(r.branch_id)) ?? '');
+        const basis = basketBasis(gross, receipts, num(r.plain_gross), num(r.plain_receipts), exclude);
+        const fig = withBasket({ net: gross - returns, gross, returns, receipts, avgBasket: basis.avgBasket, cancelledCount: num(r.cancelled) }, basis.basketGross, basis.basketReceipts);
         const id = String(r.branch_id);
         const m = byBranch.get(id) ?? {};
         m[String(r.k)] = fig;

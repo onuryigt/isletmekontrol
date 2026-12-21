@@ -110,3 +110,25 @@ it('işlemden sonra iptal gelirse geri al ve tamamlanan kartta geri çağır se�
   expect(screen.queryByText('Hazırları servis et')).toBeNull();
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+it('adetleri ayrı göster açıkken çok adetli kalemi tek tek satırlara böler ve tercihi cihazda saklar', async () => {
+  localStorage.removeItem('ik.kds.adet');
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  vi.spyOn(device, 'get').mockResolvedValue({
+    screens: [], stations: [], heldCourses: [], notifications: [], cursor: 1, counters: { active: 1, done: 0 },
+    orders: [{ id: 'o', number: '7', ageSec: 5, items: [{ id: 'k', name: 'Köfte', quantity: 3, version: 1, status: 'SENT', detail: [] }] }],
+  });
+  render(<KdsPage />);
+  expect(await screen.findByText('3 × Köfte')).toBeVisible();
+  const toggle = screen.getByRole('button', { name: 'Adetleri ayrı göster' });
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(localStorage.getItem('ik.kds.adet')).toBe('1');
+  const list = screen.getByRole('list', { name: 'Köfte, 3 adet' });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+  expect(within(list).getByText('(3/3)')).toBeVisible();
+  expect(screen.queryByText('3 × Köfte')).toBeNull();
+  localStorage.removeItem('ik.kds.adet');
+});

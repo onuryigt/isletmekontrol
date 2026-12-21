@@ -69,6 +69,7 @@ export function PosSettingsPage() {
           ) : (
             <Stack spacing={3}>
               <BusinessSettings key={data.business.id} data={data} onDirtyChange={setDirty} />
+              <CoveredElsewhere />
               {data.offline && <OfflineCard key={`off-${data.business.id}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
               <LegacyCustomers branches={units.branches.filter(b => b.businessId === businessId)} />
@@ -78,6 +79,29 @@ export function PosSettingsPage() {
       )}
       {leave.dialog}
     </>
+  );
+}
+
+// ---- Başka yerde karşılanan ayarlar ----
+
+/** Ayrı anahtar beklenen ama bizde başka bir düzenle karşılanan ayarlar; arayan kişi nereye bakacağını bilsin. */
+export function CoveredElsewhere() {
+  return (
+    <Card variant="outlined" component="section" aria-labelledby="covered-elsewhere" sx={{ p: 2 }}>
+      <Typography id="covered-elsewhere" component="h2" fontWeight={700} sx={{ mb: 1 }}>Burada anahtarı olmayan ayarlar</Typography>
+      <Stack component="ul" spacing={1} sx={{ m: 0, pl: 2.5 }}>
+        <li>
+          <Typography variant="body2"><strong>Satışta stok düşümü:</strong> stok tarafında açılıp kapanır; eksi stoka izin, iadede stoka dönüş ve başlangıç tarihiyle birlikte.{' '}
+            <RouterLink to="/panel/stok/satis-dusumu">Satış düşümü ayarlarına git</RouterLink></Typography>
+        </li>
+        <li>
+          <Typography variant="body2"><strong>POS cihazı kontrolü:</strong> satış ekranı yalnız panelden eşlenmiş terminalde açılır; eşlenmemiş cihaz sipariş ve ödeme alamaz. Ayrıca kapatılamaz.</Typography>
+        </li>
+        <li>
+          <Typography variant="body2"><strong>Personelin ücretsiz ekstra alması:</strong> ücretsiz ekstra ancak ikram, indirim ya da fiyat düşürme olarak verilebilir; üçü de ayrı rol yetkisine, gerekiyorsa onaya ve açıklamaya bağlıdır (Kurallar ve onaylar). Ayrı bir anahtar gerekmez.</Typography>
+        </li>
+      </Stack>
+    </Card>
   );
 }
 
