@@ -4,7 +4,7 @@
  * talepleri depo transferine dönüştürme (sevk). Miktarlar satırın birimiyle,
  * mevcutlar tedarik deposunun stok birimiyle gelir.
  */
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
 import { stockQs, type UnitFamily } from './stock';
@@ -265,6 +265,18 @@ function useQ<T>(name: string, path: string, enabled = true, keep = false) {
 }
 
 export const useProductRequests = (f: RequestFilter) => useQ<RequestList>('stock-requests', requestPaths.list(f), true, true);
+/** Birden çok talebin ayrıntısı (çoklu seçimde satır satır kısmi sevk için). */
+export function useProductRequestDetails(ids: string[], enabled = true) {
+  const { api, accountId } = useSession();
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['stock-request', accountId, requestPaths.detail(id)],
+      queryFn: () => api.get<RequestDetail>(requestPaths.detail(id)),
+      enabled: !!accountId && enabled,
+    })),
+  });
+}
+
 export const useProductRequest = (id: string | null) => useQ<RequestDetail>('stock-request', requestPaths.detail(id ?? ''), !!id);
 export const useRequestSources = (warehouseId: string) => useQ<{ items: RequestSource[] }>('stock-request-sources', requestPaths.sources(warehouseId), !!warehouseId);
 export const useRequestCatalog = (supplyWarehouseId: string) => useQ<RequestCatalog>('stock-request-catalog', requestPaths.catalog(supplyWarehouseId), !!supplyWarehouseId);

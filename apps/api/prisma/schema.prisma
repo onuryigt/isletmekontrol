@@ -4290,6 +4290,8 @@ model LedgerInvoice {
   stockWarehouseId  String?               @map("stock_warehouse_id") @db.Uuid
   /// 50. aşama: depo transferinden kendiliğinden oluşan belge (elle değiştirilemez).
   stockTransferId   String?               @map("stock_transfer_id") @db.Uuid
+  /// s-stok: teslim farkından açılan fark (iade) faturası taslağı; transferin fark tutanağına bağlı, kullanıcı onaylar.
+  differenceOfTransferId String?          @map("difference_of_transfer_id") @db.Uuid
   /// Kalemlerin iskonto sonrası KDV hariç toplamı.
   subtotal          Int                   @default(0)
   lineDiscountTotal Int                   @default(0) @map("line_discount_total")
