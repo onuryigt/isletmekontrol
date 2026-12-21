@@ -14,6 +14,7 @@ import { PlansTab } from './Plans';
 import { PendingTab, RecipesTab } from './Recipes';
 import { CategoriesTab, LinesTab } from './Setup';
 import { WorkOrdersTab } from './WorkOrders';
+import { t as translate } from '../../../i18n';
 
 export default function ProductionPage() {
   const scope = useStockScope();
@@ -27,14 +28,14 @@ export default function ProductionPage() {
 
   return (
     <>
-      <PageHeader title="Üretim" subtitle="Merkez mutfak: iş emri, plan ve kapasite, sürümlü reçete ve onay, üretim hatları." />
+      <PageHeader title={translate('Üretim')} subtitle={translate('Merkez mutfak: iş emri, plan ve kapasite, sürümlü reçete ve onay, üretim hatları.')} />
       <Filters>
         <BusinessSelect scope={scope} />
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
       </Filters>
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label="Üretim bölümleri">
+      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Üretim bölümleri')}>
         {PRODUCTION_TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.key === 'onay' && pendingCount ? `${t.label} (${pendingCount})` : t.label} />
+          <Tab key={t.key} value={t.key} label={t.key === 'onay' && pendingCount ? `${translate(t.label)} (${pendingCount})` : translate(t.label)} />
         ))}
       </Tabs>
       {scope.list.isPending ? (

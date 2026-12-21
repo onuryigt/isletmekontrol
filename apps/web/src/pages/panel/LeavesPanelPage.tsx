@@ -28,7 +28,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import type { Leave, LeaveOverlap, LeaveStatus, LeaveType } from '../../api/types';
+import type { Leave, LeaveActual, LeaveOverlap, LeaveStatus, LeaveType } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { StatTile } from '../../components/ui';
 import { useDs } from '../../design/ds';
@@ -43,6 +43,7 @@ import { LeaveBalancesTab } from './leave/LeaveBalancesTab';
 import { LeaveSettingsTab } from './leave/LeaveSettingsTab';
 import { RevokeLeaveDialog } from './leave/RevokeLeaveDialog';
 import { Row, SimpleTable } from './SalesInsights';
+import { numberFormat, t as translate, tx } from '../../i18n';
 
 type Deciding = { leave: Leave; decision: 'APPROVED' | 'REJECTED' };
 type TabKey = 'PENDING' | 'CALENDAR' | 'ALL' | 'BALANCES' | 'SETTINGS';
@@ -90,14 +91,14 @@ export function leaveStats(list: Leave[], now = new Date()): LeaveStats {
 /** "bugün", "dün", "5 gün önce". */
 export function agoText(createdAt: string, now = new Date()): string {
   const n = dayDiff(dayKey(new Date(createdAt)), dayKey(now));
-  if (n <= 0) return 'bugün';
-  if (n === 1) return 'dün';
-  return `${n} gün önce`;
+  if (n <= 0) return translate('bugün');
+  if (n === 1) return translate('dün');
+  return translate('{n} gün önce', { n });
 }
 
 export function overlapText(o: LeaveOverlap): string {
   const range = o.startDate === o.endDate ? fmtDate(o.startDate) : `${fmtDate(o.startDate)} – ${fmtDate(o.endDate)}`;
-  return `${o.personName} (${range}, ${o.status === 'APPROVED' ? 'onaylı' : 'bekliyor'})`;
+  return `${o.personName} (${range}, ${o.status === 'APPROVED' ? translate('onaylı') : translate('bekliyor')})`;
 }
 
 export interface TimelineSegment {
@@ -136,6 +137,24 @@ export function filterLeaves(list: Leave[], f: LeaveFilter): Leave[] {
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
 }
 
+/** u-rapor-isletme (52): "Gerçekleşen" hücresi metni ve uyarı. */
+export function actualText(a: LeaveActual | null | undefined): { text: string; warn: boolean } | null {
+  if (!a) return null;
+  if (a.workedDays === 0) return { text: translate('{gun} izinli, fark yok', { gun: fmtDays(a.actualDays) }), warn: false };
+  const h = Math.floor(a.workedMinutes / 60);
+  const m = a.workedMinutes % 60;
+  const time = a.workedMinutes ? ` (${h ? translate('{n} sa', { n: h }) : ''}${h && m ? ' ' : ''}${m ? translate('{n} dk', { n: m }) : ''})` : '';
+  return { text: `${translate('{gun} izinli', { gun: fmtDays(a.actualDays) })} · ${translate('{n} gün çalıştı', { n: a.workedDays })}${time} · ${translate('fark {n} gün', { n: numberFormat().format(a.diffDays) })}`, warn: true };
+}
+
+/** Süzülen onaylı izinlerde planlanan ve gerçekleşen toplam. */
+export function actualTotals(list: Leave[]): { planned: number; actual: number; worked: number; people: number } | null {
+  const rows = list.filter((l) => l.actual);
+  if (!rows.length) return null;
+  const sum = (f: (a: LeaveActual) => number) => Math.round(rows.reduce((s, l) => s + f(l.actual!), 0) * 100) / 100;
+  return { planned: sum((a) => a.plannedDays), actual: sum((a) => a.actualDays), worked: sum((a) => a.workedDays), people: new Set(rows.filter((l) => l.actual!.workedDays > 0).map((l) => l.membershipId)).size };
+}
+
 export function LeavesPanelPage() {
   const [params, setParams] = useSearchParams();
   const tab: TabKey = (Object.keys(TAB_SLUG) as TabKey[]).find((k) => TAB_SLUG[k] === params.get('sekme')) ?? 'PENDING';
@@ -161,12 +180,12 @@ export function LeavesPanelPage() {
   return (
     <>
       <PageHeader
-        title="İzinler"
-        subtitle="Ekibinizin izin talepleri, izin takvimi ve izin bakiyeleri. Onaylanan günlere vardiya yazılamaz."
+        title={translate('İzinler')}
+        subtitle={translate('Ekibinizin izin talepleri, izin takvimi ve izin bakiyeleri. Onaylanan günlere vardiya yazılamaz.')}
         action={
           canManage ? (
             <Button variant="contained" onClick={() => setAssigning(true)}>
-              İzin ata
+              {translate('İzin ata')}
             </Button>
           ) : undefined
         }
@@ -184,33 +203,33 @@ export function LeavesPanelPage() {
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
-                label="Bekleyen talep"
+                label={translate('Bekleyen talep')}
                 value={String(stats.pending)}
                 trend={stats.pending ? 'bad' : 'neutral'}
-                change={stats.oldestPendingDays !== null && stats.oldestPendingDays >= 3 ? `en eskisi ${stats.oldestPendingDays} gündür bekliyor` : undefined}
-                note={stats.pending === 0 ? 'hepsi yanıtlandı' : undefined}
+                change={stats.oldestPendingDays !== null && stats.oldestPendingDays >= 3 ? translate('en eskisi {n} gündür bekliyor', { n: stats.oldestPendingDays }) : undefined}
+                note={stats.pending === 0 ? translate('hepsi yanıtlandı') : undefined}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Bugün izinde" value={`${stats.today.length} kişi`} note={stats.today.map((l) => l.personName).join(', ') || 'kimse yok'} />
+              <StatTile label={translate('Bugün izinde')} value={translate('{n} kişi', { n: stats.today.length })} note={stats.today.map((l) => l.personName).join(', ') || translate('kimse yok')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Önümüzdeki 7 gün" value={`${stats.next7People} kişi`} note="onaylı izne çıkacak" />
+              <StatTile label={translate('Önümüzdeki 7 gün')} value={translate('{n} kişi', { n: stats.next7People })} note={translate('onaylı izne çıkacak')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Bu ay onaylı" value={`${stats.monthApprovedDays} gün`} note="ekip toplamı" />
+              <StatTile label={translate('Bu ay onaylı')} value={translate('{n} gün', { n: stats.monthApprovedDays })} note={translate('ekip toplamı')} />
             </Grid>
           </Grid>
           <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-            <Tab value="PENDING" label={`Bekleyen (${stats.pending})`} />
-            <Tab value="CALENDAR" label="Takvim" />
-            <Tab value="ALL" label="Tümü" />
-            {canBalances && <Tab value="BALANCES" label="Bakiyeler" />}
-            {canBalances && <Tab value="SETTINGS" label="Ayarlar" />}
+            <Tab value="PENDING" label={translate('Bekleyen ({n})', { n: stats.pending })} />
+            <Tab value="CALENDAR" label={translate('Takvim')} />
+            <Tab value="ALL" label={translate('Tümü')} />
+            {canBalances && <Tab value="BALANCES" label={translate('Bakiyeler')} />}
+            {canBalances && <Tab value="SETTINGS" label={translate('Ayarlar')} />}
           </Tabs>
           {tab === 'PENDING' &&
             (pending.length === 0 ? (
-              <EmptyState title="Bekleyen talep yok" text="Yeni bir talep geldiğinde burada ve bildirimlerde görünür." />
+              <EmptyState title={translate('Bekleyen talep yok')} text={translate('Yeni bir talep geldiğinde burada ve bildirimlerde görünür.')} />
             ) : (
               <Stack spacing={1.5}>
                 {pending.map((l) => (
@@ -233,12 +252,12 @@ export function LeavesPanelPage() {
 function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (id: string) => void; onDecide(d: 'APPROVED' | 'REJECTED'): void }) {
   const facts = [
     l.branchNames?.length ? l.branchNames.join(', ') : null,
-    `${agoText(l.createdAt)} istendi`,
-    l.usedDaysThisYear !== undefined ? `bu yıl ${l.usedDaysThisYear} gün izin kullandı` : null,
-    l.balance ? (l.balance.status === 'OK' ? `bakiye ${fmtDays(l.balance.remaining)}, onaylanırsa ${fmtDays(l.balance.afterThis)} kalır` : 'işe giriş tarihi yok, bakiye hesaplanamıyor') : null,
+    translate('{zaman} istendi', { zaman: agoText(l.createdAt) }),
+    l.usedDaysThisYear !== undefined ? translate('bu yıl {n} gün izin kullandı', { n: l.usedDaysThisYear }) : null,
+    l.balance ? (l.balance.status === 'OK' ? translate('bakiye {bakiye}, onaylanırsa {kalan} kalır', { bakiye: fmtDays(l.balance.remaining), kalan: fmtDays(l.balance.afterThis) }) : translate('işe giriş tarihi yok, bakiye hesaplanamıyor')) : null,
   ].filter(Boolean);
   return (
-    <Card component="section" aria-label={`${l.personName} izin talebi`}>
+    <Card component="section" aria-label={translate('{kisi} izin talebi', { kisi: l.personName })}>
       <CardContent>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
           <div>
@@ -268,22 +287,22 @@ function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (i
           {l.canDecide && (
             <Stack direction="row" spacing={1}>
               <Button variant="outlined" color="error" onClick={() => onDecide('REJECTED')}>
-                Reddet
+                {translate('Reddet')}
               </Button>
               <Button variant="contained" color="success" onClick={() => onDecide('APPROVED')}>
-                Onayla
+                {translate('Onayla')}
               </Button>
             </Stack>
           )}
         </Stack>
         {!!l.shiftConflicts && (
           <Alert severity="warning" icon={<WarningIcon />} sx={{ mt: 1.5 }}>
-            Bu tarihlerde {l.shiftConflicts} vardiyası var. Onaylarsanız vardiya planını da düzenleyin.
+            {translate('Bu tarihlerde {n} vardiyası var. Onaylarsanız vardiya planını da düzenleyin.', { n: l.shiftConflicts })}
           </Alert>
         )}
         {!!l.overlaps?.length && (
           <Alert severity="info" sx={{ mt: 1.5 }}>
-            Aynı şubeden bu günlerde izinli: {l.overlaps.map(overlapText).join(', ')}.
+            {translate('Aynı şubeden bu günlerde izinli: {kisiler}.', { kisiler: l.overlaps.map(overlapText).join(', ') })}
           </Alert>
         )}
       </CardContent>
@@ -292,7 +311,7 @@ function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (i
 }
 
 const WINDOW_DAYS = 35;
-const WEEKDAY = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
+const WEEKDAY = [tx('Pt'), tx('Sa'), tx('Ça'), tx('Pe'), tx('Cu'), tx('Ct'), tx('Pz')];
 
 function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) => void }) {
   const ds = useDs();
@@ -306,20 +325,20 @@ function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) 
   const cols = `minmax(120px, 160px) repeat(${WINDOW_DAYS}, minmax(18px, 1fr))`;
   const last = days[days.length - 1];
   return (
-    <Card component="section" aria-label="İzin takvimi" sx={{ p: 2 }}>
+    <Card component="section" aria-label={translate('İzin takvimi')} sx={{ p: 2 }}>
       <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
-        <IconButton aria-label="Önceki haftalar" onClick={() => setOffset((o) => o - 4)}>
+        <IconButton aria-label={translate('Önceki haftalar')} onClick={() => setOffset((o) => o - 4)}>
           <ChevronLeftIcon />
         </IconButton>
         <Typography sx={{ fontWeight: 600, minWidth: 180, textAlign: 'center' }}>
           {fmtDate(from)} – {fmtDate(dayKey(last))}
         </Typography>
-        <IconButton aria-label="Sonraki haftalar" onClick={() => setOffset((o) => o + 4)}>
+        <IconButton aria-label={translate('Sonraki haftalar')} onClick={() => setOffset((o) => o + 4)}>
           <ChevronRightIcon />
         </IconButton>
         {offset !== 0 && (
           <Button size="small" onClick={() => setOffset(0)}>
-            Bu haftaya dön
+            {translate('Bu haftaya dön')}
           </Button>
         )}
         <Box sx={{ flex: 1 }} />
@@ -332,18 +351,18 @@ function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) 
           ))}
           <Stack direction="row" spacing={0.5} alignItems="center">
             <Box sx={{ width: 10, height: 10, borderRadius: 0.5, border: `1.5px dashed ${ds.ink2}` }} />
-            <span>Bekliyor</span>
+            <span>{translate('Bekliyor')}</span>
           </Stack>
         </Stack>
       </Stack>
       {rows.length === 0 ? (
-        <EmptyState title="Bu haftalarda izin yok" text="Onaylı ya da bekleyen izinler burada kişi kişi görünür." />
+        <EmptyState title={translate('Bu haftalarda izin yok')} text={translate('Onaylı ya da bekleyen izinler burada kişi kişi görünür.')} />
       ) : (
         <Box sx={{ overflowX: 'auto' }}>
-          <Box role="table" aria-label="Kişilere göre izin günleri" sx={{ minWidth: 760 }}>
+          <Box role="table" aria-label={translate('Kişilere göre izin günleri')} sx={{ minWidth: 760 }}>
             <Box role="row" sx={{ display: 'grid', gridTemplateColumns: cols, alignItems: 'end', mb: 0.5 }}>
               <Box role="columnheader" sx={{ fontSize: 12, color: 'text.secondary' }}>
-                Kişi
+                {translate('Kişi')}
               </Box>
               {days.map((d, i) => {
                 const k = dayKey(d);
@@ -362,7 +381,7 @@ function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) 
                       borderLeft: wk === 0 && i > 0 ? `1px solid ${ds.line}` : undefined,
                     }}
                   >
-                    {WEEKDAY[wk]}
+                    {translate(WEEKDAY[wk])}
                     <br />
                     {d.getDate()}
                   </Box>
@@ -431,34 +450,35 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
   const list = leaves.data ?? [];
   const shown = filterLeaves(list, f);
   const workTotal = shown.filter((l) => l.status === 'APPROVED').reduce((s, l) => s + (l.workDays ?? l.days), 0);
+  const totals = actualTotals(shown);
   return (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
         <TextField
           size="small"
-          label="Kişi ara"
+          label={translate('Kişi ara')}
           value={f.q}
           onChange={(e) => set({ q: e.target.value })}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
         />
-        <TextField select size="small" label="Durum" value={f.status} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <TextField select size="small" label={translate('Durum')} value={f.status} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(LEAVE_STATUS) as LeaveStatus[]).map((st) => (
             <MenuItem key={st} value={st}>
               {LEAVE_STATUS[st].label}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Tür" value={f.type} onChange={(e) => set({ tur: e.target.value })} sx={{ minWidth: 180 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <TextField select size="small" label={translate('Tür')} value={f.type} onChange={(e) => set({ tur: e.target.value })} sx={{ minWidth: 180 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(LEAVE_TYPE_LABEL) as LeaveType[]).map((t) => (
             <MenuItem key={t} value={t}>
               {LEAVE_TYPE_LABEL[t]}
             </MenuItem>
           ))}
         </TextField>
-        <TextField type="date" size="small" label="Başlangıç" value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField type="date" size="small" label="Bitiş" value={to} onChange={(e) => set({ bit: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" size="small" label={translate('Başlangıç')} value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" size="small" label={translate('Bitiş')} value={to} onChange={(e) => set({ bit: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
       <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
         {(Object.keys(RANGE_PRESET_LABEL) as RangePreset[]).map((p) => {
@@ -466,22 +486,29 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
           const active = r.from === from && r.to === to;
           return <Chip key={p} size="small" label={RANGE_PRESET_LABEL[p]} color={active ? 'primary' : 'default'} onClick={() => set({ bas: r.from, bit: r.to })} />;
         })}
-        {(from || to) && <Chip size="small" variant="outlined" label="Tarihi temizle" onClick={() => set({ bas: '', bit: '' })} />}
+        {(from || to) && <Chip size="small" variant="outlined" label={translate('Tarihi temizle')} onClick={() => set({ bas: '', bit: '' })} />}
       </Stack>
       <ErrorAlert error={leaves.error} />
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
         {ranged
-          ? `${fmtDate(from)} – ${fmtDate(to)} arasına düşen izinler. Onaylı toplam ${fmtDays(workTotal)}.`
-          : 'Bekleyen talepler ile son 60 günde biten ya da ileri tarihli izinler. Geçmiş için tarih seçin.'}
+          ? translate('{bas} – {bit} arasına düşen izinler. Onaylı toplam {toplam}.', { bas: fmtDate(from), bit: fmtDate(to), toplam: fmtDays(workTotal) })
+          : translate('Bekleyen talepler ile son 60 günde biten ya da ileri tarihli izinler. Geçmiş için tarih seçin.')}
       </Typography>
+      {totals && (
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          {totals.worked > 0
+            ? translate('Başlamış onaylı izinlerde planlanan {plan}, gerçekleşen {gercek} ({n} kişi izin günlerinde toplam {gun} gün giriş yaptı).', { plan: fmtDays(totals.planned), gercek: fmtDays(totals.actual), n: totals.people, gun: totals.worked })
+            : translate('Başlamış onaylı izinlerde planlanan {plan}, gerçekleşen {gercek}.', { plan: fmtDays(totals.planned), gercek: fmtDays(totals.actual) })}
+        </Typography>
+      )}
       {leaves.isPending ? (
         <Loading />
       ) : (
         <SimpleTable
-          label="İzin talepleri"
-          head={['Kişi', 'Tür', 'Tarih', 'Süre', 'Ücret', 'Durum', 'Not', '']}
+          label={translate('İzin talepleri')}
+          head={[translate('Kişi'), translate('Tür'), translate('Tarih'), translate('Süre'), translate('Gerçekleşen'), translate('Ücret'), translate('Durum'), translate('Not'), '']}
           empty={shown.length === 0}
-          emptyText={list.length ? 'Bu süzgece uyan talep yok.' : 'Henüz izin talebi yok.'}
+          emptyText={list.length ? translate('Bu süzgece uyan talep yok.') : translate('Henüz izin talebi yok.')}
         >
           {shown.map((l) => (
             <Row
@@ -491,15 +518,16 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
                 LEAVE_TYPE_LABEL[l.type],
                 l.startDate === l.endDate ? fmtDate(l.startDate) : `${fmtDate(l.startDate)} – ${fmtDate(l.endDate)}`,
                 leaveLength(l),
+                <ActualCell key="a" actual={l.actual} />,
                 paidLabel(l.paid),
                 <Stack key="s" direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
                   <LeaveStatusChip leave={l} />
-                  {l.assigned && <Chip size="small" variant="outlined" label="Yönetici atadı" />}
+                  {l.assigned && <Chip size="small" variant="outlined" label={translate('Yönetici atadı')} />}
                 </Stack>,
                 l.cancelNote ?? l.decisionNote ?? '',
                 canManage && l.status === 'APPROVED' ? (
                   <Button key="r" size="small" color="error" onClick={() => setRevoking(l)}>
-                    İptal et
+                    {translate('İptal et')}
                   </Button>
                 ) : (
                   ''
@@ -514,6 +542,20 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
   );
 }
 
+function ActualCell({ actual }: { actual: LeaveActual | null | undefined }) {
+  const t = actualText(actual);
+  if (!t) return <>–</>;
+  return t.warn ? (
+    <Tooltip title={translate('İzin günlerinde giriş kaydı var: izin gününü düzeltmek ya da kaydı kontrol etmek gerekebilir.')}>
+      <Chip size="small" color="warning" variant="outlined" icon={<WarningIcon />} label={t.text} />
+    </Tooltip>
+  ) : (
+    <Typography variant="body2" color="text.secondary">
+      {t.text}
+    </Typography>
+  );
+}
+
 function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): void }) {
   const [note, setNote] = useState('');
   const decide = useAccountMutation(
@@ -523,16 +565,16 @@ function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): vo
   const approve = deciding.decision === 'APPROVED';
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{approve ? 'İzni onayla' : 'İzni reddet'}</DialogTitle>
+      <DialogTitle>{approve ? translate('İzni onayla') : translate('İzni reddet')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={decide.error} />
         <Typography sx={{ mb: 2 }}>
           {deciding.leave.personName} · {LEAVE_TYPE_LABEL[deciding.leave.type]} · {leaveRange(deciding.leave)}
         </Typography>
-        <TextField fullWidth label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} />
+        <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={approve ? 'success' : 'error'}

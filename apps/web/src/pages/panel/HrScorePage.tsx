@@ -45,17 +45,18 @@ import { can } from '../../lib/permissions';
 import { fmtScore, HR_KEYS, HR_METRIC_ORDER, HR_PERIOD_LABEL, hrPeriod, qs, scoreTone, useHrScore, useHrScoreSettings } from '../../lib/phase54';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { t } from '../../i18n';
 
 type PeriodKey = keyof typeof HR_PERIOD_LABEL;
 
 /** Bir kişinin ölçüt ölçüt dökümü (araç ipucu ve kişi kartı için). */
 export function factText(r: HrScoreRow): string {
   const f = r.facts;
-  const parts = [`${f.shifts} vardiya: ${f.onTime} zamanında, ${f.late} geç, ${f.absent} gelmedi`];
-  if (f.onLeave) parts.push(`${f.onLeave} gün izinli`);
-  if (f.breaks) parts.push(`${f.breaks} mola, ${f.overrunBreaks} aşım`);
-  if (f.tasksDue) parts.push(`${f.tasksDue} görev, ${f.tasksOnTime} zamanında`);
-  if (f.warnings || f.reprimands || f.commendations) parts.push(`${f.warnings} uyarı, ${f.reprimands} kınama, ${f.commendations} teşekkür`);
+  const parts = [t('{shifts} vardiya: {onTime} zamanında, {late} geç, {absent} gelmedi', { shifts: f.shifts, onTime: f.onTime, late: f.late, absent: f.absent })];
+  if (f.onLeave) parts.push(t('{onLeave} gün izinli', { onLeave: f.onLeave }));
+  if (f.breaks) parts.push(t('{breaks} mola, {overrunBreaks} aşım', { breaks: f.breaks, overrunBreaks: f.overrunBreaks }));
+  if (f.tasksDue) parts.push(t('{tasksDue} görev, {tasksOnTime} zamanında', { tasksDue: f.tasksDue, tasksOnTime: f.tasksOnTime }));
+  if (f.warnings || f.reprimands || f.commendations) parts.push(t('{warnings} uyarı, {reprimands} kınama, {commendations} teşekkür', { warnings: f.warnings, reprimands: f.reprimands, commendations: f.commendations }));
   return parts.join(' · ');
 }
 
@@ -100,20 +101,20 @@ export function HrScorePage() {
   return (
     <Box>
       <PageHeader
-        title="İK karnesi"
-        subtitle="Kişi başına 0-5 puan: dakiklik, devamsızlık, mola, görev, denetim ve kayıtlar."
+        title={t('İK karnesi')}
+        subtitle={t('Kişi başına 0-5 puan: dakiklik, devamsızlık, mola, görev, denetim ve kayıtlar.')}
         action={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {canEditSettings && (
               <Button data-tour="c-ik-karnesi-agirlik" variant="outlined" startIcon={<TuneIcon />} onClick={() => set({ ayarlar: '1' })}>
-                Ağırlıklar
+                {t('Ağırlıklar')}
               </Button>
             )}
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportFile.mutate('xlsx')} disabled={exportFile.isPending || !report.data}>
-              Excel
+              {t('Excel')}
             </Button>
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportFile.mutate('pdf')} disabled={exportFile.isPending || !report.data}>
-              PDF
+              {t('PDF')}
             </Button>
           </Stack>
         }
@@ -122,7 +123,7 @@ export function HrScorePage() {
       <Card sx={{ p: 2, mb: 2 }} data-tour="c-ik-karnesi-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
           {(businesses.data?.length ?? 0) > 1 && (
-            <TextField select size="small" label="İşletme" value={businessId ?? ''} onChange={(e) => set({ isletme: e.target.value, sube: null })} sx={{ minWidth: 180 }}>
+            <TextField select size="small" label={t('İşletme')} value={businessId ?? ''} onChange={(e) => set({ isletme: e.target.value, sube: null })} sx={{ minWidth: 180 }}>
               {businesses.data!.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -130,8 +131,8 @@ export function HrScorePage() {
               ))}
             </TextField>
           )}
-          <TextField select size="small" label="Şube" value={branchId ?? ''} onChange={(e) => set({ sube: e.target.value || null })} sx={{ minWidth: 160 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select size="small" label={t('Şube')} value={branchId ?? ''} onChange={(e) => set({ sube: e.target.value || null })} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{t('Bütün şubeler')}</MenuItem>
             {bizBranches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -141,22 +142,22 @@ export function HrScorePage() {
           <TextField
             select
             size="small"
-            label="Dönem"
+            label={t('Dönem')}
             value={params.get('baslangic') ? 'custom' : periodKey}
             onChange={(e) => (e.target.value === 'custom' ? set({ baslangic: from, bitis: to }) : set({ donem: e.target.value, baslangic: null, bitis: null }))}
             sx={{ minWidth: 150 }}
           >
             {Object.entries(HR_PERIOD_LABEL).map(([k, v]) => (
               <MenuItem key={k} value={k}>
-                {v}
+                {t(v)}
               </MenuItem>
             ))}
-            <MenuItem value="custom">Tarih seç</MenuItem>
+            <MenuItem value="custom">{t('Tarih seç')}</MenuItem>
           </TextField>
           {params.get('baslangic') && (
             <>
-              <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => set({ baslangic: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => set({ bitis: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="date" label={t('Başlangıç')} value={from} onChange={(e) => set({ baslangic: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => set({ bitis: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
             </>
           )}
         </Stack>
@@ -173,12 +174,12 @@ function ReportBody({ report }: { report: HrScoreReport }) {
   return (
     <>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
-        <Card sx={{ p: 2, flex: 1 }} component="section" aria-label="Dönemin en iyisi" data-tour="c-ik-karnesi-eniyi">
+        <Card sx={{ p: 2, flex: 1 }} component="section" aria-label={t('Dönemin en iyisi')} data-tour="c-ik-karnesi-eniyi">
           <Stack direction="row" spacing={1.5} alignItems="center">
             <EmojiEventsIcon color="warning" />
             <Box>
               <Typography variant="body2" color="text.secondary">
-                Dönemin en iyisi ({fmtDate(report.from)} - {fmtDate(report.to)})
+                {t('Dönemin en iyisi ({baslangic} - {bitis})', { baslangic: fmtDate(report.from), bitis: fmtDate(report.to) })}
               </Typography>
               {report.best ? (
                 <Typography variant="h6" component="p">
@@ -188,32 +189,32 @@ function ReportBody({ report }: { report: HrScoreReport }) {
                   · {fmtScore(report.best.score)}
                 </Typography>
               ) : (
-                <Typography>En az {report.bestMinShifts} vardiyası olan kimse yok.</Typography>
+                <Typography>{t('En az {n} vardiyası olan kimse yok.', { n: report.bestMinShifts })}</Typography>
               )}
             </Box>
           </Stack>
         </Card>
         <Card sx={{ p: 2, flex: 1 }}>
           <Typography variant="body2" color="text.secondary">
-            Ağırlıklar
+            {t('Ağırlıklar')}
           </Typography>
           <Typography variant="body2">
             {HR_METRIC_ORDER.map((m) => `${report.metricLabels[m]} %${report.settings.weights[m]}`).join(' · ')}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Geç kalma toleransı {report.settings.graceMinutes} dakika
+            {t('Geç kalma toleransı {n} dakika', { n: report.settings.graceMinutes })}
           </Typography>
         </Card>
       </Stack>
       {rows.length === 0 ? (
-        <EmptyState title="Kişi yok" text="Bu işletmede görebildiğiniz çalışan yok." />
+        <EmptyState title={t('Kişi yok')} text={t('Bu işletmede görebildiğiniz çalışan yok.')} />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="İK karnesi">
+          <Table size="small" aria-label={t('İK karnesi')}>
             <TableHead>
               <TableRow>
-                <TableCell>Kişi</TableCell>
-                <TableCell>Genel</TableCell>
+                <TableCell>{t('Kişi')}</TableCell>
+                <TableCell>{t('Genel')}</TableCell>
                 {HR_METRIC_ORDER.map((m) => (
                   <TableCell key={m}>{report.metricLabels[m]}</TableCell>
                 ))}
@@ -242,7 +243,7 @@ function ReportBody({ report }: { report: HrScoreReport }) {
         </TableContainer>
       )}
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        "-" o ölçütte veri olmadığını gösterir; genel puan yalnız verisi olan ölçütlerden hesaplanır.
+        {t('"-" o ölçütte veri olmadığını gösterir; genel puan yalnız verisi olan ölçütlerden hesaplanır.')}
       </Typography>
     </>
   );
@@ -252,7 +253,7 @@ function HrSettingsDialog({ businessId, onClose }: { businessId: string; onClose
   const settings = useHrScoreSettings(businessId);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>İK karnesi ayarları</DialogTitle>
+      <DialogTitle>{t('İK karnesi ayarları')}</DialogTitle>
       {settings.isPending ? (
         <DialogContent>
           <Loading rows={4} />
@@ -280,12 +281,12 @@ function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): v
     const parsed: Record<string, number> = {};
     for (const m of HR_METRIC_ORDER) {
       const n = Number(weights[m]);
-      if (!Number.isInteger(n) || n < 0 || n > 100) return setProblem('Ağırlıklar 0 ile 100 arasında tam sayı olmalı.');
+      if (!Number.isInteger(n) || n < 0 || n > 100) return setProblem(t('Ağırlıklar 0 ile 100 arasında tam sayı olmalı.'));
       parsed[m] = n;
     }
-    if (!Object.values(parsed).some((v) => v > 0)) return setProblem('En az bir ölçütün ağırlığı sıfırdan büyük olmalı.');
+    if (!Object.values(parsed).some((v) => v > 0)) return setProblem(t('En az bir ölçütün ağırlığı sıfırdan büyük olmalı.'));
     const g = Number(grace);
-    if (!Number.isInteger(g) || g < 0 || g > 60) return setProblem('Tolerans 0 ile 60 dakika arasında olmalı.');
+    if (!Number.isInteger(g) || g < 0 || g > 60) return setProblem(t('Tolerans 0 ile 60 dakika arasında olmalı.'));
     save.mutate({ businessId: data.businessId, weights: parsed, graceMinutes: g, staffCanSee }, { onSuccess: onClose });
   }
 
@@ -301,7 +302,7 @@ function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): v
           </Alert>
         )}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Ağırlıklar birbirine oranla değerlendirilir (toplam {total}). Verisi olmayan ölçüt hesaba katılmaz.
+          {t('Ağırlıklar birbirine oranla değerlendirilir (toplam {toplam}). Verisi olmayan ölçüt hesaba katılmaz.', { toplam: total })}
         </Typography>
         <Stack spacing={1.5}>
           {HR_METRIC_ORDER.map((m) => (
@@ -313,14 +314,14 @@ function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): v
               value={weights[m]}
               disabled={!data.canEdit}
               onChange={(e) => setWeights({ ...weights, [m]: e.target.value })}
-              helperText={`Varsayılan ${data.defaults[m]}`}
+              helperText={t('Varsayılan {deger}', { deger: data.defaults[m] })}
               slotProps={{ htmlInput: { min: 0, max: 100 } }}
             />
           ))}
           <TextField
             size="small"
             type="number"
-            label="Geç kalma toleransı (dakika)"
+            label={t('Geç kalma toleransı (dakika)')}
             value={grace}
             disabled={!data.canEdit}
             onChange={(e) => setGrace(e.target.value)}
@@ -328,12 +329,12 @@ function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): v
           />
           <FormControlLabel
             control={<Switch checked={staffCanSee} disabled={!data.canEdit} onChange={(e) => setStaffCanSee(e.target.checked)} />}
-            label="Çalışanlar kendi karnesini görsün"
+            label={t('Çalışanlar kendi karnesini görsün')}
           />
         </Stack>
         {data.updatedAt && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            Son değişiklik: {data.updatedByName ?? 'bilinmiyor'}
+            {t('Son değişiklik: {kisi}', { kisi: data.updatedByName ?? t('bilinmiyor') })}
           </Typography>
         )}
       </DialogContent>
@@ -345,12 +346,12 @@ function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): v
           }}
           disabled={!data.canEdit}
         >
-          Varsayılana dön
+          {t('Varsayılana dön')}
         </Button>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         {data.canEdit && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         )}
       </DialogActions>

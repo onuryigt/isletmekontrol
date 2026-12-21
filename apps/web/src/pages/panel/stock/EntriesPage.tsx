@@ -39,6 +39,7 @@ import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type 
 import { ApiError } from '../../../api/client';
 import {
   initialWarehouse,
+  BOLD_MARK,
   BranchSelect,
   DayField,
   ExportButtons,
@@ -61,7 +62,9 @@ import {
   useUrlParam,
   useUrlRange,
   WarehouseSelect,
+  withBold,
 } from './common';
+import { t } from '../../../i18n';
 
 interface LineDraft {
   key: number;
@@ -113,19 +116,19 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const total = filled.reduce((s, l) => s + (lineTotal(l.quantity, l.unitPrice) ?? 0), 0);
 
   const submit = () => {
-    if (!warehouse) return setError('Depoyu seçin.');
-    if (!entryDate) return setError('Giriş gününü seçin.');
-    if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
+    if (!warehouse) return setError(t('Depoyu seçin.'));
+    if (!entryDate) return setError(t('Giriş gününü seçin.'));
+    if (filled.length === 0) return setError(t('En az bir ürün satırı ekleyin.'));
     const out: Record<string, unknown>[] = [];
     for (const [i, l] of filled.entries()) {
-      const name = products.find((p) => p.id === l.productId)?.name ?? `${i + 1}. satır`;
+      const name = products.find((p) => p.id === l.productId)?.name ?? t('{sira}. satır', { sira: i + 1 });
       const quantity = parseQty(l.quantity);
-      if (!quantity || quantity <= 0) return setError(`${name}: miktarı sıfırdan büyük bir sayı olarak girin.`);
-      if (!l.unitId) return setError(`${name}: birimi seçin.`);
+      if (!quantity || quantity <= 0) return setError(t('{name}: miktarı sıfırdan büyük bir sayı olarak girin.', { name }));
+      if (!l.unitId) return setError(t('{name}: birimi seçin.', { name }));
       const price = l.unitPrice.trim() ? kurusOf(l.unitPrice) : null;
-      if (l.unitPrice.trim() && price === null) return setError(`${name}: birim fiyat geçerli bir tutar olmalı.`);
+      if (l.unitPrice.trim() && price === null) return setError(t('{name}: birim fiyat geçerli bir tutar olmalı.', { name }));
       const tracked = products.find((p) => p.id === l.productId)?.trackLots;
-      if (tracked && l.expiryDate && l.expiryDate < entryDate) return setError(`${name}: son kullanma tarihi giriş gününden önce olamaz.`);
+      if (tracked && l.expiryDate && l.expiryDate < entryDate) return setError(t('{name}: son kullanma tarihi giriş gününden önce olamaz.', { name }));
       out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice: price, brand: l.brand.trim() || null, ...(tracked ? { lotNo: l.lotNo.trim() || null, expiryDate: l.expiryDate || null } : {}) });
     }
     setError(null);
@@ -145,7 +148,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
 
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle>Stok girişi</DialogTitle>
+      <DialogTitle>{t('Stok girişi')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -162,7 +165,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <DayField label="Giriş günü" value={entryDate} onChange={setEntryDate} max={todayKey()} required fullWidth />
+            <DayField label={t('Giriş günü')} value={entryDate} onChange={setEntryDate} max={todayKey()} required fullWidth />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Autocomplete
@@ -171,25 +174,25 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
               options={suppliers}
               inputValue={supplierName}
               onInputChange={(_, v) => setSupplierName(v)}
-              renderInput={(params) => <TextField {...params} label="Tedarikçi" placeholder="İsteğe bağlı" slotProps={{ htmlInput: { ...params.inputProps, maxLength: 120 } }} />}
+              renderInput={(params) => <TextField {...params} label={t('Tedarikçi')} placeholder={t('İsteğe bağlı')} slotProps={{ htmlInput: { ...params.inputProps, maxLength: 120 } }} />}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <TextField size="small" label="Fatura no" placeholder="İsteğe bağlı" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 40 } }} />
+            <TextField size="small" label={t('Fatura no')} placeholder={t('İsteğe bağlı')} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 40 } }} />
           </Grid>
         </Grid>
 
         <Typography variant="subtitle2" sx={{ mt: 2.5, mb: 1 }}>
-          Ürünler
+          {t('Ürünler')}
         </Typography>
         {!warehouse ? (
-          <Alert severity="info">Ürün eklemek için önce depoyu seçin.</Alert>
+          <Alert severity="info">{t('Ürün eklemek için önce depoyu seçin.')}</Alert>
         ) : lookup.isPending ? (
           <Loading rows={2} />
         ) : products.length === 0 ? (
-          <Alert severity="info">Bu işletmede henüz ürün kartı yok. Önce Ürün kartları ekranından ürün ekleyin.</Alert>
+          <Alert severity="info">{t('Bu işletmede henüz ürün kartı yok. Önce Ürün kartları ekranından ürün ekleyin.')}</Alert>
         ) : (
-          <Stack spacing={1.25} role="group" aria-label="Giriş satırları">
+          <Stack spacing={1.25} role="group" aria-label={t('Giriş satırları')}>
             {lines.map((l, i) => {
               const p = products.find((x) => x.id === l.productId);
               const options = p ? unitsOfFamily(units, p.family, p.displayUnitId ?? p.unitId) : [];
@@ -203,11 +206,11 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
               return (
                 <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr', md: 'minmax(220px, 3fr) minmax(110px, 1.4fr) 110px 110px 130px 110px 40px' } }}>
                   <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-                    <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={`${i + 1}. ürün`} autoFocus={i === 0} fullWidth />
+                    <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={t('{sira}. ürün', { sira: i + 1 })} autoFocus={i === 0} fullWidth />
                   </Box>
-                  <TextField size="small" label="Marka" value={l.brand} onChange={(e) => setLine(l.key, { brand: e.target.value })} disabled={!p} slotProps={{ htmlInput: { maxLength: 80, 'aria-label': `${i + 1}. satır marka` } }} />
-                  <QtyField label="Miktar" value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır miktar` } }} />
-                  <TextField select size="small" label="Birim" value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setLine(l.key, { unitId: e.target.value })} disabled={!p}>
+                  <TextField size="small" label={t('Marka')} value={l.brand} onChange={(e) => setLine(l.key, { brand: e.target.value })} disabled={!p} slotProps={{ htmlInput: { maxLength: 80, 'aria-label': t('{sira}. satır marka', { sira: i + 1 }) } }} />
+                  <QtyField label={t('Miktar')} value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': t('{sira}. satır miktar', { sira: i + 1 }) } }} />
+                  <TextField select size="small" label={t('Birim')} value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setLine(l.key, { unitId: e.target.value })} disabled={!p}>
                     {options.map((u) => (
                       <MenuItem key={u.id} value={u.id}>
                         {u.abbreviation}
@@ -215,32 +218,32 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                     ))}
                   </TextField>
                   <MoneyField
-                    label="Birim fiyat"
+                    label={t('Birim fiyat')}
                     value={l.unitPrice}
                     onChange={(unitPrice) => setLine(l.key, { unitPrice })}
                     disabled={!p}
-                    helperText={change !== null && change !== 0 ? `Son alışa göre ${change > 0 ? '+' : ''}%${fmtQty(change)}` : p && p.lastCost !== null && stockUnit && unit ? `Son alış: ${fmtUnitCost(p.lastCost * convertQty(1, unit, stockUnit))}` : undefined}
-                    slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır birim fiyat` } }}
+                    helperText={change !== null && change !== 0 ? t('Son alışa göre {deger}%{miktar}', { deger: change > 0 ? '+' : '', miktar: fmtQty(change) }) : p && p.lastCost !== null && stockUnit && unit ? t('Son alış: {maliyet}', { maliyet: fmtUnitCost(p.lastCost * convertQty(1, unit, stockUnit)) }) : undefined}
+                    slotProps={{ htmlInput: { 'aria-label': t('{sira}. satır birim fiyat', { sira: i + 1 }) } }}
                   />
-                  <Typography variant="body2" sx={{ ...numCell, pt: 1, textAlign: 'right' }} aria-label={`${i + 1}. satır tutarı`}>
+                  <Typography variant="body2" sx={{ ...numCell, pt: 1, textAlign: 'right' }} aria-label={t('{sira}. satır tutarı', { sira: i + 1 })}>
                     {sum === null ? '–' : fmtMoney(sum)}
                   </Typography>
-                  <IconButton size="small" aria-label={`${i + 1}. satırı sil`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
+                  <IconButton size="small" aria-label={t('{sira}. satırı sil', { sira: i + 1 })} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                   {p?.trackLots && (
                     <Box sx={{ gridColumn: '1 / -1', display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: '220px 180px 1fr' }, alignItems: 'start' }}>
                       <TextField
                         size="small"
-                        label="Parti no"
+                        label={t('Parti no')}
                         value={l.lotNo}
                         onChange={(e) => setLine(l.key, { lotNo: e.target.value })}
-                        helperText="Boş bırakılırsa giriş gününden verilir."
-                        slotProps={{ htmlInput: { maxLength: 60, 'aria-label': `${i + 1}. satır parti no` } }}
+                        helperText={t('Boş bırakılırsa giriş gününden verilir.')}
+                        slotProps={{ htmlInput: { maxLength: 60, 'aria-label': t('{sira}. satır parti no', { sira: i + 1 }) } }}
                       />
-                      <DayField label="Son kullanma" value={l.expiryDate} onChange={(expiryDate) => setLine(l.key, { expiryDate })} min={entryDate} />
+                      <DayField label={t('Son kullanma')} value={l.expiryDate} onChange={(expiryDate) => setLine(l.key, { expiryDate })} min={entryDate} />
                       <Typography variant="caption" color="text.secondary" sx={{ pt: 1, display: { xs: 'none', md: 'block' } }}>
-                        Parti takipli ürün: çıkışlar en yakın son kullanma tarihli partiden düşer.
+                        {t('Parti takipli ürün: çıkışlar en yakın son kullanma tarihli partiden düşer.')}
                       </Typography>
                     </Box>
                   )}
@@ -249,18 +252,18 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
             })}
             <Stack direction="row" justifyContent="space-between" alignItems="center">
               <Button size="small" startIcon={<AddIcon />} onClick={() => setLines((all) => [...all, emptyLine()])} disabled={lines.length >= 100}>
-                Satır ekle
+                {t('Satır ekle')}
               </Button>
               <Typography variant="body2" sx={numCell}>
-                {filled.length} ürün · Toplam <strong>{fmtMoney(total)}</strong>
+                {withBold(t('{n} ürün · Toplam {tutar}', { n: filled.length, tutar: BOLD_MARK }), fmtMoney(total))}
               </Typography>
             </Stack>
           </Stack>
         )}
 
-        <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          Barkod okuyucuyla ürün kutusuna okutun: ürün seçilir ve yeni satır açılır. Fiyat girilen satırlar ürünün son alış fiyatını günceller.
+          {t('Barkod okuyucuyla ürün kutusuna okutun: ürün seçilir ve yeni satır açılır. Fiyat girilen satırlar ürünün son alış fiyatını günceller.')}
         </Typography>
         <Box sx={{ mt: 1 }}>
           {error && <Alert severity="error">{error}</Alert>}
@@ -268,28 +271,28 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Girişi kaydet
+          {t('Girişi kaydet')}
         </Button>
       </DialogActions>
       {deviation && (
         <Dialog open onClose={() => setDeviation(null)} maxWidth="sm" fullWidth aria-labelledby="fiyat-sapmasi-baslik">
-          <DialogTitle id="fiyat-sapmasi-baslik">Fiyat son alıştan sapıyor</DialogTitle>
+          <DialogTitle id="fiyat-sapmasi-baslik">{t('Fiyat son alıştan sapıyor')}</DialogTitle>
           <DialogContent>
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               {deviation.message}
             </Alert>
-            <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label="Sapan satırlar">
+            <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
               {deviation.rows.map((r) => (
                 <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
-                  <strong>{r.name}</strong>: son alış {fmtUnitCost(r.lastCost)} / {r.unit}, girilen {fmtUnitCost(r.newCost)} / {r.unit} ({r.pct > 0 ? '+' : ''}%{fmtQty(r.pct)})
+                  {withBold(t('{urun}: son alış {son}, girilen {yeni}', { urun: BOLD_MARK, son: `${fmtUnitCost(r.lastCost)} / ${r.unit}`, yeni: `${fmtUnitCost(r.newCost)} / ${r.unit}` }), r.name)} ({r.pct > 0 ? '+' : ''}%{fmtQty(r.pct)})
                 </Typography>
               ))}
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setDeviation(null)}>Fiyatı düzelt</Button>
+            <Button onClick={() => setDeviation(null)}>{t('Fiyatı düzelt')}</Button>
             <Button
               variant="contained"
               color="warning"
@@ -300,7 +303,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                 send(body);
               }}
             >
-              Doğru, kaydet
+              {t('Doğru, kaydet')}
             </Button>
           </DialogActions>
         </Dialog>
@@ -327,7 +330,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
   const e = detail.data;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Stok girişi ayrıntısı</DialogTitle>
+      <DialogTitle>{t('Stok girişi ayrıntısı')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading rows={2} />}
         <ErrorAlert error={detail.error} />
@@ -337,25 +340,25 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
               <Typography variant="body2">
                 <strong>{fmtDate(e.entryDate)}</strong> · {e.branchName} · {e.warehouseName}
               </Typography>
-              {e.status === 'CANCELLED' ? <StatusBadge status="critical" label="İptal edildi" /> : <StatusBadge status="ahead" label="Geçerli" />}
+              {e.status === 'CANCELLED' ? <StatusBadge status="critical" label={t('İptal edildi')} /> : <StatusBadge status="ahead" label={t('Geçerli')} />}
             </Stack>
             <Typography variant="body2" color="text.secondary">
-              Tedarikçi: {e.supplierName ?? 'yazılmamış'} · Fatura no: {e.invoiceNo ?? 'yazılmamış'} · {e.createdByName}, {fmtDateTime(e.createdAt)}
+              {t('Tedarikçi:')}{' '}{e.supplierName ?? t('yazılmamış')}{' '}{t('· Fatura no:')}{' '}{e.invoiceNo ?? t('yazılmamış')} · {e.createdByName}, {fmtDateTime(e.createdAt)}
             </Typography>
-            {e.note && <Typography variant="body2">Not: {e.note}</Typography>}
+            {e.note && <Typography variant="body2">{t('Not:')}{' '}{e.note}</Typography>}
             {e.status === 'CANCELLED' && (
               <Alert severity="warning">
-                {e.cancelledByName} tarafından {e.cancelledAt ? fmtDateTime(e.cancelledAt) : ''} iptal edildi. Gerekçe: {e.cancelReason}
+                {t('{kisi} tarafından {zaman} iptal edildi. Gerekçe: {gerekce}', { kisi: e.cancelledByName ?? '', zaman: e.cancelledAt ? fmtDateTime(e.cancelledAt) : '', gerekce: e.cancelReason ?? '' })}
               </Alert>
             )}
             <TableContainer component={Card} variant="outlined">
-              <Table size="small" aria-label="Giriş satırları">
+              <Table size="small" aria-label={t('Giriş satırları')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Ürün</TableCell>
-                    <TableCell align="right">Miktar</TableCell>
-                    <TableCell align="right">Birim fiyat</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
+                    <TableCell>{t('Ürün')}</TableCell>
+                    <TableCell align="right">{t('Miktar')}</TableCell>
+                    <TableCell align="right">{t('Birim fiyat')}</TableCell>
+                    <TableCell align="right">{t('Tutar')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -386,7 +389,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
                   ))}
                   <TableRow>
                     <TableCell colSpan={3} align="right">
-                      <strong>Toplam</strong>
+                      <strong>{t('Toplam')}</strong>
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
                       <strong>{fmtMoney(e.totalAmount)}</strong>
@@ -401,16 +404,16 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
       <DialogActions>
         {e?.canCancel && e.status === 'ACTIVE' && (
           <Button color="error" onClick={() => setCancelling(true)}>
-            Girişi iptal et
+            {t('Girişi iptal et')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
       {cancelling && (
         <ReasonDialog
-          title="Stok girişi iptal edilsin mi?"
-          text="Girişteki bütün satırlar ters hareketle stoktan düşülür ve ürünlerin son alış fiyatı önceki değerine döner. Kayıt silinmez; iptal edildi olarak görünür."
-          confirmLabel="Girişi iptal et"
+          title={t('Stok girişi iptal edilsin mi?')}
+          text={t('Girişteki bütün satırlar ters hareketle stoktan düşülür ve ürünlerin son alış fiyatı önceki değerine döner. Kayıt silinmez; iptal edildi olarak görünür.')}
+          confirmLabel={t('Girişi iptal et')}
           busy={cancel.isPending}
           error={cancel.error}
           onConfirm={(reason) => cancel.mutate(reason, { onSuccess: () => setCancelling(false) })}
@@ -444,33 +447,33 @@ export function StockEntriesPage() {
   return (
     <>
       <PageHeader
-        title="Stok girişi"
-        subtitle="Satın alınan ürünlerin depoya girişi: miktar, birim fiyat, tedarikçi ve fatura numarasıyla."
+        title={t('Stok girişi')}
+        subtitle={t('Satın alınan ürünlerin depoya girişi: miktar, birim fiyat, tedarikçi ve fatura numarasıyla.')}
         action={
           data?.canCreate && (
             <Button data-tour="stok-giris-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              Stok girişi yap
+              {t('Stok girişi yap')}
             </Button>
           )
         }
       />
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField data-tour="stok-giris-tedarikci" select size="small" label="Tedarikçi" value={!data || data.suppliers.includes(supplier) ? supplier : ''} onChange={(e) => setSupplier(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Bütün tedarikçiler</MenuItem>
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={t('Bütün şubeler')} />
+        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel={t('Bütün depolar')} />
+        <TextField data-tour="stok-giris-tedarikci" select size="small" label={t('Tedarikçi')} value={!data || data.suppliers.includes(supplier) ? supplier : ''} onChange={(e) => setSupplier(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{t('Bütün tedarikçiler')}</MenuItem>
           {(data?.suppliers ?? (supplier ? [supplier] : [])).map((s) => (
             <MenuItem key={s} value={s}>
               {s}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
-          <MenuItem value="">Bütün girişler</MenuItem>
-          <MenuItem value="ACTIVE">Geçerli</MenuItem>
-          <MenuItem value="CANCELLED">İptal edilen</MenuItem>
+        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">{t('Bütün girişler')}</MenuItem>
+          <MenuItem value="ACTIVE">{t('Geçerli')}</MenuItem>
+          <MenuItem value="CANCELLED">{t('İptal edilen')}</MenuItem>
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Ürün, stok kodu, fatura no" />
+        <SearchField value={q} onChange={setQ} placeholder={t('Ürün, stok kodu, fatura no')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
       {rangeError && (
@@ -485,30 +488,30 @@ export function StockEntriesPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Giriş tutarı" value={fmtMoney(data.total.amount)} note="İptal edilenler hariç" />
+              <StatTile label={t('Giriş tutarı')} value={fmtMoney(data.total.amount)} note={t('İptal edilenler hariç')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Giriş" value={data.total.entryCount} note="Belge sayısı" />
+              <StatTile label={t('Giriş')} value={data.total.entryCount} note={t('Belge sayısı')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Satır" value={data.total.lineCount} />
+              <StatTile label={t('Satır')} value={data.total.lineCount} />
             </Grid>
           </Grid>
           <Stack data-tour="stok-giris-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              {fmtDate(data.from)} – {fmtDate(data.to)} · {data.count} satır
+              {fmtDate(data.from)} – {fmtDate(data.to)} · {t('{n} satır', { n: data.count })}
             </Typography>
             <ExportButtons path={`/stock/entries/export${stockQs(filter)}`} name="stok-girisleri" disabled={data.count === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title={filtered ? 'Süzgeçlere uyan giriş yok' : 'Bu aralıkta stok girişi yok'}
-              text={data.canCreate && !filtered ? 'İlk girişi yapın: ürünü, miktarı ve birim fiyatı yazmanız yeterli.' : 'Süzgeçleri ya da tarih aralığını değiştirin.'}
+              title={filtered ? t('Süzgeçlere uyan giriş yok') : t('Bu aralıkta stok girişi yok')}
+              text={data.canCreate && !filtered ? t('İlk girişi yapın: ürünü, miktarı ve birim fiyatı yazmanız yeterli.') : t('Süzgeçleri ya da tarih aralığını değiştirin.')}
               action={
                 data.canCreate &&
                 !filtered && (
                   <Button variant="contained" onClick={() => setAdding(true)}>
-                    Stok girişi yap
+                    {t('Stok girişi yap')}
                   </Button>
                 )
               }
@@ -517,7 +520,7 @@ export function StockEntriesPage() {
             <>
               <Box data-tour="stok-giris-tablo">
                 <ResponsiveTable
-                  label="Stok girişleri"
+                  label={t('Stok girişleri')}
                   rows={data.items}
                   rowKey={(e) => e.id}
                   card={(e) => ({
@@ -525,34 +528,34 @@ export function StockEntriesPage() {
                     title: e.productName,
                     subtitle: [fmtDate(e.entryDate), e.productCode, e.brand].filter(Boolean).join(' · '),
                     amount: <Money v={e.lineTotal} />,
-                    amountLabel: 'Tutar',
-                    badge: e.status === 'CANCELLED' ? <StatusBadge status="critical" label="İptal edildi" /> : undefined,
+                    amountLabel: t('Tutar'),
+                    badge: e.status === 'CANCELLED' ? <StatusBadge status="critical" label={t('İptal edildi')} /> : undefined,
                     fields: [
-                      { label: 'Miktar', value: `${fmtQty(e.quantity)} ${e.unit}` },
-                      { label: 'Birim fiyat', value: <Money v={e.unitPrice} /> },
-                      { label: 'Depo', value: scope.branches.length > 1 ? `${e.warehouseName} · ${e.branchName}` : e.warehouseName },
-                      { label: 'Tedarikçi', value: e.supplierName ?? '–' },
-                      !!e.invoiceNo && { label: 'Fatura no', value: e.invoiceNo },
-                      { label: 'Kaydeden', value: e.createdByName },
+                      { label: t('Miktar'), value: `${fmtQty(e.quantity)} ${e.unit}` },
+                      { label: t('Birim fiyat'), value: <Money v={e.unitPrice} /> },
+                      { label: t('Depo'), value: scope.branches.length > 1 ? `${e.warehouseName} · ${e.branchName}` : e.warehouseName },
+                      { label: t('Tedarikçi'), value: e.supplierName ?? '–' },
+                      !!e.invoiceNo && { label: t('Fatura no'), value: e.invoiceNo },
+                      { label: t('Kaydeden'), value: e.createdByName },
                     ],
                     onOpen: () => setOpen(e.entryId),
                   })}
                 >
                   <TableContainer component={Card}>
-                    <Table size="small" aria-label="Stok girişleri">
+                    <Table size="small" aria-label={t('Stok girişleri')}>
                       <TableHead>
                         <TableRow>
-                          <TableCell>Gün</TableCell>
-                          <TableCell>Ürün</TableCell>
-                          <TableCell align="right">Miktar</TableCell>
+                          <TableCell>{t('Gün')}</TableCell>
+                          <TableCell>{t('Ürün')}</TableCell>
+                          <TableCell align="right">{t('Miktar')}</TableCell>
                           <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                            Birim fiyat
+                            {t('Birim fiyat')}
                           </TableCell>
-                          <TableCell align="right">Tutar</TableCell>
-                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
-                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Tedarikçi</TableCell>
-                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Fatura no</TableCell>
-                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Kaydeden</TableCell>
+                          <TableCell align="right">{t('Tutar')}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Depo')}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Tedarikçi')}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{t('Fatura no')}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{t('Kaydeden')}</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -562,7 +565,7 @@ export function StockEntriesPage() {
                               {fmtDate(e.entryDate)}
                               {e.status === 'CANCELLED' && (
                                 <Typography variant="caption" color="error" display="block">
-                                  İptal edildi
+                                  {t('İptal edildi')}
                                 </Typography>
                               )}
                             </TableCell>

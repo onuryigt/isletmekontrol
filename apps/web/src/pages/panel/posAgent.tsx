@@ -50,11 +50,12 @@ import {
   query,
 } from '../../lib/apiAccess';
 import { saveBlob } from '../../lib/download';
-import { fmtDateTime } from '../../lib/format';
+import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ago } from '../../lib/posHub';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { AgentFaultsSection } from './posAgentFaults';
+import { t } from '../../i18n';
 
 const AGENT_KEYS = ['pos-agents', 'pos-hub', 'sales-sources', 'pos-agent-faults'];
 
@@ -91,24 +92,24 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
   return (
     <Stack spacing={2}>
       <SectionCard
-        title="Kasa bilgisayarına yerel ajan kurun"
-        subtitle="Kasanız satışları kendisi gönderemiyorsa, kasanın dışa verdiği dosyaları okuyup buraya gönderen küçük bir program kurulur."
+        title={t('Kasa bilgisayarına yerel ajan kurun')}
+        subtitle={t('Kasanız satışları kendisi gönderemiyorsa, kasanın dışa verdiği dosyaları okuyup buraya gönderen küçük bir program kurulur.')}
         action={
           <Button variant="contained" onClick={() => setSetup(true)} disabled={!businesses.length}>
-            Ajan kur
+            {t('Ajan kur')}
           </Button>
         }
       >
         <Box component="ol" sx={{ m: 0, pl: 2.5, color: 'text.secondary', fontSize: 14, '& li': { mb: 0.5 } }}>
-          <li>Kasa bilgisayarında Node.js 20 ya da üstü kurulu olmalı (nodejs.org, ücretsiz).</li>
-          <li>"Ajan kur" ile şubeyi ve kasanın dışa verdiği klasörü seçin; yapılandırma dosyasını indirin. İçindeki anahtar bir daha gösterilmez.</li>
-          <li>Programı indirip açın, yapılandırma dosyasını programın klasörüne koyun.</li>
-          <li>Windows'ta kur.cmd dosyasını çalıştırın: ajan oturum açılınca kendiliğinden başlar. İlk sinyal birkaç dakikada burada görünür.</li>
+          <li>{t('Kasa bilgisayarında Node.js 20 ya da üstü kurulu olmalı (nodejs.org, ücretsiz).')}</li>
+          <li>{t('"Ajan kur" ile şubeyi ve kasanın dışa verdiği klasörü seçin; yapılandırma dosyasını indirin. İçindeki anahtar bir daha gösterilmez.')}</li>
+          <li>{t('Programı indirip açın, yapılandırma dosyasını programın klasörüne koyun.')}</li>
+          <li>{t('Windows\'ta kur.cmd dosyasını çalıştırın: ajan oturum açılınca kendiliğinden başlar. İlk sinyal birkaç dakikada burada görünür.')}</li>
         </Box>
         <ErrorAlert error={pkgError} />
         <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
           <Button variant="outlined" onClick={downloadPackage} disabled={pkgBusy}>
-            {pkgBusy ? 'Hazırlanıyor…' : 'Programı indir'}
+            {pkgBusy ? t('Hazırlanıyor…') : t('Programı indir')}
           </Button>
         </Stack>
       </SectionCard>
@@ -116,30 +117,30 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
       <ErrorAlert error={agents.error ?? remove.error} />
       {agents.isPending && <Loading />}
       {agents.data && list.length === 0 && (
-        <EmptyState title="Henüz kurulu ajan yok" text="Kurulan her ajan dakikada bir sinyal gönderir; son sinyal, kuyruktaki dosya sayısı ve son hata burada görünür." />
+        <EmptyState title={t('Henüz kurulu ajan yok')} text={t('Kurulan her ajan dakikada bir sinyal gönderir; son sinyal, kuyruktaki dosya sayısı ve son hata burada görünür.')} />
       )}
       {list.length > 0 && (
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Çalışan" value={counts.ok} />
+              <StatTile label={t('Çalışan')} value={counts.ok} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Gecikti" value={counts.late} trend={counts.late ? 'bad' : 'neutral'} note="5 dakikadır sinyal yok" />
+              <StatTile label={t('Gecikti')} value={counts.late} trend={counts.late ? 'bad' : 'neutral'} note={t('5 dakikadır sinyal yok')} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Koptu ya da hiç bağlanmadı" value={counts.down} trend={counts.down ? 'bad' : 'neutral'} note="30 dakikadır sinyal yok" />
+              <StatTile label={t('Koptu ya da hiç bağlanmadı')} value={counts.down} trend={counts.down ? 'bad' : 'neutral'} note={t('30 dakikadır sinyal yok')} />
             </Grid>
           </Grid>
           <TableContainer>
-            <Table size="small" aria-label="Yerel ajanlar">
+            <Table size="small" aria-label={t('Yerel ajanlar')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ajan</TableCell>
-                  <TableCell>Şube ve kaynak</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Son sinyal</TableCell>
-                  <TableCell align="right">Kuyruk</TableCell>
+                  <TableCell>{t('Ajan')}</TableCell>
+                  <TableCell>{t('Şube ve kaynak')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell>{t('Son sinyal')}</TableCell>
+                  <TableCell align="right">{t('Kuyruk')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -153,11 +154,11 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
                           {a.name || a.hostname || a.keyName}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {[a.hostname, a.platform, a.version ? `sürüm ${a.version}` : null, a.keyPrefix].filter(Boolean).join(' · ')}
+                          {[a.hostname, a.platform, a.version ? t('sürüm {version}', { version: a.version }) : null, a.keyPrefix].filter(Boolean).join(' · ')}
                         </Typography>
                         {a.lastError && (
                           <Typography variant="caption" color="error" component="div">
-                            Son hata: {a.lastError}
+                            {t('Son hata: {hata}', { hata: a.lastError })}
                           </Typography>
                         )}
                       </TableCell>
@@ -165,17 +166,17 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
                         {a.branchName}
                         <Typography variant="caption" color="text.secondary" component="div">
                           {a.sourceName}
-                          {a.sourcePaused ? ' (duraklatıldı)' : ''}
+                          {a.sourcePaused ? ' ' + t('(duraklatıldı)') : ''}
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={a.keyRevoked ? 'locked' : st.status} label={a.keyRevoked ? 'Anahtar iptal' : st.label} />
+                        <StatusBadge status={a.keyRevoked ? 'locked' : st.status} label={a.keyRevoked ? t('Anahtar iptal') : st.label} />
                       </TableCell>
                       <TableCell>{a.lastHeartbeatAt ? <span title={fmtDateTime(a.lastHeartbeatAt)}>{ago(a.lastHeartbeatAt)}</span> : 'yok'}</TableCell>
-                      <TableCell align="right">{a.queueLength.toLocaleString('tr-TR')}</TableCell>
+                      <TableCell align="right">{fmtNumber(a.queueLength, 3)}</TableCell>
                       <TableCell align="right">
                         <Button size="small" color="error" onClick={() => setRemoving(a)}>
-                          Kaldır
+                          {t('Kaldır')}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -190,9 +191,9 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
       {setup && <AgentSetupDialog sources={sources} businesses={businesses} branches={branches} onClose={() => setSetup(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Ajan listeden kaldırılsın mı?"
-        text="Ajan bu listeden silinir. Kasa bilgisayarında hâlâ çalışıyorsa bir sonraki sinyalde yeniden görünür; tamamen durdurmak için o bilgisayarda kaldir.cmd çalıştırın ya da kaynağın kasa anahtarını iptal edin."
-        confirmLabel="Kaldır"
+        title={t('Ajan listeden kaldırılsın mı?')}
+        text={t('Ajan bu listeden silinir. Kasa bilgisayarında hâlâ çalışıyorsa bir sonraki sinyalde yeniden görünür; tamamen durdurmak için o bilgisayarda kaldir.cmd çalıştırın ya da kaynağın kasa anahtarını iptal edin.')}
+        confirmLabel={t('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -238,23 +239,22 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
   if (result) {
     return (
       <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-        <DialogTitle>Yapılandırma hazır</DialogTitle>
+        <DialogTitle>{t('Yapılandırma hazır')}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" sx={{ mb: 2 }}>
-            Dosyadaki kasa anahtarı ({result.keyPrefix}…) yalnızca şimdi indirilebilir. Pencereyi kapatmadan indirin; kaybederseniz yeni bir yapılandırma üretin.
+            {t('Dosyadaki kasa anahtarı ({onek}…) yalnızca şimdi indirilebilir. Pencereyi kapatmadan indirin; kaybederseniz yeni bir yapılandırma üretin.', { onek: result.keyPrefix })}
           </Alert>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            Ajan "{result.sourceName}" kaynağına gönderecek{result.sourceCreated ? ' (yeni açıldı)' : ''}. Dosyayı ajan programının klasörüne "{result.fileName}" adıyla koyun ve kur.cmd
-            dosyasını çalıştırın.
+            {result.sourceCreated ? t('Ajan "{kaynak}" kaynağına gönderecek (yeni açıldı). Dosyayı ajan programının klasörüne "{dosya}" adıyla koyun ve kur.cmd dosyasını çalıştırın.', { kaynak: result.sourceName, dosya: result.fileName }) : t('Ajan "{kaynak}" kaynağına gönderecek. Dosyayı ajan programının klasörüne "{dosya}" adıyla koyun ve kur.cmd dosyasını çalıştırın.', { kaynak: result.sourceName, dosya: result.fileName })}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            İlk denemede "node bin/kasa-ajani.js --sina" komutu bağlantıyı ve klasörü sınar, hiçbir şey göndermez.
+            {t('İlk denemede "node bin/kasa-ajani.js --sina" komutu bağlantıyı ve klasörü sınar, hiçbir şey göndermez.')}
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Kapat</Button>
+          <Button onClick={onClose}>{t('Kapat')}</Button>
           <Button variant="contained" onClick={saveConfig}>
-            Yapılandırmayı indir
+            {t('Yapılandırmayı indir')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -263,13 +263,13 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Yerel ajan kur</DialogTitle>
+      <DialogTitle>{t('Yerel ajan kur')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={run.error} />
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField
             select
-            label="İşletme"
+            label={t('İşletme')}
             value={businessId}
             onChange={(e) => {
               setBusinessId(e.target.value);
@@ -285,7 +285,7 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
               </MenuItem>
             ))}
           </TextField>
-          <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!businessId}>
+          <TextField select label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} disabled={!businessId}>
             {open.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -293,33 +293,33 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
             ))}
           </TextField>
           <RadioGroup value={adapter} onChange={(e) => setAdapter(e.target.value as 'klasor' | 'ornek')}>
-            <FormControlLabel value="klasor" control={<Radio />} label="Klasör: kasanın dışa verdiği JSON ya da CSV dosyalarını okur" />
-            <FormControlLabel value="ornek" control={<Radio />} label="Deneme: kasa olmadan örnek fişlerle kurulumu sınar (satış yazmaz, deneme olarak gönderir)" />
+            <FormControlLabel value="klasor" control={<Radio />} label={t('Klasör: kasanın dışa verdiği JSON ya da CSV dosyalarını okur')} />
+            <FormControlLabel value="ornek" control={<Radio />} label={t('Deneme: kasa olmadan örnek fişlerle kurulumu sınar (satış yazmaz, deneme olarak gönderir)')} />
           </RadioGroup>
           {adapter === 'klasor' && (
             <>
               <TextField
-                label="Klasör yolu"
+                label={t('Klasör yolu')}
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
                 placeholder="C:\\KasaVerisi\\Disari"
-                helperText="Kasa bilgisayarındaki yol. Okunan dosyalar alt klasöre taşınır, silinmez."
+                helperText={t('Kasa bilgisayarındaki yol. Okunan dosyalar alt klasöre taşınır, silinmez.')}
                 inputProps={{ maxLength: 300 }}
               />
-              <TextField select label="Dosya biçimi" value={format} onChange={(e) => setFormat(e.target.value as 'json' | 'csv')}>
-                <MenuItem value="json">JSON (kasa bağlantısı biçimi)</MenuItem>
-                <MenuItem value="csv">CSV</MenuItem>
+              <TextField select label={t('Dosya biçimi')} value={format} onChange={(e) => setFormat(e.target.value as 'json' | 'csv')}>
+                <MenuItem value="json">{t('JSON (kasa bağlantısı biçimi)')}</MenuItem>
+                <MenuItem value="csv">{t('CSV')}</MenuItem>
               </TextField>
               {format === 'csv' && (
                 <TextField
                   select
-                  label="Sütun eşlemesi"
+                  label={t('Sütun eşlemesi')}
                   value={mappingFrom}
                   onChange={(e) => setMappingFrom(e.target.value)}
                   helperText={
                     fileSources.length
-                      ? 'CSV sütunları, daha önce elle yüklediğiniz dosya kaynağının eşlemesiyle okunur.'
-                      : 'Önce Satış kaynakları sayfasında bu kasanın bir CSV dosyasını yükleyip sütunları eşleyin.'
+                      ? t('CSV sütunları, daha önce elle yüklediğiniz dosya kaynağının eşlemesiyle okunur.')
+                      : t('Önce Satış kaynakları sayfasında bu kasanın bir CSV dosyasını yükleyip sütunları eşleyin.')
                   }
                 >
                   {fileSources.map((s) => (
@@ -332,8 +332,8 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
             </>
           )}
           {apiSources.length > 0 && (
-            <TextField select label="Gönderilecek kaynak" value={sourceId} onChange={(e) => setSourceId(e.target.value)} helperText='Boş bırakılırsa "Yerel kasa ajanı" kaynağı kullanılır ya da açılır.'>
-              <MenuItem value="">Yerel kasa ajanı (otomatik)</MenuItem>
+            <TextField select label={t('Gönderilecek kaynak')} value={sourceId} onChange={(e) => setSourceId(e.target.value)} helperText={t('Boş bırakılırsa "Yerel kasa ajanı" kaynağı kullanılır ya da açılır.')}>
+              <MenuItem value="">{t('Yerel kasa ajanı (otomatik)')}</MenuItem>
               {apiSources.map((s) => (
                 <MenuItem key={s.id} value={s.id}>
                   {s.name}
@@ -341,13 +341,13 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
               ))}
             </TextField>
           )}
-          <TextField label="Ajan adı (isteğe bağlı)" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} helperText="Örneğin: Kasa 1. Boş bırakılırsa şube adı kullanılır." />
+          <TextField label={t('Ajan adı (isteğe bağlı)')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} helperText={t('Örneğin: Kasa 1. Boş bırakılırsa şube adı kullanılır.')} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => run.mutate()} disabled={!ready || run.isPending}>
-          Yapılandırma üret
+          {t('Yapılandırma üret')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -389,38 +389,38 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
-        <TextField select size="small" label="Kaynak" value={sourceId} onChange={(e) => go({ kaynak: e.target.value || null })} sx={{ minWidth: 200 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={t('Kaynak')} value={sourceId} onChange={(e) => go({ kaynak: e.target.value || null })} sx={{ minWidth: 200 }}>
+          <MenuItem value="">{t('Tümü')}</MenuItem>
           {pushSources.map((s) => (
             <MenuItem key={s.id} value={s.id}>
               {s.name}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Sonuç" value={outcome} onChange={(e) => go({ sonuc: e.target.value || null })} sx={{ minWidth: 140 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={t('Sonuç')} value={outcome} onChange={(e) => go({ sonuc: e.target.value || null })} sx={{ minWidth: 140 }}>
+          <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(OUTCOME_LABEL) as SourceEventOutcome[]).map((o) => (
             <MenuItem key={o} value={o}>
               {OUTCOME_LABEL[o]}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Tür" value={kind} onChange={(e) => go({ tur: e.target.value || null })} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={t('Tür')} value={kind} onChange={(e) => go({ tur: e.target.value || null })} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{t('Tümü')}</MenuItem>
           {EVENT_KINDS.map((k) => (
             <MenuItem key={k} value={k}>
               {EVENT_KIND_LABEL[k]}
             </MenuItem>
           ))}
         </TextField>
-        <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
-        <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
+        <TextField size="small" type="date" label={t('Başlangıç')} value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
+        <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
         {(sourceId || outcome || kind || code || from || to) && (
-          <Button onClick={() => go({ kaynak: null, sonuc: null, tur: null, kod: null, bas: null, bit: null })}>Süzgeçleri temizle</Button>
+          <Button onClick={() => go({ kaynak: null, sonuc: null, tur: null, kod: null, bas: null, bit: null })}>{t('Süzgeçleri temizle')}</Button>
         )}
       </Stack>
       <Typography variant="body2" color="text.secondary">
-        Tarih seçilmezse son 7 gün gösterilir. Kayıtlar 90 gün tutulur; gönderilen verinin kendisi günlüğe yazılmaz, yalnızca sayısı ve sonucu.
+        {t('Tarih seçilmezse son 7 gün gösterilir. Kayıtlar 90 gün tutulur; gönderilen verinin kendisi günlüğe yazılmaz, yalnızca sayısı ve sonucu.')}
       </Typography>
       <ErrorAlert error={events.error} />
       {events.isPending && <Loading />}
@@ -428,20 +428,20 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Kabul" value={first.totals.accepted.toLocaleString('tr-TR')} />
+              <StatTile label={t('Kabul')} value={first.totals.accepted.toLocaleString('tr-TR')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Ret" value={first.totals.rejected.toLocaleString('tr-TR')} trend={first.totals.rejected ? 'bad' : 'neutral'} />
+              <StatTile label={t('Ret')} value={first.totals.rejected.toLocaleString('tr-TR')} trend={first.totals.rejected ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Deneme (yazılmadı)" value={first.totals.dryRun.toLocaleString('tr-TR')} />
+              <StatTile label={t('Deneme (yazılmadı)')} value={first.totals.dryRun.toLocaleString('tr-TR')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Ajan sinyali" value={first.totals.heartbeat.toLocaleString('tr-TR')} />
+              <StatTile label={t('Ajan sinyali')} value={first.totals.heartbeat.toLocaleString('tr-TR')} />
             </Grid>
           </Grid>
           {first.reasons.length > 0 && (
-            <SectionCard title="Ret nedenleri" subtitle="Seçili aralıkta en sık görülen hatalar. Nedene tıklayınca günlük o koda göre süzülür.">
+            <SectionCard title={t('Ret nedenleri')} subtitle={t('Seçili aralıkta en sık görülen hatalar. Nedene tıklayınca günlük o koda göre süzülür.')}>
               <Stack spacing={1}>
                 {first.reasons.map((r) => (
                   <Stack key={r.code} direction="row" spacing={1} alignItems="center" data-testid={`pos-reason-${r.code}`}>
@@ -449,10 +449,10 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
                       {r.title || r.code}
                     </Button>
                     <Typography variant="body2" color="text.secondary">
-                      {r.count.toLocaleString('tr-TR')} kez{r.lastAt ? `, son ${ago(r.lastAt)}` : ''}
+                      {t('{n} kez', { n: fmtNumber(r.count, 3) })}{r.lastAt ? ', ' + t('son {zaman}', { zaman: ago(r.lastAt) }) : ''}
                     </Typography>
                     <Button size="small" onClick={() => setGuide(r.code)}>
-                      Ne yapmalı?
+                      {t('Ne yapmalı?')}
                     </Button>
                   </Stack>
                 ))}
@@ -460,18 +460,18 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
             </SectionCard>
           )}
           {items.length === 0 ? (
-            <EmptyState title="Bu süzgeçlere uyan olay yok" text="Kasa programı ya da yerel ajan gönderim yaptıkça her biri burada bir satır olarak görünür." />
+            <EmptyState title={t('Bu süzgeçlere uyan olay yok')} text={t('Kasa programı ya da yerel ajan gönderim yaptıkça her biri burada bir satır olarak görünür.')} />
           ) : (
             <TableContainer>
-              <Table size="small" aria-label="Olay günlüğü">
+              <Table size="small" aria-label={t('Olay günlüğü')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Zaman</TableCell>
-                    <TableCell>Kaynak</TableCell>
-                    <TableCell>Tür</TableCell>
-                    <TableCell>Sonuç</TableCell>
-                    <TableCell>Ayrıntı</TableCell>
-                    <TableCell align="right">Süre</TableCell>
+                    <TableCell>{t('Zaman')}</TableCell>
+                    <TableCell>{t('Kaynak')}</TableCell>
+                    <TableCell>{t('Tür')}</TableCell>
+                    <TableCell>{t('Sonuç')}</TableCell>
+                    <TableCell>{t('Ayrıntı')}</TableCell>
+                    <TableCell align="right">{t('Süre')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -481,7 +481,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
                       <TableCell>
                         {e.sourceName}
                         <Typography variant="caption" color="text.secondary" component="div">
-                          {[e.branchName, e.agentName ? `ajan: ${e.agentName}` : null, e.keyPrefix].filter(Boolean).join(' · ')}
+                          {[e.branchName, e.agentName ? t('ajan: {ajan}', { ajan: e.agentName }) : null, e.keyPrefix].filter(Boolean).join(' · ')}
                         </Typography>
                       </TableCell>
                       <TableCell>{EVENT_KIND_LABEL[e.kind]}</TableCell>
@@ -504,7 +504,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
                               </Typography>
                             )}
                             <Button size="small" sx={{ px: 0 }} onClick={() => setGuide(e.errorCode)}>
-                              Ne yapmalı?
+                              {t('Ne yapmalı?')}
                             </Button>
                           </>
                         ) : (
@@ -521,14 +521,14 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
           {events.hasNextPage && (
             <Box>
               <Button onClick={() => events.fetchNextPage()} disabled={events.isFetchingNextPage}>
-                {events.isFetchingNextPage ? 'Yükleniyor…' : 'Daha fazla göster'}
+                {events.isFetchingNextPage ? t('Yükleniyor…') : t('Daha fazla göster')}
               </Button>
             </Box>
           )}
         </>
       )}
       <Box>
-        <Button onClick={() => setGuide('')}>Arıza kılavuzunun tamamı</Button>
+        <Button onClick={() => setGuide('')}>{t('Arıza kılavuzunun tamamı')}</Button>
       </Box>
       {guide !== null && <ErrorGuideDialog code={guide} onClose={() => setGuide(null)} />}
     </Stack>
@@ -543,11 +543,11 @@ export function ErrorGuideDialog({ code, onClose }: { code: string; onClose(): v
   const list = code ? (one ? [one] : []) : entries;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{one ? one.title : code ? `Hata kodu ${code}` : 'Arıza kılavuzu'}</DialogTitle>
+      <DialogTitle>{one ? one.title : code ? t('Hata kodu {kod}', { kod: code }) : t('Arıza kılavuzu')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={guide.error} />
         {guide.isPending && <Loading />}
-        {guide.data && code && !one && <Typography variant="body2">Bu kod için kılavuzda kayıt yok. Hata iletisine bakın; sorun sürerse destekle iletişime geçin.</Typography>}
+        {guide.data && code && !one && <Typography variant="body2">{t('Bu kod için kılavuzda kayıt yok. Hata iletisine bakın; sorun sürerse destekle iletişime geçin.')}</Typography>}
         <Stack spacing={2.5}>
           {list.map((g) => (
             <Box key={g.code}>
@@ -565,14 +565,14 @@ export function ErrorGuideDialog({ code, onClose }: { code: string; onClose(): v
                 ))}
               </Box>
               <Typography variant="caption" color="text.secondary">
-                {g.retryable ? 'Sorun giderilince yerel ajan bekleyen veriyi kendiliğinden yeniden gönderir.' : 'Bu hata kendiliğinden düzelmez; yukarıdaki adımlar gerekir.'}
+                {g.retryable ? t('Sorun giderilince yerel ajan bekleyen veriyi kendiliğinden yeniden gönderir.') : t('Bu hata kendiliğinden düzelmez; yukarıdaki adımlar gerekir.')}
               </Typography>
             </Box>
           ))}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

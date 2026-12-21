@@ -1,4 +1,5 @@
 import { API_BASE } from '../config';
+import { t, tx } from '../i18n';
 
 /** API'nin döndürdüğü hata. `message` her zaman kullanıcıya gösterilebilir Türkçe metindir. */
 export class ApiError extends Error {
@@ -16,53 +17,55 @@ export class ApiError extends Error {
 }
 
 const FALLBACK: Record<number, string> = {
-  400: 'Bilgileri kontrol edin.',
-  401: 'Oturumunuz sona erdi. Lütfen yeniden giriş yapın.',
-  403: 'Bu işlem için yetkiniz yok.',
-  404: 'Kayıt bulunamadı.',
-  409: 'Bu kayıt başka bir kayıtla çakışıyor.',
-  413: 'Dosya çok büyük.',
-  429: 'Çok fazla deneme yapıldı. Biraz sonra tekrar deneyin.',
-  500: 'Sistemde geçici bir sorun var. Biraz sonra tekrar deneyin.',
-  502: 'Sistem şu an yanıt vermiyor. Biraz sonra tekrar deneyin.',
-  503: 'Sistem şu an bakımda ya da yoğun. Biraz sonra tekrar deneyin.',
-  504: 'Sistem zamanında yanıt vermedi. Biraz sonra tekrar deneyin.',
+  400: tx('Bilgileri kontrol edin.'),
+  401: tx('Oturumunuz sona erdi. Lütfen yeniden giriş yapın.'),
+  403: tx('Bu işlem için yetkiniz yok.'),
+  404: tx('Kayıt bulunamadı.'),
+  409: tx('Bu kayıt başka bir kayıtla çakışıyor.'),
+  413: tx('Dosya çok büyük.'),
+  429: tx('Çok fazla deneme yapıldı. Biraz sonra tekrar deneyin.'),
+  500: tx('Sistemde geçici bir sorun var. Biraz sonra tekrar deneyin.'),
+  502: tx('Sistem şu an yanıt vermiyor. Biraz sonra tekrar deneyin.'),
+  503: tx('Sistem şu an bakımda ya da yoğun. Biraz sonra tekrar deneyin.'),
+  504: tx('Sistem zamanında yanıt vermedi. Biraz sonra tekrar deneyin.'),
 };
 
 /** class-validator alan adlarını Türkçe etiketlere çevirir (yalnızca bilinenler). */
 const FIELD_LABELS: Record<string, string> = {
   email: 'E-posta',
-  password: 'Parola',
-  fullName: 'Ad soyad',
-  phone: 'Telefon',
-  businessName: 'İşletme adı',
-  accountName: 'Hesap adı',
-  branchName: 'Şube adı',
+  password: tx('Parola'),
+  fullName: tx('Ad soyad'),
+  phone: tx('Telefon'),
+  businessName: tx('İşletme adı'),
+  accountName: tx('Hesap adı'),
+  branchName: tx('Şube adı'),
   name: 'Ad',
-  title: 'Başlık',
-  description: 'Açıklama',
-  note: 'Not',
-  token: 'Bağlantı',
-  dueTime: 'Saat',
+  title: tx('Başlık'),
+  description: tx('Açıklama'),
+  note: tx('Not'),
+  token: tx('Bağlantı'),
+  dueTime: tx('Saat'),
 };
 
 export function humanizeValidation(msg: string): string {
   const field = msg.split(' ')[0];
-  const label = FIELD_LABELS[field];
-  if (!label) return msg;
-  if (/must be an email/.test(msg)) return `${label} geçerli bir e-posta adresi olmalı.`;
+  const rawLabel = FIELD_LABELS[field];
+  if (!rawLabel) return msg;
+  const label = t(rawLabel);
+  if (/must be an email/.test(msg)) return t('{label} geçerli bir e-posta adresi olmalı.', { label });
   if (/longer than or equal to (\d+)/.test(msg)) {
-    return `${label} en az ${msg.match(/longer than or equal to (\d+)/)![1]} karakter olmalı.`;
+    return t('{label} en az {n} karakter olmalı.', { label, n: msg.match(/longer than or equal to (\d+)/)![1] });
   }
   if (/shorter than or equal to (\d+)/.test(msg)) {
-    return `${label} en fazla ${msg.match(/shorter than or equal to (\d+)/)![1]} karakter olmalı.`;
+    return t('{label} en fazla {n} karakter olmalı.', { label, n: msg.match(/shorter than or equal to (\d+)/)![1] });
   }
-  if (/must match/.test(msg)) return `${label} biçimi hatalı.`;
-  return `${label} geçersiz.`;
+  if (/must match/.test(msg)) return t('{label} biçimi hatalı.', { label });
+  return t('{label} geçersiz.', { label });
 }
 
 export async function toApiError(res: Response): Promise<ApiError> {
-  let message = FALLBACK[res.status] ?? (res.status >= 500 ? FALLBACK[500] : 'Bir sorun oluştu. Lütfen tekrar deneyin.');
+  const fallback = FALLBACK[res.status] ?? (res.status >= 500 ? FALLBACK[500] : undefined);
+  let message = fallback ? t(fallback) : t('Bir sorun oluştu. Lütfen tekrar deneyin.');
   let code: string | undefined;
   let details: unknown;
   try {
@@ -78,12 +81,12 @@ export async function toApiError(res: Response): Promise<ApiError> {
   } catch {
     // Gövde JSON değil: varsayılan metin kalır.
   }
-  if (res.status === 401 && message !== FALLBACK[401] && !/hatalı/.test(message)) {
-    message = FALLBACK[401];
+  if (res.status === 401 && message !== t(FALLBACK[401]) && !/hatalı/.test(message)) {
+    message = t(FALLBACK[401]);
   }
   const trace = res.headers?.get?.('X-Diagnostic-Id');
   if (res.status >= 500 && trace && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(trace)) {
-    message += ' Destek no. ' + trace.slice(0, 8).toUpperCase();
+    message += ' ' + t('Destek no. {no}', { no: trace.slice(0, 8).toUpperCase() });
   }
   return new ApiError(res.status, message, code, details);
 }
@@ -137,7 +140,7 @@ export function createApi(opts: ApiOptions) {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+      throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
     }
     if (!res.ok) {
       const err = await toApiError(res);
@@ -163,7 +166,7 @@ export function createApi(opts: ApiOptions) {
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: body === undefined ? 'GET' : 'POST', headers, body: JSON.stringify(body) });
     } catch {
-      throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+      throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
     }
     if (!res.ok) {
       const err = await toApiError(res);
@@ -184,7 +187,7 @@ export function createApi(opts: ApiOptions) {
     try {
       res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
     } catch {
-      throw new ApiError(0, 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
+      throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
     }
     if (!res.ok) {
       const err = await toApiError(res);

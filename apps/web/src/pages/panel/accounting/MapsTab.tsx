@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { ACCOUNTING_INVALIDATE, type MapItem, mapKey, useAccountMaps, validAccountCode } from '../../../lib/accounting';
 import { useAccountMutation } from '../../../lib/queries';
+import { t } from '../../../i18n';
 
 type Draft = Record<string, { accountCode: string; accountName: string }>;
 
@@ -37,10 +38,9 @@ export function MapsTab({ businessId }: { businessId: string }) {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        Muhasebecinizin hesap planındaki kodları yazın. Boş bırakılan satırda gri görünen önerilen kod (Tek Düzen Hesap Planı) kullanılır. Kalemin hesabı şu sırayla bulunur: kalem etiketi, belge etiketi, stok ürünü (stok hesabı), gider kategorisi, varsayılan
-        hesap.
+        {t('Muhasebecinizin hesap planındaki kodları yazın. Boş bırakılan satırda gri görünen önerilen kod (Tek Düzen Hesap Planı) kullanılır. Kalemin hesabı şu sırayla bulunur: kalem etiketi, belge etiketi, stok ürünü (stok hesabı), gider kategorisi, varsayılan hesap.')}
       </Typography>
-      {!canManage && maps.data && <Alert severity="info">Eşlemeleri yalnız işletmenin tamamını kapsayan gider ve kasa yönetim yetkisi değiştirebilir.</Alert>}
+      {!canManage && maps.data && <Alert severity="info">{t('Eşlemeleri yalnız işletmenin tamamını kapsayan gider ve kasa yönetim yetkisi değiştirebilir.')}</Alert>}
       {maps.isPending && <Loading />}
       <ErrorAlert error={maps.error} />
       {groups.map(([group, rows]) => (
@@ -59,24 +59,24 @@ export function MapsTab({ businessId }: { businessId: string }) {
                   </Typography>
                   <TextField
                     size="small"
-                    label="Hesap kodu"
+                    label={t('Hesap kodu')}
                     value={v.accountCode}
-                    placeholder={i.suggestedCode || 'Varsayılan'}
+                    placeholder={i.suggestedCode || t('Varsayılan')}
                     onChange={(e) => set(i, { accountCode: e.target.value })}
                     disabled={!canManage}
                     error={bad}
-                    helperText={bad ? 'Rakam, harf, nokta ve tire' : undefined}
-                    inputProps={{ maxLength: 40, 'aria-label': `${i.label} hesap kodu` }}
+                    helperText={bad ? t('Rakam, harf, nokta ve tire') : undefined}
+                    inputProps={{ maxLength: 40, 'aria-label': t('{label} hesap kodu', { label: i.label }) }}
                     sx={{ flex: { sm: '0 0 160px' } }}
                   />
                   <TextField
                     size="small"
-                    label="Hesap adı"
+                    label={t('Hesap adı')}
                     value={v.accountName}
                     placeholder={i.suggestedName || i.label}
                     onChange={(e) => set(i, { accountName: e.target.value })}
                     disabled={!canManage}
-                    inputProps={{ maxLength: 120, 'aria-label': `${i.label} hesap adı` }}
+                    inputProps={{ maxLength: 120, 'aria-label': t('{label} hesap adı', { label: i.label }) }}
                     sx={{ flex: { sm: '1 1 30%' } }}
                   />
                 </Stack>
@@ -88,9 +88,9 @@ export function MapsTab({ businessId }: { businessId: string }) {
       {maps.data && items.length > 0 && canManage && (
         <Box sx={{ position: 'sticky', bottom: 0, py: 1.5, bgcolor: 'background.default', zIndex: 1 }}>
           <ErrorAlert error={save.error} />
-          {save.isSuccess && !changes.length && <Alert severity="success" sx={{ mb: 1 }}>Eşlemeler kaydedildi.</Alert>}
+          {save.isSuccess && !changes.length && <Alert severity="success" sx={{ mb: 1 }}>{t('Eşlemeler kaydedildi.')}</Alert>}
           <Button variant="contained" startIcon={<SaveIcon />} disabled={!changes.length || invalid || save.isPending} onClick={() => save.mutate({ businessId, items: changes }, { onSuccess: () => setDraft({}) })}>
-            {changes.length ? `${changes.length} değişikliği kaydet` : 'Değişiklik yok'}
+            {changes.length ? t('{length} değişikliği kaydet', { length: changes.length }) : t('Değişiklik yok')}
           </Button>
         </Box>
       )}

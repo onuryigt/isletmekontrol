@@ -13,6 +13,7 @@ import { type ComponentType, lazy } from 'react';
 
 import type { MyAccess, PersonCard } from '../../../api/types';
 import type { PersonTabProps } from './parts';
+import { tx } from '../../../i18n';
 
 // Sekme ekranları ilk açıldıklarında yüklenir: kart açılırken yalnızca görünen sekmenin kodu iner.
 const work = () => import('./WorkTabs');
@@ -45,27 +46,27 @@ export interface PersonTabDef {
 }
 
 export const PERSON_TABS: PersonTabDef[] = [
-  { key: 'overview', slug: 'genel', label: 'Genel görünüm', Component: OverviewTab },
-  { key: 'shifts', slug: 'vardiyalar', label: 'Vardiyalar', Component: ShiftsTab },
-  { key: 'attendance', slug: 'giris-cikis', label: 'Giriş-çıkış', Component: AttendanceTab },
-  { key: 'leaves', slug: 'izinler', label: 'İzinler', Component: LeavesTab },
+  { key: 'overview', slug: 'genel', label: tx('Genel görünüm'), Component: OverviewTab },
+  { key: 'shifts', slug: 'vardiyalar', label: tx('Vardiyalar'), Component: ShiftsTab },
+  { key: 'attendance', slug: 'giris-cikis', label: tx('Giriş-çıkış'), Component: AttendanceTab },
+  { key: 'leaves', slug: 'izinler', label: tx('İzinler'), Component: LeavesTab },
   {
     key: 'workConditions',
     slug: 'calisma-kosullari',
-    label: 'Çalışma koşulları',
+    label: tx('Çalışma koşulları'),
     Component: WorkConditionsTab,
     // 40. aşama: sunucunun sekme listesinde yok; görme yetkisine göre açılır.
     visible: (card, access) =>
       card.person.self || ['PAYROLL_VIEW', 'PAYROLL_MANAGE', 'LEAVE_MANAGE', 'LEAVE_APPROVE'].some((k) => !!access?.permissions[k]) ? 'open' : false,
   },
-  { key: 'tasks', slug: 'gorevler', label: 'Görevler', Component: TasksTab },
-  { key: 'bonus', slug: 'prim', label: 'Prim ve hedef', Component: BonusTab },
-  { key: 'payments', slug: 'odemeler', label: 'Ödemeler', Component: PaymentsTab },
-  { key: 'records', slug: 'notlar', label: 'Notlar ve uyarılar', Component: RecordsTab },
+  { key: 'tasks', slug: 'gorevler', label: tx('Görevler'), Component: TasksTab },
+  { key: 'bonus', slug: 'prim', label: tx('Prim ve hedef'), Component: BonusTab },
+  { key: 'payments', slug: 'odemeler', label: tx('Ödemeler'), Component: PaymentsTab },
+  { key: 'records', slug: 'notlar', label: tx('Notlar ve uyarılar'), Component: RecordsTab },
   {
     key: 'documents',
     slug: 'belgeler',
-    label: 'Belgeler',
+    label: tx('Belgeler'),
     Component: DocumentsTab,
     badge: (card) => {
       const d = card.person.documents;
@@ -73,12 +74,12 @@ export const PERSON_TABS: PersonTabDef[] = [
       return n > 0 ? String(n) : undefined;
     },
   },
-  { key: 'profile', slug: 'ozluk', label: 'Özlük bilgileri', Component: ProfileTab, badge: (card) => (card.person.pendingChange ? '1' : undefined) },
-  { key: 'account', slug: 'hesap', label: 'Hesap', Component: AccountTab },
+  { key: 'profile', slug: 'ozluk', label: tx('Özlük bilgileri'), Component: ProfileTab, badge: (card) => (card.person.pendingChange ? '1' : undefined) },
+  { key: 'account', slug: 'hesap', label: tx('Hesap'), Component: AccountTab },
   {
     key: 'hrScore',
     slug: 'ik-karnesi',
-    label: 'İK karnesi',
+    label: tx('İK karnesi'),
     Component: HrScoreTab,
     // 54. aşama: rapor ve personel görme izniyle açılır.
     visible: (_card, access) => (!!access?.permissions.REPORT_VIEW && !!access?.permissions.PERSONNEL_VIEW ? 'open' : false),
@@ -86,7 +87,7 @@ export const PERSON_TABS: PersonTabDef[] = [
   {
     key: 'permissionOverrides',
     slug: 'izin-istisnalari',
-    label: 'İzin istisnaları',
+    label: tx('İzin istisnaları'),
     Component: PermissionOverridesTab,
     // 54. aşama: hesap sahibine ve kendine istisna tanımlanmaz.
     visible: (card, access) => (!card.person.self && !card.person.role.isOwner && !!access?.permissions.MEMBER_VIEW ? 'open' : false),

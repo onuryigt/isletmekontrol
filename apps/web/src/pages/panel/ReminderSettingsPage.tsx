@@ -23,6 +23,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/co
 import { fmtDateTime } from '../../lib/format';
 import { hmToMinute, LATE_PATH, minuteToHm, type ReminderPolicy, type ReminderSettings, useReminderSettings } from '../../lib/notices';
 import { useAccountMutation } from '../../lib/queries';
+import { t, tx } from '../../i18n';
 
 type Item = ReminderSettings['items'][number];
 type NumKey = { [K in keyof ReminderPolicy]: ReminderPolicy[K] extends number ? K : never }[keyof ReminderPolicy];
@@ -44,11 +45,11 @@ export function ReminderSettingsPage() {
   return (
     <>
       <PageHeader
-        title="Otomatik hatırlatmalar"
-        subtitle="Vardiya, giriş-çıkış ve görev hatırlatmaları kendiliğinden gider. Saatler işletmenin saatine göredir; telefon ve e-posta bildirimleri sessiz saatlere uyar."
+        title={t('Otomatik hatırlatmalar')}
+        subtitle={t('Vardiya, giriş-çıkış ve görev hatırlatmaları kendiliğinden gider. Saatler işletmenin saatine göredir; telefon ve e-posta bildirimleri sessiz saatlere uyar.')}
         action={
           <Button component={RouterLink} to={LATE_PATH} variant="outlined">
-            Bugün geç kalanlar
+            {t('Bugün geç kalanlar')}
           </Button>
         }
       />
@@ -56,7 +57,7 @@ export function ReminderSettingsPage() {
       {settings.isPending ? (
         <Loading />
       ) : items.length === 0 ? (
-        !settings.error && <EmptyState title="Ayar görülebilecek işletme yok" />
+        !settings.error && <EmptyState title={t('Ayar görülebilecek işletme yok')} />
       ) : (
         <Stack spacing={3}>
           {items.map((it) => (
@@ -88,13 +89,13 @@ function PolicyCard({ item }: { item: Item }) {
   const problems: string[] = [];
   for (const [k, [min, max]] of Object.entries(LIMITS) as [NumKey, [number, number]][]) {
     const n = form[k];
-    if (!Number.isInteger(n) || n < min || n > max) problems.push(`${FIELD_LABEL[k]} ${min} ile ${max} arasında olmalı.`);
+    if (!Number.isInteger(n) || n < min || n > max) problems.push(t('{alan} {min} ile {max} arasında olmalı.', { alan: t(FIELD_LABEL[k]), min, max }));
   }
   const eveningMinute = hmToMinute(evening);
   const digestMinute = hmToMinute(digest);
-  if (eveningMinute === null) problems.push('Akşam hatırlatma saatini SS:DD biçiminde yazın.');
-  if (digestMinute === null) problems.push('Görev özeti saatini SS:DD biçiminde yazın.');
-  if (form.clockOutEscalateMinutes <= form.clockOutMinutes) problems.push('Yöneticiye bildirim, çalışana hatırlatmadan sonra gitmeli.');
+  if (eveningMinute === null) problems.push(t('Akşam hatırlatma saatini SS:DD biçiminde yazın.'));
+  if (digestMinute === null) problems.push(t('Görev özeti saatini SS:DD biçiminde yazın.'));
+  if (form.clockOutEscalateMinutes <= form.clockOutMinutes) problems.push(t('Yöneticiye bildirim, çalışana hatırlatmadan sonra gitmeli.'));
   const dirty =
     JSON.stringify({ ...form, shiftEveningMinute: eveningMinute, taskDigestMinute: digestMinute }) !== JSON.stringify(item.policy);
 
@@ -108,7 +109,7 @@ function PolicyCard({ item }: { item: Item }) {
       )}
     </Box>
   );
-  const num = (k: NumKey, label: string, unit = 'dakika', disabled = false) => (
+  const num = (k: NumKey, label: string, unit: string = tx('dakika'), disabled = false) => (
     <TextField
       size="small"
       type="number"
@@ -116,7 +117,7 @@ function PolicyCard({ item }: { item: Item }) {
       value={Number.isFinite(form[k]) ? form[k] : ''}
       onChange={(e) => set(k, e.target.value === '' ? NaN : Number(e.target.value))}
       disabled={ro || disabled}
-      slotProps={{ input: { endAdornment: <Typography variant="body2" color="text.secondary">{unit}</Typography> }, htmlInput: { min: LIMITS[k]?.[0], max: LIMITS[k]?.[1] } }}
+      slotProps={{ input: { endAdornment: <Typography variant="body2" color="text.secondary">{t(unit)}</Typography> }, htmlInput: { min: LIMITS[k]?.[0], max: LIMITS[k]?.[1] } }}
       sx={{ width: 230 }}
     />
   );
@@ -128,46 +129,46 @@ function PolicyCard({ item }: { item: Item }) {
           {item.businessName}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Saat dilimi: {item.timeZone}
-          {item.updatedAt ? ` · Son değişiklik ${fmtDateTime(item.updatedAt)}${item.updatedByName ? `, ${item.updatedByName}` : ''}` : ' · Varsayılan ayarlar'}
+          {t('Saat dilimi: {dilim}', { dilim: item.timeZone })}
+          {' · '}{item.updatedAt ? t('Son değişiklik {zaman}', { zaman: fmtDateTime(item.updatedAt) }) + (item.updatedByName ? `, ${item.updatedByName}` : '') : t('Varsayılan ayarlar')}
         </Typography>
       </Stack>
       {ro && (
         <Alert severity="info" sx={{ mt: 1.5 }}>
-          Bu ayarları yalnızca işletmeyi düzenleme yetkisi olan kişiler değiştirebilir.
+          {t('Bu ayarları yalnızca işletmeyi düzenleme yetkisi olan kişiler değiştirebilir.')}
         </Alert>
       )}
 
-      <Group title="Vardiya hatırlatmaları">
-        {toggle('shiftEveningEnabled', 'Akşamdan, ertesi günün vardiyasını hatırlat')}
-        <TextField size="small" label="Akşam hatırlatma saati" value={evening} onChange={(e) => { setSaved(false); setEvening(e.target.value); }} disabled={ro || !form.shiftEveningEnabled} placeholder="20:00" sx={{ width: 230 }} />
-        {toggle('shiftBeforeEnabled', 'Vardiya başlamadan önce hatırlat')}
-        {num('shiftBeforeMinutes', 'Başlamadan önce', 'dakika', !form.shiftBeforeEnabled)}
-        {toggle('remindUnconfirmed', 'Onaylanmamış vardiyalar için de hatırlat', 'Kapalıysa yalnızca çalışanın uygulamadan onayladığı vardiyalar hatırlatılır.')}
+      <Group title={t('Vardiya hatırlatmaları')}>
+        {toggle('shiftEveningEnabled', t('Akşamdan, ertesi günün vardiyasını hatırlat'))}
+        <TextField size="small" label={t('Akşam hatırlatma saati')} value={evening} onChange={(e) => { setSaved(false); setEvening(e.target.value); }} disabled={ro || !form.shiftEveningEnabled} placeholder="20:00" sx={{ width: 230 }} />
+        {toggle('shiftBeforeEnabled', t('Vardiya başlamadan önce hatırlat'))}
+        {num('shiftBeforeMinutes', t('Başlamadan önce'), 'dakika', !form.shiftBeforeEnabled)}
+        {toggle('remindUnconfirmed', t('Onaylanmamış vardiyalar için de hatırlat'), t('Kapalıysa yalnızca çalışanın uygulamadan onayladığı vardiyalar hatırlatılır.'))}
       </Group>
 
-      <Group title="Geç kalma">
-        {num('lateToleranceMinutes', 'Geç sayılma eşiği')}
-        {toggle('notStartedEnabled', 'Vardiya başladığı halde giriş yapılmadıysa çalışana ve yöneticiye bildir')}
-        {num('notStartedMinutes', 'Vardiya başladıktan sonra', 'dakika', !form.notStartedEnabled)}
-        {toggle('lateArrivalEnabled', 'Geç giriş yapıldığında yöneticiye bildir')}
-        {num('lateArrivalMinutes', 'En az gecikme', 'dakika', !form.lateArrivalEnabled)}
+      <Group title={t('Geç kalma')}>
+        {num('lateToleranceMinutes', t('Geç sayılma eşiği'))}
+        {toggle('notStartedEnabled', t('Vardiya başladığı halde giriş yapılmadıysa çalışana ve yöneticiye bildir'))}
+        {num('notStartedMinutes', t('Vardiya başladıktan sonra'), 'dakika', !form.notStartedEnabled)}
+        {toggle('lateArrivalEnabled', t('Geç giriş yapıldığında yöneticiye bildir'))}
+        {num('lateArrivalMinutes', t('En az gecikme'), 'dakika', !form.lateArrivalEnabled)}
       </Group>
 
-      <Group title="Çıkışı unutma">
-        {toggle('clockOutEnabled', 'Vardiya bittiği halde çıkış yapılmadıysa hatırlat', 'Vardiyası olmayan girişlerde bitiş, girişten 10 saat sonrası sayılır.')}
+      <Group title={t('Çıkışı unutma')}>
+        {toggle('clockOutEnabled', t('Vardiya bittiği halde çıkış yapılmadıysa hatırlat'), t('Vardiyası olmayan girişlerde bitiş, girişten 10 saat sonrası sayılır.'))}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          {num('clockOutMinutes', 'Çalışana, bitişten sonra', 'dakika', !form.clockOutEnabled)}
-          {num('clockOutEscalateMinutes', 'Yöneticiye, bitişten sonra', 'dakika', !form.clockOutEnabled)}
+          {num('clockOutMinutes', t('Çalışana, bitişten sonra'), 'dakika', !form.clockOutEnabled)}
+          {num('clockOutEscalateMinutes', t('Yöneticiye, bitişten sonra'), 'dakika', !form.clockOutEnabled)}
         </Stack>
       </Group>
 
-      <Group title="Görevler">
-        {toggle('taskDueEnabled', 'Son zamanı yaklaşan görevi hatırlat')}
-        {num('taskDueMinutes', 'Son zamandan önce', 'dakika', !form.taskDueEnabled)}
-        {toggle('taskOverdueEnabled', 'Süresi geçen görevi bir kez hatırlat', 'Acil görevlerde görevleri yöneten kişilere de bildirim gider.')}
-        {toggle('taskDigestEnabled', 'Yöneticilere akşam görev özeti gönder', 'Yalnızca geciken ya da değerlendirme bekleyen görev varsa gider.')}
-        <TextField size="small" label="Görev özeti saati" value={digest} onChange={(e) => { setSaved(false); setDigest(e.target.value); }} disabled={ro || !form.taskDigestEnabled} placeholder="19:00" sx={{ width: 230 }} />
+      <Group title={t('Görevler')}>
+        {toggle('taskDueEnabled', t('Son zamanı yaklaşan görevi hatırlat'))}
+        {num('taskDueMinutes', t('Son zamandan önce'), 'dakika', !form.taskDueEnabled)}
+        {toggle('taskOverdueEnabled', t('Süresi geçen görevi bir kez hatırlat'), t('Acil görevlerde görevleri yöneten kişilere de bildirim gider.'))}
+        {toggle('taskDigestEnabled', t('Yöneticilere akşam görev özeti gönder'), t('Yalnızca geciken ya da değerlendirme bekleyen görev varsa gider.'))}
+        <TextField size="small" label={t('Görev özeti saati')} value={digest} onChange={(e) => { setSaved(false); setDigest(e.target.value); }} disabled={ro || !form.taskDigestEnabled} placeholder="19:00" sx={{ width: 230 }} />
       </Group>
 
       {!ro && (
@@ -181,7 +182,7 @@ function PolicyCard({ item }: { item: Item }) {
           <ErrorAlert error={save.error} />
           {saved && (
             <Alert severity="success" sx={{ mb: 1.5 }}>
-              Ayarlar kaydedildi.
+              {t('Ayarlar kaydedildi.')}
             </Alert>
           )}
           <Stack direction="row" spacing={1}>
@@ -192,7 +193,7 @@ function PolicyCard({ item }: { item: Item }) {
                 save.mutate({ ...form, shiftEveningMinute: eveningMinute!, taskDigestMinute: digestMinute! }, { onSuccess: () => setSaved(true) })
               }
             >
-              Kaydet
+              {t('Kaydet')}
             </Button>
             <Button
               disabled={!dirty || save.isPending}
@@ -202,7 +203,7 @@ function PolicyCard({ item }: { item: Item }) {
                 setDigest(minuteToHm(item.policy.taskDigestMinute));
               }}
             >
-              Vazgeç
+              {t('Vazgeç')}
             </Button>
           </Stack>
         </>
@@ -212,15 +213,15 @@ function PolicyCard({ item }: { item: Item }) {
 }
 
 const FIELD_LABEL: Record<NumKey, string> = {
-  shiftEveningMinute: 'Akşam hatırlatma saati',
-  shiftBeforeMinutes: 'Vardiyadan önce hatırlatma',
-  lateToleranceMinutes: 'Geç sayılma eşiği',
-  notStartedMinutes: 'Giriş yapılmadı bildirimi',
-  lateArrivalMinutes: 'Geç giriş eşiği',
-  clockOutMinutes: 'Çıkış hatırlatması',
-  clockOutEscalateMinutes: 'Yöneticiye çıkış bildirimi',
-  taskDueMinutes: 'Görev hatırlatması',
-  taskDigestMinute: 'Görev özeti saati',
+  shiftEveningMinute: tx('Akşam hatırlatma saati'),
+  shiftBeforeMinutes: tx('Vardiyadan önce hatırlatma'),
+  lateToleranceMinutes: tx('Geç sayılma eşiği'),
+  notStartedMinutes: tx('Giriş yapılmadı bildirimi'),
+  lateArrivalMinutes: tx('Geç giriş eşiği'),
+  clockOutMinutes: tx('Çıkış hatırlatması'),
+  clockOutEscalateMinutes: tx('Yöneticiye çıkış bildirimi'),
+  taskDueMinutes: tx('Görev hatırlatması'),
+  taskDigestMinute: tx('Görev özeti saati'),
 };
 
 function Group({ title, children }: { title: string; children: ReactNode }) {

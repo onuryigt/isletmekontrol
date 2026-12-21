@@ -2,6 +2,7 @@
 import type { Branch, PosDayCloseGroup, PosSource, PosSyncInfo } from '../../api/types';
 import { fmtDate } from '../../lib/format';
 import { fmtSignedTl } from '../../lib/posHub';
+import { t } from '../../i18n';
 
 export interface ReconcileSummary {
   total: number;
@@ -21,16 +22,16 @@ export function reconcileSummary(groups: PosDayCloseGroup[]): ReconcileSummary {
 
 /** "4 raporun 3'ü tutuyor. Toplam fark -50,00 ₺, bizde Z raporundan az satış var." */
 export function reconcileText(s: ReconcileSummary): string {
-  const head = s.mismatched === 0 ? `${s.total} raporun hepsi tutuyor.` : s.ok === 0 ? `${s.total} raporun hiçbiri tutmuyor.` : `${s.total} raporun ${s.ok} tanesi tutuyor.`;
+  const head = s.mismatched === 0 ? t('{n} raporun hepsi tutuyor.', { n: s.total }) : s.ok === 0 ? t('{n} raporun hiçbiri tutmuyor.', { n: s.total }) : t('{n} raporun {tutan} tanesi tutuyor.', { n: s.total, tutan: s.ok });
   if (Math.abs(s.netDiff) < 0.005) return head;
-  const side = s.netDiff < 0 ? 'bizde Z raporundan az satış var' : 'bizde Z raporundan fazla satış var';
-  return `${head} Toplam fark ${fmtSignedTl(s.netDiff)}, ${side}.`;
+  const side = s.netDiff < 0 ? t('bizde Z raporundan az satış var') : t('bizde Z raporundan fazla satış var');
+  return `${head} ${t('Toplam fark {fark}, {yon}.', { fark: fmtSignedTl(s.netDiff), yon: side })}`;
 }
 
 /** "En büyük fark: 10 Ara 2026 · Kadıköy, -50,00 ₺." */
 export function worstText(s: ReconcileSummary): string | null {
   if (!s.worst) return null;
-  return `En büyük fark: ${fmtDate(s.worst.businessDate)} · ${s.worst.branchName}, ${fmtSignedTl(s.worst.diff)}.`;
+  return t('En büyük fark: {tarih} · {sube}, {fark}.', { tarih: fmtDate(s.worst.businessDate), sube: s.worst.branchName, fark: fmtSignedTl(s.worst.diff) });
 }
 
 function dayKeys(from: string, to: string): string[] {
@@ -85,14 +86,14 @@ export function missingZText(rows: MissingZ[], max = 6): string {
     left -= shown.length;
     if (shown.length) parts.push(`${r.branchName}: ${shown.map(fmtDate).join(', ')}`);
   }
-  return parts.join(' · ') + (hidden ? ` ve ${hidden} gün daha` : '');
+  return parts.join(' · ') + (hidden ? ' ' + t('ve {n} gün daha', { n: hidden }) : '');
 }
 
 /** "Sonraki çekme 4 dk sonra"; durdurulmuşsa ya da zaman belli değilse null. */
 export function nextSyncText(sync: Pick<PosSyncInfo, 'paused' | 'nextAt'> | null, now: Date): string | null {
   if (!sync || sync.paused || !sync.nextAt) return null;
   const min = Math.round((new Date(sync.nextAt).getTime() - now.getTime()) / 60_000);
-  if (min <= 0) return 'Sonraki çekme birazdan';
-  if (min < 60) return `Sonraki çekme ${min} dk sonra`;
-  return `Sonraki çekme ${Math.round(min / 60)} sa sonra`;
+  if (min <= 0) return t('Sonraki çekme birazdan');
+  if (min < 60) return t('Sonraki çekme {n} dk sonra', { n: min });
+  return t('Sonraki çekme {n} sa sonra', { n: Math.round(min / 60) });
 }

@@ -7,6 +7,7 @@ import { Alert, Button } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { MyAccess } from '../../../api/types';
+import { t } from '../../../i18n';
 
 export function TwoFactorRequiredNotice({ access, pathname }: { access?: MyAccess; pathname: string }) {
   if (!access?.twoFactor?.required || access.twoFactor.enabled) return null;
@@ -18,12 +19,12 @@ export function TwoFactorRequiredNotice({ access, pathname }: { access?: MyAcces
       action={
         !onAccount && (
           <Button component={RouterLink} to="/panel/hesabim?sekme=guvenlik" color="inherit" size="small">
-            Şimdi aç
+            {t('Şimdi aç')}
           </Button>
         )
       }
     >
-      Bu hesapta rolünüz ({access.role.name}) için iki adımlı doğrulama zorunlu. Açana kadar hesabın ekranları açılmaz; Hesabım &gt; Güvenlik bölümünden birkaç dakikada açabilirsiniz.
+      {t('Bu hesapta rolünüz ({rol}) için iki adımlı doğrulama zorunlu. Açana kadar hesabın ekranları açılmaz; Hesabım > Güvenlik bölümünden birkaç dakikada açabilirsiniz.', { rol: access.role.name })}
     </Alert>
   );
 }

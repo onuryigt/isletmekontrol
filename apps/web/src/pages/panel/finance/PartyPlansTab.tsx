@@ -45,6 +45,7 @@ import {
   useRelMutation,
 } from '../../../lib/partyRelations';
 import { DayField } from './common';
+import { t } from '../../../i18n';
 
 const NUM = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 type Row = { dueDate: string; amount: string };
@@ -57,12 +58,12 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
   return (
     <Box>
       <TableContainer component={Card} variant="outlined">
-        <Table size="small" aria-label="Taksitler">
+        <Table size="small" aria-label={t('Taksitler')}>
           <TableHead>
             <TableRow>
               <TableCell>#</TableCell>
-              <TableCell>Vade</TableCell>
-              <TableCell>Tutar (TL)</TableCell>
+              <TableCell>{t('Vade')}</TableCell>
+              <TableCell>{t('Tutar (TL)')}</TableCell>
               <TableCell />
             </TableRow>
           </TableHead>
@@ -71,7 +72,7 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
               <TableRow key={i}>
                 <TableCell>{i + 1}</TableCell>
                 <TableCell>
-                  <TextField size="small" type="date" value={r.dueDate} onChange={(e) => set(i, { dueDate: e.target.value })} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. taksit vadesi` } }} />
+                  <TextField size="small" type="date" value={r.dueDate} onChange={(e) => set(i, { dueDate: e.target.value })} slotProps={{ htmlInput: { 'aria-label': t('{n}. taksit vadesi', { n: i + 1 }) } }} />
                 </TableCell>
                 <TableCell>
                   <TextField
@@ -80,11 +81,11 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
                     onChange={(e) => set(i, { amount: e.target.value })}
                     error={parseKurus(r.amount) === null || (parseKurus(r.amount) ?? 0) <= 0}
                     sx={{ width: 120 }}
-                    slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${i + 1}. taksit tutarı` } }}
+                    slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': t('{n}. taksit tutarı', { n: i + 1 }) } }}
                   />
                 </TableCell>
                 <TableCell padding="none">
-                  <IconButton size="small" disabled={rows.length < 2} onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={`${i + 1}. taksiti sil`}>
+                  <IconButton size="small" disabled={rows.length < 2} onClick={() => onChange(rows.filter((_, n) => n !== i))} aria-label={t('{n}. taksiti sil', { n: i + 1 })}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                 </TableCell>
@@ -95,17 +96,17 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
       </TableContainer>
       <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
         <Button size="small" onClick={() => onChange([...rows, { dueDate: rows[rows.length - 1]?.dueDate ?? '', amount: diff > 0 ? kurusInput(diff) : '' }])}>
-          Taksit ekle
+          {t('Taksit ekle')}
         </Button>
         {diff !== 0 && rows.length > 0 && (
           <Button size="small" onClick={() => onChange(rows.map((r, n) => (n === rows.length - 1 ? { ...r, amount: kurusInput((parseKurus(r.amount) ?? 0) + diff) } : r)))}>
-            Farkı son taksite yaz
+            {t('Farkı son taksite yaz')}
           </Button>
         )}
         <Box sx={{ flex: 1 }} />
         <Typography variant="body2" color={diff === 0 ? 'text.secondary' : 'error'} role="status">
-          Taksitler {fmtMoney(sum)} / plan {fmtMoney(total)}
-          {diff !== 0 ? ` · fark ${fmtMoney(diff)}` : ' · toplam tutuyor'}
+          {t('Taksitler {taksit} / plan {plan}', { taksit: fmtMoney(sum), plan: fmtMoney(total) })}
+          {diff !== 0 ? ` · ${t('fark {tutar}', { tutar: fmtMoney(diff) })}` : ` · ${t('toplam tutuyor')}`}
         </Typography>
       </Stack>
     </Box>
@@ -115,12 +116,12 @@ export function InstallmentEditor({ rows, total, onChange }: { rows: Row[]; tota
 const toRows = (list: { dueDate: string; amount: number }[]): Row[] => list.map((i) => ({ dueDate: i.dueDate, amount: kurusInput(i.amount) }));
 const fromRows = (rows: Row[]) => rows.map((r) => ({ dueDate: r.dueDate, amount: parseKurus(r.amount) ?? 0 }));
 const rowsError = (rows: Row[], total: number) => {
-  if (!rows.length) return 'En az bir taksit gerekir.';
+  if (!rows.length) return t('En az bir taksit gerekir.');
   if (rows.some((r) => !r.dueDate)) return 'Her taksitin vadesini girin.';
-  if (rows.some((r) => (parseKurus(r.amount) ?? 0) <= 0)) return 'Her taksitin tutarı sıfırdan büyük olmalı.';
-  if (rows.some((r, i) => i > 0 && r.dueDate < rows[i - 1].dueDate)) return 'Vadeler sıralı olmalı.';
+  if (rows.some((r) => (parseKurus(r.amount) ?? 0) <= 0)) return t('Her taksitin tutarı sıfırdan büyük olmalı.');
+  if (rows.some((r, i) => i > 0 && r.dueDate < rows[i - 1].dueDate)) return t('Vadeler sıralı olmalı.');
   const sum = fromRows(rows).reduce((a, r) => a + r.amount, 0);
-  if (sum !== total) return 'Taksitlerin toplamı plan tutarına eşit olmalı.';
+  if (sum !== total) return t('Taksitlerin toplamı plan tutarına eşit olmalı.');
   return null;
 };
 
@@ -162,7 +163,7 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
 
   const submit = () => {
     setError(null);
-    if (total <= 0) return setError('Plan tutarını girin.');
+    if (total <= 0) return setError(t('Plan tutarını girin.'));
     const err = rowsError(rows, total);
     if (err) return setError(err);
     save.mutate(
@@ -182,13 +183,13 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="plan-dialog-title">
-      <DialogTitle id="plan-dialog-title">Taksitli ödeme planı</DialogTitle>
+      <DialogTitle id="plan-dialog-title">{t('Taksitli ödeme planı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {p.isSupplier && p.isCustomer && (
-            <TextField select size="small" label="Hesap" value={side} onChange={(e) => { setSide(e.target.value as Side); setPicked([]); setTouched(false); }}>
-              <MenuItem value="PAYABLE">Borcumuz (tedarikçi hesabı)</MenuItem>
-              <MenuItem value="RECEIVABLE">Alacağımız (müşteri hesabı)</MenuItem>
+            <TextField select size="small" label={t('Hesap')} value={side} onChange={(e) => { setSide(e.target.value as Side); setPicked([]); setTouched(false); }}>
+              <MenuItem value="PAYABLE">{t('Borcumuz (tedarikçi hesabı)')}</MenuItem>
+              <MenuItem value="RECEIVABLE">{t('Alacağımız (müşteri hesabı)')}</MenuItem>
             </TextField>
           )}
           {cand.isPending && <Loading rows={2} />}
@@ -196,10 +197,10 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
           {c && (
             <>
               <Typography variant="body2" color="text.secondary">
-                Güncel {side === 'PAYABLE' ? 'borcumuz' : 'alacağımız'}: <b>{fmtMoney(c.balance)}</b>. Plan, isterseniz aşağıdaki açık faturalara dayanır; seçmezseniz güncel bakiye önerilir.
+                {side === 'PAYABLE' ? t('Güncel borcumuz:') : t('Güncel alacağımız:')} <b>{fmtMoney(c.balance)}</b>. {t('Plan, isterseniz aşağıdaki açık faturalara dayanır; seçmezseniz güncel bakiye önerilir.')}
               </Typography>
               {c.invoices.length > 0 && (
-                <Box role="group" aria-label="Plana konu açık faturalar" sx={{ maxHeight: 180, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, px: 1 }}>
+                <Box role="group" aria-label={t('Plana konu açık faturalar')} sx={{ maxHeight: 180, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, px: 1 }}>
                   {c.invoices.map((i) => (
                     <FormControlLabel
                       key={i.id}
@@ -208,7 +209,7 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
                       label={
                         <Typography variant="body2">
                           {i.documentNo} · {fmtDate(i.documentDate)}
-                          {i.dueDate ? ` · vade ${fmtDate(i.dueDate)}` : ''} · açık {fmtMoney(i.open)}
+                          {i.dueDate ? ` · ${t('vade {tarih}', { tarih: fmtDate(i.dueDate) })}` : ''} · {t('açık {tutar}', { tutar: fmtMoney(i.open) })}
                         </Typography>
                       }
                     />
@@ -218,35 +219,35 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
             </>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-            <TextField size="small" label="Plan tutarı (TL)" value={totalText} onChange={(e) => { setTotalText(e.target.value); setTouched(false); }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} required />
-            <TextField size="small" label="Taksit sayısı" type="number" value={count} onChange={(e) => { setCount(e.target.value); setTouched(false); }} slotProps={{ htmlInput: { min: 1, max: 120 } }} sx={{ width: { sm: 130 } }} />
-            <TextField select size="small" label="Aralık" value={interval} onChange={(e) => { setInterval(e.target.value as 'MONTH' | 'WEEK'); setTouched(false); }} sx={{ minWidth: 120 }}>
-              <MenuItem value="MONTH">Aylık</MenuItem>
-              <MenuItem value="WEEK">Haftalık</MenuItem>
+            <TextField size="small" label={t('Plan tutarı (TL)')} value={totalText} onChange={(e) => { setTotalText(e.target.value); setTouched(false); }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} required />
+            <TextField size="small" label={t('Taksit sayısı')} type="number" value={count} onChange={(e) => { setCount(e.target.value); setTouched(false); }} slotProps={{ htmlInput: { min: 1, max: 120 } }} sx={{ width: { sm: 130 } }} />
+            <TextField select size="small" label={t('Taksit aralığı')} value={interval} onChange={(e) => { setInterval(e.target.value as 'MONTH' | 'WEEK'); setTouched(false); }} sx={{ minWidth: 120 }}>
+              <MenuItem value="MONTH">{t('Aylık')}</MenuItem>
+              <MenuItem value="WEEK">{t('Haftalık')}</MenuItem>
             </TextField>
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-            <DayField label="İlk vade" value={first} onChange={(v) => { setFirst(v); setTouched(false); }} required />
-            <DayField label="Ödemeleri şu günden say" value={countFrom} onChange={setCountFrom} max={first || undefined} />
+            <DayField label={t('İlk vade')} value={first} onChange={(v) => { setFirst(v); setTouched(false); }} required />
+            <DayField label={t('Ödemeleri şu günden say')} value={countFrom} onChange={setCountFrom} max={first || undefined} />
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            Saymaya başlama günü boşsa bugündür. Bu günden sonraki onaylı {side === 'PAYABLE' ? 'ödemeler' : 'tahsilatlar'} taksitlere sırayla dağıtılır; elle eşleme gerekmez.
+            {side === 'PAYABLE' ? t('Saymaya başlama günü boşsa bugündür. Bu günden sonraki onaylı ödemeler taksitlere sırayla dağıtılır; elle eşleme gerekmez.') : t('Saymaya başlama günü boşsa bugündür. Bu günden sonraki onaylı tahsilatlar taksitlere sırayla dağıtılır; elle eşleme gerekmez.')}
           </Typography>
           {rows.length > 0 ? (
             <InstallmentEditor rows={rows} total={total} onChange={(r) => { setRows(r); setTouched(true); }} />
           ) : (
-            <Alert severity="info">Tutar, taksit sayısı ve ilk vadeyi girince taksitler burada görünür.</Alert>
+            <Alert severity="info">{t('Tutar, taksit sayısı ve ilk vadeyi girince taksitler burada görünür.')}</Alert>
           )}
-          <TextField size="small" label="Plan adı (isteğe bağlı)" value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />
+          <TextField size="small" label={t('Plan adı (isteğe bağlı)')} value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />
           {error && <Alert severity="warning">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Planı kaydet
+          {t('Planı kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -264,19 +265,19 @@ function EditDialog({ plan, onClose }: { plan: PaymentPlan; onClose(): void }) {
   };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="plan-edit-title">
-      <DialogTitle id="plan-edit-title">Taksitleri düzelt</DialogTitle>
+      <DialogTitle id="plan-edit-title">{t('Taksitleri düzelt')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Plan tutarı değişmez; tarihleri ve tutarları değiştirebilir, taksit ekleyip silebilirsiniz. Değişiklik işlem kaydına eski ve yeni hâliyle yazılır.
+          {t('Plan tutarı değişmez; tarihleri ve tutarları değiştirebilir, taksit ekleyip silebilirsiniz. Değişiklik işlem kaydına eski ve yeni hâliyle yazılır.')}
         </Typography>
         <InstallmentEditor rows={rows} total={plan.totalAmount} onChange={setRows} />
         {error && <Alert severity="warning" sx={{ mt: 1.5 }}>{error}</Alert>}
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -294,13 +295,13 @@ export function CancelDialog({ title, text, path, onClose }: { title: string; te
         <Typography variant="body2" sx={{ mb: 1.5 }}>
           {text}
         </Typography>
-        <TextField label="Gerekçe" value={reason} onChange={(e) => setReason(e.target.value)} fullWidth required multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+        <TextField label={t('Gerekçe')} value={reason} onChange={(e) => setReason(e.target.value)} fullWidth required multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
         <ErrorAlert error={run.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={reason.trim().length < 3 || run.isPending} onClick={() => run.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
-          İptal et
+          {t('İptal et')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -312,15 +313,15 @@ function PlanCard({ plan, canManage, onEdit, onCancel }: { plan: PaymentPlan; ca
   return (
     <SectionCard
       title={plan.title}
-      subtitle={`${plan.sideLabel} · ${plan.intervalLabel} · ödemeler ${fmtDate(plan.countFrom)} tarihinden sayılıyor · ${plan.createdByName}`}
+      subtitle={t('{sideLabel} · {intervalLabel} · ödemeler {tarih} tarihinden sayılıyor · {createdByName}', { sideLabel: plan.sideLabel, intervalLabel: plan.intervalLabel, tarih: fmtDate(plan.countFrom), createdByName: plan.createdByName })}
       action={
         active && canManage ? (
           <Stack direction="row" spacing={1}>
             <Button size="small" onClick={onEdit}>
-              Taksitleri düzelt
+              {t('Taksitleri düzelt')}
             </Button>
             <Button size="small" color="error" onClick={onCancel}>
-              İptal et
+              {t('İptal et')}
             </Button>
           </Stack>
         ) : undefined
@@ -329,19 +330,19 @@ function PlanCard({ plan, canManage, onEdit, onCancel }: { plan: PaymentPlan; ca
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 1.5 }}>
         <StatusBadge status={!active ? 'locked' : plan.completed ? 'ahead' : plan.overdueCount ? 'critical' : 'info'} label={plan.statusLabel} />
         <Typography variant="body2">
-          Toplam {fmtMoney(plan.totalAmount)} · ödenen {fmtMoney(plan.paidTotal)} · kalan {fmtMoney(plan.remaining)}
-          {plan.overdueAmount ? ` · gecikmiş ${fmtMoney(plan.overdueAmount)}` : ''}
-          {plan.next ? ` · sıradaki ${plan.next.seq}. taksit ${fmtDate(plan.next.dueDate)}` : ''}
+          {t('Toplam {toplam} · ödenen {odenen} · kalan {kalan}', { toplam: fmtMoney(plan.totalAmount), odenen: fmtMoney(plan.paidTotal), kalan: fmtMoney(plan.remaining) })}
+          {plan.overdueAmount ? t(' · gecikmiş {tutar}', { tutar: fmtMoney(plan.overdueAmount) }) : ''}
+          {plan.next ? t(' · sıradaki {seq}. taksit {tarih}', { seq: plan.next.seq, tarih: fmtDate(plan.next.dueDate) }) : ''}
         </Typography>
       </Stack>
       {!active && plan.cancelReason && (
         <Alert severity="info" sx={{ mb: 1.5 }}>
-          {plan.cancelledByName} iptal etti{plan.cancelledAt ? ` (${fmtDate(plan.cancelledAt.slice(0, 10))})` : ''}: {plan.cancelReason}
+          {t('{kisi} iptal etti', { kisi: plan.cancelledByName ?? '' })}{plan.cancelledAt ? ` (${fmtDate(plan.cancelledAt.slice(0, 10))})` : ''}: {plan.cancelReason}
         </Alert>
       )}
       {plan.surplus > 0 && active && (
         <Alert severity="info" sx={{ mb: 1.5 }}>
-          Plan tutarını aşan {fmtMoney(plan.surplus)} ödeme var.
+          {t('Plan tutarını aşan {tutar} ödeme var.', { tutar: fmtMoney(plan.surplus) })}
         </Alert>
       )}
       {plan.note && (
@@ -350,17 +351,17 @@ function PlanCard({ plan, canManage, onEdit, onCancel }: { plan: PaymentPlan; ca
         </Typography>
       )}
       <TableContainer>
-        <Table size="small" aria-label={`${plan.title} taksitleri`}>
+        <Table size="small" aria-label={t('{title} taksitleri', { title: plan.title })}>
           <TableHead>
             <TableRow>
               <TableCell>#</TableCell>
-              <TableCell>Vade</TableCell>
-              <TableCell align="right">Tutar</TableCell>
+              <TableCell>{t('Vade')}</TableCell>
+              <TableCell align="right">{t('Tutar')}</TableCell>
               <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                Ödenen
+                {t('Ödenen')}
               </TableCell>
-              <TableCell align="right">Kalan</TableCell>
-              <TableCell>Durum</TableCell>
+              <TableCell align="right">{t('Kalan')}</TableCell>
+              <TableCell>{t('Durum')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -399,17 +400,17 @@ export function PartyPlansTab({ p }: { p: PartyDetail }) {
     <Box>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-          Borcu ya da alacağı taksitlere bölün. Onaylı {p.isSupplier ? 'ödemeler' : 'tahsilatlar'} tarih sırasıyla taksitleri kapatır; vadesi geçen taksit gecikti olarak görünür.
+          {p.isSupplier ? t('Borcu ya da alacağı taksitlere bölün. Onaylı ödemeler tarih sırasıyla taksitleri kapatır; vadesi geçen taksit gecikti olarak görünür.') : t('Borcu ya da alacağı taksitlere bölün. Onaylı tahsilatlar tarih sırasıyla taksitleri kapatır; vadesi geçen taksit gecikti olarak görünür.')}
         </Typography>
         {canManage && (
           <Button variant="contained" onClick={() => setCreating(true)}>
-            Plan oluştur
+            {t('Plan oluştur')}
           </Button>
         )}
       </Stack>
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
-      {list.data && list.data.items.length === 0 && <EmptyState title="Ödeme planı yok" text="Bu cari için taksitli ödeme planı oluşturulmamış." />}
+      {list.data && list.data.items.length === 0 && <EmptyState title={t('Ödeme planı yok')} text={t('Bu cari için taksitli ödeme planı oluşturulmamış.')} />}
       <Stack spacing={2}>
         {list.data?.items.map((plan) => (
           <PlanCard key={plan.id} plan={plan} canManage={canManage} onEdit={() => setEditing(plan)} onCancel={() => setCancelling(plan)} />
@@ -419,8 +420,8 @@ export function PartyPlansTab({ p }: { p: PartyDetail }) {
       {editing && <EditDialog plan={editing} onClose={() => setEditing(null)} />}
       {cancelling && (
         <CancelDialog
-          title="Planı iptal et"
-          text="Plan silinmez; iptal gerekçesiyle birlikte listede kalır. Ödemeler bakiyeden düşmeye devam eder."
+          title={t('Planı iptal et')}
+          text={t('Plan silinmez; iptal gerekçesiyle birlikte listede kalır. Ödemeler bakiyeden düşmeye devam eder.')}
           path={`/finance/payment-plans/${cancelling.id}/cancel`}
           onClose={() => setCancelling(null)}
         />

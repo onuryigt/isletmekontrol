@@ -11,12 +11,13 @@ import { BalancesTab } from './BalancesTab';
 import { BillsTab } from './BillsTab';
 import { FeesTab } from './FeesTab';
 import { StatementTab } from './StatementTab';
+import { t as translate, tx } from '../../../i18n';
 
 export const MERKEZ_TABS = [
-  { value: 'cari', label: 'Şube carileri' },
-  { value: 'ekstre', label: 'Dönem ekstresi' },
-  { value: 'ucretler', label: 'Ücret çizelgesi' },
-  { value: 'faturalar', label: 'Dönem faturaları' },
+  { value: 'cari', label: tx('Şube carileri') },
+  { value: 'ekstre', label: tx('Dönem ekstresi') },
+  { value: 'ucretler', label: tx('Ücret çizelgesi') },
+  { value: 'faturalar', label: tx('Dönem faturaları') },
 ] as const;
 
 export function FranchiseOfficePage() {
@@ -31,17 +32,17 @@ export function FranchiseOfficePage() {
   return (
     <>
       <PageHeader
-        title="Merkez ofis muhasebesi"
-        subtitle="Genel merkez ile şubeler arasındaki cari hesap, şubeler arası mahsup, ortak gider dağıtımı, dönem ekstresi ve şube ücret faturaları."
+        title={translate('Merkez ofis muhasebesi')}
+        subtitle={translate('Genel merkez ile şubeler arasındaki cari hesap, şubeler arası mahsup, ortak gider dağıtımı, dönem ekstresi ve şube ücret faturaları.')}
         action={
           <Stack direction="row" spacing={1}>
-            <Chip size="small" label="Artı bakiye: şubenin merkeze borcu" />
+            <Chip size="small" label={translate('Artı bakiye: şubenin merkeze borcu')} />
           </Stack>
         }
       />
-      <Tabs value={tab} onChange={(_, v: string) => go(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label="Merkez ofis bölümleri">
+      <Tabs value={tab} onChange={(_, v: string) => go(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label={translate('Merkez ofis bölümleri')}>
         {MERKEZ_TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.label} />
+          <Tab key={t.value} value={t.value} label={translate(t.label)} />
         ))}
       </Tabs>
       {tab === 'cari' && <BalancesTab onStatement={(branchId) => go('ekstre', { sube: branchId })} />}
@@ -49,8 +50,8 @@ export function FranchiseOfficePage() {
       {tab === 'ucretler' && <FeesTab />}
       {tab === 'faturalar' && <BillsTab />}
       {tab === 'cari' && (
-        <Alert severity="info" sx={{ mt: 2 }} action={<Button size="small" onClick={() => go('faturalar')}>Faturalara git</Button>}>
-          Ücret faturası kesilince tutarı şubenin carisine borç olarak yazılır; fatura iptal edilirse hareket de iptal olur.
+        <Alert severity="info" sx={{ mt: 2 }} action={<Button size="small" onClick={() => go('faturalar')}>{translate('Faturalara git')}</Button>}>
+          {translate('Ücret faturası kesilince tutarı şubenin carisine borç olarak yazılır; fatura iptal edilirse hareket de iptal olur.')}
         </Alert>
       )}
     </>

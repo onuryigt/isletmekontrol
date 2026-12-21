@@ -7,6 +7,7 @@ import type { TrialRow } from '../../../lib/accounting';
 import { saveBlob } from '../../../lib/download';
 import { fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 /** Tek dosya indirme düğmesi (Excel ya da CSV). */
 export function DownloadButton({ path, name, label, disabled }: { path: string; name: string; label: string; disabled?: boolean }) {
@@ -28,7 +29,7 @@ export function DownloadButton({ path, name, label, disabled }: { path: string; 
   return (
     <>
       <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run()}>
-        {busy ? 'Hazırlanıyor…' : label}
+        {busy ? t('Hazırlanıyor…') : label}
       </Button>
       {!!error && <ErrorAlert error={error} />}
     </>
@@ -37,21 +38,21 @@ export function DownloadButton({ path, name, label, disabled }: { path: string; 
 
 /** Hesap bazında borç/alacak özeti. Dar ekranda yalnız kod, ad ve bakiye. */
 export function TrialTable({ rows, label }: { rows: TrialRow[]; label: string }) {
-  if (!rows.length) return <Alert severity="info">Bu aralıkta muhasebe kaydı oluşturan belge yok.</Alert>;
+  if (!rows.length) return <Alert severity="info">{t('Bu aralıkta muhasebe kaydı oluşturan belge yok.')}</Alert>;
   const total = rows.reduce((s, r) => ({ debit: s.debit + r.debit, credit: s.credit + r.credit }), { debit: 0, credit: 0 });
   return (
     <TableContainer component={Card}>
       <Table size="small" aria-label={label}>
         <TableHead>
           <TableRow>
-            <TableCell>Hesap</TableCell>
+            <TableCell>{t('Hesap')}</TableCell>
             <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-              Borç
+              {t('Borç')}
             </TableCell>
             <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-              Alacak
+              {t('Alacak')}
             </TableCell>
-            <TableCell align="right">Bakiye</TableCell>
+            <TableCell align="right">{t('Bakiye')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -77,7 +78,7 @@ export function TrialTable({ rows, label }: { rows: TrialRow[]; label: string })
             </TableRow>
           ))}
           <TableRow>
-            <TableCell sx={{ fontWeight: 700 }}>Toplam</TableCell>
+            <TableCell sx={{ fontWeight: 700 }}>{t('Toplam')}</TableCell>
             <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' }, fontWeight: 700, whiteSpace: 'nowrap' }}>
               {fmtMoney(total.debit)}
             </TableCell>
@@ -85,7 +86,7 @@ export function TrialTable({ rows, label }: { rows: TrialRow[]; label: string })
               {fmtMoney(total.credit)}
             </TableCell>
             <TableCell align="right" sx={{ fontWeight: 700 }}>
-              {total.debit === total.credit ? 'Dengeli' : 'Dengesiz'}
+              {total.debit === total.credit ? t('Dengeli') : t('Dengesiz')}
             </TableCell>
           </TableRow>
         </TableBody>
