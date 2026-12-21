@@ -104,6 +104,8 @@ export class ReceiveDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) receiptDate?: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => ReceiptLineDto) lines!: ReceiptLineDto[];
+  /** Son alış fiyatından sapma uyarısı görüldü (409 `PRICE_DEVIATION` sonrası yineleme). */
+  @IsOptional() @IsBoolean() confirmPriceDeviation?: boolean;
 }
 
 export class MatchDto {

@@ -240,6 +240,36 @@ describe('sipariş ayrıntısı', () => {
     expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
   });
 
+  it('k4-muhasebe C6: teslimde fiyat son alıştan saparsa satırlar gösterilir, onay kutusuyla yeniden kaydedilir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const message = '1 satırda fiyat son alış fiyatından %20 ya da daha fazla sapıyor; kontrol edip onaylayın.';
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        'POST /purchasing/orders/o-1/receipts': (req: { body: { confirmPriceDeviation?: boolean } }) =>
+          req.body.confirmPriceDeviation
+            ? { ...order({ status: 'RECEIVED' }), receipt: { id: 'r-1', stockEntryId: 'e-1', stockSkipped: false } }
+            : reply(409, { statusCode: 409, code: 'PRICE_DEVIATION', message, deviations: [{ line: 0, productId: 'p-sut', name: 'Süt', unit: 'adet', lastCost: 300, newCost: 450, pct: 50 }] }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    const box = await within(recv).findByRole('group', { name: 'Fiyat sapması' });
+    expect(box).toHaveTextContent(message);
+    expect(within(box).getByRole('list', { name: 'Sapan satırlar' })).toHaveTextContent('Süt');
+    const save = within(recv).getByRole('button', { name: 'Teslimi kaydet' });
+    expect(save).toBeDisabled();
+    await user.click(within(box).getByRole('checkbox', { name: 'Fiyatlar doğru; sapmayı gördüm, teslimi kaydet' }));
+    await user.click(save);
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(2));
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[0].body).not.toHaveProperty('confirmPriceDeviation');
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[1].body).toMatchObject({ confirmPriceDeviation: true });
+    expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
+  });
+
   it('dört göz: sınır üstü sipariş önceden uyarır, sunucu reddederse nedenini gösterir', async () => {
     const user = userEvent.setup({ delay: null });
     const message = 'Tutar onay sınırının üstünde; siparişi açan kişi onaylayamaz. Başka bir yetkili onaylamalı.';
