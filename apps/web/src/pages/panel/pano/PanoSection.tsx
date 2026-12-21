@@ -30,6 +30,7 @@ import { useStockOverview } from '../../../lib/stock';
 import { BranchSelect } from '../BranchFilter';
 import { navFor } from '../PanelLayout';
 import { PanoShortcuts } from './PanoShortcuts';
+import { MemberBirthdaysCard } from '../loyalty/LoyaltyBirthday';
 
 const PRESET_BUTTONS: { key: Exclude<PanoPreset, 'custom'>; label: string }[] = [
   { key: 'today', label: 'Bugün' },
@@ -505,6 +506,11 @@ function PeriodContent() {
         {can(access, 'PERSONNEL_VIEW') && (
           <Card>
             <BirthdaysCard branchId={branchId} />
+          </Card>
+        )}
+        {moduleOn(access, 'LOYALTY') && can(access, 'LOYALTY_MANAGE') && (
+          <Card>
+            <MemberBirthdaysCard />
           </Card>
         )}
         <Card>
