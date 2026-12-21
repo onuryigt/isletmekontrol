@@ -44,3 +44,14 @@ ALTER TABLE "channel_settlements" ADD CONSTRAINT "channel_settlements_account_id
 ALTER TABLE "channel_settlements" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "channel_settlements" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON "channel_settlements" USING (account_id = app_current_account_id()) WITH CHECK (account_id = app_current_account_id());
+
+-- 4) report_deliveries değiştirilemez: teslim kaydı yazıldıktan sonra
+--    güncellenemez (abonelik silinince satırlar yine de silinir).
+CREATE OR REPLACE FUNCTION report_deliveries_immutable() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'Teslim kaydı değiştirilemez.' USING ERRCODE = 'check_violation';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER report_deliveries_no_update BEFORE UPDATE ON "report_deliveries"
+  FOR EACH ROW EXECUTE FUNCTION report_deliveries_immutable();

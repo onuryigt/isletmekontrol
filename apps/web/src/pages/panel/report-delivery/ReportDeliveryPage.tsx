@@ -254,7 +254,7 @@ function SubscriptionsTab() {
   const toggle = useAccountMutation((a, v: { id: string; active: boolean }) => a.patch(`/report-subscriptions/${v.id}/active`, { active: v.active }), [REPORT_SUBS_KEY]);
   const remove = useAccountMutation((a, id: string) => a.delete(`/report-subscriptions/${id}`), [REPORT_SUBS_KEY]);
   const test = useAccountMutation(
-    (a, id: string) => a.post<{ results: { status: string }[] }>(`/report-subscriptions/${id}/test`),
+    (a, id: string) => a.post<{ results: { recipient: string; status: string; error: string | null }[] }>(`/report-subscriptions/${id}/test`),
     [REPORT_SUBS_KEY],
   );
 
@@ -269,10 +269,14 @@ function SubscriptionsTab() {
     test.mutate(s.id, {
       onSuccess: (r) => {
         const sent = r.results.filter((x) => x.status === 'SENT').length;
+        // Alıcı başına neden: atlanan ya da gönderilemeyen her alıcı adıyla ve nedeniyle yazılır.
+        const reasons = r.results
+          .filter((x) => x.status !== 'SENT')
+          .map((x) => `${x.recipient}: ${x.status === 'SKIPPED' ? 'atlandı' : 'gönderilemedi'}${x.error ? ` (${x.error})` : ''}`);
         setNotice(
           sent === r.results.length
             ? { severity: 'success', text: `Deneme e-postası ${sent} alıcıya gönderildi.` }
-            : { severity: 'warning', text: `Deneme e-postası ${r.results.length} alıcıdan ${sent} kişiye gitti. Ayrıntı teslim kaydında.` },
+            : { severity: 'warning', text: `Deneme e-postası ${r.results.length} alıcıdan ${sent} kişiye gitti. ${reasons.join('; ')}.` },
         );
       },
     });
@@ -380,8 +384,8 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 function toDraft(s: ReportSubscription | null): SubscriptionDraft {
   return s
-    ? { name: s.name, sections: s.sections, frequency: s.frequency, weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone, businessId: s.businessId, branchId: s.branchId, memberIds: s.memberIds, emails: s.emails, active: s.active }
-    : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true };
+    ? { name: s.name, sections: s.sections, frequency: s.frequency, weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone, businessId: s.businessId, branchId: s.branchId, memberIds: s.memberIds, emails: s.emails, active: s.active, attachXlsx: s.attachXlsx ?? true }
+    : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true, attachXlsx: true };
 }
 
 function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription | null; onClose(): void }) {
@@ -524,6 +528,10 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
             </Typography>
           )}
           <FormControlLabel control={<Switch checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />} label="Etkin" />
+          <FormControlLabel
+            control={<Switch checked={draft.attachXlsx !== false} onChange={(e) => setDraft({ ...draft, attachXlsx: e.target.checked })} />}
+            label="Özeti Excel (XLSX) eki olarak da gönder"
+          />
           {errors.length > 0 && <Alert severity="info">{errors.join(' ')}</Alert>}
           <ErrorAlert error={save.error} onRetry={() => save.reset()} />
           <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />
@@ -552,6 +560,11 @@ function PreviewBody({ preview }: { preview: DigestPreview }) {
         Konu
       </Typography>
       <Typography sx={{ fontWeight: 600, mb: 1, overflowWrap: 'anywhere' }}>{preview.subject}</Typography>
+      {preview.attachment && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+          Ek: {preview.attachment.filename} ({Math.max(1, Math.round(preview.attachment.bytes / 1024))} KB)
+        </Typography>
+      )}
       {preview.sendAt && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           Gönderim: {fmtDateTime(preview.sendAt)}

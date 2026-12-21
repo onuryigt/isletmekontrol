@@ -91,6 +91,7 @@ import { freshnessLabel } from '../../../lib/reportShortcuts';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
 import { RoyaltyRatesDialog } from './RoyaltyRatesDialog';
+import { ChannelSettlementsDialog } from './ChannelSettlementsDialog';
 import { ReceiptDetailDialog } from '../ReceiptDetail';
 
 const PRINT_ID = 'sales-report-print';
@@ -566,6 +567,7 @@ export function SalesReportPage() {
   const options = useSalesReportOptions(optionQs, needsOptions);
   const [saleId, setSaleId] = useState<string | null>(null);
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
+  const [settleOpen, setSettleOpen] = useState(false);
   const access = useAccess();
 
   const set: Setter = (patch) => {
@@ -640,6 +642,9 @@ export function SalesReportPage() {
         <Stack direction="row" spacing={1} alignItems="flex-start" useFlexGap flexWrap="wrap">
           {(slug === 'items' || slug === 'price-changes') && <Button size="small" startIcon={<TourIcon/>}
             onClick={() => startTour(slug === 'items' ? 'kalem-dokumu' : 'fiyat-degisiklikleri')}>Rehber · 1 dk</Button>}
+          {slug === 'channels' && data?.range && <Button size="small" variant="outlined" onClick={() => setSettleOpen(true)}>
+            {can(access.data, 'SALES_MANAGE') ? 'Hakediş gir' : 'Hakedişler'}
+          </Button>}
           {slug === 'royalty' && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setRoyaltyOpen(true)}>
             {can(access.data, 'SALES_MANAGE') ? 'Oranları düzenle' : 'Oranları gör'}
           </Button>}
@@ -767,6 +772,15 @@ export function SalesReportPage() {
       )}
       {saleId && <ReceiptDetailDialog saleId={saleId} onClose={() => setSaleId(null)} />}
       {royaltyOpen && <RoyaltyRatesDialog open onClose={() => setRoyaltyOpen(false)} />}
+      {settleOpen && data?.range && (
+        <ChannelSettlementsDialog
+          open
+          onClose={() => setSettleOpen(false)}
+          range={{ from: data.range.fromDay, to: data.range.toDay }}
+          platforms={[...new Set((data.sections?.[0]?.rows ?? []).filter((r) => r.type === 'Pazaryeri').map((r) => String(r.label)))]}
+          canManage={can(access.data, 'SALES_MANAGE')}
+        />
+      )}
     </Box>
   );
 }
