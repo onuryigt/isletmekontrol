@@ -101,7 +101,7 @@ export class PosCatalogToolsService {
         if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
       } else this.assertBusiness(access, item.businessId);
       const at = this.future(dto.effectiveFrom, now)!;
-      const clash = await tx.posMenuPriceSchedule.findFirst({ where: { itemId, branchId: dto.branchId ?? null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, select: { id: true } });
+      const clash = await tx.posMenuPriceSchedule.findFirst({ where: { itemId, branchId: dto.branchId ?? null, channel: null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, select: { id: true } });
       if (clash) throw bad('POS_SCHEDULE_DUPLICATE', 'Bu ürüne aynı an için bekleyen bir fiyat zaten var; önce onu iptal edin.');
       const a = await this.actor(tx, access, item.businessId);
       const row = await tx.posMenuPriceSchedule.create({
@@ -190,7 +190,7 @@ export class PosCatalogToolsService {
         if (at) {
           // Aynı an için bekleyen varsayılan fiyat varsa yenisi onun yerine geçer.
           const replaced = await tx.posMenuPriceSchedule.updateManyAndReturn({
-            where: { itemId: item.id, branchId: null, effectiveFrom: at, appliedAt: null, cancelledAt: null },
+            where: { itemId: item.id, branchId: null, channel: null, effectiveFrom: at, appliedAt: null, cancelledAt: null },
             data: { cancelledAt: now }, select: { id: true },
           });
           if (replaced.length) entry.replacedIds = replaced.map((r) => r.id);

@@ -1,7 +1,8 @@
 /**
  * Tam katalog dışa aktarımı (xlsx/csv).
  *
- * "Ürünler" sayfası her ürün için üst/alt kategori, ad, kod, asıl ve ek
+ * "Ürünler" sayfası her ürün için üst/alt kategori (alt kategori çok
+ * seviyede "Alt > Alt2" yolu), ad, kod, asıl ve ek
  * barkodlar, birim, fiyat, KDV, tür, satış durumu, satış ekranında
  * görünürlük, arşiv durumu, seçim grupları, şube fiyatları ve kanal (ör.
  * paket) fiyatlarını yazar. Başlıkları "Yeni ürünleri içe al" tanır: dosya
@@ -17,12 +18,16 @@ import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx } from '../timesheet/xlsx';
 import { CatalogExportQueryDto } from './catalog-import.dto';
 import { applyDuePrices } from './price-schedule';
+import { allergenName } from './allergens';
+import { ancestors, flattenTree } from './menu-tree';
 
 const PERM = 'POS_MANAGE';
 
 const CHANNEL_LABEL: Record<string, string> = { DELIVERY: 'paket', TAKEAWAY: 'gel al', DINE_IN: 'salon' };
 const yesNo = (v: boolean) => (v ? 'Evet' : 'Hayır');
 const unitText = (u: string) => (u === 'KG' ? 'kg' : u === 'LODGING' ? 'gece' : 'adet');
+/** menu2: dosyada alt kategori yolu ayracı (içe aktarma "›" ve ">" ikisini de okur). */
+const EXPORT_SEPARATOR = ' > ';
 const money = (k: number | null | undefined) => (k === null || k === undefined ? null : k / 100);
 
 export function catalogFileBase(name: string) {
@@ -52,7 +57,7 @@ export class PosCatalogExportService {
       await applyDuePrices(tx, access.accountId, q.businessId);
       const archived = withArchived ? {} : { archivedAt: null };
       const [cats, items, groups, branches] = await Promise.all([
-        tx.posMenuCategory.findMany({ where: { businessId: q.businessId, ...archived }, select: { id: true, name: true, parentId: true, sortOrder: true, showOnPos: true, archivedAt: true } }),
+        tx.posMenuCategory.findMany({ where: { businessId: q.businessId, ...archived }, select: { id: true, name: true, parentId: true, sortOrder: true, showOnPos: true, archivedAt: true, showOnQr: true, showOnKiosk: true, courseNo: true } }),
         tx.posMenuItem.findMany({
           where: { businessId: q.businessId, ...archived },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -78,17 +83,20 @@ export class PosCatalogExportService {
 
       const catOf = new Map(cats.map((c) => [c.id, c]));
       const groupName = new Map(groups.map((g) => [g.id, g.name]));
+      // menu2: çok seviyeli ağaç. "Üst kategori" kök, "Alt kategori" kökün altındaki yol
+      // ("Alt > Alt2"); iki seviyeli dosyalar eskisiyle aynı kalır, içe aktarma ikisini de okur.
+      const flat = flattenTree(cats.slice().sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'tr')));
+      const rank = new Map(flat.map((f, n) => [f.category.id, n]));
       const place = (id: string | null) => {
         const c = id ? catOf.get(id) : undefined;
         if (!c) return { root: '', sub: '', order: [Number.MAX_SAFE_INTEGER, 0], visible: true };
-        const p = c.parentId ? catOf.get(c.parentId) : undefined;
-        return p
-          ? { root: p.name, sub: c.name, order: [p.sortOrder, c.sortOrder + 1], visible: p.showOnPos && c.showOnPos }
-          : { root: c.name, sub: '', order: [c.sortOrder, 0], visible: c.showOnPos };
+        const chain = [...ancestors(cats, c.id), c];
+        return { root: chain[0].name, sub: chain.slice(1).map((x) => x.name).join(EXPORT_SEPARATOR), order: [rank.get(c.id) ?? 0, 0], visible: chain.every((x) => x.showOnPos) };
       };
       const rows = items
         .map((i, idx) => ({ i, idx, p: place(i.menuCategoryId) }))
         .sort((x, y) => x.p.order[0] - y.p.order[0] || x.p.order[1] - y.p.order[1] || x.idx - y.idx);
+      const allergenText = (codes: string[]) => codes.map(allergenName).join(', ');
 
       type Row = (typeof rows)[number];
       const columns: CsvColumn<Row>[] = [
@@ -107,7 +115,14 @@ export class PosCatalogExportService {
         { header: 'Satış ekranında görünür', value: (r) => yesNo(r.p.visible) },
         { header: 'Arşivde', value: (r) => yesNo(!!r.i.archivedAt) },
         { header: 'Seçim grupları', value: (r) => r.i.optionGroups.map((g) => groupName.get(g.groupId)).filter(Boolean).join(', ') },
+        // menu2
+        { header: 'Açıklama', value: (r) => r.i.description ?? '' },
+        { header: 'Alerjenler', value: (r) => allergenText(r.i.allergens) },
+        { header: 'Kalori (kcal)', value: (r) => r.i.calories },
+        { header: 'Servis sırası', value: (r) => r.i.courseNo },
+        { header: 'Favori', value: (r) => yesNo(r.i.favorite) },
       ];
+      const FIXED = columns.length;
       for (const b of visible) {
         columns.push({ header: `${b.name} fiyatı (TL)`, value: (r) => money(r.i.prices.find((p) => p.branchId === b.id)?.price) });
         columns.push({ header: `${b.name} satışta`, value: (r) => yesNo(r.i.prices.find((p) => p.branchId === b.id)?.available ?? true) });
@@ -126,8 +141,8 @@ export class PosCatalogExportService {
         .sort((x, y) => x.p.order[0] - y.p.order[0] || x.p.order[1] - y.p.order[1]);
       const count = (id: string) => items.filter((i) => i.menuCategoryId === id && !i.archivedAt).length;
       const catCells: (string | number | null)[][] = [
-        ['Üst kategori', 'Alt kategori', 'Sıra', 'Satış ekranında', 'Arşivde', 'Ürün sayısı', 'Kimlik'],
-        ...catRows.map(({ c, p }) => [p.root, p.sub, c.sortOrder, c.showOnPos ? 'Görünür' : 'Gizli', yesNo(!!c.archivedAt), count(c.id), c.id]),
+        ['Üst kategori', 'Alt kategori', 'Sıra', 'Satış ekranında', 'Arşivde', 'Ürün sayısı', 'Kimlik', 'Seviye', 'QR menüde', 'Kioskta', 'Servis sırası'],
+        ...catRows.map(({ c, p }) => [p.root, p.sub, c.sortOrder, c.showOnPos ? 'Görünür' : 'Gizli', yesNo(!!c.archivedAt), count(c.id), c.id, ancestors(cats, c.id).length + 1, c.showOnQr ? 'Görünür' : 'Gizli', c.showOnKiosk ? 'Görünür' : 'Gizli', c.courseNo]),
       ];
       const groupCells: (string | number | null)[][] = [['Grup', 'Soru', 'Tür', 'En az seçim', 'En çok seçim', 'Seçenek', 'Ek fiyat (TL)', 'Varsayılan', 'Satışta', 'Barkod', 'Arşivde']];
       for (const g of groups) {
@@ -136,8 +151,8 @@ export class PosCatalogExportService {
         for (const o of g.options) groupCells.push([...head, o.name, money(o.priceDelta), yesNo(o.isDefault), yesNo(o.active), o.barcode ?? '', yesNo(!!(g.archivedAt || o.archivedAt))]);
       }
       const body = buildXlsx([
-        { name: 'Ürünler', rows: productCells, widths: [38, 24, 24, 36, 10, 16, 24, 8, 12, 8, 8, 9, 12, 9, 30, ...columns.slice(15).map(() => 16)] },
-        { name: 'Kategoriler', rows: catCells, widths: [28, 28, 8, 14, 9, 11, 38] },
+        { name: 'Ürünler', rows: productCells, widths: [38, 24, 24, 36, 10, 16, 24, 8, 12, 8, 8, 9, 12, 9, 30, 40, 30, 12, 12, 8, ...columns.slice(FIXED).map(() => 16)] },
+        { name: 'Kategoriler', rows: catCells, widths: [28, 36, 8, 14, 9, 11, 38, 8, 11, 11, 12] },
         { name: 'Seçim grupları', rows: groupCells, widths: [28, 32, 11, 11, 11, 28, 12, 11, 9, 16, 9] },
       ]);
       return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: body as Buffer | string };

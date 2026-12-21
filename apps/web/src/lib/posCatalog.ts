@@ -5,6 +5,7 @@
  */
 import { lineTotal, type MenuCategory, type SaleUnit } from './pos';
 import type { Cell, Table } from './sheet';
+import { categoryPath, descendants, MAX_CATEGORY_DEPTH, subtreeHeight } from './menuTree';
 
 // ---- Satış birimi ve miktar ----
 
@@ -210,17 +211,40 @@ export function priceImportRows(table: Table, m: Partial<Record<PriceColumn, num
 
 // ---- Kategori ağacı ----
 
-/** Kök kategoriler sırasıyla, her birinin altında alt kategorileri (tek seviye). Üstü olmayan alt kategori köke çıkar. */
-export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder'>>(cats: T[]): { category: T; depth: 0 | 1 }[] {
+/**
+ * Kök kategoriler sırasıyla, her birinin altında alt kategorileri (menu2: en
+ * çok 5 seviye, derinlik öncelikli). `depth` 0'dan başlar (kök = 0). Üstü
+ * olmayan alt kategori köke çıkar; döngüdeki kategori de sona kök olarak eklenir.
+ */
+export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder'>>(cats: T[]): { category: T; depth: number }[] {
   const ids = new Set(cats.map((c) => c.id));
-  const bySort = (a: T, b: T) => a.sortOrder - b.sortOrder;
-  const roots = cats.filter((c) => !c.parentId || !ids.has(c.parentId)).sort(bySort);
-  const out: { category: T; depth: 0 | 1 }[] = [];
-  for (const r of roots) {
-    out.push({ category: r, depth: 0 });
-    for (const c of cats.filter((x) => x.parentId === r.id).sort(bySort)) out.push({ category: c, depth: 1 });
-  }
+  const sorted = [...cats].sort((a, b) => a.sortOrder - b.sortOrder);
+  const out: { category: T; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (pid: string | null, depth: number) => {
+    for (const c of sorted) {
+      const p = c.parentId && ids.has(c.parentId) ? c.parentId : null;
+      if (p !== pid || seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push({ category: c, depth });
+      walk(c.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  for (const c of sorted) if (!seen.has(c.id)) out.push({ category: c, depth: 0 });
   return out;
+}
+
+/**
+ * menu2: üst kategori seçenekleri — tam yol ("Ana › Alt › Alt2"), kategorinin
+ * kendisi ve alt ağacı çıkarılır; altına koyunca 5 seviyeyi aşacaklar `disabled`.
+ */
+export function parentChoices<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder' | 'name' | 'archived'>>(cats: T[], selfId: string | null): { id: string; label: string; depth: number; disabled: boolean }[] {
+  const own = selfId ? new Set([selfId, ...descendants(cats, selfId).map((c) => c.id)]) : new Set<string>();
+  const height = selfId ? subtreeHeight(cats, selfId) : 1;
+  return categoryTree(cats.filter((c) => !c.archived))
+    .filter(({ category }) => !own.has(category.id))
+    .map(({ category, depth }) => ({ id: category.id, label: categoryPath(cats, category.id), depth, disabled: depth + 1 + height > MAX_CATEGORY_DEPTH }));
 }
 
 // ---- Diller ----
