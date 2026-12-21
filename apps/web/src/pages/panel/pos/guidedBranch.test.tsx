@@ -171,4 +171,40 @@ describe('Paket ve QR sekmelerinde şube', () => {
     await goTo(api, 'Kanal fiyatları', 'fiyatlar', expected);
     await goTo(api, 'Geri bildirim formları', 'formlar', expected);
   });
+
+  it('menüden girilince geri tuşu seçicide değiştirilen şubeyi eskisine döndürmez', async () => {
+    writeSharedBranch(ACCOUNT_ID, BRANCH_ID);
+    const { api } = open(PAGE + 'menu');
+    expect(await picker()).toHaveTextContent('Merkez');
+    const first = { search: '', id: BRANCH_ID, other: SECOND };
+    await goTo(api, 'Kanal fiyatları', 'fiyatlar', first);
+    await goTo(api, 'Geçmiş siparişler', 'gecmis', first);
+    await userEvent.click(await picker());
+    await userEvent.click(screen.getByRole('option', { name: /Bahçe/ }));
+    await waitFor(() => expect(callsTo(api, SECOND).length).toBeGreaterThan(0));
+    const before = api.calls.length;
+    await userEvent.click(screen.getByTestId('location'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(PAGE + 'fiyatlar'));
+    expect(await picker()).toHaveTextContent('Bahçe');
+    const fresh = { get calls() { return api.calls.slice(before); } };
+    await waitFor(() => expect(callsTo(fresh, SECOND).length).toBeGreaterThan(0));
+    expect(callsTo(fresh, BRANCH_ID)).toEqual([]);
+  });
+
+  it.each(['?sube=', '?sube=bozuk', '?sube=' + LOST])('bozuk bağlantı (%s) ilk şubeyi değil hatırlanan şubeyi açar', async search => {
+    writeSharedBranch(ACCOUNT_ID, SECOND);
+    const { api } = open(QR + search);
+    expect(await picker()).toHaveTextContent('Bahçe');
+    await waitFor(() => expect(callsTo(api, SECOND).length).toBeGreaterThan(0));
+    expect(callsTo(api, BRANCH_ID)).toEqual([]);
+  });
+});
+
+describe('Terminaller sayfasında geçersiz rehber bağlantısı', () => {
+  it('şube seçilmeden terminal ve ayar istemez', async () => {
+    writeSharedBranch(ACCOUNT_ID, BRANCH_ID);
+    const { api } = open('/panel/satis-ekrani/terminaller' + link(LOST, BUSINESS_ID));
+    expect(await screen.findByText('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')).toBeInTheDocument();
+    expect(api.calls.filter(c => /^\/pos\/(terminals|settings)/.test(c.path))).toEqual([]);
+  });
 });

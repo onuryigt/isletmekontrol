@@ -292,6 +292,19 @@ describe('Önerilen işletme adı', () => {
     expect(await saved(api, guide)).toMatchObject({ name: 'Elle Yazılan', sector: 'Pastane' });
   });
 
+  it('elle yazılıp kaydedilen ad, adım yeniden açılınca da öneriyle değişmez', async () => {
+    const { api, guide } = await openGuide(named);
+    await toBusiness(guide);
+    typeName(guide, 'Elle Yazılan');
+    await saved(api, guide);
+    await toBusiness(guide);
+    const shown = (nameField(guide) as HTMLInputElement).value;
+    await userEvent.click(await ask(guide, text));
+    expect(shown).not.toBe('Kıyı Kahve');
+    expect(nameField(guide)).toHaveValue(shown);
+    expect(guide.getByText('Öneri · Kıyı Kahve')).toBeInTheDocument();
+  });
+
   it('önerilen ad ayrıca uygulanabilir; uygulamak kaydetmez', async () => {
     const { api, guide } = await openGuide(named);
     await toBusiness(guide);
