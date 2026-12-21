@@ -115,6 +115,26 @@ describe('kurulumda toplu davet', () => {
     expect(api.find('POST', '/invitations')).toHaveLength(0);
   });
 
+  it('süresi dolan davet kişiyi engellemez, süren davet engeller', async () => {
+    const { api } = open({
+      'GET /invitations': [{ email: 'ali@ornek.com', expired: true }, { email: 'ece@ornek.com', expired: false }],
+      'POST /invitations': ({ body }: FakeRequest) => ({ id: 'yeni', email: body.email, token: 'tkn', emailed: true }),
+    });
+    await preview('Ali garson ali@ornek.com ve Ece kasiyer ece@ornek.com');
+    const [ali, ece] = screen.getAllByLabelText('E-posta');
+    await waitFor(() => expect(ece).toHaveAccessibleDescription('Bu adres zaten üye veya davetli.'));
+    expect(ali).toBeValid();
+    expect(ali).not.toHaveAccessibleDescription();
+    const confirm = screen.getByRole('checkbox');
+    expect(confirm).toBeDisabled();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Kaldır' })[1]);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await userEvent.click(confirm);
+    await userEvent.click(screen.getByRole('button', { name: '1 daveti gönder' }));
+    expect(await screen.findByText('Davet e-posta gönderimi için hazırlandı.')).toBeInTheDocument();
+    expect(api.find('POST', '/invitations').map((c) => c.body.email)).toEqual(['ali@ornek.com']);
+  });
+
   it('şube atanmamışsa veya e-posta doğrulanmamışsa davet adımı açılmaz', async () => {
     const { api } = open({ 'GET /onboarding': { emailVerified: false, branch: null } });
     await waitFor(() => expect(api.find('GET', '/onboarding')).toHaveLength(1));
