@@ -7059,6 +7059,8 @@ model LoyaltyMember {
   consentAt      DateTime  @map("consent_at")
   /// k4-sadakat: ticari ileti (kutlama) için iletişim izni. Boş: izin yok.
   contactConsentAt DateTime? @map("contact_consent_at")
+  /// k5-kapanis: iletişim izninin kaynağı (PANEL: işletme girdi, MEMBER: üye kendi kart ekranından). İzin yoksa boş.
+  contactConsentSource String? @map("contact_consent_source")
   /// Müşteri cari kartı (Gider ve kasa açıksa).
   partyId        String?   @map("party_id") @db.Uuid
   /// Damga sayısı ya da puan (kuruş).
