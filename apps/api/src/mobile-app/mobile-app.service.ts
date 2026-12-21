@@ -378,11 +378,12 @@ export class MobileAppService {
     if (!Number.isInteger(dto.amount) || dto.amount < 100 || dto.amount > 5_000_000) throw new BadRequestException('Tutar 1 TL ile 50.000 TL arasında olmalı.');
     const ctx = await this.member(raw, async (_, { member }) => member);
     const result = await this.pay.charge({ amount: dto.amount, reference: ctx.id });
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const row = await tx.mobilePayment.create({ data: { accountId: ctx.accountId, businessId: ctx.businessId, memberId: ctx.id, amount: dto.amount, note: dto.note?.trim().slice(0, 140) || null, provider: this.pay.driver, providerRef: result.reference ?? null, status: result.ok ? 'PAID' : 'FAILED' } });
-      if (!result.ok) throw new ConflictException({ statusCode: 409, code: 'PAYMENT_FAILED', message: result.error ?? 'Ödeme alınamadı.' });
-      return { id: row.id, status: row.status, provider: row.provider };
-    });
+    // Reddedilen ödeme de kayda geçer: kayıt yazıldıktan sonra hata döner.
+    const row = await this.db.run({ accountId: ctx.accountId }, (tx) =>
+      tx.mobilePayment.create({ data: { accountId: ctx.accountId, businessId: ctx.businessId, memberId: ctx.id, amount: dto.amount, note: dto.note?.trim().slice(0, 140) || null, provider: this.pay.driver, providerRef: result.reference ?? null, status: result.ok ? 'PAID' : 'FAILED' } }),
+    );
+    if (!result.ok) throw new ConflictException({ statusCode: 409, code: 'PAYMENT_FAILED', message: result.error ?? 'Ödeme alınamadı.' });
+    return { id: row.id, status: row.status, provider: row.provider };
   }
 
   // ---------- Bildirim gönderimi ----------
