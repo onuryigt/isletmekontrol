@@ -665,7 +665,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
-        <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
+        <Tooltip disableInteractive placement="top" title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>

@@ -1,5 +1,6 @@
 import { Alert, Box, Button, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { NotificationPreferences } from '../../api/types';
@@ -46,7 +47,7 @@ function Facts({ question, qs, from, to, branch }: { question: Question; qs: str
   // Önceki tarih aralığının verisini yeni soru veya tarihin altında asla göstermeyin.
   const result = useQuery({
     queryKey: ['assistant-report', accountId, question.slug, qs], enabled: !!accountId, gcTime: 0,
-    queryFn: () => api.get<SalesReport>('/sales-reports/' + question.slug + '?' + qs),
+    queryFn: () => api.get<SalesReport & { currency?: string | null }>('/sales-reports/' + question.slug + '?' + qs),
   });
   if (result.error) return <ErrorAlert error={result.error} onRetry={() => void result.refetch()} />;
   if (result.isFetching || result.isPending) return <Loading rows={3} />;
@@ -57,7 +58,8 @@ function Facts({ question, qs, from, to, branch }: { question: Question; qs: str
   }
   const cards = question.cards.flatMap(key => (r.cards ?? []).filter(c => c.key === key));
   const cols = question.columns.flatMap(key => r.columns.filter(c => c.key === key));
-  const currency = branch.currency?.toUpperCase();
+  // Eski sunucu yanıtlarken şube ayarını kullan. Satışın kayıtlı birimi önceliklidir.
+  const currency = (r.currency ?? branch.currency)?.toUpperCase();
   const display: typeof cellText = (kind, value, rowKind) => {
     if ((kind === 'rowkind' ? rowKind : kind) === 'money' && typeof value === 'number' && currency && /^[A-Z]{3}$/.test(currency)) {
       return numberFormat({ style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
@@ -133,7 +135,7 @@ export type ReportSelection = { title: string; branchId: string; period: string;
 
 function isDay(value: string) {
   const ms = Date.parse(value);
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+  return value >= '2000-01-01' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
 }
 
 function checkDates({ from, to }: Dates, today: string, cap: number) {
@@ -148,15 +150,18 @@ export function ReportAnswer({ question, branches, selection, update, back, clos
   question: Question; branches: Branch[]; selection: ReportSelection;
   update(next: ReportSelection): void; back(): void; close(): void;
 }) {
+  const issueId = useId();
   const branch = branches.find(b => b.id === selection.branchId);
   const { cap } = reportPeriodLimits(question.slug, new URLSearchParams(question.params));
   const presets = datePresets(branch ? businessDate(branch) : undefined);
   const today = presets.find(p => p.key === 'today')!.to;
   const options = presets.filter(p => Date.parse(p.to) - Date.parse(p.from) < cap * 86400000);
   const custom = selection.period === 'custom';
+  // Ay sınırında üç takvim ayı raporun izin verdiği gün sayısını aşabilir.
+  const period = custom || options.some(p => p.key === selection.period) ? selection.period : (question.period ?? 'month');
   const draft = selection.draft ?? { from: today, to: today };
   const issue = custom ? checkDates(draft, today, cap) : '';
-  const range = custom ? (selection.applied && !issue ? draft : undefined) : options.find(p => p.key === selection.period);
+  const range = custom ? (selection.applied && !issue ? draft : undefined) : options.find(p => p.key === period);
   // Özel tarih düzenlenirken eski rakamlar ve eski rapora giden bağlantı gizlenir.
   const qs = branch && range ? reportQs({ ...question.params, branchId: branch.id, from: range.from, to: range.to }) : '';
   const setDate = (key: keyof Dates, value: string) =>
@@ -167,10 +172,10 @@ export function ReportAnswer({ question, branches, selection, update, back, clos
       <DialogContent dividers>
         <Stack spacing={1.5}>
           <TextField select size="small" label={t('Şube')} value={branch?.id ?? ''}
-            disabled={!!branch && branches.length === 1} onChange={e => update({ ...selection, branchId: e.target.value, applied: false })}>
+            disabled={!!branch && branches.length === 1} onChange={e => update({ ...selection, period, branchId: e.target.value, applied: false })}>
             {branches.map(b => <MenuItem key={b.id} value={b.id}>{b.businessName} · {b.name}</MenuItem>)}
           </TextField>
-          <TextField select disabled={!branch} size="small" label={t('Tarih aralığı')} value={selection.period}
+          <TextField select disabled={!branch} size="small" label={t('Tarih aralığı')} value={period}
             onChange={e => update({ ...selection, period: e.target.value, applied: false,
               draft: range ? { from: range.from, to: range.to } : draft })}
             helperText={branch && !custom && range && fmtDate(range.from) + ' – ' + fmtDate(range.to)}>
@@ -183,15 +188,21 @@ export function ReportAnswer({ question, branches, selection, update, back, clos
                 {(['from', 'to'] as const).map(key => (
                   <TextField key={key} type="date" size="small" fullWidth label={key === 'from' ? t('Başlangıç') : t('Bitiş')}
                     value={draft[key]} onChange={e => setDate(key, e.target.value)}
-                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today } }} />
+                    error={!!issue && (!isDay(draft[key]) || (isDay(draft.from) && isDay(draft.to)))}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: {
+                      min: '2000-01-01', max: today, 'aria-describedby': issue ? issueId : undefined,
+                    } }} />
                 ))}
               </Stack>
-              {issue ? <Typography variant="body2" color="error" role="alert">{issue}</Typography> :
+              {issue ? <Typography id={issueId} variant="body2" color="error" role="alert">{issue}</Typography> :
                 <Typography variant="body2" color="text.secondary" aria-live="polite">
                   {fmtDate(draft.from)} – {fmtDate(draft.to)}
                 </Typography>}
-              {!range && <Button variant="contained" sx={{ minHeight: 44 }} disabled={!!issue}
-                onClick={() => update({ ...selection, applied: true })}>{t('Uygula')}</Button>}
+              <Button variant={range ? 'outlined' : 'contained'} sx={{ minHeight: 44 }} disabled={!!issue}
+                aria-disabled={!!range || !!issue}
+                onClick={() => { if (!issue && !range) update({ ...selection, applied: true }); }}>
+                {t('Uygula')}
+              </Button>
             </Stack>
           )}
           {branch && range && <Facts key={qs} question={question} qs={qs} from={range.from} to={range.to} branch={branch} />}
