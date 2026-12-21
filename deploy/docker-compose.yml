@@ -118,6 +118,8 @@ services:
       ACCOUNTING_TRANSFER_INTERVAL_MINUTES: ${ACCOUNTING_TRANSFER_INTERVAL_MINUTES:-60}
       # Yazdırma kuyruğu adımı (milisaniye; kod varsayılanı 2000; 0 kapalı).
       PRINT_QUEUE_TICK_MS: ${PRINT_QUEUE_TICK_MS:-2000}
+      # Abonelik e-postaları ve fatura tekrar denemeleri (dakika; 0 kapalı, önerilen 15).
+      BILLING_JOBS_INTERVAL_MINUTES: ${BILLING_JOBS_INTERVAL_MINUTES:-0}
       PERSONNEL_DATA_KEY: ${PERSONNEL_DATA_KEY:-}
       PERSONNEL_FILE_MAX_MB: ${PERSONNEL_FILE_MAX_MB:-8}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
