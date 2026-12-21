@@ -7,6 +7,8 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { AccessService } from '../src/access/access.service';
+import { TeamService } from '../src/overview/team.service';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
@@ -121,34 +123,64 @@ describe('genel bakış: günün ekibi', () => {
     expect(t.next.find((x: any) => x.title === 'Soğuk oda kontrol').assigneeName).toBe('Ali Zamanında');
   });
 
-  it('bugün: henüz başlamadı, gelmedi, çalışıyor, molada', async () => {
-    const now = Date.now();
-    const T = istDay(0);
-    const iso = (ms: number) => new Date(ms).toISOString();
-    // Vardiya saatleri bugünün içinde kalsın diye şimdiye göre kısa aralıklar.
-    await shift(ali, A.branchId, iso(now - 30 * 60_000), iso(now + 30 * 60_000));
-    await shift(ayse, A.branchId, iso(now - 20 * 60_000), iso(now + 40 * 60_000));
-    await shift(berk, A.branchId, iso(now - 10 * 60_000), iso(now + 50 * 60_000));
-    await shift(deniz, A.branchId, iso(now + 5 * 60_000), iso(now + 15 * 60_000));
-    await clock(ali, A.branchId, iso(now - 31 * 60_000));
-    const rec = await clock(ayse, A.branchId, iso(now - 20 * 60_000));
+  /**
+   * `now` anında: Ali 30 dk önce başladı ve çalışıyor, Ayşe molada, Berk gelmedi, Deniz 5 dk sonra başlıyor.
+   * Saat sabit verilir; sonuç testin günün hangi saatinde koştuğuna bağlı değildir.
+   */
+  async function at(now: number) {
+    const iso = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+    await shift(ali, A.branchId, iso(-30), iso(30));
+    await shift(ayse, A.branchId, iso(-20), iso(40));
+    await shift(berk, A.branchId, iso(-10), iso(50));
+    await shift(deniz, A.branchId, iso(5), iso(15));
+    const recs = [await clock(ali, A.branchId, iso(-31), iso(40)), await clock(ayse, A.branchId, iso(-20), iso(40))].map((r) => r.body.id);
+    // Uç, sonraki günlerle çakışan açık giriş kabul etmez: çıkış yalnız sahne boyunca silinir.
+    const leaveAt = (out: string | null) => owner.query('UPDATE attendance_records SET clock_out_at = $2 WHERE id = ANY($1::uuid[])', [recs, out]);
+    await leaveAt(null);
     await owner.query(
       `INSERT INTO attendance_breaks (id, account_id, attendance_record_id, membership_id, started_at, limit_minutes, updated_at)
        VALUES (gen_random_uuid(), $1, $2, $3, $4, 15, now())`,
-      [A.accountId, rec.body.id, ayse.membershipId, new Date(now - 5 * 60_000)],
+      [A.accountId, recs[1], ayse.membershipId, iso(-5)],
     );
+    const loaded = await app.get(AccessService).load(A.userId, A.accountId);
+    if (!loaded.ok) throw new Error('Yetki yüklenemedi.');
+    const team = async (day?: string) => {
+      const res = await app.get(TeamService).team(loaded.access, { day }, new Date(now));
+      return { ...res, states: Object.fromEntries((res.shifts ?? []).map((x) => [x.personName, x.state])) };
+    };
+    const close = async () => {
+      await owner.query('UPDATE attendance_breaks SET ended_at = $2 WHERE attendance_record_id = $1', [recs[1], iso(10)]);
+      await leaveAt(iso(40));
+    };
+    return { team, close };
+  }
+
+  it('bugün: henüz başlamadı, gelmedi, çalışıyor, molada', async () => {
+    const day = istDay(3);
+    const { team, close } = await at(new Date(ist(day, '14:00')).getTime());
+    const b = await team();
+    expect(b).toMatchObject({ isToday: true, day });
+    expect(b.states).toEqual({ 'Ali Zamanında': 'WORKING', 'Ayşe Geç': 'ON_BREAK', 'Berk Gelmedi': 'NOT_ARRIVED', 'Deniz İzinli': 'UPCOMING' });
+    expect(b.counts).toMatchObject({ planned: 4, working: 2, onBreak: 1, notArrived: 1 });
+    await close();
+    // Uç, gün verilmezse şubenin saat dilimindeki bugünü açar.
+    const before = istDay(0);
     const res = await api(A).get('/overview/team').expect(200);
-    const b = res.body;
-    expect(b.isToday).toBe(true);
-    expect(b.day).toBe(T);
-    const by = (name: string) => b.shifts.find((s: any) => s.personName === name);
-    // Gece yarısına çok yakınsa vardiyalar ertesi güne kayabilir; o durumda sınama atlanır.
-    if (!by('Deniz İzinli')) return;
-    expect(by('Ali Zamanında').state).toBe('WORKING');
-    expect(by('Ayşe Geç').state).toBe('ON_BREAK');
-    expect(by('Berk Gelmedi').state).toBe('NOT_ARRIVED');
-    expect(by('Deniz İzinli').state).toBe('UPCOMING');
-    expect(b.counts).toMatchObject({ working: 2, onBreak: 1, notArrived: 1 });
+    expect(res.body.isToday).toBe(true);
+    expect([before, istDay(0)]).toContain(res.body.day);
+  });
+
+  it('gün sınırı: gece yarısından önce başlayan vardiya başladığı günde kalır', async () => {
+    const day = istDay(5);
+    const { team, close } = await at(new Date(ist(day, '00:12')).getTime());
+    const today = await team();
+    expect(today).toMatchObject({ isToday: true, day });
+    expect(today.states).toEqual({ 'Berk Gelmedi': 'NOT_ARRIVED', 'Deniz İzinli': 'UPCOMING' });
+    expect(today.unplanned).toEqual([]);
+    const previous = await team(istDay(6));
+    expect(previous.isToday).toBe(false);
+    expect(previous.states).toEqual({ 'Ali Zamanında': 'WORKING', 'Ayşe Geç': 'ON_BREAK' });
+    await close();
   });
 
   it('şube müdürü yalnızca kendi şubesini görür; personel bu bölümü hiç almaz', async () => {
