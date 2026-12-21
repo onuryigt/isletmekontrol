@@ -14,6 +14,7 @@ import { fmtMoney } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { useFocusRing } from '../ui';
+import { CorporateCode, type CorporateLookup } from './CorporateCode';
 import { listOf } from './directCommand';
 import { payErrorText } from './paymentModel';
 
@@ -46,10 +47,15 @@ export function AccountPicker({
   api,
   amount,
   onPick,
+  onCorporate,
+  ticketId,
   onClose,
 }: {
   api: PosApi;
   amount: number;
+  /** Anlaşmalı şirket çalışanı kodu alanı; verilmezse alan görünmez. */
+  onCorporate?(r: CorporateLookup, code: string, payAmount: number, override: boolean): Promise<void>;
+  ticketId?: string | null;
   /** Seçilen cariye ödemeyi gönderir; hata fırlatırsa pencere gösterir. `override`: yetkili onayıyla limit aşımı. */
   onPick(a: PosAccount, override?: boolean): Promise<void>;
   onClose(): void;
@@ -113,6 +119,7 @@ export function AccountPicker({
             Yeni cari
           </Button>
         </Stack>
+        {onCorporate && <CorporateCode api={api} ticketId={ticketId} amount={amount} disabled={!!busy} onPay={onCorporate} />}
         {creating && <NewAccount api={api} onCreated={(acc) => {
           setCreating(false);
           setRows((r) => [acc, ...(r ?? [])]);

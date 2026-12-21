@@ -4,19 +4,20 @@
  * talepleri depo transferine dönüştürme (sevk). Miktarlar satırın birimiyle,
  * mevcutlar tedarik deposunun stok birimiyle gelir.
  */
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
 import { stockQs, type UnitFamily } from './stock';
 import { STOCK2_INVALIDATE } from './stock2';
 
-export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'SHIPPED' | 'RECEIVED';
+export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'PARTIAL' | 'SHIPPED' | 'RECEIVED';
 export type RequestRole = 'REQUESTER' | 'SUPPLIER' | 'BOTH';
 export type RequestDirection = 'IN' | 'OUT';
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
   PENDING: 'Onay bekliyor',
   APPROVED: 'Onaylandı',
+  PARTIAL: 'Kısmen sevk edildi',
   SHIPPED: 'Sevk edildi',
   RECEIVED: 'Teslim alındı',
   REJECTED: 'Reddedildi',
@@ -27,6 +28,7 @@ export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
 export const REQUEST_STATUS_COLOR: Record<RequestStatus, 'warning' | 'info' | 'primary' | 'success' | 'default' | 'error'> = {
   PENDING: 'warning',
   APPROVED: 'info',
+  PARTIAL: 'primary',
   SHIPPED: 'primary',
   RECEIVED: 'success',
   REJECTED: 'error',
@@ -84,7 +86,7 @@ export interface RequestList {
   from: string;
   to: string;
   items: RequestView[];
-  total: { count: number; pending: number; approved: number; shipped: number };
+  total: { count: number; pending: number; approved: number; partial?: number; shipped: number };
   canCreate: boolean;
   canSupply: boolean;
 }
@@ -99,6 +101,9 @@ export interface RequestLine {
   stockUnit: string;
   quantity: number;
   approvedQuantity: number | null;
+  /** Sevk edilen (satırın birimiyle) ve sevk bekleyen kalan. */
+  shippedQuantity?: number;
+  remaining?: number;
   /** Tedarik deposundaki mevcut, stok birimiyle. */
   available: number;
   note: string | null;
@@ -148,7 +153,7 @@ export interface RequestCatalog {
 }
 
 export interface ShipResult {
-  transfers: { transferId: string; transferNo: string; requests: { id: string; documentNo: string }[] }[];
+  transfers: { transferId: string; transferNo: string; requests: { id: string; documentNo: string; partial?: boolean }[] }[];
 }
 
 export interface PendingDemand {
@@ -167,6 +172,8 @@ export interface PendingDemand {
   requestIds: string[];
   branches: string[];
   neededDate: string | null;
+  /** Ürünün son alındığı tedarikçi (satın almaya geçişte varsayılan). */
+  lastSupplierId?: string | null;
 }
 
 export interface PendingDemandList {
@@ -223,6 +230,8 @@ export interface ShipBody {
   transferDate?: string;
   note?: string;
   force?: boolean;
+  /** Kısmi sevk: satır başına şimdi gönderilecek miktar (satırın birimiyle). */
+  lines?: { lineId: string; quantity: number }[];
 }
 
 /** Sayfayı açabilen izinler. */
@@ -256,6 +265,18 @@ function useQ<T>(name: string, path: string, enabled = true, keep = false) {
 }
 
 export const useProductRequests = (f: RequestFilter) => useQ<RequestList>('stock-requests', requestPaths.list(f), true, true);
+/** Birden çok talebin ayrıntısı (çoklu seçimde satır satır kısmi sevk için). */
+export function useProductRequestDetails(ids: string[], enabled = true) {
+  const { api, accountId } = useSession();
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['stock-request', accountId, requestPaths.detail(id)],
+      queryFn: () => api.get<RequestDetail>(requestPaths.detail(id)),
+      enabled: !!accountId && enabled,
+    })),
+  });
+}
+
 export const useProductRequest = (id: string | null) => useQ<RequestDetail>('stock-request', requestPaths.detail(id ?? ''), !!id);
 export const useRequestSources = (warehouseId: string) => useQ<{ items: RequestSource[] }>('stock-request-sources', requestPaths.sources(warehouseId), !!warehouseId);
 export const useRequestCatalog = (supplyWarehouseId: string) => useQ<RequestCatalog>('stock-request-catalog', requestPaths.catalog(supplyWarehouseId), !!supplyWarehouseId);
@@ -277,7 +298,7 @@ export const requestApi = {
 
 /** Seçili taleplerden sevk edilebilenler (onaylı ve `can.ship`). */
 export function shippableIds(items: RequestView[], selected: ReadonlySet<string>): string[] {
-  return items.filter((r) => selected.has(r.id) && r.status === 'APPROVED' && r.can.ship).map((r) => r.id);
+  return items.filter((r) => selected.has(r.id) && (r.status === 'APPROVED' || r.status === 'PARTIAL') && r.can.ship).map((r) => r.id);
 }
 
 /**

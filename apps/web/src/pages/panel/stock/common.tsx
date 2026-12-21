@@ -30,13 +30,16 @@ import {
   type TextFieldProps,
   Tooltip,
   Typography,
+  ListSubheader,
 } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { ColumnMapper, duplicateColumns, mappedRows, missingRequired, rememberedMapping, rememberMapping, sampleRow, type ColumnMapping, type MapCell, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { dayKey, fmtMoney } from '../../../lib/format';
+import { regionOptions, useRegionMap } from '../../../lib/network';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { useSharedBranch } from '../../../lib/sharedBranch';
@@ -47,7 +50,7 @@ import {
   type ImportResult,
   importReportCsv,
   type LookupProduct,
-  mapImportRows,
+  guessImportColumns,
   matchProduct,
   presetRange,
   RANGE_PRESETS,
@@ -111,6 +114,8 @@ export function branchLabel(b: { name: string; businessName: string }, all: { bu
 }
 
 export function BranchSelect(props: { branches: StockBranch[]; value: string; onChange(id: string): void; allLabel?: string; label?: string; required?: boolean; fullWidth?: boolean; disabled?: boolean }) {
+  // Bölge tanımı varsa şubeler bölge › alan başlıkları altında (k-ag).
+  const regions = useRegionMap(props.branches.length);
   return (
     <TextField
       select
@@ -124,11 +129,11 @@ export function BranchSelect(props: { branches: StockBranch[]; value: string; on
       sx={props.fullWidth ? undefined : { minWidth: 190 }}
     >
       {props.allLabel !== undefined && <MenuItem value="">{props.allLabel}</MenuItem>}
-      {props.branches.map((b) => (
+      {regionOptions(props.branches, regions, (b) => (
         <MenuItem key={b.id} value={b.id}>
           {branchLabel(b, props.branches)}
         </MenuItem>
-      ))}
+      ), (label) => <ListSubheader key={`h:${label}`}>{label}</ListSubheader>)}
     </TextField>
   );
 }
@@ -712,17 +717,32 @@ export function ImportDialog(props: {
   templatePath: string;
   templateName: string;
   onClose(): void;
+  /** Önbellek tazeleme (varsayılan: stok). Cari içe aktarma kendi anahtarını verir. */
+  invalidate?: string[];
+  /** Sonuç tablosundaki "Stok kodu" sütununun başlığı. */
+  codeLabel?: string;
 }) {
   const { api } = useSession();
   const [fileName, setFileName] = useState('');
-  const [rows, setRows] = useState<Record<string, string | number | null>[] | null>(null);
+  // k-cihaz: sütun eşleme seçicisi (components/ColumnMapper).
+  const [table, setTable] = useState<MapCell[][] | null>(null);
+  const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [remembered, setRemembered] = useState(false);
+  const fields = useMemo<MapField[]>(() => props.columns.map((c) => ({ key: c.key, label: c.header, required: props.required.includes(c.key) })), [props.columns, props.required]);
+  const mapBlocked = !table || missingRequired(fields, mapping).length > 0 || duplicateColumns(fields, mapping).length > 0;
+  const rows = useMemo(() => (table && !mapBlocked ? mappedRows(table, mapping).map((r) => r.values) : null), [table, mapping, mapBlocked]);
+  const rowsProblem = rows && rows.length === 0 ? 'Dosyada dolu satır yok.' : rows && rows.length > 2000 ? 'Bir dosyada en çok 2.000 satır içe aktarılabilir. Dosyayı bölün.' : null;
+  const guess = (head: MapCell[]) => {
+    const { index } = guessImportColumns(head, props.columns);
+    return Object.fromEntries(index) as ColumnMapping;
+  };
   const [fileError, setFileError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [done, setDone] = useState<ImportResult | null>(null);
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [templateError, setTemplateError] = useState<unknown>(null);
-  const run = useAccountMutation((a, dryRun: boolean) => a.post<ImportResult>(props.endpoint, { ...props.body, dryRun, rows }), STOCK_INVALIDATE);
+  const run = useAccountMutation((a, dryRun: boolean) => a.post<ImportResult>(props.endpoint, { ...props.body, dryRun, rows }), props.invalidate ?? STOCK_INVALIDATE);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -731,17 +751,18 @@ export function ImportDialog(props: {
     setWarning(null);
     setPreview(null);
     setDone(null);
-    setRows(null);
+    setTable(null);
     run.reset();
     try {
       const table = await readSheetFile(file);
-      const mapped = mapImportRows(table, props.columns);
-      const missing = props.columns.filter((c) => props.required.includes(c.key) && mapped.missing.includes(c.header)).map((c) => c.header);
-      if (missing.length) return setFileError(`Dosyada şu sütunlar yok: ${missing.join(', ')}. Şablonu indirip başlıkları değiştirmeden doldurun.`);
-      if (mapped.rows.length === 0) return setFileError('Dosyada dolu satır yok.');
-      if (mapped.rows.length > 2000) return setFileError('Bir dosyada en çok 2.000 satır içe aktarılabilir. Dosyayı bölün.');
-      if (mapped.unknown.length) setWarning(`Tanınmayan sütunlar yok sayıldı: ${mapped.unknown.join(', ')}.`);
-      setRows(mapped.rows);
+      if (table.length < 2) return setFileError('Dosyada dolu satır yok.');
+      const head = table[0] ?? [];
+      const saved = rememberedMapping(props.endpoint, head, fields);
+      setRemembered(!!saved);
+      setMapping(saved ?? guess(head));
+      const { unknown } = guessImportColumns(head, props.columns);
+      if (unknown.length && !saved) setWarning(`Adından tanınmayan sütunlar: ${unknown.join(', ')}. Gerekirse aşağıdaki eşlemeden bir alana bağlayın.`);
+      setTable(table);
     } catch (e) {
       setFileError(e instanceof Error && e.message ? e.message : 'Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.');
     }
@@ -793,6 +814,24 @@ export function ImportDialog(props: {
           </Stack>
           {fileError && <Alert severity="error">{fileError}</Alert>}
           {warning && <Alert severity="info">{warning}</Alert>}
+          {table && !result && (
+            <ColumnMapper
+              headers={table[0] ?? []}
+              sample={sampleRow(table)}
+              fields={fields}
+              mapping={mapping}
+              remembered={remembered}
+              onChange={(m) => {
+                setRemembered(false);
+                setMapping(m);
+              }}
+              onReset={() => {
+                setRemembered(false);
+                setMapping(guess(table[0] ?? []));
+              }}
+            />
+          )}
+          {rowsProblem && <Alert severity="error">{rowsProblem}</Alert>}
           <ErrorAlert error={run.error ?? templateError} />
 
           {result && (
@@ -821,7 +860,7 @@ export function ImportDialog(props: {
                   <TableHead>
                     <TableRow>
                       <TableCell>Satır</TableCell>
-                      <TableCell>Stok kodu</TableCell>
+                      <TableCell>{props.codeLabel ?? 'Stok kodu'}</TableCell>
                       <TableCell>Ürün</TableCell>
                       <TableCell>Sonuç</TableCell>
                       <TableCell>Açıklama</TableCell>
@@ -852,7 +891,14 @@ export function ImportDialog(props: {
       <DialogActions>
         <Button onClick={props.onClose}>{done ? 'Kapat' : 'Vazgeç'}</Button>
         {!done && !preview && (
-          <Button variant="contained" disabled={!rows || run.isPending} onClick={() => run.mutate(true, { onSuccess: (r) => setPreview(r) })}>
+          <Button
+            variant="contained"
+            disabled={!rows || !!rowsProblem || run.isPending}
+            onClick={() => {
+              if (table) rememberMapping(props.endpoint, table[0] ?? [], mapping);
+              run.mutate(true, { onSuccess: (r) => setPreview(r) });
+            }}
+          >
             Ön izle
           </Button>
         )}

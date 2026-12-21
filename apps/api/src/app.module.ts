@@ -26,6 +26,7 @@ import { PasswordResetService } from './auth/password-reset.service';
 import { EmailVerificationService } from './auth/email-verification.service';
 import { BusinessesController } from './businesses/businesses.controller';
 import { AccountBusinessModelController } from './accounts/business-model.controller';
+import { AccountLanguagesController } from './accounts/languages.controller';
 import { BusinessesService } from './businesses/businesses.service';
 import { AuthGuard } from './common/auth.guard';
 import { PlatformAuthService } from './platform/platform-auth.service';
@@ -53,8 +54,10 @@ import { INSPECTION_CONTROLLERS, INSPECTION_PROVIDERS } from './inspections/insp
 import { AI_CONTROLLERS, AI_PROVIDERS } from './ai/ai.parts';
 // rapor3: şube royalty oranları ve kişinin rapor kısayolları.
 import { REPORT_NETWORK_CONTROLLERS, REPORT_NETWORK_PROVIDERS } from './sales/report-network.controller';
+import { NETWORK_CONTROLLERS, NETWORK_PROVIDERS } from './network/network.controller';
 // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
 import { REPORT_DELIVERY_CONTROLLERS, REPORT_DELIVERY_PROVIDERS } from './report-delivery/report-delivery.providers';
+import { FRANCHISE_OFFICE_CONTROLLERS, FRANCHISE_OFFICE_PROVIDERS } from './franchise-office/franchise-office.providers';
 import { PHASE56_PLANNING_CONTROLLERS, PHASE56_PLANNING_PROVIDERS } from './workforce/phase56.parts';
 import { MAIL_SENDER } from './mail/mail';
 import { PERSONNEL_CONTROLLERS, PERSONNEL_PROVIDERS } from './personnel/personnel.providers';
@@ -139,6 +142,7 @@ import { PurgeScheduler } from './privacy/purge.scheduler';
 import { HealthController } from './health/health.controller';
 import { RATE_LIMITER, RateLimitGuard, rateLimiterFromEnv } from './common/rate-limit';
 import { PHASE51_CONTROLLERS, PHASE51_PROVIDERS } from './phase51.providers';
+import { KAPANIS_EGITIM_CONTROLLERS, KAPANIS_EGITIM_PROVIDERS } from './training/training.providers';
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -161,7 +165,7 @@ import { DownloadStorage } from './downloads/download-storage';
       }),
     }),
   ],
-  controllers: [DownloadsController, PlatformDownloadsController, ProductRolloutController, ChannelProfilesController, ProductStudioController, PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, AccountBusinessModelController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...TREASURY_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...PRODUCTION_CONTROLLERS, ...ACCOUNTING_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS, ...REPORT_NETWORK_CONTROLLERS, ...REPORT_DELIVERY_CONTROLLERS],
+  controllers: [DownloadsController, PlatformDownloadsController, ProductRolloutController, ChannelProfilesController, ProductStudioController, PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, AccountBusinessModelController, AccountLanguagesController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...TREASURY_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...PRODUCTION_CONTROLLERS, ...ACCOUNTING_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS, ...REPORT_NETWORK_CONTROLLERS, ...REPORT_DELIVERY_CONTROLLERS, ...FRANCHISE_OFFICE_CONTROLLERS, ...KAPANIS_EGITIM_CONTROLLERS, ...NETWORK_CONTROLLERS],
   providers: [
     PrismaService,
     DownloadsService,
@@ -239,7 +243,9 @@ import { DownloadStorage } from './downloads/download-storage';
     ...PHASE56_PLANNING_PROVIDERS,
     ...AI_PROVIDERS,
     ...REPORT_NETWORK_PROVIDERS,
+    ...NETWORK_PROVIDERS,
     ...REPORT_DELIVERY_PROVIDERS,
+    ...FRANCHISE_OFFICE_PROVIDERS,
     { provide: NOTIFICATION_CHANNELS, useFactory: (mail: MailSender, c: ChannelRuntime) => c.bindNotifications(mail), inject: [MAIL_SENDER, ChannelRuntime] },
     { provide: BILLING_PRICING, useFactory: () => pricingFromEnv() },
     { provide: PAYMENT_PROVIDER, useFactory: () => paymentProviderFromEnv() },
@@ -265,6 +271,7 @@ import { DownloadStorage } from './downloads/download-storage';
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
     ...PHASE54_PROVIDERS,
     ...POS_PROVIDERS,
+    ...KAPANIS_EGITIM_PROVIDERS,
   ],
 })
 export class AppModule {}

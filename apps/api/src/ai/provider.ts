@@ -45,6 +45,8 @@ export interface AiCompletionInput {
   context?: unknown;
   /** Yanıtın en çok uzunluğu (çıktı birimi); yoksa sürücünün varsayılanı. */
   maxOutputTokens?: number;
+  /** Asistandaki çaba seçimi; sağlayıcı destekliyorsa düşünme çabası olarak da gider. */
+  effort?: 'low' | 'medium' | 'high';
 }
 
 export interface AiCompletion {

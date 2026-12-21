@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -11,7 +11,7 @@ const MAX_PRICE = 100_000_000_00;
 const num = ({ value }: { value: unknown }) => (value === undefined || value === '' ? undefined : Number(value));
 
 export const REQUEST_FILTERS = ['SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'CANCELLED', 'OPEN', 'ALL'] as const;
-export const ORDER_FILTERS = ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED', 'CANCELLED', 'OPEN', 'OVERDUE', 'UNMATCHED', 'ALL'] as const;
+export const ORDER_FILTERS = ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED', 'CANCELLED', 'OPEN', 'OVERDUE', 'UNMATCHED', 'TO_RECEIVE', 'ALL'] as const;
 
 export class ScopeQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
@@ -144,4 +144,20 @@ export class SuggestionLineDto {
 export class SuggestionOrderDto {
   @IsUUID() warehouseId!: string;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir öneri seçin.' }) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SuggestionLineDto) lines!: SuggestionLineDto[];
+}
+
+/** Bekleyen ürün taleplerinin eksiğinden satın alma siparişi (tedarik deposuna). */
+export class StockRequestOrderDto extends SuggestionOrderDto {
+  /** Eksiğe yol açan ürün talepleri (siparişin notuna yazılır). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) requestIds?: string[];
+}
+
+/**
+ * Eşlemeyi kaldırma. Sipariş teslimle stoğa girmişse kaldırma uyarı ister
+ * (`confirm`). `stock`: KEEP (varsayılan) faturanın stoğa ikinci kez girmesini
+ * engeller; RELEASE "fatura bu siparişin malı değil" der, yeniden onayda stoğa girer.
+ */
+export class UnmatchQueryDto {
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true' || value === '1') @IsBoolean() confirm?: boolean;
+  @IsOptional() @IsIn(['KEEP', 'RELEASE']) stock?: 'KEEP' | 'RELEASE';
 }

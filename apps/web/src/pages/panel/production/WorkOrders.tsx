@@ -36,7 +36,12 @@ import {
   ACTION_ORDER,
   errorCode,
   EVENT_LABEL,
+  fmtDiff,
+  fmtMinutes,
   PRODUCTION_INVALIDATE,
+  STEP_ACTION_LABEL,
+  STEP_TONE,
+  type StepAction,
   useProductionLines,
   useProductionRecipes,
   useRequirement,
@@ -47,6 +52,7 @@ import {
   type WorkOrder,
   type WorkOrderAction,
   type WorkOrderDetail,
+  type WorkOrderStep,
   workOrdersExportPath,
 } from '../../../lib/production';
 import { useAccountMutation } from '../../../lib/queries';
@@ -187,6 +193,7 @@ function OrderRow({ o, seesCost, onOpen }: { o: WorkOrder; seesCost: boolean; on
         <Typography variant="caption" color="text.secondary" display="block">
           {fmtQty(o.producedQuantity)} / {fmtQty(o.plannedQuantity)} {o.product.unit}
           {o.lotNo ? ` · Parti ${o.lotNo}` : ''}
+          {o.steps ? ` · Adım ${o.steps.closed}/${o.steps.total}${o.steps.current ? ` (${o.steps.current})` : ''}` : ''}
           <Box component="span" sx={{ display: { sm: 'none' } }}> · {fmtDate(o.plannedDate)}</Box>
         </Typography>
       </TableCell>
@@ -290,7 +297,7 @@ function NewWorkOrderDialog({ scope, businessId, onClose }: { scope: StockScope;
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
             <WarehouseSelect warehouses={warehouses} value={sourceId} onChange={(id) => { setSourceId(id); setOutputId(''); setLineId(''); }} label="Malzeme deposu" required fullWidth />
             <WarehouseSelect
-              warehouses={warehouses.filter((w) => w.branchId === source?.branchId && w.id !== sourceId)}
+              warehouses={scope.warehouses.filter((w) => w.businessId === businessId && w.id !== sourceId)}
               value={outputId}
               onChange={setOutputId}
               label="Ürün deposu"
@@ -298,6 +305,14 @@ function NewWorkOrderDialog({ scope, businessId, onClose }: { scope: StockScope;
               disabled={!source}
               fullWidth
             />
+            {(() => {
+              const out = scope.warehouses.find((w) => w.id === outputId);
+              return out && source && out.branchId !== source.branchId ? (
+                <Alert severity="info" sx={{ gridColumn: '1 / -1' }}>
+                  Ürün doğrudan {out.branchName} şubesinin deposuna girer; ayrıca transfer gerekmez.
+                </Alert>
+              ) : null;
+            })()}
             <TextField select size="small" label="Üretim hattı" value={lineOptions.some((l) => l.id === lineId) ? lineId : ''} onChange={(e) => setLineId(e.target.value)} disabled={!source} fullWidth>
               <MenuItem value="">Hat seçilmedi</MenuItem>
               {lineOptions.map((l) => (
@@ -425,6 +440,92 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
 // Ayrıntı
 // ---------------------------------------------------------------------------
 
+/**
+ * İş emrinin rotası: adımlar sırayla başlatılır ve bitirilir ya da gerekçeyle
+ * atlanır. Bitmeyen adım varken iş emri tamamlanmaz.
+ */
+export function StepsPanel({ orderId, steps, orderStatus }: { orderId: string; steps: WorkOrderStep[]; orderStatus: WorkOrder['status'] }) {
+  const [skipping, setSkipping] = useState<WorkOrderStep | null>(null);
+  const act = useAccountMutation(
+    (api, v: { stepNo: number; action: StepAction; note?: string }) => api.post<WorkOrderDetail>(`/production/work-orders/${orderId}/steps/${v.stepNo}/${v.action}`, v.note ? { note: v.note } : {}),
+    PRODUCTION_INVALIDATE,
+  );
+  const closed = steps.filter((s) => s.status === 'DONE' || s.status === 'SKIPPED').length;
+  const planned = steps.reduce((t, s) => t + s.plannedMinutes, 0);
+  // Fark yalnız biten adımlardan: atlanan ve süren adım plan–gerçek karşılaştırmasına girmez.
+  const done = steps.filter((s) => s.status === 'DONE' && s.diffMinutes !== null);
+  const donePlanned = done.reduce((t, s) => t + s.plannedMinutes, 0);
+  const doneActual = done.reduce((t, s) => t + (s.actualMinutes ?? 0), 0);
+  const paused = steps.reduce((t, s) => t + (s.pausedMinutes ?? 0), 0);
+  return (
+    <Box>
+      <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+        Rota · {closed}/{steps.length} adım · plan {fmtMinutes(planned)}
+      </Typography>
+      {done.length > 0 && (
+        <Typography variant="body2" sx={{ mb: 0.5 }} aria-label="Plan ve gerçek süre">
+          Biten {done.length} adım: plan {fmtMinutes(donePlanned)} · gerçek {fmtMinutes(doneActual)} ·{' '}
+          <Box component="span" sx={{ fontWeight: 600, color: doneActual > donePlanned ? 'warning.main' : 'success.main' }}>
+            {fmtDiff(doneActual - donePlanned)}
+          </Box>
+          {paused > 0 ? ` · duraklama ${fmtMinutes(paused)} düşüldü` : ''}
+        </Typography>
+      )}
+      {orderStatus !== 'IN_PROGRESS' && closed < steps.length && (orderStatus === 'PLANNED' || orderStatus === 'PAUSED') && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+          Adımlar iş emri üretimdeyken ilerletilir.
+        </Typography>
+      )}
+      <ErrorAlert error={act.error} />
+      <Stack component="ol" spacing={0.75} aria-label="İş emri adımları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        {steps.map((s) => (
+          <Stack component="li" key={s.id} direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+            <Typography variant="body2" sx={{ fontWeight: 600, minWidth: 24 }}>
+              {s.stepNo}.
+            </Typography>
+            <Typography variant="body2" sx={{ flex: '1 1 140px' }}>
+              {s.name}
+              <Typography component="span" variant="caption" color="text.secondary" display="block">
+                {s.line?.name ?? 'Hat yok'} · plan {fmtMinutes(s.plannedMinutes)}
+                {s.actualMinutes !== null ? ` · ${s.live ? 'şu ana dek ' : 'gerçek '}${fmtMinutes(s.actualMinutes)}` : ''}
+                {s.diffMinutes !== null && !s.live ? ` (${fmtDiff(s.diffMinutes)})` : ''}
+                {s.pausedMinutes ? ` · duraklama ${fmtMinutes(s.pausedMinutes)}` : ''}
+                {s.byName ? ` · ${s.byName}` : ''}
+                {s.note ? ` · ${s.note}` : ''}
+              </Typography>
+            </Typography>
+            <Chip size="small" color={STEP_TONE[s.status]} variant={s.status === 'PENDING' ? 'outlined' : 'filled'} label={s.statusLabel} />
+            {s.actions.map((a) => (
+              <Button
+                key={a}
+                size="small"
+                variant={a === 'skip' ? 'text' : 'outlined'}
+                color={a === 'skip' ? 'warning' : 'primary'}
+                disabled={act.isPending}
+                aria-label={`${s.stepNo}. adım: ${STEP_ACTION_LABEL[a]}`}
+                onClick={() => (a === 'skip' ? setSkipping(s) : act.mutate({ stepNo: s.stepNo, action: a }))}
+              >
+                {STEP_ACTION_LABEL[a]}
+              </Button>
+            ))}
+          </Stack>
+        ))}
+      </Stack>
+      {skipping && (
+        <ReasonDialog
+          title={`${skipping.stepNo}. adım (${skipping.name}) atlansın mı?`}
+          text="Atlanan adım iş emrinin geçmişinde gerekçesiyle görünür."
+          confirmLabel="Atla"
+          busy={act.isPending}
+          error={act.error}
+          onClose={() => setSkipping(null)}
+          onConfirm={(note) => act.mutate({ stepNo: skipping.stepNo, action: 'skip', note }, { onSuccess: () => setSkipping(null) })}
+        />
+      )}
+    </Box>
+  );
+}
+
 export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }) {
   const q = useWorkOrder(id);
   const d = q.data;
@@ -461,6 +562,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
             </Box>
             <Typography variant="body2" color="text.secondary">
               {o.branch.name} · Malzeme: {o.sourceWarehouse.name} · Ürün: {o.outputWarehouse.name}
+              {o.outputBranch ? ` (${o.outputBranch.name})` : ''}
               {o.line ? ` · Hat: ${o.line.name}` : ''}
               {o.lotNo ? ` · Parti ${o.lotNo}` : ''}
               {o.expiryDate ? ` · SKT ${fmtDate(o.expiryDate)}` : ''}
@@ -477,6 +579,8 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
                 {d.recipeLines.map((l) => `${l.productName} ${fmtQty(l.perBatch)} ${l.unit}`).join(' · ') || '–'}
               </Typography>
             </Box>
+
+            {d.steps.length > 0 && <StepsPanel orderId={id} steps={d.steps} orderStatus={o.status} />}
 
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>

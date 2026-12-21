@@ -24,6 +24,7 @@ import {
   Radio,
   RadioGroup,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -50,6 +51,7 @@ import {
   type LetterResponse,
   parseKurus,
   type RoundDetail,
+  type RoundEmailResult,
   type StatementLetter,
   useDisputeList,
   usePromiseList,
@@ -157,6 +159,10 @@ function NewRoundDialog({ businesses, today, onClose, onCreated }: { businesses:
 function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; canManage: boolean; onClose(): void }) {
   const [copied, setCopied] = useState<string | null>(null);
   const sent = useRelMutation((api, body: object) => api.post<StatementLetter>(`/finance/statement-letters/${letter.id}/sent`, body));
+  const [to, setTo] = useState(letter.mail.to ?? '');
+  const [emailed, setEmailed] = useState<string | null>(null);
+  const email = useRelMutation((api, body: { to: string }) => api.post(`/finance/statement-letters/${letter.id}/email`, body));
+  const canEmail = canManage && letter.response === 'PENDING';
   const copy = async (label: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -170,9 +176,17 @@ function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; c
       <DialogTitle id="mail-title">E-posta metni: {letter.partyName}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <Alert severity="info">Sistem e-posta göndermez. Metni kopyalayın ya da e-posta programınızda açın, PDF'i ekleyip kendiniz gönderin; sonra "Gönderildi" diye işaretleyin.</Alert>
-          {!letter.mail.to && <Alert severity="warning">Cari kartında e-posta adresi yok; alıcıyı kendiniz yazın.</Alert>}
-          <TextField size="small" label="Alıcı" value={letter.mail.to ?? ''} slotProps={{ input: { readOnly: true } }} />
+          <Alert severity="info">
+            "Sistemden gönder" mektubu e-postayla yollar (tur ayarı açıksa PDF ekiyle); e-postadaki bağlantıdan cari mektubu PDF olarak indirir ve "Mutabıkız / Mutabık değiliz" cevabını kendi verir, cevap bu tura düşer. İsterseniz metni kopyalayıp kendi e-posta programınızdan da gönderebilirsiniz.
+          </Alert>
+          {!letter.mail.to && <Alert severity="warning">Cari kartında e-posta adresi yok; alıcıyı yazın.</Alert>}
+          {!!letter.emailCount && (
+            <Typography variant="body2" color="text.secondary">
+              Sistemden {letter.emailCount} kez gönderildi{letter.emailedTo ? ` (son: ${letter.emailedTo}${letter.emailedAt ? `, ${fmtDate(letter.emailedAt)}` : ''})` : ''}.{' '}
+              {letter.linkOpenedAt ? `Cari bağlantıyı ${fmtDate(letter.linkOpenedAt)} günü açtı.` : 'Cari bağlantıyı henüz açmadı.'}
+            </Typography>
+          )}
+          <TextField size="small" label="Alıcı" type="email" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ input: { readOnly: !canEmail } }} />
           <Stack direction="row" spacing={1} alignItems="flex-start">
             <TextField size="small" label="Konu" value={letter.mail.subject} fullWidth slotProps={{ input: { readOnly: true } }} />
             <Button size="small" startIcon={<ContentCopyIcon />} onClick={() => void copy('Konu', letter.mail.subject)} aria-label="Konuyu kopyala">
@@ -193,11 +207,25 @@ function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; c
               {copied} panoya kopyalandı.
             </Typography>
           )}
-          <ErrorAlert error={sent.error} />
+          {emailed && (
+            <Alert severity="success" role="status">
+              {emailed}
+            </Alert>
+          )}
+          <ErrorAlert error={sent.error ?? email.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Kapat</Button>
+        {canEmail && (
+          <Button
+            variant="outlined"
+            disabled={email.isPending || !to.trim()}
+            onClick={() => email.mutate({ to: to.trim() }, { onSuccess: () => setEmailed(`Mektup ${to.trim()} adresine gönderildi.`) })}
+          >
+            {email.isPending ? 'Gönderiliyor…' : letter.emailCount ? 'Yeniden gönder' : 'Sistemden gönder'}
+          </Button>
+        )}
         {canManage && (
           <Button variant="contained" disabled={sent.isPending} onClick={() => sent.mutate({ sent: !letter.sentAt }, { onSuccess: onClose })}>
             {letter.sentAt ? 'Gönderildi işaretini kaldır' : 'Gönderildi olarak işaretle'}
@@ -294,6 +322,9 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
   const [closing, setClosing] = useState(false);
   const [filter, setFilter] = useState<LetterResponse | 'ALL'>('ALL');
   const close = useRelMutation((api) => api.post(`/finance/statement-rounds/${id}/close`, {}));
+  const bulk = useRelMutation((api) => api.post<RoundEmailResult>(`/finance/statement-rounds/${id}/email`, {}));
+  const mailSettings = useRelMutation((api, body: { attachPdf: boolean }) => api.post(`/finance/statement-rounds/${id}/email-settings`, body));
+  const [bulkResult, setBulkResult] = useState<RoundEmailResult | null>(null);
   const r = q.data;
   const letters = (r?.letters ?? []).filter((l) => filter === 'ALL' || l.response === filter);
   return (
@@ -315,6 +346,18 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
               </Typography>
             </Box>
             <ExportButtons path={`/finance/statement-rounds/${r.id}/export`} name={`mutabakat-${r.cutoffDate}`} disabled={r.letters.length === 0} />
+            {r.canManage && r.status === 'OPEN' && r.emailAttachPdf !== undefined && (
+              <FormControlLabel
+                data-tour="muh-mutabakat-pdf-eki"
+                control={<Switch checked={r.emailAttachPdf} disabled={mailSettings.isPending} onChange={(e) => mailSettings.mutate({ attachPdf: e.target.checked })} />}
+                label="E-postaya PDF ekle"
+              />
+            )}
+            {r.canManage && r.status === 'OPEN' && (
+              <Button variant="outlined" disabled={bulk.isPending} onClick={() => bulk.mutate(undefined, { onSuccess: (res) => setBulkResult(res) })}>
+                {bulk.isPending ? 'Gönderiliyor…' : 'Tümüne e-posta gönder'}
+              </Button>
+            )}
             {r.canManage && r.status === 'OPEN' && (
               <Button variant="outlined" onClick={() => setClosing(true)}>
                 Turu kapat
@@ -410,6 +453,38 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
           )}
           {mail && <MailDialog letter={mail} canManage={r.canManage} onClose={() => setMail(null)} />}
           {answer && <ResponseDialog letter={answer} onClose={() => setAnswer(null)} />}
+          {bulkResult && (
+            <Dialog open onClose={() => setBulkResult(null)} fullWidth maxWidth="sm" aria-labelledby="bulk-mail-title">
+              <DialogTitle id="bulk-mail-title">Toplu e-posta</DialogTitle>
+              <DialogContent>
+                <Stack spacing={1.5} sx={{ mt: 1 }}>
+                  <Alert severity={bulkResult.sent.length ? 'success' : 'info'}>{bulkResult.sent.length} mektup gönderildi.</Alert>
+                  {bulkResult.skipped.length > 0 && (
+                    <Table size="small" aria-label="Gönderilmeyen mektuplar">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Cari</TableCell>
+                          <TableCell>Neden gönderilmedi</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {bulkResult.skipped.map((s) => (
+                          <TableRow key={s.partyName}>
+                            <TableCell>{s.partyName}</TableCell>
+                            <TableCell>{s.reason}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                </Stack>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setBulkResult(null)}>Kapat</Button>
+              </DialogActions>
+            </Dialog>
+          )}
+          <ErrorAlert error={bulk.error ?? mailSettings.error} />
           <ConfirmDialog
             open={closing}
             title="Turu kapat"
@@ -438,7 +513,7 @@ function Rounds({ onOpen }: { onOpen(id: string): void }) {
           Bir tur, kesim tarihindeki bakiyeleri dondurur; her cari için PDF mektup ve e-posta metni hazırlanır, cevaplar burada izlenir.
         </Typography>
         {creatable.length > 0 && (
-          <Button variant="contained" onClick={() => setCreating(true)}>
+          <Button variant="contained" onClick={() => setCreating(true)} data-tour="h-mutabakat-yeni">
             Yeni tur
           </Button>
         )}

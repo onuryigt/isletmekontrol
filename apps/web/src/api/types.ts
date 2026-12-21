@@ -117,9 +117,15 @@ export interface MyAccess {
     accessEndsAt?: string | null;
     /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
     businessModel?: BusinessModel;
+    /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */
+    defaultLanguage?: string;
+    languages?: string[];
   };
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
+  /** Kişinin kendi seçtiği panel dili (boşsa hesabın varsayılanı) ve sonuç. */
+  myLanguage?: string | null;
+  language?: string;
   permissions: Partial<Record<string, Scope>>;
   /**
    * Hesabın modülleri (27. aşama): anahtar → açık mı. Kapalı modülün izinleri
@@ -465,6 +471,17 @@ export interface Invitation {
   createdAt: string;
   /** D1b: davette satış ekranı PIN'i belirlendi. */
   hasPosPin?: boolean;
+  /** Kaç kez gönderildi (ilk gönderim dahil) ve son gönderim (eski sunucularda yok). */
+  sendCount?: number;
+  lastSentAt?: string;
+  /** Süresi doldu mu (yeniden gönderilebilir). */
+  expired?: boolean;
+}
+
+export interface ResentInvitation extends CreatedInvitation {
+  sendCount: number;
+  lastSentAt: string;
+  wasExpired: boolean;
 }
 
 export interface CreatedInvitation {
@@ -1326,8 +1343,10 @@ export interface BillingProfile {
 export interface Payment {
   id: string;
   /** CARD_UPDATE: kart değiştirirken çekilip hemen iade edilen doğrulama tutarı. */
-  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
+  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE' | 'AI_CREDITS';
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  /** AI_CREDITS: yüklenen kredi. */
+  aiCredits?: number | null;
   period: BillingPeriod;
   branchCount: number;
   modules?: string[];
@@ -2373,6 +2392,8 @@ export interface ShiftTemplatePlan {
   /** Yalnız taslağa yazma yanıtında: yazılan taslak sayısı ve atlanan satırlar. */
   target?: 'draft' | 'publish';
   drafted?: number;
+  /** Yazılan taslaklardan kişisi atanmamış olanlar. */
+  draftUnassigned?: number;
   draftSkipped?: { membershipId: string | null; personName: string | null; startsAt: string; endsAt: string; reason: string }[];
   draftWarnings?: number;
 }
@@ -2490,7 +2511,7 @@ export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
 /** Hedef türü (38. aşama): genel, ürün, kategori, ödeme tipi. */
 export type BonusTargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
 export type BonusPlanState = 'ACTIVE' | 'PAST' | 'DELETED';
-/** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (yalnız SHIFT atfı). */
+/** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (SHIFT: kaydedene; BRANCH: üyeliğin açıldığı şubenin toplamı). */
 export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
 export type BonusUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
 export type BonusAttribution = 'SHIFT' | 'BRANCH';
@@ -3446,7 +3467,19 @@ export interface ApiUsage {
   days: number;
   series: { day: string; requests: number; rejected: number; writes: number }[];
   totals: { requests: number; rejected: number; writes: number };
-  byKey: { keyId: string; name: string; prefix: string; requests: number; rejected: number; writes: number }[];
+  /** s-ai: anahtar başına kullanım özeti; dönemde isteği olmayan etkin anahtarlar da sıfırla gelir. */
+  byKey: {
+    keyId: string;
+    name: string;
+    prefix: string;
+    scope?: ApiKeyScope;
+    status?: ApiKeyStatus;
+    archived?: boolean;
+    lastUsedAt?: string | null;
+    requests: number;
+    rejected: number;
+    writes: number;
+  }[];
   reasons: { code: string; label: string; count: number }[];
 }
 

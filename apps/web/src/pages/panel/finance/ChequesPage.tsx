@@ -26,6 +26,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { BranchTextField } from '../../../components/BranchTextField';
 import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -119,13 +120,7 @@ function ChequeFormDialog(props: { direction: ChequeDirection; businessId: strin
           </ToggleButtonGroup>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <PartySelect businessId={props.businessId} role={received ? 'CUSTOMER' : 'SUPPLIER'} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={received ? 'Müşteri (veren)' : 'Tedarikçi (alan)'} required />
-            <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
-              {props.branches.map((b) => (
-                <MenuItem key={b.id} value={b.id}>
-                  {b.name}
-                </MenuItem>
-              ))}
-            </TextField>
+            <BranchTextField branches={props.branches} size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField size="small" label="Seri no" value={serialNo} onChange={(e) => setSerialNo(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 40 } }} />
@@ -487,7 +482,7 @@ export function ChequesPage() {
       <ErrorAlert error={scope.scope.error ?? list.error} />
 
       {t && (
-        <Grid container spacing={1.5} sx={{ mb: 2 }}>
+        <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-cek-ozet">
           <Grid size={{ xs: 6, md: 'grow' }}>
             <StatTile label="Portföyde" value={fmtMoney(t.receivedPortfolio)} note={`${t.receivedPortfolioCount} adet`} />
           </Grid>

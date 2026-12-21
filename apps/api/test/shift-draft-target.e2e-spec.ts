@@ -183,28 +183,55 @@ describe('taslağa yazma: Plan öner ve şablon', () => {
       await api(B, B).post(`/shift-templates/${templateId}/apply`).send({ weekStart: week2, mode: 'ADD', target: 'draft' }).expect(404);
     });
 
-    it('kişili satırlar taslağa yazılır; açık vardiya yayınlanmaz, bildirim gitmez; atlananlar nedeniyle döner', async () => {
+    it('kişili satırlar kişiye, kişisiz satır atanmamış taslağa yazılır; açık vardiya yayınlanmaz, bildirim gitmez; atlananlar nedeniyle döner', async () => {
       const shiftsBefore = await count('SELECT 1 FROM shifts WHERE account_id = $1');
       // Mehmet'e kurulumdaki onaylı vardiyalar için giden bildirimler sayılmaz.
       const mehmetBefore = await assigned(mehmet);
       const res = await api(mgr).post(`/shift-templates/${templateId}/apply`).send({ weekStart: week2, mode: 'ADD', target: 'draft' }).expect(200);
-      expect(res.body).toMatchObject({ applied: true, target: 'draft', drafted: 1 });
+      // Kişisiz satır ve kişisi o saatte yazılamayan satır (Mehmet: onaylı vardiyası var), "Hemen yayınla"da
+      // açık vardiya olacağı için taslakta da atanmamış yazılır.
+      expect(res.body).toMatchObject({ applied: true, target: 'draft', drafted: 3, draftUnassigned: 2 });
       const reasons: string[] = res.body.draftSkipped.map((s: any) => s.reason);
-      expect(reasons).toHaveLength(3);
-      expect(reasons).toEqual(
-        expect.arrayContaining([expect.stringContaining('Mehmet Demir: aynı saatlerde başka bir vardiyası var.'), expect.stringContaining('Kişisiz satır'), 'Bu saatlerde taslağı var.']),
-      );
+      expect(reasons).toEqual(['Bu saatlerde taslağı var.']);
+      const mon = await db.query('SELECT membership_id FROM shift_drafts WHERE account_id = $1 AND starts_at = $2 ORDER BY membership_id NULLS LAST', [A.accountId, at(week2, '09:00')]);
+      expect(mon.rows).toEqual([{ membership_id: ayse.membershipId }, { membership_id: null }]);
+      const open = await db.query('SELECT membership_id FROM shift_drafts WHERE account_id = $1 AND starts_at = $2', [A.accountId, at(addDays(week2, 1), '10:00')]);
+      expect(open.rows).toEqual([{ membership_id: null }]);
       expect(reasons.some((r) => r.includes('açık vardiya olarak yayınlanır'))).toBe(false);
       expect(await count('SELECT 1 FROM shifts WHERE account_id = $1')).toBe(shiftsBefore);
       expect(await count('SELECT 1 FROM open_shifts WHERE account_id = $1')).toBe(0);
-      const drafts = await db.query('SELECT membership_id, note FROM shift_drafts WHERE account_id = $1 AND starts_at = $2', [A.accountId, at(week2, '09:00')]);
+      const drafts = await db.query('SELECT membership_id, note FROM shift_drafts WHERE account_id = $1 AND starts_at = $2 AND membership_id IS NOT NULL', [A.accountId, at(week2, '09:00')]);
       expect(drafts.rows).toEqual([{ membership_id: ayse.membershipId, note: 'Kasa' }]);
       expect(await assigned(ayse)).toBe(0);
       expect(await assigned(mehmet)).toBe(mehmetBefore);
       const t = await db.query('SELECT last_applied_week FROM shift_templates WHERE id = $1', [templateId]);
       expect(t.rows[0].last_applied_week).toBeNull();
       const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'shift_template.drafted'`, [A.accountId]);
-      expect(log.rows[0].meta).toMatchObject({ drafts: 1, skipped: 3, weekStart: week2 });
+      expect(log.rows[0].meta).toMatchObject({ drafts: 3, skipped: 1, weekStart: week2 });
+    });
+
+    it('atanmamış taslak listede "Atanmamış" görünür, uyarısızdır; kişi atanabilir ve geri alınabilir; onayda açık vardiya olur', async () => {
+      const from = at(week2, '00:00');
+      const to = at(addDays(week2, 7), '00:00');
+      const list = await api(mgr).get('/shift-drafts').query({ branchId: A.branchId, from, to, withIssues: 'true' }).expect(200);
+      const un = list.body.find((d: any) => d.membershipId === null && d.startsAt === at(addDays(week2, 1), '10:00'));
+      expect(un).toMatchObject({ unassigned: true, personName: 'Atanmamış', issues: [] });
+      const assignedRes = await api(mgr).patch(`/shift-drafts/${un.id}`).send({ membershipId: mehmet.membershipId }).expect(200);
+      expect(assignedRes.body).toMatchObject({ membershipId: mehmet.membershipId, unassigned: false });
+      await api(mgr).patch(`/shift-drafts/${un.id}`).send({ membershipId: null }).expect(200);
+      const extra = await api(mgr)
+        .post('/shift-drafts')
+        .send({ branchId: A.branchId, membershipId: null, startsAt: at(addDays(week2, 3), '18:00'), endsAt: at(addDays(week2, 3), '22:00') })
+        .expect(201);
+      expect(extra.body).toMatchObject({ membershipId: null, personName: 'Atanmamış' });
+      const openBefore = await count('SELECT 1 FROM open_shifts WHERE account_id = $1');
+      const approved = await api(mgr).post('/shift-drafts/approve').send({ branchId: A.branchId, from, to }).expect(200);
+      // Atanmamış üç taslak (Pazartesi, Salı, Perşembe) açık vardiya olur.
+      expect(approved.body.openShifts).toBe(3);
+      expect(await count('SELECT 1 FROM open_shifts WHERE account_id = $1')).toBe((openBefore ?? 0) + 3);
+      expect(await count('SELECT 1 FROM shift_drafts WHERE account_id = $1 AND membership_id IS NULL')).toBe(0);
+      const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'shift_draft.approved' ORDER BY created_at DESC LIMIT 1`, [A.accountId]);
+      expect(log.rows[0].meta).toMatchObject({ openShifts: 3 });
     });
 
     it('hafta kopyalama taslağa yazar ve denetim kaydına geçer', async () => {

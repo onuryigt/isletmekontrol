@@ -376,7 +376,7 @@ export function ReportPage() {
           <Typography variant="body2" color="text.secondary">
             {fmtDate(r.range.from)} – {fmtDate(r.range.to)} · karşılaştırma: {fmtDate(r.range.previous.from)} – {fmtDate(r.range.previous.to)}
           </Typography>
-          <Grid container spacing={2}>
+          <Grid data-tour="i-denetim-rapor-ozet" container spacing={2}>
             <Grid size={{ xs: 6, md: 2 }}>
               <StatTile label="Ortalama puan" value={pctText(s.avgPct)} change={deltaText(s.deltaPct)} trend={trendOf(s.deltaPct)} note={`önceki ${pctText(s.prevAvgPct)}`} />
             </Grid>

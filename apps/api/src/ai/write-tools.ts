@@ -221,7 +221,7 @@ const allowedKeys = (a: Args, t: WriteToolDef) => {
   if (extra.length) throw new WriteInputError(`Tanınmayan alan: ${extra.join(', ')}.`);
 };
 
-async function check<T extends object>(cls: new () => T, plain: Record<string, unknown>): Promise<T> {
+export async function check<T extends object>(cls: new () => T, plain: Record<string, unknown>): Promise<T> {
   const inst = plainToInstance(cls, plain);
   const errors = await validate(inst, { whitelist: true, forbidNonWhitelisted: true });
   if (errors.length) {
@@ -233,7 +233,7 @@ async function check<T extends object>(cls: new () => T, plain: Record<string, u
 
 const METHOD: Record<string, 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'OTHER'> = { nakit: 'CASH', kart: 'CARD', havale: 'BANK_TRANSFER', diger: 'OTHER' };
 
-const fmtTl = (k: number) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+export const fmtTl = (k: number) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
 
 export interface ParsedWrite {
   kind: WriteKind;

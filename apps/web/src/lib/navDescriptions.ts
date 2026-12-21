@@ -7,6 +7,7 @@
  * çıkarırdı. Yeni sayfa ekleyen ekip ister menü satırına `desc` yazar, ister
  * buraya tek satır ekler. Menü satırındaki `desc` buradakini geçersiz kılar.
  */
+import { t } from '../i18n';
 import { AI_PATH } from './ai';
 import { EBELGE_PATHS } from './ebelge';
 import { INSPECTION_PATHS } from './inspections';
@@ -76,6 +77,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   // Personel
   '/panel/kisiler': 'Personel kartları, roller ve davetler',
   '/panel/belgeler': 'Personel belgeleri ve süresi dolanlar',
+  '/panel/egitim': 'Kurs, sınav, sertifika ve tamamlama raporu',
   '/panel/vardiya': 'Haftalık vardiya planı',
   '/panel/vardiya-sablonlari': 'Tekrar kullanılan vardiya kalıpları',
   '/panel/vardiya-talepleri': 'Değişim ve izin talepleri',
@@ -91,6 +93,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/personel-odemeleri': 'Maaş, avans ve diğer personel ödemeleri',
   '/panel/tahmini-maas': 'Çalışılan saate göre tahmini maaş',
   '/panel/prim': 'Satış hedefleri ve prim hesapları',
+  '/panel/prim-paylasimi': 'Prim havuzunu ekibe saate ya da role göre dağıtın',
   '/panel/belge-onaylari': 'Personelin okuyup onaylaması gereken belgeler',
   '/panel/duyurular': 'Ekibe duyuru gönderin',
   '/panel/hatirlatmalar': 'Zamanlanmış otomatik hatırlatmalar',
@@ -113,6 +116,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/finans/fatura-kalemleri': 'Fatura satırlarında ürün ve fiyat araması',
   [EBELGE_PATHS.incoming]: 'Gelen ve giden e-Fatura, e-Arşiv belgeleri',
   [EBELGE_PATHS.matches]: 'Fatura kalemlerini stok ürünleriyle eşleyin',
+  [EBELGE_PATHS.batch]: 'Birden çok fatura belgesini birlikte okutun, onaylayın',
   '/panel/finans/kdv-raporlari': 'Dönemsel KDV özetleri',
   '/panel/finans/etiketler': 'Gelir ve gider etiketleri',
 
@@ -168,6 +172,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/ayarlar': 'Bütün ayarlar tek merkezde',
   '/panel/isletmeler': 'İşletme adı, adresi ve vergi bilgileri',
   '/panel/subeler': 'Şubeler ve şube ayarları',
+  '/panel/sube-agi': 'Bölgeler, şube durumu, açılışlar, belgeler, lansman, toplu görev',
   '/panel/roller': 'Roller ve hangi rolün neyi yapabileceği',
   [MODULES_PATH]: 'Açık ve kapalı modüller',
   '/panel/abonelik': 'Paketiniz, faturalarınız ve ödeme bilgisi',
@@ -179,10 +184,16 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/yenilikler': 'Yeni özellikler ve değişiklikler',
   '/panel/yardim': 'Sık sorulan sorular ve yardım makaleleri',
   '/panel/destek': 'Destek ekibine talep açın, yanıtları izleyin',
+  '/panel/oneriler': 'Ürün ekibine öneri yazın, durumunu izleyin',
+  '/panel/sube-yazismalari': 'Genel merkez ile şube arasında okundu bilgili yazışma',
   '/panel/indirme': 'Kasa, personel ve telefon uygulamalarını indirin',
 };
 
-/** Menü öğesinin açıklaması: satırdaki `desc`, yoksa bu dosyadaki. */
+/**
+ * Menü öğesinin açıklaması: satırdaki `desc`, yoksa bu dosyadaki. Seçili
+ * panel diline çevrilir; açıklamalar Türkçe yazılır, sözlükte anahtardır.
+ */
 export function navDescription(item: { to: string; desc?: string }): string | undefined {
-  return item.desc ?? NAV_DESCRIPTIONS[item.to];
+  const d = item.desc ?? NAV_DESCRIPTIONS[item.to];
+  return d && t(d);
 }

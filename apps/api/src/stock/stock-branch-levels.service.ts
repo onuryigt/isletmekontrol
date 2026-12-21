@@ -6,10 +6,10 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
-import { ADJUST_REASONS, Dec, dec, isCritical, num, valueOf, ZERO } from './stock';
+import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatchError, valueOf, ZERO } from './stock';
 import { effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
 import { BulkAdjustDto, CriticalQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
-import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, unitView, visibleBranches } from './stock-common';
+import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 
@@ -387,24 +387,39 @@ export class StockBranchLevelsService {
         if (dto.reason === 'OTHER' && !dto.note?.trim()) throw new BadRequestException('"Diğer" nedeni için açıklama yazın.');
         const ids = dto.lines.map((l) => l.productId);
         if (new Set(ids).size !== ids.length) throw new BadRequestException('Aynı ürün birden çok satırda var.');
-        const products = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, archivedAt: true } });
+        const products = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, archivedAt: true, unitId: true } });
         const byId = new Map(products.map((p) => [p.id, p]));
         for (const id of ids) {
           const p = byId.get(id);
           if (!p || p.businessId !== warehouse.businessId) throw new NotFoundException('Ürün bulunamadı.');
           if (p.archivedAt) throw new BadRequestException(`${p.name}: arşivlenmiş ürünün stoğu düzeltilemez.`);
         }
+        // Alış (ya da başka) birimiyle girilen miktar stok birimine çevrilir.
+        const units = dto.lines.some((l) => l.unitId) ? await unitMap(tx) : new Map<string, UnitRow>();
+        const targets = dto.lines.map((l) => {
+          const p = byId.get(l.productId)!;
+          if (!l.unitId || l.unitId === p.unitId) return dec(l.quantity);
+          const from = units.get(l.unitId);
+          const to = units.get(p.unitId)!;
+          if (!from || from.archivedAt) throw new BadRequestException(`${p.name}: birim bulunamadı ya da arşivlenmiş.`);
+          try {
+            return convertQuantity(l.quantity, from, to);
+          } catch (e) {
+            if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: ${from.name} birimi stok birimine (${to.name}) çevrilemez.`);
+            throw e;
+          }
+        });
         const batchId = randomUUID();
         const today = dbDay(todayIn(branch.tz));
         const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
         const { movements } = await this.ledger.post(
           tx,
           actor,
-          dto.lines.map((l) => ({
+          dto.lines.map((l, i) => ({
             warehouseId: warehouse.id,
             productId: l.productId,
             type: 'ADJUSTMENT' as const,
-            setTo: dec(l.quantity),
+            setTo: targets[i],
             businessDate: today,
             sourceType: 'ADJUSTMENT',
             sourceId: batchId,
@@ -425,6 +440,7 @@ export class StockBranchLevelsService {
               branch: branch.name,
               lineCount: changed.length,
               sentCount: dto.lines.length,
+              otherUnitCount: dto.lines.filter((l) => l.unitId && l.unitId !== byId.get(l.productId)!.unitId).length,
               totalDifference,
               reason: ADJUST_REASONS[dto.reason],
               note: dto.note?.trim() || null,

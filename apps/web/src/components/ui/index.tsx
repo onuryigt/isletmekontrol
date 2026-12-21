@@ -6,16 +6,17 @@ import { Box, Card, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
+import { t as translate, tx } from '../../i18n';
 
 export type Status = 'ahead' | 'ontrack' | 'behind' | 'critical' | 'info' | 'locked';
 
 const STATUS_LABEL: Record<Status, string> = {
-  ahead: 'Önde',
-  ontrack: 'Yolunda',
-  behind: 'Geride',
-  critical: 'Kritik',
-  info: 'Bilgi',
-  locked: 'Paket dışı',
+  ahead: tx('Önde'),
+  ontrack: tx('Yolunda'),
+  behind: tx('Geride'),
+  critical: tx('Kritik'),
+  info: tx('Bilgi'),
+  locked: tx('Paket dışı'),
 };
 
 /** Durumun biçimi: renk tek başına anlam taşımasın (renk körlüğü, baskı). */
@@ -97,7 +98,7 @@ export function StatusBadge({ status, label }: { status: Status; label?: string 
       }}
     >
       <StatusMark status={status} />
-      {label ?? STATUS_LABEL[status]}
+      {label ?? translate(STATUS_LABEL[status])}
     </Box>
   );
 }

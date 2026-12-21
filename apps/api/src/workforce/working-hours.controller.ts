@@ -6,6 +6,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { ShiftListQueryDto, WorkingHoursQueryDto } from './phase41.dto';
+import { shiftListPdf, shiftListPdfName } from './shift-list-pdf';
 import { ListFile, WorkingHoursService } from './working-hours.service';
 
 function send(res: Response, file: ListFile) {
@@ -56,6 +57,10 @@ export class ShiftListController {
       { accountId: access.accountId, userId: access.userId },
       { action: 'report.exported', entityType: 'REPORT', entityId: `shift-list:${q.format}`, meta: { from: r.from, to: r.to, branchId: q.branchId ?? null, roleId: q.roleId ?? null } },
     );
+    if (q.format === 'pdf') {
+      const body = await shiftListPdf(r, { now: new Date(), weekly: q.weekly === undefined ? undefined : q.weekly === 'true', signatures: q.signatures === 'true' });
+      return send(res, { filename: shiftListPdfName(r), contentType: 'application/pdf', body });
+    }
     return send(res, this.service.shiftListFile(r, q.format));
   }
 }

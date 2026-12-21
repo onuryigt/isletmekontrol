@@ -139,7 +139,7 @@ it.each([
   expect((await screen.findAllByText(title))[0]).toBeVisible();
   if (key === 'displays') {
     expect(screen.getByText('Slayt için dosya veya ürün kartı seçin.')).toBeVisible();
-    expect(screen.getByText('Kiosk slaytlarını yönet')).toHaveAttribute('href', '/panel/satis-ekrani/paket/menu#kiosk');
+    expect(screen.getByText('Eski kiosk görselleri')).toHaveAttribute('href', '/panel/satis-ekrani/paket/menu#kiosk');
   }
 });
 

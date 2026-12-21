@@ -78,7 +78,8 @@ export type WorkingHoursParams = { from: string; to: string; branchId?: string; 
 export const workingHoursPath = (p: WorkingHoursParams, format?: 'csv' | 'xlsx') => `/reports/working-hours${qs({ ...p, format })}`;
 export const useWorkingHours = (p: WorkingHoursParams, enabled = true) => useAccountQuery<WorkingHoursReport>('working-hours', workingHoursPath(p), enabled, [p]);
 export type ShiftListParams = { from: string; to: string; branchId?: string; roleId?: string };
-export const shiftListPath = (p: ShiftListParams, format?: 'csv' | 'xlsx') => `/shift-list${qs({ ...p, format })}`;
+export const shiftListPath = (p: ShiftListParams, format?: 'csv' | 'xlsx' | 'pdf', opts: { weekly?: boolean; signatures?: boolean } = {}) =>
+  `/shift-list${qs({ ...p, format, weekly: opts.weekly === undefined ? undefined : String(opts.weekly), signatures: opts.signatures ? 'true' : undefined })}`;
 export const useShiftList = (p: ShiftListParams, enabled = true) => useAccountQuery<ShiftList>('shift-list', shiftListPath(p), enabled, [p]);
 /** Dakikayı saat olarak yazar: "7,5 sa", eksi değerlerde "−1,5 sa". */
 export function hoursLabel(minutes: number): string {

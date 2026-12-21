@@ -101,7 +101,7 @@ function Queue({ branchId }: BranchProps) {
     }
   }
 
-  return <Section title="Son işler">
+  return <Section title="Son işler" tour="g-yazdirma-kuyrugu-isler">
     <Row><Pick label="Durum" value={status} empty="Tümü" onChange={v => { filter(v); openJob(''); }} options={filters} />
       <Pick label="Yazıcı" value={printerId} empty="Tümü" onChange={v => { pick(v); openJob(''); }} options={options} /></Row>
     <ErrorAlert error={q.error || detail.error || printers.error} />{save.feedback}

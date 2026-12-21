@@ -4,7 +4,7 @@
  */
 import type { Cell, Table } from '../../../lib/sheet';
 
-export type ProductColumn = 'category' | 'subCategory' | 'name' | 'code' | 'barcode' | 'extraBarcodes' | 'unit' | 'price' | 'tax';
+export type ProductColumn = 'category' | 'subCategory' | 'name' | 'code' | 'barcode' | 'extraBarcodes' | 'unit' | 'price' | 'tax' | 'description';
 
 export const PRODUCT_COLUMN_LABEL: Record<ProductColumn, string> = {
   category: 'Kategori',
@@ -16,6 +16,7 @@ export const PRODUCT_COLUMN_LABEL: Record<ProductColumn, string> = {
   unit: 'Birim',
   price: 'Fiyat (TL)',
   tax: 'KDV (%)',
+  description: 'Açıklama',
 };
 
 const fold = (s: string) =>
@@ -41,6 +42,8 @@ const HEADERS: [ProductColumn, RegExp][] = [
   ['unit', /^(birim|satis birimi|unit)$/],
   ['price', /^(fiyat|fiyat tl|fiyati|satis fiyati|kdv dahil fiyat|fiyat kdv dahil|price|tutar)$/],
   ['tax', /^(kdv|kdv orani|kdv yuzde|kdv %|vergi|vergi orani|tax|vat)$/],
+  // Menü açıklaması (QR menü ve kioskta ürünün altında görünür).
+  ['description', /^(aciklama|urun aciklamasi|menu aciklamasi|tanim|description)$/],
 ];
 
 export type ProductMapping = Partial<Record<ProductColumn, number>>;
@@ -74,6 +77,7 @@ export interface ProductImportRow {
   unit?: string | null;
   price?: string | number | null;
   taxPercent?: string | number | null;
+  description?: string | null;
 }
 
 const cellText = (c: Cell | undefined) => (c === null || c === undefined ? null : String(c).trim() || null);
@@ -86,7 +90,7 @@ export function productImportRows(table: Table, m: ProductMapping): ProductImpor
     if (!r.some((c) => c !== null && String(c).trim() !== '')) return;
     const get = (col: ProductColumn) => (m[col] === undefined ? undefined : r[m[col]!]);
     const row: ProductImportRow = { row: i + 2 };
-    for (const col of ['category', 'subCategory', 'name', 'code', 'barcode', 'extraBarcodes', 'unit'] as const) {
+    for (const col of ['category', 'subCategory', 'name', 'code', 'barcode', 'extraBarcodes', 'unit', 'description'] as const) {
       // Kod ve barkod hücresi sayı olarak okunabilir (ör. 8690000000017): metne çevrilir.
       if (m[col] !== undefined) row[col] = cellText(get(col));
     }
@@ -101,11 +105,11 @@ export function productImportRows(table: Table, m: ProductMapping): ProductImpor
 export const SAMPLE_CSV =
   '\uFEFF' +
   [
-    'Kategori;Alt kategori;Ürün;Kod;Barkod;Ek barkodlar;Birim;Fiyat (TL);KDV (%)',
-    'Kahveler;;Americano;AME;;;adet;75,50;10',
-    'Kahveler;Soğuk kahveler;Buzlu latte;;;;adet;90;10',
-    'İçecekler;Meşrubat;Kola;;8690000000017;;adet;40;20',
-    'Şarküteri;;Beyaz peynir;;;;kg;320;1',
+    'Kategori;Alt kategori;Ürün;Kod;Barkod;Ek barkodlar;Birim;Fiyat (TL);KDV (%);Açıklama',
+    'Kahveler;;Americano;AME;;;adet;75,50;10;Espresso ve sıcak su',
+    'Kahveler;Soğuk kahveler;Buzlu latte;;;;adet;90;10;',
+    'İçecekler;Meşrubat;Kola;;8690000000017;;adet;40;20;',
+    'Şarküteri;;Beyaz peynir;;;;kg;320;1;',
   ].join('\r\n') +
   '\r\n';
 

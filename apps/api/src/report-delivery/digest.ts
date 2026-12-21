@@ -3,7 +3,7 @@
  * ve e-postanın metni. Veritabanına dokunmaz; birim testiyle denenir.
  */
 
-export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours'] as const;
+export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_CATALOG: { key: SectionKey; label: string; description: string }[] = [
@@ -13,6 +13,8 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   { key: 'categories', label: 'Kategoriler', description: 'Kategori kategori adet ve ciro.' },
   { key: 'payments', label: 'Ödeme tipleri', description: 'Nakit, kart, yemek kartı ve diğerlerinin tutarı ve payı.' },
   { key: 'hours', label: 'Yoğun saatler', description: 'En yoğun üç saat ve o saatlerin cirosu.' },
+  // k-merkez: franchise günlük raporu
+  { key: 'franchise', label: 'Franchise günlük raporu', description: 'Dönemin son günü için bütün şubeler: net ciro, fiş, ortalama hesap, geçen haftanın aynı günüyle kıyas ve uyarılar (satış yok, sert düşüş, yüksek iptal). Yalnız şubeli işletmede.' },
 ];
 
 export type Frequency = 'DAILY' | 'WEEKLY';
@@ -137,6 +139,8 @@ export interface DigestData {
   categories: { category: string; quantity: number; revenue: number }[];
   payments: { label: string; amount: number; share: number }[];
   hours: { hour: number; net: number; receipts: number }[];
+  /** k-merkez: franchise günlük raporu (dönemin son günü); tek işletmede ya da yetki yoksa boş. */
+  franchise?: { day: string; compareDay: string; rows: { branch: string; net: number; receipts: number; avgBasket: number; prevNet: number; change: number | null; alerts: string[] }[] } | null;
 }
 
 export interface DigestInput {
@@ -204,6 +208,14 @@ function blocks(data: DigestData, sections: SectionKey[]): Block[] {
       out.push({ title: 'Kategoriler', head: ['Kategori', 'Adet', 'Ciro'], rows: data.categories.slice(0, 15).map((c) => [c.category, qty(c.quantity), money(c.revenue)]), empty: 'Kategori satışı yok.' });
     } else if (key === 'payments') {
       out.push({ title: 'Ödeme tipleri', head: ['Ödeme tipi', 'Tutar', 'Pay'], rows: data.payments.map((p) => [p.label, money(p.amount), `%${p.share.toLocaleString('tr-TR')}`]), empty: 'Ödeme yok.' });
+    } else if (key === 'franchise') {
+      const f = data.franchise;
+      out.push({
+        title: f ? `Franchise günlük raporu · ${dayTr(f.day)} (kıyas ${dayTr(f.compareDay)})` : 'Franchise günlük raporu',
+        head: ['Şube', 'Net ciro', 'Fiş', 'Ort. hesap', 'Geçen hafta', 'Değişim', 'Uyarı'],
+        rows: (f?.rows ?? []).map((r) => [r.branch, money(r.net), qty(r.receipts), money(r.avgBasket), money(r.prevNet), pct(r.change), r.alerts.join('; ') || '—']),
+        empty: f ? 'Şube yok.' : 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.',
+      });
     } else if (key === 'hours') {
       const top = [...data.hours].filter((h) => h.net > 0).sort((a, b) => b.net - a.net).slice(0, 3);
       out.push({ title: 'Yoğun saatler', head: ['Saat', 'Net ciro', 'Fiş'], rows: top.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, money(h.net), qty(h.receipts)]), empty: 'Saatlik satış yok.' });
@@ -253,4 +265,57 @@ export function renderDigest(input: DigestInput, data: DigestData): { subject: s
     '</div>',
   ].join('');
   return { subject, text, html };
+}
+
+// ---------------------------------------------------------------------------
+// XLSX eki (s-rapor)
+// ---------------------------------------------------------------------------
+
+export interface DigestSheet {
+  name: string;
+  rows: (string | number | null)[][];
+  widths?: number[];
+}
+
+const tl = (kurus: number) => Math.round(kurus) / 100;
+
+/** Özetin seçilen bölümleri, sayılar sayı olarak (tutarlar TL). E-postaya XLSX eki olur. */
+export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'scopeLabel'>, data: DigestData): DigestSheet[] {
+  const t = data.totals;
+  const ch = data.compare?.change;
+  const sheets: DigestSheet[] = [
+    {
+      name: 'Özet',
+      widths: [28, 18, 22],
+      rows: [
+        [input.name],
+        ['Dönem', periodLabel(data.period)],
+        ['Kapsam', input.scopeLabel],
+        ...(data.compare ? [['Karşılaştırma', periodLabel(data.compare)]] : []),
+        [],
+        ['Gösterge', 'Değer', 'Önceki döneme göre (%)'],
+        ['Net ciro (TL)', tl(t.net), ch?.net ?? null],
+        ['Fiş sayısı', t.receipts, ch?.receipts ?? null],
+        ['Ortalama hesap (TL)', tl(t.avgBasket), ch?.avgBasket ?? null],
+        ['İndirim (TL)', tl(t.discount), null],
+        ['İptal fiş', t.cancelledCount, null],
+        ['İptal tutarı (TL)', tl(t.cancelledTotal), null],
+        ['İade fiş', t.returnCount, null],
+      ],
+    },
+  ];
+  const on = (k: SectionKey) => input.sections.includes(k);
+  if (on('branches')) sheets.push({ name: 'Şubeler', widths: [30, 30, 16, 10, 12], rows: [['İşletme', 'Şube', 'Net ciro (TL)', 'Fiş', 'Değişim (%)'], ...data.branches.map((b) => [b.businessName, b.branchName, tl(b.net), b.receipts, b.change])] });
+  if (on('products')) sheets.push({ name: 'Ürünler', widths: [36, 10, 16], rows: [['Ürün', 'Adet', 'Tutar (TL)'], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
+  if (on('categories')) sheets.push({ name: 'Kategoriler', widths: [30, 10, 16], rows: [['Kategori', 'Adet', 'Ciro (TL)'], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
+  if (on('payments')) sheets.push({ name: 'Ödeme tipleri', widths: [24, 16, 10], rows: [['Ödeme tipi', 'Tutar (TL)', 'Pay (%)'], ...data.payments.map((p) => [p.label, tl(p.amount), p.share])] });
+  if (on('hours')) sheets.push({ name: 'Saatler', widths: [14, 16, 10], rows: [['Saat', 'Net ciro (TL)', 'Fiş'], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
+  return sheets;
+}
+
+/** Ek dosya adı: "Gunluk-ozet_2026-12-20.xlsx" (ASCII, boşluksuz). */
+export function attachmentName(name: string, period: { from: string; to: string }): string {
+  const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', Ç: 'C', Ğ: 'G', İ: 'I', Ö: 'O', Ş: 'S', Ü: 'U' };
+  const base = name.replace(/[çğıöşüÇĞİÖŞÜ]/g, (c) => map[c] ?? c).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'rapor';
+  return `${base}_${period.from === period.to ? period.from : `${period.from}_${period.to}`}.xlsx`;
 }

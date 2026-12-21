@@ -28,6 +28,8 @@ export const SYSTEM_ACCOUNTS = {
   EXPENSE_DEFAULT: { label: 'Genel gider (kategori ve etiket eşlemesi yoksa)', code: '770', name: 'Genel yönetim giderleri' },
   DEPRECIATION_EXPENSE: { label: 'Amortisman gideri', code: '770.01', name: 'Amortisman giderleri' },
   ROUNDING: { label: 'Yuvarlama farkı', code: '659.01', name: 'Yuvarlama farkları' },
+  FRANCHISE_RECEIVABLE: { label: 'Şubelerden alacaklar (merkez ofis carisi, merkez tarafı)', code: '136', name: 'Şubelerden alacaklar' },
+  FRANCHISE_PAYABLE: { label: 'Merkeze borçlar (merkez ofis carisi, şube tarafı)', code: '336', name: 'Merkeze borçlar' },
 } as const;
 export type SystemAccount = keyof typeof SYSTEM_ACCOUNTS;
 export const SYSTEM_ACCOUNT_KEYS = Object.keys(SYSTEM_ACCOUNTS) as SystemAccount[];
@@ -134,6 +136,7 @@ export const EXPORT_LAYOUTS = {
   LUCA: { label: 'Luca fiş aktarımı düzeni', dateStyle: 'tr' },
   LOGO: { label: 'Logo fiş aktarımı düzeni', dateStyle: 'tr' },
   MIKRO: { label: 'Mikro yevmiye aktarımı düzeni', dateStyle: 'tr' },
+  SAP: { label: 'SAP toplu kayıt yükleme şablonu', dateStyle: 'tr' },
 } as const;
 export type ExportLayout = keyof typeof EXPORT_LAYOUTS;
 export const EXPORT_LAYOUT_KEYS = Object.keys(EXPORT_LAYOUTS) as ExportLayout[];
@@ -148,10 +151,12 @@ export const trDate = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}.$
 const tl = (kurus: number) => (kurus ? kurus / 100 : 0);
 
 /** Düzene göre sütunlar. Değerler sayı ya da metin; tarih düzenin biçiminde. */
-export function layoutColumns(layout: ExportLayout): { header: string; value: (r: FlatJournalRow) => string | number }[] {
+export function layoutColumns(layout: ExportLayout, opts: { companyCode?: string } = {}): { header: string; value: (r: FlatJournalRow) => string | number }[] {
   const date = (d: string) => (EXPORT_LAYOUTS[layout].dateStyle === 'tr' ? trDate(d) : d);
   const detail = (r: FlatJournalRow) => [r.line.text, r.entry.partyName].filter(Boolean).join(' · ');
   switch (layout) {
+    case 'SAP':
+      return sapColumns(opts.companyCode);
     case 'LUCA':
       return [
         { header: 'Fiş No', value: (r) => r.entry.no },
@@ -207,6 +212,77 @@ export function layoutColumns(layout: ExportLayout): { header: string; value: (r
   }
 }
 
+// --- SAP toplu kayıt şablonu ---
+
+/** SAP genel muhasebe alanlarının uzunluk sınırları (XBLNR, BKTXT, SGTXT). */
+export const SAP_LIMITS = { reference: 16, headerText: 25, itemText: 50, itemsPerDocument: 999 } as const;
+export const SAP_DEFAULT_COMPANY = '1000';
+/** Kayıt anahtarı: 40 borç, 50 alacak (genel muhasebe hesabı). */
+export const sapPostingKey = (line: JournalLine) => (line.debit > 0 ? '40' : '50');
+const cut = (v: string, n: number) => (v.length > n ? v.slice(0, n) : v);
+
+/**
+ * SAP'ye toplu kayıt (F-02 ekranı ya da LSMW/BAPI yükleme şablonu) sütunları.
+ * Her yevmiye fişi bir SAP belgesidir; belge türü SA (genel muhasebe), satırlar
+ * 40/50 kayıt anahtarıyla, tutar her zaman artı. Metinler SAP alan uzunluğuna
+ * kırpılır; kırpılan satırlar "SAP denetimi" sayfasında gösterilir.
+ */
+export function sapColumns(companyCode = SAP_DEFAULT_COMPANY): { header: string; value: (r: FlatJournalRow) => string | number }[] {
+  const company = cut(companyCode.trim() || SAP_DEFAULT_COMPANY, 4);
+  return [
+    { header: 'Belge no (geçici)', value: (r) => r.entry.no },
+    { header: 'Belge tarihi (BLDAT)', value: (r) => trDate(r.entry.date) },
+    { header: 'Kayıt tarihi (BUDAT)', value: (r) => trDate(r.entry.date) },
+    { header: 'Belge türü (BLART)', value: () => 'SA' },
+    { header: 'Şirket kodu (BUKRS)', value: () => company },
+    { header: 'Para birimi (WAERS)', value: () => 'TRY' },
+    { header: 'Referans (XBLNR)', value: (r) => cut(r.entry.documentNo, SAP_LIMITS.reference) },
+    { header: 'Başlık metni (BKTXT)', value: (r) => cut(r.entry.description, SAP_LIMITS.headerText) },
+    { header: 'Kalem (BUZEI)', value: (r) => r.lineNo },
+    { header: 'Kayıt anahtarı (BSCHL)', value: (r) => sapPostingKey(r.line) },
+    { header: 'Hesap (HKONT)', value: (r) => r.line.account.code },
+    { header: 'Tutar (WRBTR)', value: (r) => tl(r.line.debit || r.line.credit) },
+    { header: 'Kalem metni (SGTXT)', value: (r) => cut([r.line.text, r.entry.partyName].filter(Boolean).join(' · '), SAP_LIMITS.itemText) },
+    { header: 'İş alanı (GSBER)', value: (r) => cut(r.entry.branchName, 4) },
+  ];
+}
+
+export interface SapCheckRow {
+  no: number;
+  documentNo: string;
+  date: string;
+  items: number;
+  debit: number;
+  credit: number;
+  balanced: boolean;
+  /** Kırpılan alanlar (XBLNR, BKTXT, SGTXT). */
+  truncated: string[];
+  overItemLimit: boolean;
+}
+
+/**
+ * Yüklemeden önce SAP'nin geri çevireceği durumları belge başına sayar: denge,
+ * 999 kalem sınırı ve alan uzunluğu kırpması. SAP'ye bağlanmadan hazırlanır.
+ */
+export function sapCheck(entries: JournalEntry[]): { rows: SapCheckRow[]; warnings: string[] } {
+  const rows = entries.map((e) => {
+    const t = entryTotals(e);
+    const truncated: string[] = [];
+    if (e.documentNo.length > SAP_LIMITS.reference) truncated.push('XBLNR');
+    if (e.description.length > SAP_LIMITS.headerText) truncated.push('BKTXT');
+    if (e.lines.some((l) => [l.text, e.partyName].filter(Boolean).join(' · ').length > SAP_LIMITS.itemText)) truncated.push('SGTXT');
+    return { no: e.no, documentNo: e.documentNo, date: e.date, items: e.lines.length, debit: t.debit, credit: t.credit, balanced: t.debit === t.credit, truncated, overItemLimit: e.lines.length > SAP_LIMITS.itemsPerDocument };
+  });
+  const warnings: string[] = [];
+  const unbalanced = rows.filter((r) => !r.balanced).length;
+  const over = rows.filter((r) => r.overItemLimit).length;
+  const cutRows = rows.filter((r) => r.truncated.length).length;
+  if (unbalanced) warnings.push(`${unbalanced} belge dengesiz; SAP bu belgeleri almaz.`);
+  if (over) warnings.push(`${over} belge ${SAP_LIMITS.itemsPerDocument} kalemi aşıyor; SAP'de bölünmesi gerekir.`);
+  if (cutRows) warnings.push(`${cutRows} belgede metin SAP alan uzunluğuna kırpıldı (referans 16, başlık 25, kalem metni 50 karakter).`);
+  return { rows, warnings };
+}
+
 export const SOURCE_LABEL: Record<string, string> = {
   SALES: 'Satış faturası',
   PURCHASE: 'Alış faturası',
@@ -215,6 +291,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   EXPENSE: 'Gider',
   COST_CLOSE: 'Maliyet kapanışı',
   DEPRECIATION: 'Amortisman',
+  FRANCHISE: 'Merkez–şube cari',
 };
 
 export function flatten(entries: JournalEntry[]): FlatJournalRow[] {

@@ -123,3 +123,42 @@ const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 
 /** Haftanın günleri: [pazartesi, pazar]. */
 export const weekOf = (monday: string) => ({ from: monday, to: addDays(monday, 6) });
+
+/** Stok kartının maliyet geçmişi kaydı (stock_cost_records). */
+export interface CostHistoryRow {
+  productId: string;
+  /** YYYY-AA-GG */
+  day: string;
+  unitCost: number;
+  previousCost: number | null;
+}
+
+/**
+ * Kartın verilen gündeki birim maliyeti: o güne kadarki son maliyet kaydı.
+ * O günden önce kayıt yoksa ilk kaydın "önceki maliyet"i; o da yoksa
+ * `undefined` (çağıran kartın bugünkü maliyetine düşer).
+ * `history` kart başına güne göre artan sırada olmalıdır.
+ */
+export function costOnDay(history: CostHistoryRow[] | undefined, day: string): number | null | undefined {
+  if (!history?.length) return undefined;
+  let found: CostHistoryRow | null = null;
+  for (const h of history) {
+    if (h.day <= day) found = h;
+    else break;
+  }
+  if (found) return found.unitCost > 0 ? found.unitCost : null;
+  const first = history[0];
+  return first.previousCost !== null && first.previousCost > 0 ? first.previousCost : undefined;
+}
+
+/** Geçmişi kart başına gruplar ve güne göre sıralar. */
+export function groupCostHistory(rows: CostHistoryRow[]): Map<string, CostHistoryRow[]> {
+  const out = new Map<string, CostHistoryRow[]>();
+  for (const r of rows) {
+    const list = out.get(r.productId) ?? [];
+    list.push(r);
+    out.set(r.productId, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  return out;
+}

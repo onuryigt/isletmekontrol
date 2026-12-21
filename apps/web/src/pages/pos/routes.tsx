@@ -41,11 +41,13 @@ const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage
 const AccountingTransferPage = lazy(() => import('../panel/pos/accounting/AccountingTransferPage').then((m) => ({ default: m.AccountingTransferPage })));
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
 const LoyaltyEmailPage = lazy(() => import('./LoyaltyEmailPage'));
+const MemberAppPage = lazy(() => import('./MemberAppPage'));
 const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
 const SlugMenu = lazy(() => import('./delivery/MobileMenu').then((m) => ({ default: m.SlugMenu })));
 export const deliveryRoutes = [
   <Route key="sadakat-katil" path="/sadakat/katil" element={<LoyaltyJoinPage />} />,
   <Route key="sadakat-eposta" path="/sadakat/eposta" element={<LoyaltyEmailPage />} />,
+  <Route key="uye" path="/uye" element={<MemberAppPage />} />,
   <Route key="paket" path="/satis/paket" element={<PosScreenPage />} />,
   <Route key="kurye" path="/m/kurye" element={<PosScreenPage />} />,
   <Route key="menu" path="/menu" element={<MobileMenu />} />,

@@ -28,6 +28,8 @@ const order = (over: Partial<WorkOrder> = {}): WorkOrder => ({
   planId: null,
   sourceWarehouse: { id: WH_MAIN, name: 'Ana depo' },
   outputWarehouse: { id: WH_MAIN, name: 'Ana depo' },
+  outputBranch: null,
+  steps: null,
   plannedDate: '2026-12-21',
   plannedQuantity: 20,
   producedQuantity: 5,
@@ -58,6 +60,7 @@ const orderList = (over: Partial<WorkOrderList> = {}): WorkOrderList => ({
 
 const detail = (over: Partial<WorkOrder> = {}): WorkOrderDetail => ({
   order: order(over),
+  steps: [],
   recipeLines: [{ productId: 'p-un', productName: 'Un', unit: 'g', perBatch: 1000 }],
   yieldQuantity: 1.6,
   events: [
@@ -182,6 +185,8 @@ describe('reçete sürümleri', () => {
     yieldQuantity: 2,
     batchMinutes: 40,
     lines: [{ productId: 'p-un', productName: 'Un', quantity: 1.2, unitId: 'u-kg', unit: 'kg', baseQuantity: 1200 }],
+    steps: null,
+    stepChanges: null,
     changeNote: 'Un oranı arttı',
     submittedByName: 'Ayşe Yılmaz',
     submittedAt: '2026-12-20T10:00:00Z',
@@ -193,7 +198,7 @@ describe('reçete sürümleri', () => {
     ...over,
   });
   const versions = (v: RecipeVersion): VersionList => ({
-    recipe: { id: 'r-1', name: 'Pizza hamuru', yieldQuantity: 1.6, batchMinutes: 30, lines: [{ productId: 'p-un', productName: 'Un', quantity: 1, unitId: 'u-kg', unit: 'kg', baseQuantity: 1000 }] },
+    recipe: { id: 'r-1', name: 'Pizza hamuru', yieldQuantity: 1.6, batchMinutes: 30, lines: [{ productId: 'p-un', productName: 'Un', quantity: 1, unitId: 'u-kg', unit: 'kg', baseQuantity: 1000 }], steps: [] },
     canPropose: true,
     canApprove: true,
     items: [v, version({ id: 'v-2', versionNo: 2, status: 'APPROVED', statusLabel: 'Geçerli', submittedByMe: false, decidedByName: 'Mehmet', decidedAt: '2026-12-01T10:00:00Z' })],
@@ -203,7 +208,7 @@ describe('reçete sürümleri', () => {
     canApprove: true,
     items: [
       { id: 'r-1', name: 'Pizza hamuru', productId: 'p-hamur', productName: 'Pizza hamuru', unit: 'kg', yieldQuantity: 1.6, batchMinutes: 30, category: { id: 'c-1', name: 'Hamurlar' }, lineCount: 3, unitCost: 2400, costIncomplete: false, versioned: true, versionNo: 2, pendingVersionNo: 3, pendingByMe: true, archived: false },
-      { id: 'r-2', name: 'Domates sosu', productId: 'p-sos', productName: 'Domates sosu', unit: 'kg', yieldQuantity: 5, batchMinutes: null, category: null, lineCount: 4, unitCost: null, costIncomplete: false, versioned: false, versionNo: null, pendingVersionNo: null, pendingByMe: false, archived: false },
+      { id: 'r-2', name: 'Domates sosu', productId: 'p-sos', productName: 'Domates sosu', unit: 'kg', yieldQuantity: 5, batchMinutes: null, category: null, lineCount: 4, unitCost: null, costIncomplete: false, versioned: false, versionNo: null, pendingVersionNo: null, pendingByMe: false, archived: false, stepCount: 2, routeMinutes: 55 },
     ],
   };
 
@@ -254,11 +259,162 @@ describe('reçete sürümleri', () => {
   });
 });
 
+describe('rota (adımlar)', () => {
+  const steps = [
+    { id: 's-1', stepNo: 1, name: 'Yoğurma', line: { id: 'ln-1', name: 'Hamur hattı' }, plannedMinutes: 70, actualMinutes: 85, pausedMinutes: 20, diffMinutes: 15, live: false, status: 'DONE' as const, statusLabel: 'Bitti', startedAt: '2026-12-21T07:00:00Z', finishedAt: '2026-12-21T08:05:00Z', byName: 'Ayşe', note: null, actions: [] },
+    { id: 's-2', stepNo: 2, name: 'Pişirme', line: { id: 'ln-2', name: 'Fırın' }, plannedMinutes: 80, actualMinutes: 12, pausedMinutes: 0, diffMinutes: -68, live: true, status: 'IN_PROGRESS' as const, statusLabel: 'Yapılıyor', startedAt: '2026-12-21T08:10:00Z', finishedAt: null, byName: 'Ayşe', note: null, actions: ['done' as const, 'skip' as const] },
+    { id: 's-3', stepNo: 3, name: 'Soğutma', line: null, plannedMinutes: 40, actualMinutes: null, pausedMinutes: null, diffMinutes: null, live: false, status: 'PENDING' as const, statusLabel: 'Bekliyor', startedAt: null, finishedAt: null, byName: null, note: null, actions: [] },
+  ];
+
+  it('iş emri adımları gösterilir; bitir ve gerekçeli atla gönderilir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&emir=wo-1`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/work-orders/wo-1': { ...detail({ steps: { total: 3, closed: 1, current: 'Pişirme', plannedMinutes: 70, actualMinutes: 85, diffMinutes: 15 }, outputBranch: { id: 'b-2', name: 'Moda' } }), steps },
+        'GET /production/work-orders/wo-1/preview': requirement,
+        'POST /production/work-orders/wo-1/steps/2/done': { ...detail(), steps },
+        'POST /production/work-orders/wo-1/steps/2/skip': { ...detail(), steps },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'İş emri #12' });
+    const list = await within(dialog).findByRole('list', { name: 'İş emri adımları' });
+    expect(within(dialog).getByText(/Rota · 1\/3 adım · plan 3 sa 10 dk/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Plan ve gerçek süre')).toHaveTextContent('Biten 1 adım: plan 1 sa 10 dk · gerçek 1 sa 25 dk · +15 dk · duraklama 20 dk düşüldü');
+    expect(list).toHaveTextContent('gerçek 1 sa 25 dk (+15 dk) · duraklama 20 dk');
+    expect(list).toHaveTextContent('şu ana dek 12 dk');
+    expect(list).toHaveTextContent('Soğutma');
+    expect(within(dialog).getByText(/Ana depo \(Moda\)/)).toBeInTheDocument();
+    // Yalnız yapılan adımda işlem var.
+    expect(within(list).queryByRole('button', { name: '3. adım: Başlat' })).toBeNull();
+    await user.click(within(list).getByRole('button', { name: '2. adım: Bitir' }));
+    await waitFor(() => expect(api.find('POST', '/production/work-orders/wo-1/steps/2/done')).toHaveLength(1));
+    await user.click(within(list).getByRole('button', { name: '2. adım: Atla' }));
+    const skip = await screen.findByRole('dialog', { name: '2. adım (Pişirme) atlansın mı?' });
+    await user.type(within(skip).getByRole('textbox'), 'Fırın arızalı');
+    await user.click(within(skip).getByRole('button', { name: 'Atla' }));
+    await waitFor(() => expect(api.find('POST', '/production/work-orders/wo-1/steps/2/skip')).toHaveLength(1));
+    expect(api.find('POST', '/production/work-orders/wo-1/steps/2/skip')[0].body).toEqual({ note: 'Fırın arızalı' });
+  });
+
+  it('listede adım özeti; rota düzenleyicisi adımları sırayla gönderir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const list = {
+      canManage: true,
+      canApprove: true,
+      items: [{ id: 'r-2', name: 'Domates sosu', productId: 'p-sos', productName: 'Domates sosu', unit: 'kg', yieldQuantity: 5, batchMinutes: null, category: null, lineCount: 4, unitCost: null, costIncomplete: false, versioned: false, versionNo: null, pendingVersionNo: null, pendingByMe: false, archived: false, stepCount: 0, routeMinutes: null }],
+    };
+    const { api } = renderApp(`${PATH}&sekme=receteler`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': list,
+        'GET /production/categories': { items: [], canManage: true },
+        'GET /production/lines': { items: [{ id: 'ln-2', name: 'Fırın', businessId: BUSINESS_ID, branch: { id: BRANCH_ID, name: 'Kadıköy' }, warehouse: { id: WH_MAIN, name: 'Ana depo' }, dailyMinutes: 480, note: null, archived: false, canManage: true }] },
+        'GET /production/recipes/r-2/versions': { recipe: { id: 'r-2', name: 'Domates sosu', yieldQuantity: 5, batchMinutes: null, lines: [], steps: [] }, canPropose: true, canApprove: true, items: [] },
+        'PUT /production/recipes/r-2/steps': { recipe: { id: 'r-2', name: 'Domates sosu', yieldQuantity: 5, batchMinutes: null, lines: [], steps: [] }, canPropose: true, canApprove: true, items: [] },
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Üretim reçeteleri' });
+    expect(within(table).getAllByText('Girilmemiş').length).toBeGreaterThan(0);
+    await user.click(within(table).getByRole('button', { name: 'Domates sosu rotası' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Domates sosu: rota' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Adım ekle' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Adım ekle' }));
+    const s1 = within(dialog).getByRole('group', { name: '1. adım' });
+    await user.type(within(s1).getByLabelText('Adım'), 'Kaynatma');
+    await user.type(within(s1).getByLabelText('Sefer (dk)'), '40');
+    await user.type(within(s1).getByLabelText('Hazırlık (dk)'), '10');
+    const s2 = within(dialog).getByRole('group', { name: '2. adım' });
+    await user.type(within(s2).getByLabelText('Adım'), 'Soğutma');
+    // Süresiz adım reddedilir.
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(dialog).findByText(/2\. adım: süreyi/)).toBeInTheDocument();
+    await user.type(within(s2).getByLabelText('Sefer (dk)'), '15');
+    // Sıra değişir: Soğutma öne alınır, sonra geri.
+    await user.click(within(dialog).getByRole('button', { name: '2. adımı yukarı al' }));
+    await user.click(within(dialog).getByRole('button', { name: '1. adımı aşağı al' }));
+    expect(within(dialog).getByText('Bir sefer: 1 sa 5 dk')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/production/recipes/r-2/steps')).toHaveLength(1));
+    expect(api.find('PUT', '/production/recipes/r-2/steps')[0].body).toEqual({
+      steps: [
+        { name: 'Kaynatma', lineId: null, minutes: 40, setupMinutes: 10 },
+        { name: 'Soğutma', lineId: null, minutes: 15, setupMinutes: 0 },
+      ],
+    });
+  });
+});
+
+describe('menüden reçete ve rota farkı', () => {
+  const emptyRecipes = { canManage: true, canApprove: true, items: [] };
+
+  it('menü ürününden üretim reçetesi oluşturur; malzeme önizlemesi porsiyonla çarpılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&sekme=receteler`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': emptyRecipes,
+        'GET /production/categories': { items: [], canManage: true },
+        'GET /production/recipes/from-menu/options': {
+          canCreate: true,
+          canLink: false,
+          menus: [{ id: 'm-1', name: 'Kek dilimi', category: 'Tatlı', lines: [{ productId: 'p-un', productName: 'Un', quantity: 100, unit: 'g' }] }],
+          cards: [{ id: 'p-kek', name: 'Hazır kek dilimi', unit: 'adet' }],
+        },
+        'POST /production/recipes/from-menu': { id: 'r-9', name: 'Hazır kek dilimi', yieldQuantity: 12, linked: false },
+        'GET /production/recipes/r-9/versions': { recipe: { id: 'r-9', name: 'Hazır kek dilimi', yieldQuantity: 12, batchMinutes: null, lines: [], steps: [] }, canPropose: true, canApprove: true, items: [] },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Menüden oluştur' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Menü reçetesinden üretim reçetesi' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Oluştur' }));
+    expect(await within(dialog).findByText('Menü ürününü seçin.')).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText(/Menü ürünü/));
+    await user.click(await screen.findByRole('option', { name: 'Kek dilimi · Tatlı' }));
+    await user.click(within(dialog).getByLabelText(/Üretilecek yarı mamul/));
+    await user.click(await screen.findByRole('option', { name: 'Hazır kek dilimi (adet)' }));
+    const qty = within(dialog).getByLabelText(/Bir seferde porsiyon/);
+    await user.clear(qty);
+    await user.type(qty, '12');
+    expect(within(dialog).getByRole('group', { name: 'Aktarılacak malzemeler' })).toHaveTextContent('Un 1.200 g');
+    // Yetki yoksa menüye bağlama kapalı.
+    expect(within(dialog).getByRole('switch')).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/production/recipes/from-menu')).toHaveLength(1));
+    expect(api.find('POST', '/production/recipes/from-menu')[0].body).toEqual({ menuRecipeId: 'm-1', stockProductId: 'p-kek', portionsPerBatch: 12, linkMenu: false });
+    expect(await screen.findByRole('dialog', { name: 'Hazır kek dilimi: sürümler' })).toBeInTheDocument();
+  });
+
+  it('sürüm geçmişinde rota farkı satır satır görünür', async () => {
+    const v = {
+      id: 'v-2', versionNo: 2, status: 'APPROVED', statusLabel: 'Geçerli', yieldQuantity: 2, batchMinutes: null,
+      lines: [], steps: [{ stepNo: 1, name: 'Yoğurma', lineId: null, lineName: null, minutes: 20, setupMinutes: 0, note: null }],
+      stepChanges: [
+        { kind: 'changed', name: 'Yoğurma', details: ['süre 25 → 20 dk'] },
+        { kind: 'removed', name: 'Soğutma', details: ['2. sıradaydı'] },
+      ],
+      changeNote: 'Rota sadeleşti', submittedByName: 'Ali', submittedAt: '2026-12-20T10:00:00Z', decidedByName: 'Ayşe', decidedAt: '2026-12-20T11:00:00Z', decisionNote: null, submittedByMe: false, canDecide: false,
+    };
+    renderApp(`${PATH}&sekme=receteler&recete=r-2`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': emptyRecipes,
+        'GET /production/categories': { items: [], canManage: true },
+        'GET /production/recipes/r-2/versions': { recipe: { id: 'r-2', name: 'Domates sosu', yieldQuantity: 2, batchMinutes: null, lines: [], steps: v.steps }, canPropose: true, canApprove: true, items: [v] },
+      }),
+    });
+    const diff = await screen.findByRole('list', { name: '2. sürüm rota farkı' });
+    const rows = within(diff).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('DeğiştiYoğurmasüre 25 → 20 dk');
+    expect(rows[1]).toHaveTextContent('SildiSoğutma2. sıradaydı'.replace('Sildi', 'Silindi'));
+  });
+});
+
 describe('üretim planı', () => {
   const plan = (over: Partial<PlanDetail> = {}): PlanDetail => ({
     plan: { id: 'pl-1', name: 'Hafta 52', businessId: BUSINESS_ID, branch: { id: BRANCH_ID, name: 'Kadıköy' }, warehouse: { id: WH_MAIN, name: 'Ana depo' }, startDate: '2026-12-21', endDate: '2026-12-27', status: 'DRAFT', note: null, lockedByName: null, lockedAt: null, createdByName: 'Ayşe' },
     days: ['2026-12-21', '2026-12-22'],
-    items: [{ id: 'it-1', recipeId: 'r-1', recipeName: 'Pizza hamuru', productId: 'p-hamur', lineId: 'ln-1', lineName: 'Hamur hattı', plannedDate: '2026-12-21', quantity: 32, batches: 20, minutes: 600, warehouseId: WH_MAIN, workOrder: null }],
+    items: [{ id: 'it-1', recipeId: 'r-1', recipeName: 'Pizza hamuru', productId: 'p-hamur', lineId: 'ln-1', lineName: 'Hamur hattı', plannedDate: '2026-12-21', quantity: 32, batches: 20, minutes: 600, stepCount: 0, warehouseId: WH_MAIN, workOrder: null }],
     materials: [
       { warehouseId: WH_MAIN, warehouseName: 'Ana depo', productId: 'p-un', productName: 'Un', unit: 'g', required: 20000, available: 3000, shortage: 17000 },
       { warehouseId: WH_MAIN, warehouseName: 'Ana depo', productId: 'p-tuz', productName: 'Tuz', unit: 'g', required: 200, available: 900, shortage: 0 },

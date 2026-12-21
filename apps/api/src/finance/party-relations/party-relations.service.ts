@@ -487,6 +487,11 @@ export class PartyRelationsService {
   // Cari mutabakat turları
   // -------------------------------------------------------------------------
 
+  /** Turu yönetebilir mi (işletmenin bütün şubelerinde cari yazma yetkisi). */
+  canManageRounds(tx: Tx, access: Access, businessId: string) {
+    return this.hasFullScope(tx, access, businessId, PARTY_WRITERS);
+  }
+
   /** Tur tam bakiye ister: kullanıcı işletmenin bütün şubelerini görmeli. */
   private async hasFullScope(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[]) {
     const all = await this.businessBranchIds(tx, businessId);
@@ -599,6 +604,11 @@ export class PartyRelationsService {
       responseByName: l.responseByName,
       sentAt: l.sentAt,
       sentByName: l.sentByName,
+      emailedAt: l.emailedAt,
+      emailedTo: l.emailedTo,
+      emailCount: l.emailCount,
+      linkOpenedAt: l.linkOpenedAt,
+      answeredVia: l.answeredVia as 'PANEL' | 'LINK' | null,
       reference,
       mail: { to: l.partyEmail, ...mail, mailto: mailtoLink(l.partyEmail, mail) },
     };
@@ -637,6 +647,8 @@ export class PartyRelationsService {
       closedByName: r.closedByName,
       createdByName: r.createdByName,
       createdAt: r.createdAt,
+      /** E-postayla gönderilen mektuba PDF eklenir mi. */
+      emailAttachPdf: r.emailAttachPdf,
     };
   }
 
@@ -680,7 +692,8 @@ export class PartyRelationsService {
     });
   }
 
-  private async letterRow(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[]) {
+  /** Mektup ve işletme adı; işletme düzeyinde yetki ister (e-posta gönderimi de kullanır). */
+  async letterRow(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[]) {
     const letter = await tx.ledgerStatementLetter.findUnique({ where: { id }, include: { round: true } });
     if (!letter) throw new NotFoundException('Mutabakat mektubu bulunamadı.');
     const { businessName } = await this.fullScope(tx, access, letter.round.businessId, perms);
@@ -715,6 +728,7 @@ export class PartyRelationsService {
           responseNote: pending ? null : clean(dto.note),
           respondedAt: pending ? null : this.now(),
           responseByName: pending ? null : await actorName(tx, access),
+          answeredVia: pending ? null : 'PANEL',
         },
       });
       await audit(tx, access, {

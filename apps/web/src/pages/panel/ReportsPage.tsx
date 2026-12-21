@@ -38,7 +38,7 @@ import { can, type PermissionKey } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { RegionBranchSelect } from './BranchFilter';
 import { Bar } from './SalesInsights';
 import {
   activePreset,
@@ -234,7 +234,7 @@ export function ReportsPage() {
               ))}
             </TextField>
           )}
-          <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
+          <RegionBranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
           {kind === 'punctuality' && (
             <TextField
               type="number"

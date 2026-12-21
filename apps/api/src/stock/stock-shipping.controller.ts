@@ -22,6 +22,9 @@ import {
   TransferPhotoQueryDto,
 } from './stock-shipping.dto';
 import { StockShippingService } from './stock-shipping.service';
+import { StockTransfersService } from './stock-transfers.service';
+import { differenceNotePdf } from './stock-difference-note';
+import { StockDifferenceInvoiceService } from './stock-difference-invoice.service';
 import type { UploadedPhoto } from './stock-wastes.service';
 import { ReasonDto } from './stock2.dto';
 
@@ -38,6 +41,8 @@ export class StockShippingController {
     private readonly requests: StockRequestsService,
     private readonly shipping: StockShippingService,
     private readonly audit: AuditService,
+    private readonly transfers: StockTransfersService,
+    private readonly differenceInvoices: StockDifferenceInvoiceService,
   ) {}
 
   private async send(access: Access, res: Response, report: string, file: ExportFile) {
@@ -58,6 +63,20 @@ export class StockShippingController {
   @Get('transfer-differences/export')
   async exportDifferences(@CurrentAccess() access: Access, @Query() q: DifferenceQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-transfer-differences', await this.shipping.exportDifferences(access, q));
+  }
+
+  /** Teslim farkı iade tutanağı (PDF): eksik ve hasarlı satırlar, gönderene iade için. */
+  @Get('transfers/:id/difference-note')
+  async differenceNote(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
+    const t = await this.transfers.detail(access, id);
+    const file = await differenceNotePdf({ ...t, transferDate: String(t.transferDate).slice(0, 10) }, { showValue: true, timeZone: 'Europe/Istanbul' });
+    await this.send(access, res, 'stock-transfer-difference-note', file);
+  }
+
+  /** Faturalı transferde teslim farkından iki taraflı taslak iade faturası (onay kullanıcıda); tutanak PDF'i taslağa eklenir. */
+  @Post('transfers/:id/difference-invoice')
+  differenceInvoice(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.differenceInvoices.createDraft(access, id);
   }
 
   /** Fark fotoğrafı (`multipart/form-data`, alan adı `photo`; isteğe bağlı `?lineId=`). */

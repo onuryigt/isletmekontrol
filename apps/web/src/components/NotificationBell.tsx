@@ -23,6 +23,7 @@ import { fmtDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
 import { NotificationSettingsDialog } from './NotificationSettings';
+import { t } from '../i18n';
 
 export type BellVariant = 'panel' | 'staff';
 
@@ -227,7 +228,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
     <>
       <IconButton
         color={color ?? 'default'}
-        aria-label={unread ? `Bildirimler, ${unread} okunmamış` : 'Bildirimler'}
+        aria-label={unread ? t('Bildirimler, {unread} okunmamış', { unread }) : t('Bildirimler')}
         onClick={(e) => setAnchor(e.currentTarget)}
       >
         <Badge badgeContent={unread} color="error" max={99}>
@@ -244,16 +245,16 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
       >
         <Stack direction="row" alignItems="center" sx={{ px: 2, py: 1.5 }}>
           <Typography fontWeight={700} sx={{ flex: 1 }}>
-            Bildirimler
+            {t('Bildirimler')}
           </Typography>
           {unread > 0 && (
             <Button size="small" onClick={() => markAll.mutate()} disabled={markAll.isPending}>
-              Tümünü okundu say
+              {t('Tümünü okundu say')}
             </Button>
           )}
           <IconButton
             size="small"
-            aria-label="Bildirim ayarları"
+            aria-label={t('Bildirim ayarları')}
             onClick={() => {
               setAnchor(null);
               setSettingsOpen(true);
@@ -268,21 +269,21 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
         </Box>
         {list.isPending ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
-            <CircularProgress size={24} aria-label="Yükleniyor" />
+            <CircularProgress size={24} aria-label={t('Yükleniyor')} />
           </Box>
         ) : items.length === 0 ? (
           <Typography color="text.secondary" sx={{ px: 2, py: 4, textAlign: 'center' }}>
-            Henüz bildirim yok.
+            {t('Henüz bildirim yok.')}
           </Typography>
         ) : (
-          <List dense sx={{ maxHeight: 420, overflow: 'auto', py: 0 }} aria-label="Bildirim listesi">
+          <List dense sx={{ maxHeight: 420, overflow: 'auto', py: 0 }} aria-label={t('Bildirim listesi')}>
             {items.map((n) => (
               <ListItemButton
                 key={n.id}
                 onClick={() => open(n)}
                 sx={{ alignItems: 'flex-start', bgcolor: n.read ? undefined : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}
               >
-                {!n.read && <Box component="span" aria-label="Okunmadı" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', mt: 1, mr: 1, flexShrink: 0 }} />}
+                {!n.read && <Box component="span" aria-label={t('Okunmadı')} sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', mt: 1, mr: 1, flexShrink: 0 }} />}
                 <ListItemText
                   primary={n.title}
                   primaryTypographyProps={{ fontWeight: n.read ? 400 : 600 }}
@@ -308,7 +309,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
             <Divider />
             <Box sx={{ px: 1, py: 0.5, textAlign: 'center' }}>
               <Button size="small" component={RouterLink} to="/panel/bildirimler" onClick={() => setAnchor(null)} fullWidth>
-                Tümünü gör
+                {t('Tümünü gör')}
               </Button>
             </Box>
           </>

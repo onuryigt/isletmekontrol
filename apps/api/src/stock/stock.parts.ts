@@ -1,3 +1,5 @@
+import { StockDifferenceInvoiceService } from './stock-difference-invoice.service';
+import { LotExpiryScheduler } from './stock-lot-expiry.scheduler';
 import { StockCostsService } from './stock-costs.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockEntriesService } from './stock-entries.service';
@@ -50,6 +52,8 @@ export const STOCK_PROVIDERS = [
   StockInvoiceEffect,
   StockLotsService,
   StockShippingService,
+  StockDifferenceInvoiceService,
+  LotExpiryScheduler,
   StockRequestsService,
   StockBranchLevelsService,
   StockTimelineService,

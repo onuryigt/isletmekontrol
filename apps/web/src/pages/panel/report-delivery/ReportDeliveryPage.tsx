@@ -70,6 +70,7 @@ import {
 } from '../../../lib/reportDelivery';
 import { REPORTS_PATH } from '../../../lib/salesReports';
 import { useAccess, useSession } from '../../../lib/session';
+import { PAPER_COLORS } from '../../../design/tokens';
 
 const TABS = [
   { key: 'dosyalar', label: 'Rapor dosyaları' },
@@ -83,6 +84,7 @@ export function ReportDeliveryPage() {
     <Box>
       <PageHeader title="Rapor dosyaları ve abonelikler" subtitle="Büyük raporları arka planda hazırlayın, özetleri e-postayla düzenli alın." />
       <Tabs
+        data-tour="e-rapor-dosya-sekme"
         value={tab}
         onChange={(_, v: string) => setParams(v === 'dosyalar' ? {} : { sekme: v }, { replace: true })}
         variant="scrollable"
@@ -131,7 +133,7 @@ function FilesTab() {
   const data = files.data;
   return (
     <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+      <Stack data-tour="e-rapor-dosya-suzgec" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
         <TextField select size="small" label="Rapor türü" value={slug} onChange={(e) => setSlug(e.target.value)} sx={{ minWidth: 220 }}>
           <MenuItem value="">Bütün raporlar</MenuItem>
           {(catalog.data ?? []).map((c) => (
@@ -175,7 +177,7 @@ function FilesTab() {
         />
       )}
       {data && data.items.length > 0 && (
-        <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Rapor dosyaları">
+        <Stack data-tour="e-rapor-dosya-liste" spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Rapor dosyaları">
           {data.items.map((f) => (
             <Paper key={f.id} component="li" variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
               <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
@@ -253,7 +255,7 @@ function SubscriptionsTab() {
   const toggle = useAccountMutation((a, v: { id: string; active: boolean }) => a.patch(`/report-subscriptions/${v.id}/active`, { active: v.active }), [REPORT_SUBS_KEY]);
   const remove = useAccountMutation((a, id: string) => a.delete(`/report-subscriptions/${id}`), [REPORT_SUBS_KEY]);
   const test = useAccountMutation(
-    (a, id: string) => a.post<{ results: { status: string }[] }>(`/report-subscriptions/${id}/test`),
+    (a, id: string) => a.post<{ results: { recipient: string; status: string; error: string | null }[] }>(`/report-subscriptions/${id}/test`),
     [REPORT_SUBS_KEY],
   );
 
@@ -268,10 +270,14 @@ function SubscriptionsTab() {
     test.mutate(s.id, {
       onSuccess: (r) => {
         const sent = r.results.filter((x) => x.status === 'SENT').length;
+        // Alıcı başına neden: atlanan ya da gönderilemeyen her alıcı adıyla ve nedeniyle yazılır.
+        const reasons = r.results
+          .filter((x) => x.status !== 'SENT')
+          .map((x) => `${x.recipient}: ${x.status === 'SKIPPED' ? 'atlandı' : 'gönderilemedi'}${x.error ? ` (${x.error})` : ''}`);
         setNotice(
           sent === r.results.length
             ? { severity: 'success', text: `Deneme e-postası ${sent} alıcıya gönderildi.` }
-            : { severity: 'warning', text: `Deneme e-postası ${r.results.length} alıcıdan ${sent} kişiye gitti. Ayrıntı teslim kaydında.` },
+            : { severity: 'warning', text: `Deneme e-postası ${r.results.length} alıcıdan ${sent} kişiye gitti. ${reasons.join('; ')}.` },
         );
       },
     });
@@ -283,7 +289,7 @@ function SubscriptionsTab() {
         <Typography color="text.secondary" sx={{ maxWidth: 640 }}>
           Seçtiğiniz saatte satış özeti e-postayla gider. Özet, aboneliği kaydeden kişinin yetkisindeki şubelerle sınırlıdır.
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <Button data-tour="e-rapor-abonelik-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
           Yeni abonelik
         </Button>
       </Stack>
@@ -305,7 +311,7 @@ function SubscriptionsTab() {
         />
       )}
       {subs.data && subs.data.length > 0 && (
-        <Stack spacing={1.25} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="E-posta abonelikleri">
+        <Stack data-tour="e-rapor-abonelik-liste" spacing={1.25} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="E-posta abonelikleri">
           {subs.data.map((s) => (
             <Paper key={s.id} component="li" variant="outlined" sx={{ p: 1.5 }}>
               <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }}>
@@ -379,8 +385,8 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 function toDraft(s: ReportSubscription | null): SubscriptionDraft {
   return s
-    ? { name: s.name, sections: s.sections, frequency: s.frequency, weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone, businessId: s.businessId, branchId: s.branchId, memberIds: s.memberIds, emails: s.emails, active: s.active }
-    : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true };
+    ? { name: s.name, sections: s.sections, frequency: s.frequency, weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone, businessId: s.businessId, branchId: s.branchId, memberIds: s.memberIds, emails: s.emails, active: s.active, attachXlsx: s.attachXlsx ?? true }
+    : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true, attachXlsx: true };
 }
 
 function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription | null; onClose(): void }) {
@@ -523,6 +529,10 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
             </Typography>
           )}
           <FormControlLabel control={<Switch checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />} label="Etkin" />
+          <FormControlLabel
+            control={<Switch checked={draft.attachXlsx !== false} onChange={(e) => setDraft({ ...draft, attachXlsx: e.target.checked })} />}
+            label="Özeti Excel (XLSX) eki olarak da gönder"
+          />
           {errors.length > 0 && <Alert severity="info">{errors.join(' ')}</Alert>}
           <ErrorAlert error={save.error} onRetry={() => save.reset()} />
           <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />
@@ -551,6 +561,11 @@ function PreviewBody({ preview }: { preview: DigestPreview }) {
         Konu
       </Typography>
       <Typography sx={{ fontWeight: 600, mb: 1, overflowWrap: 'anywhere' }}>{preview.subject}</Typography>
+      {preview.attachment && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+          Ek: {preview.attachment.filename} ({Math.max(1, Math.round(preview.attachment.bytes / 1024))} KB)
+        </Typography>
+      )}
       {preview.sendAt && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           Gönderim: {fmtDateTime(preview.sendAt)}
@@ -580,7 +595,7 @@ function PreviewBody({ preview }: { preview: DigestPreview }) {
         <Tab value="text" label="Düz metin" sx={{ minHeight: 36 }} />
       </Tabs>
       {mode === 'html' ? (
-        <Box component="iframe" title="E-posta önizlemesi" sandbox="" srcDoc={preview.html} sx={{ width: '100%', height: 420, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: '#fff' }} />
+        <Box component="iframe" title="E-posta önizlemesi" sandbox="" srcDoc={preview.html} sx={{ width: '100%', height: 420, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: PAPER_COLORS.paper }} />
       ) : (
         <Box component="pre" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, m: 0, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 420, overflow: 'auto' }}>
           {preview.text}

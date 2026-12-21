@@ -1,9 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
+import { PosEventsService } from '../pos/events.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } from './stock';
 import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
@@ -49,7 +51,18 @@ export class StockEntriesService {
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
     private readonly costs: StockCostsService,
+    @Optional() private readonly events?: PosEventsService,
   ) {}
+
+  /**
+   * Parti engelini eşitler; satış ekranında tükendi işareti değişen şubelere
+   * işlem kaydedilince canlı "menu" olayı gönderilir (terminal hemen tazeler).
+   */
+  private async syncBlocks(tx: Tx, accountId: string, branchId: string) {
+    const blocks = await syncLotBlocks(tx, accountId, { branchIds: [branchId] });
+    if (blocks.changedBranchIds.length) onCommit(() => this.events?.publish(blocks.changedBranchIds, { type: 'menu' }));
+    return blocks;
+  }
 
   create(access: Access, dto: CreateEntryDto) {
     return this.db.run(access, async (tx) => {
@@ -136,7 +149,7 @@ export class StockEntriesService {
       })),
     );
     // Satış ekranı parti engeli: yeni stok kullanılabilir miktarı artırmış olabilir.
-    await syncLotBlocks(tx, actor.accountId, { branchIds: [input.branchId] });
+    await this.syncBlocks(tx, actor.accountId, input.branchId);
     const costs = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, lastCost: true, lastCostAt: true } });
     const costOf = new Map(costs.map((c) => [c.id, c]));
     await tx.stockEntryLine.createMany({
@@ -389,6 +402,8 @@ export class StockEntriesService {
       })),
       { allowNegative: true },
     );
+    // Satış ekranı parti engeli: iptal kullanılabilir miktarı azaltmış olabilir.
+    await this.syncBlocks(tx, actor.accountId, e.branchId);
     await tx.stockEntry.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.userId ?? null, cancelledByName: actor.name, cancelReason: reason.trim() } });
     await this.costs.cancelRecords(tx, e.invoiceId ? 'INVOICE' : 'ENTRY', e.invoiceId ?? e.id);
     // Son alış fiyatı: kalan en yeni fiyatlı giriş; yoksa bu girişten önceki fiyat.

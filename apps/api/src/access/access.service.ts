@@ -5,6 +5,7 @@ import { PrismaService } from '../db/prisma.service';
 import { effectiveAccountState } from '../billing/account-state';
 import { loadModuleState } from '../modules/module-state';
 import { Access } from './access';
+import { regionManagerBranches } from '../network/region-access';
 
 export type AccessLoadResult =
   | { ok: true; access: Access; accountStatus: string; statusReason?: string }
@@ -34,6 +35,10 @@ export class AccessService {
             where: { membershipId: membership.id, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
             select: { permission: true, effect: true, scope: true },
           });
+      // Bölge sorumlusu (k-ag): sorumlu olduğu bölgenin (ve altındaki alanların)
+      // şubeleri kişinin şubeleri sayılır; şube kapsamlı izinler bu şubeleri kapsar,
+      // başka bölgenin şubesini kapsamaz. Hesap ya da işletme kapsamlı rolde değişiklik yok.
+      const regionBranches = await regionManagerBranches(tx, membership.id);
       const access = new Access({
         userId,
         accountId,
@@ -45,9 +50,12 @@ export class AccessService {
           scope: p.scope,
         })),
         unitBusinessIds: membership.units.filter((u) => u.businessId).map((u) => u.businessId!),
-        unitBranches: membership.units
-          .filter((u) => u.branch)
-          .map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
+        unitBranches: [
+          ...membership.units
+            .filter((u) => u.branch)
+            .map((u) => ({ branchId: u.branch!.id, businessId: u.branch!.businessId })),
+          ...regionBranches,
+        ],
         modules: moduleState.active,
         branchBlocks: await branchBlocks(tx,accountId),
         overrides: overrides.map((o) => ({ permission: o.permission, effect: o.effect === 'REVOKE' ? 'REVOKE' : 'GRANT', scope: o.scope })),

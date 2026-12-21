@@ -28,6 +28,7 @@ import { transferLineTotal, transferNo } from './stock-calc';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
+import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
 import { countReceipt, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
@@ -483,7 +484,7 @@ export class StockTransfersService {
       });
       await tx.stockTransfer.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledByName: name, cancelReason: reason } });
       // Sevkiyat: bu transferle sevk edilen ürün talepleri yeniden sevk edilebilsin diye onaylı duruma döner.
-      const reopened = await tx.stockProductRequest.updateMany({ where: { transferId: id, status: 'SHIPPED' }, data: { status: 'APPROVED', transferId: null } });
+      const reopened = { count: await reopenRequestsForTransfer(tx, id) };
       await audit(tx, access, { action: 'stock.transfer_cancelled', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, from: t.status, reason, invoicesCancelled: invoices.count, requestsReopened: reopened.count } });
       return this.detailIn(tx, access, id);
     });
@@ -738,14 +739,17 @@ export class StockTransfersService {
       shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : null,
       receiveNote: t.receiveNote,
       photos: await tx.stockTransferPhoto.findMany({ where: { transferId: id }, select: { id: true, lineId: true, createdByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
-      requests: await tx.stockProductRequest.findMany({ where: { transferId: id }, select: { id: true, documentNo: true }, orderBy: { documentNo: 'asc' } }),
+      requests: await requestsOfTransfer(tx, id),
       invoices: invoices.filter((i) => seen.has(i.branchId)),
+      /** Teslim farkından açılmış fark (iade) faturası taslakları. */
+      differenceInvoices: (await tx.ledgerInvoice.findMany({ where: { differenceOfTransferId: id }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } })).filter((i) => seen.has(i.branchId)),
       can: {
         edit: t.status === 'IN_TRANSIT' && !t.invoiced && coversSource,
         receive: t.status === 'IN_TRANSIT' && coversTarget,
         addPhoto: t.status === 'RECEIVED' && coversTarget,
         cancel: t.status !== 'CANCELLED' && coversSource && (t.status !== 'RECEIVED' || coversTarget),
         invoice: t.status !== 'CANCELLED' && !t.invoiced && coversSource && t.sourceBranchId !== t.targetBranchId,
+        differenceInvoice: t.status === 'RECEIVED' && t.invoiced && t.hasDifference && coversTarget,
       },
     };
   }

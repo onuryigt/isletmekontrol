@@ -363,6 +363,7 @@ export function LoyaltyMembersPage() {
       {creating && units.businessId && (
         <MemberCreateDialog
           businessId={units.businessId}
+          branchId={units.branch?.id}
           onClose={() => setCreating(false)}
           onCreated={(m) => {
             setCreating(false);

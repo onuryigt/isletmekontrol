@@ -3,6 +3,7 @@ import { Box, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
+import { t } from '../../i18n';
 
 export function Fact({ label, children }: { label: string; children: ReactNode }) {
   const ds = useDs();
@@ -12,7 +13,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
         {label}
       </Typography>
       <Typography component="dd" variant="body2" sx={{ m: 0, mt: 0.25, wordBreak: 'break-word' }}>
-        {children || <Box component="span" sx={{ color: ds.ink3 }}>Girilmemiş</Box>}
+        {children || <Box component="span" sx={{ color: ds.ink3 }}>{t('Girilmemiş')}</Box>}
       </Typography>
     </Box>
   );

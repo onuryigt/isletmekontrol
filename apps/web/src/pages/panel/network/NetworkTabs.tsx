@@ -1,0 +1,722 @@
+/**
+ * Şube ağı sekmeleri: bölgeler ve ciro, açılış projeleri, şube belgeleri,
+ * ürün lansmanı, toplu görev.
+ */
+import AddIcon from '@mui/icons-material/Add';
+import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
+import AttachFileIcon from '@mui/icons-material/AttachFile';
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import {
+  Box,
+  Button,
+  Card,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Grid,
+  IconButton,
+  LinearProgress,
+  ListSubheader,
+  MenuItem,
+  Stack,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { FormEvent, useMemo, useRef, useState } from 'react';
+
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
+import { StatTile, StatusBadge } from '../../../components/ui';
+import { saveBlob } from '../../../lib/download';
+import { fmtChange, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import {
+  type BranchDoc,
+  DOC_STATUS,
+  groupByRegion,
+  type Launch,
+  NETWORK_KEYS,
+  type NetworkOverview,
+  type OpeningProject,
+  type Target,
+  useBranchDocs,
+  useBranchRegions,
+  useDispatches,
+  useLaunchItems,
+  useLaunches,
+  useOpenings,
+  useRegionSales,
+} from '../../../lib/network';
+import { useAccountMutation, useMembers } from '../../../lib/queries';
+import { useSession } from '../../../lib/session';
+
+const todayKey = () => new Date().toISOString().slice(0, 10);
+const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------------------
+// Hedef seçici (şube, bölge, format)
+// ---------------------------------------------------------------------------
+
+function TargetPicker({ data, value, onChange }: { data: NetworkOverview; value: Target; onChange(t: Target): void }) {
+  const regions = useBranchRegions();
+  const groups = groupByRegion(data.branches.map((b) => ({ id: b.branchId, name: b.branchName })), regions.data);
+  return (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        <TextField select fullWidth label="Bölgeler" value={value.regionIds ?? []} slotProps={{ select: { multiple: true } }}
+          onChange={(e) => onChange({ ...value, regionIds: e.target.value as unknown as string[] })}>
+          {data.regions.map((r) => <MenuItem key={r.id} value={r.id}>{r.parentId ? `— ${r.name}` : r.name}</MenuItem>)}
+        </TextField>
+        <TextField select fullWidth label="Formatlar" value={value.formatIds ?? []} slotProps={{ select: { multiple: true } }}
+          onChange={(e) => onChange({ ...value, formatIds: e.target.value as unknown as string[] })}>
+          {data.formats.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+        </TextField>
+      </Stack>
+      <TextField select fullWidth label="Şubeler" value={value.branchIds ?? []} slotProps={{ select: { multiple: true } }}
+        onChange={(e) => onChange({ ...value, branchIds: e.target.value as unknown as string[] })}>
+        {groups.flatMap((g) => [
+          ...(g.label ? [<ListSubheader key={`h:${g.label}`}>{g.label}</ListSubheader>] : []),
+          ...g.items.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>),
+        ])}
+      </TextField>
+      <FormControlLabel control={<Switch checked={!!value.includeInactive} onChange={(e) => onChange({ ...value, includeInactive: e.target.checked })} />} label="Planlanan, geçici kapalı ve kapanan şubeler de girsin" />
+    </Stack>
+  );
+}
+
+const emptyTarget = (t: Target) => !t.branchIds?.length && !t.regionIds?.length && !t.formatIds?.length;
+
+// ---------------------------------------------------------------------------
+// Bölgeler ve ciro
+// ---------------------------------------------------------------------------
+
+export function RegionsTab({ data }: { data: NetworkOverview }) {
+  const members = useMembers(data.canManageNetwork);
+  const [to, setTo] = useState(shiftDay(todayKey(), -1));
+  const [from, setFrom] = useState(shiftDay(todayKey(), -7));
+  const sales = useRegionSales(from, to);
+  const [region, setRegion] = useState<{ id?: string; name: string; code: string; parentId: string; managerMembershipId: string } | null>(null);
+  const [format, setFormat] = useState<{ id?: string; name: string; description: string } | null>(null);
+  const saveRegion = useAccountMutation((api, r: NonNullable<typeof region>) => {
+    const body = { name: r.name, code: r.code || null, parentId: r.parentId || null, managerMembershipId: r.managerMembershipId || null };
+    return r.id ? api.put(`/network/regions/${r.id}`, body) : api.post('/network/regions', body);
+  }, NETWORK_KEYS);
+  const archiveRegion = useAccountMutation((api, id: string) => api.delete(`/network/regions/${id}`), NETWORK_KEYS);
+  const saveFormat = useAccountMutation((api, f: NonNullable<typeof format>) => {
+    const body = { name: f.name, description: f.description || null };
+    return f.id ? api.put(`/network/formats/${f.id}`, body) : api.post('/network/formats', body);
+  }, NETWORK_KEYS);
+  const archiveFormat = useAccountMutation((api, id: string) => api.delete(`/network/formats/${id}`), NETWORK_KEYS);
+  const tops = data.regions.filter((r) => !r.parentId);
+  return (
+    <Stack spacing={3}>
+      <Card sx={{ p: 2 }} data-tour="ag-bolge">
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="h6" component="h2">Bölgeler ve alanlar</Typography>
+          {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setRegion({ name: '', code: '', parentId: '', managerMembershipId: '' })}>Bölge ekle</Button>}
+        </Stack>
+        {(saveRegion.error || archiveRegion.error) && <ErrorAlert error={saveRegion.error ?? archiveRegion.error} />}
+        {!data.regions.length ? <Typography color="text.secondary">Henüz bölge yok. Bölge ekleyin, alanları bir bölgenin altına koyun.</Typography> : (
+          <Stack spacing={1}>
+            {tops.map((r) => (
+              <Box key={r.id}>
+                <RegionLine r={r} canEdit={data.canManageNetwork} onEdit={() => setRegion({ id: r.id, name: r.name, code: r.code ?? '', parentId: '', managerMembershipId: r.managerMembershipId ?? '' })} onArchive={() => archiveRegion.mutate(r.id)} />
+                {data.regions.filter((a) => a.parentId === r.id).map((a) => (
+                  <Box key={a.id} sx={{ pl: 3 }}>
+                    <RegionLine r={a} canEdit={data.canManageNetwork} onEdit={() => setRegion({ id: a.id, name: a.name, code: a.code ?? '', parentId: r.id, managerMembershipId: a.managerMembershipId ?? '' })} onArchive={() => archiveRegion.mutate(a.id)} />
+                  </Box>
+                ))}
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Card>
+
+      <Card sx={{ p: 2 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="h6" component="h2">Şube formatları</Typography>
+          {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setFormat({ name: '', description: '' })}>Format ekle</Button>}
+        </Stack>
+        {(saveFormat.error || archiveFormat.error) && <ErrorAlert error={saveFormat.error ?? archiveFormat.error} />}
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {data.formats.map((f) => (
+            <Chip key={f.id} label={`${f.name} · ${f.branchCount} şube`} onClick={data.canManageNetwork ? () => setFormat({ id: f.id, name: f.name, description: f.description ?? '' }) : undefined}
+              onDelete={data.canManageNetwork ? () => archiveFormat.mutate(f.id) : undefined} />
+          ))}
+          {!data.formats.length && <Typography color="text.secondary">Henüz format yok (cadde, AVM, kiosk ...).</Typography>}
+        </Stack>
+      </Card>
+
+      <Card sx={{ p: 2 }} data-tour="ag-ciro">
+        <Typography variant="h6" component="h2" sx={{ mb: 1 }}>Bölge kırılımlı ciro</Typography>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
+          <TextField label="Başlangıç" type="date" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label="Bitiş" type="date" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        </Stack>
+        {sales.isLoading ? <Loading /> : sales.error ? <ErrorAlert error={sales.error} onRetry={() => sales.refetch()} /> : sales.data && (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Toplam {fmtMoney(sales.data.total)} · Kıyas: {fmtDate(sales.data.previous.from)} – {fmtDate(sales.data.previous.to)}
+            </Typography>
+            <ResponsiveTable
+              label="Bölge cirosu"
+              rows={[...sales.data.regions, ...sales.data.areas]}
+              rowKey={(r) => `${r.areaName ? 'a' : 'r'}:${r.key}`}
+              empty="Bu aralıkta satış yok."
+              card={(r) => ({
+                title: r.areaName ? `${r.regionName} › ${r.areaName}` : r.regionName,
+                amount: fmtMoney(r.revenue),
+                fields: [
+                  { label: 'Şube', value: r.branches },
+                  { label: 'Şube başına', value: fmtMoney(r.averagePerBranch) },
+                  { label: 'Pay', value: `%${r.sharePct}` },
+                  { label: 'Önceki döneme göre', value: fmtChange(r.changePct) },
+                ],
+              })}
+            >
+              <TableContainer>
+                <Table size="small" aria-label="Bölge cirosu">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Bölge / alan</TableCell>
+                      <TableCell align="right">Şube</TableCell>
+                      <TableCell align="right">Ciro</TableCell>
+                      <TableCell align="right">Şube başına</TableCell>
+                      <TableCell align="right">Ortalama fiş</TableCell>
+                      <TableCell align="right">Pay</TableCell>
+                      <TableCell align="right">Önceki döneme göre</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {[...sales.data.regions, ...sales.data.areas].map((r) => (
+                      <TableRow key={`${r.areaName ? 'a' : 'r'}:${r.key}`}>
+                        <TableCell sx={{ pl: r.areaName ? 4 : 2 }}>{r.areaName ? `${r.regionName} › ${r.areaName}` : r.regionName}</TableCell>
+                        <TableCell align="right">{r.branches}</TableCell>
+                        <TableCell align="right">{fmtMoney(r.revenue)}</TableCell>
+                        <TableCell align="right">{fmtMoney(r.averagePerBranch)}</TableCell>
+                        <TableCell align="right">{fmtMoney(r.averageTicket)}</TableCell>
+                        <TableCell align="right">%{r.sharePct}</TableCell>
+                        <TableCell align="right">{fmtChange(r.changePct)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
+          </>
+        )}
+      </Card>
+
+      {region && (
+        <Dialog open onClose={() => setRegion(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveRegion.mutate(region, { onSuccess: () => setRegion(null) }); }}>
+          <DialogTitle>{region.id ? 'Bölgeyi düzenle' : 'Bölge ekle'}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {saveRegion.error && <ErrorAlert error={saveRegion.error} />}
+              <TextField required label="Ad" value={region.name} onChange={(e) => setRegion({ ...region, name: e.target.value })} />
+              <TextField label="Kod" value={region.code} onChange={(e) => setRegion({ ...region, code: e.target.value })} />
+              <TextField select label="Üst bölge" value={region.parentId} onChange={(e) => setRegion({ ...region, parentId: e.target.value })} helperText="Seçerseniz bu kayıt o bölgenin alanı olur." slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">Yok (bölge)</MenuItem>
+                {tops.filter((t) => t.id !== region.id).map((t) => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
+              </TextField>
+              <TextField select label="Bölge sorumlusu" value={region.managerMembershipId} onChange={(e) => setRegion({ ...region, managerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">Seçilmedi</MenuItem>
+                {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
+              </TextField>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setRegion(null)}>Vazgeç</Button>
+            <Button type="submit" variant="contained" disabled={saveRegion.isPending}>Kaydet</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {format && (
+        <Dialog open onClose={() => setFormat(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveFormat.mutate(format, { onSuccess: () => setFormat(null) }); }}>
+          <DialogTitle>{format.id ? 'Formatı düzenle' : 'Format ekle'}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {saveFormat.error && <ErrorAlert error={saveFormat.error} />}
+              <TextField required label="Ad" value={format.name} onChange={(e) => setFormat({ ...format, name: e.target.value })} />
+              <TextField label="Açıklama" value={format.description} onChange={(e) => setFormat({ ...format, description: e.target.value })} />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setFormat(null)}>Vazgeç</Button>
+            <Button type="submit" variant="contained" disabled={saveFormat.isPending}>Kaydet</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Stack>
+  );
+}
+
+function RegionLine({ r, canEdit, onEdit, onArchive }: { r: NetworkOverview['regions'][number]; canEdit: boolean; onEdit(): void; onArchive(): void }) {
+  return (
+    <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
+      <Typography fontWeight={r.parentId ? 400 : 600}>{r.name}</Typography>
+      {r.code && <Chip size="small" label={r.code} />}
+      <Typography variant="body2" color="text.secondary">{r.branchCount} şube{r.managerName ? ` · ${r.managerName}` : ''}</Typography>
+      <Box sx={{ flex: 1 }} />
+      {canEdit && <Button size="small" onClick={onEdit}>Düzenle</Button>}
+      {canEdit && <IconButton size="small" aria-label={`${r.name} arşivle`} onClick={onArchive}><ArchiveIcon fontSize="small" /></IconButton>}
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Açılış projeleri
+// ---------------------------------------------------------------------------
+
+export function OpeningsTab({ data }: { data: NetworkOverview }) {
+  const q = useOpenings();
+  const members = useMembers();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ branchId: '', name: '', targetOn: '', ownerMembershipId: '' });
+  const create = useAccountMutation((api, body: unknown) => api.post('/network/openings', body), NETWORK_KEYS);
+  const editable = data.branches.filter((b) => b.canEdit);
+  return (
+    <Stack spacing={2} data-tour="ag-acilis">
+      <Stack direction="row" justifyContent="flex-end">
+        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>Açılış projesi</Button>}
+      </Stack>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
+        <EmptyState title="Açılış projesi yok" text="Yeni şube için proje açın: hazır aşama listesi hedef güne göre takvimlenir, adımları şubede göreve çevirebilirsiniz." />
+      ) : q.data.map((p) => <ProjectCard key={p.id} p={p} />)}
+      {open && (
+        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          create.mutate({ branchId: form.branchId, name: form.name, targetOn: form.targetOn || null, ownerMembershipId: form.ownerMembershipId || null }, { onSuccess: () => setOpen(false) });
+        }}>
+          <DialogTitle>Açılış projesi</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {create.error && <ErrorAlert error={create.error} />}
+              <TextField select required label="Şube" value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
+                {editable.map((b) => <MenuItem key={b.branchId} value={b.branchId}>{b.branchName}</MenuItem>)}
+              </TextField>
+              <TextField required label="Proje adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <TextField label="Hedef açılış günü" type="date" value={form.targetOn} onChange={(e) => setForm({ ...form, targetOn: e.target.value })} helperText="Verilirse adımların son günü bu tarihten geriye sayılır." slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField select label="Proje sorumlusu" value={form.ownerMembershipId} onChange={(e) => setForm({ ...form, ownerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">Seçilmedi</MenuItem>
+                {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
+              </TextField>
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+            <Button type="submit" variant="contained" disabled={create.isPending}>Oluştur</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Stack>
+  );
+}
+
+function ProjectCard({ p }: { p: OpeningProject }) {
+  const members = useMembers(p.canEdit);
+  const [step, setStep] = useState({ phase: '', title: '', dueOn: '', assigneeMembershipId: '' });
+  const update = useAccountMutation((api, v: { stepId: string; body: unknown }) => api.patch(`/network/openings/${p.id}/steps/${v.stepId}`, v.body), NETWORK_KEYS);
+  const toTask = useAccountMutation((api, stepId: string) => api.post(`/network/openings/${p.id}/steps/${stepId}/task`), NETWORK_KEYS);
+  const remove = useAccountMutation((api, stepId: string) => api.delete(`/network/openings/${p.id}/steps/${stepId}`), NETWORK_KEYS);
+  const add = useAccountMutation((api, body: unknown) => api.post(`/network/openings/${p.id}/steps`, body), NETWORK_KEYS);
+  const finish = useAccountMutation((api, status: string) => api.patch(`/network/openings/${p.id}`, { status }), NETWORK_KEYS);
+  const phases = [...new Set(p.steps.map((s) => s.phase))];
+  const err = update.error ?? toTask.error ?? remove.error ?? add.error ?? finish.error;
+  return (
+    <Card sx={{ p: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
+        <Box>
+          <Typography variant="h6" component="h2">{p.name}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {p.branchName}{p.targetOn ? ` · Hedef ${fmtDate(p.targetOn)}` : ''}{p.progress.daysToTarget !== null ? ` (${p.progress.daysToTarget} gün)` : ''}{p.ownerName ? ` · ${p.ownerName}` : ''}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center">
+          {p.status !== 'ACTIVE' ? <StatusBadge status={p.status === 'DONE' ? 'ahead' : 'locked'} label={p.status === 'DONE' ? 'Tamamlandı' : 'İptal'} />
+            : p.progress.atRisk ? <StatusBadge status="critical" label={`Riskte · ${p.progress.overdueCount} adım gecikti`} /> : <StatusBadge status="ontrack" label="Planda" />}
+          {p.canEdit && p.status === 'ACTIVE' && <Button size="small" disabled={p.progress.done < p.progress.total} onClick={() => finish.mutate('DONE')}>Bitir</Button>}
+        </Stack>
+      </Stack>
+      <LinearProgress variant="determinate" value={p.progress.percent} sx={{ my: 1.5 }} aria-label={`${p.name} ilerleme`} />
+      <Typography variant="caption" color="text.secondary">%{p.progress.percent} · {p.progress.done}/{p.progress.total} adım{p.progress.maxLateDays ? ` · en uzun gecikme ${p.progress.maxLateDays} gün` : ''}</Typography>
+      {err && <ErrorAlert error={err} />}
+      {phases.map((phase) => (
+        <Box key={phase} sx={{ mt: 1.5 }}>
+          <Typography variant="subtitle2">{phase}</Typography>
+          {p.steps.filter((s) => s.phase === phase).map((s) => (
+            <Stack key={s.id} direction="row" alignItems="center" spacing={1} sx={{ py: 0.25 }} flexWrap="wrap">
+              <Checkbox size="small" checked={!!s.doneAt} disabled={!p.canEdit || p.status !== 'ACTIVE'} onChange={(e) => update.mutate({ stepId: s.id, body: { done: e.target.checked } })} slotProps={{ input: { 'aria-label': s.title } }} />
+              <Typography variant="body2" sx={{ textDecoration: s.doneAt ? 'line-through' : undefined, flex: 1, minWidth: 160 }}>{s.title}</Typography>
+              {s.dueOn && <Typography variant="caption" color={s.late ? 'error' : 'text.secondary'}>{fmtDate(s.dueOn)}</Typography>}
+              {s.assigneeName && <Chip size="small" label={s.assigneeName} />}
+              {s.taskId && <Chip size="small" color="info" label="Görevde" />}
+              {p.canEdit && !s.doneAt && !s.taskId && p.status === 'ACTIVE' && <Button size="small" onClick={() => toTask.mutate(s.id)}>Göreve çevir</Button>}
+              {p.canEdit && p.status === 'ACTIVE' && <IconButton size="small" aria-label={`${s.title} sil`} onClick={() => remove.mutate(s.id)}><DeleteIcon fontSize="small" /></IconButton>}
+            </Stack>
+          ))}
+        </Box>
+      ))}
+      {p.canEdit && p.status === 'ACTIVE' && (
+        <Stack component="form" direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 2 }} onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          add.mutate({ phase: step.phase, title: step.title, dueOn: step.dueOn || null, assigneeMembershipId: step.assigneeMembershipId || null }, { onSuccess: () => setStep({ phase: step.phase, title: '', dueOn: '', assigneeMembershipId: '' }) });
+        }}>
+          <TextField size="small" required label="Aşama" value={step.phase} onChange={(e) => setStep({ ...step, phase: e.target.value })} />
+          <TextField size="small" required label="Adım" value={step.title} onChange={(e) => setStep({ ...step, title: e.target.value })} sx={{ flex: 1 }} />
+          <TextField size="small" type="date" label="Son gün" value={step.dueOn} onChange={(e) => setStep({ ...step, dueOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" select label="Sorumlu" value={step.assigneeMembershipId} onChange={(e) => setStep({ ...step, assigneeMembershipId: e.target.value })} sx={{ minWidth: 160 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+            <MenuItem value="">—</MenuItem>
+            {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
+          </TextField>
+          <Button type="submit" disabled={add.isPending}>Adım ekle</Button>
+        </Stack>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Şube belgeleri
+// ---------------------------------------------------------------------------
+
+export function DocumentsTab({ data }: { data: NetworkOverview }) {
+  const q = useBranchDocs();
+  const { api } = useSession();
+  const [status, setStatus] = useState('');
+  const [edit, setEdit] = useState<Partial<BranchDoc> & { branchId: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const save = useAccountMutation((api, d: NonNullable<typeof edit>) => {
+    const body = { kind: d.kind, title: d.title, number: d.number || null, issuedOn: d.issuedOn || null, expiresOn: d.expiresOn || null, warnDays: d.warnDays ?? 30, note: d.note || null };
+    return d.id ? api.patch(`/network/documents/${d.id}`, body) : api.post('/network/documents', { ...body, branchId: d.branchId });
+  }, NETWORK_KEYS);
+  const remove = useAccountMutation((api, id: string) => api.delete(`/network/documents/${id}`), NETWORK_KEYS);
+  const upload = useAccountMutation((api, v: { id: string; file: File }) => {
+    const form = new FormData();
+    form.append('file', v.file);
+    return api.upload(`/network/documents/${v.id}/file`, form);
+  }, NETWORK_KEYS);
+  const download = async (d: BranchDoc) => {
+    const r = await api.download(`/network/documents/${d.id}/file`, d.fileName ?? 'belge');
+    saveBlob(r.blob, r.filename);
+  };
+  const rows = useMemo(() => (q.data?.documents ?? []).filter((d) => !status || d.status === status), [q.data, status]);
+  const editable = data.branches.filter((b) => b.canEdit);
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
+  const docs = q.data!;
+  return (
+    <Stack spacing={2} data-tour="ag-belge">
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 4 }}><StatTile label="Süresi dolan" value={docs.counts.expired} trend={docs.counts.expired ? 'bad' : 'neutral'} /></Grid>
+        <Grid size={{ xs: 4 }}><StatTile label="Süresi yaklaşan" value={docs.counts.expiring} /></Grid>
+        <Grid size={{ xs: 4 }}><StatTile label="Belge" value={docs.counts.total} /></Grid>
+      </Grid>
+      <Card sx={{ p: 2 }} data-tour="ag-uyum">
+        <Typography variant="h6" component="h2">Zorunlu belge uyumu</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          Zorunlu türler: {docs.kinds.filter((k) => k.required).map((k) => k.label).join(', ')}.
+        </Typography>
+        <Stack spacing={1}>
+          {docs.compliance.map((c) => (
+            <Stack key={c.branchId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+              <Typography sx={{ minWidth: 160 }} fontWeight={600}>{c.branchName}</Typography>
+              <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={`${c.branchName} uyum`} />
+              <Typography variant="body2" sx={{ minWidth: 48 }}>%{c.percent}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {[...c.missing.map((m) => `Eksik: ${m}`), ...c.expired.map((m) => `Doldu: ${m}`)].join(' · ')}
+              </Typography>
+            </Stack>
+          ))}
+        </Stack>
+      </Card>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between">
+        <TextField select label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+          <MenuItem value="">Tümü</MenuItem>
+          {Object.entries(DOC_STATUS).map(([k, v]) => <MenuItem key={k} value={k}>{v.label}</MenuItem>)}
+        </TextField>
+        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit({ branchId: editable[0].branchId, kind: docs.kinds[0].key, title: docs.kinds[0].label, warnDays: 30 })}>Belge ekle</Button>}
+      </Stack>
+      {(remove.error || upload.error) && <ErrorAlert error={remove.error ?? upload.error} />}
+      <input ref={fileRef} type="file" hidden accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (f && uploadFor) upload.mutate({ id: uploadFor, file: f });
+        e.target.value = '';
+      }} />
+      <ResponsiveTable
+        label="Şube belgeleri"
+        rows={rows}
+        rowKey={(d) => d.id}
+        empty="Belge yok."
+        card={(d) => ({
+          title: d.title,
+          subtitle: `${d.branchName} · ${d.kindLabel}`,
+          badge: <StatusBadge status={DOC_STATUS[d.status].tone} label={DOC_STATUS[d.status].label} />,
+          fields: [!!d.expiresOn && { label: 'Bitiş', value: `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${d.daysLeft} gün)` : ''}` }, !!d.number && { label: 'No', value: d.number }],
+          actions: <DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => remove.mutate(d.id)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} />,
+        })}
+      >
+        <TableContainer component={Card}>
+          <Table size="small" aria-label="Şube belgeleri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Şube</TableCell>
+                <TableCell>Tür</TableCell>
+                <TableCell>Belge</TableCell>
+                <TableCell>Bitiş</TableCell>
+                <TableCell>Durum</TableCell>
+                <TableCell align="right" />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((d) => (
+                <TableRow key={d.id}>
+                  <TableCell>{d.branchName}</TableCell>
+                  <TableCell>{d.kindLabel}</TableCell>
+                  <TableCell>{d.title}{d.number ? ` · ${d.number}` : ''}</TableCell>
+                  <TableCell>{d.expiresOn ? `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${d.daysLeft} gün)` : ''}` : '—'}</TableCell>
+                  <TableCell><StatusBadge status={DOC_STATUS[d.status].tone} label={DOC_STATUS[d.status].label} /></TableCell>
+                  <TableCell align="right"><DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => remove.mutate(d.id)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </ResponsiveTable>
+      {edit && (
+        <Dialog open onClose={() => setEdit(null)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(edit, { onSuccess: () => setEdit(null) }); }}>
+          <DialogTitle>{edit.id ? 'Belgeyi düzenle' : 'Belge ekle'}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {save.error && <ErrorAlert error={save.error} />}
+              {!edit.id && (
+                <TextField select required label="Şube" value={edit.branchId} onChange={(e) => setEdit({ ...edit, branchId: e.target.value })}>
+                  {editable.map((b) => <MenuItem key={b.branchId} value={b.branchId}>{b.branchName}</MenuItem>)}
+                </TextField>
+              )}
+              <TextField select required label="Tür" value={edit.kind ?? ''} onChange={(e) => setEdit({ ...edit, kind: e.target.value, title: edit.title || docs.kinds.find((k) => k.key === e.target.value)?.label })}>
+                {docs.kinds.map((k) => <MenuItem key={k.key} value={k.key}>{k.label}{k.required ? ' (zorunlu)' : ''}</MenuItem>)}
+              </TextField>
+              <TextField required label="Belge adı" value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+              <TextField label="Belge no" value={edit.number ?? ''} onChange={(e) => setEdit({ ...edit, number: e.target.value })} />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField fullWidth label="Veriliş" type="date" value={edit.issuedOn ?? ''} onChange={(e) => setEdit({ ...edit, issuedOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField fullWidth label="Son geçerlilik" type="date" value={edit.expiresOn ?? ''} onChange={(e) => setEdit({ ...edit, expiresOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField fullWidth label="Kaç gün önce hatırlat" value={edit.warnDays ?? 30} onChange={(e) => setEdit({ ...edit, warnDays: Number(e.target.value) || 0 })} inputMode="numeric" />
+              </Stack>
+              <TextField label="Not" value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} multiline minRows={2} />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setEdit(null)}>Vazgeç</Button>
+            <Button type="submit" variant="contained" disabled={save.isPending}>Kaydet</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Stack>
+  );
+}
+
+function DocActions({ d, onEdit, onRemove, onUpload, onDownload }: { d: BranchDoc; onEdit(): void; onRemove(): void; onUpload(): void; onDownload(): void }) {
+  return (
+    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+      {d.hasFile && <Button size="small" onClick={onDownload}>Dosya</Button>}
+      {d.canEdit && <Tooltip title="Dosya yükle (PDF ya da görsel)"><IconButton size="small" aria-label={`${d.title} dosya yükle`} onClick={onUpload}><AttachFileIcon fontSize="small" /></IconButton></Tooltip>}
+      {d.canEdit && <Button size="small" onClick={onEdit}>Düzenle</Button>}
+      {d.canEdit && <IconButton size="small" aria-label={`${d.title} sil`} onClick={onRemove}><DeleteIcon fontSize="small" /></IconButton>}
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ürün lansmanı
+// ---------------------------------------------------------------------------
+
+export function LaunchesTab({ data }: { data: NetworkOverview }) {
+  const q = useLaunches();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ name: '', launchOn: shiftDay(todayKey(), 14), itemId: '', description: '', checklist: 'Personel eğitimi\nAfiş ve menü kartı\nİlk malzeme sevkiyatı', autoLive: true });
+  const [target, setTarget] = useState<Target>({});
+  const items = useLaunchItems(open);
+  const create = useAccountMutation((api, body: unknown) => api.post('/network/launches', body), NETWORK_KEYS);
+  return (
+    <Stack spacing={2} data-tour="ag-lansman">
+      <Stack direction="row" justifyContent="flex-end">
+        {data.canManageNetwork && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>Lansman planla</Button>}
+      </Stack>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
+        <EmptyState title="Lansman yok" text="Yeni ürünü şubelerde planlı açın: fiyat, reçete ve görsel hazırlığı otomatik denetlenir; şubeler kendi maddelerini işaretler." />
+      ) : q.data.map((l) => <LaunchCard key={l.id} l={l} />)}
+      {open && (
+        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          create.mutate({ ...target, name: form.name, launchOn: form.launchOn, itemId: form.itemId || null, autoLive: !!form.itemId && form.autoLive, description: form.description || null, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean) }, { onSuccess: () => setOpen(false) });
+        }}>
+          <DialogTitle>Ürün lansmanı</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {create.error && <ErrorAlert error={create.error} />}
+              <TextField required label="Lansman adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <TextField required label="Lansman günü" type="date" value={form.launchOn} onChange={(e) => setForm({ ...form, launchOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField select label="Kasa ürünü" value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} helperText="Seçerseniz şubede fiyat, reçete ve görsel hazırlığı otomatik denetlenir." slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">Bağlama</MenuItem>
+                {(items.data ?? []).map((i) => <MenuItem key={i.id} value={i.id}>{i.name} · {i.businessName}</MenuItem>)}
+              </TextField>
+              {form.itemId && (
+                <FormControlLabel control={<Switch checked={form.autoLive} onChange={(e) => setForm({ ...form, autoLive: e.target.checked })} />} label="Lansman günü ürünü hedef şubelerde kasada kendiliğinden satışa aç" />
+              )}
+              <TextField label="Açıklama" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              <TextField label="Şube hazırlık maddeleri (her satıra bir madde)" value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={3} />
+              <TargetPicker data={data} value={target} onChange={setTarget} />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+            <Button type="submit" variant="contained" disabled={create.isPending || emptyTarget(target)}>Planla</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Stack>
+  );
+}
+
+function LaunchCard({ l }: { l: Launch }) {
+  const mark = useAccountMutation((api, v: { branchId: string; item: string; done: boolean }) => api.put(`/network/launches/${l.id}/branches/${v.branchId}/checks`, { item: v.item, done: v.done }), NETWORK_KEYS);
+  const status = useAccountMutation((api, s: string) => api.patch(`/network/launches/${l.id}`, { status: s }), NETWORK_KEYS);
+  const live = useAccountMutation((api, action: 'live' | 'revert') => api.post(`/network/launches/${l.id}/${action}`), NETWORK_KEYS);
+  const [confirm, setConfirm] = useState<'live' | 'revert' | null>(null);
+  return (
+    <Card sx={{ p: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
+        <Box>
+          <Typography variant="h6" component="h2">{l.name}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {fmtDate(l.launchOn)} ({l.daysLeft >= 0 ? `${l.daysLeft} gün kaldı` : `${-l.daysLeft} gün önce`}){l.itemName ? ` · ${l.itemName}` : ''} · {l.readyCount}/{l.branchCount} şube hazır
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <StatusBadge status={l.status === 'LIVE' ? 'ahead' : l.status === 'CANCELLED' ? 'locked' : 'info'} label={l.status === 'LIVE' ? 'Satışta' : l.status === 'CANCELLED' ? 'İptal' : 'Planlandı'} />
+          {l.canManage && l.status === 'PLANNED' && l.itemId && <Button size="small" variant="outlined" disabled={live.isPending} onClick={() => setConfirm('live')}>Kasada satışa aç</Button>}
+          {l.canManage && l.status === 'PLANNED' && !l.itemId && <Button size="small" onClick={() => status.mutate('LIVE')}>Satışta say</Button>}
+          {l.canManage && l.status === 'LIVE' && l.liveAt && <Button size="small" color="inherit" disabled={live.isPending} onClick={() => setConfirm('revert')}>Satışı geri al</Button>}
+          {l.canManage && l.status === 'PLANNED' && <Button size="small" color="inherit" onClick={() => status.mutate('CANCELLED')}>İptal</Button>}
+        </Stack>
+      </Stack>
+      {l.status === 'PLANNED' && l.itemId && l.autoLive && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Lansman günü ürün hedef şubelerde kasada kendiliğinden satışa açılır.</Typography>}
+      {l.liveAt && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Kasada satışa açıldı: {fmtDateTime(l.liveAt)}{l.liveByName ? ` · ${l.liveByName}` : ''}</Typography>}
+      {l.atRisk.length > 0 && <Typography variant="body2" color="error" sx={{ mt: 1 }}>Hazır olmayan şubeler: {l.atRisk.join(', ')}</Typography>}
+      {(mark.error || status.error || live.error) && <ErrorAlert error={mark.error ?? status.error ?? live.error} />}
+      <ConfirmDialog
+        open={!!confirm}
+        title={confirm === 'revert' ? 'Satışı geri al' : 'Kasada satışa aç'}
+        text={confirm === 'revert'
+          ? 'Ürünün hedef şubelerdeki satış durumu, tükendi işaretleri ve işletmedeki açıklığı satışa açmadan önceki hâline döner. Lansman planlanmış olarak kalır ve kendiliğinden açılmaz.'
+          : `${l.itemName ?? 'Ürün'} ${l.branchCount} hedef şubede kasada satışa açılır; tükendi işareti kalkar. Ürün işletmede kapalıysa açılır, hedef dışındaki şubelerde kapalı tutulur. Geri alabilirsiniz.`}
+        confirmLabel={confirm === 'revert' ? 'Geri al' : 'Satışa aç'}
+        busy={live.isPending}
+        error={live.error}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => { if (confirm) live.mutate(confirm, { onSuccess: () => setConfirm(null) }); }}
+      />
+      <Stack spacing={1} sx={{ mt: 1.5 }}>
+        {l.branches.map((b) => (
+          <Card key={b.branchId} variant="outlined" sx={{ p: 1.5 }}>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <Typography fontWeight={600} sx={{ flex: 1 }}>{b.branchName}</Typography>
+              <Typography variant="body2">%{b.percent}</Typography>
+              {b.ready && <StatusBadge status="ahead" label="Hazır" />}
+            </Stack>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+              {b.auto.map((c) => <Tooltip key={c.key} title={c.hint ?? 'Otomatik denetim'}><Chip size="small" color={c.ok ? 'success' : 'warning'} variant="outlined" label={c.label} /></Tooltip>)}
+              {b.manual.map((m) => (
+                <FormControlLabel key={m.item} sx={{ mr: 1 }}
+                  control={<Checkbox size="small" checked={m.done} disabled={!b.canMark || l.status === 'CANCELLED'} onChange={(e) => mark.mutate({ branchId: b.branchId, item: m.item, done: e.target.checked })} />}
+                  label={<Typography variant="body2">{m.item}{m.by ? ` · ${m.by}` : ''}</Typography>} />
+              ))}
+            </Stack>
+          </Card>
+        ))}
+      </Stack>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Toplu görev
+// ---------------------------------------------------------------------------
+
+export function DispatchTab({ data }: { data: NetworkOverview }) {
+  const q = useDispatches();
+  const [target, setTarget] = useState<Target>({});
+  const [form, setForm] = useState({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false });
+  const [result, setResult] = useState<string | null>(null);
+  const send = useAccountMutation((api, body: unknown) => api.post<{ created: number; skipped: { branchName: string }[] }>('/network/dispatches', body), ['network-dispatches', 'tasks']);
+  const remind = useAccountMutation((api, id: string) => api.post<{ reminded: number }>(`/network/dispatches/${id}/remind`), ['network-dispatches']);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send.mutate(
+      { ...target, title: form.title, description: form.description || undefined, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean), dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : undefined, urgent: form.urgent, photoRequired: form.photoRequired },
+      {
+        onSuccess: (r) => {
+          setResult(`${r.created} şubeye görev açıldı.${r.skipped.length ? ` Kapalı olduğu için atlananlar: ${r.skipped.map((s) => s.branchName).join(', ')}.` : ''}`);
+          setForm({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false });
+        },
+      },
+    );
+  };
+  return (
+    <Stack spacing={3}>
+      <Card sx={{ p: 2 }} component="form" onSubmit={submit} data-tour="ag-gorev">
+        <Typography variant="h6" component="h2" sx={{ mb: 1 }}>Şubelere görev dağıt</Typography>
+        <Stack spacing={2}>
+          {send.error && <ErrorAlert error={send.error} />}
+          {result && <Typography color="success.main">{result}</Typography>}
+          <TextField required label="Görev" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <TextField label="Açıklama" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} multiline minRows={2} />
+          <TextField label="Kontrol listesi (her satıra bir madde)" value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={2} />
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+            <TextField label="Son zaman" type="datetime-local" value={form.dueAt} onChange={(e) => setForm({ ...form, dueAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            <FormControlLabel control={<Switch checked={form.urgent} onChange={(e) => setForm({ ...form, urgent: e.target.checked })} />} label="Acil (şubelere hemen bildirim)" />
+            <FormControlLabel control={<Switch checked={form.photoRequired} onChange={(e) => setForm({ ...form, photoRequired: e.target.checked })} />} label="Fotoğraf zorunlu" />
+          </Stack>
+          <TargetPicker data={data} value={target} onChange={setTarget} />
+          <Box><Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>Dağıt</Button></Box>
+        </Stack>
+      </Card>
+      {remind.data && <Typography color="text.secondary">{remind.data.reminded} şubeye hatırlatma gitti.</Typography>}
+      {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
+        <EmptyState title="Dağıtılmış görev yok" text="Bir görevi bölgeye, formata ya da seçtiğiniz şubelere tek seferde verin; tamamlanmayı şube şube izleyin." />
+      ) : q.data.map((d) => (
+        <Card key={d.id} sx={{ p: 2 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
+            <Box>
+              <Typography fontWeight={600}>{d.title}</Typography>
+              <Typography variant="body2" color="text.secondary">{d.targetLabel} · {fmtDateTime(d.createdAt)}{d.createdByName ? ` · ${d.createdByName}` : ''}{d.dueAt ? ` · Son: ${fmtDateTime(d.dueAt)}` : ''}</Typography>
+            </Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Typography variant="body2">{d.done}/{d.visible} tamam{d.late ? ` · ${d.late} gecikti` : ''}</Typography>
+              {d.done < d.visible && <Button size="small" onClick={() => remind.mutate(d.id)}>Hatırlat</Button>}
+            </Stack>
+          </Stack>
+          <LinearProgress variant="determinate" value={d.percent} sx={{ my: 1 }} aria-label={`${d.title} tamamlanma`} />
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {d.branches.map((b) => <Chip key={b.taskId} size="small" color={b.status === 'DONE' ? 'success' : b.late ? 'error' : 'default'} label={`${b.branchName}${b.status === 'DONE' ? ' ✓' : ''}`} />)}
+          </Stack>
+        </Card>
+      ))}
+    </Stack>
+  );
+}
+

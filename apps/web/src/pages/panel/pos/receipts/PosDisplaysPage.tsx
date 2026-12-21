@@ -8,7 +8,10 @@ import { useSortable } from '../Sortable';
 import { Check, Count, KitchenPanel, Pick, Row, Section, date, names, useRead, useSave, type BranchProps } from '../KitchenPanel';
 
 interface Terminal { terminalId: string; name: string; branchId: string; sourceTerminalId: string | null; lastSeenAt: string | null }
-interface SavedSlide extends Slide { branchId: string | null; archived: boolean; expired: boolean; live: boolean; menuItemId?: string | null }
+interface SavedSlide extends Slide { branchId: string | null; archived: boolean; expired: boolean; live: boolean; menuItemId?: string | null; screen?: SlideScreen }
+type SlideScreen = 'PAY' | 'KIOSK' | 'BOTH';
+/** k-cihaz: slayt hangi ekranda döner. Kiosk bekleme ekranı ayrı slayt kümesi taşır. */
+const SLIDE_SCREENS: Record<SlideScreen, string> = { PAY: 'Müşteri ekranı', KIOSK: 'Kiosk', BOTH: 'İkisi de' };
 
 const images = ['image/png', 'image/jpeg', 'image/webp'];
 const videos = ['video/mp4', 'video/webm'];
@@ -35,6 +38,8 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
   const [to, end] = useState('');
   const [file, upload] = useState<File>();
   const [local, scope] = useState(true);
+  const [screen, setScreen] = useState<SlideScreen>('PAY');
+  const [view, setView] = useState<'ALL' | SlideScreen>('ALL');
   const [designDirty, setDesignDirty] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -63,6 +68,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
     return map;
   }, [menu.data, branchId]);
   const current = order.ordered
+    .filter(s => (s.screen ?? 'PAY') !== 'KIOSK')
     .filter(s => s.live && (!s.branchId || s.branchId === branchId) && (!s.menuItemId || products.has(s.menuItemId)))
     .map(s => s.menuItemId ? { ...s, product: products.get(s.menuItemId) } : s);
   const pending = menuItemId ? { kind: 'PRODUCT', product: products.get(menuItemId) }
@@ -87,6 +93,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
           <TextField label="Başlık" size="small" slotProps={{ htmlInput: { maxLength: 80 } }} value={title} onChange={e => name(e.target.value)} />
           <Count label="Süre (sn)" value={durationSec} max={300} onChange={duration} />
           <Check label="Yalnız bu şube" value={local} onChange={scope} />
+          <Pick label="Ekran" value={screen} options={SLIDE_SCREENS} onChange={v => setScreen(v as SlideScreen)} />
         </Row>
         <Row>
           <TextField type="datetime-local" size="small" slotProps={{ inputLabel: { shrink: true } }} label="Başlangıç" value={from} onChange={e => start(e.target.value)} />
@@ -99,29 +106,33 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
           {error && <Alert severity="error">{error}</Alert>}
           {!menuItemId && !file && <Alert severity="info">Slayt için dosya veya ürün kartı seçin.</Alert>}
           <Button variant="contained" disabled={save.busy || !!error || (menuItemId ? !products.get(menuItemId) : !file)} onClick={() => save.run(async a => {
-            const fields = { businessId, title, ...(local ? { branchId } : {}), ...(from ? { startsAt: new Date(from).toISOString() } : {}), ...(to ? { endsAt: new Date(to).toISOString() } : {}) };
+            const fields = { businessId, title, screen, ...(local ? { branchId } : {}), ...(from ? { startsAt: new Date(from).toISOString() } : {}), ...(to ? { endsAt: new Date(to).toISOString() } : {}) };
             if (menuItemId) await a.post('/pos/slides', { ...fields, durationSec, menuItemId });
             else if (file) {
               const form = new FormData(); form.append('file', file);
               await a.upload('/pos/slides/upload?' + new URLSearchParams({ ...fields, durationSec: String(durationSec) }), form);
             }
-            name(''); duration(5); start(''); end(''); pick(''); upload(undefined); scope(true);
+            name(''); duration(5); start(''); end(''); pick(''); upload(undefined); scope(true); setScreen('PAY');
             if (input.current) input.current.value = '';
           }, 'Slayt eklendi.')}>Slayt ekle</Button>
         </Row>
       </Box>
     </Section>
     <Section tour="pos-musteri-slaytlar" title="İşletme slaytları">
-      <Check label="Arşivi göster" value={archive} onChange={setArchive} />
+      <Row>
+        <Check label="Arşivi göster" value={archive} onChange={setArchive} />
+        <Pick label="Gösterilen ekran" value={view} options={{ ALL: 'Tümü', ...SLIDE_SCREENS }} onChange={v => setView(v as 'ALL' | SlideScreen)} />
+      </Row>
       {order.live}
       {!order.ordered.length && 'Henüz slayt yok.'}
-      {order.ordered.map(s => <Box key={s.id} {...order.rowProps(s)}><Row>
+      {order.ordered.filter(s => view === 'ALL' || (s.screen ?? 'PAY') === view || (s.screen === 'BOTH')).map(s => <Box key={s.id} {...order.rowProps(s)}><Row>
         {order.handle(s)}{s.title || s.product?.name || (s.kind === 'VIDEO' ? 'Video' : 'Görsel')} · {s.durationSec} sn · {s.branchId === branchId ? 'Bu şube' : s.branchId ? 'Diğer şube' : 'Tüm şubeler'}
         {s.expired ? 'Süresi doldu' : date(s.startsAt) + ' / ' + date(s.endsAt)}
+        <Pick label="Ekran" value={s.screen ?? 'PAY'} options={SLIDE_SCREENS} onChange={v => void save.run(a => a.patch('/pos/slides/' + s.id, { screen: v }))} />
         <Button onClick={() => save.run(a => a.patch('/pos/slides/' + s.id, { archived: !s.archived }))}>{s.archived ? 'Geri al' : 'Arşivle'}</Button>
         <Button color="error" onClick={() => { if (window.confirm('Slayt silinsin mi?')) void save.run(a => a.delete('/pos/slides/' + s.id)); }}>Sil</Button>
       </Row></Box>)}
     </Section>
-    <Button href="/panel/satis-ekrani/paket/menu#kiosk">Kiosk slaytlarını yönet</Button>
+    <Alert severity="info">Kiosk bekleme ekranı “Kiosk” ya da “İkisi de” seçilen slaytları gösterir; hiç yoksa QR menü ayarındaki eski görsel listesi kullanılır. <Button href="/panel/satis-ekrani/paket/menu#kiosk">Eski kiosk görselleri</Button></Alert>
   </>;
 }

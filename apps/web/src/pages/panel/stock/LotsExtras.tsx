@@ -60,11 +60,11 @@ export type RecallDetailX = Omit<RecallDetail, 'lots'> & {
   documents?: RecallDoc[];
   canAddDocuments?: boolean;
   canRemoveDocuments?: boolean;
-  posBlocks?: { branchId: string; branchName: string; items: { menuItemId: string; name: string }[] }[];
+  posBlocks?: { branchId: string; branchName: string; items: { menuItemId: string | null; optionId?: string | null; name: string }[] }[];
   warning?: string | null;
 };
 export interface LotBlockList {
-  items: { id: string; branchId: string; branchName: string; menuItemId: string; name: string; since: string }[];
+  items: { id: string; branchId: string; branchName: string; menuItemId: string | null; optionId?: string | null; name: string; since: string }[];
 }
 
 export const LOTS_INVALIDATE = [...STOCK_INVALIDATE, 'stock-lot-blocks'];

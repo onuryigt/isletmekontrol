@@ -98,6 +98,8 @@ export interface ReportSubscription {
   memberIds: string[];
   emails: string[];
   active: boolean;
+  /** E-postaya özetin XLSX eki (s-rapor). */
+  attachXlsx?: boolean;
   ownerUserId: string;
   ownerName: string;
   nextRunAt: string | null;
@@ -128,6 +130,7 @@ export interface DigestPreview {
   period: { from: string; to: string };
   sendAt?: string;
   recipients?: { email: string; name: string | null; memberId: string | null; skip: string | null }[] | number;
+  attachment?: { filename: string; bytes: number } | null;
 }
 
 export interface Delivery {
@@ -168,6 +171,8 @@ export interface SubscriptionDraft {
   memberIds: string[];
   emails: string[];
   active: boolean;
+  /** E-postaya özetin XLSX eki (s-rapor). */
+  attachXlsx?: boolean;
 }
 
 function useAccountGet<T>(name: string, path: string | null) {

@@ -367,6 +367,21 @@ const FINANCE_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'muh-toplu-fatura-okuma',
+    title: 'Toplu fatura okuma',
+    path: EBELGE_PATHS.batch,
+    section: 'Muhasebe',
+    summary: 'Çok sayıda fatura belgesini tek seferde okutma ve onaylama.',
+    anyOf: EBELGE_READERS,
+    steps: [
+      { target: TITLE, title: 'Toplu fatura okuma', text: 'Fotoğraf, PDF ya da e-Fatura XML dosyalarını birlikte yükleyin; belgeler sırayla okunur, onayladığınız her belge taslak alış faturası olur.' },
+      { target: anchor('muh-toplu-okuma-yukle'), optional: true, title: 'Belgeleri yükleyin', text: 'Bir seferde en çok 20 dosya seçin. XML kredisiz okunur; fotoğraf ve PDF belge okuyucuyla okunur.' },
+      { target: anchor('muh-toplu-okuma-partiler'), optional: true, title: 'Partiler', text: 'Her yükleme bir partidir. Partiyi açınca belgelerin sırasını değiştirebilir, okunamayanı yeniden okutabilir ya da atlayabilirsiniz.' },
+      { target: anchor('muh-toplu-okuma-belgeler'), optional: true, title: 'Eşleşmeyi onaylayın', text: 'Belgeyi açınca fotoğraf ya da PDF, okunan alanların yanında görünür. Tedarikçi ve kalem eşleşmelerini kontrol edip onaylayın. Aynı dosya ya da aynı tedarikçi ve belge numarası daha önce geldiyse mükerrer uyarısı çıkar.' },
+      { target: anchor('muh-toplu-okuma-varsayilan-depo'), optional: true, title: 'Stoğa giriş deposu', text: 'Partinin deposunu seçin; onaylanan faturaların eşleşen kalemleri bu depoya girer. Belge penceresinde tek belge için başka depo seçebilirsiniz.' },
+    ],
+  },
+  {
     key: 'muh-kdv-raporlari',
     title: 'KDV raporları',
     path: '/panel/finans/kdv-raporlari',

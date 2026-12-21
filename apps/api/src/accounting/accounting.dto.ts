@@ -44,6 +44,8 @@ export class JournalQueryDto {
   @Matches(DAY, { message: 'Bitiş tarihi geçersiz.' }) to!: string;
   @IsOptional() @IsIn(EXPORT_LAYOUT_KEYS) layout?: (typeof EXPORT_LAYOUT_KEYS)[number];
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  /** SAP düzeninde şirket kodu (BUKRS, en çok 4 karakter; varsayılan 1000). */
+  @IsOptional() @Matches(/^[A-Za-z0-9]{1,4}$/, { message: 'SAP şirket kodu en çok 4 harf ya da rakam olmalı.' }) companyCode?: string;
 }
 
 export class AssetQueryDto {
@@ -97,6 +99,11 @@ export class AssetFromInvoiceDto extends AssetFields {
   @IsOptional() @IsIn(ASSET_CATEGORY_KEYS) category?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) usefulLifeYears?: number;
   @IsOptional() @ValidateNested() @Type(() => AssigneeDto) assignee?: AssigneeDto;
+}
+
+/** Zimmet kişi seçicisi: demirbaşın şubesi. */
+export class AssigneeQueryDto {
+  @IsUUID() branchId!: string;
 }
 
 export class AssignAssetDto {

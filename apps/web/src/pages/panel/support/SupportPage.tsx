@@ -41,6 +41,8 @@ import {
   SUPPORT_KEYS,
   SUPPORT_STATUS_LABEL,
   supportContext,
+  durationText,
+  timingText,
   useSupportTickets,
 } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
@@ -49,11 +51,12 @@ import { SupportAccess } from './SupportAccess';
 
 export { supportLink };
 
-export const STATUS_COLOR: Record<string, 'warning' | 'success' | 'default'> = { OPEN: 'warning', ANSWERED: 'success', CLOSED: 'default' };
+export const STATUS_COLOR: Record<string, 'warning' | 'success' | 'default'> = { OPEN: 'warning', ANSWERED: 'success', CLOSED: 'default', CANCELLED: 'default' };
 
 const FILTERS = [
   { key: 'active', label: 'Süren' },
   { key: 'closed', label: 'Kapanan' },
+  { key: 'cancelled', label: 'İptal edilen' },
   { key: 'all', label: 'Hepsi' },
 ];
 
@@ -67,7 +70,7 @@ export function supportTitle(counts: { open: number; answered: number; total: nu
 /** Sekme etiketinde sayı: "Süren (2)". */
 function filterLabel(key: string, label: string, counts: SupportTicketList['counts']) {
   if (!counts) return label;
-  const n = key === 'active' ? counts.open + counts.answered : key === 'closed' ? counts.closed : counts.total;
+  const n = key === 'active' ? counts.open + counts.answered : key === 'closed' ? counts.closed : key === 'cancelled' ? (counts.cancelled ?? 0) : counts.total;
   return `${label} (${n})`;
 }
 
@@ -99,6 +102,11 @@ export function SupportPage() {
         }
       />
       <SupportAccess />
+      {tickets.data?.avgFirstReplyMinutes != null && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} data-tour="destek-yanit-suresi">
+          Son 90 günde destek ekibinin ortalama ilk yanıt süresi: {durationText(tickets.data.avgFirstReplyMinutes)}
+        </Typography>
+      )}
       <Tabs value={status} onChange={(_, v: string) => setParam('durum', v === 'active' ? null : v)} sx={{ mb: 2 }}>
         {FILTERS.map((f) => (
           <Tab key={f.key} value={f.key} label={filterLabel(f.key, f.label, counts)} />
@@ -108,7 +116,7 @@ export function SupportPage() {
       {tickets.isPending ? (
         <Loading />
       ) : (tickets.data?.items.length ?? 0) === 0 ? (
-        <EmptyState title="Talep yok" text={status === 'closed' ? 'Kapanmış talebiniz yok.' : 'Süren destek talebiniz yok. Bir sorun ya da sorunuz varsa yeni talep açın.'} />
+        <EmptyState title="Talep yok" text={status === 'cancelled' ? 'İptal ettiğiniz talep yok.' : status === 'closed' ? 'Kapanmış talebiniz yok.' : 'Süren destek talebiniz yok. Bir sorun ya da sorunuz varsa yeni talep açın.'} />
       ) : (
         <Card>
           {tickets.data!.seesAll && (
@@ -127,6 +135,9 @@ export function SupportPage() {
                       </Typography>
                       <Chip size="small" color={STATUS_COLOR[t.status]} label={SUPPORT_STATUS_LABEL[t.status]} />
                       {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label="Acil" />}
+                      {timingText(t.timing) && (
+                        <Chip size="small" variant="outlined" color={t.timing?.overdue ? 'error' : 'default'} label={timingText(t.timing)} />
+                      )}
                     </Stack>
                   }
                   secondary={`${t.categoryLabel} · ${t.createdByName} · Son mesaj ${fmtDateTime(t.lastMessageAt)} · ${t.messageCount} mesaj`}

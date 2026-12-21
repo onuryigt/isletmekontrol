@@ -182,6 +182,37 @@ describe('satın alma', () => {
     expect(entries.rows[0].n).toBe(0);
   });
 
+  it('teslim alınmış siparişten eşleme kaldırılırken uyarılır; korumayla yeniden onaylanan fatura malı ikinci kez sokmaz', async () => {
+    const catId = (await api(A).get('/stock/categories').query({ businessId: A.businessId }).expect(200)).body.items[0].id;
+    const maya = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: catId, name: 'Maya', unitId: unit.kg }).expect(201)).body.id;
+    const o = await api(manager).post('/purchasing/orders').send({ warehouseId: merkez, supplierId: supplier, lines: [{ productId: maya, unitId: unit.kg, quantity: 3, unitPrice: 2_000 }] }).expect(201);
+    await api(manager).post(`/purchasing/orders/${o.body.id}/approve`).expect(201);
+    await api(A).post(`/purchasing/orders/${o.body.id}/receipts`).send({ lines: [{ orderLineId: o.body.lines[0].id, quantity: 3 }] }).expect(201);
+    const before = await level(maya);
+    const inv = await invoice([{ productId: maya, quantity: 3, unitPrice: 2_000 }]);
+    const m = await api(A).post(`/purchasing/orders/${o.body.id}/matches`).send({ invoiceId: inv }).expect(201);
+    await api(manager).post(`/finance/invoices/${inv}/approve`).expect(200);
+    expect(await level(maya)).toBe(before);
+    const matchId = m.body.matches[0].id;
+    // Onaysız kaldırma: uyarı.
+    const warn = await api(A).delete(`/purchasing/matches/${matchId}`).expect(409);
+    expect(warn.body.code).toBe('UNMATCH_STOCK_WARNING');
+    // Koru: eşleme kalkar, fatura geri alınıp yeniden onaylanınca stoğa girmez.
+    const kept = await api(A).delete(`/purchasing/matches/${matchId}`).query({ confirm: 1, stock: 'KEEP' }).expect(200);
+    expect(kept.body.stockGuard).toBe(true);
+    await api(manager).post(`/finance/invoices/${inv}/unapprove`).send({ reason: 'Tutar düzeltilecek' }).expect(200);
+    await api(manager).post(`/finance/invoices/${inv}/approve`).expect(200);
+    expect(await level(maya)).toBe(before);
+    expect((await db.query(`SELECT count(*)::int AS n FROM stock_entries WHERE invoice_id = $1 AND status = 'ACTIVE'`, [inv])).rows[0].n).toBe(0);
+    // Korumayı kaldırınca (fatura bu siparişin değil) yeniden onayda stoğa girer.
+    const again = await api(A).post(`/purchasing/orders/${o.body.id}/matches`).send({ invoiceId: inv }).expect(201);
+    const released = await api(A).delete(`/purchasing/matches/${again.body.matches[0].id}`).query({ confirm: 1, stock: 'RELEASE' }).expect(200);
+    expect(released.body.stockGuard).toBe(false);
+    await api(manager).post(`/finance/invoices/${inv}/unapprove`).send({ reason: 'Yeniden' }).expect(200);
+    await api(manager).post(`/finance/invoices/${inv}/approve`).expect(200);
+    expect(await level(maya)).toBe(before + 3);
+  });
+
   it('teslim geri alınınca stok ve sipariş durumu geri döner; teslimsiz kapatma iptaldir', async () => {
     const o = await api(manager).post('/purchasing/orders').send({ warehouseId: merkez, supplierId: supplier, lines: [{ productId: un, unitId: unit.kg, quantity: 3, unitPrice: 2_000 }] }).expect(201);
     await api(manager).post(`/purchasing/orders/${o.body.id}/approve`).expect(201);
@@ -215,7 +246,7 @@ describe('satın alma', () => {
     const card = await api(A).get('/purchasing/scorecard').expect(200);
     const row = card.body.rows.find((r: any) => r.supplier.id === supplier);
     // Taslak ve iptal edilen sipariş karneye girmez; beklenen tarihi olmayan teslim zamanında sayımına girmez.
-    expect(row).toMatchObject({ orders: 2, receivedOrders: 2, onTime: 1, late: 0, shortOrders: 0, diffMatches: 1, grade: expect.any(String) });
+    expect(row).toMatchObject({ orders: 3, receivedOrders: 3, onTime: 1, late: 0, shortOrders: 0, diffMatches: 1, grade: expect.any(String) });
     expect(row.avgPriceDeviationPermille).toBeGreaterThan(0);
     const summary = await api(A).get('/purchasing/summary').expect(200);
     expect(summary.body).toMatchObject({ draftOrders: 1, topSuppliers: [expect.objectContaining({ supplier: { id: supplier, name: 'Değirmen Toptan' } })] });

@@ -37,19 +37,28 @@ import {
   capacityOf,
   costOf,
   daysBetween,
+  loadOf,
   MAX_PLAN_DAYS,
-  minutesFor,
+  openSteps,
   productionLotNo,
   readSnapshot,
   RecipeSnapshot,
   requirementOf,
+  RouteStep,
+  routeMinutes,
   snapshotOf,
+  STEP_STATUSES,
+  StepAction,
+  stepActions,
+  stepMinutes,
+  StepStatus,
+  workedMinutes,
   unitCostOf,
   WORK_ORDER_STATUSES,
   WorkOrderAction,
   WorkOrderStatus,
 } from './production';
-import { CompleteDto, CreateWorkOrderDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
+import { CompleteDto, CreateWorkOrderDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
 import { PRODUCTION_READERS } from './production-setup.service';
 
 export const PRODUCTION_SOURCE = 'PRODUCTION';
@@ -118,7 +127,24 @@ export class ProductionOrdersService {
       },
     });
     await tx.productionWorkOrderEvent.create({ data: { accountId: access.accountId, workOrderId: wo.id, type: 'CREATE', quantity: p.quantity, note: p.planId ? 'Plandan açıldı' : null, byId: access.userId, byName: name } });
-    await audit(tx, access, { action: 'production.order_created', entityType: 'PRODUCTION_WORK_ORDER', entityId: wo.id, meta: { no: wo.no, recipe: recipe.name, quantity: Number(p.quantity), plan: !!p.planId } });
+    // Rota: reçetenin adımları iş emrine kopyalanır (sonradan rota değişse de iş emri aynı adımlarla ilerler).
+    const steps = await tx.stockRecipeStep.findMany({ where: { recipeId: recipe.id }, orderBy: { stepNo: 'asc' } });
+    if (steps.length) {
+      const branchLines = new Set((await tx.productionLine.findMany({ where: { branchId: p.branch.id }, select: { id: true } })).map((l) => l.id));
+      const batches = batchesFor(p.quantity, recipe.yieldQuantity);
+      await tx.productionWorkOrderStep.createMany({
+        data: steps.map((st) => ({
+          accountId: access.accountId,
+          workOrderId: wo.id,
+          stepNo: st.stepNo,
+          name: st.name,
+          lineId: st.lineId && branchLines.has(st.lineId) ? st.lineId : p.lineId,
+          plannedMinutes: stepMinutes(st, batches),
+          note: st.note,
+        })),
+      });
+    }
+    await audit(tx, access, { action: 'production.order_created', entityType: 'PRODUCTION_WORK_ORDER', entityId: wo.id, meta: { no: wo.no, recipe: recipe.name, quantity: Number(p.quantity), plan: !!p.planId, steps: steps.length } });
     return wo;
   }
 
@@ -140,8 +166,9 @@ export class ProductionOrdersService {
       const { warehouse: src, branch } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['PRODUCTION_MANAGE'], { active: true });
       let outId = src.id;
       if (dto.outputWarehouseId && dto.outputWarehouseId !== src.id) {
-        const { warehouse: out } = await coveredWarehouse(tx, access, dto.outputWarehouseId, ['PRODUCTION_MANAGE'], { active: true });
-        if (out.branchId !== branch.id) throw new BadRequestException('Ürün deposu malzeme deposuyla aynı şubede olmalı; başka şubeye depo transferiyle gönderin.');
+        // Son tur: ürün başka şubenin deposuna doğrudan girebilir (aynı işletme, o şubede de üretim yetkisi).
+        const { warehouse: out, branch: outBranch } = await coveredWarehouse(tx, access, dto.outputWarehouseId, ['PRODUCTION_MANAGE'], { active: true });
+        if (outBranch.businessId !== branch.businessId) throw new BadRequestException('Ürün deposu aynı işletmede olmalı.');
         outId = out.id;
       }
       const line = await this.lineFor(tx, dto.lineId, branch.id);
@@ -200,14 +227,36 @@ export class ProductionOrdersService {
     const [recipes, products, whs, lines] = await Promise.all([
       recipeIds.length ? tx.stockRecipe.findMany({ where: { id: { in: recipeIds } }, select: { id: true, name: true } }) : [],
       productIds.length ? tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, trackLots: true, unit: { select: { abbreviation: true } } } }) : [],
-      whIds.length ? tx.stockWarehouse.findMany({ where: { id: { in: whIds } }, select: { id: true, name: true } }) : [],
+      whIds.length ? tx.stockWarehouse.findMany({ where: { id: { in: whIds } }, select: { id: true, name: true, branchId: true } }) : [],
       lineIds.length ? tx.productionLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, name: true } }) : [],
     ]);
+    const steps = rows.length
+      ? await tx.productionWorkOrderStep.findMany({ where: { workOrderId: { in: rows.map((r) => r.id) } }, select: { workOrderId: true, stepNo: true, name: true, status: true, plannedMinutes: true, actualMinutes: true }, orderBy: { stepNo: 'asc' } })
+      : [];
+    const stepsOf = new Map<string, { total: number; closed: number; current: string | null; plannedMinutes: number; actualMinutes: number; diffMinutes: number | null }>();
+    for (const st of steps) {
+      const cur = stepsOf.get(st.workOrderId) ?? { total: 0, closed: 0, current: null, plannedMinutes: 0, actualMinutes: 0, diffMinutes: null };
+      cur.total++;
+      // Fark yalnız biten adımlardan: plan ile gerçek aynı adımlarda karşılaştırılır.
+      if (st.status === 'DONE' && st.actualMinutes !== null) {
+        cur.plannedMinutes += st.plannedMinutes;
+        cur.actualMinutes += st.actualMinutes;
+        cur.diffMinutes = cur.actualMinutes - cur.plannedMinutes;
+      }
+      if (st.status === 'DONE' || st.status === 'SKIPPED') cur.closed++;
+      else if (!cur.current || st.status === 'IN_PROGRESS') cur.current = st.status === 'IN_PROGRESS' ? st.name : (cur.current ?? st.name);
+      stepsOf.set(st.workOrderId, cur);
+    }
+    const otherBranchIds = [...new Set(whs.map((w) => w.branchId))];
+    const branches = otherBranchIds.length ? await tx.branch.findMany({ where: { id: { in: otherBranchIds } }, select: { id: true, name: true } }) : [];
+    const branchName = new Map(branches.map((b) => [b.id, b.name]));
     return {
       recipe: new Map(recipes.map((r) => [r.id, r.name])),
       product: new Map(products.map((p) => [p.id, p])),
       warehouse: new Map(whs.map((w) => [w.id, w.name])),
+      warehouseBranch: new Map(whs.map((w) => [w.id, { id: w.branchId, name: branchName.get(w.branchId) ?? '' }])),
       line: new Map(lines.map((l) => [l.id, l.name])),
+      steps: stepsOf,
     };
   }
 
@@ -232,6 +281,13 @@ export class ProductionOrdersService {
       planId: wo.planId,
       sourceWarehouse: { id: wo.sourceWarehouseId, name: names.warehouse.get(wo.sourceWarehouseId) ?? '' },
       outputWarehouse: { id: wo.outputWarehouseId, name: names.warehouse.get(wo.outputWarehouseId) ?? '' },
+      /** Ürün başka şubenin deposuna giriyorsa o şube; aynı şubedeyse null. */
+      outputBranch: (() => {
+        const ob = names.warehouseBranch.get(wo.outputWarehouseId);
+        return ob && ob.id !== wo.branchId ? ob : null;
+      })(),
+      /** Rota özeti: adım sayısı, biten/atlanan, şu anki adım. Adımsız iş emrinde null. */
+      steps: names.steps.get(wo.id) ?? null,
       plannedDate: iso(wo.plannedDate),
       plannedQuantity: Number(wo.plannedQuantity),
       producedQuantity: Number(wo.producedQuantity),
@@ -285,7 +341,11 @@ export class ProductionOrdersService {
         { header: 'Parti', value: (v) => v.lotNo ?? '' },
         { header: 'Son kullanma', value: (v) => v.expiryDate ?? '' },
         { header: 'Malzeme deposu', value: (v) => v.sourceWarehouse.name },
-        { header: 'Ürün deposu', value: (v) => v.outputWarehouse.name },
+        { header: 'Ürün deposu', value: (v) => (v.outputBranch ? `${v.outputWarehouse.name} (${v.outputBranch.name})` : v.outputWarehouse.name) },
+        { header: 'Adım', value: (v) => (v.steps ? `${v.steps.closed}/${v.steps.total}` : '') },
+        { header: 'Biten adım planlanan (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.plannedMinutes : '') },
+        { header: 'Biten adım gerçek (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.actualMinutes : '') },
+        { header: 'Süre farkı (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.diffMinutes : '') },
         { header: 'Toplam maliyet (TL)', value: (v) => tl(v.totalCost) },
         { header: 'Birim maliyet (TL)', value: (v) => tl(v.unitCost) },
         { header: 'Maliyet eksik', value: (v) => (v.costIncomplete ? 'Evet' : '') },
@@ -328,8 +388,39 @@ export class ProductionOrdersService {
     const snapshot = readSnapshot(wo.recipeSnapshot);
     const snapNames = await tx.stockProduct.findMany({ where: { id: { in: snapshot.lines.map((l) => l.productId) } }, select: { id: true, name: true, unit: { select: { abbreviation: true } } } });
     const snapOf = new Map(snapNames.map((p) => [p.id, p]));
+    const steps = await tx.productionWorkOrderStep.findMany({ where: { workOrderId: id }, orderBy: { stepNo: 'asc' } });
+    const stepLineIds = [...new Set(steps.map((st) => st.lineId).filter((x): x is string => !!x))];
+    const stepLines = stepLineIds.length ? await tx.productionLine.findMany({ where: { id: { in: stepLineIds } }, select: { id: true, name: true } }) : [];
+    const stepLineName = new Map(stepLines.map((l) => [l.id, l.name]));
+    const canRun = access.coversBranch('PRODUCTION_MANAGE', branch);
     return {
       order: this.view(wo, access, branch, names),
+      steps: steps.map((st) => ({
+        id: st.id,
+        stepNo: st.stepNo,
+        name: st.name,
+        line: st.lineId ? { id: st.lineId, name: stepLineName.get(st.lineId) ?? '' } : null,
+        plannedMinutes: st.plannedMinutes,
+        ...(() => {
+          // Süren adımda çalışılan süre o ana kadar hesaplanır.
+          const live = st.status === 'IN_PROGRESS' && st.startedAt ? workedMinutes(st.startedAt, new Date(), events) : null;
+          const actual = live ? live.worked : st.actualMinutes;
+          return {
+            actualMinutes: actual,
+            pausedMinutes: live ? live.paused : st.pausedMinutes,
+            /** Gerçek − planlanan (dakika); artı gecikme. Atlanan ya da başlamamış adımda null. */
+            diffMinutes: actual === null || st.status === 'SKIPPED' || st.status === 'PENDING' ? null : actual - st.plannedMinutes,
+            live: !!live,
+          };
+        })(),
+        status: st.status as StepStatus,
+        statusLabel: STEP_STATUSES[st.status as StepStatus] ?? st.status,
+        startedAt: st.startedAt?.toISOString() ?? null,
+        finishedAt: st.finishedAt?.toISOString() ?? null,
+        byName: st.byName,
+        note: st.note,
+        actions: canRun ? stepActions(steps, st.stepNo, wo.status) : [],
+      })),
       recipeLines: snapshot.lines.map((l) => ({ productId: l.productId, productName: snapOf.get(l.productId)?.name ?? '—', unit: snapOf.get(l.productId)?.unit.abbreviation ?? '', perBatch: Number(l.baseQuantity) })),
       yieldQuantity: Number(snapshot.yieldQuantity),
       events: events.map((e) => ({
@@ -516,9 +607,60 @@ export class ProductionOrdersService {
     });
   }
 
+  /**
+   * Adım ilerletme (son tur): başlat → bitir, ya da gerekçeyle atla. Adımlar
+   * sırayla ilerler, aynı anda tek adım yapılır; iş emri "Üretimde" olmalı.
+   * Gerçek süre başlangıçtan bitişe duvar saatidir (iş emri durdurulsa da sayar).
+   */
+  step(access: Access, id: string, stepNo: number, action: StepAction, dto: StepActionDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['PRODUCTION_MANAGE']);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "production_work_orders" WHERE "id" = ${id}::uuid FOR UPDATE`);
+      const { wo } = await this.load(tx, access, id);
+      await coveredBranch(tx, access, wo.branchId, ['PRODUCTION_MANAGE']);
+      const steps = await tx.productionWorkOrderStep.findMany({ where: { workOrderId: id }, orderBy: { stepNo: 'asc' } });
+      const st = steps.find((x) => x.stepNo === stepNo);
+      if (!st) throw new NotFoundException('Adım bulunamadı.');
+      const note = clean(dto.note);
+      if (action === 'skip' && (!note || note.length < 3)) throw new BadRequestException('Adımı atlama gerekçesini yazın (en az 3 karakter).');
+      if (!stepActions(steps, stepNo, wo.status).includes(action)) {
+        const why =
+          wo.status !== 'IN_PROGRESS'
+            ? `İş emri "${WORK_ORDER_STATUSES[wo.status as WorkOrderStatus] ?? wo.status}" durumunda; adım işlemi için üretimde olmalı.`
+            : st.status === 'DONE' || st.status === 'SKIPPED'
+              ? 'Bu adım kapanmış.'
+              : 'Adımlar sırayla ilerler: önceki adımlar bitmeli ve aynı anda tek adım yapılır.';
+        throw new ConflictException({ statusCode: 409, code: 'STEP_STATE', message: why });
+      }
+      const name = await actorName(tx, access);
+      const now = new Date();
+      // Gerçek süre: adım sürerken iş emrinin durduğu aralıklar (STOP → START) düşülür.
+      const timing = st.startedAt ? workedMinutes(st.startedAt, now, await tx.productionWorkOrderEvent.findMany({ where: { workOrderId: id, type: { in: ['STOP', 'START'] }, at: { gte: st.startedAt } }, select: { type: true, at: true } })) : null;
+      const data: Prisma.ProductionWorkOrderStepUpdateInput =
+        action === 'start'
+          ? { status: 'IN_PROGRESS', startedAt: now, byName: name, ...(note ? { note } : {}) }
+          : {
+              status: action === 'done' ? 'DONE' : 'SKIPPED',
+              finishedAt: now,
+              actualMinutes: timing ? timing.worked : action === 'done' ? 0 : null,
+              pausedMinutes: timing ? timing.paused : null,
+              byName: name,
+              ...(note ? { note } : {}),
+            };
+      await tx.productionWorkOrderStep.update({ where: { id: st.id }, data });
+      const type = action === 'start' ? 'STEP_START' : action === 'done' ? 'STEP_DONE' : 'STEP_SKIP';
+      await this.event(tx, access, id, name, type, { note: `${st.stepNo}. adım (${st.name})${note ? `: ${note}` : ''}`.slice(0, 500) });
+      await audit(tx, access, { action: 'production.step_progressed', entityType: 'PRODUCTION_WORK_ORDER', entityId: id, meta: { no: wo.no, stepNo: st.stepNo, step: st.name, action, note } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
   complete(access: Access, id: string, dto: CompleteDto) {
     return this.db.run(access, async (tx) => {
       const { wo, branch, name } = await this.lockOrder(tx, access, id, 'complete');
+      const stepRows = await tx.productionWorkOrderStep.findMany({ where: { workOrderId: id }, select: { status: true } });
+      const open = openSteps(stepRows);
+      if (open) throw new ConflictException({ statusCode: 409, code: 'STEPS_OPEN', message: `İş emrinin ${open} adımı bitmedi; adımları bitirin ya da gerekçeyle atlayın.` });
       if (dto.quantity) {
         if (wo.status !== 'IN_PROGRESS') throw new ConflictException('Üretim kaydetmek için iş emrini devam ettirin.');
         await this.post(tx, access, wo, branch, name, dec(dto.quantity), dto.day, dto.force, dto.note);
@@ -692,6 +834,11 @@ export class ProductionOrdersService {
     const rOf = new Map(recipes.map((r) => [r.id, r]));
     const lines = await tx.productionLine.findMany({ where: { branchId: plan.branchId } });
     const lineOf = new Map(lines.map((l) => [l.id, l]));
+    const branchLines = new Set(lines.map((l) => l.id));
+    const stepRows = recipeIds.length ? await tx.stockRecipeStep.findMany({ where: { recipeId: { in: recipeIds } }, orderBy: { stepNo: 'asc' } }) : [];
+    const stepsOf = new Map<string, RouteStep[]>();
+    for (const st of stepRows) stepsOf.set(st.recipeId, [...(stepsOf.get(st.recipeId) ?? []), { stepNo: st.stepNo, name: st.name, lineId: st.lineId, minutes: st.minutes, setupMinutes: st.setupMinutes }]);
+    const loads: { lineId: string | null; day: string; minutes: number | null }[] = [];
     const warehouses = await warehousesOf(tx, [branch], { includeArchived: true });
     const whName = new Map(warehouses.map((w) => [w.id, w.name]));
     // Kilit açılıp yeniden kilitlenince aynı kaleme birden çok iş emri düşer; en yenisi gösterilir.
@@ -711,6 +858,8 @@ export class ProductionOrdersService {
         needByWh.set(wh, m);
       }
       const o = orderOf.get(it.id);
+      const steps = stepsOf.get(it.recipeId) ?? [];
+      if (r) for (const l of loadOf({ lineId: it.lineId, quantity: it.quantity }, { yieldQuantity: yieldQ, batchMinutes: r.batchMinutes, steps }, branchLines)) loads.push({ ...l, day: iso(it.plannedDate) });
       return {
         id: it.id,
         recipeId: it.recipeId,
@@ -721,7 +870,8 @@ export class ProductionOrdersService {
         plannedDate: iso(it.plannedDate),
         quantity: Number(it.quantity),
         batches: batchesFor(it.quantity, yieldQ),
-        minutes: minutesFor(it.quantity, yieldQ, r?.batchMinutes),
+        minutes: r ? routeMinutes(it.quantity, yieldQ, steps, r.batchMinutes) : null,
+        stepCount: steps.length,
         warehouseId: wh,
         workOrder: o ? { id: o.id, no: o.no, status: o.status, statusLabel: WORK_ORDER_STATUSES[o.status as WorkOrderStatus] ?? o.status, produced: Number(o.producedQuantity) } : null,
       };
@@ -741,8 +891,9 @@ export class ProductionOrdersService {
       }),
     );
     materials.sort((a, b) => b.shortage - a.shortage || a.productName.localeCompare(b.productName, 'tr'));
+    // Adımlı reçetede her adım kendi hattının kapasitesinden düşer (bkz. loadOf).
     const capacity = capacityOf(
-      items.map((i) => ({ lineId: i.lineId, day: i.plannedDate, minutes: i.minutes })),
+      loads,
       lines.map((l) => ({ id: l.id, dailyMinutes: l.dailyMinutes })),
     ).map((c) => ({ ...c, lineName: lineOf.get(c.lineId)?.name ?? '' }));
     const canEdit = plan.status === 'DRAFT' && access.coversBranch('PRODUCTION_MANAGE', branch);

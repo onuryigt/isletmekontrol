@@ -36,6 +36,86 @@ export type VersionStatus = keyof typeof VERSION_STATUSES;
 export const MAX_PLAN_DAYS = 62;
 export const MAX_PLAN_ITEMS = 300;
 export const MAX_VERSION_LINES = 60;
+export const MAX_STEPS = 30;
+
+/** Reçete adımı (operasyon rotası). `minutes` bir sefer için, `setupMinutes` iş emri başına bir kez. */
+export interface RouteStep {
+  stepNo: number;
+  name: string;
+  lineId: string | null;
+  minutes: number;
+  setupMinutes: number;
+  note?: string | null;
+}
+
+export const STEP_STATUSES = { PENDING: 'Bekliyor', IN_PROGRESS: 'Yapılıyor', DONE: 'Bitti', SKIPPED: 'Atlandı' } as const;
+export type StepStatus = keyof typeof STEP_STATUSES;
+export const STEP_ACTIONS = ['start', 'done', 'skip'] as const;
+export type StepAction = (typeof STEP_ACTIONS)[number];
+
+/** Adım numaraları 1'den başlayıp sıralı yazılır; ad boş olamaz. */
+export function normalizeSteps<T extends { name: string; lineId?: string | null; minutes: number; setupMinutes?: number | null; note?: string | null }>(steps: readonly T[]): RouteStep[] {
+  if (steps.length > MAX_STEPS) throw new Error(`Reçetede en çok ${MAX_STEPS} adım olabilir.`);
+  return steps.map((s, i) => {
+    const name = s.name.trim().replace(/\s+/g, ' ');
+    if (!name) throw new Error(`${i + 1}. adımın adı boş.`);
+    return { stepNo: i + 1, name, lineId: s.lineId ?? null, minutes: s.minutes, setupMinutes: s.setupMinutes ?? 0, note: s.note?.trim() || null };
+  });
+}
+
+/** Bir adımın iş emrindeki planlanan süresi: sefer × adım süresi + hazırlık. */
+export function stepMinutes(step: Pick<RouteStep, 'minutes' | 'setupMinutes'>, batches: number): number {
+  return batches * step.minutes + (batches > 0 ? step.setupMinutes : 0);
+}
+
+/** Rotanın toplam süresi (dakika). Adım yoksa reçetenin tek sefer süresine düşer; o da yoksa null. */
+export function routeMinutes(quantity: Dec, yieldQuantity: Dec, steps: readonly RouteStep[], batchMinutes: number | null | undefined): number | null {
+  if (!steps.length) return minutesFor(quantity, yieldQuantity, batchMinutes);
+  const b = batchesFor(quantity, yieldQuantity);
+  return steps.reduce((t, s) => t + stepMinutes(s, b), 0);
+}
+
+/**
+ * Bir kalemin hatlara dağılan yükü. Adımlı reçetede her adım kendi hattına
+ * (hattı yoksa ya da bu şubede değilse kalemin hattına) yazılır; adımsızda
+ * bütün süre kalemin hattına. Süre bilinmiyorsa `minutes: null`.
+ */
+export function loadOf(
+  item: { lineId: string | null; quantity: Dec },
+  recipe: { yieldQuantity: Dec; batchMinutes: number | null | undefined; steps: readonly RouteStep[] },
+  branchLines: ReadonlySet<string>,
+): { lineId: string | null; minutes: number | null }[] {
+  if (!recipe.steps.length) return [{ lineId: item.lineId, minutes: minutesFor(item.quantity, recipe.yieldQuantity, recipe.batchMinutes) }];
+  const b = batchesFor(item.quantity, recipe.yieldQuantity);
+  const byLine = new Map<string | null, number>();
+  for (const s of recipe.steps) {
+    const line = s.lineId && branchLines.has(s.lineId) ? s.lineId : item.lineId;
+    byLine.set(line, (byLine.get(line) ?? 0) + stepMinutes(s, b));
+  }
+  return [...byLine.entries()].map(([lineId, minutes]) => ({ lineId, minutes }));
+}
+
+/**
+ * İş emri adımında hangi işlem yapılabilir. Adımlar sırayla ilerler: bir adım
+ * ancak öncekilerin hepsi bitmiş ya da atlanmışsa başlar; aynı anda tek adım
+ * yapılır. İş emri üretimde değilse hiçbir adım işlemi yok.
+ */
+export function stepActions(steps: readonly { stepNo: number; status: string }[], stepNo: number, orderStatus: string): StepAction[] {
+  if (orderStatus !== 'IN_PROGRESS') return [];
+  const me = steps.find((s) => s.stepNo === stepNo);
+  if (!me) return [];
+  if (me.status === 'IN_PROGRESS') return ['done', 'skip'];
+  if (me.status !== 'PENDING') return [];
+  const before = steps.filter((s) => s.stepNo < stepNo);
+  if (before.some((s) => s.status === 'PENDING' || s.status === 'IN_PROGRESS')) return [];
+  if (steps.some((s) => s.status === 'IN_PROGRESS')) return [];
+  return ['start', 'skip'];
+}
+
+/** Açık (bitmemiş, atlanmamış) adım sayısı. */
+export function openSteps(steps: readonly { status: string }[]): number {
+  return steps.filter((s) => s.status === 'PENDING' || s.status === 'IN_PROGRESS').length;
+}
 
 /**
  * Hangi durumda hangi işlem yapılabilir. `produced`: iş emrine kaydedilmiş
@@ -172,5 +252,71 @@ export function daysBetween(start: string, end: string): string[] {
     out.push(new Date(t).toISOString().slice(0, 10));
     t += 86_400_000;
   }
+  return out;
+}
+
+/**
+ * Adımın çalışılan süresi: başlangıç–bitiş aralığından iş emrinin durduğu
+ * aralıklar (STOP → sonraki START; START yoksa bitişe kadar) düşülür.
+ * Dakika, yuvarlanmış. `paused` düşülen dakikadır.
+ */
+export function workedMinutes(start: Date, end: Date, events: readonly { type: string; at: Date }[]): { worked: number; paused: number } {
+  const s = start.getTime();
+  const e = Math.max(s, end.getTime());
+  let pausedMs = 0;
+  let stopAt: number | null = null;
+  const sorted = [...events].filter((x) => x.type === 'STOP' || x.type === 'START').sort((a, b) => a.at.getTime() - b.at.getTime());
+  const add = (from: number, to: number) => {
+    const a = Math.max(from, s);
+    const b = Math.min(to, e);
+    if (b > a) pausedMs += b - a;
+  };
+  for (const ev of sorted) {
+    const t = ev.at.getTime();
+    if (ev.type === 'STOP' && stopAt === null) stopAt = t;
+    else if (ev.type === 'START' && stopAt !== null) {
+      add(stopAt, t);
+      stopAt = null;
+    }
+  }
+  if (stopAt !== null) add(stopAt, e);
+  const paused = Math.round(pausedMs / 60_000);
+  return { worked: Math.max(0, Math.round((e - s) / 60_000) - paused), paused };
+}
+
+export type StepChangeKind = 'added' | 'removed' | 'changed';
+export interface StepChange {
+  kind: StepChangeKind;
+  name: string;
+  /** Değişen alanlar: "süre 30 → 25 dk", "hat Fırın → yok", "sıra 2 → 3". */
+  details: string[];
+}
+
+/**
+ * İki rota arasındaki fark, adım adıyla eşleştirilerek (büyük/küçük harf
+ * duyarsız). Aynı kalan adım listeye girmez. `lineName` hat kimliğini ada çevirir.
+ */
+export function stepDiff(before: readonly RouteStep[], after: readonly RouteStep[], lineName: (id: string | null) => string): StepChange[] {
+  const key = (n: string) => n.trim().toLocaleLowerCase('tr');
+  const old = new Map(before.map((s) => [key(s.name), s]));
+  const seen = new Set<string>();
+  const out: StepChange[] = [];
+  for (const s of after) {
+    const k = key(s.name);
+    const prev = old.get(k);
+    seen.add(k);
+    if (!prev) {
+      out.push({ kind: 'added', name: s.name, details: [`${s.stepNo}. sıra`, `${s.minutes} dk`, ...(s.setupMinutes ? [`hazırlık ${s.setupMinutes} dk`] : []), `hat ${lineName(s.lineId)}`] });
+      continue;
+    }
+    const d: string[] = [];
+    if (prev.stepNo !== s.stepNo) d.push(`sıra ${prev.stepNo} → ${s.stepNo}`);
+    if (prev.minutes !== s.minutes) d.push(`süre ${prev.minutes} → ${s.minutes} dk`);
+    if ((prev.setupMinutes ?? 0) !== (s.setupMinutes ?? 0)) d.push(`hazırlık ${prev.setupMinutes ?? 0} → ${s.setupMinutes ?? 0} dk`);
+    if ((prev.lineId ?? null) !== (s.lineId ?? null)) d.push(`hat ${lineName(prev.lineId)} → ${lineName(s.lineId)}`);
+    if (prev.name !== s.name) d.push(`ad "${prev.name}" → "${s.name}"`);
+    if (d.length) out.push({ kind: 'changed', name: s.name, details: d });
+  }
+  for (const s of before) if (!seen.has(key(s.name))) out.push({ kind: 'removed', name: s.name, details: [`${s.stepNo}. sıradaydı`] });
   return out;
 }

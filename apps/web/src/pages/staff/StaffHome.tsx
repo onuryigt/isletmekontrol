@@ -11,6 +11,7 @@ import BeachAccessIcon from '@mui/icons-material/BeachAccess';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DashboardIcon from '@mui/icons-material/SpaceDashboard';
 import DescriptionIcon from '@mui/icons-material/DescriptionOutlined';
+import SchoolIcon from '@mui/icons-material/SchoolOutlined';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
@@ -37,6 +38,7 @@ import { openShiftCount } from '../../lib/availability';
 import { accountStatusText, can, isManager, PermissionKey } from '../../lib/permissions';
 import { MY_ANNOUNCEMENTS_PATH, useMyAnnouncements } from '../../lib/notices';
 import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments } from '../../lib/queries';
+import { MY_TRAINING_PATH, useMyTraining } from '../../lib/training';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -105,6 +107,11 @@ export function StaffHome() {
   const openCount = openShiftCount(openShifts.data);
   // Belgelerim (45. aşama): kişiye sunulan belge varsa görünür; izin istemez.
   const myDocs = useMyAckDocuments();
+  // Eğitimlerim (kapanış turu): kişiye atanmış kurs ya da sertifika varsa kart görünür.
+  const myTraining = useMyTraining();
+  const trainingCount = (myTraining.data?.courses.length ?? 0) + (myTraining.data?.certificates.length ?? 0);
+  const trainingOpen = (myTraining.data?.courses ?? []).filter((c) => c.state !== 'COMPLETED').length;
+  const trainingOverdue = (myTraining.data?.courses ?? []).filter((c) => c.overdue).length;
   const docCount = myDocs.data?.documents.length ?? 0;
   const docsPending = myDocs.data?.pendingCount ?? 0;
   // Duyurular (42. aşama): kişiye gönderilmiş duyuru varsa görünür; izin istemez.
@@ -214,6 +221,24 @@ export function StaffHome() {
                     </Typography>
                   </Box>
                   {announcementsUnread > 0 && <StatusBadge status="info" label="Yeni" />}
+                </Stack>
+              </CardActionArea>
+            </Card>
+          )}
+          {trainingCount > 0 && (
+            <Card component="section" aria-label="Eğitimlerim">
+              <CardActionArea onClick={() => navigate(MY_TRAINING_PATH)} sx={{ p: 2 }}>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <IconBox>
+                    <SchoolIcon />
+                  </IconBox>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography fontWeight={600}>Eğitimlerim</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {trainingOpen > 0 ? `${trainingOpen} eğitim sizi bekliyor${trainingOverdue ? `, ${trainingOverdue} eğitimin süresi geçti` : ''}.` : 'Tamamladığınız eğitimler ve sertifikalarınız.'}
+                    </Typography>
+                  </Box>
+                  {trainingOpen > 0 && <StatusBadge status={trainingOverdue ? 'critical' : 'behind'} label="Bekliyor" />}
                 </Stack>
               </CardActionArea>
             </Card>

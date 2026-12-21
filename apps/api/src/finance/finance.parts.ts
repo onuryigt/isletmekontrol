@@ -12,12 +12,15 @@ import { LedgerSetupService } from './ledger-setup.service';
 import { LedgerController } from './ledger.controller';
 import { OtherPaymentsService } from './other-payments.service';
 import { PartiesService } from './parties.service';
+import { PartyImportController } from './party-import.controller';
 import { PartyRelationsController } from './party-relations/party-relations.controller';
 import { PartyRelationsService } from './party-relations/party-relations.service';
 import { RecurringCostsService } from './recurring.service';
+import { StatementLinkController, StatementMailController } from './party-relations/statement-mail.controller';
+import { StatementMailService } from './party-relations/statement-mail.service';
 
 /** Gider ve kasa (47. aşama), cari ve fatura (48. aşama): app.module.ts bunları tek satırla ekler. */
-export const FINANCE_CONTROLLERS = [FinanceController, LedgerController, PartyRelationsController];
+export const FINANCE_CONTROLLERS = [FinanceController, LedgerController, PartyRelationsController, StatementMailController, StatementLinkController, PartyImportController];
 export const FINANCE_PROVIDERS = [
   FinanceDocumentStorage,
   FinanceSetupService,
@@ -33,4 +36,5 @@ export const FINANCE_PROVIDERS = [
   InvoicesService,
   LedgerReportsService,
   PartyRelationsService,
+  StatementMailService,
 ];

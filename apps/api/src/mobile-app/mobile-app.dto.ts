@@ -1,0 +1,135 @@
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+
+const nullable = (_: unknown, v: unknown) => v !== null;
+
+export class AppJoinDto {
+  @IsString() @Length(2, 60) name!: string;
+  @Equals(true, { message: 'Üyelik için açık rıza gerekli.' }) consent!: boolean;
+}
+export class AppCodeDto {
+  @IsString() @Length(7, 20) phone!: string;
+}
+export class AppVerifyDto extends AppCodeDto {
+  @IsString() @Length(4, 10) code!: string;
+}
+export class AppGiftDto {
+  @IsString() @Length(4, 20) toCode!: string;
+  @IsInt() @Min(1) @Max(10_000_000) points!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+}
+export class AppSubscribeDto {
+  @IsString() @Length(10, 1000) endpoint!: string;
+  @IsString() @Length(60, 120) p256dh!: string;
+  @IsString() @Length(16, 60) auth!: string;
+}
+export class AppUnsubscribeDto {
+  @IsString() @Length(10, 1000) endpoint!: string;
+}
+export class AppOpenedDto {
+  @IsString() @Length(10, 200) token!: string;
+}
+export class AppPayDto {
+  @IsInt() @Min(100) @Max(5_000_000) amount!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+}
+
+export class BusinessQueryDto {
+  @IsUUID() businessId!: string;
+}
+export class FrameDto {
+  @IsString() @Length(1, 560_000) imageUrl!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) caption?: string | null;
+}
+export class ContentDto extends BusinessQueryDto {
+  @IsIn(['STORY', 'SLIDER', 'POPUP']) kind!: 'STORY' | 'SLIDER' | 'POPUP';
+  @IsString() @Length(1, 80) title!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 600) body?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 560_000) imageUrl?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => FrameDto) frames?: FrameDto[] | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) linkUrl?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsISO8601() startsAt?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsISO8601() endsAt?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(999) sortOrder?: number;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+export class AudienceDto extends BusinessQueryDto {
+  @IsIn(['ALL', 'MIN_BALANCE', 'INACTIVE']) audience!: 'ALL' | 'MIN_BALANCE' | 'INACTIVE';
+  @IsOptional() @ValidateIf(nullable) @Type(() => Number) @IsInt() @Min(0) @Max(100_000_000) audienceValue?: number | null;
+}
+export class CampaignDto extends AudienceDto {
+  @IsString() @Length(1, 60) title!: string;
+  @IsString() @Length(1, 200) body!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) url?: string | null;
+}
+export class DeliveriesQueryDto extends BusinessQueryDto {
+  @IsOptional() @IsUUID() campaignId?: string;
+  @IsOptional() @IsIn(['CAMPAIGN', 'GIFT', 'AUTO', 'REPLY']) kind?: 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY';
+}
+export class ClosePaymentDto extends BusinessQueryDto {
+  @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
+  @IsString() @Length(2, 200) reason!: string;
+}
+
+// ---- ikinci tur ----
+export class AppRedeemDto {
+  @IsUUID() productId!: string;
+}
+export class AppRateDto {
+  @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
+  @IsUUID() refId!: string;
+  @IsInt() @Min(1) @Max(5) stars!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) comment?: string | null;
+}
+export class AppProfileDto {
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(12) birthMonth?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(31) birthDay?: number | null;
+  @IsOptional() @IsBoolean() autoOff?: boolean;
+}
+export class AppOrderDto {
+  @IsString() @Length(10, 200) menuToken!: string;
+  @IsString() @Length(4, 100) session!: string;
+  @IsUUID() requestId!: string;
+  @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
+}
+export class GiftProductDto {
+  @IsString() @Length(1, 80) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 550_000) imageUrl?: string | null;
+  @IsInt() @Min(1) @Max(10_000_000) points!: number;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(1_000_000) stock?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1000) perMemberLimit?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(365) validDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) minVisits?: number;
+  @IsOptional() @IsInt() @Min(-1000) @Max(1000) sortOrder?: number;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+export class RedeemCodeDto extends BusinessQueryDto {
+  @IsString() @Length(6, 12) code!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() branchId?: string | null;
+}
+export class ReplyDto extends BusinessQueryDto {
+  @IsString() @Length(1, 500) reply!: string;
+}
+export class AutoRuleDto {
+  @IsBoolean() active!: boolean;
+  @IsInt() @Min(1) @Max(365) days!: number;
+  @IsString() @Length(1, 80) title!: string;
+  @IsString() @Length(1, 200) body!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000) bonusPoints?: number;
+  @IsOptional() @IsInt() @Min(8) @Max(21) sendHour?: number;
+}
+export class HoursDto {
+  @IsInt() @Min(0) @Max(6) day!: number;
+  @IsString() @Length(5, 5) open!: string;
+  @IsString() @Length(5, 5) close!: string;
+}
+export class BranchInfoDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(21) @ValidateNested({ each: true }) @Type(() => HoursDto) hours?: HoursDto[];
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 20) phone?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) note?: string | null;
+  @IsOptional() @IsBoolean() visible?: boolean;
+}
+export class ReportQueryDto extends BusinessQueryDto {
+  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;
+}

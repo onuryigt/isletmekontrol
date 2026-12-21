@@ -7,7 +7,7 @@ import type { Shift, ShiftWeekSummary } from '../../api/types';
 import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
-import { dayCellLabel, dayExtras, dayTimeline, dayTotalsOf, monthGrid, parseDay } from './ShiftCalendarViews';
+import { dayCellLabel, dayExtras, dayTimeline, dayTotalsOf, draftTotalsOf, monthGrid, parseDay } from './ShiftCalendarViews';
 import { draftBadge, type ShiftDraft } from './ShiftDrafts';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -315,5 +315,123 @@ describe('taslak uyarı rozeti', () => {
     await userEvent.click(flagged);
     const dialog = await screen.findByRole('dialog', { name: 'Taslağı düzenle' });
     expect(within(dialog).getByRole('alert', { name: 'Onayda yayınlanmaz' })).toHaveTextContent('Can Demir bu gün onaylı izinde.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Son tur: gün görünümünde düzenleme, ay görünümünde taslaklar, atanmamış taslak
+// ---------------------------------------------------------------------------
+
+const draft = (id: string, membershipId: string | null, personName: string, day: string, start: string, end: string): ShiftDraft => ({
+  id,
+  branchId: BRANCH_ID,
+  membershipId,
+  personName,
+  startsAt: at(day, start),
+  endsAt: at(day, end),
+  note: null,
+  stationId: null,
+  issues: [],
+});
+const okCheck = { 'POST /shifts/check': { ok: true, blocked: false, needsConfirmation: false, issues: [], weekMinutes: 0, alternatives: [] } };
+
+describe('taslak toplamları', () => {
+  it('gün başına taslak, kişi ve atanmamış sayısı; hücre metni taslağı söyler', () => {
+    const t = draftTotalsOf([
+      draft('d1', 'm-1', 'Ayşe', '2026-12-21', '09:00', '12:00'),
+      draft('d2', 'm-1', 'Ayşe', '2026-12-21', '14:00', '18:00'),
+      draft('d3', null, 'Atanmamış', '2026-12-21', '18:00', '22:00'),
+    ]).get('2026-12-21')!;
+    expect(t).toEqual({ count: 3, people: 1, unassigned: 1 });
+    expect(dayCellLabel(new Date(2026, 11, 21), undefined, { leaves: [], holiday: null, gaps: [] }, 3)).toBe('21 Aralık Pazartesi: plan yok, 3 taslak. Günü aç');
+  });
+});
+
+describe('vardiya planı: ay görünümü taslakları', () => {
+  it('planlayana günde taslak sayısı ve ay özetinde bekleyen taslak; taslaklar ızgara aralığıyla, uyarısız istenir', async () => {
+    const drafts = [draft('d1', 'm-1', 'Ayşe Yılmaz', todayKey, '09:00', '12:00'), draft('d2', null, 'Atanmamış', todayKey, '18:00', '22:00')];
+    const { api } = renderApp(`/panel/vardiya?gorunum=ay&tarih=${todayKey}`, { ...signedIn, routes: calendarRoutes({ 'GET /shift-drafts': drafts }) });
+    const grid = await screen.findByRole('grid', { name: /takvimi$/ });
+    const cell = await within(grid).findByRole('button', { name: /3 vardiya, 2 kişi, 19 sa, 2 taslak, / });
+    expect(within(cell).getByText('2 taslak')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('month-totals')).toHaveTextContent('2 taslak vardiya 1 günde onay bekliyor.'));
+    const q = api.find('GET', '/shift-drafts')[0].query;
+    expect(q.get('withIssues')).toBeNull();
+    expect(q.get('from')).toBe(api.find('GET', '/shifts')[0].query.get('from'));
+  });
+
+  it('yalnız taslak varsa özet bunu söyler', async () => {
+    renderApp(`/panel/vardiya?gorunum=ay&tarih=${todayKey}`, {
+      ...signedIn,
+      routes: calendarRoutes({ 'GET /shifts': [], 'GET /shift-drafts': [draft('d1', 'm-1', 'Ayşe Yılmaz', todayKey, '09:00', '12:00')] }),
+    });
+    await waitFor(() => expect(screen.getByTestId('month-totals')).toHaveTextContent('Bu ay yayınlanmış vardiya yok. 1 taslak vardiya 1 günde onay bekliyor.'));
+  });
+});
+
+describe('vardiya planı: gün görünümünde düzenleme', () => {
+  it('tablodaki düğmeyle vardiyayı açar ve kaydeder; çizelgedeki bloğa tıklamak da açar', async () => {
+    const { api } = renderApp(`/panel/vardiya?gorunum=gun&tarih=${todayKey}`, { ...signedIn, routes: calendarRoutes({ ...okCheck, 'PATCH /shifts/s3': dayShifts[2] }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Can Demir 12:00–20:00 vardiyasını düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Vardiyayı düzenle' });
+    await userEvent.clear(within(dialog).getByLabelText('Bitiş'));
+    await userEvent.type(within(dialog).getByLabelText('Bitiş'), '21:00');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Kaydet|Yine de kaydet/ }));
+    await waitFor(() => expect(api.find('PATCH', '/shifts/s3')).toHaveLength(1));
+    expect(new Date((api.find('PATCH', '/shifts/s3')[0].body as { endsAt: string }).endsAt).getHours()).toBe(21);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByTestId('timeline-s1'));
+    expect(await screen.findByRole('dialog', { name: 'Vardiyayı düzenle' })).toBeInTheDocument();
+  });
+
+  it('"Vardiya ekle" günü dolu pencereyi açar ve yeni vardiya yazar; haftanın vardiyaları istenir', async () => {
+    const { api } = renderApp(`/panel/vardiya?gorunum=gun&tarih=${todayKey}`, { ...signedIn, routes: calendarRoutes({ ...okCheck, 'POST /shifts': dayShifts[0] }) });
+    await screen.findByTestId('day-totals');
+    const q = api.find('GET', '/shifts')[0].query;
+    expect(dayKey(new Date(q.get('from')!))).toBe(monday);
+    await userEvent.click(screen.getByRole('button', { name: 'Vardiya ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Vardiya ekle' });
+    expect(within(dialog).getByLabelText('Gün')).toHaveValue(todayKey);
+    await userEvent.click(within(dialog).getByRole('button', { name: /Kaydet|Yine de kaydet/ }));
+    await waitFor(() => expect(api.find('POST', '/shifts')).toHaveLength(1));
+    expect(api.find('POST', '/shifts')[0].body).toMatchObject({ branchId: BRANCH_ID, membershipId: 'm-1' });
+  });
+
+  it('günün taslakları ayrı bölümde; atanmamış taslak "Atanmamış" seçimiyle yazılır', async () => {
+    const drafts = [draft('d1', null, 'Atanmamış', todayKey, '18:00', '22:00')];
+    const { api } = renderApp(`/panel/vardiya?gorunum=gun&tarih=${todayKey}`, { ...signedIn, routes: calendarRoutes({ 'GET /shift-drafts': drafts, 'POST /shift-drafts': drafts[0] }) });
+    const section = await screen.findByRole('region', { name: 'Günün taslakları' });
+    expect(within(section).getByRole('button', { name: 'Atanmamış 18:00–22:00 taslağını düzenle' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Taslak ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Taslak vardiya ekle' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Kişi' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Atanmamış (açık vardiya)' }));
+    expect(within(dialog).getByText(/açık vardiya olarak yayınlanır/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/shift-drafts')).toHaveLength(1));
+    expect(api.find('POST', '/shift-drafts')[0].body).toMatchObject({ branchId: BRANCH_ID, membershipId: null });
+  });
+
+  it('planlama yetkisi olmayan düzenleme düğmelerini görmez', async () => {
+    const base = ownerAccess();
+    const permissions = { ...base.permissions };
+    delete permissions.SHIFT_MANAGE;
+    const access = { ...base, permissions };
+    renderApp(`/panel/vardiya?gorunum=gun&tarih=${todayKey}`, { ...signedIn, routes: { ...calendarRoutes(), ...signedInRoutes(access) } });
+    await screen.findByTestId('day-totals');
+    expect(screen.queryByRole('button', { name: 'Vardiya ekle' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /vardiyasını düzenle$/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('vardiya planı: haftada atanmamış taslak satırı', () => {
+  it('atanmamış taslaklar ayrı satırda görünür, tıklanınca pencerede "Atanmamış" seçili açılır', async () => {
+    const wed = dayKey(addDays(new Date(`${monday}T00:00:00`), 2));
+    renderApp('/panel/vardiya', { ...signedIn, routes: calendarRoutes({ 'GET /shifts': [], 'GET /shift-drafts': [draft('d9', null, 'Atanmamış', wed, '18:00', '22:00')] }) });
+    const row = await screen.findByTestId('unassigned-drafts');
+    await userEvent.click(within(row).getByRole('button', { name: 'Atanmamış 18:00–22:00 taslağını düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Taslağı düzenle' });
+    expect(within(dialog).getByRole('combobox', { name: 'Kişi' })).toHaveTextContent('Atanmamış (açık vardiya)');
   });
 });

@@ -94,7 +94,7 @@ export function PosStaffPointsPage() {
               <LogTab businessId={businessId} />
             ) : (
               <>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} data-tour="f-personel-puan-suzgec">
                   <TextField select size="small" label="Kategori" value={categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setParam('kategori', e.target.value)} sx={{ minWidth: 220 }}>
                     <MenuItem value="">Bütün kategoriler</MenuItem>
                     {categories.map((c) => (

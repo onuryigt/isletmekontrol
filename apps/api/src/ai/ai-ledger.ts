@@ -22,11 +22,12 @@ export const FEATURE_LABEL: Record<AiFeatureKey, string> = {
   INVOICE_READ: 'Fatura okuma',
 };
 
-export const KIND_LABEL: Record<'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY', string> = {
+export const KIND_LABEL: Record<'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE', string> = {
   MONTHLY_GRANT: 'Aylık ücretsiz kredi',
   USAGE: 'Kullanım',
   ADJUSTMENT: 'Düzeltme',
   EXPIRY: 'Süresi dolan',
+  PURCHASE: 'Satın alınan paket',
 };
 
 async function periodTotals(tx: Tx, period: string): Promise<PeriodTotals> {

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -14,6 +14,7 @@ import {
   CompleteDto,
   CreateWorkOrderDto,
   DecideVersionDto,
+  FromMenuDto,
   LineDto,
   LineQueryDto,
   PlanDto,
@@ -23,8 +24,11 @@ import {
   ProposeVersionDto,
   ReasonDto,
   RecipeSettingsDto,
+  RecipeStepsDto,
   RecordDto,
   RejectVersionDto,
+  SkipStepDto,
+  StepActionDto,
   UpdateCategoryDto,
   UpdateLineDto,
   WorkOrderNoteDto,
@@ -88,6 +92,21 @@ export class ProductionController {
   requirement(@CurrentAccess() access: Access, @Id() id: string, @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string, @Query() q: PreviewQueryDto) {
     if (q.quantity === undefined) throw new BadRequestException('Miktarı girin.');
     return this.orders.recipeRequirement(access, id, warehouseId, q.quantity);
+  }
+
+  @Put('recipes/:id/steps')
+  setSteps(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RecipeStepsDto) {
+    return this.setup.setSteps(access, id, dto);
+  }
+
+  @Get('recipes/from-menu/options')
+  fromMenuOptions(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
+    return this.setup.fromMenuOptions(access, q);
+  }
+
+  @Post('recipes/from-menu')
+  fromMenu(@CurrentAccess() access: Access, @Body() dto: FromMenuDto) {
+    return this.setup.fromMenu(access, dto);
   }
 
   @Get('recipes/:id/versions')
@@ -187,6 +206,21 @@ export class ProductionController {
   @Post('work-orders/:id/cancel')
   cancel(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
     return this.orders.cancel(access, id, dto);
+  }
+
+  @Post('work-orders/:id/steps/:stepNo/start')
+  stepStart(@CurrentAccess() access: Access, @Id() id: string, @Param('stepNo', ParseIntPipe) stepNo: number, @Body() dto: StepActionDto) {
+    return this.orders.step(access, id, stepNo, 'start', dto);
+  }
+
+  @Post('work-orders/:id/steps/:stepNo/done')
+  stepDone(@CurrentAccess() access: Access, @Id() id: string, @Param('stepNo', ParseIntPipe) stepNo: number, @Body() dto: StepActionDto) {
+    return this.orders.step(access, id, stepNo, 'done', dto);
+  }
+
+  @Post('work-orders/:id/steps/:stepNo/skip')
+  stepSkip(@CurrentAccess() access: Access, @Id() id: string, @Param('stepNo', ParseIntPipe) stepNo: number, @Body() dto: SkipStepDto) {
+    return this.orders.step(access, id, stepNo, 'skip', dto);
   }
 
   @Post('work-orders/:id/reverse')

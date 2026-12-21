@@ -12,9 +12,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { findTour, suggestedTour, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
+import { t } from '../../i18n';
 
 const BALLOON_W = 340;
 
@@ -156,13 +157,13 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         <Stack direction="row" alignItems="flex-start" spacing={1}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" component="p">
-              {tour.title} · Adım {step + 1} / {tour.steps.length}
+              {tour.title} {t('· Adım {n} / {toplam}', { n: step + 1, toplam: tour.steps.length })}
             </Typography>
             <Typography id="tour-title" component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 0.25 }}>
               {s.title}
             </Typography>
           </Box>
-          <IconButton size="small" onClick={onClose} aria-label="Turu kapat">
+          <IconButton size="small" onClick={onClose} aria-label={t('Turu kapat')}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </Stack>
@@ -176,17 +177,17 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         </Box>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
           <Button size="small" onClick={onSnooze} sx={{ px: 0.5, minWidth: 0 }}>
-            Sonra hatırlat
+            {t('Sonra hatırlat')}
           </Button>
           <Button size="small" onClick={onDismiss} sx={{ px: 0.5, minWidth: 0 }} color="inherit">
-            Bir daha gösterme
+            {t('Bir daha gösterme')}
           </Button>
           <Box sx={{ flex: 1 }} />
           <Button size="small" variant="outlined" disabled={step === 0} onClick={() => go(step - 1)}>
-            Geri
+            {t('Geri')}
           </Button>
           <Button size="small" variant="contained" onClick={last ? onFinish : () => go(step + 1)} autoFocus>
-            {last ? 'Bitir' : 'İleri'}
+            {last ? 'Bitir' : t('İleri')}
           </Button>
         </Stack>
       </Paper>
@@ -198,31 +199,31 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
   return (
     <Paper
       role="region"
-      aria-label="Rehber önerisi"
+      aria-label={t('Rehber önerisi')}
       elevation={6}
       sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <TourIcon color="action" sx={{ mt: 0.25 }} />
         <Box sx={{ flex: 1 }}>
-          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>Kısa bir tur ister misiniz?</Typography>
+          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {tour.title}: {tour.summary} {tour.steps.length} adım.
+            {tour.title}: {tour.summary} {t('{n} adım.', { n: tour.steps.length })}
           </Typography>
         </Box>
-        <IconButton size="small" onClick={onHide} aria-label="Öneriyi gizle">
+        <IconButton size="small" onClick={onHide} aria-label={t('Öneriyi gizle')}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Stack>
       <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
         <Button size="small" color="inherit" onClick={onDismiss}>
-          Bir daha gösterme
+          {t('Bir daha gösterme')}
         </Button>
         <Button size="small" onClick={onSnooze}>
-          Sonra
+          {t('Sonra')}
         </Button>
         <Button size="small" variant="contained" onClick={onStart}>
-          Turu başlat
+          {t('Turu başlat')}
         </Button>
       </Stack>
     </Paper>
@@ -230,7 +231,9 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
 }
 
 export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  // Sorgu da adresin parçası: sekmesi menüde ayrı satır olan sayfanın turu (`?sekme=`) yalnız o sekmede açılır.
+  const here = pathname + search;
   const navigate = useNavigate();
   const progress = useGuideProgress(!!access);
   const { set } = useGuideMutations();
@@ -240,29 +243,28 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
 
   const begin = useCallback(
     (tour: TourDef, from = 0) => {
-      const clean = pathname.replace(/\/+$/, '') || '/';
       const step = Math.min(Math.max(0, from), tour.steps.length - 1);
-      if (clean !== tour.path) navigate(tour.path);
+      if (!tourIsHere(tour, here)) navigate(tour.path);
       setActive({ tour, step });
       save({ key: tour.key, status: 'STARTED', step });
     },
-    [pathname, navigate, save],
+    [here, navigate, save],
   );
 
   useEffect(() => {
     const onTour = (e: Event) => {
       const detail = (e as CustomEvent<{ key: string; step?: number }>).detail;
-      const tour = detail?.key ? findTour(access, detail.key, pathname, groups) : undefined;
+      const tour = detail?.key ? findTour(access, detail.key, here, groups) : undefined;
       if (tour) begin(tour, detail?.step ?? 0);
     };
     window.addEventListener(TOUR_EVENT, onTour);
     return () => window.removeEventListener(TOUR_EVENT, onTour);
-  }, [access, begin, pathname, groups]);
+  }, [access, begin, here, groups]);
 
   // Sayfa değişince yarım kalan tur balonu kapanır (tur başka sayfanın öğelerini göstermesin).
   useEffect(() => {
-    setActive((a) => (a && a.tour.path !== (pathname.replace(/\/+$/, '') || '/') ? null : a));
-  }, [pathname]);
+    setActive((a) => (a && !tourIsHere(a.tour, here) ? null : a));
+  }, [here]);
 
   if (active) {
     const { tour, step } = active;
@@ -286,7 +288,7 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
     );
   }
 
-  const suggestion = suggestedTour(access, pathname, progress.data);
+  const suggestion = suggestedTour(access, here, progress.data);
   if (!suggestion || hidden.has(suggestion.key)) return null;
   const hide = () => setHidden((h) => new Set(h).add(suggestion.key));
   return (

@@ -85,14 +85,22 @@ export class RequestIdsDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
 }
 
+/** Kısmi sevk satırı: satırın birimiyle şimdi gönderilecek miktar (0: bu sevkte yok). */
+export class ShipLineDto {
+  @IsUUID() lineId!: string;
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
+}
+
 export class ShipRequestsDto extends RequestIdsDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
+  /** Kısmi sevk: verilmeyen satırların kalanının tamamı gönderilir. */
+  @IsOptional() @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => ShipLineDto) lines?: ShipLineDto[];
   @IsOptional() @IsString() @Length(0, 500) note?: string;
   /** Tedarik deposunda yeterli stok yoksa da gönder. */
   @IsOptional() @IsBoolean() force?: boolean;
 }
 
-export const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'SHIPPED', 'RECEIVED'] as const;
+export const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'PARTIAL', 'SHIPPED', 'RECEIVED'] as const;
 export type RequestStatusFilter = (typeof REQUEST_STATUSES)[number];
 
 export class RequestQueryDto extends RangeQueryDto {
