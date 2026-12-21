@@ -29,6 +29,7 @@ import { type AiCategory, CATEGORY_LABEL } from '../../../lib/ai';
 import { can } from '../../../lib/permissions';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 export const OAUTH_PENDING_KEY = 'ai-oauth-pending';
 
@@ -92,15 +93,15 @@ function ConsentForm({ params }: { params: ConsentParams }) {
   return (
     <Stack spacing={2}>
       <Typography variant="h5" component="h1">
-        {r.clientName} hesabınıza bağlanmak istiyor
+        {t('{asistan} hesabınıza bağlanmak istiyor', { asistan: r.clientName })}
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        Onaylarsanız bu asistan sizin yetkinizle işletme verinizi okuyabilir. Bilgiler {r.redirectHost} adresine gönderilir. Bağlantıyı istediğiniz an Yapay zekâ ▸ Dış asistan bağlantısı ekranından iptal edebilirsiniz.
+        {t('Onaylarsanız bu asistan sizin yetkinizle işletme verinizi okuyabilir. Bilgiler {adres} adresine gönderilir. Bağlantıyı istediğiniz an Yapay zekâ ▸ Dış asistan bağlantısı ekranından iptal edebilirsiniz.', { adres: r.redirectHost })}
       </Typography>
-      {!allowed && <Alert severity="error">Bu hesapta yapay zekâ kullanma yetkiniz yok.</Alert>}
-      {!r.connectionsEnabled && <Alert severity="warning">Dış asistan bağlantıları bu hesabın yapay zekâ ayarlarında kapalı. Yönetici açmadan bağlanamazsınız.</Alert>}
+      {!allowed && <Alert severity="error">{t('Bu hesapta yapay zekâ kullanma yetkiniz yok.')}</Alert>}
+      {!r.connectionsEnabled && <Alert severity="warning">{t('Dış asistan bağlantıları bu hesabın yapay zekâ ayarlarında kapalı. Yönetici açmadan bağlanamazsınız.')}</Alert>}
       <Box>
-        <Typography variant="subtitle2">Erişilebilecek veri grupları</Typography>
+        <Typography variant="subtitle2">{t('Erişilebilecek veri grupları')}</Typography>
         <FormGroup>
           {r.categories.map((c) => (
             <FormControlLabel
@@ -111,21 +112,21 @@ function ConsentForm({ params }: { params: ConsentParams }) {
           ))}
         </FormGroup>
         <Typography variant="caption" color="text.secondary">
-          Hiçbiri seçilmezse bütün gruplar açılır; her durumda yalnız sizin görebildiğiniz veri.
+          {t('Hiçbiri seçilmezse bütün gruplar açılır; her durumda yalnız sizin görebildiğiniz veri.')}
         </Typography>
       </Box>
       {r.canWrite && (
         <Box>
-          <FormControlLabel control={<Switch checked={write} onChange={(e) => setWrite(e.target.checked)} />} label="Taslak yazmaya izin ver" />
+          <FormControlLabel control={<Switch checked={write} onChange={(e) => setWrite(e.target.checked)} />} label={t('Taslak yazmaya izin ver')} />
           <Typography variant="caption" color="text.secondary" display="block">
-            Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.
+            {t('Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.')}
           </Typography>
         </Box>
       )}
-      <TextField select label="Geçerlilik" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+      <TextField select label={t('Geçerlilik')} value={days} onChange={(e) => setDays(Number(e.target.value))}>
         {[7, 30, 60, 90].filter((d) => d <= r.maxDays).map((d) => (
           <MenuItem key={d} value={d}>
-            {d} gün
+            {t('{n} gün', { n: d })}
           </MenuItem>
         ))}
       </TextField>
@@ -137,7 +138,7 @@ function ConsentForm({ params }: { params: ConsentParams }) {
             leave(r.denyUrl);
           }}
         >
-          Reddet
+          {t('Reddet')}
         </Button>
         <Button
           variant="contained"
@@ -154,7 +155,7 @@ function ConsentForm({ params }: { params: ConsentParams }) {
             )
           }
         >
-          Onayla ve bağlan
+          {t('Onayla ve bağlan')}
         </Button>
       </Stack>
     </Stack>
@@ -170,7 +171,7 @@ export function OAuthConsentPage() {
   if (!params) {
     return (
       <Shell>
-        <Alert severity="error">Bağlantı isteği eksik ya da bozuk. Asistanınızdan bağlanmayı yeniden başlatın.</Alert>
+        <Alert severity="error">{t('Bağlantı isteği eksik ya da bozuk. Asistanınızdan bağlanmayı yeniden başlatın.')}</Alert>
       </Shell>
     );
   }
@@ -179,10 +180,10 @@ export function OAuthConsentPage() {
       <Shell>
         <Stack spacing={2}>
           <Typography variant="h5" component="h1">
-            Asistan bağlantısı
+            {t('Asistan bağlantısı')}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Bir asistan hesabınıza bağlanmak istiyor. Önce giriş yapın; sonra bu isteğe Yapay zekâ ekranından dönebilirsiniz.
+            {t('Bir asistan hesabınıza bağlanmak istiyor. Önce giriş yapın; sonra bu isteğe Yapay zekâ ekranından dönebilirsiniz.')}
           </Typography>
           <Button
             variant="contained"
@@ -191,7 +192,7 @@ export function OAuthConsentPage() {
               navigate('/giris', { state: { from: location.pathname } });
             }}
           >
-            Giriş yap
+            {t('Giriş yap')}
           </Button>
         </Stack>
       </Shell>
@@ -203,9 +204,9 @@ export function OAuthConsentPage() {
       <Shell>
         <Stack spacing={2}>
           <Typography variant="h5" component="h1">
-            Hangi işletme hesabı bağlansın?
+            {t('Hangi işletme hesabı bağlansın?')}
           </Typography>
-          {accounts.length === 0 && <Alert severity="info">Bağlanabilecek bir işletme hesabınız yok.</Alert>}
+          {accounts.length === 0 && <Alert severity="info">{t('Bağlanabilecek bir işletme hesabınız yok.')}</Alert>}
           {accounts.map((a) => (
             <Button key={a.id} variant="outlined" onClick={() => selectAccount(a.id)}>
               {a.name}
@@ -219,9 +220,9 @@ export function OAuthConsentPage() {
     <Shell>
       {accounts.length > 1 && (
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-          Hesap: {accounts.find((a) => a.id === accountId)?.name}{' '}
+          {t('Hesap: {hesap}', { hesap: accounts.find((a) => a.id === accountId)?.name ?? '' })}{' '}
           <Button size="small" onClick={() => selectAccount(null)}>
-            Değiştir
+            {t('Değiştir')}
           </Button>
         </Typography>
       )}

@@ -52,6 +52,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { useWarehouses, type Warehouse } from '../../../lib/stock';
 import { DayField, FinanceBranchSelect } from './common';
 import { BusinessSelect, type LedgerBranch, PartySelect, useLedgerBranches } from './ledgerCommon';
+import { t } from '../../../i18n';
 
 type ItemStatus = 'QUEUED' | 'READING' | 'READ' | 'FAILED' | 'CONFIRMED' | 'DISMISSED';
 type Counts = Record<ItemStatus, number>;
@@ -152,8 +153,8 @@ function useBatchQuery<T>(key: string, path: string | null, poll = false) {
 function Flags({ item }: { item: BatchItem }) {
   return (
     <Stack spacing={0.5}>
-      {item.duplicate && <Chip size="small" color="warning" label="Olası mükerrer" title={item.duplicate} />}
-      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={`Toplam farkı ${fmtMoney(item.totalGap)}`} title="Belgedeki toplam ile okunan kalemlerin toplamı farklı" />}
+      {item.duplicate && <Chip size="small" color="warning" label={t('Olası mükerrer')} title={item.duplicate} />}
+      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtMoney(item.totalGap) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
       {item.error && (
         <Typography variant="caption" color="error.main">
           {item.error}
@@ -184,7 +185,7 @@ function FilePreview({ item }: { item: BatchItem }) {
     return (
       <Box data-tour="muh-toplu-okuma-onizleme" sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          {item.via === 'XML' ? 'e-Fatura XML dosyası: alanlar doğrudan belgeden okundu, görüntü yok.' : 'Bu dosya önizlenemiyor; indirip açın.'}
+          {item.via === 'XML' ? t('e-Fatura XML dosyası: alanlar doğrudan belgeden okundu, görüntü yok.') : t('Bu dosya önizlenemiyor; indirip açın.')}
         </Typography>
       </Box>
     );
@@ -193,8 +194,8 @@ function FilePreview({ item }: { item: BatchItem }) {
     <Box data-tour="muh-toplu-okuma-onizleme" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, overflow: 'hidden', bgcolor: 'background.default', position: { md: 'sticky' }, top: { md: 0 } }}>
       {q.isPending && <Loading />}
       <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
-      {url && item.mimeType === 'application/pdf' && <Box component="iframe" src={url} title={`${item.fileName} önizleme`} sx={{ width: '100%', height: { xs: 420, md: 640 }, border: 0, display: 'block' }} />}
-      {url && item.mimeType.startsWith('image/') && <Box component="img" src={url} alt={`${item.fileName} önizleme`} sx={{ width: '100%', height: 'auto', maxHeight: { xs: 480, md: 720 }, objectFit: 'contain', display: 'block' }} />}
+      {url && item.mimeType === 'application/pdf' && <Box component="iframe" src={url} title={t('{fileName} önizleme', { fileName: item.fileName })} sx={{ width: '100%', height: { xs: 420, md: 640 }, border: 0, display: 'block' }} />}
+      {url && item.mimeType.startsWith('image/') && <Box component="img" src={url} alt={t('{fileName} önizleme', { fileName: item.fileName })} sx={{ width: '100%', height: 'auto', maxHeight: { xs: 480, md: 720 }, objectFit: 'contain', display: 'block' }} />}
     </Box>
   );
 }
@@ -204,7 +205,7 @@ function WarehouseSelect(props: { warehouses: Warehouse[]; value: string; onChan
   return (
     <TextField select size="small" label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)} disabled={props.disabled} helperText={props.helperText} sx={{ minWidth: 220 }}>
       {props.inheritLabel && <MenuItem value="__inherit">{props.inheritLabel}</MenuItem>}
-      <MenuItem value="">Stoğa işleme</MenuItem>
+      <MenuItem value="">{t('Stoğa işleme')}</MenuItem>
       {props.warehouses.map((w) => (
         <MenuItem key={w.id} value={w.id}>
           {w.name} · {w.branchName}
@@ -237,7 +238,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
   const wh = useBusinessWarehouses(businessId);
   const setWarehouse = useAccountMutation((a, body: object) => a.post(`${BASE}/items/${id}/warehouse`, body), INVALIDATE);
   const whValue = !d ? '__inherit' : d.warehouseSet ? (d.warehouseId ?? '') : '__inherit';
-  const defaultName = defaultWarehouseId ? (wh.items.find((w) => w.id === defaultWarehouseId)?.name ?? 'seçili depo') : 'stoğa işleme';
+  const defaultName = defaultWarehouseId ? (wh.items.find((w) => w.id === defaultWarehouseId)?.name ?? t('seçili depo')) : t('stoğa işleme');
   const supplierOk = !!d?.supplier && d.supplier.isSupplier && !d.supplier.archived;
   const partyMode = mode ?? (supplierOk ? 'found' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
   const no = documentNo ?? d?.documentNo ?? '';
@@ -267,23 +268,23 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Chip size="small" color={TONE[d.status]} label={d.statusLabel} />
-              {d.via && <Chip size="small" variant="outlined" label={d.via === 'XML' ? 'e-Fatura XML' : 'Belge okuyucu'} />}
+              {d.via && <Chip size="small" variant="outlined" label={d.via === 'XML' ? t('e-Fatura XML') : t('Belge okuyucu')} />}
               {d.hasFile && (
                 <Button size="small" onClick={() => void openFile()}>
-                  Belgeyi indir
+                  {t('Belgeyi indir')}
                 </Button>
               )}
               {d.invoiceId && (
                 <Button size="small" component={RouterLink} to={invoicePath(d.invoiceId)}>
-                  Faturayı aç
+                  {t('Faturayı aç')}
                 </Button>
               )}
             </Stack>
             <ErrorAlert error={fileError} />
-            {d.duplicate && <Alert severity="warning">Olası mükerrer: {d.duplicate}</Alert>}
+            {d.duplicate && <Alert severity="warning">{t('Olası mükerrer:')}{' '}{d.duplicate}</Alert>}
             {d.totalGap !== null && Math.abs(d.totalGap) > 100 && (
               <Alert severity="warning">
-                Belgedeki toplam {fmtMoney(d.expectedTotal ?? 0)}, okunan kalemlerin toplamı {fmtMoney(d.draftTotal ?? 0)}. Kalemleri belgeyle karşılaştırın.
+                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtMoney(d.expectedTotal ?? 0), okunan: fmtMoney(d.draftTotal ?? 0) })}
               </Alert>
             )}
             {d.warnings.map((w) => (
@@ -291,14 +292,14 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
                 {w}
               </Alert>
             ))}
-            <Table size="small" aria-label="Okunan kalemler">
+            <Table size="small" aria-label={t('Okunan kalemler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kalem</TableCell>
-                  <TableCell align="right">Miktar</TableCell>
-                  <TableCell align="right">Birim fiyat</TableCell>
-                  <TableCell align="right">KDV</TableCell>
-                  {d.stockEnabled && <TableCell>Stok kartı</TableCell>}
+                  <TableCell>{t('Kalem')}</TableCell>
+                  <TableCell align="right">{t('Miktar')}</TableCell>
+                  <TableCell align="right">{t('Birim fiyat')}</TableCell>
+                  <TableCell align="right">{t('KDV')}</TableCell>
+                  {d.stockEnabled && <TableCell>{t('Stok kartı')}</TableCell>}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -313,14 +314,14 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
                     {d.stockEnabled && (
                       <TableCell>
                         {l.match ? (
-                          <Typography variant="body2">{l.match.productName || 'Eşleşti'}</Typography>
+                          <Typography variant="body2">{l.match.productName || t('Eşleşti')}</Typography>
                         ) : l.suggestion ? (
                           <Typography variant="body2" color="text.secondary">
-                            Öneri: {l.suggestion.productName}
+                            {t('Öneri:')}{' '}{l.suggestion.productName}
                           </Typography>
                         ) : (
                           <Typography variant="body2" color="text.secondary">
-                            Eşleşme yok
+                            {t('Eşleşme yok')}
                           </Typography>
                         )}
                       </TableCell>
@@ -332,34 +333,34 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
             {d.status === 'READ' && (
               <Stack spacing={1.5}>
                 {writable.length === 0 ? (
-                  <Alert severity="warning">Bu işletmede fatura girebildiğiniz şube yok.</Alert>
+                  <Alert severity="warning">{t('Bu işletmede fatura girebildiğiniz şube yok.')}</Alert>
                 ) : (
                   <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />
                 )}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  <TextField size="small" label="Belge no" value={no} onChange={(e) => setDocumentNo(e.target.value)} inputProps={{ maxLength: 40 }} />
-                  <DayField label="Fatura tarihi" value={day} onChange={setDocumentDate} required />
+                  <TextField size="small" label={t('Belge no')} value={no} onChange={(e) => setDocumentNo(e.target.value)} inputProps={{ maxLength: 40 }} />
+                  <DayField label={t('Fatura tarihi')} value={day} onChange={setDocumentDate} required />
                 </Stack>
                 <Box>
-                  <Typography variant="subtitle2">Tedarikçi</Typography>
+                  <Typography variant="subtitle2">{t('Tedarikçi')}</Typography>
                   <RadioGroup value={partyMode} onChange={(e) => setMode(e.target.value as 'found' | 'create' | 'pick')}>
-                    {supplierOk && <FormControlLabel value="found" control={<Radio />} label={`${d.supplier!.name} (vergi numarasıyla bulundu)`} />}
-                    {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={`Yeni tedarikçi kartı aç: ${d.supplierName}${d.supplierTaxId ? ` (VKN ${d.supplierTaxId})` : ''}`} />}
-                    <FormControlLabel value="pick" control={<Radio />} label="Tedarikçi seç" />
+                    {supplierOk && <FormControlLabel value="found" control={<Radio />} label={t('{name} (vergi numarasıyla bulundu)', { name: d.supplier!.name })} />}
+                    {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={t('Yeni tedarikçi kartı aç: {ad}', { ad: d.supplierTaxId ? `${d.supplierName} (VKN ${d.supplierTaxId})` : d.supplierName })} />}
+                    <FormControlLabel value="pick" control={<Radio />} label={t('Tedarikçi seç')} />
                   </RadioGroup>
-                  {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => setPicked(p?.id ?? null)} label="Tedarikçi" required />}
+                  {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => setPicked(p?.id ?? null)} label={t('Tedarikçi')} required />}
                 </Box>
-                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label="Önerilen stok kartlarını da kabul et" />}
+                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label={t('Önerilen stok kartlarını da kabul et')} />}
                 {d.stockEnabled && wh.ok && (
                   <Box data-tour="muh-toplu-okuma-depo">
                     <WarehouseSelect
                       warehouses={wh.items}
-                      label="Stoğa giriş deposu"
+                      label={t('Stoğa giriş deposu')}
                       inheritLabel={`Partinin deposu (${defaultName})`}
                       value={whValue}
                       disabled={setWarehouse.isPending}
                       onChange={(v) => setWarehouse.mutate(v === '__inherit' ? { inherit: true } : { warehouseId: v || null })}
-                      helperText="Fatura onaylanınca eşleşen kalemler bu depoya giriş olarak yazılır."
+                      helperText={t('Fatura onaylanınca eşleşen kalemler bu depoya giriş olarak yazılır.')}
                     />
                   </Box>
                 )}
@@ -372,7 +373,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
         {d?.status === 'READ' && (
           <Button
             variant="contained"
@@ -390,7 +391,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
               )
             }
           >
-            Onayla ve taslak fatura aç
+            {t('Onayla ve taslak fatura aç')}
           </Button>
         )}
       </DialogActions>
@@ -407,28 +408,28 @@ function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; br
   const res = run.data;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="confirm-all-title">
-      <DialogTitle id="confirm-all-title">Uygun belgeleri onayla</DialogTitle>
+      <DialogTitle id="confirm-all-title">{t('Uygun belgeleri onayla')}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           {!res && (
             <>
               <Alert severity="info">
-                Onay bekleyen {batch.counts.READ} belgeden tedarikçisi vergi numarasıyla bulunan (ya da açılması seçilen) ve mükerrer görünmeyenler taslak alış faturası olur. Stoğa giriş deposu belgeye özel seçilmediyse partinin deposudur. Atlanan her belgenin nedeni listelenir.
+                {t('Onay bekleyen {n} belgeden tedarikçisi vergi numarasıyla bulunan (ya da açılması seçilen) ve mükerrer görünmeyenler taslak alış faturası olur. Stoğa giriş deposu belgeye özel seçilmediyse partinin deposudur. Atlanan her belgenin nedeni listelenir.', { n: batch.counts.READ })}
               </Alert>
-              {writable.length === 0 ? <Alert severity="warning">Bu işletmede fatura girebildiğiniz şube yok.</Alert> : <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />}
-              <FormControlLabel control={<Checkbox checked={createParties} onChange={(e) => setCreateParties(e.target.checked)} />} label="Kartı olmayan tedarikçi için kart aç" />
-              <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label="Önerilen stok kartlarını da kabul et" />
+              {writable.length === 0 ? <Alert severity="warning">{t('Bu işletmede fatura girebildiğiniz şube yok.')}</Alert> : <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />}
+              <FormControlLabel control={<Checkbox checked={createParties} onChange={(e) => setCreateParties(e.target.checked)} />} label={t('Kartı olmayan tedarikçi için kart aç')} />
+              <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label={t('Önerilen stok kartlarını da kabul et')} />
             </>
           )}
           {res && (
             <>
-              <Alert severity={res.confirmed.length ? 'success' : 'info'}>{res.confirmed.length} belge taslak faturaya aktarıldı.</Alert>
+              <Alert severity={res.confirmed.length ? 'success' : 'info'}>{t('{n} belge taslak faturaya aktarıldı.', { n: res.confirmed.length })}</Alert>
               {res.skipped.length > 0 && (
-                <Table size="small" aria-label="Atlanan belgeler">
+                <Table size="small" aria-label={t('Atlanan belgeler')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Belge</TableCell>
-                      <TableCell>Neden atlandı</TableCell>
+                      <TableCell>{t('Belge')}</TableCell>
+                      <TableCell>{t('Neden atlandı')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -447,10 +448,10 @@ function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; br
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
         {!res && (
           <Button variant="contained" disabled={!branchId || run.isPending} onClick={() => run.mutate({ branchId, createParties, acceptSuggestions })}>
-            Onayla
+            {t('Onayla')}
           </Button>
         )}
       </DialogActions>
@@ -465,7 +466,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
   const act = useAccountMutation((a, v: { path: string; body?: object }) => a.post(v.path, v.body ?? {}), INVALIDATE);
   const b = q.data;
   const wh = useBusinessWarehouses(b?.businessId ?? '');
-  const whName = (wid: string | null) => (wid ? (wh.items.find((w) => w.id === wid)?.name ?? 'Depo') : 'Stoğa işleme');
+  const whName = (wid: string | null) => (wid ? (wh.items.find((w) => w.id === wid)?.name ?? 'Depo') : t('Stoğa işleme'));
   const move = (index: number, dir: -1 | 1) => {
     if (!b) return;
     const ids = b.items.map((i) => i.id);
@@ -477,29 +478,29 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
   const actions = (i: BatchItem, index: number) => (
     <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
       <Button size="small" onClick={() => setOpen(i.id)}>
-        {i.status === 'READ' ? 'Eşleşmeleri onayla' : 'Aç'}
+        {i.status === 'READ' ? t('Eşleşmeleri onayla') : t('Aç')}
       </Button>
       {canWrite && (i.status === 'FAILED' || i.status === 'READ') && i.hasFile && (
         <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/reread` })}>
-          Yeniden oku
+          {t('Yeniden oku')}
         </Button>
       )}
       {canWrite && (i.status === 'READ' || i.status === 'FAILED') && (
         <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/dismiss`, body: { dismissed: true } })}>
-          Atla
+          {t('Atla')}
         </Button>
       )}
       {canWrite && i.status === 'DISMISSED' && (
         <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/dismiss`, body: { dismissed: false } })}>
-          Geri al
+          {t('Geri al')}
         </Button>
       )}
       {canWrite && b && b.items.length > 1 && (
         <>
-          <IconButton size="small" aria-label={`${i.fileName} yukarı`} disabled={index === 0 || act.isPending} onClick={() => move(index, -1)}>
+          <IconButton size="small" aria-label={t('{fileName} yukarı', { fileName: i.fileName })} disabled={index === 0 || act.isPending} onClick={() => move(index, -1)}>
             <ArrowUpwardIcon fontSize="small" />
           </IconButton>
-          <IconButton size="small" aria-label={`${i.fileName} aşağı`} disabled={index === b.items.length - 1 || act.isPending} onClick={() => move(index, 1)}>
+          <IconButton size="small" aria-label={t('{fileName} aşağı', { fileName: i.fileName })} disabled={index === b.items.length - 1 || act.isPending} onClick={() => move(index, 1)}>
             <ArrowDownwardIcon fontSize="small" />
           </IconButton>
         </>
@@ -518,15 +519,15 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                 {b.name}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {fmtDateTime(b.createdAt)} · {b.createdByName} · {b.counts.READ} onay bekliyor · {b.counts.CONFIRMED} aktarıldı · {b.counts.FAILED} okunamadı
-                {b.busy ? ` · ${b.counts.QUEUED + b.counts.READING} belge okunuyor…` : ''}
+                {fmtDateTime(b.createdAt)} · {b.createdByName} · {t('{bekleyen} onay bekliyor · {aktarilan} aktarıldı · {okunamayan} okunamadı', { bekleyen: b.counts.READ, aktarilan: b.counts.CONFIRMED, okunamayan: b.counts.FAILED })}
+                {b.busy ? ` · ${t('{n} belge okunuyor…', { n: b.counts.QUEUED + b.counts.READING })}` : ''}
               </Typography>
             </Box>
             {canWrite && wh.ok && (
               <Box data-tour="muh-toplu-okuma-varsayilan-depo">
                 <WarehouseSelect
                   warehouses={wh.items}
-                  label="Partinin stoğa giriş deposu"
+                  label={t('Partinin stoğa giriş deposu')}
                   value={b.defaultWarehouseId ?? ''}
                   disabled={act.isPending}
                   onChange={(v) => act.mutate({ path: `${BASE}/${id}/warehouse`, body: { warehouseId: v || null } })}
@@ -535,15 +536,15 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
             )}
             {canWrite && b.counts.READ > 0 && (
               <Button variant="contained" onClick={() => setConfirmAll(true)}>
-                Uygun olanları onayla
+                {t('Uygun olanları onayla')}
               </Button>
             )}
           </Stack>
           {b.items.some((i) => i.via === 'READER') && (
-            <Alert severity="info">Fotoğraf ve PDF belge okuyucuyla okunur; yapay zekâ okuyucusunda her okuma (yeniden okuma dahil) kredi harcar. e-Fatura XML'i kredisiz okunur.</Alert>
+            <Alert severity="info">{t('Fotoğraf ve PDF belge okuyucuyla okunur; yapay zekâ okuyucusunda her okuma (yeniden okuma dahil) kredi harcar. e-Fatura XML\'i kredisiz okunur.')}</Alert>
           )}
           <ResponsiveTable
-            label="Partideki belgeler"
+            label={t('Partideki belgeler')}
             rows={b.items}
             rowKey={(i) => i.id}
             card={(i, index) => ({
@@ -551,22 +552,22 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
               amount: i.draftTotal !== null ? fmtMoney(i.draftTotal) : undefined,
-              fields: [{ label: 'Sıra', value: String(index + 1) }, wh.ok && { label: 'Depo', value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: 'Uyarı', value: <Flags item={i} /> }],
+              fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: t('Uyarı'), value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
             })}
           >
-            <Table size="small" aria-label="Partideki belgeler">
+            <Table size="small" aria-label={t('Partideki belgeler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Sıra</TableCell>
-                  <TableCell>Dosya</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Tedarikçi</TableCell>
-                  <TableCell>Belge</TableCell>
-                  <TableCell align="right">Okunan toplam</TableCell>
-                  {wh.ok && <TableCell>Depo</TableCell>}
-                  <TableCell>Uyarı</TableCell>
+                  <TableCell>{t('Sıra')}</TableCell>
+                  <TableCell>{t('Dosya')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell>{t('Tedarikçi')}</TableCell>
+                  <TableCell>{t('Belge')}</TableCell>
+                  <TableCell align="right">{t('Okunan toplam')}</TableCell>
+                  {wh.ok && <TableCell>{t('Depo')}</TableCell>}
+                  <TableCell>{t('Uyarı')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -585,7 +586,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                       <TableCell>
                         {i.warehouseSet ? whName(i.warehouseId) : (
                           <Typography variant="body2" color="text.secondary">
-                            {whName(b.defaultWarehouseId)} (parti)
+                            {whName(b.defaultWarehouseId)}{' '}{t('(parti)')}
                           </Typography>
                         )}
                       </TableCell>
@@ -630,22 +631,22 @@ export function InvoiceBatchPage() {
   return (
     <>
       <PageHeader
-        title="Toplu fatura okuma"
-        subtitle="Birden çok fatura fotoğrafını, PDF'i ya da e-Fatura XML'ini birlikte yükleyin; sırayla okunur, eşleşmeleri onayladığınız belge taslak alış faturası olur."
+        title={t('Toplu fatura okuma')}
+        subtitle={t('Birden çok fatura fotoğrafını, PDF\'i ya da e-Fatura XML\'ini birlikte yükleyin; sırayla okunur, eşleşmeleri onayladığınız belge taslak alış faturası olur.')}
         action={
           <Stack data-tour="muh-toplu-okuma-yukle" direction="row" spacing={1} useFlexGap flexWrap="wrap">
             <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.incoming}>
-              e-Belge
+              {t('e-Belge')}
             </Button>
             {canWrite && businessId && (
               <Button component="label" variant="contained" startIcon={<CloudUploadIcon />} disabled={upload.isPending}>
-                {upload.isPending ? 'Yükleniyor…' : 'Belgeleri yükle'}
+                {upload.isPending ? t('Yükleniyor…') : t('Belgeleri yükle')}
                 <input
                   type="file"
                   hidden
                   multiple
                   accept="image/jpeg,image/png,image/webp,application/pdf,.xml,application/xml,text/xml"
-                  aria-label="Fatura belgeleri"
+                  aria-label={t('Fatura belgeleri')}
                   onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
@@ -664,41 +665,41 @@ export function InvoiceBatchPage() {
         {batchId ? (
           <Box>
             <Link component="button" type="button" underline="hover" variant="body2" onClick={() => setParam('parti', '')} sx={{ mb: 1 }}>
-              ← Partiler
+              {t('← Partiler')}
             </Link>
             <BatchView key={batchId} id={batchId} branches={scope.branches} canWrite={canWrite} />
           </Box>
         ) : (
           <Box data-tour="muh-toplu-okuma-partiler">
             <ResponsiveTable
-              label="Okuma partileri"
+              label={t('Okuma partileri')}
               rows={list.data?.items ?? []}
               rowKey={(b) => b.id}
               loading={list.isPending && !!businessId}
               error={list.error}
               onRetry={() => void list.refetch()}
-              empty={<EmptyState title="Henüz parti yok" text="Bir seferde en çok 20 belge yükleyin; okunan belgeler burada parti parti listelenir." />}
+              empty={<EmptyState title={t('Henüz parti yok')} text={t('Bir seferde en çok 20 belge yükleyin; okunan belgeler burada parti parti listelenir.')} />}
               card={(b) => ({
                 title: b.name,
                 subtitle: `${fmtDateTime(b.createdAt)} · ${b.createdByName}`,
                 fields: [
-                  { label: 'Belge', value: String(b.total) },
-                  { label: 'Onay bekleyen', value: String(b.counts.READ) },
-                  { label: 'Aktarılan', value: String(b.counts.CONFIRMED) },
-                  { label: 'Okunamayan', value: String(b.counts.FAILED) },
+                  { label: t('Belge'), value: String(b.total) },
+                  { label: t('Onay bekleyen'), value: String(b.counts.READ) },
+                  { label: t('Aktarılan'), value: String(b.counts.CONFIRMED) },
+                  { label: t('Okunamayan'), value: String(b.counts.FAILED) },
                 ],
                 onOpen: () => setParam('parti', b.id),
               })}
             >
-              <Table size="small" aria-label="Okuma partileri">
+              <Table size="small" aria-label={t('Okuma partileri')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Parti</TableCell>
-                    <TableCell>Yükleyen</TableCell>
-                    <TableCell align="right">Belge</TableCell>
-                    <TableCell align="right">Onay bekleyen</TableCell>
-                    <TableCell align="right">Aktarılan</TableCell>
-                    <TableCell align="right">Okunamayan</TableCell>
+                    <TableCell>{t('Parti')}</TableCell>
+                    <TableCell>{t('Yükleyen')}</TableCell>
+                    <TableCell align="right">{t('Belge')}</TableCell>
+                    <TableCell align="right">{t('Onay bekleyen')}</TableCell>
+                    <TableCell align="right">{t('Aktarılan')}</TableCell>
+                    <TableCell align="right">{t('Okunamayan')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>

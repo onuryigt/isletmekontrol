@@ -48,10 +48,11 @@ import { can } from '../../lib/permissions';
 import { POS_PATHS } from '../../lib/posPanel';
 import { useAccess, useSession } from '../../lib/session';
 import { inviteLink } from './PeoplePage';
+import { t, tx } from '../../i18n';
 
 export const WIZARD_STEPS: { key: OnboardingSavedStep; label: string }[] = [
-  { key: 'BUSINESS', label: 'İşletme' },
-  { key: 'TEAM', label: 'Ekip' },
+  { key: 'BUSINESS', label: tx('İşletme') },
+  { key: 'TEAM', label: tx('Ekip') },
 ];
 
 /**
@@ -100,22 +101,22 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   return (
     <Box component="form" onSubmit={submit} noValidate>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Raporlarda ve faturalarda görünecek bilgiler. Vergi bilgilerini sonra da girebilirsiniz.
+        {t('Raporlarda ve faturalarda görünecek bilgiler. Vergi bilgilerini sonra da girebilirsiniz.')}
       </Typography>
       <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
-        Şube açmanız gerekmez: işletmeniz bir şubeyle açıldı ve şube işletmenin adını taşır. Başka şubeniz varsa Şubeler sayfasından ekleyebilirsiniz.
+        {t('Şube açmanız gerekmez: işletmeniz bir şubeyle açıldı ve şube işletmenin adını taşır. Başka şubeniz varsa Şubeler sayfasından ekleyebilirsiniz.')}
       </Alert>
       <Stack spacing={2}>
-        <TextField label="İşletme adı" value={f.name} onChange={set('name')} required error={nameError} helperText={nameError ? 'İşletme adını yazın.' : undefined} />
-        <TextField label="Sektör" value={f.sector} onChange={set('sector')} placeholder="Kafe, restoran, mağaza…" />
-        <TextField label="Ticari unvan" value={f.legalName} onChange={set('legalName')} />
+        <TextField label={t('İşletme adı')} value={f.name} onChange={set('name')} required error={nameError} helperText={nameError ? t('İşletme adını yazın.') : undefined} />
+        <TextField label={t('Sektör')} value={f.sector} onChange={set('sector')} placeholder={t('Kafe, restoran, mağaza…')} />
+        <TextField label={t('Ticari unvan')} value={f.legalName} onChange={set('legalName')} />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField label="Vergi numarası" value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
-          <TextField label="Vergi dairesi" value={f.taxOffice} onChange={set('taxOffice')} />
+          <TextField label={t('Vergi numarası')} value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
+          <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
         </Stack>
         {save.isError && <Alert severity="error">{errorText(save.error)}</Alert>}
       </Stack>
-      {actions({ label: 'Kaydet ve devam et', type: 'submit', disabled: save.isPending })}
+      {actions({ label: t('Kaydet ve devam et'), type: 'submit', disabled: save.isPending })}
     </Box>
   );
 }
@@ -151,12 +152,12 @@ function TeamStep({ state, onNext, actions }: StepProps) {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Çalışanlarınızı davet edin; bağlantıyla telefonlarından katılırlar ve {state.branch?.name ?? 'şubeniz'} şubesine bağlanırlar.
+        {t('Çalışanlarınızı davet edin; bağlantıyla telefonlarından katılırlar ve {sube} şubesine bağlanırlar.', { sube: state.branch?.name ?? t('şubeniz') })}
       </Typography>
       {unverified ? (
         <Alert severity="info" sx={{ mb: 2 }}>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            Davet göndermek için önce e-posta adresinizi doğrulayın.
+            {t('Davet göndermek için önce e-posta adresinizi doğrulayın.')}
           </Typography>
           <EmailVerifyForm onVerified={() => void qc.invalidateQueries({ queryKey: ['onboarding', accountId] })} />
         </Alert>
@@ -164,7 +165,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
         <Box component="form" onSubmit={submit} noValidate>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField label="E-posta" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <TextField select label="Rol" value={role} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: { sm: 180 } }}>
+            <TextField select label={t('Rol')} value={role} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: { sm: 180 } }}>
               {choices.map((r) => (
                 <MenuItem key={r.id} value={r.id}>
                   {r.name}
@@ -173,7 +174,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
             </TextField>
           </Stack>
           <Button type="submit" variant="outlined" sx={{ mt: 2 }} disabled={!emailOk || !role || invite.isPending}>
-            Davet et
+            {t('Davet et')}
           </Button>
           {invite.isError && (
             <Alert severity="error" sx={{ mt: 2 }}>
@@ -194,14 +195,14 @@ function TeamStep({ state, onNext, actions }: StepProps) {
                   startIcon={<ContentCopyIcon />}
                   onClick={() => void navigator.clipboard?.writeText(inviteLink(inv.token)).then(() => setCopied(inv.id))}
                 >
-                  {copied === inv.id ? 'Kopyalandı' : 'Bağlantı'}
+                  {copied === inv.id ? t('Kopyalandı') : t('Bağlantı')}
                 </Button>
               }
             >
               <ListItemIcon sx={{ minWidth: 32 }}>
                 <CheckCircleIcon color="success" fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={inv.email} secondary={inv.emailed ? 'Davet e-postası gönderildi' : 'Bağlantıyı kendiniz iletin (7 gün geçerli)'} sx={{ pr: 12 }} />
+              <ListItemText primary={inv.email} secondary={inv.emailed ? t('Davet e-postası gönderildi') : t('Bağlantıyı kendiniz iletin (7 gün geçerli)')} sx={{ pr: 12 }} />
             </ListItem>
           ))}
         </List>
@@ -211,7 +212,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
           {errorText(complete.error)}
         </Alert>
       )}
-      {actions({ label: 'Devam et', disabled: !hasTeam || complete.isPending, onClick: () => complete.mutate(undefined, { onSuccess: onNext }) })}
+      {actions({ label: t('Devam et'), disabled: !hasTeam || complete.isPending, onClick: () => complete.mutate(undefined, { onSuccess: onNext }) })}
     </Box>
   );
 }
@@ -241,10 +242,10 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
     (current: OnboardingSavedStep): StepProps['actions'] =>
     ({ label, disabled, type = 'button', onClick }) => (
       <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1} sx={{ mt: 3 }} justifyContent="space-between">
-        <Button onClick={onClose}>Sonra devam ederim</Button>
+        <Button onClick={onClose}>{t('Sonra devam ederim')}</Button>
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1}>
           <Button disabled={skip.isPending} onClick={() => skip.mutate(current, { onSuccess: (s) => go(s, current) })}>
-            Bu adımı atla
+            {t('Bu adımı atla')}
           </Button>
           <Button variant="contained" type={type} disabled={disabled} onClick={onClick}>
             {label}
@@ -256,42 +257,42 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
   const Current = step !== 'DONE' ? STEP_COMPONENTS[step] : null;
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby="setup-title">
-      <DialogTitle id="setup-title">Kurulum</DialogTitle>
+      <DialogTitle id="setup-title">{t('Kurulum')}</DialogTitle>
       <DialogContent>
         <Stepper activeStep={index} alternativeLabel sx={{ mb: 3 }}>
           {WIZARD_STEPS.map((s) => {
             const status = state?.steps.find((x) => x.key === s.key)?.status;
             return (
               <Step key={s.key} completed={status === 'DONE'}>
-                <StepLabel optional={status === 'SKIPPED' ? <Typography variant="caption">Atlandı</Typography> : undefined}>{s.label}</StepLabel>
+                <StepLabel optional={status === 'SKIPPED' ? <Typography variant="caption">{t('Atlandı')}</Typography> : undefined}>{t(s.label)}</StepLabel>
               </Step>
             );
           })}
         </Stepper>
         {!state ? (
-          onboarding.isError ? <Alert severity="error">{errorText(onboarding.error)}</Alert> : <LinearProgress aria-label="Yükleniyor" />
+          onboarding.isError ? <Alert severity="error">{errorText(onboarding.error)}</Alert> : <LinearProgress aria-label={t('Yükleniyor')} />
         ) : Current && step !== 'DONE' ? (
           <Current key={step} state={state} onNext={(s) => go(s, step)} actions={actions(step)} />
         ) : (
           <Box>
             <Alert severity={state.finished ? 'success' : 'info'} sx={{ mb: 2 }}>
               {state.steps.some((s) => s.status === 'SKIPPED')
-                ? 'Temel kurulum bitti. Atladığınız adımlara panelden istediğiniz zaman dönebilirsiniz.'
-                : 'Kurulum tamamlandı. İşletmeniz kullanıma hazır.'}
+                ? t('Temel kurulum bitti. Atladığınız adımlara panelden istediğiniz zaman dönebilirsiniz.')
+                : t('Kurulum tamamlandı. İşletmeniz kullanıma hazır.')}
             </Alert>
             {access?.modules?.POS && can(access, 'POS_MANAGE') && (
               <Stack spacing={1} sx={{ mb: 2 }}>
                 <Button variant="contained" component={Link} to={POS_PATHS.setup} onClick={onClose}>
-                  Kasa kurulumuna başla
+                  {t('Kasa kurulumuna başla')}
                 </Button>
                 <Button component={Link} to={POS_PATHS.catalog + '?kurulum=1'} onClick={onClose}>
-                  Fotoğraf veya QR menüyle satış kataloğunu kur
+                  {t('Fotoğraf veya QR menüyle satış kataloğunu kur')}
                 </Button>
               </Stack>
             )}
             {!state.emailVerified && (
               <Typography variant="body2" color="text.secondary">
-                E-posta adresinizi doğrulamayı unutmayın; panelin üstündeki uyarıdan kodu girebilirsiniz.
+                {t('E-posta adresinizi doğrulamayı unutmayın; panelin üstündeki uyarıdan kodu girebilirsiniz.')}
               </Typography>
             )}
           </Box>
@@ -300,7 +301,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
       {step === 'DONE' && (
         <DialogActions>
           <Button variant="contained" onClick={onClose}>
-            Panele geç
+            {t('Panele geç')}
           </Button>
         </DialogActions>
       )}
@@ -336,15 +337,15 @@ export function SetupCard() {
   return (
     <>
       {show && (
-        <Card sx={{ mb: 3 }} component="section" aria-label="Kurulum">
+        <Card sx={{ mb: 3 }} component="section" aria-label={t('Kurulum')}>
           <CardContent>
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1 }}>
-              <Typography variant="h6">Kurulum</Typography>
+              <Typography variant="h6">{t('Kurulum')}</Typography>
               <Typography variant="body2" color="text.secondary">
-                {state.doneCount}/{state.total} adım
+                {t('{bitti}/{toplam} adım', { bitti: state.doneCount, toplam: state.total })}
               </Typography>
             </Stack>
-            <LinearProgress variant="determinate" value={(state.doneCount / state.total) * 100} sx={{ height: 8, borderRadius: 4, mb: 1 }} aria-label="Kurulum ilerlemesi" />
+            <LinearProgress variant="determinate" value={(state.doneCount / state.total) * 100} sx={{ height: 8, borderRadius: 4, mb: 1 }} aria-label={t('Kurulum ilerlemesi')} />
             <List disablePadding>
               {state.steps.map((s) => (
                 <ListItem
@@ -354,11 +355,11 @@ export function SetupCard() {
                     s.status !== 'DONE' &&
                     (s.key === 'EMAIL' ? (
                       <Button size="small" onClick={() => setEmailOpen(true)}>
-                        Doğrula
+                        {t('Doğrula')}
                       </Button>
                     ) : (
                       <Button size="small" onClick={() => open(s.key as OnboardingSavedStep)}>
-                        {s.status === 'SKIPPED' ? 'Şimdi yap' : 'Başla'}
+                        {s.status === 'SKIPPED' ? t('Şimdi yap') : t('Başla')}
                       </Button>
                     ))
                   }
@@ -374,7 +375,7 @@ export function SetupCard() {
                   </ListItemIcon>
                   <ListItemText
                     primary={s.title}
-                    secondary={s.status === 'SKIPPED' ? 'Atlandı' : s.key === 'EMAIL' && s.status !== 'DONE' ? state.email : undefined}
+                    secondary={s.status === 'SKIPPED' ? t('Atlandı') : s.key === 'EMAIL' && s.status !== 'DONE' ? state.email : undefined}
                     sx={{ pr: 10 }}
                   />
                 </ListItem>
@@ -383,11 +384,11 @@ export function SetupCard() {
             <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
               {state.nextStep && (
                 <Button variant="contained" onClick={() => open(state.nextStep)}>
-                  {state.doneCount > (state.emailVerified ? 1 : 0) ? 'Kuruluma devam et' : 'Kuruluma başla'}
+                  {state.doneCount > (state.emailVerified ? 1 : 0) ? 'Kuruluma devam et' : t('Kuruluma başla')}
                 </Button>
               )}
               <Button onClick={() => dismiss.mutate()} disabled={dismiss.isPending}>
-                Kartı gizle
+                {t('Kartı gizle')}
               </Button>
             </Stack>
           </CardContent>

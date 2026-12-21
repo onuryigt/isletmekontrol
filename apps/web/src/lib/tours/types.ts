@@ -6,23 +6,24 @@
 import type { BusinessModel } from '../../api/types';
 import type { ModuleKey } from '../modules';
 import type { PermissionKey } from '../permissions';
+import { tx } from '../../i18n';
 
 /** Rehberler sayfasındaki bölümler; sıra da budur. */
 export const TOUR_SECTIONS = [
-  'Başlangıç',
-  'Anasayfa',
-  'Menü',
-  'Stok',
-  'Salon',
-  'POS ayarları',
-  'Sadakat',
-  'Abonelik',
-  'Muhasebe',
-  'Personel',
-  'Raporlar',
-  'QR ve müşteri',
-  'Entegrasyonlar',
-  'Yönetim',
+  tx('Başlangıç'),
+  tx('Anasayfa'),
+  tx('Menü'),
+  tx('Stok'),
+  tx('Salon'),
+  tx('POS ayarları'),
+  tx('Sadakat'),
+  tx('Abonelik'),
+  tx('Muhasebe'),
+  tx('Personel'),
+  tx('Raporlar'),
+  tx('QR ve müşteri'),
+  tx('Entegrasyonlar'),
+  tx('Yönetim'),
 ] as const;
 
 export type TourSection = (typeof TOUR_SECTIONS)[number];
@@ -64,6 +65,6 @@ export const TITLE = 'main h1';
 export const PRIMARY = 'main .MuiButton-containedPrimary';
 export const TABLE = 'main table';
 export const TABS = 'main [role="tablist"]';
-export const MENU = 'nav[aria-label="Ana menü"]';
+export const MENU = 'nav[aria-label="Ana menü"]'; // i18n-ignore: CSS seçicisi (görünmez)
 /** Sayfadaki `data-tour="ad"` çapası. */
 export const anchor = (name: string) => `[data-tour="${name}"]`;

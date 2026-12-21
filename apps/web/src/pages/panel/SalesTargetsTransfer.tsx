@@ -16,8 +16,9 @@ import { saveBlob } from '../../lib/download';
 import { fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { readSheetFile, type Table as SheetTable } from '../../lib/sheet';
+import { t, tx } from '../../i18n';
 
-const DAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const DAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 
 export interface TargetImportRow {
   row: number;
@@ -36,23 +37,23 @@ export interface TargetImportResult {
 }
 
 const STATUS: Record<TargetImportRow['status'], { label: string; color: 'success' | 'info' | 'default' | 'error' }> = {
-  NEW: { label: 'Yeni', color: 'success' },
-  CHANGED: { label: 'Değişecek', color: 'info' },
-  SAME: { label: 'Aynı', color: 'default' },
-  ERROR: { label: 'Hatalı', color: 'error' },
+  NEW: { label: tx('Yeni'), color: 'success' },
+  CHANGED: { label: tx('Değişecek'), color: 'info' },
+  SAME: { label: tx('Aynı'), color: 'default' },
+  ERROR: { label: tx('Hatalı'), color: 'error' },
 };
 
 /** "Pzt 12.000 ₺ → 14.000 ₺" biçiminde değişen günler. */
 export function changeText(r: TargetImportRow): string {
-  if (r.status === 'ERROR') return r.error ?? 'Hatalı satır';
+  if (r.status === 'ERROR') return r.error ?? t('Hatalı satır');
   if (!r.dailyAmounts) return '';
   const before = r.before?.dailyAmounts;
   const days = r.dailyAmounts
-    .map((v, i) => (before && before[i] === v ? null : `${DAYS[i]} ${before ? `${fmtMoney(before[i])} → ` : ''}${fmtMoney(v)}`))
+    .map((v, i) => (before && before[i] === v ? null : `${t(DAYS[i])} ${before ? `${fmtMoney(before[i])} → ` : ''}${fmtMoney(v)}`))
     .filter(Boolean);
-  const pct = r.before && r.before.alertThresholdPct !== r.alertThresholdPct ? [`eşik %${r.before.alertThresholdPct} → %${r.alertThresholdPct}`] : [];
+  const pct = r.before && r.before.alertThresholdPct !== r.alertThresholdPct ? [t('eşik %{once} → %{sonra}', { once: String(r.before.alertThresholdPct), sonra: String(r.alertThresholdPct) })] : [];
   const out = [...days, ...pct];
-  return out.length ? out.join(' · ') : 'Değişiklik yok';
+  return out.length ? out.join(' · ') : t('Değişiklik yok');
 }
 
 export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
@@ -109,21 +110,21 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
     }
   };
 
-  const label = 'İçe aktarma önizlemesi';
+  const label = t('İçe aktarma önizlemesi');
   return (
     <>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" data-tour="ciro-hedef-aktar">
         <Button size="small" startIcon={<DownloadIcon />} onClick={download} disabled={busy}>
-          Excel'e aktar
+          {t('Excel\'e aktar')}
         </Button>
         {canManage && (
           <Button size="small" component="label" startIcon={<UploadFileIcon />} disabled={busy}>
-            Excel'den yükle
+            {t('Excel\'den yükle')}
             <input
               hidden
               type="file"
               accept=".xlsx,.csv,.txt"
-              aria-label="Ciro hedefi dosyası"
+              aria-label={t('Ciro hedefi dosyası')}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = '';
@@ -136,19 +137,19 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
       <ErrorAlert error={error} />
       {done && (
         <Alert severity="success" onClose={() => setDone(null)} sx={{ mt: 1 }}>
-          Hedefler güncellendi: {done.created} yeni, {done.changed} değişen, {done.same} aynı.
+          {t('Hedefler güncellendi: {yeni} yeni, {degisen} değişen, {ayni} aynı.', { yeni: done.created, degisen: done.changed, ayni: done.same })}
         </Alert>
       )}
       {preview && file && (
         <Dialog open fullWidth maxWidth="md" onClose={() => setPreview(null)}>
-          <DialogTitle>Ciro hedeflerini içe aktar</DialogTitle>
+          <DialogTitle>{t('Ciro hedeflerini içe aktar')}</DialogTitle>
           <DialogContent>
             <Typography sx={{ mb: 1.5 }}>
-              <b>{file.name}</b>: {preview.summary.created} yeni, {preview.summary.changed} değişecek, {preview.summary.same} aynı, {preview.summary.errors} hatalı satır.
+              <b>{file.name}</b>: {t('{yeni} yeni, {degisecek} değişecek, {ayni} aynı, {hatali} hatalı satır.', { yeni: preview.summary.created, degisecek: preview.summary.changed, ayni: preview.summary.same, hatali: preview.summary.errors })}
             </Typography>
             {preview.summary.errors > 0 && (
               <Alert severity="warning" sx={{ mb: 1.5 }}>
-                Hatalı satırlar düzeltilmeden hiçbir hedef değişmez. Dosyayı düzeltip yeniden yükleyin.
+                {t('Hatalı satırlar düzeltilmeden hiçbir hedef değişmez. Dosyayı düzeltip yeniden yükleyin.')}
               </Alert>
             )}
             <ResponsiveTable
@@ -156,21 +157,21 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
               rows={preview.rows}
               rowKey={(r) => String(r.row)}
               card={(r) => ({
-                title: r.branchName ?? `Satır ${r.row}`,
-                badge: <Chip size="small" label={STATUS[r.status].label} color={STATUS[r.status].color} />,
+                title: r.branchName ?? t('Satır {row}', { row: r.row }),
+                badge: <Chip size="small" label={t(STATUS[r.status].label)} color={STATUS[r.status].color} />,
                 fields: [
-                  { label: 'Satır', value: r.row },
-                  { label: r.status === 'ERROR' ? 'Hata' : 'Değişiklik', value: changeText(r) },
+                  { label: t('Satır'), value: r.row },
+                  { label: r.status === 'ERROR' ? t('Hata') : t('Değişiklik'), value: changeText(r) },
                 ],
               })}
             >
               <Table size="small" aria-label={label}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Satır</TableCell>
-                    <TableCell>Şube</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell>Değişiklik</TableCell>
+                    <TableCell>{t('Satır')}</TableCell>
+                    <TableCell>{t('Şube')}</TableCell>
+                    <TableCell>{t('Durum')}</TableCell>
+                    <TableCell>{t('Değişiklik')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -179,7 +180,7 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
                       <TableCell>{r.row}</TableCell>
                       <TableCell>{r.branchName ?? '–'}</TableCell>
                       <TableCell>
-                        <Chip size="small" label={STATUS[r.status].label} color={STATUS[r.status].color} />
+                        <Chip size="small" label={t(STATUS[r.status].label)} color={STATUS[r.status].color} />
                       </TableCell>
                       <TableCell>{changeText(r)}</TableCell>
                     </TableRow>
@@ -189,13 +190,13 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
             </ResponsiveTable>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setPreview(null)}>Vazgeç</Button>
+            <Button onClick={() => setPreview(null)}>{t('Vazgeç')}</Button>
             <Button
               variant="contained"
               onClick={apply}
               disabled={busy || preview.summary.errors > 0 || preview.summary.created + preview.summary.changed === 0}
             >
-              Uygula
+              {t('Uygula')}
             </Button>
           </DialogActions>
         </Dialog>
