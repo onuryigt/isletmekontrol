@@ -486,10 +486,13 @@ export function pointsOf(text: string): number | null | undefined {
 
 // ---- Raporlar ----
 
-export type ReportTab = 'loyalty-cards' | 'loyalty-activity' | 'loyalty-tickets' | 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+export type ReportTab = 'loyalty-cards' | 'loyalty-activity' | 'loyalty-tickets' | 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts' | 'daily-methods' | 'sold-lines' | 'mismatch-count';
 
 export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = [
   { value: 'payments', slug: 'odemeler', label: 'Ödemeler' },
+  { value: 'daily-methods', slug: 'gunluk-hesap', label: 'Günlük hesap' },
+  { value: 'sold-lines', slug: 'satilan-urunler', label: 'Satılan ürünler' },
+  { value: 'mismatch-count', slug: 'tutar-hatali', label: 'Tutar hatalı' },
   { value: 'tips', slug: 'bahsis', label: 'Bahşiş' },
   { value: 'refunds', slug: 'iadeler', label: 'İadeler' },
   { value: 'unpaid', slug: 'odenmez', label: 'Ödenmez' },
@@ -527,7 +530,43 @@ export interface ReportFilters {
   offline: string;
   /** POS-10b ödemeler: kart "sonra eşle" durumu (UNMATCHED, MATCHED, NOT_FOUND). */
   match: string;
+  /** Tutar hatalı: 'over' (fazla) | 'under' (eksik) | ''. */
+  side: string;
+  /** Tutar hatalı: yok sayılan fark (kuruş, metin). */
+  tolerance: string;
+  /** Satılan ürünler: evet/hayır süzgeçleri ('yes' | 'no' | ''). */
+  treat: string;
+  voided: string;
+  waste: string;
+  discounted: string;
+  /** Satılan ürünler: ekleyen / silen personel. */
+  staff: string;
+  removedBy: string;
 }
+
+/** Satılan ürünlerde evet/hayır süzgeçleri: adres adı ve etiket. */
+export const LINE_FLAG_FILTERS: { key: 'treat' | 'voided' | 'waste' | 'discounted'; param: string; label: string }[] = [
+  { key: 'treat', param: 'ikram', label: 'İkram' },
+  { key: 'voided', param: 'iptal', label: 'İptal edildi' },
+  { key: 'waste', param: 'atik', label: 'Atık' },
+  { key: 'discounted', param: 'indirimli', label: 'İndirim yapıldı' },
+];
+
+/** Satılan ürünler: kalem durumu rozeti. */
+export const LINE_STATE_TEXT: Record<string, { label: string; status: 'ontrack' | 'info' | 'critical' | 'behind' }> = {
+  SOLD: { label: 'Satıldı', status: 'ontrack' },
+  TREAT: { label: 'İkram', status: 'info' },
+  VOID: { label: 'İptal edildi', status: 'critical' },
+  WASTE: { label: 'Atık', status: 'behind' },
+};
+
+/** Tutar hatalı: yok sayılan fark seçenekleri (kuruş). */
+export const MISMATCH_TOLERANCES: { value: string; label: string }[] = [
+  { value: '', label: 'Her kuruş' },
+  { value: '20', label: '0,20 TL üstü' },
+  { value: '100', label: '1 TL üstü' },
+  { value: '1000', label: '10 TL üstü' },
+];
 
 /** POS-10b: kart "sonra eşle" durumları. */
 export const MATCH_TEXT: Record<string, { label: string; status: 'behind' | 'ontrack' | 'critical' }> = {
@@ -570,6 +609,14 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     overdue: p.get('vade') === 'gecmis',
     offline: pick('cevrimdisi', ['only', 'exclude']),
     match: pick('esleme', ['UNMATCHED', 'MATCHED', 'NOT_FOUND']),
+    side: pick('taraf', ['over', 'under']),
+    tolerance: pick('tolerans', MISMATCH_TOLERANCES.map((t) => t.value)),
+    treat: pick('ikram', ['yes', 'no']),
+    voided: pick('iptal', ['yes', 'no']),
+    waste: pick('atik', ['yes', 'no']),
+    discounted: pick('indirimli', ['yes', 'no']),
+    staff: pick('ekleyen'),
+    removedBy: pick('silen'),
   };
 }
 
@@ -589,6 +636,14 @@ const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>,
   categoryId: 'kategori',
   offline: 'cevrimdisi',
   match: 'esleme',
+  side: 'taraf',
+  tolerance: 'tolerans',
+  treat: 'ikram',
+  voided: 'iptal',
+  waste: 'atik',
+  discounted: 'indirimli',
+  staff: 'ekleyen',
+  removedBy: 'silen',
 };
 
 export function reportSearch(f: ReportFilters): URLSearchParams {
@@ -604,7 +659,7 @@ export function reportSearch(f: ReportFilters): URLSearchParams {
 export const REPORT_PAGE_SIZE = 50;
 
 /** Sayfalı ve sunucuda CSV veren raporlar (`payment-reports`); ötekiler tek seferde döner, CSV tarayıcıda. */
-export const PAGED_REPORTS: readonly ReportTab[] = ['payments', 'tips', 'refunds', 'unpaid', 'pending', 'cash-diffs'];
+export const PAGED_REPORTS: readonly ReportTab[] = ['payments', 'tips', 'refunds', 'unpaid', 'pending', 'cash-diffs', 'sold-lines', 'mismatch-count'];
 export const isPaged = (t: ReportTab) => PAGED_REPORTS.includes(t);
 
 /**
@@ -623,7 +678,11 @@ export function reportPath(f: ReportFilters, businessId: string | undefined, ext
             ? { categoryId: f.categoryId }
             : f.tab === 'accounts'
               ? { overdue: f.overdue ? 'true' : undefined }
-              : {};
+              : f.tab === 'sold-lines'
+                ? { q: f.q, treat: f.treat, voided: f.voided, waste: f.waste, discounted: f.discounted, staff: f.staff, removedBy: f.removedBy }
+                : f.tab === 'mismatch-count'
+                  ? { side: f.side, tolerance: f.tolerance }
+                  : {};
   const dated = f.tab !== 'loyalty-cards' && f.tab !== 'pending' && f.tab !== 'accounts';
   return `/pos-admin/reports/${f.tab}${financeQs({
     businessId,
@@ -664,12 +723,42 @@ export interface ReportPage {
     methods?: { id: string | null; name: string; kind: string }[];
     banks?: string[];
     sources?: { key: string; label: string }[];
+    /** Satılan ürünler: ekleyen ve silen personel. */
+    staff?: string[];
+    removers?: string[];
   };
+  /** Günlük hesap: dönemin ödeme yöntemi sütunları. */
+  methods?: DailyMethodColumn[];
+  /** Günlük hesap: şu an açık adisyon sayısı. */
+  openTickets?: number;
+  /** Tutar hatalı: denetlenen kapanmış adisyon ve yok sayılan fark. */
+  checked?: number;
+  tolerance?: number;
   /** Bahşiş: kişi toplamları ve dağıtım kuralı. */
   byStaff?: { staffName: string; tip: number; cashPayout: number }[];
   rules?: { businessId: string; rule: string; label: string }[];
   /** Açıklama (ör. maliyet hesaplanamadı). */
   note?: string | null;
+}
+
+export interface DailyMethodColumn {
+  key: string;
+  methodId: string | null;
+  name: string;
+  kind: string;
+  amount: number;
+  count: number;
+  /** Tahsilattaki payı (yüzde); ödenmezde 0. */
+  share: number;
+  unpaid: boolean;
+}
+
+/** Günlük hesapta yöntem hücresinin indiği ödemeler listesi (o gün, o yöntem). */
+export function paymentsDrillSearch(day: string, methodId: string | null, branchId: string): string {
+  const f: Record<string, string> = { bas: day, bit: day };
+  if (methodId) f.yontem = methodId;
+  if (branchId) f.sube = branchId;
+  return `?${new URLSearchParams(f).toString()}`;
 }
 
 export const reportRows = (d: ReportPage | undefined) => d?.rows ?? d?.items ?? [];

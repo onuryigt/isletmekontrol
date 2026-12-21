@@ -432,6 +432,27 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
             )}
           </SectionCard>
 
+          {p.seesSystem && (
+            <SectionCard title="Paket servis (sistem)" subtitle="Bilgi için: bu iş gününde kapanan paket siparişleri. Kasa toplamına ve farka katılmaz." padding={2}>
+              {form.deliveries?.length ? (
+                <Stack spacing={0.5} role="list" aria-label="Paket servis kanalları">
+                  {form.deliveries.map((d) => (
+                    <Box key={d.channel} role="listitem">
+                      <Row label={`${d.label} · ${d.count} sipariş`} value={fmtMoney(d.total)} />
+                      {d.online > 0 && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'right' }}>
+                          Çevrim içi ödenen (kasaya girmez): {fmtMoney(d.online)}
+                        </Typography>
+                      )}
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography color="text.secondary">Bu gün için paket servis siparişi yok.</Typography>
+              )}
+            </SectionCard>
+          )}
+
           <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} disabled={!editable} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
           {form.canSaveAsRevenue && editable && (
             <FormControlLabel

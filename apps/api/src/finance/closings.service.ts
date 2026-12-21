@@ -483,6 +483,8 @@ export class ClosingsService {
         cashExpensesTotal: d.cashExpenses,
         expenseCategories: categories,
         blindCount,
+        /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
+        deliveries: p.seesSystem ? await deliveryChannels(tx, branch.id, day) : [],
         system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
         /** Kasa verisi ve elle ciro yoksa beyan günün cirosu olarak kaydedilebilir. */
         canSaveAsRevenue: !d.till && (!d.manual || d.manual.origin === 'CLOSING'),
@@ -1033,4 +1035,34 @@ async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promi
     out.push({ code: 'POS_CASH_DIFFS', message: `Çevrimdışı alınıp adisyona işlenemeyen nakit: kasada fazla ${money(kept)}, müşteriye iade ${money(refunded)} (${diffs.length} kayıt).`, blocksApproval: false });
   }
   return out;
+}
+
+/** Paket servis kanallarının panel adları. */
+export const DELIVERY_CHANNEL_LABEL: Record<string, string> = {
+  DELIVERY: 'Kendi paket servisi',
+  TAKEAWAY: 'Gel-al',
+  QR_ORDER: 'QR sipariş',
+  DINE_IN: 'Masada',
+  GETIR: 'Getir',
+  YEMEKSEPETI: 'Yemeksepeti',
+  DELIVERY_HERO: 'Delivery Hero',
+  TRENDYOL: 'Trendyol Yemek',
+  MIGROS: 'Migros Yemek',
+  FUUDY: 'Fuudy',
+  MOBILE: 'Mobil uygulama',
+};
+
+/**
+ * Kasa kapanışında bilgi: iş gününde kapanmış paket servis siparişleri kanal
+ * kanal (adet, toplam, çevrim içi ödenen = kasaya girmeyen kısım).
+ */
+export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
+  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number }[]>(Prisma.sql`
+    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total,
+      COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = 'ONLINE'), 0)::int AS online
+    FROM pos_deliveries d JOIN pos_tickets t ON t.id = d.ticket_id
+    WHERE d.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.business_date = ${day}::date
+    GROUP BY d.channel
+    ORDER BY total DESC, d.channel`);
+  return rows.map((r) => ({ channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total), online: Number(r.online) }));
 }
