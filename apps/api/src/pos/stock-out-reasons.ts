@@ -9,14 +9,22 @@ export type StockOutReason = (typeof STOCK_OUT_REASONS)[number];
 
 export const isStockOutReason = (v: unknown): v is StockOutReason => typeof v === 'string' && (STOCK_OUT_REASONS as readonly string[]).includes(v);
 
+/**
+ * Yalnız sistemin koyduğu sebep: geri çağrılan ya da karantinadaki parti yüzünden
+ * kullanılabilir stoğu kalmayan ürün (bkz. `stock/stock-lot-blocks.ts`). Elle seçilemez;
+ * parti engeli kalkınca sistem işareti kendisi kaldırır.
+ */
+export const LOT_BLOCKED = 'LOT_BLOCKED' as const;
+export type StoredStockOutReason = StockOutReason | typeof LOT_BLOCKED;
+
 /** Kayıttaki değeri okur; tanınmayan değer sebepsiz sayılır. */
-export const readReason = (v: string | null | undefined): StockOutReason | null => (isStockOutReason(v) ? v : null);
+export const readReason = (v: string | null | undefined): StoredStockOutReason | null => (isStockOutReason(v) || v === LOT_BLOCKED ? v : null);
 
 /**
  * Yeniden işaretlemede yazılacak sebep: `undefined` eskisini korur, `null`
  * siler, değer verilmişse onu yazar.
  */
-export const nextReason = (current: string | null | undefined, incoming: StockOutReason | null | undefined): StockOutReason | null =>
+export const nextReason = (current: string | null | undefined, incoming: StockOutReason | null | undefined): StoredStockOutReason | null =>
   incoming === undefined ? readReason(current) : incoming;
 
 type SummaryRow = { branchId: string; reason: string | null };
@@ -26,14 +34,14 @@ type SummaryRow = { branchId: string; reason: string | null };
  * toplam. Sıra sabittir: önce tanımlı sebepler listedeki sırayla, en sonda sebepsiz.
  */
 export function summarizeReasons(rows: SummaryRow[]) {
-  const byReason = new Map<StockOutReason | 'NONE', number>();
+  const byReason = new Map<StoredStockOutReason | 'NONE', number>();
   const byBranch = new Map<string, number>();
   for (const r of rows) {
     const key = readReason(r.reason) ?? 'NONE';
     byReason.set(key, (byReason.get(key) ?? 0) + 1);
     byBranch.set(r.branchId, (byBranch.get(r.branchId) ?? 0) + 1);
   }
-  const order: (StockOutReason | 'NONE')[] = [...STOCK_OUT_REASONS, 'NONE'];
+  const order: (StoredStockOutReason | 'NONE')[] = [...STOCK_OUT_REASONS, LOT_BLOCKED, 'NONE'];
   return {
     total: rows.length,
     reasons: order.filter((k) => byReason.has(k)).map((reason) => ({ reason, count: byReason.get(reason)! })),

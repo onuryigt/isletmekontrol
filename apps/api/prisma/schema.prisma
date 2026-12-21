@@ -227,6 +227,10 @@ model Account {
   accountingAccountMaps   AccountingAccountMap[]
   fixedAssets             FixedAsset[]
   fixedAssetAssignments   FixedAssetAssignment[]
+  // İkinci tur (stok2)
+  stockRecallDocuments    StockRecallDocument[]
+  stockRecallCounts       StockRecallCount[]
+  stockBranchLevels       StockBranchLevel[]
   stockTransferLines      StockTransferLine[]
   einvoiceSettings        EInvoiceSettings[]
   incomingEInvoices       IncomingEInvoice[]
@@ -477,6 +481,7 @@ model Branch {
   cashClosingReminders CashClosingReminder[]
   ackAudiences         AckDocumentAudience[]
   stockWarehouses      StockWarehouse[]
+  stockBranchLevels    StockBranchLevel[]
   ledgerInvoices       LedgerInvoice[]           @relation("LedgerInvoiceBranch")
   ledgerCounterDocs    LedgerInvoice[]           @relation("LedgerInvoiceCounterBranch")
   inspectionSchedules  InspectionSchedule[]
@@ -4855,6 +4860,7 @@ model StockProduct {
   transferTargetLines StockTransferLine[]   @relation("StockTransferLineTargetProduct")
   lots                StockLot[]
   recalls             StockRecall[]
+  branchLevels        StockBranchLevel[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -10265,6 +10271,11 @@ model StockLot {
   sourceId         String?   @map("source_id") @db.Uuid
   /// Süren geri çağırma: dolu iken hiçbir otomatik çıkış bu partiden düşmez.
   recallId         String?   @map("recall_id") @db.Uuid
+  /// Karantina (geri çağırmadan bağımsız bekletme): dolu iken otomatik çıkışlar bu partiden düşmez.
+  quarantinedAt       DateTime? @map("quarantined_at")
+  quarantineReason    String?   @map("quarantine_reason")
+  quarantinedById     String?   @map("quarantined_by_id") @db.Uuid
+  quarantinedByName   String?   @map("quarantined_by_name")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
@@ -10272,6 +10283,7 @@ model StockLot {
   warehouse   StockWarehouse       @relation(fields: [accountId, warehouseId], references: [accountId, id], onDelete: Cascade)
   product     StockProduct         @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
   allocations StockLotAllocation[]
+  recallCounts StockRecallCount[]
 
   @@unique([accountId, id])
   @@unique([warehouseId, productId, lotNo])
@@ -10329,8 +10341,10 @@ model StockRecall {
   closedAt          DateTime? @map("closed_at")
   closeNote         String?   @map("close_note")
 
-  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  account   Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  product   StockProduct          @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  documents StockRecallDocument[]
+  counts    StockRecallCount[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -10791,4 +10805,79 @@ model StockProductRequestLine {
   @@index([requestId])
   @@index([productId])
   @@map("stock_product_request_lines")
+}
+
+/// Geri çağırma belgesi (tedarikçi yazısı, resmî yazı, laboratuvar sonucu, fotoğraf).
+/// Dosya sunucu diskinde durur; API yetkiyi denetleyip kendisi okur.
+model StockRecallDocument {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  recallId       String   @map("recall_id") @db.Uuid
+  fileKey        String   @map("file_key")
+  fileName       String   @map("file_name")
+  mimeType       String   @map("mime_type")
+  size           Int
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String   @map("uploaded_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recall  StockRecall @relation(fields: [accountId, recallId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([recallId])
+  @@map("stock_recall_documents")
+}
+
+/// Gelen geri çağırmada depo sayımı: şube kalan miktarı sayar, ikinci bir yetkili onaylar.
+/// Onayda sayılan miktar partiye düzeltme olarak yazılır (fark varsa).
+model StockRecallCount {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  recallId        String    @map("recall_id") @db.Uuid
+  lotId           String    @map("lot_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  warehouseId     String    @map("warehouse_id") @db.Uuid
+  /// Sayım anında sistemdeki parti kalanı ve sayılan miktar (stok birimi).
+  systemQuantity  Decimal   @map("system_quantity") @db.Decimal(18, 4)
+  countedQuantity Decimal   @map("counted_quantity") @db.Decimal(18, 4)
+  note            String?
+  countedById     String?   @map("counted_by_id") @db.Uuid
+  countedByName   String    @map("counted_by_name")
+  countedAt       DateTime  @default(now()) @map("counted_at")
+  confirmedById   String?   @map("confirmed_by_id") @db.Uuid
+  confirmedByName String?   @map("confirmed_by_name")
+  confirmedAt     DateTime? @map("confirmed_at")
+
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  recall  StockRecall @relation(fields: [accountId, recallId], references: [accountId, id], onDelete: Cascade)
+  lot     StockLot    @relation(fields: [accountId, lotId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([recallId, lotId])
+  @@index([accountId])
+  @@map("stock_recall_counts")
+}
+
+/// Şubeye özel kritik ve azami seviye: ürün kartındaki işletme geneli değeri o şubede ezer.
+/// Boş alan kart değerine düşer; 0 o şubede izlemeyi kapatır.
+model StockBranchLevel {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  criticalLevel Decimal? @map("critical_level") @db.Decimal(18, 4)
+  maxLevel      Decimal? @map("max_level") @db.Decimal(18, 4)
+  updatedByName String   @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch       @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([branchId, productId])
+  @@index([accountId])
+  @@index([productId])
+  @@map("stock_branch_levels")
 }

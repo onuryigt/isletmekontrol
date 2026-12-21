@@ -2,7 +2,9 @@
  * Stok durumu: ürün başına depo bakiyeleri, kritik seviye süzgeci, son alış
  * fiyatıyla stok değeri. Satırdan düzeltme (gerekçe zorunlu, hareket
  * defterine ayrı kayıt), depoyu sıfırlama (yazılı onay ve gerekçe) ve açılış
- * miktarlarını içe aktarma.
+ * miktarlarını içe aktarma. Düzenleme modunda değişen satırlar tek gerekçeyle
+ * tek toplu düzeltme olarak yazılır. Çok şubeli hesapta aynı sayfada şube ×
+ * ürün matrisi ve şubeler geneli kritik liste görünümleri vardır.
  */
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
@@ -14,16 +16,20 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   Link,
   MenuItem,
   Stack,
+  Switch,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
@@ -32,10 +38,16 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
+import { hasBranches } from '../../../lib/businessModel';
 import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useAccess } from '../../../lib/session';
 import { convertQty, fmtQty, fmtUnitCost, type LevelRow, type LevelStatus, parseQty, productPath, showQty, STOCK_INVALIDATE, STOCK_PATHS, stockQs, type UnitRef, useLevels, useStockMeta, useUnits } from '../../../lib/stock';
+import { BranchMatrixView } from './BranchMatrixView';
+import { type BulkLine, BulkReasonDialog, type BulkResult, BulkSaveBar } from './BulkAdjust';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, ImportDialog, Money, numCell, QtyField, SearchField, SortCell, sortRows, unitsOfFamily, useSort, useStockScope, useUrlParam, WarehouseSelect } from './common';
+import { CrossBranchCriticalView } from './CrossBranchCriticalView';
+import { qtyText } from './levels2';
 
 type LevelWarehouse = LevelStatus['warehouses'][number];
 
@@ -210,6 +222,8 @@ function OpeningImport({ warehouses, initialWarehouse, columns, onClose }: { war
 const SORT_KEYS = ['name', 'category', 'quantity', 'stockValue'] as const;
 type SortKey = (typeof SORT_KEYS)[number];
 const MAX_WAREHOUSE_COLUMNS = 6;
+const VIEWS = ['', 'matris', 'kritik'] as const;
+type View = (typeof VIEWS)[number];
 
 export function StockLevelsPage() {
   const scope = useStockScope();
@@ -223,6 +237,16 @@ export function StockLevelsPage() {
   const [adjusting, setAdjusting] = useState<LevelRow | null>(null);
   const [resetting, setResetting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const access = useAccess();
+  const [viewParam, setView] = useUrlParam('gorunum');
+  // Tek işletmede (tek şube) matris ve şubeler geneli görünümleri anlamsızdır; gizlenir.
+  const multiBranch = hasBranches(access.data);
+  const view: View = multiBranch && (VIEWS as readonly string[]).includes(viewParam) ? (viewParam as View) : '';
+  const [editMode, setEditMode] = useState(false);
+  const [pickedEditWarehouse, setPickedEditWarehouse] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [bulkLines, setBulkLines] = useState<BulkLine[] | null>(null);
+  const [bulkDone, setBulkDone] = useState<BulkResult | null>(null);
   const scopeWarehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const validWarehouse = scopeWarehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
   const filter = { businessId: scope.businessId, branchId: scope.branchId, warehouseId: validWarehouse, categoryId, q: q.trim(), critical: critical === '1', hideZero: hideZero === '1' };
@@ -235,12 +259,36 @@ export function StockLevelsPage() {
   const rows = data ? sortRows(data.items, sort, (r, key) => (key === 'category' ? r.category.name : key === 'name' ? r.name : r[key])) : [];
   const filtered = !!(validWarehouse || categoryId || q.trim() || critical === '1' || hideZero === '1');
 
+  // Düzenleme modu: bir depo seçilir; miktar hücresi o deponun yeni sayılan miktarıdır (stok birimiyle).
+  const editable = adjustable.filter((w) => shown.some((s) => s.id === w.id));
+  const editWarehouseId = editable.some((w) => w.id === validWarehouse) ? validWarehouse : editable.length === 1 ? editable[0].id : editable.some((w) => w.id === pickedEditWarehouse) ? pickedEditWarehouse : '';
+  const editWarehouse = editable.find((w) => w.id === editWarehouseId);
+  const editing = editMode && view === '' && !!editWarehouse;
+  const currentOf = (r: LevelRow) => r.byWarehouse.find((w) => w.warehouseId === editWarehouseId)?.quantity ?? 0;
+  const draftState = (r: LevelRow) => {
+    const text = drafts[r.productId];
+    if (text === undefined || !text.trim()) return { changed: false, invalid: false, value: null as number | null };
+    const value = parseQty(text);
+    if (value === null) return { changed: false, invalid: true, value };
+    return { changed: value !== currentOf(r), invalid: false, value };
+  };
+  const states = editing && data ? data.items.map((r) => ({ r, ...draftState(r) })) : [];
+  const changedRows = states.filter((x) => x.changed);
+  const invalidCount = states.filter((x) => x.invalid).length;
+  const stopEditing = () => {
+    setDrafts({});
+    setEditMode(false);
+  };
+  const openBulk = () =>
+    setBulkLines(changedRows.map((x) => ({ productId: x.r.productId, name: x.r.name, before: currentOf(x.r), quantity: x.value!, unit: x.r.unit.abbreviation })));
+
   return (
     <>
       <PageHeader
         title="Stok durumu"
         subtitle="Depolardaki güncel miktarlar, kritik seviyenin altındakiler ve son alış fiyatıyla stok değeri."
         action={
+          view === '' &&
           adjustable.length > 0 && (
             <Stack direction="row" spacing={1}>
               <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)}>
@@ -253,11 +301,28 @@ export function StockLevelsPage() {
           )
         }
       />
+      {multiBranch && (
+        <Tabs
+          value={view}
+          onChange={(_, v: View) => {
+            stopEditing();
+            setView(v);
+          }}
+          variant="scrollable"
+          allowScrollButtonsMobile
+          aria-label="Stok durumu görünümü"
+          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+        >
+          <Tab value="" label="Depo bakiyeleri" />
+          <Tab value="matris" label="Şube matrisi" />
+          <Tab value="kritik" label="Şubeler geneli kritik" />
+        </Tabs>
+      )}
       <Filters>
         <BusinessSelect scope={scope} />
-        <BranchSelect branches={scope.branches.filter((b) => b.businessId === scope.businessId)} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect warehouses={scopeWarehouses.filter((w) => w.businessId === scope.businessId)} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Kategori" value={data?.categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
+        {view !== 'matris' && <BranchSelect branches={scope.branches.filter((b) => b.businessId === scope.businessId)} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />}
+        {view === '' && <WarehouseSelect warehouses={scopeWarehouses.filter((w) => w.businessId === scope.businessId)} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />}
+        <TextField select size="small" label="Kategori" value={(data?.categories ?? []).some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Bütün kategoriler</MenuItem>
           {(data?.categories ?? []).map((c) => (
             <MenuItem key={c.id} value={c.id}>
@@ -266,13 +331,16 @@ export function StockLevelsPage() {
           ))}
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder="Ad, stok kodu ya da barkod" />
-        <Chip label="Kritik seviyenin altındakiler" variant={critical === '1' ? 'filled' : 'outlined'} color={critical === '1' ? 'primary' : 'default'} onClick={() => setCritical(critical === '1' ? '' : '1')} />
-        <Chip label="Sıfır bakiyeleri gizle" variant={hideZero === '1' ? 'filled' : 'outlined'} color={hideZero === '1' ? 'primary' : 'default'} onClick={() => setHideZero(hideZero === '1' ? '' : '1')} />
+        {view !== 'kritik' && <Chip label="Kritik seviyenin altındakiler" variant={critical === '1' ? 'filled' : 'outlined'} color={critical === '1' ? 'primary' : 'default'} onClick={() => setCritical(critical === '1' ? '' : '1')} />}
+        {view === '' && <Chip label="Sıfır bakiyeleri gizle" variant={hideZero === '1' ? 'filled' : 'outlined'} color={hideZero === '1' ? 'primary' : 'default'} onClick={() => setHideZero(hideZero === '1' ? '' : '1')} />}
       </Filters>
       {(list.isPending || scope.list.isPending) && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />
 
-      {data && (
+      {view === 'matris' && scope.businessId && <BranchMatrixView filter={{ businessId: scope.businessId, categoryId, q: q.trim(), critical: critical === '1' }} filtered={!!(categoryId || q.trim() || critical === '1')} />}
+      {view === 'kritik' && scope.businessId && <CrossBranchCriticalView filter={{ businessId: scope.businessId, branchId: scope.branchId, categoryId, q: q.trim() }} filtered={!!(categoryId || q.trim() || scope.branchId)} />}
+
+      {data && view === '' && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
@@ -288,12 +356,54 @@ export function StockLevelsPage() {
               <StatTile label="Eksi bakiye" value={data.total.negativeCount} trend={data.total.negativeCount > 0 ? 'bad' : 'neutral'} note={data.total.negativeCount > 0 ? 'Sayım ya da giriş eksik' : undefined} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {rows.length} ürün{data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
             </Typography>
-            <ExportButtons path={`/stock/levels/export${stockQs(filter)}`} name="stok-durumu" disabled={rows.length === 0} />
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              {editable.length > 0 && rows.length > 0 && (
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={editMode}
+                      onChange={(e) => {
+                        setBulkDone(null);
+                        if (e.target.checked) setEditMode(true);
+                        else stopEditing();
+                      }}
+                    />
+                  }
+                  label="Düzenleme modu"
+                />
+              )}
+              {!editMode && <ExportButtons path={`/stock/levels/export${stockQs(filter)}`} name="stok-durumu" disabled={rows.length === 0} />}
+            </Stack>
           </Stack>
+          {editMode && (
+            <Alert severity="info" sx={{ mb: 1.5 }}>
+              <Stack spacing={1}>
+                <span>Miktar hücrelerine yeni sayılan miktarı (stok birimiyle) yazın. Değişen satırlar tek gerekçeyle tek toplu düzeltme olarak kaydedilir.</span>
+                {editable.length > 1 && !editable.some((w) => w.id === validWarehouse) && (
+                  <WarehouseSelect
+                    label="Düzenlenen depo"
+                    warehouses={editable}
+                    value={editWarehouseId}
+                    onChange={(id) => {
+                      setDrafts({});
+                      setPickedEditWarehouse(id);
+                    }}
+                    required
+                  />
+                )}
+                {!editWarehouse && <strong>Düzenlemek için bir depo seçin.</strong>}
+              </Stack>
+            </Alert>
+          )}
+          {bulkDone && (
+            <Alert severity="success" onClose={() => setBulkDone(null)} sx={{ mb: 1.5 }}>
+              {bulkDone.changedCount} satır tek toplu düzeltme olarak kaydedildi.
+            </Alert>
+          )}
           {rows.length === 0 ? (
             filtered ? (
               <EmptyState title={critical === '1' ? 'Kritik seviyenin altında ürün yok' : 'Süzgeçlere uyan ürün yok'} text="Süzgeçleri değiştirin ya da aramayı temizleyin." />
@@ -325,7 +435,7 @@ export function StockLevelsPage() {
                       </TableCell>
                     ))}
                     <SortCell id="quantity" sort={sort} onSort={toggleSort} align="right">
-                      {columns.length ? 'Toplam' : 'Miktar'}
+                      {editing ? `Yeni miktar (${editWarehouse!.name})` : columns.length ? 'Toplam' : 'Miktar'}
                     </SortCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                       Kritik seviye
@@ -341,8 +451,10 @@ export function StockLevelsPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {rows.map((r) => (
-                    <TableRow key={r.productId} hover>
+                  {rows.map((r) => {
+                    const st = editing ? draftState(r) : null;
+                    return (
+                    <TableRow key={r.productId} hover selected={!!st?.changed} sx={st?.changed ? { '& > td': { bgcolor: 'warning.light' } } : undefined}>
                       <TableCell>
                         <Link component={RouterLink} to={productPath(r.productId)} underline="hover" color="inherit" sx={{ fontWeight: 500 }}>
                           {r.name}
@@ -360,11 +472,34 @@ export function StockLevelsPage() {
                           </TableCell>
                         );
                       })}
-                      <TableCell align="right" sx={{ ...numCell, fontWeight: 500, color: r.quantity < 0 ? 'error.main' : undefined }}>
-                        {showQty(r.quantity, r.unit, r.displayUnit)}
-                      </TableCell>
+                      {editing ? (
+                        <TableCell align="right" sx={{ minWidth: 130 }}>
+                          <QtyField
+                            value={drafts[r.productId] ?? qtyText(currentOf(r))}
+                            onChange={(v) => setDrafts((d) => ({ ...d, [r.productId]: v }))}
+                            unit={r.unit.abbreviation}
+                            error={!!st?.invalid}
+                            slotProps={{ htmlInput: { 'aria-label': `${r.name}: ${editWarehouse!.name} yeni miktar`, style: { textAlign: 'right' } } }}
+                            sx={{ maxWidth: 160 }}
+                          />
+                          {st?.changed && (
+                            <Typography variant="caption" display="block" color="text.secondary">
+                              önce {fmtQty(currentOf(r))} {r.unit.abbreviation}
+                            </Typography>
+                          )}
+                        </TableCell>
+                      ) : (
+                        <TableCell align="right" sx={{ ...numCell, fontWeight: 500, color: r.quantity < 0 ? 'error.main' : undefined }}>
+                          {showQty(r.quantity, r.unit, r.displayUnit)}
+                        </TableCell>
+                      )}
                       <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
                         {r.criticalLevel === null ? '–' : showQty(r.criticalLevel, r.unit, r.displayUnit)}
+                        {(r as LevelRow & { branchOverride?: boolean }).branchOverride && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            şubeye özel
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', lg: 'table-cell' } }}>
                         {r.lastCost === null ? '–' : `${fmtUnitCost(r.lastCost)} / ${r.unit.abbreviation}`}
@@ -385,18 +520,33 @@ export function StockLevelsPage() {
                       </TableCell>
                       {adjustable.length > 0 && (
                         <TableCell align="right">
-                          <Button size="small" onClick={() => setAdjusting(r)} aria-label={`${r.name}: miktarı düzelt`}>
+                          <Button size="small" onClick={() => setAdjusting(r)} disabled={editing} aria-label={`${r.name}: miktarı düzelt`}>
                             Düzelt
                           </Button>
                         </TableCell>
                       )}
                     </TableRow>
-                  ))}
+                    );
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>
           )}
+          {editing && <BulkSaveBar count={changedRows.length} invalid={invalidCount} onSave={openBulk} onCancel={stopEditing} />}
         </>
+      )}
+      {bulkLines && editWarehouse && (
+        <BulkReasonDialog
+          warehouseId={editWarehouse.id}
+          warehouseLabel={manyBranches ? `${editWarehouse.branchName} · ${editWarehouse.name}` : editWarehouse.name}
+          lines={bulkLines}
+          onClose={() => setBulkLines(null)}
+          onDone={(r) => {
+            setBulkLines(null);
+            setDrafts({});
+            setBulkDone(r);
+          }}
+        />
       )}
       {adjusting && <AdjustDialog row={adjusting} warehouses={adjustable} initialWarehouse={validWarehouse} onClose={() => setAdjusting(null)} />}
       {resetting && <ResetDialog warehouses={adjustable} initialWarehouse={validWarehouse} onClose={() => setResetting(false)} />}

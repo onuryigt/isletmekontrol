@@ -16,8 +16,11 @@
  *    aynı parti numarası ve son kullanma tarihiyle açar (oransal; birim farkı
  *    olan işletmeler arası transfer de doğru dağılır).
  *  - Kalan çıkış "ilk biten ilk çıkar" kuralıyla en yakın son kullanma tarihli
- *    partiden düşer. Geri çağrılmış partiler atlanır; yalnız açıkça o partiyi
- *    seçen kayıt (ör. geri çağrılan partinin zayi yazılması) onlardan düşer.
+ *    partiden düşer. Geri çağrılmış ve karantinadaki partiler atlanır; yalnız
+ *    açıkça o partiyi seçen kayıt (ör. geri çağrılan partinin zayi yazılması)
+ *    onlardan düşer.
+ *  - Partisi seçilmiş giriş (ör. geri çağırma sayımında bulunan fazla) o
+ *    partiye eklenir.
  *  - Partilere sığmayan miktar partisiz kalır (takip açılmadan önceki stok gibi);
  *    parti ekranı bunu "partisiz miktar" olarak ayrıca gösterir.
  */
@@ -130,6 +133,13 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
   if (rest.lte(0)) return;
 
   if (m.delta.isPositive()) {
+    // 3a. Partisi seçilmiş giriş (sayım farkı gibi) o partiye eklenir.
+    if (m.lotId) {
+      const chosen = await tx.stockLot.findFirst({ where: { id: m.lotId, productId: m.productId, warehouseId: m.warehouse.id }, select: { id: true } });
+      if (!chosen) throw new BadRequestException('Seçilen parti bu depoda ve bu üründe bulunamadı.');
+      await allocate(chosen.id, rest);
+      return;
+    }
     // 3. Transfer girişi: kaynak partiler hedef depoda açılır.
     if (m.type === 'TRANSFER_IN' && m.sourceId) {
       const sourceProductId = m.lotSourceProductId ?? m.productId;
@@ -163,7 +173,7 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
     if (rest.lte(0)) return;
   }
   const candidates: LotRow[] = await tx.stockLot.findMany({
-    where: { productId: m.productId, warehouseId: m.warehouse.id, remaining: { gt: 0 }, recallId: null },
+    where: { productId: m.productId, warehouseId: m.warehouse.id, remaining: { gt: 0 }, recallId: null, quarantinedAt: null },
     orderBy: [{ expiryDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
     select: { id: true, remaining: true, expiryDate: true, recallId: true, createdAt: true, lotNo: true },
   });

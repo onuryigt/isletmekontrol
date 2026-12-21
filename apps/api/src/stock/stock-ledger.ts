@@ -20,6 +20,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { noticeRecipients } from '../access/notice-access';
+import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { applyLotMovement, LotInput } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 import { assertStockPeriodsOpen } from '../accounting/period-lock';
@@ -193,14 +194,20 @@ export class StockLedger {
     }
 
     // Kritik seviye: şubenin bütün depolarındaki toplam, bu işlemden önce ve sonra.
+    // Eşik şubenin etkin seviyesidir (şubeye özel ezme ?? kart değeri; 0 izlemeyi kapatır).
     const crossings: CriticalCrossing[] = [];
-    for (const n of net.values()) {
+    const falling = [...net.values()].filter((n) => n.delta.isNegative());
+    const overrides = falling.length
+      ? await loadBranchLevels(tx, { productIds: [...new Set(falling.map((n) => n.productId))], branchIds: [...new Set(falling.map((n) => n.branchId))] })
+      : new Map();
+    for (const n of falling) {
       const product = productOf.get(n.productId)!;
-      if (!n.delta.isNegative() || !product.criticalLevel || !product.criticalLevel.gt(0)) continue;
+      const critical = effectiveCritical(overrides, n.branchId, n.productId, product);
+      if (!critical) continue;
       const sum = await tx.stockLevel.aggregate({ where: { productId: n.productId, warehouse: { branchId: n.branchId } }, _sum: { quantity: true } });
       const total = sum._sum.quantity ?? ZERO;
-      if (crossedBelowCritical(total.sub(n.delta), total, product.criticalLevel)) {
-        crossings.push({ branchId: n.branchId, productId: n.productId, productName: product.name, total, critical: product.criticalLevel, unit: product.unit.abbreviation });
+      if (crossedBelowCritical(total.sub(n.delta), total, critical)) {
+        crossings.push({ branchId: n.branchId, productId: n.productId, productName: product.name, total, critical, unit: product.unit.abbreviation });
       }
     }
     await this.notifyCritical(tx, actor.accountId, crossings);

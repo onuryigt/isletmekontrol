@@ -25,6 +25,7 @@ import { deductionDelta, RecipeShape, saleContentHash } from './stock-calc';
 import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches } from './stock-common';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
+import { lotBlockedShortfall } from './stock-lot-blocks';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
 
 const SALE_ACTOR_NAME = 'Satıştan düşüm';
@@ -345,6 +346,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
           inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE' : 'SALE_REVERSAL', quantity: q, businessDate: day, sourceType: 'SALE', sourceId: sale.id, note: sale.receiptNo ? `Fiş ${sale.receiptNo}` : null });
         }
         insufficient = short.size;
+        // Geri çağrılan / karantinadaki parti düşülünce kullanılabilir stoğu yetmeyen hammadde (düşüm engelli partiden yapılmaz).
+        const lotBlocked = (await lotBlockedShortfall(tx, warehouseId, outgoing.filter(([p]) => !short.has(p)))).map((id) => data.products.get(id)?.name ?? '').filter(Boolean);
+        if (lotBlocked.length) t.lines.push({ name: `Parti engeli, kullanılabilir stok yetmedi: ${lotBlocked.join(', ')}`.slice(0, 200), key: null, quantity: 0, status: 'INSUFFICIENT' });
         if (short.size) {
           // Stoğu yetmeyen kartı kullanan satırlar "stok yetersiz" olarak işaretlenir.
           const names = [...short].map((id) => data.products.get(id)?.name ?? '').filter(Boolean);

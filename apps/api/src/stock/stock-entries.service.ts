@@ -9,6 +9,7 @@ import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } f
 import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
+import { syncLotBlocks } from './stock-lot-blocks';
 import { autoLotNo } from './stock-lots';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
@@ -134,6 +135,8 @@ export class StockEntriesService {
         lot: p.product.trackLots ? { lotNo: p.line.lotNo?.trim() || autoLotNo(entryDate, p.index + 1), expiryDate: p.line.expiryDate ? new Date(`${p.line.expiryDate}T00:00:00Z`) : null } : null,
       })),
     );
+    // Satış ekranı parti engeli: yeni stok kullanılabilir miktarı artırmış olabilir.
+    await syncLotBlocks(tx, actor.accountId, { branchIds: [input.branchId] });
     const costs = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, lastCost: true, lastCostAt: true } });
     const costOf = new Map(costs.map((c) => [c.id, c]));
     await tx.stockEntryLine.createMany({
