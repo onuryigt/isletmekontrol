@@ -1052,7 +1052,7 @@ const dict: Dictionary = {
   'Kategorisiz': 'Без категории',
   'Kategoriyi düzenle': 'Изменить категорию',
   'Kategoriyi seçin.': 'Выберите категорию.',
-  'Kaydeden': 'Записал(а)',
+  'Kaydeden': 'Кто записал',
   'Kaydedildi.': 'Сохранено.',
   'Kaydırma önerileri': 'Предложения по переносу',
   'Kayıp': 'Потеря',
