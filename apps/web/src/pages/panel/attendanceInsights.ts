@@ -4,16 +4,17 @@
  */
 import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { addDays, dayKey, fmtLongDay, startOfWeek } from '../../lib/format';
+import { t, tx } from '../../i18n';
 
 export type AttendancePreset = 'today' | 'yesterday' | 'last-7' | 'this-week' | 'last-week' | 'this-month' | 'last-month';
 export const ATTENDANCE_PRESETS: { value: AttendancePreset; label: string }[] = [
-  { value: 'today', label: 'Bugün' },
-  { value: 'yesterday', label: 'Dün' },
-  { value: 'last-7', label: 'Son 7 gün' },
-  { value: 'this-week', label: 'Bu hafta' },
-  { value: 'last-week', label: 'Geçen hafta' },
-  { value: 'this-month', label: 'Bu ay' },
-  { value: 'last-month', label: 'Geçen ay' },
+  { value: 'today', label: tx('Bugün') },
+  { value: 'yesterday', label: tx('Dün') },
+  { value: 'last-7', label: tx('Son 7 gün') },
+  { value: 'this-week', label: tx('Bu hafta') },
+  { value: 'last-week', label: tx('Geçen hafta') },
+  { value: 'this-month', label: tx('Bu ay') },
+  { value: 'last-month', label: tx('Geçen ay') },
 ];
 
 export function attendancePreset(p: AttendancePreset, now = new Date()): { from: string; to: string } {
@@ -78,12 +79,12 @@ export function planStats(list: AttendanceRecord[]): PlanStats {
 
 export type RecordKind = 'ALL' | 'LATE' | 'EARLY' | 'UNPLANNED' | 'MANUAL' | 'MISSING';
 export const RECORD_KINDS: { value: RecordKind; label: string }[] = [
-  { value: 'ALL', label: 'Hepsi' },
-  { value: 'LATE', label: 'Geç giriş' },
-  { value: 'EARLY', label: 'Erken çıkış' },
-  { value: 'UNPLANNED', label: 'Vardiyasız' },
-  { value: 'MANUAL', label: 'Elle / düzeltilen' },
-  { value: 'MISSING', label: 'Çıkış yok' },
+  { value: 'ALL', label: tx('Hepsi') },
+  { value: 'LATE', label: tx('Geç giriş') },
+  { value: 'EARLY', label: tx('Erken çıkış') },
+  { value: 'UNPLANNED', label: tx('Vardiyasız') },
+  { value: 'MANUAL', label: tx('Elle / düzeltilen') },
+  { value: 'MISSING', label: tx('Çıkış yok') },
 ];
 
 const fold = (s: string) => s.toLocaleLowerCase('tr-TR');
@@ -170,10 +171,10 @@ export function personTotals(list: AttendanceRecord[], missed: MissedShift[] = [
 
 /** "12 dk", "1 sa 5 dk" (kısa). */
 export function minutesText(min: number): string {
-  if (min < 60) return `${min} dk`;
+  if (min < 60) return t('{n} dk', { n: min });
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return m ? `${h} sa ${m} dk` : `${h} sa`;
+  return m ? t('{saat} sa {dakika} dk', { saat: h, dakika: m }) : t('{n} sa', { n: h });
 }
 
 /** Kayıtlarda geçen roller (ada göre sıralı): rol süzgecinin seçenekleri. */

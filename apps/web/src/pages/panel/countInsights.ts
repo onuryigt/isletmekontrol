@@ -4,6 +4,7 @@
  */
 import type { CountItemKind, CountSessionView, CountTemplate } from '../../api/types';
 import { addDays, dayKey } from '../../lib/format';
+import { t } from '../../i18n';
 
 const active = (s: CountSessionView) => s.status === 'ACTIVE';
 
@@ -129,5 +130,5 @@ export function filterSessions(sessions: CountSessionView[], q: string): CountSe
 export function flaggedNames(s: CountSessionView, max = 2): string {
   const names = s.entries.filter((e) => e.flagged).map((e) => e.name);
   if (names.length <= max) return names.join(', ');
-  return `${names.slice(0, max).join(', ')} ve ${names.length - max} kalem daha`;
+  return t('{kalemler} ve {n} kalem daha', { kalemler: names.slice(0, max).join(', '), n: names.length - max });
 }

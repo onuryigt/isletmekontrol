@@ -143,7 +143,7 @@ export function AttendancePanelPage() {
         {ATTENDANCE_PRESETS.map((p) => (
           <Chip
             key={p.value}
-            label={p.label}
+            label={translate(p.label)}
             clickable
             aria-pressed={preset === p.value}
             color={preset === p.value ? 'primary' : 'default'}
