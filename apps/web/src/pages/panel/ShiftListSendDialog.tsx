@@ -9,6 +9,8 @@ import { useState } from 'react';
 
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
+import { t } from '../../i18n';
+import { withParts } from './textParts';
 
 export interface ShiftListSendResult {
   people: number;
@@ -20,7 +22,7 @@ export interface ShiftListSendResult {
 
 /** Gönderim sonucunun özeti. */
 export function sendResultText(r: ShiftListSendResult): string {
-  const parts = [`${r.people} kişiye gönderildi`, `${r.emailed} e-posta (PDF ekli)`, `${r.notified} uygulama bildirimi`];
+  const parts = [t('{people} kişiye gönderildi', { people: r.people }), `${r.emailed} e-posta (PDF ekli)`, `${r.notified} uygulama bildirimi`];
   return parts.join(' · ') + '.';
 }
 
@@ -45,28 +47,28 @@ export function ShiftListSendDialog({ range, branchId, onClose }: { range: { fro
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="shift-list-send-title">
-      <DialogTitle id="shift-list-send-title">Vardiya listesini personele gönder</DialogTitle>
+      <DialogTitle id="shift-list-send-title">{t('Vardiya listesini personele gönder')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Typography variant="body2">
-            {range.label} için listede vardiyası olan her kişiye <strong>yalnız kendi vardiyaları</strong> gider: PDF ekli e-posta ve uygulama bildirimi. Başkasının saatini kimse görmez.
+            {withParts(t('{aralik} için listede vardiyası olan her kişiye {kendi} gider: PDF ekli e-posta ve uygulama bildirimi. Başkasının saatini kimse görmez.', { aralik: range.label }), { kendi: <strong>{t('yalnız kendi vardiyaları')}</strong> })}
           </Typography>
-          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} multiline minRows={2} helperText="E-postada ve bildirimde görünür." disabled={busy || !!result} />
+          <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} multiline minRows={2} helperText={t('E-postada ve bildirimde görünür.')} disabled={busy || !!result} />
           <ErrorAlert error={error} />
           {result && (
             <Alert severity={result.failed.length ? 'warning' : 'success'}>
               {sendResultText(result)}
-              {result.noEmail.length > 0 && <div>E-postası olmayan (yalnız bildirim): {result.noEmail.join(', ')}</div>}
-              {result.failed.length > 0 && <div>E-postası gönderilemeyen (bildirim gitti): {result.failed.join(', ')}</div>}
+              {result.noEmail.length > 0 && <div>{t('E-postası olmayan (yalnız bildirim):')} {result.noEmail.join(', ')}</div>}
+              {result.failed.length > 0 && <div>{t('E-postası gönderilemeyen (bildirim gitti):')} {result.failed.join(', ')}</div>}
             </Alert>
           )}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{result ? 'Kapat' : t('Vazgeç')}</Button>
         {!result && (
           <Button variant="contained" startIcon={<SendIcon />} onClick={send} disabled={busy}>
-            {busy ? 'Gönderiliyor…' : 'Gönder'}
+            {busy ? t('Gönderiliyor…') : t('Gönder')}
           </Button>
         )}
       </DialogActions>

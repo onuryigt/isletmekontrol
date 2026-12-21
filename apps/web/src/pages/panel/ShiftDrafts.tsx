@@ -35,6 +35,7 @@ import { addDays, dayKey, fmtDay, shiftTimes, timeOf } from '../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../lib/queries';
 import { issueLabel, type ShownIssue } from '../../lib/shiftIssues';
 import { srOnly } from './srOnly';
+import { t as translate, tx } from '../../i18n';
 
 export interface ShiftDraft {
   id: string;
@@ -62,7 +63,7 @@ export interface DraftIssue {
   message: string;
 }
 
-const EXTRA_ISSUE_LABEL: Record<string, string> = { DAILY_HOURS: 'Günlük süre', WORK_DAY: 'Çalışma günü' };
+const EXTRA_ISSUE_LABEL: Record<string, string> = { DAILY_HOURS: tx('Günlük süre'), WORK_DAY: tx('Çalışma günü') };
 const draftIssueLabel = (i: DraftIssue): string | null => issueLabel({ ...i, kind: i.kind as ShiftIssueKind }) ?? EXTRA_ISSUE_LABEL[i.kind] ?? null;
 
 /** Taslak hücresindeki rozet: en ağır sorun belirler. Sorun yoksa null. */
@@ -73,11 +74,11 @@ export function draftBadge(issues: DraftIssue[] | null | undefined): { tone: 'cr
   const detail = [...blocks, ...warns].map((i) => (draftIssueLabel(i) ? `${draftIssueLabel(i)}: ${i.message}` : i.message)).join(' · ');
   if (blocks.length) {
     const leave = blocks.find((i) => i.kind === 'LEAVE');
-    const text = leave ? 'İzinli' : blocks.some((i) => i.kind === 'OVERLAP') ? 'Çakışma' : blocks.some((i) => i.kind === 'AVAILABILITY') ? 'Müsait değil' : 'Engel';
-    return { tone: 'crit', text, detail: `Onayda yayınlanmaz. ${detail}` };
+    const text = leave ? translate('İzinli') : blocks.some((i) => i.kind === 'OVERLAP') ? translate('Çakışma') : blocks.some((i) => i.kind === 'AVAILABILITY') ? translate('Müsait değil') : 'Engel';
+    return { tone: 'crit', text, detail: translate('Onayda yayınlanmaz. {detail}', { detail }) };
   }
   const onlyAvailability = warns.every((i) => i.kind === 'AVAILABILITY');
-  return { tone: 'warn', text: onlyAvailability ? 'Müsait değil' : warns.length === 1 ? '1 uyarı' : `${warns.length} uyarı`, detail };
+  return { tone: 'warn', text: onlyAvailability ? translate('Müsait değil') : warns.length === 1 ? translate('1 uyarı') : translate('{n} uyarı', { n: warns.length }), detail };
 }
 
 export interface SkippedDraft {
@@ -116,17 +117,17 @@ export function useShiftDrafts(branchId: string | undefined, week: Date, enabled
 
 /** Onay ve kopyalama sonucunu tek cümleyle anlatır. */
 export function approveText(r: ApproveResult): string {
-  if (!r.approved && !r.skipped.length) return 'Onaylanacak taslak yoktu.';
+  if (!r.approved && !r.skipped.length) return translate('Onaylanacak taslak yoktu.');
   const open = r.openShifts ?? 0;
-  const parts = [`${r.approved - open} vardiya yayınlandı`];
-  if (open) parts.push(`${open} açık vardiya yayınlandı`);
-  if (r.people) parts.push(`${r.people} kişiye bildirim gitti`);
-  if (r.skipped.length) parts.push(`${r.skipped.length} taslak engel nedeniyle bekliyor`);
+  const parts = [translate('{n} vardiya yayınlandı', { n: r.approved - open })];
+  if (open) parts.push(translate('{open} açık vardiya yayınlandı', { open }));
+  if (r.people) parts.push(translate('{people} kişiye bildirim gitti', { people: r.people }));
+  if (r.skipped.length) parts.push(translate('{n} taslak engel nedeniyle bekliyor', { n: r.skipped.length }));
   return `${parts.join(', ')}.`;
 }
 
 export function copyText(r: CopyResult): string {
-  return r.skipped.length ? `${r.created} taslak eklendi, ${r.skipped.length} satır atlandı.` : `${r.created} taslak eklendi.`;
+  return r.skipped.length ? translate('{created} taslak eklendi, {atlanan} satır atlandı.', { created: r.created, atlanan: r.skipped.length }) : translate('{created} taslak eklendi.', { created: r.created });
 }
 
 const skippedLine = (s: SkippedDraft) => `${s.personName}, ${fmtDay(s.startsAt)} ${timeOf(s.startsAt)}–${timeOf(s.endsAt)}: ${s.reason}`;
@@ -177,26 +178,26 @@ export function DraftBar({
   return (
     <Card
       component="section"
-      aria-label="Taslak plan"
+      aria-label={translate('Taslak plan')}
       variant="outlined"
       sx={(t) => ({ p: 1.5, mb: 2, borderStyle: draftMode || drafts.length ? 'dashed' : 'solid', bgcolor: draftMode ? dsOf(t).surface2 : undefined, '@media print': { display: 'none' } })}
     >
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} useFlexGap flexWrap="wrap">
-        <FormControlLabel control={<Switch checked={draftMode} onChange={(e) => onDraftMode(e.target.checked)} />} label="Taslak olarak planla" />
+        <FormControlLabel control={<Switch checked={draftMode} onChange={(e) => onDraftMode(e.target.checked)} />} label={translate('Taslak olarak planla')} />
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }} role="status">
-          {drafts.length ? `Bu hafta ${drafts.length} taslak vardiya var. Personel onaylayana kadar görmez.` : draftMode ? 'Eklediğiniz vardiyalar taslak olur; onaylayana kadar personele görünmez.' : 'Taslak yok.'}
+          {drafts.length ? translate('Bu hafta {n} taslak vardiya var. Personel onaylayana kadar görmez.', { n: drafts.length }) : draftMode ? translate('Eklediğiniz vardiyalar taslak olur; onaylayana kadar personele görünmez.') : 'Taslak yok.'}
         </Typography>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
           <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={runCopy} disabled={busy}>
-            Geçen haftayı taslağa kopyala
+            {translate('Geçen haftayı taslağa kopyala')}
           </Button>
           {drafts.length > 0 && (
             <>
               <Button size="small" color="error" onClick={() => setConfirmDiscard(true)} disabled={busy}>
-                Taslakları sil
+                {translate('Taslakları sil')}
               </Button>
               <Button size="small" variant="contained" startIcon={<DoneAllIcon />} onClick={runApprove} disabled={busy}>
-                Tümünü onayla ({drafts.length})
+                {translate('Tümünü onayla ({n})', { n: drafts.length })}
               </Button>
             </>
           )}
@@ -211,22 +212,22 @@ export function DraftBar({
         <Alert severity={result.severity} sx={{ mt: 1 }} onClose={() => setResult(null)}>
           {result.text}
           {result.skipped.length > 0 && (
-            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }} aria-label="Atlanan satırlar">
+            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }} aria-label={translate('Atlanan satırlar')}>
               {result.skipped.slice(0, 8).map((s, i) => (
                 <li key={s.id ?? i}>{skippedLine(s)}</li>
               ))}
-              {result.skipped.length > 8 && <li>ve {result.skipped.length - 8} satır daha</li>}
+              {result.skipped.length > 8 && <li>{translate('ve {n} satır daha', { n: result.skipped.length - 8 })}</li>}
             </Box>
           )}
         </Alert>
       )}
       <Dialog open={confirmDiscard} onClose={() => setConfirmDiscard(false)} aria-labelledby="draft-discard-title">
-        <DialogTitle id="draft-discard-title">Taslaklar silinsin mi?</DialogTitle>
+        <DialogTitle id="draft-discard-title">{translate('Taslaklar silinsin mi?')}</DialogTitle>
         <DialogContent>
-          <Typography>Bu haftadaki {drafts.length} taslak vardiya silinir. Onaylanmış vardiyalar etkilenmez.</Typography>
+          <Typography>{translate('Bu haftadaki {n} taslak vardiya silinir. Onaylanmış vardiyalar etkilenmez.', { n: drafts.length })}</Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmDiscard(false)}>Vazgeç</Button>
+          <Button onClick={() => setConfirmDiscard(false)}>{translate('Vazgeç')}</Button>
           <Button
             color="error"
             variant="contained"
@@ -235,12 +236,12 @@ export function DraftBar({
               discard.mutate(undefined, {
                 onSuccess: (r) => {
                   setConfirmDiscard(false);
-                  setResult({ text: `${r.discarded} taslak silindi.`, skipped: [], severity: 'info' });
+                  setResult({ text: translate('{discarded} taslak silindi.', { discarded: r.discarded }), skipped: [], severity: 'info' });
                 },
               })
             }
           >
-            Sil
+            {translate('Sil')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -260,7 +261,7 @@ export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): v
   const block = (
     <ButtonBase
       onClick={onClick}
-      aria-label={`${draft.personName} ${label} taslağını düzenle`}
+      aria-label={translate('{personName} {label} taslağını düzenle', { personName: draft.personName, label })}
       aria-describedby={badge ? descId : undefined}
       sx={(t) => {
         const ds = dsOf(t);
@@ -284,7 +285,7 @@ export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): v
         {label}
       </Box>
       <Box component="span" sx={{ fontSize: 11, color: 'text.secondary' }}>
-        Taslak
+        {translate('Taslak')}
       </Box>
       {badge && (
         <Box
@@ -353,38 +354,38 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="draft-dialog-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="draft-dialog-title">{d ? 'Taslağı düzenle' : 'Taslak vardiya ekle'}</DialogTitle>
+        <DialogTitle id="draft-dialog-title">{d ? translate('Taslağı düzenle') : 'Taslak vardiya ekle'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
               select
-              label="Kişi"
+              label={translate('Kişi')}
               value={membershipId}
               onChange={(e) => setMember(e.target.value)}
-              helperText={membershipId ? undefined : 'Atanmamış taslak onayda açık vardiya olarak yayınlanır; personel başvurur.'}
+              helperText={membershipId ? undefined : translate('Atanmamış taslak onayda açık vardiya olarak yayınlanır; personel başvurur.')}
               slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
             >
-              <MenuItem value="">Atanmamış (açık vardiya)</MenuItem>
+              <MenuItem value="">{translate('Atanmamış (açık vardiya)')}</MenuItem>
               {people.map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.fullName}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
+            <TextField type="date" label={translate('Gün')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
             <Stack direction="row" spacing={1}>
-              <TextField fullWidth type="time" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
-              <TextField fullWidth type="time" label="Bitiş" value={end} onChange={(e) => setEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
+              <TextField fullWidth type="time" label={translate('Başlangıç')} value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
+              <TextField fullWidth type="time" label={translate('Bitiş')} value={end} onChange={(e) => setEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
             </Stack>
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
             {d?.issues && (
               <>
-                <ShiftIssueBox tone="block" title="Onayda yayınlanmaz" issues={d.issues.filter((i) => i.severity === 'BLOCK') as ShownIssue[]} />
-                <ShiftIssueBox tone="warn" title="Bu taslaktaki uyarılar" issues={d.issues.filter((i) => i.severity === 'WARN') as ShownIssue[]} />
+                <ShiftIssueBox tone="block" title={translate('Onayda yayınlanmaz')} issues={d.issues.filter((i) => i.severity === 'BLOCK') as ShownIssue[]} />
+                <ShiftIssueBox tone="warn" title={translate('Bu taslaktaki uyarılar')} issues={d.issues.filter((i) => i.severity === 'WARN') as ShownIssue[]} />
               </>
             )}
             <Typography variant="caption" color="text.secondary">
-              Taslak, "Tümünü onayla" ile yayınlanana kadar personele görünmez ve bildirim gitmez.
+              {translate('Taslak, "Tümünü onayla" ile yayınlanana kadar personele görünmez ve bildirim gitmez.')}
             </Typography>
             {(save.error || remove.error) && <Alert severity="error">{errorText(save.error ?? remove.error)}</Alert>}
           </Stack>
@@ -392,12 +393,12 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
         <DialogActions>
           {d && (
             <Button color="error" onClick={() => remove.mutate(d.id, { onSuccess: onClose })} disabled={remove.isPending} sx={{ mr: 'auto' }}>
-              Taslağı sil
+              {translate('Taslağı sil')}
             </Button>
           )}
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !day || !start || !end}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

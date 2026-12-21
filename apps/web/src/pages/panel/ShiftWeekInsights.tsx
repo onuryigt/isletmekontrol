@@ -12,17 +12,18 @@ import type { Shift, ShiftWeekSummary, StaffPerson } from '../../api/types';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
-import { dayKey, fmtDate, fmtMoney, fmtPct, LEAVE_TYPE_LABEL, timeOf } from '../../lib/format';
+import { dayKey, fmtDate, fmtMoney, fmtPct, LEAVE_TYPE_LABEL, timeOf, fmtNumber } from '../../lib/format';
 import { Bar, Row, SimpleTable } from './SalesInsights';
+import { t as translate, tx, currentLocale } from '../../i18n';
 
 export type WeekSummary = ShiftWeekSummary;
 type Leave = ShiftWeekSummary['leaves'][number];
 
-const WEEKDAY_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const WEEKDAY_SHORT = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 const hh = (h: number) => String(h).padStart(2, '0');
 
 /** "7,5 sa" */
-export const minutesText = (m: number) => `${(Math.round((m / 60) * 10) / 10).toLocaleString('tr-TR')} sa`;
+export const minutesText = (m: number) => translate('{saat} sa', { saat: fmtNumber(Math.round((m / 60) * 10) / 10, 1) });
 
 /** Kişinin o günkü hafta tatili ya da resmi tatili (40. aşama). */
 export function offDayOn(summary: WeekSummary | undefined, membershipId: string, day: string) {
@@ -38,13 +39,13 @@ export function leaveOn(summary: WeekSummary | undefined, membershipId: string, 
 export function LeaveBadge({ leave }: { leave: Leave }) {
   const approved = leave.status === 'APPROVED';
   const hours = leave.startTime && leave.endTime ? ` ${leave.startTime}–${leave.endTime}` : '';
-  const paid = leave.paid === undefined ? '' : leave.paid ? ' · ücretli' : ' · ücretsiz';
+  const paid = leave.paid === undefined ? '' : leave.paid ? translate(' · ücretli') : translate(' · ücretsiz');
   return (
     <Chip
       size="small"
       variant={approved ? 'filled' : 'outlined'}
-      label={`${approved ? 'İzinli' : 'İzin talebi'}${hours}`}
-      title={`${LEAVE_TYPE_LABEL[leave.type]}${paid} · ${fmtDate(leave.startDate)}${leave.endDate !== leave.startDate ? ` – ${fmtDate(leave.endDate)}` : ''}${leave.assigned ? ' · yönetici atadı' : ''}${approved ? '' : ' · onay bekliyor'}`}
+      label={`${approved ? translate('İzinli') : translate('İzin talebi')}${hours}`}
+      title={`${translate(LEAVE_TYPE_LABEL[leave.type])}${paid} · ${fmtDate(leave.startDate)}${leave.endDate !== leave.startDate ? ` – ${fmtDate(leave.endDate)}` : ''}${leave.assigned ? translate(' · yönetici atadı') : ''}${approved ? '' : translate(' · onay bekliyor')}`}
       sx={{ height: 20, fontSize: 11, fontWeight: 600 }}
     />
   );
@@ -57,39 +58,39 @@ export function WeekTiles({ summary }: { summary: WeekSummary }) {
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 'grow' }}>
-        <StatTile label="Planlı saat" value={minutesText(t.plannedMinutes)} note={`${summary.people.filter((p) => p.shiftCount > 0).length} kişi`} />
+        <StatTile label={translate('Planlı saat')} value={minutesText(t.plannedMinutes)} note={translate('{n} kişi', { n: summary.people.filter((p) => p.shiftCount > 0).length })} />
       </Grid>
       {summary.costVisible && (
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile
-            label="Planlanan maliyet"
+            label={translate('Planlanan maliyet')}
             value={fmtMoney(t.plannedCost ?? 0)}
-            note={summary.missingRates.length ? `${summary.missingRates.length} kişinin ücreti yok` : 'tanımlı ücretlerle'}
+            note={summary.missingRates.length ? translate('{n} kişinin ücreti yok', { n: summary.missingRates.length }) : translate('tanımlı ücretlerle')}
           />
         </Grid>
       )}
       {summary.salesVisible && (
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile
-            label="Beklenen ciro"
+            label={translate('Beklenen ciro')}
             value={t.expectedNet === null ? '–' : fmtMoney(t.expectedNet)}
-            note={t.expectedNet === null ? 'geçmiş satış yok' : `son ${summary.lookbackWeeks} haftanın aynı günleri`}
+            note={t.expectedNet === null ? translate('geçmiş satış yok') : translate('son {lookbackWeeks} haftanın aynı günleri', { lookbackWeeks: summary.lookbackWeeks })}
           />
         </Grid>
       )}
       {summary.costVisible && summary.salesVisible && (
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label="Maliyet / ciro" value={t.ratio === null ? '–' : fmtPct(t.ratio)} note="planlanan maliyet, beklenen ciroya göre" />
+          <StatTile label={translate('Maliyet / ciro')} value={t.ratio === null ? '–' : fmtPct(t.ratio)} note={translate('planlanan maliyet, beklenen ciroya göre')} />
         </Grid>
       )}
       {limitText && (
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile
-            label={`${limitText} sınırını aşan`}
+            label={translate('{limitText} sınırını aşan', { limitText })}
             value={t.overLimit}
             trend={t.overLimit ? 'bad' : 'good'}
             change={t.overLimit ? 'fazla mesai' : undefined}
-            note={t.overLimit ? undefined : 'kimse aşmıyor'}
+            note={t.overLimit ? undefined : translate('kimse aşmıyor')}
           />
         </Grid>
       )}
@@ -105,8 +106,7 @@ export function WeekAlerts({ summary }: { summary: WeekSummary }) {
     <>
       {over.length > 0 && summary.weeklyLimitMinutes !== null && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Haftalık {minutesText(summary.weeklyLimitMinutes)} sınırını aşan plan:{' '}
-          {over.map((p) => `${p.personName} ${minutesText(p.weekMinutes)}`).join(', ')}. Aşan süre fazla mesai sayılır.
+          {translate('Haftalık {sinir} sınırını aşan plan: {kisiler}. Aşan süre fazla mesai sayılır.', { sinir: minutesText(summary.weeklyLimitMinutes), kisiler: over.map((p) => `${p.personName} ${minutesText(p.weekMinutes)}`).join(', ') })}
         </Alert>
       )}
       {summary.costVisible && summary.missingRates.length > 0 && (
@@ -115,11 +115,11 @@ export function WeekAlerts({ summary }: { summary: WeekSummary }) {
           sx={{ mb: 2 }}
           action={
             <Button color="inherit" size="small" onClick={() => navigate('/panel/kisiler')}>
-              Ücret gir
+              {translate('Ücret gir')}
             </Button>
           }
         >
-          Ücreti girilmediği için maliyete katılmayanlar: {summary.missingRates.map((p) => p.personName).join(', ')}.
+          {translate('Ücreti girilmediği için maliyete katılmayanlar: {kisiler}.', { kisiler: summary.missingRates.map((p) => p.personName).join(', ') })}
         </Alert>
       )}
     </>
@@ -156,7 +156,7 @@ export function coverageRows(day: WeekSummary['days'][number]): HourRow[] {
   return rows;
 }
 
-const STATUS_TEXT = { critical: 'Kimse yok', behind: 'Yoğun, kişi az', info: 'Satış beklenmiyor' } as const;
+const STATUS_TEXT = { critical: tx('Kimse yok'), behind: tx('Yoğun, kişi az'), info: tx('Satış beklenmiyor') } as const;
 
 /** Saat saat kapsama: plandaki kişi sayısı beklenen yoğunlukla yan yana. */
 export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; initialDay?: string }) {
@@ -178,11 +178,11 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
 
   return (
     <SectionCard
-      title="Saat saat kapsama"
+      title={translate('Saat saat kapsama')}
       subtitle={
         withSales
-          ? `Plandaki kişi sayısı, son ${summary.lookbackWeeks} haftanın aynı gününe göre beklenen ciroyla yan yana (${day.basisDays} gün).`
-          : 'Her saatte en az yarım saat işte olan kişi sayısı.'
+          ? translate('Plandaki kişi sayısı, son {lookbackWeeks} haftanın aynı gününe göre beklenen ciroyla yan yana ({basisDays} gün).', { lookbackWeeks: summary.lookbackWeeks, basisDays: day.basisDays })
+          : translate('Her saatte en az yarım saat işte olan kişi sayısı.')
       }
     >
       <ToggleButtonGroup
@@ -190,12 +190,12 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
         size="small"
         value={date}
         onChange={(_, v) => v && setDate(v)}
-        aria-label="Gün seç"
+        aria-label={translate('Gün seç')}
         sx={{ mb: 2, flexWrap: 'wrap' }}
       >
         {summary.days.map((d, i) => (
           <ToggleButton key={d.date} value={d.date} aria-label={fmtDate(d.date)}>
-            {WEEKDAY_SHORT[i]} {Number(d.date.slice(8))}
+            {translate(WEEKDAY_SHORT[i])} {Number(d.date.slice(8))}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
@@ -203,16 +203,16 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
         <Alert severity={flagged.some((r) => r.status === 'critical') ? 'warning' : 'info'} icon={false} sx={{ mb: 2 }}>
           {flagged
             .slice(0, 4)
-            .map((r) => `${hh(r.hour)}:00 ${STATUS_TEXT[r.status as 'critical' | 'behind'].toLocaleLowerCase('tr')}`)
+            .map((r) => `${hh(r.hour)}:00 ${translate(STATUS_TEXT[r.status as 'critical' | 'behind']).toLocaleLowerCase(currentLocale())}`)
             .join(', ')}
-          {flagged.length > 4 ? ` ve ${flagged.length - 4} saat daha` : ''}.
+          {flagged.length > 4 ? translate(' ve {n} saat daha', { n: flagged.length - 4 }) : ''}.
         </Alert>
       )}
       <SimpleTable
-        label="Saat saat kapsama"
+        label={translate('Saat saat kapsama')}
         empty={rows.length === 0}
-        emptyText="Bu gün için vardiya ya da geçmiş satış yok."
-        head={withSales ? ['Saat', 'Planlı kişi', 'Beklenen ciro', '', 'Kişi başı', 'Durum'] : ['Saat', 'Planlı kişi']}
+        emptyText={translate('Bu gün için vardiya ya da geçmiş satış yok.')}
+        head={withSales ? ['Saat', translate('Planlı kişi'), 'Beklenen ciro', '', translate('Kişi başı'), 'Durum'] : ['Saat', translate('Planlı kişi')]}
       >
         {rows.map((r) => (
           <Row
@@ -225,7 +225,7 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
                     r.expected === null ? '–' : fmtMoney(r.expected),
                     <Bar key="b" value={r.expected ?? 0} max={maxExpected} width={120} />,
                     r.perHead === null ? '–' : fmtMoney(r.perHead),
-                    r.status ? <StatusBadge key="s" status={r.status} label={STATUS_TEXT[r.status]} /> : '',
+                    r.status ? <StatusBadge key="s" status={r.status} label={translate(STATUS_TEXT[r.status])} /> : '',
                   ]
                 : [`${hh(r.hour)}:00–${hh(r.hour + 1)}:00`, r.people]
             }
@@ -240,18 +240,18 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
 export function shiftsCsv(shifts: Shift[], people: StaffPerson[], summary?: WeekSummary): string {
   const role = new Map(people.map((p) => [p.membershipId, p.roleName]));
   const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const lines = [['Kişi', 'Görev', 'Gün', 'Başlangıç', 'Bitiş', 'Saat', 'Not'].join(';')];
+  const lines = [[translate('Kişi'), translate('Görev'), translate('Gün'), translate('Başlangıç'), translate('Bitiş'), 'Saat', 'Not'].join(';')];
   const sorted = [...shifts].sort((a, b) => a.personName.localeCompare(b.personName, 'tr') || a.startsAt.localeCompare(b.startsAt));
   for (const s of sorted) {
     const hours = (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 3_600_000;
     lines.push(
-      [s.personName, role.get(s.membershipId) ?? '', fmtDate(dayKey(new Date(s.startsAt))), timeOf(s.startsAt), timeOf(s.endsAt), hours.toLocaleString('tr-TR'), s.note ?? '']
+      [s.personName, role.get(s.membershipId) ?? '', fmtDate(dayKey(new Date(s.startsAt))), timeOf(s.startsAt), timeOf(s.endsAt), hours.toLocaleString(currentLocale()), s.note ?? '']
         .map(esc)
         .join(';'),
     );
   }
   for (const l of summary?.leaves ?? []) {
-    lines.push([l.personName, role.get(l.membershipId) ?? '', l.days.map((d) => fmtDate(d)).join(', '), '', '', '', `${LEAVE_TYPE_LABEL[l.type]}${l.status === 'PENDING' ? ' (onay bekliyor)' : ''}`].map(esc).join(';'));
+    lines.push([l.personName, role.get(l.membershipId) ?? '', l.days.map((d) => fmtDate(d)).join(', '), '', '', '', `${translate(LEAVE_TYPE_LABEL[l.type])}${l.status === 'PENDING' ? translate(' (onay bekliyor)') : ''}`].map(esc).join(';'));
   }
   return `﻿${lines.join('\n')}\n`;
 }
@@ -263,13 +263,13 @@ export function downloadShiftsCsv(shifts: Shift[], people: StaffPerson[], weekSt
 
 /** Kişi satırındaki haftalık saat: sınırı aşan uyarı tonunda. */
 export function PersonHours({ hours, person, limitMinutes }: { hours: number; person?: WeekSummary['people'][number]; limitMinutes: number | null }) {
-  const own = `${(Math.round(hours * 10) / 10).toLocaleString('tr-TR')} sa`;
-  const other = person && person.weekMinutes !== person.branchMinutes ? ` (tüm şubeler ${minutesText(person.weekMinutes)})` : '';
+  const own = translate('{saat} sa', { saat: fmtNumber(Math.round(hours * 10) / 10, 1) });
+  const other = person && person.weekMinutes !== person.branchMinutes ? translate(' (tüm şubeler {saat})', { saat: minutesText(person.weekMinutes) }) : '';
   if (person?.overLimit && limitMinutes !== null) {
     return (
-      <Box component="span" sx={(t) => ({ color: dsOf(t).crit, fontWeight: 600 })} title={`Haftalık sınır ${minutesText(limitMinutes)}; aşan süre fazla mesai sayılır.`}>
+      <Box component="span" sx={(t) => ({ color: dsOf(t).crit, fontWeight: 600 })} title={translate('Haftalık sınır {sinir}; aşan süre fazla mesai sayılır.', { sinir: minutesText(limitMinutes) })}>
         {own}
-        {other} · sınır aşıldı
+        {other} {translate('· sınır aşıldı')}
       </Box>
     );
   }

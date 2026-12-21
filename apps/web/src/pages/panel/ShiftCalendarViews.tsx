@@ -49,7 +49,7 @@ import type { Shift, ShiftWeekSummary, StaffPerson } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { dsOf } from '../../design/ds';
 import { availabilityWarning } from '../../lib/availability';
-import { addDays, dayKey, fmtLongDay, LEAVE_TYPE_LABEL, startOfWeek, timeOf } from '../../lib/format';
+import { addDays, dayKey, fmtLongDay, LEAVE_TYPE_LABEL, startOfWeek, timeOf, fmtNumber } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useAccountQuery, useBranches, useBranchStaff, useBusinesses, useShifts, useShiftWeekSummary } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -60,6 +60,7 @@ import type { Editing } from './ShiftPlanPage';
 import { srOnly } from './srOnly';
 import { LeaveBadge } from './ShiftWeekInsights';
 import { columnStripes } from '../../design/tokens';
+import { t as translate, tx, dateFormat } from '../../i18n';
 
 // ---------------------------------------------------------------------------
 // Görünüm seçimi (adres çubuğunda)
@@ -109,13 +110,13 @@ export function PlanViewSwitch({ value, onChange }: { value: PlanView; onChange(
       exclusive
       size="small"
       value={value}
-      aria-label="Görünüm"
+      aria-label={translate('Görünüm')}
       onChange={(_, v: PlanView | null) => v && v !== value && onChange(v)}
       sx={{ '@media print': { display: 'none' } }}
     >
-      <ToggleButton value="ay">Ay</ToggleButton>
-      <ToggleButton value="hafta">Hafta</ToggleButton>
-      <ToggleButton value="gun">Gün</ToggleButton>
+      <ToggleButton value="ay">{translate('Ay')}</ToggleButton>
+      <ToggleButton value="hafta">{translate('Hafta')}</ToggleButton>
+      <ToggleButton value="gun">{translate('Gün')}</ToggleButton>
     </ToggleButtonGroup>
   );
 }
@@ -127,9 +128,9 @@ export function PlanViewSwitch({ value, onChange }: { value: PlanView; onChange(
 const hoursOf = (s: { startsAt: string; endsAt: string }) => (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 3_600_000;
 
 /** "7,5 sa" */
-export const fmtHours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('tr-TR')} sa`;
+export const fmtHours = (h: number) => translate('{saat} sa', { saat: fmtNumber(Math.round(h * 10) / 10, 1) });
 
-const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+const monthFmt = { format: (d: Date | number) => dateFormat({ month: 'long', year: 'numeric' }).format(d) };
 /** "Aralık 2026" */
 export const fmtMonth = (d: Date) => monthFmt.format(d);
 
@@ -209,15 +210,15 @@ export function dayExtras(day: string, summaries: (ShiftWeekSummary | undefined)
 
 /** Ay görünümünde gün hücresinin ekran okuyucu metni. */
 export function dayCellLabel(d: Date, t: DayTotals | undefined, x: DayExtras, drafts = 0): string {
-  const parts = [t?.count ? `${t.count} vardiya, ${t.people} kişi, ${fmtHours(t.hours)}` : 'plan yok'];
+  const parts = [t?.count ? translate('{count} vardiya, {people} kişi, {fmtHours}', { count: t.count, people: t.people, fmtHours: fmtHours(t.hours) }) : 'plan yok'];
   if (drafts) parts.push(`${drafts} taslak`);
   const approved = x.leaves.filter((l) => l.status === 'APPROVED').length;
   const pending = x.leaves.length - approved;
-  if (approved) parts.push(`${approved} kişi izinli`);
+  if (approved) parts.push(translate('{approved} kişi izinli', { approved }));
   if (pending) parts.push(`${pending} izin talebi`);
   if (x.holiday) parts.push(x.holiday);
   if (x.gaps.length) parts.push('kadro eksik');
-  return `${fmtLongDay(d)}: ${parts.join(', ')}. Günü aç`;
+  return translate('{gun}: {ozet}. Günü aç', { gun: fmtLongDay(d), ozet: parts.join(', ') });
 }
 
 export interface TimelineBlock {
@@ -355,8 +356,8 @@ export function ShiftCalendarPage({ plan, ShiftDialog }: { plan: PlanViewState; 
   return (
     <>
       <PageHeader
-        title="Vardiya planı"
-        subtitle={plan.view === 'ay' ? 'Aylık takvim: her günün vardiya, kişi ve saat özeti.' : 'Günün zaman çizelgesi: kim hangi saatte çalışıyor.'}
+        title={translate('Vardiya planı')}
+        subtitle={plan.view === 'ay' ? translate('Aylık takvim: her günün vardiya, kişi ve saat özeti.') : translate('Günün zaman çizelgesi: kim hangi saatte çalışıyor.')}
       />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
         {(branches.data?.length ?? 0) > 0 && <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />}
@@ -366,7 +367,7 @@ export function ShiftCalendarPage({ plan, ShiftDialog }: { plan: PlanViewState; 
       {branches.isPending ? (
         <Loading />
       ) : !branchId ? (
-        <EmptyState title="Şube yok" text="Vardiya planlamak için önce bir şube ekleyin." />
+        <EmptyState title={translate('Şube yok')} text={translate('Vardiya planlamak için önce bir şube ekleyin.')} />
       ) : plan.view === 'ay' ? (
         <ShiftMonthView
           branchId={branchId}
@@ -413,7 +414,7 @@ function NavBar({ label, prev, next, onPrev, onNext, onToday, today }: { label: 
 // Ay görünümü
 // ---------------------------------------------------------------------------
 
-const WEEKDAY_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const WEEKDAY_SHORT = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 
 export function ShiftMonthView({
   branchId,
@@ -453,7 +454,7 @@ export function ShiftMonthView({
   const gapDays = canManage ? inMonth.filter((d) => dayExtras(dayKey(d), extras.summaries, extras.gaps).gaps.length > 0).length : 0;
   const monthDrafts = (drafts.data ?? []).filter((x) => new Date(x.startsAt).getMonth() === month);
   const draftDays = inMonth.filter((d) => draftTotals.get(dayKey(d))?.count).length;
-  const draftText = monthDrafts.length ? ` ${monthDrafts.length} taslak vardiya ${draftDays} günde onay bekliyor.` : '';
+  const draftText = monthDrafts.length ? translate(' {n} taslak vardiya {draftDays} günde onay bekliyor.', { n: monthDrafts.length, draftDays }) : '';
 
   const go = (n: number) => onDate(new Date(date.getFullYear(), date.getMonth() + n, 1));
   const cells = (compact ? inMonth : grid).map((d) => {
@@ -462,22 +463,22 @@ export function ShiftMonthView({
   });
 
   return (
-    <Box component="section" aria-label="Aylık vardiya takvimi">
-      <NavBar label={fmtMonth(date)} prev="Önceki ay" next="Sonraki ay" onPrev={() => go(-1)} onNext={() => go(1)} onToday={() => onDate(new Date())} today="Bu ay" />
+    <Box component="section" aria-label={translate('Aylık vardiya takvimi')}>
+      <NavBar label={fmtMonth(date)} prev={translate('Önceki ay')} next="Sonraki ay" onPrev={() => go(-1)} onNext={() => go(1)} onToday={() => onDate(new Date())} today="Bu ay" />
       <ErrorAlert error={shifts.error ?? extras.error ?? drafts.error} />
       {shifts.isPending ? (
-        <Loading label="Ay yükleniyor" />
+        <Loading label={translate('Ay yükleniyor')} />
       ) : shifts.error ? null : (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }} role="status" data-testid="month-totals">
             {monthShifts.length
-              ? `Bu ay ${monthShifts.length} vardiya · ${monthPeople} kişi · ${fmtHours(monthHours)}. ${emptyDays ? `${emptyDays} günde plan yok.` : 'Her günde plan var.'}${gapDays ? ` ${gapDays} günde kadro eksik.` : ''}${draftText}`
+              ? translate('Bu ay {n} vardiya · {monthPeople} kişi · {saat}.', { n: monthShifts.length, monthPeople, saat: fmtHours(monthHours) }) + ' ' + (emptyDays ? translate('{n} günde plan yok.', { n: emptyDays }) : translate('Her günde plan var.')) + (gapDays ? translate(' {n} günde kadro eksik.', { n: gapDays }) : '') + draftText
               : monthDrafts.length
-                ? `Bu ay yayınlanmış vardiya yok.${draftText}`
-                : 'Bu ay için henüz vardiya yazılmadı. Bir güne tıklayıp gün görünümünden ya da haftalık ızgaradan plan yapabilirsiniz.'}
+                ? translate('Bu ay yayınlanmış vardiya yok.{draftText}', { draftText })
+                : translate('Bu ay için henüz vardiya yazılmadı. Bir güne tıklayıp gün görünümünden ya da haftalık ızgaradan plan yapabilirsiniz.')}
           </Typography>
           {compact ? (
-            <Card component="ul" aria-label="Ayın günleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Card component="ul" aria-label={translate('Ayın günleri')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {cells.map((c) => (
                 <Box component="li" key={c.k} sx={(t) => ({ borderTop: `1px solid ${dsOf(t).line}`, '&:first-of-type': { borderTop: 0 } })}>
                   <ButtonBase
@@ -501,7 +502,7 @@ export function ShiftMonthView({
                         {c.d.getDate()}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {WEEKDAY_SHORT[(c.d.getDay() + 6) % 7]}
+                        {translate(WEEKDAY_SHORT[(c.d.getDay() + 6) % 7])}
                       </Typography>
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -514,7 +515,7 @@ export function ShiftMonthView({
             </Card>
           ) : (
             <Card variant="outlined" sx={{ overflow: 'hidden' }}>
-              <Box role="grid" aria-label={`${fmtMonth(date)} takvimi`} aria-readonly="true">
+              <Box role="grid" aria-label={translate('{fmtMonth} takvimi', { fmtMonth: fmtMonth(date) })} aria-readonly="true">
                 <Box role="row" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
                   {WEEKDAY_SHORT.map((w) => (
                     <Box key={w} role="columnheader" sx={(t) => ({ px: 1, py: 0.75, fontSize: 12, fontWeight: 600, color: 'text.secondary', borderBottom: `1px solid ${dsOf(t).line}` })}>
@@ -572,16 +573,16 @@ function DaySummaryText({ t }: { t: DayTotals | undefined }) {
   if (!t?.count)
     return (
       <Typography component="span" variant="caption" color="text.disabled">
-        Plan yok
+        {translate('Plan yok')}
       </Typography>
     );
   return (
     <Box component="span" sx={{ display: 'block', lineHeight: 1.25 }}>
       <Typography component="span" variant="caption" sx={{ display: 'block', fontWeight: 600 }}>
-        {t.count} vardiya
+        {translate('{n} vardiya', { n: t.count })}
       </Typography>
       <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-        {t.people} kişi · {fmtHours(t.hours)}
+        {translate('{n} kişi · {saat}', { n: t.people, saat: fmtHours(t.hours) })}
       </Typography>
     </Box>
   );
@@ -595,20 +596,20 @@ function DayBadges({ x, drafts = 0 }: { x: DayExtras; drafts?: number }) {
   return (
     <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.25 }}>
       {x.holiday && <Chip size="small" label={x.holiday} sx={chip} />}
-      {drafts > 0 && <Chip size="small" variant="outlined" label={`${drafts} taslak`} sx={{ ...chip, borderStyle: 'dashed' }} />}
+      {drafts > 0 && <Chip size="small" variant="outlined" label={translate('{drafts} taslak', { drafts })} sx={{ ...chip, borderStyle: 'dashed' }} />}
       {approved.length > 0 && (
         <Tooltip title={approved.map((l) => `${l.personName} (${LEAVE_TYPE_LABEL[l.type]})`).join(', ')}>
-          <Chip size="small" label={`${approved.length} izinli`} sx={chip} />
+          <Chip size="small" label={translate('{n} izinli', { n: approved.length })} sx={chip} />
         </Tooltip>
       )}
       {pending.length > 0 && (
         <Tooltip title={pending.map((l) => l.personName).join(', ')}>
-          <Chip size="small" variant="outlined" label={`${pending.length} izin talebi`} sx={chip} />
+          <Chip size="small" variant="outlined" label={translate('{n} izin talebi', { n: pending.length })} sx={chip} />
         </Tooltip>
       )}
       {x.gaps.length > 0 && (
         <Tooltip title={x.gaps.map((g) => g.message).join(' · ')}>
-          <Chip size="small" color="warning" icon={<WarningIcon aria-hidden />} label="Kadro eksik" sx={chip} />
+          <Chip size="small" color="warning" icon={<WarningIcon aria-hidden />} label={translate('Kadro eksik')} sx={chip} />
         </Tooltip>
       )}
     </Stack>
@@ -675,21 +676,21 @@ export function ShiftDayView({
   const conflicts = timeline.rows.filter((r) => r.blocks.some((b) => b.overlap) || (leaveOf(r.membershipId)?.status === 'APPROVED' && !leaveOf(r.membershipId)?.startTime)).length;
 
   return (
-    <Box component="section" aria-label="Günlük vardiya çizelgesi">
-      <NavBar label={fmtLongDay(date)} prev="Önceki gün" next="Sonraki gün" onPrev={() => onDate(addDays(date, -1))} onNext={() => onDate(addDays(date, 1))} onToday={() => onDate(new Date())} today="Bugün" />
+    <Box component="section" aria-label={translate('Günlük vardiya çizelgesi')}>
+      <NavBar label={fmtLongDay(date)} prev={translate('Önceki gün')} next={translate('Sonraki gün')} onPrev={() => onDate(addDays(date, -1))} onNext={() => onDate(addDays(date, 1))} onToday={() => onDate(new Date())} today={translate('Bugün')} />
       <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
         {editable && (
           <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => addShift()} disabled={!people.length}>
-            Vardiya ekle
+            {translate('Vardiya ekle')}
           </Button>
         )}
         {canManage && (
           <Button size="small" variant="outlined" onClick={() => setDraftEditing({ day: key, membershipId: people[0]?.membershipId ?? '' })} disabled={!people.length}>
-            Taslak ekle
+            {translate('Taslak ekle')}
           </Button>
         )}
         <Button size="small" variant="outlined" onClick={() => onOpenWeek(date)}>
-          Haftada düzenle
+          {translate('Haftada düzenle')}
         </Button>
       </Stack>
       <ErrorAlert error={shifts.error ?? drafts.error} />
@@ -699,15 +700,15 @@ export function ShiftDayView({
         </Alert>
       )}
       {shifts.isPending ? (
-        <Loading label="Gün yükleniyor" />
+        <Loading label={translate('Gün yükleniyor')} />
       ) : shifts.error ? null : timeline.rows.length === 0 ? (
         <>
           <EmptyState
-            title="Bu gün plan yok"
-            text={editable ? 'Bu güne henüz vardiya yazılmadı. Buradan ekleyebilir ya da haftalık ızgarada planlayabilirsiniz.' : 'Bu güne henüz vardiya yazılmadı. Haftalık ızgaradan ekleyebilirsiniz.'}
+            title={translate('Bu gün plan yok')}
+            text={editable ? translate('Bu güne henüz vardiya yazılmadı. Buradan ekleyebilir ya da haftalık ızgarada planlayabilirsiniz.') : translate('Bu güne henüz vardiya yazılmadı. Haftalık ızgaradan ekleyebilirsiniz.')}
             action={
               <Button variant={editable ? 'outlined' : 'contained'} onClick={() => onOpenWeek(date)}>
-                Haftaya git
+                {translate('Haftaya git')}
               </Button>
             }
           />
@@ -717,11 +718,11 @@ export function ShiftDayView({
       ) : (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }} role="status" data-testid="day-totals">
-            {timeline.totals.count} vardiya · {timeline.totals.people} kişi · {fmtHours(timeline.totals.hours)}
-            {conflicts ? ` · ${conflicts} kişide çakışma ya da izin var` : ''}
+            {translate('{vardiya} vardiya · {kisi} kişi · {saat}', { vardiya: timeline.totals.count, kisi: timeline.totals.people, saat: fmtHours(timeline.totals.hours) })}
+            {conflicts ? translate(' · {conflicts} kişide çakışma ya da izin var', { conflicts }) : ''}
           </Typography>
           <Card variant="outlined" sx={{ mb: 2, overflowX: 'auto' }}>
-            <Box sx={{ minWidth: 560 }} role="img" aria-label={`Zaman çizelgesi, ${pad(timeline.startHour)}:00 ile ${pad(timeline.endHour % 24)}:00 arası`}>
+            <Box sx={{ minWidth: 560 }} role="img" aria-label={translate('Zaman çizelgesi, {baslangic}:00 ile {bitis}:00 arası', { baslangic: pad(timeline.startHour), bitis: pad(timeline.endHour % 24) })}>
               <Box sx={{ display: 'flex', alignItems: 'flex-end' }}>
                 <Box sx={{ width: 140, flexShrink: 0 }} />
                 <Box sx={{ position: 'relative', flex: 1, height: 22 }}>
@@ -759,7 +760,7 @@ export function ShiftDayView({
                     {r.blocks.map((b) => {
                       const tone = b.overlap ? 'crit' : b.availability ? 'warn' : 'plain';
                       return (
-                        <Tooltip key={b.shift.id} title={editable ? `${blockTitle(b)} · Düzenlemek için tıklayın` : blockTitle(b)}>
+                        <Tooltip key={b.shift.id} title={editable ? translate('{blockTitle} · Düzenlemek için tıklayın', { blockTitle: blockTitle(b) }) : blockTitle(b)}>
                           <Box
                             // Fareyle kısa yol; klavye ve ekran okuyucu için aynı iş aşağıdaki tablodaki düğmede.
                             onClick={editable ? () => editShift(b.shift) : undefined}
@@ -803,7 +804,7 @@ export function ShiftDayView({
               <Box sx={(t) => ({ display: 'flex', alignItems: 'center', borderTop: `1px solid ${dsOf(t).line2}` })}>
                 <Box sx={{ width: 140, flexShrink: 0, px: 1, py: 0.5 }}>
                   <Typography variant="caption" color="text.secondary">
-                    Çalışan kişi
+                    {translate('Çalışan kişi')}
                   </Typography>
                 </Box>
                 <Box sx={{ flex: 1, display: 'grid', gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))` }}>
@@ -817,17 +818,17 @@ export function ShiftDayView({
             </Box>
           </Card>
           <TableContainer component={Card} variant="outlined">
-            <Table size="small" aria-label="Günün vardiyaları">
+            <Table size="small" aria-label={translate('Günün vardiyaları')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kişi</TableCell>
-                  <TableCell>Saat</TableCell>
-                  <TableCell>Süre</TableCell>
-                  <TableCell>Durum</TableCell>
+                  <TableCell>{translate('Kişi')}</TableCell>
+                  <TableCell>{translate('Saat')}</TableCell>
+                  <TableCell>{translate('Süre')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
                   {editable && (
                     <TableCell align="right">
                       <Box component="span" sx={srOnly}>
-                        İşlem
+                        {translate('İşlem')}
                       </Box>
                     </TableCell>
                   )}
@@ -852,17 +853,17 @@ export function ShiftDayView({
                         </TableCell>
                         <TableCell sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                           {timeOf(b.shift.startsAt)}–{timeOf(b.shift.endsAt)}
-                          {b.after ? ' (ertesi gün)' : b.before ? ' (önceki günden)' : ''}
+                          {b.after ? translate(' (ertesi gün)') : b.before ? translate(' (önceki günden)') : ''}
                         </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtHours(hoursOf(b.shift))}</TableCell>
                         <TableCell>
                           <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" alignItems="center">
-                            {b.overlap && <Chip size="small" color="error" label="Çakışma" sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />}
+                            {b.overlap && <Chip size="small" color="error" label={translate('Çakışma')} sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />}
                             {leave && <LeaveBadge leave={leave} />}
-                            {!leave && off && <Chip size="small" variant="outlined" label={off.reason === 'HOLIDAY' ? off.name || 'Resmî tatil' : 'Hafta tatili'} sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />}
+                            {!leave && off && <Chip size="small" variant="outlined" label={off.reason === 'HOLIDAY' ? off.name || translate('Resmî tatil') : translate('Hafta tatili')} sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />}
                             {b.availability && (
                               <Tooltip title={b.availability}>
-                                <Chip size="small" color="warning" label="Müsaitlik dışı" sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />
+                                <Chip size="small" color="warning" label={translate('Müsaitlik dışı')} sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />
                               </Tooltip>
                             )}
                             {b.shift.note && (
@@ -879,8 +880,8 @@ export function ShiftDayView({
                         </TableCell>
                         {editable && (
                           <TableCell align="right" sx={{ '@media print': { display: 'none' } }}>
-                            <Tooltip title="Düzenle">
-                              <IconButton size="small" aria-label={`${r.personName} ${timeOf(b.shift.startsAt)}–${timeOf(b.shift.endsAt)} vardiyasını düzenle`} onClick={() => editShift(b.shift)}>
+                            <Tooltip title={translate('Düzenle')}>
+                              <IconButton size="small" aria-label={translate('{personName} {baslangic}–{bitis} vardiyasını düzenle', { personName: r.personName, baslangic: timeOf(b.shift.startsAt), bitis: timeOf(b.shift.endsAt) })} onClick={() => editShift(b.shift)}>
                                 <EditIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
@@ -918,9 +919,9 @@ export function ShiftDayView({
 function DayDrafts({ drafts, onEdit }: { drafts: ShiftDraft[]; onEdit(d: ShiftDraft): void }) {
   if (!drafts.length) return null;
   return (
-    <Box sx={{ mt: 2 }} component="section" aria-label="Günün taslakları">
+    <Box sx={{ mt: 2 }} component="section" aria-label={translate('Günün taslakları')}>
       <Typography variant="subtitle2" sx={{ mb: 1 }}>
-        Taslaklar ({drafts.length}) · onaylanınca yayınlanır
+        {translate('Taslaklar ({n}) · onaylanınca yayınlanır', { n: drafts.length })}
       </Typography>
       <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
         {drafts.map((d) => (
@@ -939,7 +940,7 @@ function DayDrafts({ drafts, onEdit }: { drafts: ShiftDraft[]; onEdit(d: ShiftDr
 function blockTitle(b: TimelineBlock): string {
   return [
     `${b.shift.personName} ${timeOf(b.shift.startsAt)}–${timeOf(b.shift.endsAt)}`,
-    b.overlap ? 'Aynı saatte başka vardiyası var' : null,
+    b.overlap ? translate('Aynı saatte başka vardiyası var') : null,
     b.availability,
     b.shift.note,
   ]
@@ -951,9 +952,9 @@ function blockTitle(b: TimelineBlock): string {
 function OffList({ leaves }: { leaves: Leave[] }) {
   if (!leaves.length) return null;
   return (
-    <Box sx={{ mt: 2 }} component="section" aria-label="Bu gün izinli olanlar">
+    <Box sx={{ mt: 2 }} component="section" aria-label={translate('Bu gün izinli olanlar')}>
       <Typography variant="subtitle2" sx={{ mb: 1 }}>
-        İzinli olanlar
+        {translate('İzinli olanlar')}
       </Typography>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         {leaves.map((l) => (
