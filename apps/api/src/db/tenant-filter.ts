@@ -381,6 +381,15 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   Cheque: 'accountId',
   ChequeEvent: 'accountId',
   TaxCalendarEntry: 'accountId',
+  // Anlaşmalı şirket / kurumsal yemek (cari hesap üstüne).
+  CorporateCompany: 'accountId',
+  CorporateEmployee: 'accountId',
+  CorporateMealUsage: 'accountId',
+  // Muhasebe programına aktarım (ayar, eşleme, günlük, adisyon başına kayıt).
+  PosAccountingSettings: 'accountId',
+  PosAccountingMapping: 'accountId',
+  PosAccountingRun: 'accountId',
+  PosAccountingTransfer: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

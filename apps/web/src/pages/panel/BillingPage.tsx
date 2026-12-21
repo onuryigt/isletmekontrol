@@ -345,7 +345,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function QuoteBox({ q }: { q: Quote | undefined }) {
+export function QuoteBox({ q }: { q: Quote | undefined }) {
   if (!q) return null;
   return (
     <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'action.hover' }}>
@@ -374,6 +374,17 @@ function QuoteBox({ q }: { q: Quote | undefined }) {
           {q.discountKurus ? 'Kupon öncesi şube başına aylık ortalama' : 'Şube başına aylık ortalama'} {tl(q.perBranchMonthlyKurus)} + KDV{q.moduleLines?.length ? ' (modüller dahil)' : ''}.
           {q.savingKurus > 0 ? ` Yıllık ödemede ${tl(q.savingKurus)} + KDV daha az ödersiniz.` : ''}
         </Typography>
+        {!!q.installments?.length && (
+          <Box component="section" aria-label="Taksit seçenekleri" sx={{ pt: 0.5 }}>
+            <Typography variant="body2" fontWeight={600}>Kartla taksit seçenekleri</Typography>
+            <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', my: 0.5 }}>
+              {q.installments.map((i) => <Chip key={i.count} size="small" variant="outlined" label={`${i.count} × ~${tl(i.perInstallmentKurus)}`} />)}
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              Taksidi ödeme sayfasında kartınıza göre seçersiniz. Tutarlar vade farkı olmadan yaklaşık hesaplanmıştır; vade farkını kartınızın bankası belirler ve ödeme sayfasında gösterilir.
+            </Typography>
+          </Box>
+        )}
       </Stack>
     </Box>
   );

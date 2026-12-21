@@ -2,6 +2,7 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import BreakIcon from '@mui/icons-material/FreeBreakfastOutlined';
 import ImageIcon from '@mui/icons-material/ImageOutlined';
+import TaxIcon from '@mui/icons-material/ReceiptLongOutlined';
 import CheckIcon from '@mui/icons-material/CheckCircleOutline';
 import MissingIcon from '@mui/icons-material/ErrorOutline';
 import { Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, IconButton, Link, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
@@ -17,6 +18,7 @@ import { useAccess } from '../../lib/session';
 import { SECTORS } from '../auth/SignupPage';
 import { BreakTypesDialog } from './BreaksPanel';
 import { BusinessLogo, LogoDialog } from './settings/BusinessLogo';
+import { TaxCertificateDialog } from './settings/TaxCertificate';
 import { BusinessModelSwitch } from './BusinessModelSwitch';
 import { hasBranches } from '../../lib/businessModel';
 import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
@@ -103,6 +105,7 @@ export function BusinessesPage() {
   }, [list, branches.data, members.data]);
   const [editing, setEditing] = useState<Business | 'new' | null>(null);
   const [breakTypesOf, setBreakTypesOf] = useState<Business | null>(null);
+  const [taxOf, setTaxOf] = useState<Business | null>(null);
   const [params, setParams] = useSearchParams();
   const logoOf = params.get('logo');
   const setLogoOf = (id: string | null) => {
@@ -181,6 +184,12 @@ export function BusinessesPage() {
                           {b.name}
                         </Typography>
                       </Stack>
+                      <Stack direction="row">
+                        <Tooltip title="Vergi levhası">
+                          <IconButton size="small" onClick={() => setTaxOf(b)} aria-label={`${b.name} vergi levhası`}>
+                            <TaxIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       {canUpdate && (
                         <Stack direction="row">
                           <Tooltip title="Logo">
@@ -200,6 +209,7 @@ export function BusinessesPage() {
                           </Tooltip>
                         </Stack>
                       )}
+                      </Stack>
                     </Stack>
                     <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
                       {b.sector && <Chip size="small" label={b.sector} />}
@@ -256,6 +266,7 @@ export function BusinessesPage() {
       )}
       {editing && <BusinessDialog business={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {canUpdate && logoBusiness && <LogoDialog business={logoBusiness} onClose={() => setLogoOf(null)} />}
+      {taxOf && <TaxCertificateDialog business={list.find((b) => b.id === taxOf.id) ?? taxOf} canUpdate={canUpdate} onClose={() => setTaxOf(null)} />}
       {breakTypesOf && <BreakTypesDialog businessId={breakTypesOf.id} businessName={breakTypesOf.name} onClose={() => setBreakTypesOf(null)} />}
     </>
   );

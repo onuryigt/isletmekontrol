@@ -31,6 +31,7 @@ export const AUDIT_ACTIONS = {
   'pos.delivery_revoked': 'Paket servis ayar izni kaldırıldı',
   'platform.delivery_updated': 'Paket servis ayarları uzaktan güncellendi',
   'pos.customers_imported': 'Önceki kasadan müşteri ve adres kayıtları alındı',
+  'pos.delivery_payment_fixed': 'Teslim edilmiş paket siparişin ödeme yöntemi düzeltildi',
   'account.created': 'Hesap açıldı',
   'demo.seeded': 'Demo verisi yüklendi',
   'account.updated': 'Hesap bilgileri değişti',
@@ -245,6 +246,9 @@ export const AUDIT_ACTIONS = {
   'ledger.statement_round_closed': 'Cari mutabakat turu kapatıldı',
   'ledger.invoice_dispute_opened': 'Faturaya itiraz kaydedildi',
   'ledger.invoice_dispute_resolved': 'Fatura itirazı sonuçlandı',
+  'corporate.company_saved': 'Anlaşmalı şirket eklendi ya da değişti',
+  'corporate.employee_saved': 'Anlaşmalı şirket çalışanı eklendi ya da değişti',
+  'corporate.meal_charged': 'Anlaşmalı şirket çalışanının harcaması cariye yazıldı',
   'stock.warehouse_saved': 'Depo eklendi ya da değişti',
   'stock.warehouse_archived': 'Depo arşivlendi ya da geri alındı',
   'stock.unit_saved': 'Stok birimi eklendi ya da değişti',
@@ -509,6 +513,8 @@ export const AUDIT_ACTIONS = {
   'member.permission_override_removed': 'Kişiye özel izin istisnası kaldırıldı',
   'business.logo_updated': 'İşletme logosu değişti',
   'business.logo_removed': 'İşletme logosu kaldırıldı',
+  'business.tax_certificate_updated': 'İşletmenin vergi levhası yüklendi',
+  'business.tax_certificate_removed': 'İşletmenin vergi levhası kaldırıldı',
   'branch.working_hours_updated': 'Şubenin çalışma saatleri değişti',
   'support.ticket_created': 'Destek talebi açıldı',
   'support.message_added': 'Destek talebine yanıt yazıldı',
@@ -698,6 +704,12 @@ export const AUDIT_ACTIONS = {
   // menu2 (B): seçim grubunu kategoriden doldurma, fiyat versiyonunda kanal fiyatı
   'pos.option_group_source_synced': 'Seçim grubu kaynak kategorisiyle eşitlendi',
   'pos.channel_price_drafted': 'Kanal fiyatı fiyat versiyonu taslağına yazıldı',
+  // Muhasebe programına aktarım (paket/aktarim)
+  'pos.accounting_settings_changed': 'Muhasebe aktarım ayarı değişti',
+  'pos.accounting_key_changed': 'Muhasebe programı API anahtarı değişti',
+  'pos.accounting_mappings_changed': 'Ödeme yöntemi → muhasebe hesabı eşlemesi değişti',
+  'pos.accounting_tested': 'Muhasebe programı bağlantısı sınandı',
+  'pos.accounting_run_manual': 'Kapalı adisyonlar muhasebeye elle aktarıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

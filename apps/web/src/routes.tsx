@@ -173,6 +173,7 @@ const MyStaffPointsPage = lazy(() => import('./pages/staff/MyStaffPointsPage').t
 const MyStaffPurchasePage = lazy(() => import('./pages/staff/MyStaffPurchasePage').then((m) => ({ default: m.MyStaffPurchasePage })));
 const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
+const CorporatePage = lazy(() => import('./pages/panel/finance/CorporatePage').then((m) => ({ default: m.CorporatePage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
 const AccountingClosePage = lazy(() => import('./pages/panel/accounting/AccountingClosePage').then((m) => ({ default: m.AccountingClosePage })));
 const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
@@ -587,6 +588,7 @@ export function AppRoutes() {
           <Route path="finans/cekler" element={<RequireAnyPermission anyOf={TREASURY_READERS}><ChequesPage /></RequireAnyPermission>} />
           <Route path="finans/hazine" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TreasuryPage /></RequireAnyPermission>} />
           <Route path="finans/vergi-takvimi" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TaxCalendarPage /></RequireAnyPermission>} />
+          <Route path="finans/anlasmali-sirketler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><CorporatePage /></RequireAnyPermission>} />
           <Route path="stok/genel" element={<RequirePermission permission="STOCK_VIEW"><StockOverviewPage /></RequirePermission>} />
           <Route path="stok/durum" element={<RequirePermission permission="STOCK_VIEW"><StockLevelsPage /></RequirePermission>} />
           <Route path="stok/giris" element={<RequireAnyPermission anyOf={STOCK_ENTRY_READERS}><StockEntriesPage /></RequireAnyPermission>} />

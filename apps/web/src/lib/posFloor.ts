@@ -98,6 +98,8 @@ export interface PosSettingsValues {
   payRequiresSaved: boolean;
   /** Kısmi ödemede tek mali fiş (POS-9). */
   singleFiscalReceipt: boolean;
+  /** Yalnız işletme katmanında: cari ve tamamı ikram adisyonlar ortalama sepete katılmaz. */
+  averageExcludesAccountAndTreat: boolean;
   /** D3-13: renk zamanlayıcısı tabanı (son sipariş ya da açılış). */
   colorBase: ColorBase;
   /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
@@ -157,6 +159,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
+  averageExcludesAccountAndTreat: false,
 };
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
@@ -209,6 +212,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'tipsEnabled', label: 'Bahşiş alınır', hint: 'Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.', group: 'Ödeme' },
   { key: 'tipPresets', label: 'Bahşiş yüzdeleri', hint: 'Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).', group: 'Ödeme' },
   { key: 'payRequiresSaved', label: 'Ödemeye geçmeden önce kalemler kaydedilmiş olmalı', hint: 'Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.', group: 'Ödeme' },
+  { key: 'averageExcludesAccountAndTreat', label: 'Cari ödemeler ve ikramlar ortalamaya katılmasın', hint: 'Anasayfadaki ortalama sepet hesabında cari hesaba yazılan ve tamamı ikram edilen adisyonlar sayılmaz. Ciro ve adisyon sayısı değişmez.', group: 'Ödeme' },
   { key: 'singleFiscalReceipt', label: 'Kısmi ödemede tek mali fiş', hint: 'Mali fiş (ÖKC) bağlantısıyla (POS-9) çalışır; ayar şimdiden kaydedilir.', group: 'Ödeme' },
 ];
 

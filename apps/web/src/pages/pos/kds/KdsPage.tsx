@@ -30,6 +30,8 @@ function Kitchen() {
   const [night, setNight] = useState(() => localStorage.getItem('ik.kds.gece') === '1');
   const [sound, setSound] = useState<boolean>();
   const [individual, setIndividual] = useState(true);
+  // Bu ekranda 3 × ürün yerine üç ayrı satır (tabak sayımı için); ayar cihazda kalır.
+  const [unitRows, setUnitRows] = useState(() => localStorage.getItem('ik.kds.adet') === '1');
   const [panel, setPanel] = useState(false);
   const [focus, setFocus] = useState<{ id: string }>();
   const [error, setError] = useState<unknown>();
@@ -116,6 +118,7 @@ function Kitchen() {
       <Button aria-expanded={panel} aria-controls={panel ? 'kds-notifications' : undefined} onClick={() => setPanel(!panel)}>Bildirimler ({data?.notifications.length ?? 0})</Button>
       <Button aria-pressed={!!(sound ?? data?.bell)} onClick={() => { const enabled = !(sound ?? data?.bell); if (enabled) ring(); setSound(enabled); }}>Zil {(sound ?? data?.bell) ? 'açık' : 'kapalı'}</Button>
       <Button aria-pressed={night} onClick={() => { localStorage.setItem('ik.kds.gece', night ? '0' : '1'); setNight(!night); }}>Gece kipi</Button>
+      <Button aria-pressed={unitRows} onClick={() => { localStorage.setItem('ik.kds.adet', unitRows ? '0' : '1'); setUnitRows(!unitRows); }}>Adetleri ayrı göster</Button>
       <Button onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>Tam ekran</Button>
     </Stack>
     {notice && <Alert severity="warning" onClose={dismiss} sx={{ mb: 1 }}>{notice}</Alert>}
@@ -168,7 +171,11 @@ function Kitchen() {
           {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
             {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'error.contrastText', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
-            <Typography variant="h6" sx={{ textDecoration: o.remoteCancelled || i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>
+            {unitRows && Number.isInteger(i.quantity) && i.quantity > 1 && i.quantity <= 20
+              ? <Box component="ol" aria-label={`${i.name}, ${i.quantity} adet`} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                {Array.from({ length: i.quantity }, (_, k) => <Typography component="li" key={k} variant="h6" sx={{ textDecoration: o.remoteCancelled || i.status === 'VOIDED' ? 'line-through' : 'none' }}>1 × {i.name} <Typography component="span" variant="body2">({k + 1}/{i.quantity})</Typography></Typography>)}
+              </Box>
+              : <Typography variant="h6" sx={{ textDecoration: o.remoteCancelled || i.status === 'VOIDED' ? 'line-through' : 'none' }}>{i.quantity} × {i.name}</Typography>}
             {!!i.detail.length && <Box component="ul" sx={{ mt: 0, mb: 0.5, ps: 3 }}>
               {i.detail.map((d, k) => <li key={k}>{d.name}</li>)}
             </Box>}

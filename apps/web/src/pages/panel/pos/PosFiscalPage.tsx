@@ -1,5 +1,6 @@
 import { Alert, Box, Button, Card, Chip, Divider, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { FormEvent, ReactNode, useCallback, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { RowMenu } from './CatalogD1b';
 import { ConfirmDialog, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
@@ -156,6 +157,9 @@ function Settings({d,save,accounting=false}:Props & {accounting?:boolean}) {
     }))}>
       <Stack spacing={2}>
         {accounting ? <>
+          <Alert severity="info" action={<Button component={RouterLink} to="/panel/satis-ekrani/muhasebe-aktarimi" color="inherit">Aç</Button>}>
+            Kasa/banka hesap eşlemesi, anahtar, bağlantı testi, saatlik aktarım ve aktarım günlüğü artık "Muhasebe aktarımı" sayfasında.
+          </Alert>
           <Typography>Kapanan adisyonlar anında aktarılır. Son 48 saat her saat yeniden taranır. Aktarımda belge kesilmez.</Typography>
           <Select name="accounting" label="Deneme sürücüsü" values={{NONE:'Kapalı',WEGS:'WEGS',PARASUT:'Paraşüt',WEFACT:'WeFact'}} value={cfg?.accounting ?? 'NONE'}/>
           {d.methods.map(m=>{

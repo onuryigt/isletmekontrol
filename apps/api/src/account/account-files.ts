@@ -30,6 +30,8 @@ import { detectImage, uploadRoot } from '../workforce/task-photo-storage';
 const MB = 1024 * 1024;
 /** Logo en çok 1 MB. */
 export const LOGO_MAX_BYTES = 1 * MB;
+/** Vergi levhası en çok 5 MB. */
+export const TAX_CERTIFICATE_MAX_BYTES = 5 * MB;
 /** Destek eki en çok 10 MB. */
 export const SUPPORT_FILE_MAX_BYTES = 10 * MB;
 
@@ -45,7 +47,7 @@ export function detectSupportFile(buf: Buffer): { mime: AccountFileMime; ext: st
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KEY_RE = /^[0-9a-f-]{36}\/(settings\/logo|support)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|gif|pdf)$/i;
+const KEY_RE = /^[0-9a-f-]{36}\/(settings\/logo|settings\/tax-certificate|support)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|gif|pdf)$/i;
 
 @Injectable()
 export class AccountFileStorage {
@@ -62,6 +64,11 @@ export class AccountFileStorage {
   static logoKey(accountId: string, businessId: string, fileId: string, ext: string) {
     for (const id of [accountId, businessId, fileId]) if (!UUID_RE.test(id)) throw new Error('Geçersiz kimlik.');
     return `${accountId}/settings/logo/${businessId}/${fileId}.${ext}`;
+  }
+
+  static taxCertificateKey(accountId: string, businessId: string, fileId: string, ext: string) {
+    for (const id of [accountId, businessId, fileId]) if (!UUID_RE.test(id)) throw new Error('Geçersiz kimlik.');
+    return `${accountId}/settings/tax-certificate/${businessId}/${fileId}.${ext}`;
   }
 
   static supportKey(accountId: string, ticketId: string, fileId: string, ext: string) {

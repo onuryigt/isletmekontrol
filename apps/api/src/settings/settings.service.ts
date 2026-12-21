@@ -13,7 +13,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
-import { AccountFileStorage, LOGO_MAX_BYTES } from '../account/account-files';
+import { AccountFileStorage, detectSupportFile, LOGO_MAX_BYTES, TAX_CERTIFICATE_MAX_BYTES } from '../account/account-files';
 import { audit, AUDIT_ACTIONS } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { defaultIntradayFrom, validateHours } from '../sales/targets.service';
@@ -123,6 +123,51 @@ export class SettingsService {
     if (!data) throw new NotFoundException('Logo dosyası bulunamadı.');
     const ext = b.logoMime.split('/')[1] === 'jpeg' ? 'jpg' : b.logoMime.split('/')[1];
     return { data, mime: b.logoMime, name: `logo.${ext}` };
+  }
+
+  // ---- vergi levhası ----
+
+  async uploadTaxCertificate(access: Access, businessId: string, file: { buffer: Buffer; size: number } | undefined) {
+    if (!file?.buffer?.length) throw new BadRequestException('Vergi levhası dosyası seçin.');
+    if (file.size > TAX_CERTIFICATE_MAX_BYTES) throw new BadRequestException('Vergi levhası en fazla 5 MB olabilir.');
+    const kind = detectSupportFile(file.buffer);
+    if (!kind || kind.mime === 'image/gif') throw new BadRequestException('Vergi levhası PDF, PNG, JPEG ya da WebP olmalı.');
+    const key = AccountFileStorage.taxCertificateKey(access.accountId, businessId, randomUUID(), kind.ext);
+    const old = await this.db.run(access, (tx) => this.business(tx, access, businessId, 'BUSINESS_UPDATE'));
+    await this.files.save(key, file.buffer);
+    try {
+      const updated = await this.db.run(access, async (tx) => {
+        const b = await tx.business.update({ where: { id: businessId }, data: { taxCertificateKey: key, taxCertificateMime: kind.mime, taxCertificateUpdatedAt: new Date() } });
+        await audit(tx, access, { action: 'business.tax_certificate_updated', entityType: 'Business', entityId: businessId, meta: { name: b.name, bytes: file.size, mime: kind.mime } });
+        return b;
+      });
+      if (old.taxCertificateKey && old.taxCertificateKey !== key) await this.files.remove(old.taxCertificateKey);
+      return updated;
+    } catch (e) {
+      await this.files.remove(key);
+      throw e;
+    }
+  }
+
+  async removeTaxCertificate(access: Access, businessId: string) {
+    const { business, oldKey } = await this.db.run(access, async (tx) => {
+      const b = await this.business(tx, access, businessId, 'BUSINESS_UPDATE');
+      if (!b.taxCertificateKey) return { business: b, oldKey: null };
+      const u = await tx.business.update({ where: { id: businessId }, data: { taxCertificateKey: null, taxCertificateMime: null, taxCertificateUpdatedAt: new Date() } });
+      await audit(tx, access, { action: 'business.tax_certificate_removed', entityType: 'Business', entityId: businessId, meta: { name: b.name } });
+      return { business: u, oldKey: b.taxCertificateKey };
+    });
+    await this.files.remove(oldKey);
+    return business;
+  }
+
+  async readTaxCertificate(access: Access, businessId: string) {
+    const b = await this.db.run(access, (tx) => this.business(tx, access, businessId, 'BUSINESS_VIEW'));
+    if (!b.taxCertificateKey || !b.taxCertificateMime) throw new NotFoundException('Bu işletmenin vergi levhası yüklenmemiş.');
+    const data = await this.files.read(b.taxCertificateKey).catch(() => null);
+    if (!data) throw new NotFoundException('Vergi levhası dosyası bulunamadı.');
+    const ext = b.taxCertificateMime === 'application/pdf' ? 'pdf' : b.taxCertificateMime === 'image/jpeg' ? 'jpg' : b.taxCertificateMime.split('/')[1];
+    return { data, mime: b.taxCertificateMime, name: `vergi-levhasi.${ext}` };
   }
 
   // ---- çalışma saatleri ----

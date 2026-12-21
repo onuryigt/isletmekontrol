@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
-import { LOGO_MAX_BYTES, sendStoredFile, singleFileUpload } from '../account/account-files';
+import { LOGO_MAX_BYTES, sendStoredFile, singleFileUpload, TAX_CERTIFICATE_MAX_BYTES } from '../account/account-files';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { WorkingHoursDto } from './settings.dto';
 import { SettingsService } from './settings.service';
@@ -38,6 +38,26 @@ export class SettingsController {
   @Delete('businesses/:id/logo')
   removeLogo(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.removeLogo(access, id);
+  }
+
+  @RequirePermission('BUSINESS_VIEW')
+  @Get('businesses/:id/tax-certificate')
+  async taxCertificate(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
+    sendStoredFile(res, await this.service.readTaxCertificate(access, id));
+  }
+
+  @RequirePermission('BUSINESS_UPDATE')
+  @HttpCode(200)
+  @Post('businesses/:id/tax-certificate')
+  @UseInterceptors(singleFileUpload(TAX_CERTIFICATE_MAX_BYTES))
+  uploadTaxCertificate(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file?: { buffer: Buffer; size: number }) {
+    return this.service.uploadTaxCertificate(access, id, file);
+  }
+
+  @RequirePermission('BUSINESS_UPDATE')
+  @Delete('businesses/:id/tax-certificate')
+  removeTaxCertificate(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.removeTaxCertificate(access, id);
   }
 
   @RequirePermission('BRANCH_VIEW')

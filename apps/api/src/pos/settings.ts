@@ -130,6 +130,11 @@ export interface PosSettingsValues {
    * kartında ve açık adisyonlarda uyarı rozeti; panel dikkat listesi POS-8.
    */
   staleMinutes: number;
+  /**
+   * Yalnız işletme katmanında: cari hesaba yazılan ve tamamı ikram edilen
+   * adisyonlar anasayfadaki ortalama sepete katılmaz (ciroya katılmaya devam eder).
+   */
+  averageExcludesAccountAndTreat: boolean;
 }
 
 export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
@@ -186,6 +191,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
+  averageExcludesAccountAndTreat: false,
 };
 
 export type SettingKey = keyof PosSettingsValues;
@@ -306,7 +312,7 @@ export function effectiveSettings(layers: { business?: unknown; profile?: unknow
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
       if (name !== 'terminal' && k === 'marketplaceWatch') continue;
-      if (name !== 'business' && (k === 'mobileTips' || k === 'breakQr')) continue;
+      if (name !== 'business' && (k === 'mobileTips' || k === 'breakQr' || k === 'averageExcludesAccountAndTreat')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }

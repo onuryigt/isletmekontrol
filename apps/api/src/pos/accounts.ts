@@ -15,6 +15,7 @@ import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
+import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
 
 /** Tahsilat yöntemleri (Kardo AddBalance: K kod/B:170). */
 export const COLLECT_METHODS = ['CASH', 'CARD', 'EFT', 'PAID_TO_ACCOUNT', 'OTHER'] as const;
@@ -120,7 +121,9 @@ export const accountsDisabled = () => new ConflictException({ statusCode: 409, c
 export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
   const { tx, ctx, ticket } = i;
   if (!(await accountsEnabled(tx, ticket.businessId))) throw accountsDisabled();
-  const partyId = i.dto.partyId ?? ticket.partyId;
+  // Anlaşmalı şirket: çalışan kodu verildiyse cari şirketin carisidir.
+  const corp = await corporateFor(i);
+  const partyId = corp?.company.partyId ?? i.dto.partyId ?? ticket.partyId;
   if (!partyId) throw new BadRequestException({ statusCode: 400, code: 'ACCOUNT_REQUIRED', message: 'Cariye yazmak için müşteri seçin.' });
   // Aynı cariye eşzamanlı iki harcama limiti birlikte aşmasın.
   await tx.$queryRaw(Prisma.sql`SELECT id FROM ledger_parties WHERE id = ${partyId}::uuid FOR UPDATE`);
@@ -128,6 +131,7 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
   if (!party || party.businessId !== ticket.businessId || party.archivedAt || !party.posAccount) {
     throw new BadRequestException({ statusCode: 400, code: 'ACCOUNT_INVALID', message: 'Bu cari satış ekranında kullanılamıyor (cari kartında "satış ekranında cari" açık olmalı).' });
   }
+  const gate = corp ? await corporateGate(i, corp, (a) => recordApproval(tx, ctx, ticket, a)) : null;
   const balance = (await accountBalances(tx, [party.id])).get(party.id) ?? 0;
   const check = limitCheck({ balance, allowNegative: party.allowNegative, creditLimit: party.creditLimit }, i.amount);
   let approvalId: string | null = null;
@@ -180,10 +184,11 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       businessDate: ticket.businessDate,
     },
   });
+  if (gate) await recordUsage(i, gate);
   return {
     data: { partyId: party.id },
-    payload: { partyId: party.id, partyName: party.name, balanceBefore: balance, balanceAfter: check.after, limitApproved: !!approvalId },
-    approvalId,
+    payload: { partyId: party.id, partyName: party.name, balanceBefore: balance, balanceAfter: check.after, limitApproved: !!approvalId, ...(gate ? { corporateCompanyId: gate.resolved.company.id, corporateEmployeeId: gate.resolved.employee.id, corporateLimitApproved: !!gate.approvalId } : {}) },
+    approvalId: approvalId ?? gate?.approvalId ?? null,
   };
 }
 
