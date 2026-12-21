@@ -25,7 +25,8 @@ import { SectionCard } from '../../components/ui';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
-import { BadgesCard, BranchesSection, CatalogSection, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
+import { BadgesCard, CatalogSection, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
+import { BranchesSection, CardLocation, useNearby } from './MemberAppLocation';
 
 interface Content { id: string; title: string; body: string | null; imageUrl: string | null; frames: { imageUrl: string; caption?: string | null }[]; linkUrl: string | null; updatedAt: string }
 interface Home {
@@ -277,6 +278,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
   const qc = useQueryClient();
   const init = { account: false, headers: { 'x-member-session': session } };
   const [tab, setTab] = useState(0);
+  const nearby = useNearby();
   const me = useQuery({ queryKey: ['uye-me', token, session], retry: false, queryFn: () => api.get<Me>('/mobile-app/me', init) });
   const extras = useExtras(session);
   const x = extras.data;
@@ -306,6 +308,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
               <Typography variant="caption" color="text.secondary">Kasada bu kodu gösterin.</Typography>
             </Stack>
           </SectionCard>
+          <CardLocation token={token} nearby={nearby} onAll={() => setTab(4)} />
           {x && <BadgesCard extras={x} />}
           {x && <SuggestionsCard extras={x} />}
           <Campaigns home={home} />
@@ -354,7 +357,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           )}
         </Stack>
       )}
-      {tab === 4 && <BranchesSection token={token} />}
+      {tab === 4 && <BranchesSection token={token} nearby={nearby} />}
       <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider' }}>
         <BottomNavigationAction label="Kartım" icon={<LoyaltyIcon />} />
         <BottomNavigationAction label="Hediye" icon={<CardGiftcardIcon />} />
