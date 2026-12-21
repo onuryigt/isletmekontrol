@@ -5,6 +5,7 @@
  */
 import { ApiError } from '../api/client';
 import { useAccountQuery } from './queries';
+import { t, tx } from '../i18n';
 
 export type PanoPreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'custom';
 export const PANO_PRESETS: PanoPreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'];
@@ -180,18 +181,18 @@ export const useActivity = (f: ActivityFilter, enabled = true) =>
 export const useRecordSearch = (q: string, enabled = true) => useAccountQuery<SearchResult>('search', `/search${qs({ q })}`, enabled && q.trim().length >= 2, [q.trim()]);
 
 export const FRESHNESS_LABEL: Record<FreshnessState, string> = {
-  FRESH: 'Güncel',
+  FRESH: tx('Güncel'),
   LATE: 'Gecikmeli',
   STALE: 'Veri gelmiyor',
-  NEVER: 'Hiç veri gelmedi',
-  ERROR: 'Bağlantı hatası',
+  NEVER: tx('Hiç veri gelmedi'),
+  ERROR: tx('Bağlantı hatası'),
 };
 
 /** "12 dk önce", "3 sa önce", "2 gün önce". */
 export function agoText(minutes: number | null): string {
-  if (minutes === null) return 'hiç';
-  if (minutes < 1) return 'az önce';
-  if (minutes < 60) return `${minutes} dk önce`;
-  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} sa önce`;
-  return `${Math.floor(minutes / 1440)} gün önce`;
+  if (minutes === null) return t('hiç');
+  if (minutes < 1) return t('az önce');
+  if (minutes < 60) return t('{minutes} dk önce', { minutes });
+  if (minutes < 48 * 60) return t('{floor} sa önce', { floor: Math.floor(minutes / 60) });
+  return t('{floor} gün önce', { floor: Math.floor(minutes / 1440) });
 }

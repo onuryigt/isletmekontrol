@@ -5,6 +5,7 @@
  */
 import { type PanoFilter, qs } from './pano';
 import { useAccountQuery } from './queries';
+import { dateFormat, t, tx } from '../i18n';
 
 export type PulseKind = 'sale' | 'waste' | 'treat' | 'staff';
 
@@ -127,13 +128,13 @@ export function pulseHref(kind: PulseKind, r: { from: string; to: string; branch
 
 /** Doğum günü yazısı: "Bugün", "Yarın" ya da "24 Aralık" (yıl yok). */
 export function birthdayText(b: { monthDay: string; inDays: number }): string {
-  if (b.inDays === 0) return 'Bugün';
-  if (b.inDays === 1) return 'Yarın';
+  if (b.inDays === 0) return t('Bugün');
+  if (b.inDays === 1) return t('Yarın');
   const [m, d] = b.monthDay.split('-').map(Number);
   return `${d} ${MONTHS[m - 1]}`;
 }
 
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const MONTHS = ['Ocak', tx('Şubat'), 'Mart', 'Nisan', tx('Mayıs'), 'Haziran', 'Temmuz', tx('Ağustos'), tx('Eylül'), 'Ekim', tx('Kasım'), tx('Aralık')];
 
 /** "ss:dd" (yerel saat). */
-export const clockOf = (at: number | string | Date) => new Date(at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+export const clockOf = (at: number | string | Date) => dateFormat({ hour: '2-digit', minute: '2-digit' }).format(new Date(at));

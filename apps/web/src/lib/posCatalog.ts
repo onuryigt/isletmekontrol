@@ -6,6 +6,7 @@
 import { lineTotal, type MenuCategory, type SaleUnit } from './pos';
 import type { Cell, Table } from './sheet';
 import { categoryPath, descendants, MAX_CATEGORY_DEPTH, subtreeHeight } from './menuTree';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 // ---- Satış birimi ve miktar ----
 
@@ -40,11 +41,11 @@ export function parseKg(text: string): number | null {
 }
 
 /** Kg miktarı "0,350" (her zaman 3 ondalık). */
-export const kgText = (q: number) => q.toLocaleString('tr-TR', { minimumFractionDigits: KG_DECIMALS, maximumFractionDigits: KG_DECIMALS });
+export const kgText = (q: number) => numberFormat({ minimumFractionDigits: KG_DECIMALS, maximumFractionDigits: KG_DECIMALS }).format(q);
 
 /** Miktar gösterimi: kg ürününde "0,350 kg", adette "3". */
 export function quantityText(q: number, unit: SaleUnit | undefined): string {
-  return unit === 'KG' ? `${kgText(q)} kg` : q.toLocaleString('tr-TR', { maximumFractionDigits: KG_DECIMALS });
+  return unit === 'KG' ? `${kgText(q)} kg` : numberFormat({ maximumFractionDigits: KG_DECIMALS }).format(q);
 }
 
 /** Satır tutarı ön izlemesi (sunucudaki lineTotal ile aynı: binde miktar, yarım kuruş yukarı). */
@@ -76,11 +77,11 @@ export function parsePercent(text: string): number | null {
 
 /** Yuvarlama adımları (kuruş): yok, 0,10, 0,50, 1, 5 TL. */
 export const ROUNDING_CHOICES = [
-  { value: 1, label: 'Yuvarlama yok' },
-  { value: 10, label: '0,10 TL' },
-  { value: 50, label: '0,50 TL' },
-  { value: 100, label: '1 TL' },
-  { value: 500, label: '5 TL' },
+  { value: 1, label: tx('Yuvarlama yok') },
+  { value: 10, label: tx('0,10 TL') },
+  { value: 50, label: tx('0,50 TL') },
+  { value: 100, label: tx('1 TL') },
+  { value: 500, label: tx('5 TL') },
 ] as const;
 
 /**
@@ -123,14 +124,14 @@ export function bulkChanges(
 export type PriceColumn = 'id' | 'category' | 'name' | 'code' | 'barcode' | 'unit' | 'price' | 'tax';
 
 export const PRICE_COLUMN_LABEL: Record<PriceColumn, string> = {
-  id: 'Kimlik',
-  category: 'Kategori',
-  name: 'Ürün',
-  code: 'Kod',
-  barcode: 'Barkod',
-  unit: 'Birim',
-  price: 'Fiyat (TL)',
-  tax: 'KDV (%)',
+  id: tx('Kimlik'),
+  category: tx('Kategori'),
+  name: tx('Ürün'),
+  code: tx('Kod'),
+  barcode: tx('Barkod'),
+  unit: tx('Birim'),
+  price: tx('Fiyat (TL)'),
+  tax: tx('KDV (%)'),
 };
 
 const fold = (s: string) =>
@@ -170,8 +171,8 @@ export function mapPriceHeaders(headers: Cell[]): Partial<Record<PriceColumn, nu
 
 /** Eşlemenin eksiği: ürünü bulacak bir sütun ve fiyat, KDV ya da şube sütunu gerekir. */
 export function mappingProblem(m: Partial<Record<PriceColumn, number>>, branchColumns = 0): string | null {
-  if (m.id === undefined && m.code === undefined && m.barcode === undefined && m.name === undefined) return 'Dosyada ürünü bulacak bir sütun yok: Kimlik, Kod, Barkod ya da Ürün başlıklarından biri olmalı.';
-  if (m.price === undefined && m.tax === undefined && !branchColumns) return 'Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.';
+  if (m.id === undefined && m.code === undefined && m.barcode === undefined && m.name === undefined) return translate('Dosyada ürünü bulacak bir sütun yok: Kimlik, Kod, Barkod ya da Ürün başlıklarından biri olmalı.');
+  if (m.price === undefined && m.tax === undefined && !branchColumns) return translate('Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.');
   return null;
 }
 
@@ -254,7 +255,7 @@ export function parentChoices<T extends Pick<MenuCategory, 'id' | 'parentId' | '
 /** D1b: Hollandaca (nl) eklendi; Kardo'nun yedi dilinin hepsi ve Türkçe. */
 export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { en: 'İngilizce', ru: 'Rusça', uz: 'Özbekçe', pl: 'Lehçe', ro: 'Romence', sr: 'Sırpça', nl: 'Hollandaca' };
+export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: 'Romence', sr: tx('Sırpça'), nl: 'Hollandaca' };
 
 /** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
 export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {

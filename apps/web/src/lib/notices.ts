@@ -9,6 +9,7 @@ import type { Status } from '../components/ui';
 import { timeOf } from './format';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
+import { t, tx } from '../i18n';
 
 export const ANNOUNCEMENTS_PATH = '/panel/duyurular';
 export const LATE_PATH = '/panel/gec-kalanlar';
@@ -269,30 +270,30 @@ export const useNoticeLog = (f: { from?: string; to?: string; kind?: string; bra
 
 export const AUDIENCE_LABEL: Record<AnnouncementAudience, string> = {
   ALL: 'Herkes',
-  MEMBERS: 'Seçili kişiler',
-  ON_SHIFT: 'O gün vardiyası olanlar',
-  CLOCKED_IN: 'Şu an mesaide olanlar',
+  MEMBERS: tx('Seçili kişiler'),
+  ON_SHIFT: tx('O gün vardiyası olanlar'),
+  CLOCKED_IN: tx('Şu an mesaide olanlar'),
 };
 
 export const AUDIENCE_HELP: Record<AnnouncementAudience, string> = {
-  ALL: 'Seçtiğiniz şubelerde çalışan herkes (hesap sahipleri hariç).',
-  MEMBERS: 'Yalnızca adını seçtiğiniz kişiler.',
-  ON_SHIFT: 'Duyurunun gittiği gün, seçtiğiniz şubelerde vardiyası olanlar. Kişiler gönderim anında belirlenir.',
-  CLOCKED_IN: 'Gönderim anında seçtiğiniz şubelerde mesaiye giriş yapmış, henüz çıkmamış olanlar (molada olanlar dahil).',
+  ALL: tx('Seçtiğiniz şubelerde çalışan herkes (hesap sahipleri hariç).'),
+  MEMBERS: tx('Yalnızca adını seçtiğiniz kişiler.'),
+  ON_SHIFT: tx('Duyurunun gittiği gün, seçtiğiniz şubelerde vardiyası olanlar. Kişiler gönderim anında belirlenir.'),
+  CLOCKED_IN: tx('Gönderim anında seçtiğiniz şubelerde mesaiye giriş yapmış, henüz çıkmamış olanlar (molada olanlar dahil).'),
 };
 
 export const BUCKET_LABEL: Record<AnnouncementBucket, string> = {
-  SENT: 'Gönderilenler',
-  SCHEDULED: 'Zamanlanmış',
+  SENT: tx('Gönderilenler'),
+  SCHEDULED: tx('Zamanlanmış'),
   DRAFT: 'Taslaklar',
-  ARCHIVED: 'Arşiv',
+  ARCHIVED: tx('Arşiv'),
 };
 
 export function announcementState(a: Pick<AnnouncementSummary, 'status' | 'archived'>): { label: string; status: Status } {
-  if (a.archived) return { label: 'Arşivde', status: 'locked' };
-  if (a.status === 'SENT') return { label: 'Gönderildi', status: 'ahead' };
-  if (a.status === 'SCHEDULED') return { label: 'Zamanlandı', status: 'info' };
-  return { label: 'Taslak', status: 'ontrack' };
+  if (a.archived) return { label: t('Arşivde'), status: 'locked' };
+  if (a.status === 'SENT') return { label: t('Gönderildi'), status: 'ahead' };
+  if (a.status === 'SCHEDULED') return { label: t('Zamanlandı'), status: 'info' };
+  return { label: t('Taslak'), status: 'ontrack' };
 }
 
 /** Okunma oranının rengi: yarıdan azı okuduysa uyarı. */
@@ -304,21 +305,21 @@ export function readStatus(a: Pick<AnnouncementSummary, 'recipientCount' | 'read
 }
 
 export const LATE_STATE: Record<LateStatus, { label: string; status: Status }> = {
-  NOT_STARTED: { label: 'Henüz gelmedi', status: 'critical' },
-  LATE: { label: 'Geç geldi', status: 'behind' },
-  ABSENT: { label: 'Gelmedi', status: 'critical' },
-  ON_TIME: { label: 'Zamanında', status: 'ahead' },
-  UPCOMING: { label: 'Vardiyası başlamadı', status: 'info' },
-  ON_LEAVE: { label: 'İzinli', status: 'locked' },
+  NOT_STARTED: { label: tx('Henüz gelmedi'), status: 'critical' },
+  LATE: { label: tx('Geç geldi'), status: 'behind' },
+  ABSENT: { label: tx('Gelmedi'), status: 'critical' },
+  ON_TIME: { label: tx('Zamanında'), status: 'ahead' },
+  UPCOMING: { label: tx('Vardiyası başlamadı'), status: 'info' },
+  ON_LEAVE: { label: tx('İzinli'), status: 'locked' },
 };
 
 /** "45 dk" / "1 sa 20 dk" */
 export function durationText(minutes: number): string {
   const m = Math.max(0, Math.round(minutes));
-  if (m < 60) return `${m} dk`;
+  if (m < 60) return t('{n} dk', { n: m });
   const h = Math.floor(m / 60);
   const r = m % 60;
-  return r ? `${h} sa ${r} dk` : `${h} sa`;
+  return r ? t('{h} sa {m} dk', { h, m: r }) : t('{h} sa', { h });
 }
 
 /** Dakika → "20:00" */
@@ -337,11 +338,11 @@ export function hmToMinute(hm: string): number | null {
 }
 
 export function lateRowNote(r: Pick<LateRow, 'status' | 'lateMinutes' | 'firstClockIn' | 'clockInBranchName'>): string {
-  if (r.status === 'LATE') return `${durationText(r.lateMinutes)} geç, giriş ${timeOf(r.firstClockIn!)}${r.clockInBranchName ? ` (${r.clockInBranchName})` : ''}`;
-  if (r.status === 'ON_TIME') return `Giriş ${timeOf(r.firstClockIn!)}${r.clockInBranchName ? ` (${r.clockInBranchName})` : ''}`;
-  if (r.status === 'NOT_STARTED') return `${durationText(r.lateMinutes)} geçti, giriş yok`;
-  if (r.status === 'ABSENT') return 'Vardiya bitti, giriş yapılmadı';
-  if (r.status === 'ON_LEAVE') return 'Onaylı izinde';
+  if (r.status === 'LATE') return t('{durationText} geç, giriş {saat}{deger}', { durationText: durationText(r.lateMinutes), saat: timeOf(r.firstClockIn!), deger: r.clockInBranchName ? ` (${r.clockInBranchName})` : '' });
+  if (r.status === 'ON_TIME') return t('Giriş {saat}{deger}', { saat: timeOf(r.firstClockIn!), deger: r.clockInBranchName ? ` (${r.clockInBranchName})` : '' });
+  if (r.status === 'NOT_STARTED') return t('{durationText} geçti, giriş yok', { durationText: durationText(r.lateMinutes) });
+  if (r.status === 'ABSENT') return t('Vardiya bitti, giriş yapılmadı');
+  if (r.status === 'ON_LEAVE') return t('Onaylı izinde');
   return '';
 }
 
@@ -396,7 +397,7 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** Görsel seçiminde tarayıcıda yapılan ön denetim; sunucu içeriği ayrıca denetler. */
 export function imageProblem(file: File): string | null {
-  if (!IMAGE_TYPES.includes(file.type)) return 'Görsel JPG, PNG ya da WebP olmalı.';
-  if (file.size > MAX_IMAGE_BYTES) return 'Görsel en fazla 5 MB olabilir.';
+  if (!IMAGE_TYPES.includes(file.type)) return t('Görsel JPG, PNG ya da WebP olmalı.');
+  if (file.size > MAX_IMAGE_BYTES) return t('Görsel en fazla 5 MB olabilir.');
   return null;
 }

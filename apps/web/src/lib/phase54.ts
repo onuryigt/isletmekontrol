@@ -19,6 +19,7 @@ import type {
 } from '../api/phase54';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
+import { t as translate, tx } from '../i18n';
 
 export function qs(params: Record<string, string | undefined | null>) {
   const p = new URLSearchParams();
@@ -46,7 +47,7 @@ export const useSettingsOverview = () => useAccountQuery<SettingsOverview>('sett
 export const useBranchWorkingHours = (branchId: string | undefined) =>
   useAccountQuery<BranchWorkingHours>('branch-working-hours', `/branches/${branchId}/working-hours`, !!branchId, [branchId]);
 
-export const WEEKDAY_LABELS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+export const WEEKDAY_LABELS = ['Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'];
 
 /** 540 → "09:00" */
 export function minuteToTime(m: number): string {
@@ -67,14 +68,14 @@ export function timeToMinute(t: string): number | null {
 
 /** Bir günün kısa anlatımı: "Kapalı", "09:00 - 23:00", gece yarısını geçerse "(ertesi gün)". */
 export function dayLabel(d: WorkingDay): string {
-  if (d.closed) return 'Kapalı';
+  if (d.closed) return translate('Kapalı');
   const crosses = d.closeMinute <= d.openMinute;
-  return `${minuteToTime(d.openMinute)} - ${minuteToTime(d.closeMinute)}${crosses ? ' (ertesi gün)' : ''}`;
+  return `${minuteToTime(d.openMinute)} - ${minuteToTime(d.closeMinute)}${crosses ? translate(' (ertesi gün)') : ''}`;
 }
 
 /** Haftayı kısa özetler: aynı saatli ardışık günleri birleştirir ("Pzt-Cum 09:00 - 22:00"). */
 export function weekSummary(days: WorkingDay[]): string {
-  const short = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+  const short = ['Pzt', 'Sal', translate('Çar'), 'Per', 'Cum', 'Cmt', 'Paz'];
   const sorted = [...days].sort((a, b) => a.weekday - b.weekday);
   const parts: string[] = [];
   let i = 0;
@@ -175,33 +176,33 @@ export function auditEntityLink(entityType: string | null, entityId: string | nu
 
 export const SUPPORT_KEYS = ['support-tickets', 'support-ticket'];
 export const SUPPORT_CATEGORY_OPTIONS: { value: string; label: string; hint: string }[] = [
-  { value: 'URGENT', label: 'Acil', hint: 'İşiniz durduysa (giriş yapılamıyor, kasa veri göndermiyor).' },
-  { value: 'TECHNICAL', label: 'Teknik destek', hint: 'Bir ekran beklendiği gibi çalışmıyor.' },
-  { value: 'SETUP', label: 'Kurulum', hint: 'Hesap, şube, kasa ya da cihaz kurulumu.' },
-  { value: 'TRAINING', label: 'Eğitim', hint: 'Bir özelliğin nasıl kullanıldığını öğrenmek.' },
-  { value: 'FEATURE', label: 'Yeni özellik isteği', hint: 'Olmasını istediğiniz bir şey.' },
-  { value: 'BILLING', label: 'Muhasebe ve ödeme', hint: 'Abonelik, fatura ve ödeme.' },
+  { value: 'URGENT', label: tx('Acil'), hint: tx('İşiniz durduysa (giriş yapılamıyor, kasa veri göndermiyor).') },
+  { value: 'TECHNICAL', label: tx('Teknik destek'), hint: tx('Bir ekran beklendiği gibi çalışmıyor.') },
+  { value: 'SETUP', label: tx('Kurulum'), hint: tx('Hesap, şube, kasa ya da cihaz kurulumu.') },
+  { value: 'TRAINING', label: tx('Eğitim'), hint: tx('Bir özelliğin nasıl kullanıldığını öğrenmek.') },
+  { value: 'FEATURE', label: tx('Yeni özellik isteği'), hint: tx('Olmasını istediğiniz bir şey.') },
+  { value: 'BILLING', label: tx('Muhasebe ve ödeme'), hint: tx('Abonelik, fatura ve ödeme.') },
 ];
-export const SUPPORT_STATUS_LABEL: Record<string, string> = { OPEN: 'Açık', ANSWERED: 'Yanıtlandı', CLOSED: 'Kapandı', CANCELLED: 'İptal edildi' };
+export const SUPPORT_STATUS_LABEL: Record<string, string> = { OPEN: tx('Açık'), ANSWERED: tx('Yanıtlandı'), CLOSED: tx('Kapandı'), CANCELLED: tx('İptal edildi') };
 
 /** Dakikayı kısa süreye çevirir: 45 → "45 dk", 135 → "2 sa 15 dk", 3000 → "2 gün 2 sa". */
 export function durationText(min: number): string {
-  if (min < 60) return `${Math.max(0, Math.round(min))} dk`;
+  if (min < 60) return translate('{n} dk', { n: Math.max(0, Math.round(min)) });
   if (min < 1440) {
     const h = Math.floor(min / 60);
     const m = Math.round(min % 60);
-    return m ? `${h} sa ${m} dk` : `${h} sa`;
+    return m ? translate('{h} sa {m} dk', { h, m }) : translate('{h} sa', { h });
   }
   const d = Math.floor(min / 1440);
   const h = Math.floor((min % 1440) / 60);
-  return h ? `${d} gün ${h} sa` : `${d} gün`;
+  return h ? translate('{d} gün {h} sa', { d, h }) : translate('{d} gün', { d });
 }
 
 /** Yanıt süresi göstergesinin metni; gösterilecek bir şey yoksa null. */
 export function timingText(t: { firstReplyMinutes: number | null; waitingMinutes: number | null; targetMinutes: number; overdue: boolean } | undefined): string | null {
   if (!t) return null;
-  if (t.firstReplyMinutes !== null) return `İlk yanıt ${durationText(t.firstReplyMinutes)}${t.overdue ? ` (hedef ${durationText(t.targetMinutes)})` : ''}`;
-  if (t.waitingMinutes !== null) return `${durationText(t.waitingMinutes)} yanıt bekliyor${t.overdue ? ` · hedef ${durationText(t.targetMinutes)} aşıldı` : ` · hedef ${durationText(t.targetMinutes)}`}`;
+  if (t.firstReplyMinutes !== null) return t.overdue ? translate('İlk yanıt {sure} (hedef {hedef})', { sure: durationText(t.firstReplyMinutes), hedef: durationText(t.targetMinutes) }) : translate('İlk yanıt {sure}', { sure: durationText(t.firstReplyMinutes) });
+  if (t.waitingMinutes !== null) return t.overdue ? translate('{sure} yanıt bekliyor · hedef {hedef} aşıldı', { sure: durationText(t.waitingMinutes), hedef: durationText(t.targetMinutes) }) : translate('{sure} yanıt bekliyor · hedef {hedef}', { sure: durationText(t.waitingMinutes), hedef: durationText(t.targetMinutes) });
   return null;
 }
 export const SUPPORT_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,application/pdf';
@@ -268,7 +269,7 @@ export function hrPeriod(key: 'thisMonth' | 'lastMonth' | 'last30' | 'last90', n
   const back = key === 'last30' ? 29 : 89;
   return { from: day(new Date(today.getTime() - back * 86_400_000)), to: day(today) };
 }
-export const HR_PERIOD_LABEL = { thisMonth: 'Bu ay', lastMonth: 'Geçen ay', last30: 'Son 30 gün', last90: 'Son 90 gün' } as const;
+export const HR_PERIOD_LABEL = { thisMonth: tx('Bu ay'), lastMonth: tx('Geçen ay'), last30: tx('Son 30 gün'), last90: tx('Son 90 gün') } as const;
 
 /** Başka bir ekrandan "destek talebi aç" bağlantısı: açılan sayfa talebe eklenir. */
 export function supportLink(fromPath: string): string {
