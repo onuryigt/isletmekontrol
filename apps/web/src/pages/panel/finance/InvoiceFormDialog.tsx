@@ -954,7 +954,7 @@ export function InvoiceFormDialog(props: {
                       renderInput={(params) => <TextField {...params} label={translate('Birim')} slotProps={{ htmlInput: { ...params.inputProps, maxLength: 20 } }} />}
                     />
                     <MoneyField label={l.vatIncluded ? translate('Birim fiyat (KDV dahil)') : translate('Birim fiyat')} value={l.unitPrice} onChange={(v) => setLine(l.key, { unitPrice: v })} sx={{ flex: 1.5, minWidth: 130 }} />
-                    <TextField select size="small" label="KDV" value={l.vat} onChange={(e) => setLine(l.key, { vat: e.target.value })} sx={{ flex: 1.5, minWidth: 130 }}>
+                    <TextField select size="small" label={translate('KDV')} value={l.vat} onChange={(e) => setLine(l.key, { vat: e.target.value })} sx={{ flex: 1.5, minWidth: 130 }}>
                       {vatOptions(l).map((o) => (
                         <MenuItem key={o.value} value={o.value}>
                           {o.label}

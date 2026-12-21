@@ -1910,7 +1910,7 @@ const dict: Dictionary = {
   'Varsayılan yap': 'Сделать по умолчанию',
   'Varsayılana dön': 'Вернуть по умолчанию',
   'Vazgeçildi; {ad} yerinde kaldı.': 'Отменено; {ad} остался на месте.',
-  've {n} ürün daha': 'и ещё {n} товаров',
+  've {n} ürün daha': 'и ещё товаров: {n}',
   'Versiyon': 'Версия',
   'Versiyon yükleniyor': 'Загрузка версии',
   'Versiyonlar yükleniyor': 'Загрузка версий',

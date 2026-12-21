@@ -1576,7 +1576,7 @@ const dict: Dictionary = {
   'Saat dilimi: {dilim}': 'Zeitzone: {dilim}',
   'Saatlik {tutar}': 'Stündlich {tutar}',
   'Saatlik ya da aylık ücret ve geçerlilik tarihleri.': 'Stunden- oder Monatsvergütung und Gültigkeitsdaten.',
-  'Sadakat ekranları menüden kalkar, satışlardan puan kazanımı durur. Üyeler, bakiyeler ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.': 'Die Treue-Bildschirme verschwinden aus dem Menü, das Sammeln von Punkten aus Verkäufen endet. Mitglieder, Salden und Bewegungsverlauf werden nicht gelöscht; wenn Sie das Modul wieder aktivieren, geht es dort weiter, wo es aufgehört hat.',
+  'Sadakat ekranları menüden kalkar, satışlardan puan kazanımı durur. Üyeler, bakiyeler ve hareket geçmişi silinmez; modülü yeniden açınca kaldığı yerden görünür.': 'Die Treue-Bildschirme verschwinden aus dem Menü, die Punktegutschrift aus Verkäufen endet. Mitglieder, Salden und Bewegungsverlauf werden nicht gelöscht; wenn Sie das Modul wieder aktivieren, geht es dort weiter, wo es aufgehört hat.',
   'Sahipliği {kisi} adlı kişiye devret': 'Inhaberschaft an {kisi} übertragen',
   'Sahipliği devret': 'Inhaberschaft übertragen',
   'Sahipliği devretmek istediğimi onaylıyorum': 'Ich bestätige, dass ich die Inhaberschaft übertragen möchte',

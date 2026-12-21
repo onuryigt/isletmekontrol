@@ -165,7 +165,7 @@ function ContentDialog({ businessId, kind, initial, onClose }: { businessId: str
           ) : (
             <ImageField label={t('Görsel')} value={f.imageUrl} onChange={(v) => setF({ ...f, imageUrl: v })} />
           )}
-          <TextField label={t('Bağlantı (isteğe bağlı)')} placeholder="https://… ya da /menu" value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} />
+          <TextField label={t('Bağlantı (isteğe bağlı)')} placeholder={t('https://… ya da /menu')} value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField type="datetime-local" label={t('Yayın başlangıcı')} value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
             <TextField type="datetime-local" label={t('Yayın bitişi')} value={f.endsAt} onChange={(e) => setF({ ...f, endsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
@@ -279,7 +279,7 @@ function CampaignsTab({ businessId, data }: { businessId: string; data: Overview
         <Stack spacing={2} data-tour="k-mobil-kampanya-form">
           <TextField required label={t('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} />
           <TextField required label={t('Metin')} multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
-          <TextField label={t('Açılınca gidilecek sayfa (isteğe bağlı)')} placeholder="/menu ya da https://…" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
+          <TextField label={t('Açılınca gidilecek sayfa (isteğe bağlı)')} placeholder={t('/menu ya da https://…')} value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} data-tour="k-mobil-kitle">
             <TextField select label={t('Kitle')} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Campaign['audience'], value: '' })} sx={{ minWidth: 220 }}>
               {(Object.keys(AUDIENCE_LABEL) as Campaign['audience'][]).map((k) => <MenuItem key={k} value={k}>{t(AUDIENCE_LABEL[k])}</MenuItem>)}
@@ -354,7 +354,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
   const [partial, setPartial] = useState<string>();
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
-  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal')}</Button></> : null);
+  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal|eylem')}</Button></> : null);
   const refunded = (r: Payment) => (r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount)}` : '');
   return (
     <Stack spacing={2}>

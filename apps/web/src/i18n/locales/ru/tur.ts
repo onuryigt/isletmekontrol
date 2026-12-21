@@ -103,7 +103,7 @@ const dict: Dictionary = {
   'Açık ayda tablo önizlenir ve kapatılır: stok değeri, satılan malın maliyeti ve zayi dondurulur, o aya geriye dönük kayıt girilemez. Kapalı ayda Excel dökümü ve gerekçeyle geri açma görünür.': 'В открытом месяце таблицу можно просмотреть и закрыть: стоимость запасов, себестоимость продаж и потери фиксируются, задним числом вносить записи в этот месяц нельзя. В закрытом месяце доступны выгрузка в Excel и повторное открытие с указанием причины.',
   'Açık siparişleri izleyin, kanal raporunu indirin.': 'Следите за открытыми заказами, скачайте отчёт по каналам.',
   'Açık ve arşiv': 'Открытые и архив',
-  'Açık: uygulama ödemesi silinip kalan tutar yeniden işlenir.': 'Открыт: оплата через приложение удаляется, оставшаяся сумма проводится заново.',
+  'Açık: uygulama ödemesi silinip kalan tutar yeniden işlenir.': 'Включено: оплата через приложение удаляется, оставшаяся сумма проводится заново.',
   'Açıkken ürün formunda, toplu fiyatta ve Excel ile girilen fiyat hemen geçmez, açık taslağa eklenir. Yeni ürünün ilk fiyatı ve KDV oranı yine hemen geçer.': 'Когда включено, цена, введённая в форме товара, при массовом изменении цен или через Excel, применяется не сразу, а добавляется в открытый черновик. Первая цена и ставка НДС нового товара по-прежнему применяются сразу.',
   'Açıklama': 'Описание',
   'Açıklama bekleyen, müşteriye dönüş, kapatma onayında, kritik, süresi geçen ve kapanan şikâyetler ayrı sekmelerde.': 'Жалобы, ожидающие объяснения, ответа клиенту, подтверждения закрытия, а также критические, просроченные и закрытые — на отдельных вкладках.',

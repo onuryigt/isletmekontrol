@@ -154,7 +154,7 @@ export function AiWriteLog() {
               <TableRow>
                 <TableCell>{t('Zaman')}</TableCell>
                 <TableCell>{t('Kaynak')}</TableCell>
-                <TableCell>{t('İşlem')}</TableCell>
+                <TableCell>{t('İşlem|olay')}</TableCell>
                 <TableCell>{t('Özet')}</TableCell>
                 <TableCell>{t('Durum')}</TableCell>
                 <TableCell />

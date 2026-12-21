@@ -36,6 +36,7 @@ import {
   type HoursSource,
   HOURS_SOURCE_LABEL,
   hoursOf,
+  amountInput,
   kurusFromInput,
   type PlanPool,
   SHARE_METHOD_HELP,
@@ -192,7 +193,7 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
     try {
       const r = await api.get<PlanPool>(`/bonus/shares/plan-pool?planId=${id}`);
       setPlanPool(r);
-      setPool((r.amount / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 }));
+      setPool(amountInput(r.amount));
       setFrom(r.periodStart);
       setTo(r.periodEnd);
       if (!name.trim()) setName(`${r.planName} · ${r.label}`);
@@ -246,7 +247,7 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
             <TextField label={translate('Başlangıç')} type="date" value={from} onChange={(e) => setFrom(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
             <TextField label={translate('Bitiş')} type="date" value={to} onChange={(e) => setTo(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
           </Stack>
-          <TextField label={translate('Havuz (₺)')} value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder="12.500,00" error={!!pool && !poolOk} />
+          <TextField label={translate('Havuz (₺)')} value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder={amountInput(1_250_000)} error={!!pool && !poolOk} />
           <TextField select label={translate('Dağıtım kuralı')} value={method} onChange={(e) => setMethod(e.target.value as ShareMethod)} helperText={translate(SHARE_METHOD_HELP[method])}>
             {METHODS.map((m) => (
               <MenuItem key={m} value={m}>

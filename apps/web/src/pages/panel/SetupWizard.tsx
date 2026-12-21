@@ -164,7 +164,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
       ) : (
         <Box component="form" onSubmit={submit} noValidate>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="E-posta" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <TextField label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             <TextField select label={t('Rol')} value={role} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: { sm: 180 } }}>
               {choices.map((r) => (
                 <MenuItem key={r.id} value={r.id}>

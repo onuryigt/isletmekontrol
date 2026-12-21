@@ -132,7 +132,7 @@ export function JournalTab({ businessId }: { businessId: string }) {
           ))}
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Fiş|belge')} value={j.entryCount.toLocaleString(currentLocale())} />
+              <StatTile label={t('Fiş|yevmiye')} value={j.entryCount.toLocaleString(currentLocale())} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Toplam borç')} value={fmtMoney(j.totals.debit)} />

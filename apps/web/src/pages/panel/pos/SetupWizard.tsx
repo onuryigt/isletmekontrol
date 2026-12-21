@@ -126,7 +126,7 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
                 <TextField disabled={busy} fullWidth label={translate('Ürün adı')} value={r.name} onChange={e => edit({name:e.target.value})}/>
                 <TextField disabled={busy} fullWidth label={translate('Kategori')} value={r.category} onChange={e => edit({category:e.target.value})}/>
                 <TextField disabled={busy} label={translate('Fiyat (TL)')} inputProps={{ inputMode:'decimal' }} value={r.amount} onChange={e => edit({amount:e.target.value})}/>
-                <TextField disabled={busy} select label="KDV" sx={{minWidth:100}} value={r.tax} onChange={e => edit({tax:e.target.value})}>
+                <TextField disabled={busy} select label={translate('KDV')} sx={{minWidth:100}} value={r.tax} onChange={e => edit({tax:e.target.value})}>
                   {TAX_CHOICES.map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
                 </TextField>
               </Stack>

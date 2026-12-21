@@ -601,7 +601,7 @@ function PreviewBody({ preview }: { preview: DigestPreview }) {
         </Box>
       )}
       <Tabs value={mode} onChange={(_, v: 'html' | 'text') => setMode(v)} sx={{ minHeight: 36, mb: 1 }}>
-        <Tab value="html" label={translate('Görünüm')} sx={{ minHeight: 36 }} />
+        <Tab value="html" label={translate('Görünüm|liste')} sx={{ minHeight: 36 }} />
         <Tab value="text" label={translate('Düz metin')} sx={{ minHeight: 36 }} />
       </Tabs>
       {mode === 'html' ? (

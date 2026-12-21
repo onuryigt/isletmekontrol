@@ -1398,7 +1398,7 @@ const dict: Dictionary = {
   'Palet': 'Pallet',
   'Panelde gezinme': 'Navigating the panel',
   'Panelden ödeme eklendi': 'Payment added from the panel',
-  'Para puan': 'Money points',
+  'Para puan': 'Cash points',
   'Parola yanlış. Onay kaydedilmedi.': 'Incorrect password. Confirmation not saved.',
   'Parti geri çağrıldı ya da karantinada': 'Batch recalled or quarantined',
   'Paya giren herkes aynı tutarı alır.': 'Everyone in the pool gets the same amount.',

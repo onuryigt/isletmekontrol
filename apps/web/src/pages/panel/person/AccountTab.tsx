@@ -63,7 +63,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
           <Fact label={t('Rol')}>{p.role.name}</Fact>
           <Fact label={t('Çalıştığı yerler')}>{p.allBranches ? t('Bütün hesap') : p.branches.map((b) => `${b.businessName} › ${b.name}`).join(', ')}</Fact>
           <Fact label={t('Hesaba katılma')}>{fmtDay(p.joinedAt)}</Fact>
-          <Fact label="E-posta">{p.user.email}</Fact>
+          <Fact label={t('E-posta')}>{p.user.email}</Fact>
           <Fact label={t('Telefon')}>{p.user.phone}</Fact>
         </FactGrid>
       </SectionCard>

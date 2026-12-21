@@ -88,6 +88,9 @@ import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AnswerText, GroundingNote, sourceLabel } from './AnswerSources';
 
+/** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
+const speechLocale = () => (currentLocale() === 'ar' ? 'ar-SA' : currentLocale());
+
 type View = 'chat' | 'history';
 
 /** Yanıt tablosunun basit çubuk grafiği (kütüphanesiz SVG). */
@@ -512,7 +515,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
       onerror: (() => void) | null;
       start(): void;
     };
-    rec.lang = 'tr-TR';
+    rec.lang = speechLocale();
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (e) => {

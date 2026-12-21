@@ -224,7 +224,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {k.archivedAt ? (
                           <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
-                            {translate('Geri al')}
+                            {translate('Geri al|arşiv')}
                           </Button>
                         ) : (
                           <>

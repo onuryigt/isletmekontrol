@@ -1,5 +1,5 @@
 import { API_BASE } from '../config';
-import { t, tx } from '../i18n';
+import { currentLanguage, t, tx } from '../i18n';
 
 /** API'nin döndürdüğü hata. `message` her zaman kullanıcıya gösterilebilir Türkçe metindir. */
 export class ApiError extends Error {
@@ -63,7 +63,14 @@ export function humanizeValidation(msg: string): string {
   return t('{label} geçersiz.', { label });
 }
 
-export async function toApiError(res: Response): Promise<ApiError> {
+/**
+ * `authed`: istek oturum anahtarıyla gitti mi. Oturumlu istekte 401 "oturum
+ * düştü" demektir ve tek tip iletiyle gösterilir; oturumsuz istekte (giriş,
+ * iki adımlı doğrulama) sunucunun iletisi kalır. Türkçe ileti "hatalı" içeriyorsa
+ * eskisi gibi korunur; Türkçe dışı panelde sunucu çevrilmiş ileti döndüğünde de
+ * giriş hatası "oturum düştü" iletisine dönüşmez.
+ */
+export async function toApiError(res: Response, opts: { authed?: boolean } = {}): Promise<ApiError> {
   const fallback = FALLBACK[res.status] ?? (res.status >= 500 ? FALLBACK[500] : undefined);
   let message = fallback ? t(fallback) : t('Bir sorun oluştu. Lütfen tekrar deneyin.');
   let code: string | undefined;
@@ -81,7 +88,8 @@ export async function toApiError(res: Response): Promise<ApiError> {
   } catch {
     // Gövde JSON değil: varsayılan metin kalır.
   }
-  if (res.status === 401 && message !== t(FALLBACK[401]) && !/hatalı/.test(message)) {
+  const keepServer401 = /hatalı/.test(message) || (opts.authed === false && currentLanguage() !== 'tr');
+  if (res.status === 401 && message !== t(FALLBACK[401]) && !keepServer401) {
     message = t(FALLBACK[401]);
   }
   const trace = res.headers?.get?.('X-Diagnostic-Id');
@@ -124,12 +132,22 @@ export interface RequestInitExtra {
 }
 
 export function createApi(opts: ApiOptions) {
-  async function request<T>(method: Method, path: string, body?: unknown, init?: RequestInitExtra): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json', ...(init?.headers ?? {}) };
+  /**
+   * Her isteğin ortak başlıkları (tek yer): oturum, hesap ve panelin etkin
+   * dili (`Accept-Language`). Sunucu iletiyi bu dilde döndürür; istemci
+   * sunucunun iletisini olduğu gibi gösterir.
+   */
+  function baseHeaders(extra: Record<string, string> | undefined, account: boolean): { headers: Record<string, string>; token: string | null } {
+    const headers: Record<string, string> = { 'Accept-Language': currentLanguage(), ...(extra ?? {}) };
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const accountId = init?.account === false ? null : opts.getAccountId();
+    const accountId = account ? opts.getAccountId() : null;
     if (accountId) headers['X-Account-Id'] = accountId;
+    return { headers, token };
+  }
+
+  async function request<T>(method: Method, path: string, body?: unknown, init?: RequestInitExtra): Promise<T> {
+    const { headers, token } = baseHeaders({ Accept: 'application/json', ...(init?.headers ?? {}) }, init?.account !== false);
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
     let res: Response;
@@ -143,7 +161,7 @@ export function createApi(opts: ApiOptions) {
       throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
     }
     if (!res.ok) {
-      const err = await toApiError(res);
+      const err = await toApiError(res, { authed: !!token });
       // Yönetici oturumunun (2FA) süresi dolması kişinin oturumunu kapatmaz.
       if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.();
       throw err;
@@ -155,11 +173,7 @@ export function createApi(opts: ApiOptions) {
 
   /** Dosya indirir (CSV, JSON). Ad, sunucunun Content-Disposition başlığından alınır. */
   async function download(path: string, fallbackName: string, init?: RequestInitExtra & { postBody?: unknown }): Promise<{ blob: Blob; filename: string }> {
-    const headers: Record<string, string> = { ...(init?.headers ?? {}) };
-    const token = opts.getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const accountId = init?.account === false ? null : opts.getAccountId();
-    if (accountId) headers['X-Account-Id'] = accountId;
+    const { headers, token } = baseHeaders(init?.headers, init?.account !== false);
     let res: Response;
     try {
       const body = init?.postBody;
@@ -169,7 +183,7 @@ export function createApi(opts: ApiOptions) {
       throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
     }
     if (!res.ok) {
-      const err = await toApiError(res);
+      const err = await toApiError(res, { authed: !!token });
       if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.();
       throw err;
     }
@@ -178,11 +192,7 @@ export function createApi(opts: ApiOptions) {
 
   /** Dosya yükler (`multipart/form-data`). Başlıkta Content-Type verilmez: tarayıcı sınırı kendisi koyar. */
   async function upload<T>(path: string, form: FormData): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    const token = opts.getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const accountId = opts.getAccountId();
-    if (accountId) headers['X-Account-Id'] = accountId;
+    const { headers, token } = baseHeaders({ Accept: 'application/json' }, true);
     let res: Response;
     try {
       res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: 'POST', headers, body: form });
@@ -190,7 +200,7 @@ export function createApi(opts: ApiOptions) {
       throw new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'));
     }
     if (!res.ok) {
-      const err = await toApiError(res);
+      const err = await toApiError(res, { authed: !!token });
       if (res.status === 401 && token) opts.onUnauthorized?.();
       throw err;
     }

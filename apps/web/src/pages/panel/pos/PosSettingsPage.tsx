@@ -279,7 +279,7 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
                 <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                   {p.archived ? (
                     <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: p.id, archived: false })} aria-label={t('{name} profilini arşivden geri al', { name: p.name })}>
-                      {t('Geri al')}
+                      {t('Geri al|arşiv')}
                     </Button>
                   ) : (
                     <>

@@ -151,6 +151,37 @@ function looksVisibleWide(text, where) {
   return where === 'child' && /^[a-zçğıöşü]{3,}[.:!?…]?$/.test(s);
 }
 
+/*
+ * Öznitelik kuralı (her iki kipte): görünen metin özniteliğine doğrudan yazılan
+ * düz dizgi (`label="KDV"`, `placeholder="adet"`, `title={'E-posta'}`) Türkçe
+ * harf içermese de, tek sözcük ya da kısaltma olsa da sayılır. Yalnız dilden
+ * bağımsız değerler dışarıda: tek parça adres/yol, harfsiz değerler, rakamlı ve
+ * küçük harfsiz örnek kodlar ve aşağıdaki kısaltma/birim listesi (her dilde aynı okunur).
+ */
+export const PLAIN_ATTRS = new Set(['label', 'placeholder', 'title', 'aria-label', 'helperText', 'alt']);
+export const LANGUAGE_NEUTRAL = new Set(['API', 'CSV', 'IBAN', 'QR', 'POS', 'PDF', 'XLSX', 'XML', 'JSON', 'SMS', 'URL', 'ID', 'PIN', 'SKU', 'GTIN', 'EAN', 'HTTPS', 'HTTP', 'IP', 'USB', 'NFC', 'OK', 'TL', '₺', '°C', '°F']);
+
+function plainAttrVisible(s) {
+  const v = s.trim();
+  if (!/\p{L}/u.test(v)) return false;
+  // Tek parça adres/yol; "https://… ya da /menu" gibi söz içeren örnek sayılır.
+  if (!/\s/.test(v) && /^(https?:|\/|\.\/|#|@|[a-z]+:\/\/|mailto:|tel:|[A-Za-z]:\\)/.test(v)) return false;
+  if (LANGUAGE_NEUTRAL.has(v)) return false;
+  // Intl/date-fns biçim dizgisi ("dd.MM.yyyy", "HH:mm"); "GG.AA.YYYY" gibi Türkçe kısaltmalı ipucu sayılır.
+  if (/^(d{1,4}|M{1,4}|y{2,4}|H{1,2}|h{1,2}|m{1,2}|s{1,2}|a)([.:/ ,-]+(d{1,4}|M{1,4}|y{2,4}|H{1,2}|h{1,2}|m{1,2}|s{1,2}|a))*$/.test(v)) return false;
+  // Rakamlı, küçük harfsiz örnek kod ya da numara ("EGT-2027-XXXXXXXX").
+  if (/\d/.test(v) && !/\p{Ll}/u.test(v)) return false;
+  return true;
+}
+
+/** Doğrudan bir JSX özniteliğinin değeri olan dizginin öznitelik adı (`label="…"`, `label={'…'}`). */
+function directAttrOf(node) {
+  const p = node.parent;
+  if (ts.isJsxAttribute(p)) return p.name.getText();
+  if (ts.isJsxExpression(p) && ts.isJsxAttribute(p.parent)) return p.parent.name.getText();
+  return null;
+}
+
 /**
  * Dizginin gideceği yer: JSX çocuğu ('child'), JSX özniteliği (adı) ya da
  * nesne alanı ('prop:ad'). Koşul, `||`, `??`, `&&` ve parantez üstünden yürür.
@@ -240,7 +271,8 @@ export function scanFile(path, text, opts = {}) {
       const isKey = (ts.isPropertyAssignment(p) && p.name === node) || ts.isLiteralTypeNode(p) || ts.isElementAccessExpression(p)
         || (ts.isBinaryExpression(p) && /^(===|!==|==|!=)$/.test(p.operatorToken.getText()))
         || ts.isCaseClause(p) || (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && /^(get|set|has|includes|startsWith|endsWith|getItem|setItem|removeItem|querySelector|addEventListener|removeEventListener|toLocaleUpperCase|toLocaleLowerCase|toLocaleString|toLocaleDateString|toLocaleTimeString|localeCompare|split|join|replace|test|match|padStart|padEnd)$/.test(p.expression.name.text));
-      if (!isKey && !insideWrap(node) && visible(node, node.text)) flag(node, node.text);
+      const direct = directAttrOf(node);
+      if (!isKey && !insideWrap(node) && (visible(node, node.text) || (direct && PLAIN_ATTRS.has(direct) && plainAttrVisible(node.text)))) flag(node, node.text);
     } else if (ts.isTemplateExpression(node)) {
       const parts = [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join('…');
       if (!insideWrap(node) && visible(node, parts)) flag(node, parts);

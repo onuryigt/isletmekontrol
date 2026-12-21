@@ -194,7 +194,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
         <DialogContent>
           <ErrorAlert error={invite.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField label="E-posta" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+            <TextField label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
             <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText={choosable.find((r) => r.id === roleId)?.description ?? undefined}>
               {choosable.map((r) => (
                 <MenuItem key={r.id} value={r.id}>

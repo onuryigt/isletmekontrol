@@ -55,7 +55,7 @@ const FILTERS = [
   { key: 'active', label: tx('Süren') },
   { key: 'waiting', label: tx('Yanıtınızı bekleyen') },
   { key: 'unread', label: tx('Okunmamış') },
-  { key: 'closed', label: tx('Kapanan') },
+  { key: 'closed', label: tx('Kapanan|durum') },
   { key: 'all', label: tx('Hepsi') },
 ];
 

@@ -6,7 +6,7 @@ import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { useLeaveGuard } from './leaveGuard';
-import { t, tx } from '../../../i18n';
+import { dateFormat, t, tx } from '../../../i18n';
 
 export interface BranchProps { branchId: string; businessId: string; dirty?(value: boolean): void }
 export function KitchenPanel({ title, subtitle, children }: { title: string; subtitle?: string; children: (p: BranchProps) => ReactNode }) {
@@ -79,7 +79,9 @@ export function GridList({ columns, rows }: { columns: string[]; rows: ReactNode
   </Box>{!rows.length && <Alert severity="info">{t('Bu seçimde kayıt yok.')}</Alert>}</Box>;
 }
 export const names = (rows?: { id: string; name: string }[]): Record<string, string> => Object.fromEntries((rows ?? []).map(r => [r.id, r.name]));
-export const date = (v?: string | null) => v ? new Date(v).toLocaleString('tr-TR') : '—';
+const DATE_TIME: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' };
+/** Etkin dilin tarih-saat yazımı (Türkçede "21.12.2026 14:05:09"). */
+export const date = (v?: string | null) => v ? dateFormat(DATE_TIME).format(new Date(v)) : '—';
 export const types: Record<string, string> = { THERMAL: tx('Termal'), LABEL: tx('Etiket|yazıcı'), DOT_MATRIX: tx('Nokta vuruşlu'), KDS: tx('Mutfak ekranı'), PRINTER: tx('Yazıcı') };
 export interface Printer {
   id: string; name: string; kind: string; deviceType: string; connection: string; columns: number; copies: number;

@@ -607,7 +607,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                       <MenuItem value="ITEM">{translate('Ürün / malzeme')}</MenuItem>
                     </TextField>
                     <TextField label={translate('Ad')} value={r.name} onChange={(e) => setRow(r.key, { name: e.target.value })} fullWidth />
-                    {r.kind === 'ITEM' && <TextField label={translate('Birim')} value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} sx={{ width: 110 }} placeholder="adet" />}
+                    {r.kind === 'ITEM' && <TextField label={translate('Birim')} value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} sx={{ width: 110 }} placeholder={translate('adet')} />}
                     <Stack direction="row">
                       <IconButton aria-label={translate('Yukarı')} onClick={() => move(idx, -1)} disabled={idx === 0}>
                         <ArrowUpIcon />

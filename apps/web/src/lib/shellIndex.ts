@@ -139,19 +139,28 @@ export function pageIndex(groups: ShellNavGroup[], access: MyAccess | undefined 
   return out;
 }
 
-/** Türkçe harfleri sadeleştirir: "Giriş-çıkış" ve "giris cikis" aynı aranır. */
+/**
+ * Arama için metni sadeleştirir: "Giriş-çıkış" ve "giris cikis" aynı aranır.
+ * Bütün yazı sistemlerindeki harf ve rakamlar korunur (Kiril, Arap, …).
+ * Aksan ve birleşik işaretler atılır (é → e, ё → е, Arapça hareke ve
+ * hemze/medde işaretleri); Arapça uzatma çizgisi (tatweel) silinir.
+ */
 export function fold(s: string): string {
   return s
     .toLocaleLowerCase('tr')
     .replace(/[çğıöşüâîû]/g, (c) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' })[c] ?? c)
-    .replace(/[^a-z0-9]+/g, ' ')
+    .normalize('NFD')
+    .replace(/[\p{M}\u0640]/gu, '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
-/** Sayfa eşleşme puanı: 0 eşleşmez; başlangıç > sözcük başı > içerir > eş anlamlı. */
+/** Sayfa eşleşme puanı: 0 eşleşmez; başlangıç > sözcük başı > içerir > eş anlamlı. Boş sorgu her şeyle eşleşir; harfsiz sorgu hiçbir şeyle. */
 export function matchScore(e: Pick<PageEntry, 'label' | 'group' | 'keywords'>, q: string): number {
+  if (!q.trim()) return 1;
   const nq = fold(q);
-  if (!nq) return 1;
+  if (!nq) return 0;
   const label = fold(e.label);
   const words = nq.split(' ');
   if (label.startsWith(nq)) return 100;

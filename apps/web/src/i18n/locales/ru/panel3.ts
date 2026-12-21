@@ -145,7 +145,7 @@ const dict: Dictionary = {
   '{hafta} haftasındaki vardiyalar gün ve saatleriyle, kişileriyle birlikte şablona aktarılır. Açık vardiyalar aktarılmaz.': 'Смены недели {hafta} переносятся в шаблон вместе с днями, часами и сотрудниками. Свободные смены не переносятся.',
   '{headcount} kişi': '{headcount} чел.',
   '{hoursText} saat fazla mesai ve tatil çalışması': '{hoursText} ч сверхурочных и работы в праздники',
-  '{ilk} – {son} haftaları arasındaki {vardiya} vardiyaya bakıldı; en az {esik} haftada tekrarlanan {satir} satır bulundu.': 'Проверено смен за недели {ilk} – {son}: {vardiya}; найдено строк, повторяющихся не менее {esik} недель: {satir}.',
+  '{ilk} – {son} haftaları arasındaki {vardiya} vardiyaya bakıldı; en az {esik} haftada tekrarlanan {satir} satır bulundu.': 'Проверено смен за недели {ilk} – {son}: {vardiya}; найдено строк, повторяющихся {esik} нед. и более: {satir}.',
   '{iptal} iptal · {iade} iade': 'отмен: {iptal} · возвратов: {iade}',
   '{isaretli}/{toplam} madde işaretli': 'Отмечено пунктов: {isaretli}/{toplam}',
   '{itemCount} ürün': 'Товаров: {itemCount}',

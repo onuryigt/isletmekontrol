@@ -93,7 +93,7 @@ export function SignupPage() {
           </Typography>
           <TextField label={t('Ad soyad')} autoComplete="name" value={v.fullName} onChange={set('fullName')} error={!!show('fullName')} helperText={show('fullName')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="E-posta" type="email" autoComplete="email" value={v.email} onChange={set('email')} error={!!show('email')} helperText={show('email')} />
+            <TextField label={t('E-posta')} type="email" autoComplete="email" value={v.email} onChange={set('email')} error={!!show('email')} helperText={show('email')} />
             <TextField
               label={t('Cep telefonu')}
               type="tel"

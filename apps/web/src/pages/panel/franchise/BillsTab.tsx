@@ -33,7 +33,7 @@ import { currentLocale, t } from '../../../i18n';
 const STATUS_COLOR = { DRAFT: 'default', ISSUED: 'success', VOID: 'error' } as const;
 
 function StatusChip({ b }: { b: Bill }) {
-  return <Chip size="small" color={STATUS_COLOR[b.status]} label={`${t(BILL_STATUS_LABEL[b.status])}${b.source === 'AUTO' && b.status === 'DRAFT' ? ' (otomatik)' : ''}`} />;
+  return <Chip size="small" color={STATUS_COLOR[b.status]} label={b.source === 'AUTO' && b.status === 'DRAFT' ? t('{durum} (otomatik)', { durum: t(BILL_STATUS_LABEL[b.status]) }) : t(BILL_STATUS_LABEL[b.status])} />;
 }
 
 interface GenResult {

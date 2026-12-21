@@ -99,7 +99,7 @@ function useArchive() {
           ? translate('"{name}" yeniden kullanıma açılır.', { name: target.name })
           : translate('"{ad}" listelerden kalkar; geçmiş kayıtlar değişmez. Arşiv sekmesinden geri alabilirsiniz.', { ad: target?.name ?? '' })
       }
-      confirmLabel={target?.restore ? translate('Geri al') : translate('Arşive kaldır')}
+      confirmLabel={target?.restore ? translate('Geri al|arşiv') : translate('Arşive kaldır')}
       danger={!target?.restore}
       busy={run.isPending}
       error={run.error}
@@ -167,7 +167,7 @@ function StationsTab({ businessId, canEdit }: { businessId: string; canEdit: boo
                     {canEdit &&
                       (archived ? (
                         <Button size="small" onClick={() => archive.ask({ path: `/planning/stations/${s.id}`, name: s.name, restore: true })}>
-                          {translate('Geri al')}
+                          {translate('Geri al|arşiv')}
                         </Button>
                       ) : (
                         <>
@@ -289,7 +289,7 @@ function QuickShiftsTab({ businessId, canEdit }: { businessId: string; canEdit: 
                     {canEdit &&
                       (archived ? (
                         <Button size="small" onClick={() => archive.ask({ path: `/planning/quick-shifts/${q.id}`, name: q.name, restore: true })}>
-                          {translate('Geri al')}
+                          {translate('Geri al|arşiv')}
                         </Button>
                       ) : (
                         <>
@@ -431,7 +431,7 @@ function StaffingTab({ branchId }: { branchId: string }) {
                   <TableCell align="right">
                     {archived ? (
                       <Button size="small" onClick={() => archive.ask({ path: `/planning/staffing-rules/${r.id}`, name: r.label, restore: true })}>
-                        {translate('Geri al')}
+                        {translate('Geri al|arşiv')}
                       </Button>
                     ) : (
                       <>
