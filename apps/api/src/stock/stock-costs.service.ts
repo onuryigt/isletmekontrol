@@ -14,6 +14,8 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { costJump } from '../finance/controls/controls';
+import { controlsOf } from '../finance/controls/controls.service';
 import { CsvColumn } from '../reports/csv';
 import { convertUnitPrice, Dec, num, ZERO } from './stock';
 import { profitOf, recipeCost, unitCostOf } from './stock-calc';
@@ -154,7 +156,8 @@ export class StockCostsService {
     const filtered = text ? recipes.filter((r) => r.name.toLocaleLowerCase('tr-TR').includes(text) || (r.category ?? '').toLocaleLowerCase('tr-TR').includes(text)) : recipes;
     const prices = await lastSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
     const units = await unitMap(tx);
-    return filtered.map((r) => {
+    const { costJumpPct } = await controlsOf(tx, q.businessId);
+    const all = filtered.map((r) => {
       const c = this.costOf(r, data);
       const salePrice = r.kind === 'MENU' ? (r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null)) : null;
       const p = profitOf(salePrice, c.cost);
@@ -184,8 +187,10 @@ export class StockCostsService {
         lastChangeReason: r.costs[0]?.reason ?? null,
         previousCost: prev?.cost ?? null,
         archived: !!r.archivedAt,
+        ...costJump(c.cost, r.costs.map((x) => x.cost), costJumpPct),
       };
     });
+    return q.jump ? all.filter((i) => i.costJump) : all;
   }
 
   list(access: Access, q: CostQueryDto) {
@@ -200,6 +205,8 @@ export class StockCostsService {
           incomplete: items.filter((i) => i.incomplete).length,
           averageMargin: priced.length ? Math.round((priced.reduce((s, i) => s + i.margin!, 0) / priced.length) * 10) / 10 : null,
           lowMargin: priced.filter((i) => i.margin! < 60).length,
+          costJump: items.filter((i) => i.costJump).length,
+          costJumpPct: items[0]?.costJumpPct ?? (await controlsOf(tx, q.businessId)).costJumpPct,
         },
         canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
       };
@@ -222,6 +229,9 @@ export class StockCostsService {
       { header: 'Kâr marjı (%)', value: (r) => r.margin ?? '' },
       { header: 'Maliyet üzerine kâr (%)', value: (r) => r.markup ?? '' },
       { header: 'Eksik maliyet', value: (r) => (r.incomplete ? `Evet: ${r.missing.join(', ')}` : 'Hayır') },
+      { header: 'Önceki hesaplanan maliyet (TL)', value: (r) => tl(r.costBaseline) },
+      { header: 'Maliyet değişimi (%)', value: (r) => r.costChangePct ?? '' },
+      { header: 'Eşiği aşan maliyet artışı', value: (r) => (r.costJump ? 'Evet' : '') },
     ];
     return exportFile(`birim-maliyetler`, 'Birim maliyetler', q.format, columns, rows, { businessId: q.businessId });
   }

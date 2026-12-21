@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../../access/access';
 import { CurrentAccess } from '../../common/decorators';
 import { FinanceDocumentUploadInterceptor } from '../finance-document-upload.interceptor';
-import { LineMatchQueryDto, ResolveDto, SaveLineMatchDto, UnmatchedQueryDto } from '../line-matches.dto';
+import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, SaveLineMatchDto, UnmatchedQueryDto } from '../line-matches.dto';
 import { LineMatchesService } from '../line-matches.service';
 import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
 import { EInvoiceService, UploadedXml } from './einvoice.service';
@@ -146,6 +146,18 @@ export class EInvoiceController {
   @Post('line-matches/resolve')
   resolve(@CurrentAccess() access: Access, @Body() dto: ResolveDto) {
     return this.matches.resolve(access, dto);
+  }
+
+  @Post('line-matches/accept-suggestions')
+  @HttpCode(200)
+  acceptSuggestions(@CurrentAccess() access: Access, @Body() dto: AcceptSuggestionsDto) {
+    return this.matches.acceptSuggestions(access, dto);
+  }
+
+  @Post('line-matches/archive-unused')
+  @HttpCode(200)
+  archiveUnused(@CurrentAccess() access: Access, @Body() dto: ArchiveUnusedDto) {
+    return this.matches.archiveUnused(access, dto);
   }
 
   @Post('line-matches')

@@ -30,6 +30,9 @@ export const SYSTEM_ACCOUNTS = {
   ROUNDING: { label: 'Yuvarlama farkı', code: '659.01', name: 'Yuvarlama farkları' },
   FRANCHISE_RECEIVABLE: { label: 'Şubelerden alacaklar (merkez ofis carisi, merkez tarafı)', code: '136', name: 'Şubelerden alacaklar' },
   FRANCHISE_PAYABLE: { label: 'Merkeze borçlar (merkez ofis carisi, şube tarafı)', code: '336', name: 'Merkeze borçlar' },
+  // u-muhasebe B16: tahsilat ve ödemedeki iskonto yevmiyede ayrı satır.
+  SALES_DISCOUNT: { label: 'Tahsilatta verilen iskonto', code: '611', name: 'Satış iskontoları' },
+  PURCHASE_DISCOUNT: { label: 'Ödemede alınan iskonto', code: '649', name: 'Diğer olağan gelir ve kârlar' },
 } as const;
 export type SystemAccount = keyof typeof SYSTEM_ACCOUNTS;
 export const SYSTEM_ACCOUNT_KEYS = Object.keys(SYSTEM_ACCOUNTS) as SystemAccount[];
@@ -292,6 +295,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   COST_CLOSE: 'Maliyet kapanışı',
   DEPRECIATION: 'Amortisman',
   FRANCHISE: 'Merkez–şube cari',
+  TICKET: 'Adisyon',
 };
 
 export function flatten(entries: JournalEntry[]): FlatJournalRow[] {

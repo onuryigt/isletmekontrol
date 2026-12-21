@@ -537,7 +537,7 @@ export class AccountingService {
     return this.db.run(access, async (tx) => {
       await this.businessScope(tx, access, q.businessId);
       const { from, to } = this.journalRange(q);
-      const j = await buildJournal(tx, q.businessId, from, to);
+      const j = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET' });
       const totals = j.entries.reduce((s, e) => {
         const t = entryTotals(e);
         return { debit: s.debit + t.debit, credit: s.credit + t.credit };
@@ -562,13 +562,13 @@ export class AccountingService {
     const j = await this.db.run(access, async (tx) => {
       await this.businessScope(tx, access, q.businessId);
       const { from, to } = this.journalRange(q);
-      return { from, to, ...(await buildJournal(tx, q.businessId, from, to)) };
+      return { from, to, ...(await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET' })) };
     });
     const rows = flatten(j.entries);
     const columns = layoutColumns(layout, { companyCode: q.companyCode }) as CsvColumn<(typeof rows)[number]>[];
-    const base = `yevmiye-${layout.toLowerCase()}-${j.from}-${j.to}`;
+    const base = `yevmiye-${layout.toLowerCase()}${q.salesBasis === 'TICKET' ? '-adisyon' : ''}-${j.from}-${j.to}`;
     const sap = layout === 'SAP' ? sapCheck(j.entries) : null;
-    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, entries: j.entries.length, ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
+    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, salesBasis: q.salesBasis ?? 'INVOICE', entries: j.entries.length, ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
     if (q.format === 'xlsx') {
       const trial = trialBalance(j.entries);
       const sheet: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];

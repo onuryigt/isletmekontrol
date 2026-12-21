@@ -46,6 +46,8 @@ export class JournalQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
   /** SAP düzeninde şirket kodu (BUKRS, en çok 4 karakter; varsayılan 1000). */
   @IsOptional() @Matches(/^[A-Za-z0-9]{1,4}$/, { message: 'SAP şirket kodu en çok 4 harf ya da rakam olmalı.' }) companyCode?: string;
+  /** u-muhasebe B2: TICKET ise her kapanmış adisyon ayrı satış fişi olarak eklenir. */
+  @IsOptional() @IsIn(['INVOICE', 'TICKET']) salesBasis?: 'INVOICE' | 'TICKET';
 }
 
 export class AssetQueryDto {

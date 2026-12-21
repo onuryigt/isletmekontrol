@@ -65,3 +65,15 @@ export function plusDaysIso(day: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+/**
+ * Birim maliyetin önceki hesaplamaya göre değişimi (A15). `recorded` en yeni
+ * kayıttan eskiye hesaplanmış maliyetlerdir. Canlı maliyet son kayıttan
+ * farklıysa taban son kayıt, aynıysa ondan önceki kayıttır.
+ */
+export function costJump(current: number | null, recorded: (number | null)[], thresholdPct: number) {
+  const [last, before] = recorded;
+  const baseline = current !== null && last !== undefined && last !== null && last !== current ? last : (before ?? null);
+  const pct = current === null || baseline === null ? null : deviationPct(current, baseline);
+  return { costBaseline: baseline, costChangePct: pct, costJump: pct !== null && pct >= thresholdPct, costJumpPct: thresholdPct };
+}

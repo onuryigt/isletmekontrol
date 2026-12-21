@@ -270,6 +270,8 @@ export class InvoiceLineQueryDto {
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   /** Tam ürün adı: fiyat geçmişi için. */
   @IsOptional() @IsString() @Length(1, 160) productName?: string;
+  /** u-muhasebe A14: fiyat geçmişini stok kartına göre (tedarikçilerin farklı adlarıyla) karşılaştır. */
+  @IsOptional() @IsUUID() stockProductId?: string;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
