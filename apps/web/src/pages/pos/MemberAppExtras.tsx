@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
 import { createApi } from '../../api/client';
+import { useT } from '../../i18n';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
@@ -29,6 +30,8 @@ export interface Extras {
   suggestions: { again: { name: string; reason: string }[]; discover: { name: string; reason: string }[] };
   branches: BranchItem[];
   profile: { birthMonth: number | null; birthDay: number | null; autoOff: boolean };
+  /** k5-kapanis: ticari ileti izni; eski sunucuda yok. */
+  consent?: { contactConsentAt: string | null; source: 'PANEL' | 'MEMBER' | null };
   ratings: { id: string; kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string }[];
   orders: { id: string; branchName: string | null; number: string | null; ticketStatus: string | null; requestStatus: string | null; kind?: 'TABLE' | 'PICKUP'; pickupStage?: string | null; total: number | null; payMode: 'CASHIER' | 'APP'; cardLinked: boolean; rated: boolean; createdAt: string }[];
   rateWindowDays: number;
@@ -104,6 +107,43 @@ export function ProfileCard({ session, extras }: { session: string; extras: Extr
         {save.isSuccess && <Alert severity="success">Kaydedildi.</Alert>}
         <ErrorAlert error={save.error} />
         <Button variant="outlined" disabled={save.isPending || (!month) !== (!day)} onClick={() => save.mutate()}>Kaydet</Button>
+      </Stack>
+    </SectionCard>
+  );
+}
+
+/**
+ * k5-kapanis: üyenin ticari ileti (doğum günü kutlaması, kampanya SMS'i) izni. Varsayılan kapalı;
+ * üye açık rıza metnini okuyup anahtarla verir ya da geri alır. Sunucu zamanı ve kaynağı kaydeder.
+ */
+export function ContactConsentCard({ session, extras }: { session: string; extras: Extras }) {
+  const t = useT();
+  const { api, init, refresh } = useMember(session);
+  const [state, setState] = useState(extras.consent ?? null);
+  const save = useMutation({
+    mutationFn: (consent: boolean) => api.put<{ contactConsentAt: string | null; source: 'PANEL' | 'MEMBER' | null }>('/mobile-app/consent', { consent }, init),
+    onSuccess: (r) => { setState(r); refresh(); },
+  });
+  if (!state) return null;
+  const on = !!state.contactConsentAt;
+  return (
+    <SectionCard title={t('İletişim izni')} subtitle={t('Doğum günü kutlaması ve kampanya mesajları için')}>
+      <Stack spacing={1}>
+        <Typography variant="body2" id="uye-iletisim-izni-metni">
+          {t('Bu işletmenin kayıtlı telefonuma doğum günü kutlaması, hediye ve kampanya bilgisi içeren SMS göndermesine açık rızamla izin veriyorum. İznimi istediğim zaman bu ekrandan geri alabilirim; geri alınca yeni ileti gönderilmez.')}
+        </Typography>
+        <FormControlLabel
+          control={<Switch checked={on} disabled={save.isPending} onChange={(e) => save.mutate(e.target.checked)} slotProps={{ input: { 'aria-describedby': 'uye-iletisim-izni-metni' } }} />}
+          label={on ? t('İzin verdim') : t('İzin vermedim')}
+        />
+        {on && state.contactConsentAt && (
+          <Typography variant="caption" color="text.secondary">
+            {state.source === 'MEMBER'
+              ? t('İzni {tarih} tarihinde bu ekrandan verdiniz.', { tarih: fmtDateTime(state.contactConsentAt) })
+              : t('İzin {tarih} tarihinde işletme tarafından kaydedildi.', { tarih: fmtDateTime(state.contactConsentAt) })}
+          </Typography>
+        )}
+        <ErrorAlert error={save.error} />
       </Stack>
     </SectionCard>
   );

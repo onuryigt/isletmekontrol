@@ -192,6 +192,7 @@ export class MobileExtrasService {
         suggestions: await this.suggestions(tx, member),
         branches: await this.branchList(tx, member.businessId, now),
         profile: { birthMonth: profile?.birthMonth ?? null, birthDay: profile?.birthDay ?? null, autoOff: profile?.autoOff ?? false },
+        consent: { contactConsentAt: member.contactConsentAt?.toISOString() ?? null, source: member.contactConsentAt ? (member.contactConsentSource ?? 'PANEL') : null },
         ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
@@ -305,6 +306,24 @@ export class MobileExtrasService {
       const data = { birthMonth: m, birthDay: d, autoOff: dto.autoOff ?? false };
       await tx.mobileMemberProfile.upsert({ where: { memberId: member.id }, create: { memberId: member.id, accountId: member.accountId, businessId: member.businessId, ...data }, update: data });
       return { ok: true, ...data };
+    });
+  }
+
+  /**
+   * k5-kapanis: üye ticari ileti (doğum günü kutlaması, kampanya) iznini kendi kart ekranından verir
+   * ya da geri alır. Yalnız oturumun üyesinin kaydına yazılır; kaynak 'MEMBER', geri alınca zaman ve
+   * kaynak birlikte silinir. Durum değişmiyorsa kayıt (ve izin zamanı) olduğu gibi kalır.
+   */
+  saveConsent(raw: string | undefined, consent: boolean) {
+    return this.app.member(raw, async (tx, { member }) => {
+      let at = member.contactConsentAt;
+      let source = at ? (member.contactConsentSource ?? 'PANEL') : null;
+      if (consent !== !!at) {
+        at = consent ? new Date() : null;
+        source = consent ? 'MEMBER' : null;
+        await tx.loyaltyMember.update({ where: { id: member.id }, data: { contactConsentAt: at, contactConsentSource: source } });
+      }
+      return { contactConsentAt: at?.toISOString() ?? null, source };
     });
   }
 
@@ -635,8 +654,14 @@ export class MobileExtrasService {
           const capped = new Set(week.filter((w) => w._count._all >= AUTO_WEEKLY_CAP).map((w) => w.memberId));
           candidates = candidates.filter((c) => !capped.has(c.id));
         }
-        const bonus = rule.kind === 'BIRTHDAY' && program.type !== 'DISCOUNT' ? rule.bonusPoints : 0;
+        const ruleBonus = rule.kind === 'BIRTHDAY' && program.type !== 'DISCOUNT' ? rule.bonusPoints : 0;
+        // k5-kapanis: yılda tek doğum günü puanı. Panelin doğum günü kutlaması bu yıl puan verdiyse
+        // uygulamanın kuralı yalnız bildirimi gönderir, puanı vermez (ters sıra loyalty-birthday.service'te).
+        const celebrated = ruleBonus > 0 && candidates.length
+          ? new Set((await tx.loyaltyBirthdaySend.findMany({ where: { memberId: { in: candidates.map((c) => c.id) }, year: Number(t.date.slice(0, 4)), bonusPoints: { gt: 0 } }, select: { memberId: true } })).map((x) => x.memberId))
+          : new Set<string>();
         for (const c of candidates) {
+          const bonus = celebrated.has(c.id) ? 0 : ruleBonus;
           await tx.mobileAutoSend.create({ data: { accountId, ruleId: rule.id, memberId: c.id, periodKey: c.key, bonusPoints: bonus } });
           if (bonus > 0) {
             const m = await tx.loyaltyMember.findUnique({ where: { id: c.id } });

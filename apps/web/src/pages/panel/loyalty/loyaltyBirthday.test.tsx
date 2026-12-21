@@ -254,4 +254,11 @@ describe('üye kartında doğum günü ve iletişim izni', () => {
     await waitFor(() => expect(api.find('PUT', `/loyalty/members/${MEMBER_ID}/birthday`)).toHaveLength(1));
     expect(api.find('PUT', `/loyalty/members/${MEMBER_ID}/birthday`)[0].body).toEqual({ birthMonth: 2, birthDay: 29, contactConsent: true });
   });
+
+  it('k5: iznin kaynağını gösterir (üye kendi kart ekranından verdi)', async () => {
+    const mb: MemberBirthday = { memberId: MEMBER_ID, birthMonth: 3, birthDay: 14, contactConsentAt: '2026-12-10T09:00:00.000Z', contactConsentSource: 'MEMBER', optedOut: false, hasPhone: true, sends: [] };
+    renderApp(`/panel/sadakat/uyeler?uye=${MEMBER_ID}`, { ...signedIn, routes: routes(managerAccess(), { [`GET /loyalty/members/${MEMBER_ID}/birthday`]: mb }) });
+    const dialog = await screen.findByRole('dialog', { name: /Deniz Kaya/ });
+    expect(await within(dialog).findByText(/üye kendi kart ekranından verdi/)).toBeInTheDocument();
+  });
 });

@@ -25,7 +25,7 @@ import { SectionCard } from '../../components/ui';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
-import { BadgesCard, CatalogSection, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
+import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
 import { BranchesSection, CardLocation, useNearby } from './MemberAppLocation';
 
 interface Content { id: string; title: string; body: string | null; imageUrl: string | null; frames: { imageUrl: string; caption?: string | null }[]; linkUrl: string | null; updatedAt: string }
@@ -315,6 +315,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           <SectionCard title="Bildirimler"><PushToggle session={session} publicKey={home.pushPublicKey} devices={d.devices} /></SectionCard>
           <PayCard session={session} onDone={refresh} fake={home.payments === 'FAKE'} />
           {x && <ProfileCard session={session} extras={x} />}
+          {x && <ContactConsentCard session={session} extras={x} />}
           <Button onClick={() => { void api.post('/mobile-app/logout', {}, init).finally(onExpired); }}>Çıkış yap</Button>
         </Stack>
       )}

@@ -123,6 +123,32 @@ it('kartım: rozet ilerlemesi, gerekçeli öneri ve doğum günü kaydı', async
   expect(api.find('PUT', '/mobile-app/profile')[0]!.body).toEqual({ birthMonth: 3, birthDay: 14, autoOff: false });
 });
 
+it('k5: iletişim izni varsayılan kapalı; üye açık rıza metniyle verir ve geri alır', async () => {
+  signedIn();
+  const at = '2026-12-10T09:00:00.000Z';
+  let consent: { contactConsentAt: string | null; source: string | null } = { contactConsentAt: null, source: null };
+  const { api } = renderApp('/uye', {
+    routes: {
+      'GET /mobile-app/home': home,
+      'GET /mobile-app/me': me,
+      'GET /mobile-app/extras': () => ({ ...extras, consent }),
+      'PUT /mobile-app/consent': (r: { body: unknown }) => { consent = (r.body as { consent: boolean }).consent ? { contactConsentAt: at, source: 'MEMBER' } : { contactConsentAt: null, source: null }; return consent; },
+    },
+  });
+  expect(await screen.findByText(/açık rızamla izin veriyorum/)).toBeVisible();
+  const toggle = screen.getByRole('switch', { name: 'İzin vermedim' });
+  expect(toggle).not.toBeChecked();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(api.find('PUT', '/mobile-app/consent')).toHaveLength(1));
+  expect(api.find('PUT', '/mobile-app/consent')[0]!.body).toEqual({ consent: true });
+  expect(await screen.findByRole('switch', { name: 'İzin verdim' })).toBeChecked();
+  expect(screen.getByText(/bu ekrandan verdiniz/)).toBeVisible();
+  fireEvent.click(screen.getByRole('switch', { name: 'İzin verdim' }));
+  await waitFor(() => expect(api.find('PUT', '/mobile-app/consent')).toHaveLength(2));
+  expect(api.find('PUT', '/mobile-app/consent')[1]!.body).toEqual({ consent: false });
+  expect(await screen.findByRole('switch', { name: 'İzin vermedim' })).not.toBeChecked();
+});
+
 it('hediye kataloğu: kilitli hediye eksiği söyler, alınan hediyenin kodu görünür', async () => {
   signedIn();
   const { api } = renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': extras, 'POST /mobile-app/redemptions': { id: 'r1', code: '482913', expiresAt: '2026-12-08T10:00:00Z', balance: 500 } } });
