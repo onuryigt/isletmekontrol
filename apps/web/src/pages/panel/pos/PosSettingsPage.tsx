@@ -36,6 +36,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
+import { CatalogResetCard } from './CatalogReset';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 
@@ -72,6 +73,7 @@ export function PosSettingsPage() {
               {data.offline && <OfflineCard key={`off-${data.business.id}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
               <LegacyCustomers branches={units.branches.filter(b => b.businessId === businessId)} />
+              <CatalogResetCard businessId={businessId} />
             </Stack>
           )}
         </>
