@@ -142,4 +142,25 @@ describe('modüller', () => {
     const owner = roles.body.find((r: any) => r.isOwner);
     expect(owner.permissions.map((p: any) => p.permission)).toContain('SALES_VIEW');
   });
+
+  it('ek paket mağazası kullanıma göre paket önerir; eşik altındaki hesapta öneri yok', async () => {
+    const empty = await api(B, B).get('/modules/market/recommendations').expect(200);
+    expect(empty.body).toEqual({ windowDays: 30, items: [] });
+    const roles = await api(A).get('/roles').expect(200);
+    const role = roles.body.find((r: any) => r.name === 'Personel');
+    for (let i = 0; i < 3; i++) {
+      const inv = await api(A).post('/invitations').send({ email: uniqueEmail('oneri'), roleId: role.id, units: [{ branchId: A.branchId }] }).expect(201);
+      await request(app.getHttpServer())
+        .post('/invitations/accept')
+        .send({ token: inv.body.token, fullName: `Personel ${i}`, password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+        .expect(200);
+    }
+    const res = await api(A).get('/modules/market/recommendations').expect(200);
+    expect(res.body.items).toEqual([expect.objectContaining({ key: 'BONUS', label: 'Prim ve hedef' })]);
+    expect(res.body.items[0].reason).toContain('5 kişi');
+    // Paket açılınca artık önerilmez.
+    await api(A).put('/modules/BONUS').send({ enabled: true }).expect(200);
+    expect((await api(A).get('/modules/market/recommendations').expect(200)).body.items).toEqual([]);
+    await api(A).put('/modules/BONUS').send({ enabled: false }).expect(200);
+  });
 });
