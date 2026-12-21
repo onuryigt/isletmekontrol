@@ -239,8 +239,16 @@ export function useLease(
       await waitForLock(editor);
       if (request !== generation.current || current.current !== editor) throw new Error('Adisyon kilidi değişti.');
       // Yanıt beklerken ekran kapanırsa temizleme ikinci bir istek yollamasın.
+      const beforeRelease = held.current;
       held.current = null;
-      const saved = await unlock(api, editor);
+      const saved = await unlock(api, editor).catch(err => {
+        // Yenilemeden önce çıkılırsa bu ekranın kendi kilidini bırakabilmesini sağla.
+        // Devralınmış ya da değişmiş bir oturumun kilidine dokunma.
+        if (current.current === editor && generation.current === request && !lockedReason(err)) {
+          held.current = beforeRelease;
+        }
+        throw err;
+      });
       if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
       if (current.current !== editor || request !== generation.current) throw new Error('Adisyon kilidi değişti.');
       editor.phase = 'released';
