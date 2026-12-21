@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -42,7 +42,9 @@ async function open(extra: Record<string, Route> = {}) {
         { content: body.text, attachmentName: body.attachment?.name ?? null },
         { intent: body.tool ?? (body.attachment ? 'document' : 'free') },
       ),
-      'POST /ai/invoice-draft': () => save({ content: 'Faturadan taslak çıkar', attachmentName: 'fatura.pdf' }, { intent: 'invoice_draft' }),
+      'POST /ai/invoice-draft': () => save({ content: 'Faturadan taslak çıkar', attachmentName: 'fatura.pdf' }, {
+        intent: 'invoice_draft', suggestions: [{ key: revenue.key, question: revenue.question }],
+      }),
       ...extra,
     },
   });
@@ -57,6 +59,31 @@ async function open(extra: Record<string, Route> = {}) {
 async function askPreset(panel: Awaited<ReturnType<typeof open>>['panel']) {
   await userEvent.click(panel.getByRole('button', { name: revenue.question }));
   expect(await panel.findByText('Yanıt 1')).toBeVisible();
+}
+
+const REATTACH = 'Bu soruyu tekrar sormak için belgeyi yeniden ekleyin.';
+type Panel = Awaited<ReturnType<typeof open>>['panel'];
+
+async function attachDocument(panel: Panel) {
+  const file = new File(['özel belge'], 'belge.txt', { type: 'text/plain' });
+  // jsdom File.text() sağlamadığında da tarayıcı sözleşmesini uygula.
+  Object.defineProperty(file, 'text', { value: async () => 'özel belge' });
+  await userEvent.upload(panel.getByTestId('ai-file'), file);
+  await panel.findByText('Belge: belge.txt');
+}
+
+async function askDocument(panel: Panel, input: HTMLElement) {
+  await attachDocument(panel);
+  fireEvent.change(input, { target: { value: 'Belgeyi özetle' } });
+  await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+}
+
+async function draftInvoice(panel: Panel) {
+  await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['test'], 'fatura.pdf', { type: 'application/pdf' }));
+  const submit = await panel.findByRole('button', { name: 'Taslak çıkar' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await userEvent.click(submit);
+  await waitFor(() => expect(panel.queryByTestId('ai-invoice-draft')).toBeNull());
 }
 
 afterEach(() => sessionStorage.removeItem(VIEW_KEY));
@@ -150,6 +177,122 @@ describe('Asistanda ekli soru', () => {
     expect(await panel.findByText('Yanıt 2')).toBeVisible();
     expect(asked()).toEqual([{ conversationId: 'chat', text: 'Teşekkürler' }]);
     expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(1);
+  });
+});
+
+describe('Asistanda belgeyi yeniden ekleme', () => {
+  it.each<[string, string, (panel: Panel, input: HTMLElement) => Promise<void>]>([
+    ['belgeli sorudan', 'Belgeyi özetle', askDocument],
+    ['faturadan', 'Faturadan taslak çıkar', draftInvoice],
+  ])('%s sonra belgenin yeniden ekleneceğini yazar, aynı metni belgesiz göndermez', async (_name, same, run) => {
+    const { panel, input, writes } = await open();
+    expect(panel.queryByText(REATTACH)).toBeNull();
+    await run(panel, input);
+    expect(await panel.findByText('Yanıt 1')).toBeVisible();
+    expect(await panel.findByText(REATTACH)).toBeVisible();
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: ' ' + same + ' ' } });
+    expect(panel.getByRole('button', { name: 'Gönder' })).toBeDisabled();
+    // Düğmeyi atlayan yollar da kapalı.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.submit(input.closest('form')!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(writes()).toHaveLength(1);
+    expect(input).toHaveValue(' ' + same + ' ');
+  });
+
+  it('belgeli sorudan sonra farklı metni belgesiz gönderir ve uyarıyı kaldırır', async () => {
+    const { panel, input, asked } = await open();
+    await askDocument(panel, input);
+    expect(await panel.findByText(REATTACH)).toBeVisible();
+    await waitFor(() => expect(input).toHaveValue(''));
+    fireEvent.change(input, { target: { value: 'Peki sonuç ne?' } });
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    expect(await panel.findByText('Yanıt 2')).toBeVisible();
+    expect(asked()[1]).toEqual({ conversationId: 'chat', text: 'Peki sonuç ne?' });
+    expect(panel.queryByText(REATTACH)).toBeNull();
+  });
+
+  it('belge yeniden eklenince uyarıyı kaldırır ve aynı metni belgeyle gönderir', async () => {
+    const { panel, input, asked } = await open();
+    await askDocument(panel, input);
+    expect(await panel.findByText(REATTACH)).toBeVisible();
+    await waitFor(() => expect(input).toHaveValue(''));
+    await attachDocument(panel);
+    expect(panel.queryByText(REATTACH)).toBeNull();
+    fireEvent.change(input, { target: { value: 'Belgeyi özetle' } });
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    expect(await panel.findByText('Yanıt 2')).toBeVisible();
+    expect(asked()[1]).toEqual({
+      conversationId: 'chat', text: 'Belgeyi özetle', attachment: { name: 'belge.txt', text: 'özel belge' },
+    });
+  });
+
+  it('fatura yeniden eklenince ikinci taslağı çıkarır', async () => {
+    const { api, panel } = await open();
+    await draftInvoice(panel);
+    expect(await panel.findByText(REATTACH)).toBeVisible();
+    await draftInvoice(panel);
+    expect(await panel.findByText('Yanıt 2')).toBeVisible();
+    expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(2);
+  });
+});
+
+describe('Asistanda yarım kalan iş', () => {
+  it('düzenlemenin yerini fatura yanıtı alınca hazır soru yazılı taslağı silmez', async () => {
+    const { panel, input, asked } = await open();
+    await askPreset(panel);
+    await userEvent.click(panel.getByRole('button', { name: 'Soruyu düzenle' }));
+    fireEvent.change(input, { target: { value: 'Dünkü ciro ne kadar?' } });
+    await draftInvoice(panel);
+    expect(await panel.findByText('Yanıt 2')).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: revenue.question }));
+    expect(await panel.findByText('Yanıt 3')).toBeVisible();
+    expect(asked()[1]).toEqual({ conversationId: 'chat', text: revenue.question, tool: revenue.key });
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(input).toHaveValue('Dünkü ciro ne kadar?');
+  });
+
+  it('ilk yanıt gelince açık rapor penceresini ve aramayı korur', async () => {
+    let finish: (() => void) | undefined;
+    const pair = [message('q1', 'USER', revenue.question), message('a1', 'ASSISTANT', 'Yanıt 1', { intent: revenue.key })];
+    const { panel } = await open({
+      'GET /sales-reports': [],
+      'GET /ai/conversations/chat': { id: 'chat', messages: pair },
+      'POST /ai/ask': () => new Promise((resolve) => {
+        finish = () => resolve({ conversation: { id: 'chat' }, messages: pair, credits: 0 });
+      }),
+    });
+    await userEvent.click(panel.getByRole('button', { name: revenue.question }));
+    await waitFor(() => expect(finish).toBeDefined());
+    await userEvent.click(panel.getByRole('button', { name: 'Rapor ara' }));
+    const reports = within(await screen.findByRole('dialog', { name: 'Satış raporları' }));
+    await userEvent.type(reports.getByRole('searchbox', { name: 'Rapor ara' }), 'ciro');
+    await act(async () => { finish!(); });
+    expect(await panel.findByText('Yanıt 1')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: 'Satış raporları' })).getByRole('searchbox', { name: 'Rapor ara' })).toHaveValue('ciro');
+  });
+});
+
+describe('Asistanda serbest soru kapalıyken', () => {
+  const closed = (providerAvailable: boolean) => ({
+    'GET /ai': { ...overview, providerAvailable, features: { ...overview.features, freeText: false } },
+  });
+
+  it('yazılan hazır soruyu anahtarıyla gönderir', async () => {
+    const { panel, input, asked } = await open(closed(true));
+    fireEvent.change(input, { target: { value: revenue.question } });
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    expect(await panel.findByText('Yanıt 1')).toBeVisible();
+    expect(asked()).toEqual([{ text: revenue.question, tool: revenue.key }]);
+  });
+
+  it('sağlayıcı yokken benzer soruyu eşleştirmesi için sunucuya gönderir', async () => {
+    const { panel, input, asked } = await open(closed(false));
+    fireEvent.change(input, { target: { value: 'ciro bugün kaç' } });
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    expect(await panel.findByText('Yanıt 1')).toBeVisible();
+    expect(asked()).toEqual([{ text: 'ciro bugün kaç' }]);
   });
 });
 
