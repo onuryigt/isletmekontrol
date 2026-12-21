@@ -228,7 +228,7 @@ export class AiService {
     work: (model: AiModel, provider: AiProvider) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
   ): Promise<{ result: T; credits: number }> {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
-    const own = await this.ownKeys.route(access);
+    const own = await this.ownKeys.route(access, feature === 'INVOICE_READ' || feature === 'SHIFT_EXPLAIN' ? feature : 'ASSISTANT');
     if (!own && !this.provider.available) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
     const now = this.now();
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
@@ -521,7 +521,7 @@ export class AiService {
 
     let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number };
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
-    const own = toolKey && !attachment ? null : await this.ownKeys.route(access);
+    const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       const r = await this.tools.run(toolKey, access, now);
@@ -542,6 +542,7 @@ export class AiService {
         model: model.key,
         system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint,
         maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
+        effort: dto.effort ?? 'medium',
         messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
         document: attachment,
         context: context && !context.denied ? { tool: context.tool, text: context.text, table: context.table ?? null, data: context.data ?? null } : null,
