@@ -763,7 +763,7 @@ export function InvoiceFormDialog(props: {
             </Button>
             <Typography variant="caption" color="text.secondary">
               {importing
-                ? 'Okunuyor…'
+                ? translate('Okunuyor…')
                 : reader.data?.enabled === false
                   ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} ${translate("e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.")}`
                   : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
@@ -919,7 +919,7 @@ export function InvoiceFormDialog(props: {
               ))}
             </TextField>
           )}
-          <Box role="group" aria-label={translate('Kalemler')}>
+          <Box role="group" aria-label={translate('Kalemler|belge')}>
             {d.lines.map((l, i) => {
               const hint = hintOf(l.productName);
               const price = parsed[i].unitPrice;
@@ -1115,7 +1115,7 @@ export function InvoiceFormDialog(props: {
     <>
       <Button onClick={close}>{translate('Vazgeç')}</Button>
       <Button onClick={() => submit(false)} disabled={save.isPending}>
-        {invoice && invoice.status === 'PENDING' ? 'Kaydet' : 'Taslak kaydet'}
+        {invoice && invoice.status === 'PENDING' ? translate('Kaydet') : translate('Taslak kaydet')}
       </Button>
       {(!invoice || invoice.status !== 'PENDING') && (
         <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending}>

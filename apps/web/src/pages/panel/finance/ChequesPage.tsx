@@ -474,7 +474,7 @@ export function ChequesPage() {
           ))}
         </TextField>
         <TextField size="small" label={translate('Ara')} placeholder={translate('Seri no, cari, banka')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 200 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
-        <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label={translate('Görünüm')}>
+        <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label={translate('Görünüm|liste')}>
           <ToggleButton value="calendar">{translate('Vade takvimi')}</ToggleButton>
           <ToggleButton value="list">{translate('Liste')}</ToggleButton>
         </ToggleButtonGroup>

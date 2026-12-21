@@ -168,7 +168,7 @@ export function ManualRevenuePage() {
                     <TableCell>{t('Şube')}</TableCell>
                     <TableCell align="right">{t('Ciro')}</TableCell>
                     <TableCell>{t('Durum')}</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren|kişi')}</TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>

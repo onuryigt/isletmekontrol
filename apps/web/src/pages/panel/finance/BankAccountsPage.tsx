@@ -331,7 +331,7 @@ function ManualMatchDialog(props: { line: BankLine; account: BankAccount; onClos
               {line.description}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {fmtDate(line.date)} · {incoming ? t('Giriş') : t('Çıkış')} {fmtMoney(Math.abs(line.amount))}
+              {fmtDate(line.date)} · {incoming ? t('Giriş|para') : t('Çıkış|para')} {fmtMoney(Math.abs(line.amount))}
               {line.counterpartyName ? ` · ${line.counterpartyName}` : ''}
             </Typography>
           </Paper>
@@ -729,8 +729,8 @@ function LinesPanel({ account }: { account: BankAccount }) {
         </TextField>
         <TextField select size="small" label={t('Yön')} value={direction} onChange={(e) => setDirection(e.target.value as '' | 'IN' | 'OUT')} sx={{ minWidth: 130 }}>
           <MenuItem value="">{t('Giriş ve çıkış')}</MenuItem>
-          <MenuItem value="IN">{t('Giriş')}</MenuItem>
-          <MenuItem value="OUT">{t('Çıkış')}</MenuItem>
+          <MenuItem value="IN">{t('Giriş|para')}</MenuItem>
+          <MenuItem value="OUT">{t('Çıkış|para')}</MenuItem>
         </TextField>
         <DayField label={t('Başlangıç')} value={from} onChange={setFrom} max={to || undefined} />
         <DayField label={t('Bitiş')} value={to} onChange={setTo} min={from || undefined} />
@@ -742,10 +742,10 @@ function LinesPanel({ account }: { account: BankAccount }) {
         <>
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Giriş')} value={fmtMoney(data.totals.inflow)} note={t('{count} satır', { count: data.totals.count })} />
+              <StatTile label={t('Giriş|para')} value={fmtMoney(data.totals.inflow)} note={t('{count} satır', { count: data.totals.count })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Çıkış')} value={fmtMoney(data.totals.outflow)} />
+              <StatTile label={t('Çıkış|para')} value={fmtMoney(data.totals.outflow)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Eşlenmemiş')} value={String(data.totals.open)} />

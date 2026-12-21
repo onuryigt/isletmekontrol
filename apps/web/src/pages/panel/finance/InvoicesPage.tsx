@@ -28,14 +28,14 @@ const STATUS_TABS = [
   { value: 'PENDING', label: tx('Onay bekleyen') },
   { value: 'APPROVED', label: tx('Onaylı') },
   { value: 'REJECTED', label: tx('Reddedilen') },
-  { value: 'CANCELLED', label: tx('İptal') },
+  { value: 'CANCELLED', label: tx('İptal|durum') },
 ];
 const DUE_OPTIONS = [
   { value: '', label: tx('Bütün vadeler') },
   { value: 'OVERDUE', label: tx('Vadesi geçenler') },
   { value: 'SOON', label: tx('Vadesi yaklaşanlar') },
   { value: 'OPEN', label: tx('Açık olanlar') },
-  { value: 'PAID', label: tx('Kapananlar') },
+  { value: 'PAID', label: tx('Kapananlar|fatura') },
 ];
 
 /** Vade hücresi: tarih ve duruma göre rozet. */
@@ -226,7 +226,7 @@ export function InvoicesPage() {
                 subtitle: (
                   <>
                     {i.kindLabel} · {i.documentNo} · {fmtDate(i.documentDate)}
-                    {i.documentCount ? ` · ${i.documentCount} dosya` : ''}
+                    {i.documentCount ? translate(' · {n} dosya', { n: i.documentCount }) : ''}
                   </>
                 ),
                 amount: fmtMoney(i.grandTotal),
@@ -274,7 +274,7 @@ export function InvoicesPage() {
                           {i.kindLabel}
                           <Typography variant="caption" color="text.secondary" component="div">
                             {i.documentNo}
-                            {i.documentCount ? ` · ${i.documentCount} dosya` : ''}
+                            {i.documentCount ? translate(' · {n} dosya', { n: i.documentCount }) : ''}
                           </Typography>
                           <TagChips tags={i.tags} />
                         </TableCell>

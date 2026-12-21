@@ -116,7 +116,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{row.taxId ?? '–'}</TableCell>
                         <TableCell align="right">
                           {row.invoiceCount}
-                          {row.returnCount ? ` (+${row.returnCount} iade)` : ''}
+                          {row.returnCount ? translate(' (+{n} iade)', { n: row.returnCount }) : ''}
                         </TableCell>
                         {r.rates.map((rate) => (
                           <TableCell key={rate} align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
@@ -303,7 +303,7 @@ function Groups() {
                   </Button>
                 )}
                 <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={g.archived ? translate('{name} grubunu arşivden geri al', { name: g.name }) : translate('{name} grubunu arşivle', { name: g.name })}>
-                  {g.archived ? 'Geri al' : translate('Arşivle')}
+                  {g.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
                 </Button>
               </>
             ) : undefined,
@@ -338,7 +338,7 @@ function Groups() {
                     )}
                     {g.canManage && (
                       <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={g.archived ? translate('{name} grubunu arşivden geri al', { name: g.name }) : translate('{name} grubunu arşivle', { name: g.name })}>
-                        {g.archived ? 'Geri al' : translate('Arşivle')}
+                        {g.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
                       </Button>
                     )}
                   </TableCell>
@@ -360,7 +360,7 @@ function Groups() {
               : translate('"{name}" yeni kalemlerde seçilemez. Eski kalemler oranını korur; grubu istediğiniz zaman geri alabilirsiniz.', { name: toggling.name })
             : ''
         }
-        confirmLabel={toggling?.archived ? translate('Geri al') : translate('Arşivle')}
+        confirmLabel={toggling?.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
         danger={!toggling?.archived}
         busy={toggle.isPending}
         error={toggle.error}
