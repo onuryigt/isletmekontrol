@@ -6,11 +6,13 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { LEDGER_INVALIDATE, type LedgerTagRow, TAG_COLOR, type TagDirection, useLedgerTags } from '../../../lib/ledger';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessSelect, TagChip, useLedgerBranches } from './ledgerCommon';
+import { filterTags, invoicesPath, type TagDirectionFilter } from './listViews';
 
 const DIRECTIONS: { value: TagDirection; label: string; hint: string }[] = [
   { value: 'BOTH', label: 'Gelir ve gider', hint: 'Her belgede kullanılır.' },
@@ -82,6 +84,9 @@ export function LedgerTagsPage() {
   const tags = useLedgerTags(scope.businessId, includeArchived);
   const toggle = useAccountMutation((api, t: LedgerTagRow) => api.post(`/finance/tags/${t.id}/${t.archived ? 'restore' : 'archive'}`, {}), LEDGER_INVALIDATE);
   const data = tags.data;
+  const [q, setQ] = useState('');
+  const [direction, setDirection] = useState<TagDirectionFilter>('');
+  const shown = data ? filterTags(data.items, q, direction) : [];
 
   return (
     <>
@@ -99,6 +104,12 @@ export function LedgerTagsPage() {
       />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
+        <TextField size="small" label="Ara" placeholder="Etiket adı" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 40 } }} />
+        <TextField select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value as TagDirectionFilter)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">Bütün yönler</MenuItem>
+          <MenuItem value="EXPENSE">Gider</MenuItem>
+          <MenuItem value="INCOME">Gelir</MenuItem>
+        </TextField>
         <FormControlLabel control={<Checkbox checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} />} label="Arşivdekileri de göster" />
       </Stack>
       {(scope.scope.isPending || (tags.isPending && !!scope.businessId)) && <Loading />}
@@ -121,6 +132,20 @@ export function LedgerTagsPage() {
               )
             }
           />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            title="Süzgeçlere uyan etiket yok"
+            action={
+              <Button
+                onClick={() => {
+                  setQ('');
+                  setDirection('');
+                }}
+              >
+                Süzgeçleri temizle
+              </Button>
+            }
+          />
         ) : (
           <TableContainer component={Card}>
             <Table size="small" aria-label="Etiketler">
@@ -133,7 +158,7 @@ export function LedgerTagsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {data.items.map((t) => (
+                {shown.map((t) => (
                   <TableRow key={t.id} hover>
                     <TableCell>
                       <TagChip tag={t} />
@@ -141,6 +166,11 @@ export function LedgerTagsPage() {
                     <TableCell>{t.directionLabel}</TableCell>
                     <TableCell align="right">{t.usage}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {t.usage > 0 && (
+                        <Button size="small" component={RouterLink} to={invoicesPath({ etiket: t.id })} aria-label={`${t.name} etiketli belgeleri gör`}>
+                          Belgeler
+                        </Button>
+                      )}
                       {t.canManage && !t.archived && (
                         <Button size="small" onClick={() => setEditing(t)} aria-label={`${t.name} etiketini düzenle`}>
                           Düzenle

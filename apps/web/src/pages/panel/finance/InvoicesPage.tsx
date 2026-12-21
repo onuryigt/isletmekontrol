@@ -18,6 +18,7 @@ import { DayField, ExportButtons, FinanceBranchSelect } from './common';
 import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { NUM, PartySelect, TagChips, TagFilter, useLedgerBranches } from './ledgerCommon';
+import { invoiceListCopy, kindFromParam } from './listViews';
 
 const STATUS_TABS = [
   { value: '', label: 'Hepsi' },
@@ -54,11 +55,36 @@ export function InvoicesPage() {
   const scope = useLedgerBranches();
   const [params, setParams] = useSearchParams();
   const openId = params.get('belge');
-  const [status, setStatus] = useState(() => (STATUS_TABS.some((t) => t.value === params.get('durum')) ? (params.get('durum') as string) : ''));
+  const [status, setStatusState] = useState(() => (STATUS_TABS.some((t) => t.value === params.get('durum')) ? (params.get('durum') as string) : ''));
   const [due, setDue] = useState(() => (DUE_OPTIONS.some((t) => t.value === params.get('vade')) ? (params.get('vade') as string) : ''));
-  const [kind, setKind] = useState('');
-  const [partyId, setPartyId] = useState<string | null>(null);
-  const [tagId, setTagId] = useState('');
+  // Tür, cari ve etiket bağlantıda tutulur: "Alış faturaları" gibi hazır görünümler
+  // paylaşılabilir, sayfa yenilenince süzgeç kaybolmaz.
+  const [kind, setKindState] = useState<InvoiceKind | ''>(() => kindFromParam(params.get('tur')));
+  const [partyId, setPartyIdState] = useState<string | null>(() => params.get('cari'));
+  const [tagId, setTagIdState] = useState(() => params.get('etiket') ?? '');
+  const keep = (key: string, value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setStatus = (v: string) => {
+    setStatusState(v);
+    keep('durum', v);
+  };
+  const setKind = (v: InvoiceKind | '') => {
+    setKindState(v);
+    keep('tur', v);
+  };
+  const setPartyId = (v: string | null) => {
+    setPartyIdState(v);
+    keep('cari', v);
+  };
+  const setTagId = (v: string) => {
+    setTagIdState(v);
+    keep('etiket', v);
+  };
+  const copy = invoiceListCopy(kind);
   const [q, setQ] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const [creating, setCreating] = useState<InvoiceKind | null>(null);
@@ -78,8 +104,8 @@ export function InvoicesPage() {
   return (
     <>
       <PageHeader
-        title="Faturalar"
-        subtitle="Gelir ve gider faturaları, irsaliyeler, ödemeler ve tahsilatlar. Belge onaylanınca cari bakiyeyi etkiler."
+        title={copy.title}
+        subtitle={copy.subtitle}
         action={
           data?.canCreate && (
             <Stack direction="row" spacing={1}>
@@ -89,8 +115,8 @@ export function InvoicesPage() {
               <Button variant="outlined" onClick={() => setCreating('PAYMENT')}>
                 Ödeme ekle
               </Button>
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating('PURCHASE')}>
-                Belge ekle
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(kind || 'PURCHASE')}>
+                {kind === 'SALES' ? 'Satış faturası ekle' : kind === 'PURCHASE' ? 'Alış faturası ekle' : 'Belge ekle'}
               </Button>
             </Stack>
           )
@@ -135,7 +161,7 @@ export function InvoicesPage() {
 
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
         <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <TextField select size="small" label="Belge türü" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField select size="small" label="Belge türü" value={kind} onChange={(e) => setKind(e.target.value as InvoiceKind | '')} sx={{ minWidth: 160 }}>
           <MenuItem value="">Bütün türler</MenuItem>
           {KIND_OPTIONS.map((k) => (
             <MenuItem key={k.key} value={k.key}>
