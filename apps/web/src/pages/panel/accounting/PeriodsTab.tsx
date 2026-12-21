@@ -24,6 +24,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -87,6 +88,22 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
       {s.byBranch.length > 1 && (
         <>
           <Typography variant="subtitle2">Şube kırılımı</Typography>
+          <ResponsiveTable
+            label="Şube kırılımı"
+            rows={s.byBranch}
+            rowKey={(b) => b.branchId}
+            card={(b) => ({
+              label: b.branchName,
+              title: b.branchName,
+              amount: fmtMoney(b.closing),
+              amountLabel: 'Dönem sonu',
+              fields: [
+                { label: 'Dönem başı', value: fmtMoney(b.opening) },
+                { label: 'SMM', value: fmtMoney(b.cogs) },
+                { label: 'Zayi', value: fmtMoney(b.waste) },
+              ],
+            })}
+          >
           <TableContainer component={Card}>
             <Table size="small" aria-label="Şube kırılımı">
               <TableHead>
@@ -119,11 +136,23 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
               </TableBody>
             </Table>
           </TableContainer>
+          </ResponsiveTable>
         </>
       )}
       {s.topProducts.length > 0 && (
         <>
           <Typography variant="subtitle2">Stok değerinin en büyük kalemleri</Typography>
+          <ResponsiveTable
+            label="Stok değerinin en büyük kalemleri"
+            rows={s.topProducts}
+            rowKey={(p) => p.productId}
+            card={(p) => ({
+              label: p.name,
+              title: p.name,
+              subtitle: `${p.code} · ${p.quantity.toLocaleString('tr-TR')} ${p.unit}`,
+              amount: fmtMoney(p.value),
+            })}
+          >
           <TableContainer component={Card}>
             <Table size="small" aria-label="Stok değerinin en büyük kalemleri">
               <TableHead>
@@ -155,6 +184,7 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
               </TableBody>
             </Table>
           </TableContainer>
+          </ResponsiveTable>
         </>
       )}
       <Typography variant="subtitle2">Dönemin yevmiye özeti ({s.journal.entries} fiş)</Typography>
@@ -354,6 +384,22 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
           <Typography variant="subtitle2" sx={{ pt: 1 }}>
             Kapanış geçmişi
           </Typography>
+          <ResponsiveTable
+            label="Kapanış geçmişi"
+            rows={data.history}
+            rowKey={(h) => h.id}
+            card={(h) => ({
+              label: h.label,
+              title: h.label,
+              amount: fmtMoney(h.closing),
+              amountLabel: 'Dönem sonu',
+              badge: <Chip size="small" label={h.status === 'CLOSED' ? 'Kapalı' : 'Geri açıldı'} color={h.status === 'CLOSED' ? 'success' : 'warning'} />,
+              fields: [
+                { label: 'Kapatan', value: `${h.closedByName} · ${fmtDate(h.closedAt.slice(0, 10))}` },
+                h.reopenedByName ? { label: 'Geri açma', value: `${h.reopenedByName}: ${h.reopenReason}` } : null,
+              ],
+            })}
+          >
           <TableContainer component={Card}>
             <Table size="small" aria-label="Kapanış geçmişi">
               <TableHead>
@@ -384,6 +430,7 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
               </TableBody>
             </Table>
           </TableContainer>
+          </ResponsiveTable>
         </>
       )}
     </Stack>

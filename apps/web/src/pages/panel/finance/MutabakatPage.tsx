@@ -36,6 +36,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -393,6 +394,37 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
           {letters.length === 0 ? (
             <EmptyState title="Mektup yok" text="Bu süzgece uyan mektup yok." />
           ) : (
+            <ResponsiveTable
+              label="Mutabakat mektupları"
+              rows={letters}
+              rowKey={(l) => l.id}
+              card={(l) => ({
+                label: l.partyName,
+                title: (
+                  <Link component={RouterLink} to={partyPath(l.partyId)} underline="hover">
+                    {l.partyName}
+                  </Link>
+                ),
+                subtitle: `${l.reference}${l.sentAt ? ` · gönderildi ${fmtDate(l.sentAt.slice(0, 10))}` : ' · gönderilmedi'}`,
+                amount: balanceText(l.balance),
+                amountLabel: 'Kesimdeki bakiye',
+                badge: <StatusBadge status={LETTER_BADGE[l.response]} label={l.responseLabel} />,
+                fields: [l.responseNote ? { label: 'Not', value: l.responseNote } : null, l.difference !== null ? { label: 'Fark', value: fmtMoney(l.difference) } : null],
+                actions: (
+                  <>
+                    <PdfButton letter={l} />
+                    <Button size="small" onClick={() => setMail(l)} aria-label={`${l.partyName} e-posta metni`}>
+                      E-posta
+                    </Button>
+                    {r.canManage && (
+                      <Button size="small" onClick={() => setAnswer(l)} aria-label={`${l.partyName} cevabını gir`}>
+                        Cevap
+                      </Button>
+                    )}
+                  </>
+                ),
+              })}
+            >
             <TableContainer component={Card}>
               <Table size="small" aria-label="Mutabakat mektupları">
                 <TableHead>
@@ -450,6 +482,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           )}
           {mail && <MailDialog letter={mail} canManage={r.canManage} onClose={() => setMail(null)} />}
           {answer && <ResponseDialog letter={answer} onClose={() => setAnswer(null)} />}
@@ -527,6 +560,23 @@ function Rounds({ onOpen }: { onOpen(id: string): void }) {
       <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
       {q.data && q.data.items.length === 0 && <EmptyState title="Mutabakat turu yok" text="İlk turu başlatarak carilerinize mutabakat mektubu hazırlayın." />}
       {q.data && q.data.items.length > 0 && (
+        <ResponsiveTable
+          label="Mutabakat turları"
+          rows={q.data.items}
+          rowKey={(r) => r.id}
+          card={(r) => ({
+            label: r.title,
+            title: r.title,
+            subtitle: `${r.businessName} · kesim ${fmtDate(r.cutoffDate)}`,
+            amount: `${r.summary.letters} mektup`,
+            badge: <StatusBadge status={r.status === 'OPEN' ? 'info' : 'locked'} label={r.statusLabel} />,
+            fields: [
+              { label: 'Cevap', value: `${r.summary.answered} (${r.summary.agreed} mutabık)` },
+              { label: 'Fark', value: fmtMoney(r.summary.differenceTotal) },
+            ],
+            onOpen: () => onOpen(r.id),
+          })}
+        >
         <TableContainer component={Card}>
           <Table size="small" aria-label="Mutabakat turları">
             <TableHead>
@@ -572,6 +622,7 @@ function Rounds({ onOpen }: { onOpen(id: string): void }) {
             </TableBody>
           </Table>
         </TableContainer>
+        </ResponsiveTable>
       )}
       {creating && q.data && (
         <NewRoundDialog
