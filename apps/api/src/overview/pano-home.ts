@@ -24,7 +24,7 @@ export interface PulseEntry {
   key: string;
   name: string;
   quantity: number;
-  /** Liste değeri (kuruş); zayide yok. */
+  /** Liste değeri (kuruş): satış ve ikramda satış fiyatından, zayide ürünün liste fiyatından (`listPrice`); fiyatı bilinmiyorsa null. */
   value: number | null;
   /** Satışta ciroya giren tutar (kuruş). */
   revenue?: number;

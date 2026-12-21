@@ -12,7 +12,7 @@
  *  - `recentEntries`: son fatura, ödeme, tahsilat ve gider kayıtları
  *    (fatura okuma izinleri ya da FINANCE_VIEW/MANAGE).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -21,6 +21,8 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL } from '../finance/ledger';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { isModuleEnabled } from '../modules/module-state';
+import { audit } from '../audit/audit';
+import { NotificationsService } from '../notifications/notifications.service';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { dayStartIn } from '../reports/period';
 import { CostLookup, recipeCost } from '../stock/stock-calc';
@@ -59,7 +61,10 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 @Injectable()
 export class PanoHomeService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private async branches(tx: Tx, access: Access, permission: string, q: HomeQuery): Promise<HBranch[] | null> {
     const scope = access.scopeOf(permission);
@@ -281,6 +286,8 @@ export class PanoHomeService {
           startTime: r.startMinute != null && r.endMinute != null ? clockText(r.startMinute) : null,
           endTime: r.startMinute != null && r.endMinute != null ? clockText(r.endMinute) : null,
           onLeaveToday: iso(r.startDate) <= today && iso(r.endDate) >= today,
+          // u-pano: karttan karar; kendi talebine yalnız hesap sahibi karar verir (izin ucuyla aynı kural).
+          canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
         });
         const approved = visible.filter((r) => r.status === 'APPROVED');
         const pending = visible.filter((r) => r.status === 'PENDING');
@@ -306,16 +313,70 @@ export class PanoHomeService {
           return n ? [{ membershipId: pr.membershipId, personName: pr.membership.user.fullName, ...n }] : [];
         });
         const wp = await workplaces(soon.map((s) => s.membershipId));
+        const items = soon
+          .filter((s) => coversPerson(access, 'PERSONNEL_VIEW', wp(s.membershipId)) && inFilter(wp(s.membershipId).branches))
+          .sort((a, b) => a.inDays - b.inDays || a.personName.localeCompare(b.personName, 'tr'));
+        // u-pano: bugün kutlananlar (bu kişinin bugün gönderdiği kutlamalar).
+        const sent = await this.celebratedToday(tx, access, items.filter((s) => s.inDays === 0).map((s) => s.membershipId), dayStartIn(fromDay(today), timeZone));
         // Doğum yılı ve yaş bilerek verilmez: yalnız bu yılki günün tarihi.
         birthdays = {
           from: today,
           to: addDays(today, BIRTHDAY_DAYS - 1),
-          items: soon
-            .filter((s) => coversPerson(access, 'PERSONNEL_VIEW', wp(s.membershipId)) && inFilter(wp(s.membershipId).branches))
-            .sort((a, b) => a.inDays - b.inDays || a.personName.localeCompare(b.personName, 'tr')),
+          items: items.map((s) => ({ ...s, canCelebrate: s.inDays === 0 && s.membershipId !== access.membershipId, celebrated: sent.has(s.membershipId) })),
         };
       }
       return { today, leaves, birthdays };
+    });
+  }
+
+  /** Kişinin bugün (işletme gününün başından beri) kutlama gönderdiği üyelikler. */
+  private async celebratedToday(tx: Tx, access: Access, ids: string[], since: Date): Promise<Set<string>> {
+    if (!ids.length || !access.userId) return new Set();
+    const rows = await tx.auditLog.findMany({
+      where: { action: 'pano.birthday_celebrated', actorUserId: access.userId, entityType: 'Membership', entityId: { in: ids }, createdAt: { gte: since } },
+      select: { entityId: true },
+    });
+    return new Set(rows.map((r) => r.entityId!));
+  }
+
+  /**
+   * u-pano: doğum günü kartından kutlama bildirimi. Kural sunucuda:
+   * kişinin dosyasını görme kapsamı (PERSONNEL_VIEW), doğum günü bugün
+   * (işletme saat dilimiyle), kendine gönderilmez, aynı gönderen aynı kişiye
+   * günde bir kez. Bildirim "Duyurular" kategorisindedir; kişi o kategoriyi
+   * kapattıysa bildirim oluşmaz ve `delivered: false` döner.
+   */
+  celebrate(access: Access, membershipId: string, message: string | undefined, now = new Date()) {
+    if (!access.has('PERSONNEL_VIEW')) throw new ForbiddenException('Personel dosyalarını görme yetkiniz yok.');
+    return this.db.run(access, async (tx) => {
+      const person = await tx.membership.findUnique({
+        where: { id: membershipId },
+        select: { id: true, status: true, leftOn: true, user: { select: { fullName: true } }, profile: { select: { birthDate: true } } },
+      });
+      if (!person || person.status !== 'ACTIVE' || person.leftOn) throw new NotFoundException('Kişi bulunamadı.');
+      const all = await activeBranches(tx);
+      const units = await tx.membershipUnit.findMany({ where: { membershipId }, select: { businessId: true, branchId: true } });
+      const place = expandUnits(units, all);
+      if (!coversPerson(access, 'PERSONNEL_VIEW', place)) throw new NotFoundException('Kişi bulunamadı.');
+      if (membershipId === access.membershipId) throw new BadRequestException('Kendinize kutlama gönderemezsiniz.');
+      const timeZone = place.branches[0]?.timezone ?? all[0]?.timezone ?? DEFAULT_TZ;
+      const today = dayIn(now, timeZone);
+      const birth = person.profile?.birthDate;
+      if (!birth || nextBirthday(iso(birth), today, 1)?.inDays !== 0) throw new BadRequestException('Kutlama yalnız doğum günü bugün olan kişiye gönderilir.');
+      const done = await this.celebratedToday(tx, access, [membershipId], dayStartIn(fromDay(today), timeZone));
+      if (done.size) throw new ConflictException('Bu kişiye bugün kutlama gönderdiniz.');
+      const sender = access.userId ? (await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } }))?.fullName : null;
+      const text = message?.trim();
+      const delivered = await this.notifications.notify(tx, access.accountId, {
+        kind: 'ANNOUNCEMENT_BIRTHDAY',
+        title: 'Doğum gününüz kutlu olsun!',
+        body: text ? `${text}${sender ? ` · ${sender}` : ''}` : sender ? `${sender} doğum gününüzü kutladı.` : 'Ekibiniz doğum gününüzü kutladı.',
+        entityType: 'Membership',
+        entityId: membershipId,
+        recipients: [membershipId],
+      });
+      await audit(tx, access, { action: 'pano.birthday_celebrated', entityType: 'Membership', entityId: membershipId, meta: { person: person.user.fullName } });
+      return { delivered: delivered > 0 };
     });
   }
 

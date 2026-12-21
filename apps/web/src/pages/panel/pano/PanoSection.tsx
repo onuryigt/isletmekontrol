@@ -479,7 +479,7 @@ function PeriodContent() {
       {period.error && !missing && <ErrorAlert error={period.error} onRetry={() => period.refetch()} />}
       <Grid container spacing={2}>
         {d?.sales && <SalesCards d={d} />}
-        {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} />}
+        {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
         {d?.labor && <LaborCard d={d} />}
         {d?.trend && d.trend.weeks.some((w) => w.net !== 0) && <TrendCard d={d} />}
         {salesOn && (
