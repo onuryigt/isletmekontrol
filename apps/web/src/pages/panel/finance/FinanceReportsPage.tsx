@@ -810,7 +810,7 @@ export function FinanceReportsPage() {
           {rangeError}
         </Alert>
       )}
-      <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label="Rapor">
+      <Tabs data-tour="muh-rapor-sekmeler" value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label="Rapor">
         <Tab value="daily" label="Günlük özet" />
         <Tab value="expenses" label="Gider grafiği" />
         <Tab value="closing" label="Kasa kapanış giderleri" />

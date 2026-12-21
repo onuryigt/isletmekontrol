@@ -310,7 +310,7 @@ export function PosPromotionsPage() {
             </ToggleButtonGroup>
           </Stack>
           <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
-            <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label="Promosyon görünümü" sx={{ flexWrap: 'wrap' }}>
+            <ToggleButtonGroup data-tour="pos-promo-gorunum" exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label="Promosyon görünümü" sx={{ flexWrap: 'wrap' }}>
               {Object.entries(views).map(([key, label]) => <ToggleButton key={key} value={key}>{label}</ToggleButton>)}
             </ToggleButtonGroup>
             <TextField select size="small" label="Liste sırası" value={listing} onChange={e => setListing(e.target.value)} sx={{ minWidth: 210 }}>

@@ -109,7 +109,7 @@ export function StockMovementsPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Hareket türü" value={data?.types.some((t) => t.type === type) || !data ? type : ''} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 190 }}>
+        <TextField data-tour="stok-hareket-tur" select size="small" label="Hareket türü" value={data?.types.some((t) => t.type === type) || !data ? type : ''} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 190 }}>
           <MenuItem value="">Bütün türler</MenuItem>
           {(data?.types ?? []).map((t) => (
             <MenuItem key={t.type} value={t.type}>
@@ -130,13 +130,13 @@ export function StockMovementsPage() {
       {data && (
         <>
           {data.byType.length > 0 && (
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} aria-label="Türe göre hareket sayısı">
+            <Stack data-tour="stok-hareket-ozet" direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} aria-label="Türe göre hareket sayısı">
               {data.byType.map((t) => (
                 <Chip key={t.type} size="small" variant={type === t.type ? 'filled' : 'outlined'} color={type === t.type ? 'primary' : 'default'} label={`${t.label}: ${t.count}`} onClick={() => setType(type === t.type ? '' : t.type)} />
               ))}
             </Stack>
           )}
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-hareket-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {fmtDate(data.from)} – {fmtDate(data.to)} · {data.count} hareket
             </Typography>

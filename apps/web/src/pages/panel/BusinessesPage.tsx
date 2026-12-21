@@ -140,7 +140,7 @@ export function BusinessesPage() {
         <EmptyState title="Görebildiğiniz bir işletme yok" />
       ) : (
         <>
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-isletme-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="İşletme" value={list.length} note={[...new Set(list.map((b) => b.sector).filter(Boolean))].join(', ') || 'Sektör seçilmedi'} />
           </Grid>
@@ -164,7 +164,7 @@ export function BusinessesPage() {
             />
           </Grid>
         </Grid>
-        <Grid container spacing={2}>
+        <Grid container spacing={2} data-tour="c-isletme-kartlar">
           {businesses.data?.map((b) => {
             const own = branches.data?.filter((br) => br.businessId === b.id);
             const count = own?.length;

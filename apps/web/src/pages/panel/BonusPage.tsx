@@ -161,7 +161,7 @@ export function BonusPage() {
           }
         />
       ) : (
-        <Grid container spacing={2}>
+        <Grid container spacing={2} data-tour="c-prim-planlar">
           {plans.data.map((p) => (
             <Grid key={p.id} size={{ xs: 12, md: 6 }}>
               {tab === 'deleted' ? <DeletedPlanCard plan={p} invalidate={INVALIDATE} /> : <PlanCard plan={p} onOpen={() => open(p.id)} />}

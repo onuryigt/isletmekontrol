@@ -195,7 +195,7 @@ export function StockSaleDeductionPage() {
         action={
           data?.canBackfill &&
           settings.data?.saleDeduction && (
-            <Button variant="outlined" onClick={() => setBackfill(true)}>
+            <Button data-tour="stok-dusum-geriye" variant="outlined" onClick={() => setBackfill(true)}>
               Geriye dönük düşüm
             </Button>
           )
@@ -222,8 +222,8 @@ export function StockSaleDeductionPage() {
         </Alert>
       )}
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid size={{ xs: 12, md: 5 }}>{settings.data && scope.businessId ? <SettingsCard businessId={scope.businessId} settings={settings.data} /> : <Loading rows={2} />}</Grid>
-        <Grid size={{ xs: 12, md: 7 }}>
+        <Grid data-tour="stok-dusum-ayar" size={{ xs: 12, md: 5 }}>{settings.data && scope.businessId ? <SettingsCard businessId={scope.businessId} settings={settings.data} /> : <Loading rows={2} />}</Grid>
+        <Grid data-tour="stok-dusum-recetesiz" size={{ xs: 12, md: 7 }}>
           <SectionCard title="Reçetesiz satılan ürünler" subtitle="Seçili aralıkta stoktan düşülemeyen satırlar">
             {!data ? (
               <Loading rows={2} />
@@ -259,7 +259,7 @@ export function StockSaleDeductionPage() {
       {list.isPending && !rangeError && <Loading />}
       {data && (
         <>
-          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
+          <Stack data-tour="stok-dusum-durumlar" direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
             {(Object.keys(SYNC_STATUS_LABEL) as SaleSyncStatus[]).map((k) => (
               <Chip key={k} size="small" label={`${SYNC_STATUS_LABEL[k]}: ${by[k] ?? 0}`} variant={status === k ? 'filled' : 'outlined'} onClick={() => setStatus(status === k ? '' : k)} />
             ))}
@@ -277,7 +277,7 @@ export function StockSaleDeductionPage() {
           ) : (
             <>
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Fiş düşümleri">
+                <Table data-tour="stok-dusum-tablo" size="small" aria-label="Fiş düşümleri">
                   <TableHead>
                     <TableRow>
                       <TableCell>Gün</TableCell>

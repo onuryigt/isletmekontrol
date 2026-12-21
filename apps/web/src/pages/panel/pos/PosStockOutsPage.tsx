@@ -141,7 +141,7 @@ export function PosStockOutsPage() {
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }}>
             {multiBranch && (
-              <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label="Görünüm">
+              <ToggleButtonGroup data-tour="menu-tukenen-gorunum" size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label="Görünüm">
                 <ToggleButton value="branch">Şube</ToggleButton>
                 <ToggleButton value="all">Bütün şubeler</ToggleButton>
               </ToggleButtonGroup>
@@ -183,11 +183,11 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
 
   return (
     <>
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label="Tür" sx={{ mb: 1.5 }}>
+      <Tabs data-tour="menu-tukenen-tur" value={tab} onChange={(_, v) => setTab(v)} aria-label="Tür" sx={{ mb: 1.5 }}>
         <Tab value="ITEM" label={`Ürünler${itemOut ? ` (${itemOut} kapalı)` : ''}`} />
         <Tab value="OPTION" label={`Seçenekler${optionOut ? ` (${optionOut} kapalı)` : ''}`} />
       </Tabs>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ mb: 2 }}>
+      <Stack data-tour="menu-tukenen-ara" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ mb: 2 }}>
         <TextField
           size="small"
           value={q}

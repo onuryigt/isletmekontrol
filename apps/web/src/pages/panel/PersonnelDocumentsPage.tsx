@@ -70,7 +70,7 @@ export function PersonnelDocumentsPage() {
   return (
     <>
       <PageHeader title="Belge takibi" subtitle="Çalışanların belge ve sertifikalarının bitiş tarihleri. Süresi yaklaşan ve dolan belgeler için bildirim gider." />
-      <Tabs value={tab} onChange={(_, v: number) => setTab(v)} sx={{ mb: 2 }}>
+      <Tabs data-tour="c-belge-sekme" value={tab} onChange={(_, v: number) => setTab(v)} sx={{ mb: 2 }}>
         <Tab label="Belgeler" />
         <Tab label="Belge türleri" />
       </Tabs>
@@ -123,7 +123,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
   return (
     <>
       {summary && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-belge-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="Süresi dolan" value={String(summary.expired)} />
           </Grid>
@@ -138,7 +138,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
           </Grid>
         </Grid>
       )}
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="c-belge-suzgec">
         <TextField select label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
           {STATUS_FILTERS.map((s) => (
             <MenuItem key={s.value} value={s.value}>

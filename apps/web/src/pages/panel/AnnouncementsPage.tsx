@@ -111,7 +111,7 @@ export function AnnouncementsPage() {
           {flash}
         </Alert>
       )}
-      <Tabs value={tab} onChange={(_, v: TabKey) => set({ sekme: TABS.find((t) => t.key === v)!.slug, duyuru: null })} variant="scrollable" sx={{ mb: 2 }}>
+      <Tabs data-tour="c-duyuru-sekme" value={tab} onChange={(_, v: TabKey) => set({ sekme: TABS.find((t) => t.key === v)!.slug, duyuru: null })} variant="scrollable" sx={{ mb: 2 }}>
         {TABS.map((t) => (
           <Tab key={t.key} value={t.key} label={TAB_LABEL[t.key]} />
         ))}

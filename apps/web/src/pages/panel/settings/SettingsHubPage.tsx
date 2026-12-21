@@ -59,6 +59,7 @@ export function SettingsHubPage() {
     <Box>
       <PageHeader title="Ayarlar" subtitle="Bütün ayarlar tek yerde. Bir ayarı adıyla ya da ne işe yaradığıyla arayın." />
       <TextField
+        data-tour="c-ayarlar-ara"
         fullWidth
         placeholder="Ayar ara (ör. mola, logo, kesim saati, parola)"
         value={query}
@@ -75,7 +76,7 @@ export function SettingsHubPage() {
       )}
       <ErrorAlert error={overview.error} />
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, lg: 8 }}>
+        <Grid size={{ xs: 12, lg: 8 }} data-tour="c-ayarlar-kartlar">
           {shown.length === 0 ? (
             <EmptyState title="Eşleşen ayar yok" text="Başka bir sözcükle arayın." />
           ) : (
@@ -91,7 +92,7 @@ export function SettingsHubPage() {
             </Stack>
           )}
         </Grid>
-        <Grid size={{ xs: 12, lg: 4 }}>
+        <Grid size={{ xs: 12, lg: 4 }} data-tour="c-ayarlar-son">
           <RecentChanges overview={overview.data} />
         </Grid>
       </Grid>

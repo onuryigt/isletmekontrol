@@ -45,8 +45,8 @@ export function useSave() {
   }
   return { busy, run, feedback: <><ErrorAlert error={error} />{message && <Alert severity="success" onClose={() => setMessage('')}>{message}</Alert>}</> };
 }
-export function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 }, overflowWrap: 'anywhere' }}>
+export function Section({ title, children, tour }: { title: string; children: ReactNode; /** Rehber turu çapası (`data-tour`). */ tour?: string }) {
+  return <Paper data-tour={tour} variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 }, overflowWrap: 'anywhere' }}>
     <Stack spacing={2}><Typography variant="h6" component="h2">{title}</Typography>{children}</Stack>
   </Paper>;
 }

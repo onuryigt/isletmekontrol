@@ -113,7 +113,7 @@ export function PosOptionsPage() {
             <Alert severity="info">Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.</Alert>
           ) : (
             <>
-              <Tabs value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label="Seçenek türleri" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Tabs data-tour="menu-secenek-sekmeler" value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label="Seçenek türleri" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {TABS.map((t) => (
                   <Tab key={t.value} value={t.value} label={t.label} id={`pos-opt-tab-${t.value}`} aria-controls={`pos-opt-panel-${t.value}`} />
                 ))}
@@ -380,7 +380,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         />
       ) : (
         <>
-          <Tabs value={filter} onChange={(_, v: 'all' | GroupTab) => setFilter(v)} aria-label="Grup türü" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1.5, minHeight: 44, '& .MuiTab-root': { minHeight: 44 } }}>
+          <Tabs data-tour="menu-secenek-grup-turu" value={filter} onChange={(_, v: 'all' | GroupTab) => setFilter(v)} aria-label="Grup türü" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1.5, minHeight: 44, '& .MuiTab-root': { minHeight: 44 } }}>
             {GROUP_TABS.map((t) => (
               <Tab key={t.value} value={t.value} label={`${t.label} (${count(t.value)})`} />
             ))}

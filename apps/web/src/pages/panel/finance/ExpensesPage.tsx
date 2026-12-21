@@ -219,7 +219,7 @@ export function ExpensesPage() {
         subtitle="İşletmenin günlük giderleri: kategori, ödeme şekli ve ciroya oranıyla."
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            <Button data-tour="muh-gider-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
               Gider ekle
             </Button>
           )
@@ -245,7 +245,7 @@ export function ExpensesPage() {
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Kaynak" value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField data-tour="muh-gider-kaynak" select size="small" label="Kaynak" value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 160 }}>
           {SOURCES.map((s) => (
             <MenuItem key={s.value} value={s.value}>
               {s.label}
@@ -278,7 +278,7 @@ export function ExpensesPage() {
           </Grid>
 
           {data.byCategory.length > 0 && (
-            <Grid container spacing={2} sx={{ mb: 2 }}>
+            <Grid data-tour="muh-gider-dokum" container spacing={2} sx={{ mb: 2 }}>
               <Grid size={{ xs: 12, md: 7 }}>
                 <SectionCard title="Kategoriye göre">
                   <Stack spacing={1.25}>
@@ -313,7 +313,7 @@ export function ExpensesPage() {
             </Grid>
           )}
 
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="muh-gider-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {fmtDate(data.from)} – {fmtDate(data.to)}
               {data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
@@ -335,7 +335,7 @@ export function ExpensesPage() {
             />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Giderler">
+              <Table data-tour="muh-gider-tablo" size="small" aria-label="Giderler">
                 <TableHead>
                   <TableRow>
                     <TableCell>Gün</TableCell>

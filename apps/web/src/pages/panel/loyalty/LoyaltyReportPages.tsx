@@ -30,7 +30,7 @@ export function LoyaltyTransactionsPage() {
   return (
     <>
       <PageHeader title="Sadakat hareketleri" subtitle="Kazanım, kullanım, düzeltme ve süre dolumu. Satış iptal edilince kazanım geri alınır." />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler" data-tour="c-sadakat-hareket-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label="Bütün şubeler" />}
         <TextField select size="small" label="İşlem" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 150 }}>
@@ -123,7 +123,7 @@ export function LoyaltyReportPage() {
   return (
     <>
       <PageHeader title="Sadakat raporu" subtitle="Etkin üye, kazanılan ve kullanılan puan, verilen indirim ve geri gelme oranı. Varsayılan aralık son 30 gün." />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler" data-tour="c-sadakat-rapor-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label="Bütün şubeler" />}
         <DayField label="Başlangıç" value={range.from} onChange={(from) => setRange({ ...range, from })} />
@@ -138,7 +138,7 @@ export function LoyaltyReportPage() {
             {fmtDate(r.from)} – {fmtDate(r.to)}
             {!r.programActive ? ' · Program şu an kapalı' : ''}
           </Typography>
-          <Grid container spacing={2}>
+          <Grid container spacing={2} data-tour="c-sadakat-rapor-ozet">
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label="Etkin üye" value={String(r.activeMembers)} note={`${r.totalMembers} üyeden`} />
             </Grid>
@@ -194,7 +194,7 @@ export function LoyaltyReportPage() {
                 )}
               </SectionCard>
             </Grid>
-            <Grid size={{ xs: 12, md: 5 }}>
+            <Grid size={{ xs: 12, md: 5 }} data-tour="c-sadakat-rapor-sik">
               <SectionCard title="En sık gelen üyeler">
                 {r.topMembers.length === 0 ? (
                   <Typography variant="body2" color="text.secondary">

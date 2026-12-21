@@ -23,7 +23,7 @@ function Templates({ businessId, branchId }: BranchProps) {
   return <>
     <Check label="Yeni şablonlar yalnız seçili şubede kullanılsın" value={local} onChange={setLocal} />
     <ErrorAlert error={q.error} />{save.feedback}
-    {q.data?.kinds.map(g => <Section key={g.kind} title={g.label}>
+    {q.data?.kinds.map(g => <Section key={g.kind} tour="pos-sablon-tur" title={g.label}>
       <Row><Button variant="outlined" disabled={save.busy} onClick={() => create(g.kind)}>Yeni şablon</Button>
         {g.builtinActive && 'İşletme varsayılanı etkin'}
       </Row>

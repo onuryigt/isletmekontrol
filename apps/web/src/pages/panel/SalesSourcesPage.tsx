@@ -169,7 +169,7 @@ export function SalesSourcesPage() {
           }
         />
       )}
-      <Stack spacing={2}>
+      <Stack spacing={2} data-tour="c-satis-kaynak-liste">
         {sources.data?.map((s) => (
           <Card key={s.id} data-testid={`source-${s.id}`}>
             <CardContent>

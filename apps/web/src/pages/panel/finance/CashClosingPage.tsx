@@ -127,15 +127,15 @@ export function CashClosingPage() {
         subtitle="Gün sonunda kasayı sayın, ödeme kalemlerini beyan edin; yönetici satış verisiyle karşılaştırıp onaylar."
         action={
           submitBranches.length > 0 && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setPicking(true)}>
+            <Button data-tour="muh-kasa-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setPicking(true)}>
               Kapanış gir
             </Button>
           )
         }
       />
-      <Button onClick={() => window.print()}>Kapanışları yazdır / PDF</Button>
+      <Button data-tour="muh-kasa-yazdir" onClick={() => window.print()}>Kapanışları yazdır / PDF</Button>
       <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange}>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField data-tour="muh-kasa-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
           {STATUS_FILTERS.map((s) => (
             <MenuItem key={s.value} value={s.value}>
               {s.label}
@@ -174,7 +174,7 @@ export function CashClosingPage() {
             <EmptyState title="Bu aralıkta gösterilecek gün yok" text="Tarih aralığını ya da durum süzgecini değiştirin." />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Kasa kapanışları">
+              <Table data-tour="muh-kasa-tablo" size="small" aria-label="Kasa kapanışları">
                 <TableHead>
                   <TableRow>
                     <TableCell>Gün</TableCell>

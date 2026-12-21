@@ -67,7 +67,7 @@ export function ModulesPage() {
       <PageHeader title="Modüller" subtitle={hasBranches(access) ? 'Hesap genelindeki modülleri yönetin veya seçtiğiniz şubelerde kullanımı sınırlayın.' : 'İşletmenizde kullanacağınız modülleri yönetin.'}
         action={manage && <Button component={RouterLink} to="/panel/market" variant="outlined">Marketi aç</Button>} />
       {branchScope && (
-        <Tabs aria-label="Modül kapsamı" value={scope} onChange={(_, value) => setScope(value)}
+        <Tabs data-tour="c-moduller-kapsam" aria-label="Modül kapsamı" value={scope} onChange={(_, value) => setScope(value)}
           sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
           <Tab value="account" label="Hesap geneli" disabled={locked} />
           <Tab value="branch" label="Şube ayarları" />
@@ -132,7 +132,7 @@ function AccountModules() {
 
   return (
     <>
-      <TextField size="small" fullWidth label="Modül ara" value={term} onChange={e => setTerm(e.target.value)} sx={{ mb: 2 }} />
+      <TextField data-tour="c-moduller-ara" size="small" fullWidth label="Modül ara" value={term} onChange={e => setTerm(e.target.value)} sx={{ mb: 2 }} />
       {trial && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Deneme süresince bütün modülleri ücretsiz deneyebilirsiniz. Abone olurken hangilerini tutacağınızı seçersiniz; seçmedikleriniz kilitlenir, ayarları
@@ -141,7 +141,7 @@ function AccountModules() {
       )}
       <ErrorAlert error={modules.error ?? (confirmOff ? null : toggle.error)} />
       {counts.length > 1 && (
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Kategoriler">
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Kategoriler" data-tour="c-moduller-kategori">
           <Chip label={`Hepsi (${all.length})`} color={category ? 'default' : 'primary'} variant={category ? 'outlined' : 'filled'} aria-pressed={!category} onClick={() => pickCategory(null)} />
           {counts.map((c) => {
             const active = category?.key === c.key;

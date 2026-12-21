@@ -39,10 +39,10 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
     <ErrorAlert error={q.error || printers.error || info.error} />{save.feedback}
     {s && <>
       {s.warnings.map(w => <Alert key={w.message} severity="warning">{w.message}</Alert>)}
-      <Section title="Hazır senaryolar"><Row>{s.presets.map(p => <Button key={p.key} onClick={() => {
+      <Section tour="pos-yazdirma-hazir" title="Hazır senaryolar"><Row>{s.presets.map(p => <Button key={p.key} onClick={() => {
         if (window.confirm('Mevcut kurallar bu setle değiştirilsin mi?')) void save.run(async a => { await a.post(path + '/preset', { businessId, preset: p.key }); set({}); edit(undefined); show({}); });
       }}>{p.label}</Button>)}</Row></Section>
-      <Section title="İşletme tercihleri">
+      <Section tour="pos-yazdirma-tercih" title="İşletme tercihleri">
         <Alert severity="info">Paket ve gel-al onay fişleri için şubenin paket servis ayarlarında “Onaydan sonra paket çıktısı” da açık olmalı. İptal fişleri bu şube seçeneğinden bağımsızdır.</Alert>
         <Row>{Object.entries(flags).map(([k, label]) => <Check key={k} label={label} value={!!v[k]} onChange={x => set({ ...draft, [k]: x })} />)}</Row>
         <Row>
@@ -52,7 +52,7 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
         </Row>
         <Button variant="contained" disabled={save.busy || !!rows} onClick={() => save.run(async a => { await a.put(path, { businessId, values: draft }); set({}); show({}); })}>Tercihleri kaydet</Button>
       </Section>
-      <Section title="Yazdırma kuralları">
+      <Section tour="pos-yazdirma-kurallar" title="Yazdırma kuralları">
         <Pick label="Ön izleme kanalı" value={channel} options={channels} onChange={c => { select(c); show({}); }} />
         {rules.map(r => <Box key={r.id} sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
           <Row>

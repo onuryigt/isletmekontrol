@@ -726,14 +726,14 @@ function PanelShell({ pos }: { pos: boolean }) {
             </IconButton>
             {desktop && <ShellCrumbs groups={groups} access={access} />}
             {/* 360–419 px'te üst çubuk dolu: sayfa turu orada yardım menüsünden açılır. */}
-            {!compactTools && <PageGuideChip access={access} en={en} compact={!desktop} />}
+            {!compactTools && <PageGuideChip access={access} en={en} compact={!desktop} groups={nav.groups} />}
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0 }} noWrap>
               {!phone && access && accountStatusText(access.account.status, access.account.trialEndsAt)}
             </Typography>
             <SearchButton compact={!desktop || (tablet && !collapsed)} en={en} />
             {!compactTools && <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
               aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>}
-            <HelpMenuButton access={access} en={en} bubbleHidden={bubbleHidden && !pos} onShowBubble={() => writeBubbleHidden(menuScope, false)} />
+            <HelpMenuButton access={access} en={en} bubbleHidden={bubbleHidden && !pos} onShowBubble={() => writeBubbleHidden(menuScope, false)} groups={nav.groups} />
             {!compactTools && <ColorModeButton />}
             <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
@@ -802,8 +802,8 @@ function PanelShell({ pos }: { pos: boolean }) {
       </Box>
 
       <CommandPalette groups={groups} access={access} recentScope={menuScope} />
-      <TourHost access={access} />
       {!pos && <HelpBubble access={access} scope={menuScope} page={currentPage} hidden={bubbleHidden} onHide={() => writeBubbleHidden(menuScope, true)} />}
+      <TourHost access={access} groups={nav.groups} />
       <Menu id="panel-accounts" anchorEl={accountMenu}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{ paper: { sx: { mt: 0.5, width: 288, maxWidth: 'calc(100vw - 32px)' } } }} open={!!accountMenu} onClose={() => setAccountMenu(null)}>

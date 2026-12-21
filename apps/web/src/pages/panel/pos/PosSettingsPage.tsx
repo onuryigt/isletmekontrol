@@ -199,7 +199,7 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
       }
     >
       <ErrorAlert error={create.error ?? (archiving ? null : archive.error)} />
-      <Box sx={{ mb: 2 }}>
+      <Box data-tour="pos-ayar-hazir-profil" sx={{ mb: 2 }}>
         <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>Hazır profiller</Typography>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {PROFILE_PRESETS.map((p) => {

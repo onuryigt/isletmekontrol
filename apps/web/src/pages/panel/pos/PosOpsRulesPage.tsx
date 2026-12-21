@@ -133,6 +133,7 @@ export function PosOpsRulesPage() {
           ) : (
             <>
               <Tabs
+                data-tour="pos-kural-sekmeler"
                 value={tab}
                 onChange={(_, v: TabValue) => leave.guard(() => setTab(v))}
                 aria-label="İşlem kuralı bölümleri"

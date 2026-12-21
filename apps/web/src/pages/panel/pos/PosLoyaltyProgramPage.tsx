@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 
 import { Barcode128 } from '../../../components/Barcode128';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { startTour } from '../../../components/shell/events';
 import { SectionCard } from '../../../components/ui';
 import { loyaltyCardInk, POS_LOYALTY_COLORS as themes } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
@@ -20,16 +21,6 @@ type Item = { id: string; name: string; price: number; menuCategoryId: string | 
 const icons = { Kahve: '☕', Pizza: '🍕', Lahmacun: '🫓', Şarap: '🍷', Restoran: '🍽', 'Kapaklı Bardak': '🥤' };
 const modes = { POINTS: 'Para puan', PRODUCT: 'Ürün puanı', STAMP: 'Damga', DISCOUNT: 'Yüzde indirim' };
 const steps = ['Mod seçimi', 'Kart görünümü', 'Puan kazandıracak ürünler', 'Ödül ürünleri'];
-const tour = [
-  'Program türünü seçin. Ürün puanında kazanılan ve harcanan puanı ayrı belirleyebilirsiniz.',
-  'Kart başlığını, temasını ve damga simgesini seçin.',
-  'Kazanım listesine ürün ekleyin. Her ürün için bir adet başına puan girin.',
-  'Ödül listesine ürün ekleyip gereken puanı yazın.',
-  'Sadakatin geçerli olacağı ödeme yöntemlerini işaretleyin.',
-  'Programı etkinleştirin. Kasada Sadakat kullan ile kart kodunu okutun.',
-  'Kasada harcanabilir puanı kontrol edin. Ürün puanında bir adet ödül seçin.',
-  'Adisyonlar ve hareketlerden iadeler dahil işlemleri izleyin.',
-];
 
 interface Rules {
   productMode: boolean;
@@ -74,7 +65,7 @@ export function PosLoyaltyProgramPage() {
   return <Stack spacing={2}>
     <PageHeader title="Kasada sadakat" subtitle="Ürün puanları, üyelik kartları ve kasadaki hareketler" />
     <UnitSelects units={units} showBranch={false} />
-    <Tabs variant="scrollable" value={view} onChange={(_, v) => setView(v)} aria-label="Sadakat bölümleri">
+    <Tabs data-tour="c-sadakat-kasa-bolumler" variant="scrollable" value={view} onChange={(_, v) => setView(v)} aria-label="Sadakat bölümleri">
       <Tab value="setup" label="Genel bakış" /><Tab value="tickets" label="Sadakat adisyonları" />
       <Tab value="history" label="Hareketler" /><Tab value="cards" label="Kartlar" />
       <Tab value="products" label="Ürünler" /><Tab value="control" label="Denetim" />
@@ -98,7 +89,6 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
   };
   const [f, set] = useState(initial);
   const [step, go] = useState(0);
-  const [guide, guideTo] = useState(-1);
   const [code, setCode] = useState('00000001');
   const [preview, show] = useState(0);
   const save = useAccountMutation((api, body: typeof f) => api.put('/pos-admin/loyalty', body), ['pos-loyalty', 'pos-methods', ...CONTROL_KEYS, ...LOYALTY_INVALIDATE]);
@@ -127,23 +117,18 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
     {!data.rules && <SetupEmpty start={() => go(0)} />}
     {data.rules && <Summary businessId={p.businessId} type={p.type} openControl={openControl} />}
     <SectionCard title={data.count + ' etkin üye'} subtitle={'Toplam bakiye ' + data.balance.toLocaleString('tr') + ' · ' + (p.active ? 'Program etkin' : 'Program kapalı')}
-      action={<Button onClick={() => guideTo(0)}>Nasıl kullanılır?</Button>}>
-      {guide >= 0 && <Alert severity="info">
-        <b>{guide + 1} / 8</b> · {tour[guide]}
-        <Stack direction="row"><Button disabled={!guide} onClick={() => guideTo(guide - 1)}>Geri</Button>
-          <Button onClick={() => guideTo(guide === 7 ? -1 : guide + 1)}>{guide === 7 ? 'Tamamla' : 'İleri'}</Button></Stack>
-      </Alert>}
+      action={<Button size="small" onClick={() => startTour('c-sadakat-program')}>Nasıl kullanılır?</Button>}>
       <Button component={Link} to="/panel/sadakat/program">Harcama sınırları, sıklık ve süre dolumu</Button>
     </SectionCard>
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 350px' } }}>
       <SectionCard>
-        <Tabs variant="scrollable" value={step} onChange={(_, v) => go(v)} aria-label="Kurulum adımları">
+        <Tabs data-tour="c-sadakat-kasa-adimlar" variant="scrollable" value={step} onChange={(_, v) => go(v)} aria-label="Kurulum adımları">
           {steps.map((label, i) => <Tab key={label} label={label} disabled={i > lastStep} />)}
         </Tabs>
         <Stack spacing={2} sx={{ mt: 2 }}>
           {step === 0 && <>
             <TextField label="Program adı" value={f.name} onChange={(e) => patch({ name: e.target.value })} />
-            <TextField select label="Mod" value={mode} onChange={(e) => patch({ productMode: e.target.value === 'PRODUCT', type: e.target.value === 'PRODUCT' ? 'POINTS' : e.target.value as LoyaltyProgram['type'] })}>
+            <TextField data-tour="c-sadakat-kasa-mod" select label="Mod" value={mode} onChange={(e) => patch({ productMode: e.target.value === 'PRODUCT', type: e.target.value === 'PRODUCT' ? 'POINTS' : e.target.value as LoyaltyProgram['type'] })}>
               {Object.entries(modes).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
             </TextField>
             {mode === 'STAMP' && <Stack direction="row" alignItems="center" spacing={1}>
@@ -157,7 +142,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
                 value={(mode === 'POINTS' ? f.earnRateBp : f.discountRateBp) / 100}
                 onChange={(e) => patch({ [mode === 'POINTS' ? 'earnRateBp' : 'discountRateBp']: Math.round(Number(e.target.value) * 100) })} />}
             <FormControlLabel control={<Switch checked={f.qrTopUp} onChange={(_, qrTopUp) => patch({ qrTopUp })} />} label="Cari hesapta QR yükleme talebini aç" />
-            <Typography fontWeight={700}>Sadakatin geçerli olduğu yöntemler</Typography>
+            <Typography data-tour="c-sadakat-kasa-yontem" fontWeight={700}>Sadakatin geçerli olduğu yöntemler</Typography>
             {data.methods.map((m) => <FormControlLabel key={m.id} label={m.name}
               control={<Checkbox checked={!f.excluded.includes(m.id)} onChange={(_, yes) => patch({ excluded: yes ? f.excluded.filter((x) => x !== m.id) : [...f.excluded, m.id] })} />} />)}
           </>}
@@ -213,7 +198,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
       </Stack>
     </Box>
     <SectionCard>
-      <FormControlLabel control={<Switch checked={f.active} onChange={(_, active) => patch({ active })} />} label="Program etkin" />
+      <FormControlLabel data-tour="c-sadakat-kasa-etkin" control={<Switch checked={f.active} onChange={(_, active) => patch({ active })} />} label="Program etkin" />
       {!firstOk && <Alert severity="warning">Program adını, damga eşiğini ve oranları kontrol edin.</Alert>}
       {!cardOk && <Alert severity="warning">Kart başlığı en çok 60, konum 120 karakter olmalı.</Alert>}
       {incomplete && <Alert severity="warning">Kazanım ve ödül için en az birer ürün seçin.</Alert>}

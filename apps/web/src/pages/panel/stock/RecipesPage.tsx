@@ -408,19 +408,19 @@ export function StockRecipesPage() {
         subtitle="Kasadan satılan ürünün hangi malzemeden ne kadar harcadığı. Satıştan stok düşümü ve maliyet hesabı reçeteyle yapılır."
         action={
           canManage && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ kind, recipeId: null })}>
+            <Button data-tour="stok-recete-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ kind, recipeId: null })}>
               {kind === 'MENU' ? 'Reçete ekle' : 'Yarı mamul reçetesi ekle'}
             </Button>
           )
         }
       />
-      <Tabs value={kind} onChange={(_, v: RecipeKind) => setKind(v)} sx={{ mb: 2 }} aria-label="Reçete türü">
+      <Tabs data-tour="stok-recete-sekmeler" value={kind} onChange={(_, v: RecipeKind) => setKind(v)} sx={{ mb: 2 }} aria-label="Reçete türü">
         <Tab value="MENU" label="Menü ürünleri" />
         <Tab value="SEMI" label="Yarı mamuller" />
       </Tabs>
       <Filters>
         <BusinessSelect scope={scope} />
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField data-tour="stok-recete-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="all">Hepsi</MenuItem>
           <MenuItem value="recipe">Reçeteli</MenuItem>
           <MenuItem value="missing">Reçetesiz</MenuItem>
@@ -449,7 +449,7 @@ export function StockRecipesPage() {
               </Grid>
             )}
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-recete-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/stock/recipes/export${stockQs(filter)}`} name="receteler" disabled={data.items.length === 0} />
           </Stack>
           {rows.length === 0 ? (
@@ -463,7 +463,7 @@ export function StockRecipesPage() {
             />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Reçeteler">
+              <Table data-tour="stok-recete-tablo" size="small" aria-label="Reçeteler">
                 <TableHead>
                   <TableRow>
                     <SortCell id="name" sort={sort} onSort={onSort}>

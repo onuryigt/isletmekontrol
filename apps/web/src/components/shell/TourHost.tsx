@@ -7,20 +7,24 @@
 import CloseIcon from '@mui/icons-material/Close';
 import TourIcon from '@mui/icons-material/TourOutlined';
 import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useTheme } from '@mui/material';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { suggestedTour, type TourDef, toursFor, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, suggestedTour, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
 
 const BALLOON_W = 340;
 
 function useTargetRect(selector: string | undefined, step: number) {
   const [rect, setRect] = useState<DOMRect | null>(null);
+  /** Öğenin arandığı ve bulunamadığı adım (isteğe bağlı adım bunun üzerine atlanır). */
+  const [missingAt, setMissingAt] = useState<number | null>(null);
   useLayoutEffect(() => {
     setRect(null);
+    setMissingAt(null);
     if (!selector) return;
     let el: Element | null = null;
     let tries = 0;
@@ -41,6 +45,7 @@ function useTargetRect(selector: string | undefined, step: number) {
         el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
         update();
       } else if (tries++ < 10) timer = setTimeout(find, 200);
+      else setMissingAt(step);
     };
     find();
     window.addEventListener('resize', update);
@@ -51,7 +56,8 @@ function useTargetRect(selector: string | undefined, step: number) {
       window.removeEventListener('scroll', update, true);
     };
   }, [selector, step]);
-  return rect;
+  // Adıma bağlı: bir önceki adımın sonucu yeni adıma taşınmaz.
+  return { rect, missing: missingAt === step };
 }
 
 function balloonPosition(rect: DOMRect | null): { top: number; left: number } | null {
@@ -76,19 +82,39 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
   const ds = useDs();
   const theme = useTheme();
   const s = tour.steps[step]!;
-  const rect = useTargetRect(s.target, step);
+  const { rect, missing } = useTargetRect(s.target, step);
   const pos = balloonPosition(rect);
   const last = step === tour.steps.length - 1;
+  // Geri gidilirken bulunamayan adımın da geriye atlanması için son yön.
+  const dir = useRef<1 | -1>(1);
+  const go = useCallback(
+    (n: number) => {
+      dir.current = n < step ? -1 : 1;
+      onStep(n);
+    },
+    [step, onStep],
+  );
+  const skip = !!s.optional && !!s.target && !rect;
+  useEffect(() => {
+    if (!s.optional || !missing) return;
+    const next = step + dir.current;
+    if (next >= tour.steps.length) onFinish();
+    else if (next < 0) go(step + 1);
+    else onStep(next);
+  }, [missing, s.optional, step, tour.steps.length, onFinish, onStep, go]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') (last ? onFinish : () => onStep(step + 1))();
-      else if (e.key === 'ArrowLeft' && step > 0) onStep(step - 1);
+      else if (e.key === 'ArrowRight') (last ? onFinish : () => go(step + 1))();
+      else if (e.key === 'ArrowLeft' && step > 0) go(step - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, last, onClose, onFinish, onStep]);
+  }, [step, last, onClose, onFinish, go]);
+
+  // İsteğe bağlı adımın öğesi aranırken balon gösterilmez; bulunamazsa adım atlanır.
+  if (skip) return null;
 
   const scrim = alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.6 : 0.45);
   return (
@@ -156,10 +182,10 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
             Bir daha gösterme
           </Button>
           <Box sx={{ flex: 1 }} />
-          <Button size="small" variant="outlined" disabled={step === 0} onClick={() => onStep(step - 1)}>
+          <Button size="small" variant="outlined" disabled={step === 0} onClick={() => go(step - 1)}>
             Geri
           </Button>
-          <Button size="small" variant="contained" onClick={last ? onFinish : () => onStep(step + 1)} autoFocus>
+          <Button size="small" variant="contained" onClick={last ? onFinish : () => go(step + 1)} autoFocus>
             {last ? 'Bitir' : 'İleri'}
           </Button>
         </Stack>
@@ -203,7 +229,7 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
   );
 }
 
-export function TourHost({ access }: { access: MyAccess | undefined }) {
+export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const progress = useGuideProgress(!!access);
@@ -226,12 +252,12 @@ export function TourHost({ access }: { access: MyAccess | undefined }) {
   useEffect(() => {
     const onTour = (e: Event) => {
       const detail = (e as CustomEvent<{ key: string; step?: number }>).detail;
-      const tour = toursFor(access).find((t) => t.key === detail?.key);
+      const tour = detail?.key ? findTour(access, detail.key, pathname, groups) : undefined;
       if (tour) begin(tour, detail?.step ?? 0);
     };
     window.addEventListener(TOUR_EVENT, onTour);
     return () => window.removeEventListener(TOUR_EVENT, onTour);
-  }, [access, begin]);
+  }, [access, begin, pathname, groups]);
 
   // Sayfa değişince yarım kalan tur balonu kapanır (tur başka sayfanın öğelerini göstermesin).
   useEffect(() => {

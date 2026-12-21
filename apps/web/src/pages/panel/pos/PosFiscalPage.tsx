@@ -73,12 +73,12 @@ function Branch({id}:{id:string}) {
   const d = q.data;
   const count = d.states.filter(s=>s.state==='UNMATCHED').length;
   return <>
-    <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+    <Stack data-tour="pos-mali-durum" direction="row" alignItems="center" gap={1} flexWrap="wrap">
       <Chip label={d.devices.filter(x=>x.online).length+' / '+d.devices.length+' cihaz bağlı'}/>
       <Chip color={count?'warning':'default'} label={count+' eşlenmemiş fiş'}/>
       <Button onClick={()=>void q.refetch()}>Yenile</Button>
     </Stack>
-    <Tabs variant="scrollable" scrollButtons="auto" value={tab} onChange={(_,v)=>{setTab(v);setNotice(undefined);}}>
+    <Tabs data-tour="pos-mali-sekmeler" variant="scrollable" scrollButtons="auto" value={tab} onChange={(_,v)=>{setTab(v);setNotice(undefined);}}>
       {['Cihazlar','TSM','KDV grupları','Belgeler','Muhasebe','Eşleme'].map(label=><Tab key={label} label={label}/>)}
     </Tabs>
     {notice && <Alert severity={notice.error?'error':'success'} onClose={()=>setNotice(undefined)}>{notice.text}</Alert>}

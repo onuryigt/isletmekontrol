@@ -116,7 +116,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
           <ShowArchived value={archived} onChange={setArchived} />
         </Stack>
         {canAdd && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+          <Button data-tour="stok-tanim-depo-ekle" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
             Depo ekle
           </Button>
         )}
@@ -522,7 +522,7 @@ export function StockSettingsPage() {
   return (
     <>
       <PageHeader title="Stok tanımları" subtitle="Depolar, birimler, stok kategorileri ve zayi nedenleri." />
-      <Tabs value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label="Stok tanımları">
+      <Tabs data-tour="stok-tanim-sekmeler" value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label="Stok tanımları">
         {TABS.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}

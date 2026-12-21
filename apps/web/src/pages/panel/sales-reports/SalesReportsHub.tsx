@@ -51,6 +51,7 @@ export function SalesReportsHub() {
     <Box>
       <PageHeader title="Satış raporları" subtitle="Kasadan gelen ayrıntıyla: adisyon kalemleri, ödemeler, gün defteri, masa ve kişi sayısı, silinen ürünler, karşılaştırmalar." />
       <TextField
+        data-tour="c-satis-rapor-ara"
         size="small"
         placeholder="Rapor ara"
         value={q}
@@ -61,7 +62,7 @@ export function SalesReportsHub() {
       {catalog.isLoading && <Loading />}
       <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />
       {catalog.data && groups.length === 0 && <EmptyState title="Bu aramaya uyan rapor yok" text="Başka bir sözcük deneyin ya da aramayı temizleyin." />}
-      <Stack spacing={3.5}>
+      <Stack spacing={3.5} data-tour="c-satis-rapor-liste">
         {groups.map(([group, items]) => (
           <Box key={group} component="section" aria-label={group}>
             <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary', mb: 1.25, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -75,7 +76,7 @@ export function SalesReportsHub() {
           </Box>
         ))}
         {catalog.data && !q.trim() && (
-          <Box component="section" aria-label="Ayarlar">
+          <Box component="section" aria-label="Ayarlar" data-tour="c-satis-rapor-ayarlar">
             <Typography component="h2" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary', mb: 1.25, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Ayarlar
             </Typography>

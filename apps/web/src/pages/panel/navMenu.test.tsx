@@ -183,9 +183,12 @@ describe('sayfa rehberi çipi', () => {
     expect(put.body).toMatchObject({ status: 'SKIPPED' });
   });
 
-  it('turu olmayan sayfada çip görünmez', async () => {
-    renderApp('/panel/abonelik', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /guides/progress': { suggestionsOff: true, items: [], done: 0 } } });
-    await screen.findByRole('button', { name: 'Menüyü aç' });
-    expect(screen.queryByTestId('page-guide')).not.toBeInTheDocument();
+  it('elle yazılmış turu olmayan sayfada menüden türeyen kısa sayfa tanıtımı çipi çıkar', async () => {
+    renderApp('/panel/kisiler/u-1', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /guides/progress': { suggestionsOff: true, items: [], done: 0 } } });
+    const chip = await screen.findByTestId('page-guide');
+    expect(chip).toHaveAccessibleName(/Sayfa rehberi: Kişiler,/);
+    await userEvent.click(chip);
+    const card = await screen.findByRole('dialog');
+    expect(within(card).getByText('Kısa sayfa tanıtımı')).toBeInTheDocument();
   });
 });

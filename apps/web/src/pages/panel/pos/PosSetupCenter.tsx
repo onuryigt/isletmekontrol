@@ -220,7 +220,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
         stepHeading.current?.scrollIntoView?.({ block: 'start' });
       });
     }} />
-    <Card sx={{p:2}}>
+    <Card data-tour="pos-kurulum-durum" sx={{p:2}}>
       <Stack direction={{xs:'column',sm:'row'}} alignItems={{sm:'center'}} justifyContent="space-between" gap={1}>
         <Box aria-live="polite">
           <Typography variant="h6">{trial ? 'Temel kasa ayarları tamam' : 'Temel kasa ayarları'}{complete && ' · '+done+'/'+required.length}</Typography>
@@ -240,7 +240,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
       {blocked.length > 0 && ' Doğrulama bekleyenler — '+blocked.map(c=>c.title).join(', ')+'.'}
     </Alert>
     <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'252px minmax(0,1fr)'},gap:2,alignItems:'start'}}>
-      <Card component="nav" aria-label="Kurulum adımları" sx={{p:1,display:'flex',gap:.5,flexDirection:{xs:'row',md:'column'},overflowX:'auto'}}>
+      <Card data-tour="pos-kurulum-adimlar" component="nav" aria-label="Kurulum adımları" sx={{p:1,display:'flex',gap:.5,flexDirection:{xs:'row',md:'column'},overflowX:'auto'}}>
         {list.map((step,i) => {
           const checks = stageChecks(step);
           const ok = checks.length > 0 && checks.every(c=>c.status==='configured');
@@ -251,7 +251,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
         })}
       </Card>
       <Stack spacing={2}>
-        <Card sx={{p:{xs:2,sm:3}}}>
+        <Card data-tour="pos-kurulum-adim" sx={{p:{xs:2,sm:3}}}>
           <Typography variant="h6" component="h2" ref={stepHeading} tabIndex={-1} sx={{scrollMarginTop:100}}>{current.title}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{my:1}}>{current.help}</Typography>
           {stageChecks(current).map(c => <Box key={c.key} sx={{py:1.5,borderTop:1,borderColor:'divider'}}>

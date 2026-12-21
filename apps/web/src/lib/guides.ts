@@ -10,9 +10,20 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { MyAccess } from '../api/types';
 import { INSPECTION_ANY } from './inspections';
 import { LEDGER_READERS } from './ledger';
-import { can, canAny, isOwner, type PermissionKey } from './permissions';
+import { modelAllows } from './businessModel';
+import { moduleOn } from './modules';
+import { activeItem, type MenuGroupLike } from './navMenu';
+import { can, canAny, isOwner } from './permissions';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
+import { PART_A_TOURS } from './tours/partA';
+import { PART_B_TOURS } from './tours/partB';
+import { PART_C_TOURS } from './tours/partC';
+import { PART_D_TOURS } from './tours/partD';
+import { MENU, PRIMARY, TABLE, TABS, TITLE, TOUR_SECTIONS, type TourDef } from './tours/types';
+
+export { TOUR_SECTIONS };
+export type { TourDef, TourSection, TourStep } from './tours/types';
 
 export type GuideStatus = 'STARTED' | 'DONE' | 'SKIPPED' | 'SNOOZED' | 'DISMISSED';
 
@@ -32,38 +43,13 @@ export interface GuideProgressList {
   done: number;
 }
 
-export interface TourStep {
-  /** İşaret edilecek öğe (CSS seçicisi). Yoksa balon ortada çıkar. */
-  target?: string;
-  title: string;
-  text: string;
-}
-
-export interface TourDef {
-  key: string;
-  title: string;
-  /** Turun açıldığı sayfa. */
-  path: string;
-  section: 'Başlarken' | 'Personel' | 'Satış ve kasa' | 'Cari ve stok' | 'Yönetim';
-  summary: string;
-  permission?: PermissionKey;
-  anyOf?: readonly PermissionKey[];
-  ownerOnly?: boolean;
-  steps: TourStep[];
-}
-
-const TITLE = 'main h1';
-const PRIMARY = 'main .MuiButton-containedPrimary';
-const TABLE = 'main table';
-const MENU = 'nav[aria-label="Ana menü"]';
-
-/** Rehberler sayfasındaki sıra da budur. */
-export const TOURS: TourDef[] = [
+/** Elle yazılmış ilk turlar; bölüm dosyalarındakiler `TOURS` içinde arkasına eklenir. */
+const CORE_TOURS: TourDef[] = [
   {
     key: 'kabuk',
     title: 'Panelde gezinme',
     path: '/panel',
-    section: 'Başlarken',
+    section: 'Başlangıç',
     summary: 'Menü, komut paleti, bildirimler ve yardım düğmesi.',
     steps: [
       { title: 'Hoş geldiniz', text: 'Bu kısa tur panelin nasıl kullanıldığını gösterir. İstediğiniz an kapatabilir, sonra Rehberler sayfasından yeniden başlatabilirsiniz.' },
@@ -77,7 +63,7 @@ export const TOURS: TourDef[] = [
     key: 'genel-bakis',
     title: 'Genel bakış',
     path: '/panel',
-    section: 'Başlarken',
+    section: 'Anasayfa',
     summary: 'Dönem seçimi, kartlar ve dikkat listesi.',
     steps: [
       { target: TITLE, title: 'Genel bakış', text: 'Günün özeti ve dikkat isteyen işler burada. Kartlar yalnızca yetkinizin yettiği şubeleri sayar.' },
@@ -176,7 +162,7 @@ export const TOURS: TourDef[] = [
     key: 'satislar',
     title: 'Satışlar',
     path: '/panel/satislar',
-    section: 'Satış ve kasa',
+    section: 'Raporlar',
     summary: 'Ciro, fiş sayısı, sepet ortalaması ve hedefler.',
     permission: 'SALES_VIEW',
     steps: [
@@ -188,7 +174,7 @@ export const TOURS: TourDef[] = [
     key: 'fisler',
     title: 'Fişler',
     path: '/panel/fisler',
-    section: 'Satış ve kasa',
+    section: 'Raporlar',
     summary: 'Fiş arama, iptal ve indirim incelemesi.',
     permission: 'SALES_VIEW',
     steps: [
@@ -200,7 +186,7 @@ export const TOURS: TourDef[] = [
     key: 'faturalar',
     title: 'Faturalar',
     path: '/panel/finans/faturalar',
-    section: 'Cari ve stok',
+    section: 'Muhasebe',
     summary: 'Alış ve satış faturaları, vade ve ödeme.',
     anyOf: LEDGER_READERS,
     steps: [
@@ -212,7 +198,7 @@ export const TOURS: TourDef[] = [
     key: 'stok-durumu',
     title: 'Stok durumu',
     path: '/panel/stok/durum',
-    section: 'Cari ve stok',
+    section: 'Stok',
     summary: 'Depo depo miktar, kritik seviye ve hareketler.',
     permission: 'STOCK_VIEW',
     steps: [
@@ -249,7 +235,7 @@ export const TOURS: TourDef[] = [
     key: 'salon',
     title: 'Salon ve masalar',
     path: '/panel/satis-ekrani/salon',
-    section: 'Satış ve kasa',
+    section: 'Salon',
     summary: 'Bölüm ekleyin, masaları yerleştirin, krokiyi kaydedin.',
     permission: 'POS_MANAGE',
     steps: [
@@ -260,7 +246,7 @@ export const TOURS: TourDef[] = [
   },
   {
     key: 'fiyat-degisiklikleri', path: '/panel/satis-raporlari/price-changes', title: 'Fiyat değişiklikleri',
-    section: 'Satış ve kasa', permission: 'SALES_VIEW', summary: 'Bir dakikada fiyat farkını ve satış adedini inceleyin.',
+    section: 'Raporlar', permission: 'SALES_VIEW', summary: 'Bir dakikada fiyat farkını ve satış adedini inceleyin.',
     steps: [
       { target: '[data-tour="rapor-donem"]', title: 'Dönemi seçin', text: 'Bu ayın değişiklikleriyle başlarsınız. İki tarih seçip Tarihi uygula düğmesine basın.' },
       { target: '[data-tour="rapor-ara"]', title: 'Değişikliği bulun', text: 'Ürün adı, kodu veya fiyatı değiştiren kişiyle arayın.' },
@@ -269,7 +255,7 @@ export const TOURS: TourDef[] = [
   },
   {
     key: 'kalem-dokumu', path: '/panel/satis-raporlari/items', title: 'Kalem dökümü',
-    section: 'Satış ve kasa', permission: 'SALES_VIEW', summary: 'Silinen kalemi bulun ve fişine gidin.',
+    section: 'Raporlar', permission: 'SALES_VIEW', summary: 'Silinen kalemi bulun ve fişine gidin.',
     steps: [
       { target: '[data-tour="rapor-donem"]', title: 'Kalemleri daraltın', text: 'Şubeyi ve tarih aralığını seçin. İkram, indirim ve atık süzgeçlerini birlikte kullanabilirsiniz.' },
       { target: '[data-tour="kalem-mutfak"]', title: 'Gönderimi kontrol edin', text: 'Masaya eklenmedi ile gönderilmeden silinenleri bulun. Gönderim bilgisi eksik olanları ayrıca süzebilirsiniz.' },
@@ -278,7 +264,7 @@ export const TOURS: TourDef[] = [
   },
   {
     key: 'salon-bolum', path: '/panel/satis-ekrani/salon', title: 'Bölümün yerleşimi',
-    section: 'Satış ve kasa', permission: 'POS_MANAGE', summary: 'Seçili bölümde masa ve aksesuarları yerleştirin.',
+    section: 'Salon', permission: 'POS_MANAGE', summary: 'Seçili bölümde masa ve aksesuarları yerleştirin.',
     steps: [
       { target: '[data-tour="bolum-masalar"]', title: 'Bölümün masaları', text: 'Masa sırasını ve doluluğu kontrol edin. Liste sırası satış ekranındaki düz görünümü belirler.' },
       { target: '[data-tour="bolum-havuz"]', title: 'Masayı konumlandırın', text: 'Krokide bir masa seçip beklemeye alın. Masa çipini ve ardından boş bir hücreyi seçerek taşıyın.' },
@@ -288,8 +274,15 @@ export const TOURS: TourDef[] = [
   },
 ];
 
+/** Bütün turlar: bölüm sırasına göre dizilir, aynı bölümde yazıldıkları sırada kalır. */
+export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS]
+  .map((t, i) => ({ t, i }))
+  .sort((a, b) => TOUR_SECTIONS.indexOf(a.t.section) - TOUR_SECTIONS.indexOf(b.t.section) || a.i - b.i)
+  .map(({ t }) => t);
+
 export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boolean {
   if (!access) return false;
+  if (!modelAllows(access, t.models) || (t.needsModule && !moduleOn(access, t.needsModule))) return false;
   if (t.ownerOnly) return isOwner(access);
   if (t.anyOf) return canAny(access, t.anyOf);
   return !t.permission || can(access, t.permission);
@@ -301,6 +294,79 @@ export const toursFor = (access: MyAccess | undefined | null) => TOURS.filter((t
 export function tourForPath(access: MyAccess | undefined | null, pathname: string): TourDef | undefined {
   const clean = pathname.replace(/\/+$/, '') || '/';
   return toursFor(access).find((t) => t.path === clean && t.key !== 'kabuk') ?? toursFor(access).find((t) => t.path === clean);
+}
+
+/** Anahtar için yol parçası: Türkçe harfler ASCII'ye çevrilir, gerisi tireye. */
+export function pathSlug(path: string): string {
+  const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+  const slug = path
+    .replace(/^\/panel\/?/, '')
+    .toLocaleLowerCase('tr')
+    .replace(/[çğıöşüâîû]/g, (c) => map[c] ?? c)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'genel';
+}
+
+/**
+ * Elle yazılmış turu olmayan menü sayfası için kısa tanıtım turu (çip her
+ * sayfada görünsün diye). Menü kaydından türer; sayfada bulunmayan öğe
+ * adımları (`optional`) sessizce atlanır. Kendiliğinden önerilmez.
+ */
+export function introTourFor(groups: readonly MenuGroupLike[] | undefined, pathname: string): TourDef | undefined {
+  if (!groups?.length) return undefined;
+  const hit = activeItem(groups as MenuGroupLike[], pathname);
+  if (!hit) return undefined;
+  const { group, item } = hit;
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const where = item.section ? `${group.label} › ${item.section}` : group.label;
+  return {
+    key: `sayfa-${pathSlug(item.to)}`.slice(0, 60).replace(/-+$/, ''),
+    title: item.label,
+    path: clean,
+    section: 'Başlangıç',
+    summary: `${item.label} sayfasının kısa tanıtımı: başlık, ana işlem, sekmeler ve liste.`,
+    intro: true,
+    steps: [
+      { target: TITLE, title: item.label, text: `Bu sayfa menüde ${where} altında. Başlığın altındaki açıklama sayfanın ne işe yaradığını özetler.` },
+      { target: PRIMARY, optional: true, title: 'Ana işlem', text: 'Yeni kayıt ya da sayfanın ana işlemi bu düğmeyle başlar. Yetkiniz yoksa düğme görünmez.' },
+      { target: TABS, optional: true, title: 'Sekmeler', text: 'Sayfa bölümlere ayrılmıştır; sekmeler arasında geçerek ilgili bölümü açın.' },
+      { target: TABLE, optional: true, title: 'Liste', text: 'Kayıtlar burada listelenir. Yalnızca yetkinizin yettiği şubelerin kayıtları gelir.' },
+      { target: '[data-tour="help"]', title: 'Takılırsanız', text: 'Yardım menüsünden rehberlere, sık sorulanlara ve destek talebine ulaşırsınız. Destek talebine bu sayfa kendiliğinden eklenir.' },
+    ],
+  };
+}
+
+/** Sayfanın turu: elle yazılmış tur varsa o, yoksa menüden türeyen tanıtım. */
+export function pageTourFor(access: MyAccess | undefined | null, pathname: string, groups?: readonly MenuGroupLike[]): TourDef | undefined {
+  return tourForPath(access, pathname) ?? (access ? introTourFor(groups, pathname) : undefined);
+}
+
+/** Olayla gelen anahtarın turu: kişinin görebildiği turlar ya da bulunulan sayfanın tanıtımı. */
+export function findTour(access: MyAccess | undefined | null, key: string, pathname: string, groups?: readonly MenuGroupLike[]): TourDef | undefined {
+  const tour = toursFor(access).find((t) => t.key === key);
+  if (tour) return tour;
+  const intro = access ? introTourFor(groups, pathname) : undefined;
+  return intro?.key === key ? intro : undefined;
+}
+
+/** Bitmemiş rehber: hiç başlanmamış, yarıda kalmış ya da ertelenmiş. */
+export function isUnfinished(row: Pick<GuideProgress, 'status'> | undefined): boolean {
+  return !row || row.status === 'STARTED' || row.status === 'SNOOZED';
+}
+
+/** Bölüm bölüm tamamlanma: kişinin görebildiği turlardan kaçı bitti, kaçı yarıda. */
+export function sectionProgress(tours: readonly TourDef[], progress: GuideProgressList | undefined) {
+  const status = new Map(progress?.items.map((i) => [i.guideKey, i.status]) ?? []);
+  return TOUR_SECTIONS.map((section) => {
+    const list = tours.filter((t) => t.section === section);
+    return {
+      section,
+      total: list.length,
+      done: list.filter((t) => status.get(t.key) === 'DONE').length,
+      started: list.filter((t) => status.get(t.key) === 'STARTED').length,
+    };
+  }).filter((x) => x.total > 0);
 }
 
 /**
@@ -324,6 +390,19 @@ export const GUIDE_STATUS_TEXT: Record<GuideStatus, string> = {
   SNOOZED: 'Ertelendi',
   DISMISSED: 'Gösterilmiyor',
 };
+
+export interface TeamGuideRow {
+  membershipId: string;
+  name: string;
+  role: string;
+  done: string[];
+  started: string[];
+  skipped: number;
+  lastActivityAt: string | null;
+}
+
+/** Ekibin rehber durumu (yalnız hesap sahibi). */
+export const useTeamGuides = (enabled: boolean) => useAccountQuery<TeamGuideRow[]>('guides-team', '/guides/team', enabled);
 
 export const useGuideProgress = (enabled = true) => useAccountQuery<GuideProgressList>('guides', '/guides/progress', enabled);
 

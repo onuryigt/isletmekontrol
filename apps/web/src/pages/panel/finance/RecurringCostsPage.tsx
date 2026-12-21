@@ -355,7 +355,7 @@ function Upcoming({ branchId }: { branchId: string }) {
 
   return (
     <>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Ödeme takvimi süzgeçleri">
+      <Stack data-tour="muh-sabit-takvim-suzgec" direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Ödeme takvimi süzgeçleri">
         <DayField label="Başlangıç" value={range.from || data?.from || ''} onChange={(from) => setRange((r) => ({ from, to: r.to || data?.to || '' }))} />
         <DayField label="Bitiş" value={range.to || data?.to || ''} onChange={(to) => setRange((r) => ({ from: r.from || data?.from || '', to }))} />
         <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
@@ -460,7 +460,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
             {includeArchived ? 'Arşivlileri gizle' : 'Arşivlileri göster'}
           </Button>
           {data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            <Button data-tour="muh-sabit-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
               Sabit maliyet ekle
             </Button>
           )}
@@ -540,7 +540,7 @@ export function RecurringCostsPage() {
       <PageHeader title="Sabit maliyetler" subtitle="Kira, fatura ve abonelik gibi yinelenen ödemeler: tanımlayın, günü gelince ödendi olarak işaretleyin." />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
         <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <Tabs value={tab} onChange={(_, v: 'upcoming' | 'definitions') => setTab(v)} aria-label="Sabit maliyet görünümü">
+        <Tabs data-tour="muh-sabit-sekmeler" value={tab} onChange={(_, v: 'upcoming' | 'definitions') => setTab(v)} aria-label="Sabit maliyet görünümü">
           <Tab value="upcoming" label="Ödeme takvimi" />
           <Tab value="definitions" label="Tanımlar" />
         </Tabs>

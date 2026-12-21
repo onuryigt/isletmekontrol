@@ -431,7 +431,7 @@ export function StockWastesPage() {
         subtitle="Bozulan, dökülen, son kullanma tarihi geçen ya da kullanılamayan ürünler: nedeniyle ve maliyetiyle."
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+            <Button data-tour="stok-zayi-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
               Zayi kaydet
             </Button>
           )
@@ -440,7 +440,7 @@ export function StockWastesPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Neden" value={!data || data.reasons.some((r) => r.id === reasonId) ? reasonId : ''} onChange={(e) => setReasonId(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField data-tour="stok-zayi-neden" select size="small" label="Neden" value={!data || data.reasons.some((r) => r.id === reasonId) ? reasonId : ''} onChange={(e) => setReasonId(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Bütün nedenler</MenuItem>
           {(data?.reasons ?? []).map((r) => (
             <MenuItem key={r.id} value={r.id}>
@@ -488,7 +488,7 @@ export function StockWastesPage() {
               <SectionCard
                 title={GROUPS.find((g) => g.key === groupBy)?.title}
                 action={
-                  <ToggleButtonGroup size="small" exclusive value={groupBy} onChange={(_, v: WasteGroupBy | null) => v && setGroup(v)} aria-label="Gruplama">
+                  <ToggleButtonGroup data-tour="stok-zayi-gruplama" size="small" exclusive value={groupBy} onChange={(_, v: WasteGroupBy | null) => v && setGroup(v)} aria-label="Gruplama">
                     {GROUPS.map((g) => (
                       <ToggleButton key={g.key} value={g.key}>
                         {g.label}
@@ -524,7 +524,7 @@ export function StockWastesPage() {
             </Box>
           )}
 
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-zayi-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {fmtDate(data.from)} – {fmtDate(data.to)} · {data.count} kayıt
             </Typography>
@@ -546,7 +546,7 @@ export function StockWastesPage() {
           ) : (
             <>
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Zayi kayıtları">
+                <Table data-tour="stok-zayi-tablo" size="small" aria-label="Zayi kayıtları">
                   <TableHead>
                     <TableRow>
                       <TableCell>Gün</TableCell>

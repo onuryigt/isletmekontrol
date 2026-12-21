@@ -289,7 +289,7 @@ export function LoyaltyMembersPage() {
           Sadakat programı etkin değil. Üye kaydedebilirsiniz; puan verme program etkinleşince başlar.
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler" data-tour="c-sadakat-uye-suzgec">
         <UnitSelects units={units} />
         <TextField size="small" label="Ara" placeholder="Ad, telefon ya da kart kodu" value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
         <TextField select size="small" label="Sırala" value={sort} onChange={(e) => setParam('sirala', e.target.value === 'recent' ? '' : e.target.value)} sx={{ minWidth: 160 }}>

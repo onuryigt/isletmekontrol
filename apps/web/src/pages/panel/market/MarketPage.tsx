@@ -165,7 +165,7 @@ function Market() {
         {isFranchise(access) && <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button>}
         {isFranchise(access) && <Button component={Link} to="/panel/market/talepler">Modül talepleri</Button>}
         {can(access, 'API_MANAGE') && <Button component={Link} to="/panel/market/api" startIcon={<ApiOutlined />}>Şube API anahtarları</Button>}
-        <Button component={Link} to={MODULES_PATH} variant="outlined">Modülleri yönet</Button>
+        <Button data-tour="c-market-moduller" component={Link} to={MODULES_PATH} variant="outlined">Modülleri yönet</Button>
       </Stack>
     </Stack>
     <Box sx={{ borderRadius: 2, bgcolor: brandColors.ink, color: darkTokens.ink, p: { xs: 2, sm: 2.5 } }}>
@@ -178,7 +178,7 @@ function Market() {
               : loading ? 'Kurulumlar okunuyor…' : 'Kurulumlar doğrulanamadı.'}
           </Typography>
         </Box>
-        <TextField select label="Market şubesi" value={id} disabled={!branches.length}
+        <TextField data-tour="c-market-sube" select label="Market şubesi" value={id} disabled={!branches.length}
           onChange={e => { open(''); setCategory(''); select(e.target.value); }}
           slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small"
           sx={{ bgcolor: 'background.paper', borderRadius: 1, width: { xs: '100%', md: 330 },
@@ -192,14 +192,14 @@ function Market() {
     {list.isSuccess && !branches.length && <Alert severity="info">Henüz yönetebileceğiniz bir şube yok.</Alert>}
     {!writable && <Alert severity="info">Bu oturumda Market salt okunur.</Alert>}
     <Box>
-      <Tabs value={tab} variant="scrollable" scrollButtons="auto" aria-label="Market bölümleri"
+      <Tabs data-tour="c-market-bolumler" value={tab} variant="scrollable" scrollButtons="auto" aria-label="Market bölümleri"
         onChange={(_, next) => { setTab(next); setCategory(''); }} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
         {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => (
           <Tab key={key} value={key} label={tabs[key]} disabled={(key === 'installed' || key === 'updates') && !snapshot} />
         ))}
       </Tabs>
       <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
-        <TextField size="small" label="Markette ara" placeholder="Modül veya entegrasyon adı" type="search" value={term}
+        <TextField data-tour="c-market-ara" size="small" label="Markette ara" placeholder="Modül veya entegrasyon adı" type="search" value={term}
           sx={{ flex: 1 }} onChange={e => setTerm(e.target.value)}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />
       </Stack>

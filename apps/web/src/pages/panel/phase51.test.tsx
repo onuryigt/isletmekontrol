@@ -146,7 +146,10 @@ describe('rehberler sayfası', () => {
       },
     });
     expect(await screen.findByRole('heading', { name: 'Rehberler', level: 1 })).toBeInTheDocument();
-    const row = (await screen.findByText('Kişiler ve davet')).closest('tr')!;
+    // Tur adı "Yarıda kalan rehberler" listesinde de geçer: satır, Personel bölümünün tablosundan alınır.
+    const table = await screen.findByRole('table', { name: 'Personel turları' });
+    expect(within(await screen.findByRole('list', { name: 'Yarıda kalan rehberler' })).getByText('Kişiler ve davet')).toBeInTheDocument();
+    const row = within(table).getByText('Kişiler ve davet').closest('tr')!;
     const resume = within(row).getByRole('button', { name: 'Kişiler ve davet turunu başlat' });
     expect(resume).toHaveTextContent('Devam et');
     expect(within(row).getByText('Yarıda kaldı (2/3)')).toBeInTheDocument();

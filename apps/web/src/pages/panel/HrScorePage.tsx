@@ -105,7 +105,7 @@ export function HrScorePage() {
         action={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {canEditSettings && (
-              <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => set({ ayarlar: '1' })}>
+              <Button data-tour="c-ik-karnesi-agirlik" variant="outlined" startIcon={<TuneIcon />} onClick={() => set({ ayarlar: '1' })}>
                 Ağırlıklar
               </Button>
             )}
@@ -119,7 +119,7 @@ export function HrScorePage() {
         }
       />
       <ErrorAlert error={exportFile.error} />
-      <Card sx={{ p: 2, mb: 2 }}>
+      <Card sx={{ p: 2, mb: 2 }} data-tour="c-ik-karnesi-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
           {(businesses.data?.length ?? 0) > 1 && (
             <TextField select size="small" label="İşletme" value={businessId ?? ''} onChange={(e) => set({ isletme: e.target.value, sube: null })} sx={{ minWidth: 180 }}>
@@ -173,7 +173,7 @@ function ReportBody({ report }: { report: HrScoreReport }) {
   return (
     <>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
-        <Card sx={{ p: 2, flex: 1 }} component="section" aria-label="Dönemin en iyisi">
+        <Card sx={{ p: 2, flex: 1 }} component="section" aria-label="Dönemin en iyisi" data-tour="c-ik-karnesi-eniyi">
           <Stack direction="row" spacing={1.5} alignItems="center">
             <EmojiEventsIcon color="warning" />
             <Box>

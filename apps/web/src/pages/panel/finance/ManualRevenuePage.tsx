@@ -127,7 +127,7 @@ export function ManualRevenuePage() {
         subtitle="Kasası bağlı olmayan şubeler için günün cirosunu ödeme kalemlerine göre girin. Gider ve kâr raporları bu tutarı kullanır."
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ branchId: startBranch, day: todayKey() })}>
+            <Button data-tour="muh-ciro-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ branchId: startBranch, day: todayKey() })}>
               Ciro gir
             </Button>
           )
@@ -160,7 +160,7 @@ export function ManualRevenuePage() {
             <EmptyState title="Bu aralıkta elle girilen ciro yok" text="Kasa bağlantısı olmayan şubelerde günün cirosunu buradan girin." />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Elle girilen günlük cirolar">
+              <Table data-tour="muh-ciro-tablo" size="small" aria-label="Elle girilen günlük cirolar">
                 <TableHead>
                   <TableRow>
                     <TableCell>Gün</TableCell>

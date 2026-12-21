@@ -407,12 +407,12 @@ export function PosPaymentReportsPage() {
         <Alert severity="info">Satışlarını görebileceğiniz bir şube yok.</Alert>
       ) : (
         <>
-          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '', side: '', tolerance: '', treat: '', voided: '', waste: '', discounted: '', staff: '', removedBy: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs data-tour="c-odeme-rapor-sekme" value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '', side: '', tolerance: '', treat: '', voided: '', waste: '', discounted: '', staff: '', removedBy: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             {REPORT_TABS.filter(t => !['loyalty-cards','loyalty-activity'].includes(t.value) || activityAllowed || f.tab === t.value).map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
           </Tabs>
-          <Stack direction="row" spacing={1.5} sx={{ mb: 2, '& > *': { flex: '1 1 180px', maxWidth: { sm: 260 } } }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label="Süzgeçler">
+          <Stack direction="row" spacing={1.5} sx={{ mb: 2, '& > *': { flex: '1 1 180px', maxWidth: { sm: 260 } } }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label="Süzgeçler" data-tour="c-odeme-rapor-suzgec">
             {businesses.length > 1 && !f.branchId && (
               <TextField select size="small" label="İşletme" value={businessId ?? ''} onChange={(e) => setPickedBusiness(e.target.value)} sx={{ minWidth: 200 }}>
                 {businesses.map((b) => (
@@ -465,7 +465,7 @@ export function PosPaymentReportsPage() {
             )}
           </Stack>
           {!rangeOk && <Alert severity="warning" sx={{ mb: 2 }}>{tooLong ? 'Personel tüketimi en fazla 365 gün olabilir.' : 'Başlangıç bitişten sonra olamaz.'}</Alert>}
-          <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`}>
+          <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`} data-tour="c-odeme-rapor-sonuc">
             {f.tab === 'loyalty-cards' && <Typography variant="body2" sx={{ mb:1 }}>Yalnızca doğrulanmış ve kampanya izni bulunan adresler gösterilir. Şube seçimi o şubede hareketi olan kartları getirir.</Typography>}
             <Totals tab={f.tab} data={report.data} />
             <ErrorAlert error={report.error} />

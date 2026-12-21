@@ -266,7 +266,7 @@ export function StockConsumptionPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Kategori" value={validCategory} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField data-tour="stok-tuketim-kategori" select size="small" label="Kategori" value={validCategory} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">Hepsi</MenuItem>
           {cats.map((c) => (
             <MenuItem key={c.id} value={c.id}>
@@ -283,7 +283,7 @@ export function StockConsumptionPage() {
         </Alert>
       )}
       <ErrorAlert error={scope.list.error} />
-      <Tabs value={tab === 'kullanim' ? 'kullanim' : 'tur'} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }}>
+      <Tabs data-tour="stok-tuketim-sekmeler" value={tab === 'kullanim' ? 'kullanim' : 'tur'} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }}>
         <Tab value="tur" label="Hareket türüne göre" />
         <Tab value="kullanim" label="Reçete, zayi ve sayım" />
       </Tabs>
