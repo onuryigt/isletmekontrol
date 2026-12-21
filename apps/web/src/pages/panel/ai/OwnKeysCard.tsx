@@ -80,7 +80,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
   async function onSave() {
     setTestResult(null);
-    await save.mutateAsync({ ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model: trimmed, taskModels: Object.fromEntries(taskKeys.map((t) => [t, tasks[t].trim() || null])) as Record<OwnKeyTask, string | null>, ...(!anyActive ? { activate: true } : {}) });
+    await save.mutateAsync({ ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model: trimmed, ...(tasksDirty ? { taskModels: Object.fromEntries(taskKeys.map((t) => [t, tasks[t].trim() || null])) as Record<OwnKeyTask, string | null> } : {}), ...(!anyActive ? { activate: true } : {}) });
     setApiKey('');
     setShow(false);
   }
