@@ -7,7 +7,7 @@ Alan: `apps/web/src/pages/panel/stock/`, `purchasing/`, `production/` (45 kaynak
 - Başlangıç: 2833 sarılmamış metin (`i18n-denetim --dosya`, 45 dosya).
 - Bitiş: 0 sarılmamış metin. `stock/fixtures.ts` içindeki 26 satır test verisi olduğu için `// i18n-ignore: test verisi` ile işaretlendi.
 - Parça: `stok` 1836 anahtar; `i18n-parca durum stok` → çevrilecek 0, her dilde eksik 0 (en, de, fr, es, ru, ar).
-- `origin/kardo/ustunluk` birleşimi: teslim anında dalın üstünde yeni işlem yoktu (0 işlem), alana yeni metin girmedi.
+- `origin/kardo/ustunluk` birleştirildi (d-tur'un `tur` parçası geldi); alana yeni dosya ya da metin girmedi. `tur` ile aynı anahtarlarda farklı çeviriler (en 11, de 16, fr 18, es 16 ve ru/ar'da birkaç) `tur`'daki çeviriye eşitlendi; i18n çelişki testi yeşil.
 
 ## Testler
 
@@ -57,6 +57,8 @@ Gözden geçirilmesi önerilenler:
 - Ay kısaltmaları (Oca…Ara): ar'da kısaltma olmadığından tam ay adı; fr/de kısaltmalar eşit uzunlukta değil.
 - `Stok koruması`, menü yolları (`Muhasebe › KDV raporları › Beyanname kilidi`, `Stok ▸ Reçeteler`): diğer ekiplerin menü çevirileriyle aynı olmalı.
 - Arapça `{n} منتج` gibi sayılı kalıplar tekil isimle; arayüz için kabul edilebilir, dilbilgisi açısından ideal değil. Rusça sayılı kalıplar "Товаров: {n}" biçiminde çoğul sorunundan kaçınıyor.
+
+- `tur` ile eşitlenen ama stok bağlamında zayıf kalan tek anahtarlar: `Hedef` (transferde varış yeri; fr/es "Objectif/Objetivo"), `Kart` (ürün kartı; fr/es "Carte/Tarjeta"), `İptal` (fr/es isim "Annulation/Anulación"), `Teslim` (de "Übergabe", fr "Remise"), `Puan` (en/fr "Points"), `İşlem` (en "Transaction"). Bağlama göre ayrı anahtar gerekebilir; s-dil'in kararı.
 
 ## Yapılmayanlar
 
