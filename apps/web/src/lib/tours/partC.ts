@@ -12,6 +12,21 @@ import { anchor, PRIMARY, TABLE, TABS, TITLE, type TourDef } from './types';
 
 const SADAKAT: TourDef[] = [
   {
+    key: 'k-mobil-uygulama',
+    title: 'Müşteri uygulaması',
+    path: '/panel/sadakat/mobil-uygulama',
+    section: 'Sadakat',
+    summary: 'Uygulama bağlantısı, hikâye, slider, açılış duyurusu ve bildirim kampanyaları.',
+    permission: 'LOYALTY_MANAGE',
+    steps: [
+      { target: TITLE, title: 'Müşteri uygulaması', text: 'Müşteriler kartlarını, puanlarını, kampanyaları ve sipariş geçmişlerini telefondaki uygulamada görür; birbirine puan hediye eder.' },
+      { target: anchor('k-mobil-baglanti'), optional: true, title: 'Bağlantıyı paylaşın', text: 'Bu bağlantıyı karekod, fiş ya da mesajla paylaşın. Müşteri açıp “Ana ekrana ekle” ile kurar; mağaza hesabı gerekmez.' },
+      { target: anchor('k-mobil-ozet'), optional: true, title: 'Kullanım', text: 'Üye sayısı, uygulamayı kullananlar ve bildirime izin verenler.' },
+      { target: anchor('k-mobil-sekmeler'), optional: true, title: 'Bölümler', text: 'İçerik sekmesinde hikâye, slider ve açılış duyurusu; Bildirimler sekmesinde kampanya ve gönderim kaydı; Hediyeler ve Ödemeler sekmelerinde kayıtlar.' },
+      { target: anchor('k-mobil-icerik'), optional: true, title: 'İçerik', text: 'Her içeriğe yayın başlangıcı ve bitişi verin. Hikâye ve duyurunun kaç kez açıldığı sayılır; aynı anda tek açılış duyurusu yayında olur.' },
+    ],
+  },
+  {
     key: 'c-sadakat-uyeler',
     title: 'Sadakat üyeleri',
     path: LOYALTY_PATHS.members,

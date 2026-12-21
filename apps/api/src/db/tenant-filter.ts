@@ -402,6 +402,16 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // Kapanış turu (k-fatura): toplu fatura okuma.
   InvoiceReadBatch: 'accountId',
   InvoiceReadItem: 'accountId',
+  // Müşteri uygulaması (k-mobil).
+  MobileContent: 'accountId',
+  MobileMemberSession: 'accountId',
+  MobileLoginCode: 'accountId',
+  MobilePushKey: 'accountId',
+  MobilePushSubscription: 'accountId',
+  MobilePushCampaign: 'accountId',
+  MobilePushDelivery: 'accountId',
+  MobilePointGift: 'accountId',
+  MobilePayment: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

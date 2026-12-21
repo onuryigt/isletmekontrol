@@ -734,6 +734,14 @@ export const AUDIT_ACTIONS = {
   'invoice_read.item_dismissed': 'Toplu okumadaki belge atlandı ya da geri alındı',
   'ledger.statement_letter_emailed': 'Mutabakat mektubu e-postayla gönderildi',
   'ledger.statement_letter_link_answered': 'Mutabakat mektubu karşı tarafça bağlantıdan cevaplandı',
+  // Müşteri uygulaması (k-mobil).
+  'mobile.content_created': 'Uygulama içeriği eklendi',
+  'mobile.content_updated': 'Uygulama içeriği değişti',
+  'mobile.content_deleted': 'Uygulama içeriği silindi',
+  'mobile.campaign_created': 'Bildirim kampanyası hazırlandı',
+  'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
+  'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
+  'mobile.payment_cancelled': 'Uygulama ödemesi iptal edildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

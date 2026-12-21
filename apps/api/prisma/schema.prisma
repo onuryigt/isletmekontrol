@@ -12367,3 +12367,188 @@ model InvoiceReadItem {
   @@index([businessId, status])
   @@map("invoice_read_items")
 }
+
+// ---- k-mobil: müşteri uygulaması (telefona kurulan web uygulaması) ----
+// İlişkiler göçte yabancı anahtarla kurulur; mevcut modellere alan eklenmez.
+
+/// Uygulamada gösterilen içerik: hikâye (STORY), slider (SLIDER) ya da açılış duyurusu (POPUP).
+model MobileContent {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  kind          String
+  title         String
+  body          String?
+  /// https adresi ya da küçük görsel (data:image/...).
+  imageUrl      String?   @map("image_url")
+  /// Hikâye kareleri: [{imageUrl, caption}].
+  frames        Json?
+  linkUrl       String?   @map("link_url")
+  startsAt      DateTime? @map("starts_at")
+  endsAt        DateTime? @map("ends_at")
+  sortOrder     Int       @default(0) @map("sort_order")
+  active        Boolean   @default(true)
+  /// Uygulamada açılma sayısı (hikâye ve duyuru).
+  viewCount     Int       @default(0) @map("view_count")
+  updatedByName String?   @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId, kind, sortOrder])
+  @@map("mobile_contents")
+}
+
+/// Üyenin uygulama oturumu. Belirtecin yalnız özeti saklanır.
+model MobileMemberSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  tokenHash  String    @map("token_hash")
+  /// JOIN (uygulamadan üye olundu) ya da SMS (telefonla giriş).
+  method     String
+  expiresAt  DateTime  @map("expires_at")
+  lastSeenAt DateTime? @map("last_seen_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([memberId])
+  @@map("mobile_member_sessions")
+}
+
+/// Telefonla girişte SMS ile giden tek kullanımlık kod (yalnız özeti).
+model MobileLoginCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  usedAt     DateTime? @map("used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@map("mobile_login_codes")
+}
+
+/// Hesabın tarayıcı bildirimi (VAPID) anahtar çifti; sunucuda üretilir, dış hesap gerekmez.
+model MobilePushKey {
+  accountId  String   @id @map("account_id") @db.Uuid
+  publicKey  String   @map("public_key")
+  privateKey String   @map("private_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("mobile_push_keys")
+}
+
+/// Üyenin tarayıcı bildirim aboneliği.
+model MobilePushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  memberId      String    @map("member_id") @db.Uuid
+  endpoint      String
+  p256dh        String
+  auth          String
+  failCount     Int       @default(0) @map("fail_count")
+  lastSuccessAt DateTime? @map("last_success_at")
+  disabledAt    DateTime? @map("disabled_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@unique([accountId, endpoint])
+  @@index([memberId])
+  @@map("mobile_push_subscriptions")
+}
+
+/// Bildirim kampanyası: hedef kitle, metin ve gönderim sayıları.
+model MobilePushCampaign {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  title         String
+  body          String
+  url           String?
+  /// ALL, MIN_BALANCE (bakiyesi eşiğin üstünde), INACTIVE (eşik gündür gelmeyen).
+  audience      String    @default("ALL")
+  audienceValue Int?      @map("audience_value")
+  /// DRAFT ya da SENT.
+  status        String    @default("DRAFT")
+  targeted      Int       @default(0)
+  delivered     Int       @default(0)
+  failed        Int       @default(0)
+  sentAt        DateTime? @map("sent_at")
+  sentByName    String?   @map("sent_by_name")
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("mobile_push_campaigns")
+}
+
+/// Gönderim kaydı: kampanya ya da hediye bildirimi, üye başına.
+model MobilePushDelivery {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  campaignId     String?   @map("campaign_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  /// CAMPAIGN ya da GIFT.
+  kind           String
+  /// SENT, FAILED ya da NO_DEVICE.
+  status         String
+  error          String?
+  devices        Int       @default(0)
+  openedAt       DateTime? @map("opened_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([campaignId])
+  @@index([memberId, createdAt])
+  @@map("mobile_push_deliveries")
+}
+
+/// Üyeden üyeye puan hediyesi. Bakiye etkisi iki düzeltme hareketiyle yazılır.
+model MobilePointGift {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  fromMemberId String   @map("from_member_id") @db.Uuid
+  toMemberId   String   @map("to_member_id") @db.Uuid
+  points       Int
+  note         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([fromMemberId, createdAt])
+  @@index([toMemberId, createdAt])
+  @@index([businessId, createdAt])
+  @@map("mobile_point_gifts")
+}
+
+/// Uygulamadan alınan ödeme (sahte sağlayıcı; gerçek tahsilat kodla kapanmaz).
+model MobilePayment {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  amount         Int
+  note           String?
+  provider       String
+  providerRef    String?   @map("provider_ref")
+  /// PAID, FAILED, REFUNDED ya da CANCELLED.
+  status         String
+  closedAt       DateTime? @map("closed_at")
+  closedByName   String?   @map("closed_by_name")
+  closeReason    String?   @map("close_reason")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@index([memberId, createdAt])
+  @@map("mobile_payments")
+}
