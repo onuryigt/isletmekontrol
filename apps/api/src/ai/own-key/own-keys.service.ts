@@ -157,7 +157,14 @@ export class OwnKeysService {
       return keyChanged || modelChanged;
     });
     if (changed) await this.test(access, provider, false);
-    if (input.activate) await this.activate(access, provider);
+    if (input.activate) {
+      // Sınamadan geçmediyse kayıt yine de tutulur; durum ekranda görünür, etkinleşmez.
+      try {
+        await this.activate(access, provider);
+      } catch (e) {
+        if (!(e instanceof ConflictException)) throw e;
+      }
+    }
     return this.list(access);
   }
 

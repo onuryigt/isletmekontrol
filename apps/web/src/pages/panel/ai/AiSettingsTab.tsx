@@ -33,6 +33,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { Meter, SectionCard, StatusBadge } from '../../../components/ui';
 import { AI_INVALIDATE, type AiModel, type AiSettings, fmtCredits, modelsByProvider, multiplierLabel, speedLabel, useAiOverview } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
+import { OwnKeysCard } from './OwnKeysCard';
 
 type Switches = Pick<AiSettings, 'assistantEnabled' | 'freeTextEnabled' | 'documentEnabled' | 'shiftExplainEnabled' | 'invoiceReadEnabled' | 'connectionsEnabled'>;
 
@@ -121,7 +122,9 @@ export function AiSettingsTab() {
   return (
     <Stack spacing={3}>
       <ErrorAlert error={save.error} />
-      <SectionCard title="Sağlayıcılar" subtitle="Serbest soru, belge okuma ve açıklamalar bir yapay zekâ sağlayıcısından geçer. Sağlayıcı sunucu ayarıyla tanımlanır; anahtarlar panelde tutulmaz.">
+      <OwnKeysCard />
+
+      <SectionCard title="Sağlayıcılar" subtitle="Kendi anahtarınız kullanılmadığında serbest soru, belge okuma ve açıklamalar platformun sağlayıcısından geçer ve yapay zekâ kredisi düşer.">
         {groups.length === 0 ? (
           <Alert severity="info">
             Bu kurulumda tanımlı yapay zekâ sağlayıcısı yok. Asistan hazır soruları kredi harcamadan yanıtlamaya devam eder; serbest soru ve belge okuma sağlayıcı tanımlanınca açılır.
@@ -150,9 +153,11 @@ export function AiSettingsTab() {
           title="Modeller"
           subtitle="Her yanıt, modelin kredi çarpanıyla hesaplanır. Hazır sorular hiçbir modelde kredi harcamaz."
           action={
-            <Button variant="outlined" onClick={() => setOrdering(true)}>
-              Model sırasını yönet
-            </Button>
+            o.ownKey ? undefined : (
+              <Button variant="outlined" onClick={() => setOrdering(true)}>
+                Model sırasını yönet
+              </Button>
+            )
           }
         >
           <TableContainer>
