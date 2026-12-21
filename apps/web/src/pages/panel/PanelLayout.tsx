@@ -347,11 +347,11 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: <ReceiptLongIcon />,
     within: 'muhasebe',
     items: [
-      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Günlük hesap', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyonlar gün sonu ödeme yöntemi toplam' },
+      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Hesaplar', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'günlük hesap günlük özet adisyonlar gün sonu ödeme yöntemi toplam kdv' },
       { to: `${POS_PATHS.paymentReports}?sekme=satilan-urunler`, label: 'Satılan ürünler', icon: <FormatListBulletedIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyon satırları ürün satış' },
       { to: `${POS_PATHS.paymentReports}?sekme=odemeler`, label: 'Ödemeler', icon: <PaymentsIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'tahsilat kart nakit ödeme listesi' },
       { to: `${POS_PATHS.paymentReports}?sekme=tutar-hatali`, label: 'Tutar hatalı', icon: <ErrorOutlineIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'hatalı adisyon ödeme farkı uyuşmayan' },
-      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Hesaplar', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
+      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Cari bakiyeleri', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
     ],
   },
   {
