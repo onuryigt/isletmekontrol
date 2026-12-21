@@ -34,6 +34,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -545,63 +546,85 @@ export function StockWastesPage() {
             />
           ) : (
             <>
-              <TableContainer component={Card}>
-                <Table size="small" aria-label="Zayi kayıtları">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Gün</TableCell>
-                      <TableCell>Ürün</TableCell>
-                      <TableCell align="right">Miktar</TableCell>
-                      <TableCell>Neden</TableCell>
-                      {data.seesCost && <TableCell align="right">Maliyet</TableCell>}
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Not</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kaydeden</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {data.items.map((w) => (
-                      <TableRow key={w.id} hover sx={{ cursor: 'pointer', ...(w.status === 'CANCELLED' ? { opacity: 0.55 } : {}) }} onClick={() => setOpen(w)}>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          {fmtDate(w.wasteDate)}
-                          {w.status === 'CANCELLED' && (
-                            <Typography variant="caption" color="error" display="block">
-                              İptal edildi
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {w.productName}
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {w.productCode}
-                            {w.hasPhoto ? ' · Fotoğraflı' : ''}
-                            {w.source === 'POS' ? ` · Satış ekranı${w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : ''}` : ''}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right" sx={numCell}>
-                          {fmtQty(w.quantity)} {w.unit}
-                        </TableCell>
-                        <TableCell>{w.reasonName}</TableCell>
-                        {data.seesCost && (
-                          <TableCell align="right" sx={numCell}>
-                            <Money v={w.costAmount} />
-                          </TableCell>
-                        )}
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {w.warehouseName}
-                          {scope.branches.length > 1 && (
-                            <Typography variant="caption" color="text.secondary" display="block">
-                              {w.branchName}
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' }, maxWidth: 240 }}>{w.note ?? '–'}</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{w.createdByName}</TableCell>
+              <ResponsiveTable
+                label="Zayi kayıtları"
+                rows={data.items}
+                rowKey={(w) => w.id}
+                card={(w) => ({
+                  label: `${w.productName} · ${fmtDate(w.wasteDate)}`,
+                  title: w.productName,
+                  subtitle: [fmtDate(w.wasteDate), w.productCode, w.hasPhoto ? 'Fotoğraflı' : null, w.source === 'POS' ? `Satış ekranı${w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : ''}` : null].filter(Boolean).join(' · '),
+                  amount: data.seesCost ? <Money v={w.costAmount} /> : `${fmtQty(w.quantity)} ${w.unit}`,
+                  amountLabel: data.seesCost ? 'Maliyet' : 'Miktar',
+                  badge: w.status === 'CANCELLED' ? <StatusBadge status="critical" label="İptal edildi" /> : undefined,
+                  fields: [
+                    data.seesCost && { label: 'Miktar', value: `${fmtQty(w.quantity)} ${w.unit}` },
+                    { label: 'Neden', value: w.reasonName },
+                    { label: 'Depo', value: scope.branches.length > 1 ? `${w.warehouseName} · ${w.branchName}` : w.warehouseName },
+                    !!w.note && { label: 'Not', value: w.note },
+                    { label: 'Kaydeden', value: w.createdByName },
+                  ],
+                  onOpen: () => setOpen(w),
+                })}
+              >
+                <TableContainer component={Card}>
+                  <Table size="small" aria-label="Zayi kayıtları">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Gün</TableCell>
+                        <TableCell>Ürün</TableCell>
+                        <TableCell align="right">Miktar</TableCell>
+                        <TableCell>Neden</TableCell>
+                        {data.seesCost && <TableCell align="right">Maliyet</TableCell>}
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Not</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kaydeden</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+                    </TableHead>
+                    <TableBody>
+                      {data.items.map((w) => (
+                        <TableRow key={w.id} hover sx={{ cursor: 'pointer', ...(w.status === 'CANCELLED' ? { opacity: 0.55 } : {}) }} onClick={() => setOpen(w)}>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {fmtDate(w.wasteDate)}
+                            {w.status === 'CANCELLED' && (
+                              <Typography variant="caption" color="error" display="block">
+                                İptal edildi
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {w.productName}
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {w.productCode}
+                              {w.hasPhoto ? ' · Fotoğraflı' : ''}
+                              {w.source === 'POS' ? ` · Satış ekranı${w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : ''}` : ''}
+                            </Typography>
+                          </TableCell>
+                          <TableCell align="right" sx={numCell}>
+                            {fmtQty(w.quantity)} {w.unit}
+                          </TableCell>
+                          <TableCell>{w.reasonName}</TableCell>
+                          {data.seesCost && (
+                            <TableCell align="right" sx={numCell}>
+                              <Money v={w.costAmount} />
+                            </TableCell>
+                          )}
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                            {w.warehouseName}
+                            {scope.branches.length > 1 && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {w.branchName}
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' }, maxWidth: 240 }}>{w.note ?? '–'}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{w.createdByName}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </ResponsiveTable>
               <Pager page={data.page} pageSize={data.pageSize} count={data.count} onPage={setPage} />
             </>
           )}

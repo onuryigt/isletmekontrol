@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
@@ -214,59 +215,93 @@ export function InvoicesPage() {
               }
             />
           ) : (
-            <TableContainer component={Card}>
-              <Table size="small" aria-label="Faturalar">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Tarih</TableCell>
-                    <TableCell>Belge</TableCell>
-                    <TableCell>Cari</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Vade</TableCell>
-                    <TableCell align="right">Toplam</TableCell>
-                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Açık
-                    </TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.items.map((i) => (
-                    <TableRow key={i.id} hover>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(i.documentDate)}</TableCell>
-                      <TableCell>
-                        {i.kindLabel}
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {i.documentNo}
-                          {i.documentCount ? ` · ${i.documentCount} dosya` : ''}
-                        </Typography>
-                        <TagChips tags={i.tags} />
+            <ResponsiveTable
+              label="Faturalar"
+              rows={data.items}
+              rowKey={(i) => i.id}
+              card={(i) => ({
+                label: `${i.kindLabel} ${i.documentNo}`,
+                title: i.partyName || i.kindLabel,
+                subtitle: (
+                  <>
+                    {i.kindLabel} · {i.documentNo} · {fmtDate(i.documentDate)}
+                    {i.documentCount ? ` · ${i.documentCount} dosya` : ''}
+                  </>
+                ),
+                amount: fmtMoney(i.grandTotal),
+                amountLabel: 'Toplam',
+                badge: (
+                  <>
+                    <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
+                    <TagChips tags={i.tags} />
+                  </>
+                ),
+                fields: [
+                  { label: 'Açık', value: i.open !== null ? fmtMoney(i.open) : '–' },
+                  { label: 'Vade', value: <DueCell i={i} /> },
+                  { label: 'Şube', value: i.branchName },
+                ],
+                actions: (
+                  <Button size="small" onClick={() => open(i.id)} aria-label={`${i.kindLabel} ${i.documentNo} belgesini aç`}>
+                    Aç
+                  </Button>
+                ),
+              })}
+            >
+              <TableContainer component={Card}>
+                <Table size="small" aria-label="Faturalar">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Tarih</TableCell>
+                      <TableCell>Belge</TableCell>
+                      <TableCell>Cari</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Vade</TableCell>
+                      <TableCell align="right">Toplam</TableCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        Açık
                       </TableCell>
-                      <TableCell>{i.partyName}</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{i.branchName}</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>
-                        <DueCell i={i} />
-                      </TableCell>
-                      <TableCell align="right" sx={NUM}>
-                        {fmtMoney(i.grandTotal)}
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
-                        {i.open !== null ? fmtMoney(i.open) : '–'}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
-                      </TableCell>
-                      <TableCell align="right">
-                        <Button size="small" onClick={() => open(i.id)} aria-label={`${i.kindLabel} ${i.documentNo} belgesini aç`}>
-                          Aç
-                        </Button>
-                      </TableCell>
+                      <TableCell>Durum</TableCell>
+                      <TableCell />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {data.items.map((i) => (
+                      <TableRow key={i.id} hover>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(i.documentDate)}</TableCell>
+                        <TableCell>
+                          {i.kindLabel}
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {i.documentNo}
+                            {i.documentCount ? ` · ${i.documentCount} dosya` : ''}
+                          </Typography>
+                          <TagChips tags={i.tags} />
+                        </TableCell>
+                        <TableCell>{i.partyName}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{i.branchName}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>
+                          <DueCell i={i} />
+                        </TableCell>
+                        <TableCell align="right" sx={NUM}>
+                          {fmtMoney(i.grandTotal)}
+                        </TableCell>
+                        <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
+                          {i.open !== null ? fmtMoney(i.open) : '–'}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={INVOICE_STATUS_BADGE[i.status]} label={i.statusLabel} />
+                        </TableCell>
+                        <TableCell align="right">
+                          <Button size="small" onClick={() => open(i.id)} aria-label={`${i.kindLabel} ${i.documentNo} belgesini aç`}>
+                            Aç
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}

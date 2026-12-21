@@ -27,6 +27,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { Meter, SectionCard, StatTile } from '../../../components/ui';
 import { type Expense, FINANCE_INVALIDATE, financeQs, kurusOf, type PaymentMethodKey, tlInput, useExpenses, useFinanceCategories, useFinanceMeta } from '../../../lib/finance';
 import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
@@ -334,60 +335,92 @@ export function ExpensesPage() {
               }
             />
           ) : (
-            <TableContainer component={Card}>
-              <Table size="small" aria-label="Giderler">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
-                    <TableCell>Kategori</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Açıklama</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ödeme şekli</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.items.map((e) => (
-                    <TableRow key={e.id} hover>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(e.businessDate)}</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{e.branchName}</TableCell>
-                      <TableCell>
-                        {e.categoryName}
-                        {e.source !== 'MANUAL' && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel}
-                          </Typography>
-                        )}
-                        <TagChips tags={e.tags ?? []} />
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        {e.description || '–'}
-                        {(e.supplierName || e.documents.length > 0) && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {[e.supplierName, e.documents.length ? `${e.documents.length} belge` : null].filter(Boolean).join(' · ')}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{e.paymentMethodLabel}</TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                        {fmtMoney(e.amount)}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini ${e.canManage ? 'düzenle' : 'aç'}`}>
-                          {e.canManage ? 'Düzenle' : 'Aç'}
-                        </Button>
-                        {e.canManage && (
-                          <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini sil`}>
-                            Sil
-                          </Button>
-                        )}
-                      </TableCell>
+            <ResponsiveTable
+              label="Giderler"
+              rows={data.items}
+              rowKey={(e) => e.id}
+              card={(e) => ({
+                label: `${e.categoryName} ${fmtMoney(e.amount)} gideri`,
+                title: e.categoryName,
+                subtitle: [fmtDate(e.businessDate), e.branchName].filter(Boolean).join(' · '),
+                amount: fmtMoney(e.amount),
+                badge: <TagChips tags={e.tags ?? []} />,
+                fields: [
+                  e.source !== 'MANUAL' && { label: 'Kaynak', value: e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel },
+                  { label: 'Açıklama', value: e.description || '–' },
+                  !!e.supplierName && { label: 'Tedarikçi', value: e.supplierName },
+                  e.documents.length > 0 && { label: 'Belge', value: `${e.documents.length} belge` },
+                  { label: 'Ödeme şekli', value: e.paymentMethodLabel },
+                ],
+                actions: (
+                  <>
+                    <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini ${e.canManage ? 'düzenle' : 'aç'}`}>
+                      {e.canManage ? 'Düzenle' : 'Aç'}
+                    </Button>
+                    {e.canManage && (
+                      <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini sil`}>
+                        Sil
+                      </Button>
+                    )}
+                  </>
+                ),
+              })}
+            >
+              <TableContainer component={Card}>
+                <Table size="small" aria-label="Giderler">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Gün</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
+                      <TableCell>Kategori</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Açıklama</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ödeme şekli</TableCell>
+                      <TableCell align="right">Tutar</TableCell>
+                      <TableCell />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {data.items.map((e) => (
+                      <TableRow key={e.id} hover>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(e.businessDate)}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{e.branchName}</TableCell>
+                        <TableCell>
+                          {e.categoryName}
+                          {e.source !== 'MANUAL' && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel}
+                            </Typography>
+                          )}
+                          <TagChips tags={e.tags ?? []} />
+                        </TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                          {e.description || '–'}
+                          {(e.supplierName || e.documents.length > 0) && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {[e.supplierName, e.documents.length ? `${e.documents.length} belge` : null].filter(Boolean).join(' · ')}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{e.paymentMethodLabel}</TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                          {fmtMoney(e.amount)}
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini ${e.canManage ? 'düzenle' : 'aç'}`}>
+                            {e.canManage ? 'Düzenle' : 'Aç'}
+                          </Button>
+                          {e.canManage && (
+                            <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini sil`}>
+                              Sil
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}

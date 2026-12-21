@@ -32,6 +32,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
@@ -260,6 +261,25 @@ export function PartiesPage({ role }: { role: PartyRole }) {
       {label}
     </TableSortLabel>
   );
+  const partyActions = (p: Party) => (
+    <>
+      {p.lastDocumentDate && (
+        <Button size="small" component={RouterLink} to={invoicesPath({ cari: p.id })} aria-label={`${p.name} belgelerini gör`}>
+          Belgeler
+        </Button>
+      )}
+      {p.canManage && !p.archived && (
+        <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.name} kartını düzenle`}>
+          Düzenle
+        </Button>
+      )}
+      {p.canManage && (
+        <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={`${p.name} kartını ${p.archived ? 'arşivden geri al' : 'arşivle'}`}>
+          {p.archived ? 'Geri al' : 'Arşivle'}
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -340,89 +360,119 @@ export function PartiesPage({ role }: { role: PartyRole }) {
               }
             />
           ) : (
-            <TableContainer component={Card}>
-              <Table size="small" aria-label={copy.title}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Vergi bilgisi</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>İletişim</TableCell>
-                    <TableCell align="right" sortDirection={sort?.key === 'balance' ? sort.dir : false}>
-                      {sortHead('balance', copy.balance)}
-                    </TableCell>
-                    <TableCell align="right" sortDirection={sort?.key === 'overdue' ? sort.dir : false} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      {sortHead('overdue', 'Vadesi geçen')}
-                    </TableCell>
-                    <TableCell sortDirection={sort?.key === 'lastDocument' ? sort.dir : false} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      {sortHead('lastDocument', 'Son belge')}
-                    </TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {rows.map((p) => (
-                    <TableRow key={p.id} hover>
-                      <TableCell>
-                        <Link component={RouterLink} to={partyPath(p.id)} underline="hover" sx={{ fontWeight: 600 }}>
-                          {p.name}
-                        </Link>
-                        {p.isSupplier && p.isCustomer && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            Tedarikçi ve müşteri
-                          </Typography>
-                        )}
-                        {p.posAccount && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            POS cari hesabı{p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : ''}
-                          </Typography>
-                        )}
-                        <TagChips tags={p.tags} />
+            <ResponsiveTable
+              label={copy.title}
+              rows={rows}
+              rowKey={(p) => p.id}
+              toolbar={
+                <CardSortControl
+                  options={[
+                    { key: 'name', label: 'Firma' },
+                    { key: 'balance', label: copy.balance },
+                    { key: 'overdue', label: 'Vadesi geçen' },
+                    { key: 'lastDocument', label: 'Son belge' },
+                  ]}
+                  value={sort?.key}
+                  dir={sort?.dir ?? 'asc'}
+                  onSort={sortBy}
+                />
+              }
+              card={(p) => ({
+                label: p.name,
+                title: (
+                  <Link component={RouterLink} to={partyPath(p.id)} underline="hover">
+                    {p.name}
+                  </Link>
+                ),
+                subtitle: [
+                  p.isSupplier && p.isCustomer ? 'Tedarikçi ve müşteri' : null,
+                  p.posAccount ? `POS cari hesabı${p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : ''}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                amount: fmtMoney(amountOf(p)),
+                amountLabel: copy.balance,
+                tone: overdueOf(p) > 0 ? 'error' : undefined,
+                badge: <TagChips tags={p.tags} />,
+                fields: [
+                  overdueOf(p) > 0 && { label: 'Vadesi geçen', value: <StatusBadge status="critical" label={fmtMoney(overdueOf(p))} /> },
+                  { label: 'İletişim', value: [p.phone ?? p.email, p.contactName, p.city].filter(Boolean).join(' · ') || '–' },
+                  !!p.taxId && { label: 'Vergi bilgisi', value: [p.taxId, p.taxOffice].filter(Boolean).join(' · ') },
+                  { label: 'Son belge', value: p.lastDocumentDate ? fmtDate(p.lastDocumentDate) : '–' },
+                ],
+                actions: partyActions(p),
+              })}
+            >
+              <TableContainer component={Card}>
+                <Table size="small" aria-label={copy.title}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Vergi bilgisi</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>İletişim</TableCell>
+                      <TableCell align="right" sortDirection={sort?.key === 'balance' ? sort.dir : false}>
+                        {sortHead('balance', copy.balance)}
                       </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        {p.taxId ?? '–'}
-                        {p.taxOffice && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {p.taxOffice}
-                          </Typography>
-                        )}
+                      <TableCell align="right" sortDirection={sort?.key === 'overdue' ? sort.dir : false} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        {sortHead('overdue', 'Vadesi geçen')}
                       </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        {p.phone ?? p.email ?? '–'}
-                        {(p.contactName || p.city) && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {[p.contactName, p.city].filter(Boolean).join(' · ')}
-                          </Typography>
-                        )}
+                      <TableCell sortDirection={sort?.key === 'lastDocument' ? sort.dir : false} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        {sortHead('lastDocument', 'Son belge')}
                       </TableCell>
-                      <TableCell align="right" sx={NUM}>
-                        {fmtMoney(amountOf(p))}
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
-                        {overdueOf(p) > 0 ? <StatusBadge status="critical" label={fmtMoney(overdueOf(p))} /> : '–'}
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{p.lastDocumentDate ? fmtDate(p.lastDocumentDate) : '–'}</TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {p.lastDocumentDate && (
-                          <Button size="small" component={RouterLink} to={invoicesPath({ cari: p.id })} aria-label={`${p.name} belgelerini gör`}>
-                            Belgeler
-                          </Button>
-                        )}
-                        {p.canManage && !p.archived && (
-                          <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.name} kartını düzenle`}>
-                            Düzenle
-                          </Button>
-                        )}
-                        {p.canManage && (
-                          <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={`${p.name} kartını ${p.archived ? 'arşivden geri al' : 'arşivle'}`}>
-                            {p.archived ? 'Geri al' : 'Arşivle'}
-                          </Button>
-                        )}
-                      </TableCell>
+                      <TableCell />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {rows.map((p) => (
+                      <TableRow key={p.id} hover>
+                        <TableCell>
+                          <Link component={RouterLink} to={partyPath(p.id)} underline="hover" sx={{ fontWeight: 600 }}>
+                            {p.name}
+                          </Link>
+                          {p.isSupplier && p.isCustomer && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              Tedarikçi ve müşteri
+                            </Typography>
+                          )}
+                          {p.posAccount && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              POS cari hesabı{p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : ''}
+                            </Typography>
+                          )}
+                          <TagChips tags={p.tags} />
+                        </TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          {p.taxId ?? '–'}
+                          {p.taxOffice && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {p.taxOffice}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                          {p.phone ?? p.email ?? '–'}
+                          {(p.contactName || p.city) && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {[p.contactName, p.city].filter(Boolean).join(' · ')}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell align="right" sx={NUM}>
+                          {fmtMoney(amountOf(p))}
+                        </TableCell>
+                        <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
+                          {overdueOf(p) > 0 ? <StatusBadge status="critical" label={fmtMoney(overdueOf(p))} /> : '–'}
+                        </TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{p.lastDocumentDate ? fmtDate(p.lastDocumentDate) : '–'}</TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          {partyActions(p)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}

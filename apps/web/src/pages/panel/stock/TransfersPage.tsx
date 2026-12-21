@@ -35,6 +35,7 @@ import { useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -575,77 +576,109 @@ export function StockTransfersPage() {
               }
             />
           ) : data.groups ? (
-            <TableContainer component={Card}>
-              <Table size="small" aria-label="Ürüne göre transferler">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Ürün</TableCell>
-                    <TableCell align="right">Miktar</TableCell>
-                    <TableCell align="right">Transfer</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.groups.map((g) => (
-                    <TableRow key={g.productId}>
-                      <TableCell>
-                        {g.productName}
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          {g.productCode}
-                        </Typography>
-                      </TableCell>
-                      <TableCell align="right" sx={numCell}>
-                        {fmtQty(g.quantity)} {g.unit}
-                      </TableCell>
-                      <TableCell align="right" sx={numCell}>
-                        {g.transfers}
-                      </TableCell>
-                      <TableCell align="right" sx={numCell}>
-                        <Money v={g.amount} />
-                      </TableCell>
+            <ResponsiveTable
+              label="Ürüne göre transferler"
+              rows={data.groups}
+              rowKey={(g) => g.productId}
+              card={(g) => ({
+                label: g.productName,
+                title: g.productName,
+                subtitle: g.productCode,
+                amount: <Money v={g.amount} />,
+                amountLabel: 'Tutar',
+                fields: [
+                  { label: 'Miktar', value: `${fmtQty(g.quantity)} ${g.unit}` },
+                  { label: 'Transfer', value: g.transfers },
+                ],
+              })}
+            >
+              <TableContainer component={Card}>
+                <Table size="small" aria-label="Ürüne göre transferler">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Ürün</TableCell>
+                      <TableCell align="right">Miktar</TableCell>
+                      <TableCell align="right">Transfer</TableCell>
+                      <TableCell align="right">Tutar</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          ) : (
-            <TableContainer component={Card}>
-              <Table size="small" aria-label="Transferler">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Belge</TableCell>
-                    <TableCell>Kaynak</TableCell>
-                    <TableCell>Hedef</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.items.map((t) => (
-                    <TableRow key={t.id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpenId(t.id)}>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(t.transferDate)}</TableCell>
-                      <TableCell>
-                        {t.documentNo}
-                        {t.invoiced && (
+                  </TableHead>
+                  <TableBody>
+                    {data.groups.map((g) => (
+                      <TableRow key={g.productId}>
+                        <TableCell>
+                          {g.productName}
                           <Typography variant="caption" color="text.secondary" display="block">
-                            Faturalı
+                            {g.productCode}
                           </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>{side(t, 'source')}</TableCell>
-                      <TableCell>{side(t, 'target')}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
-                      </TableCell>
-                      <TableCell align="right" sx={numCell}>
-                        <Money v={t.totalAmount} />
-                      </TableCell>
+                        </TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          {fmtQty(g.quantity)} {g.unit}
+                        </TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          {g.transfers}
+                        </TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          <Money v={g.amount} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
+          ) : (
+            <ResponsiveTable
+              label="Transferler"
+              rows={data.items}
+              rowKey={(t) => t.id}
+              card={(t) => ({
+                label: `Transfer ${t.documentNo}`,
+                title: `${side(t, 'source')} → ${side(t, 'target')}`,
+                subtitle: [fmtDate(t.transferDate), t.documentNo, t.invoiced ? 'Faturalı' : null].filter(Boolean).join(' · '),
+                amount: <Money v={t.totalAmount} />,
+                amountLabel: 'Tutar',
+                badge: <StatusBadge status={TONE[t.status]} label={t.statusLabel} />,
+                onOpen: () => setOpenId(t.id),
+              })}
+            >
+              <TableContainer component={Card}>
+                <Table size="small" aria-label="Transferler">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Gün</TableCell>
+                      <TableCell>Belge</TableCell>
+                      <TableCell>Kaynak</TableCell>
+                      <TableCell>Hedef</TableCell>
+                      <TableCell>Durum</TableCell>
+                      <TableCell align="right">Tutar</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {data.items.map((t) => (
+                      <TableRow key={t.id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpenId(t.id)}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(t.transferDate)}</TableCell>
+                        <TableCell>
+                          {t.documentNo}
+                          {t.invoiced && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              Faturalı
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell>{side(t, 'source')}</TableCell>
+                        <TableCell>{side(t, 'target')}</TableCell>
+                        <TableCell>
+                          <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
+                        </TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          <Money v={t.totalAmount} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}
