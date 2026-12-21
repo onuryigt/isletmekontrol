@@ -82,6 +82,8 @@ const MyDocumentsPage = lazy(() => import('./pages/staff/MyDocumentsPage').then(
 const MyDocumentPage = lazy(() => import('./pages/staff/MyDocumentsPage').then((m) => ({ default: m.MyDocumentPage })));
 const BonusPage = lazy(() => import('./pages/panel/BonusPage').then((m) => ({ default: m.BonusPage })));
 const MyBonusPage = lazy(() => import('./pages/staff/MyBonusPage').then((m) => ({ default: m.MyBonusPage })));
+// u-personel: personelin günlük anketi.
+const MySurveyPage = lazy(() => import('./pages/staff/MySurveyPage').then((m) => ({ default: m.MySurveyPage })));
 const MyCountPage = lazy(() => import('./pages/staff/MyCountPage').then((m) => ({ default: m.MyCountPage })));
 const TimesheetPage = lazy(() => import('./pages/panel/TimesheetPage').then((m) => ({ default: m.TimesheetPage })));
 const RolesPage = lazy(() => import('./pages/panel/RolesPage').then((m) => ({ default: m.RolesPage })));
@@ -694,6 +696,7 @@ export function AppRoutes() {
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />
         <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
+        <Route path="/m/anket" element={<Staff><MySurveyPage /></Staff>} />
         <Route path="/m/egitim" element={<Staff><MyTrainingPage /></Staff>} />
         <Route path="/m/egitim/:id" element={<Staff><MyTrainingCoursePage /></Staff>} />
         <Route path="/m/belgelerim" element={<Staff><MyDocumentsPage /></Staff>} />

@@ -47,6 +47,7 @@ import { fmtDateTime } from '../../../lib/format';
 import { type Form, INSPECTION_INVALIDATE, type InspectionMeta, pctText, type Question, ruleSummary, useForm, useForms, useInspectionMeta, useQuestions } from '../../../lib/inspections';
 import { useAccountMutation } from '../../../lib/queries';
 import { InspectionTabs, numCell, SearchField, SortCell, sortRows, useSort, useUrlParam } from './common';
+import { SurveySummaryDialog } from './SurveySummaryDialog';
 
 interface FormDraft {
   name: string;
@@ -56,6 +57,8 @@ interface FormDraft {
   businessIds: string[];
   autoTasks: boolean;
   taskDueDays: string;
+  /** u-personel: personelin vardiya başında doldurduğu günlük evet/hayır anketi. */
+  dailySurvey?: boolean;
 }
 
 export function formErrors(d: FormDraft): Partial<Record<keyof FormDraft, string>> {
@@ -87,11 +90,15 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
     businessIds: form?.businessIds ?? [],
     autoTasks: form?.autoTasks ?? true,
     taskDueDays: String(form?.taskDueDays ?? 3),
+    dailySurvey: form?.dailySurvey ?? false,
   });
   const [touched, setTouched] = useState(false);
   const [pickQ, setPickQ] = useState('');
   const set = <K extends keyof FormDraft>(k: K, v: FormDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const errors = formErrors(d);
+  // Günlük anket yalnız evet/hayır sorularıyla kurulur (sunucu da zorlar).
+  const nonYesNo = d.dailySurvey ? d.questionIds.map((id) => bank.find((q) => q.id === id)).filter((q) => q && q.answerType !== 'YES_NO').length : 0;
+  if (nonYesNo) errors.dailySurvey = `Günlük ankette yalnız evet/hayır soruları olabilir; ${nonYesNo} soruyu çıkarın.`;
   const valid = Object.keys(errors).length === 0;
   const byId = useMemo(() => new Map(bank.map((q) => [q.id, q])), [bank]);
   const chosen = d.questionIds.map((id) => byId.get(id)).filter((q): q is Question => !!q);
@@ -119,6 +126,7 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
         businessIds: d.businessIds,
         autoTasks: d.autoTasks,
         taskDueDays: Number(d.taskDueDays),
+        dailySurvey: !!d.dailySurvey,
       },
       { onSuccess: onClose },
     );
@@ -167,6 +175,15 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
                 helperText={show('taskDueDays') ?? 'Düzeltici görevin son günü, denetim gününden bu kadar sonra. 0 aynı gün demektir.'}
                 slotProps={{ htmlInput: { min: 0, max: 60 } }}
               />
+              <FormControlLabel
+                control={<Switch checked={!!d.dailySurvey} onChange={(e) => set('dailySurvey', e.target.checked)} />}
+                label="Günlük anket: personel vardiya başında telefonundan doldurur"
+              />
+              {d.dailySurvey && (
+                <Alert severity={errors.dailySurvey ? 'error' : 'info'}>
+                  {errors.dailySurvey ?? 'Yalnız evet/hayır soruları. Formun işletmelerindeki personel her gün bir kez doldurur; sonuçlar tarih başına evet yüzdesiyle görünür.'}
+                </Alert>
+              )}
               <Card variant="outlined" sx={{ p: 1.5 }}>
                 <Typography variant="body2">
                   {chosen.length} soru · toplam ağırlık {weight} · {critical} kritik
@@ -277,6 +294,7 @@ export function FormsPage() {
   const [sort, onSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
   const [edit, setEdit] = useState<string | null | 'new'>(null);
   const [archiving, setArchiving] = useState<Form | null>(null);
+  const [survey, setSurvey] = useState<Form | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.post<{ ok: true; schedulesArchived: number }>(`/inspections/forms/${v.id}/${v.archived ? 'archive' : 'restore'}`), INSPECTION_INVALIDATE);
   const duplicate = useAccountMutation((api, id: string) => api.post<Form>(`/inspections/forms/${id}/duplicate`), INSPECTION_INVALIDATE);
@@ -379,6 +397,12 @@ export function FormsPage() {
                     <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                       {f.criticalCount > 0 && <StatusBadge status="critical" label={`${f.criticalCount} kritik`} />}
                       {f.autoTasks && <StatusBadge status="info" label="Otomatik görev" />}
+                      {f.dailySurvey && <StatusBadge status="ontrack" label="Günlük anket" />}
+                      {f.dailySurvey && (
+                        <Button size="small" onClick={() => setSurvey(f)} aria-label={`${f.name} anket sonuçları`}>
+                          Anket sonuçları
+                        </Button>
+                      )}
                       {f.scheduleCount > 0 && <StatusBadge status="ontrack" label={`${f.scheduleCount} plan`} />}
                       {f.archivedQuestionCount > 0 && <StatusBadge status="behind" label={`${f.archivedQuestionCount} arşivli soru atlanır`} />}
                       {f.description && (
@@ -433,6 +457,7 @@ export function FormsPage() {
         </TableContainer>
       )}
       {edit && <FormDialog meta={meta.data} formId={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {survey && <SurveySummaryDialog form={survey} branches={meta.data.branches} onClose={() => setSurvey(null)} />}
       <ConfirmDialog
         open={!!archiving}
         title="Form arşivlensin mi?"
