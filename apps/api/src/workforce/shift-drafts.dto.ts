@@ -1,6 +1,6 @@
 /** Taslak vardiya uçlarının girdileri. */
 import { Transform } from 'class-transformer';
-import { IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -18,7 +18,8 @@ export class ListShiftDraftsDto extends ShiftDraftRangeDto {
 
 export class CreateShiftDraftDto {
   @IsUUID() branchId: string;
-  @IsUUID() membershipId: string;
+  /** null: kişisi atanmamış taslak (onayda açık vardiya olarak yayınlanır). */
+  @ValidateIf((_, v) => v !== null) @IsUUID() membershipId: string | null;
   @IsISO8601() startsAt: string;
   @IsISO8601() endsAt: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
@@ -26,7 +27,8 @@ export class CreateShiftDraftDto {
 }
 
 export class UpdateShiftDraftDto {
-  @IsOptional() @IsUUID() membershipId?: string;
+  /** null: kişiyi kaldırır (atanmamış taslak). */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() membershipId?: string | null;
   @IsOptional() @IsISO8601() startsAt?: string;
   @IsOptional() @IsISO8601() endsAt?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;

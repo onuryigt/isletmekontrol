@@ -39,7 +39,10 @@ import { srOnly } from './srOnly';
 export interface ShiftDraft {
   id: string;
   branchId: string;
-  membershipId: string;
+  /** Boş: kişisi atanmamış taslak; onayda açık vardiya olarak yayınlanır. */
+  membershipId: string | null;
+  unassigned?: boolean;
+  /** Atanmamış taslakta "Atanmamış". */
   personName: string;
   startsAt: string;
   endsAt: string;
@@ -79,7 +82,7 @@ export function draftBadge(issues: DraftIssue[] | null | undefined): { tone: 'cr
 
 export interface SkippedDraft {
   id: string | null;
-  membershipId: string;
+  membershipId: string | null;
   personName: string;
   startsAt: string;
   endsAt: string;
@@ -91,6 +94,8 @@ export interface ApproveResult {
   skipped: SkippedDraft[];
   warnings: number;
   people: number;
+  /** Atanmamış taslaklardan yayınlanan açık vardiya sayısı. */
+  openShifts?: number;
 }
 
 export interface CopyResult {
@@ -112,7 +117,9 @@ export function useShiftDrafts(branchId: string | undefined, week: Date, enabled
 /** Onay ve kopyalama sonucunu tek cümleyle anlatır. */
 export function approveText(r: ApproveResult): string {
   if (!r.approved && !r.skipped.length) return 'Onaylanacak taslak yoktu.';
-  const parts = [`${r.approved} vardiya yayınlandı`];
+  const open = r.openShifts ?? 0;
+  const parts = [`${r.approved - open} vardiya yayınlandı`];
+  if (open) parts.push(`${open} açık vardiya yayınlandı`);
   if (r.people) parts.push(`${r.people} kişiye bildirim gitti`);
   if (r.skipped.length) parts.push(`${r.skipped.length} taslak engel nedeniyle bekliyor`);
   return `${parts.join(', ')}.`;
@@ -319,6 +326,7 @@ export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): v
   );
 }
 
+/** `membershipId: ''`: atanmamış taslak. */
 export type DraftEditing = { draft?: ShiftDraft; day: string; membershipId: string };
 
 /** Taslak ekleme/düzenleme penceresi. Engel (Engelle kuralı, çakışma, izin) varsa sunucu reddeder. */
@@ -338,7 +346,7 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
   function submit(e: FormEvent) {
     e.preventDefault();
     const { startsAt, endsAt } = shiftTimes(day, start, end);
-    const body = { membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() };
+    const body = { membershipId: membershipId || null, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() };
     save.mutate(d ? body : { ...body, branchId }, { onSuccess: onClose });
   }
 
@@ -348,7 +356,15 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
         <DialogTitle id="draft-dialog-title">{d ? 'Taslağı düzenle' : 'Taslak vardiya ekle'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)} required>
+            <TextField
+              select
+              label="Kişi"
+              value={membershipId}
+              onChange={(e) => setMember(e.target.value)}
+              helperText={membershipId ? undefined : 'Atanmamış taslak onayda açık vardiya olarak yayınlanır; personel başvurur.'}
+              slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+            >
+              <MenuItem value="">Atanmamış (açık vardiya)</MenuItem>
               {people.map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.fullName}
@@ -380,7 +396,7 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
             </Button>
           )}
           <Button onClick={onClose}>Vazgeç</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || !membershipId || !day || !start || !end}>
+          <Button type="submit" variant="contained" disabled={save.isPending || !day || !start || !end}>
             Kaydet
           </Button>
         </DialogActions>

@@ -1,6 +1,7 @@
 /**
  * Yeni sadakat üyesi hedefi ve personel kartındaki "Etkin hedefler":
- * üye kaydedene yazılır (LoyaltyMember.createdById), şube toplamı kapalıdır,
+ * üye kaydedene yazılır (LoyaltyMember.createdById) ya da şube toplamında
+ * üyeliğin açıldığı şubeye (LoyaltyMember.branchId) sayılır,
  * sadakat modülü kapalıyken hesaplanmaz; yönetici tek istekle kişinin
  * etkin planlarını görür, kapsamı dışındaki kişiyi ya da başka hesabı göremez.
  */
@@ -45,11 +46,11 @@ describe('sadakat üyeliği hedefi ve etkin hedefler', () => {
     return { token: acc.body.accessToken, membershipId: acc.body.membershipId };
   }
 
-  async function addMember(createdById: string | null, createdAt: string, opts: { deleted?: boolean; businessId?: string; accountId?: string } = {}) {
+  async function addMember(createdById: string | null, createdAt: string, opts: { deleted?: boolean; businessId?: string; accountId?: string; branchId?: string } = {}) {
     await db.query(
-      `INSERT INTO loyalty_members (id, account_id, business_id, code, name, consent_at, created_by_id, created_by_name, created_at, updated_at, deleted_at)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, now(), $5, 'Test', $6, now(), $7)`,
-      [opts.accountId ?? A.accountId, opts.businessId ?? A.businessId, `UYE-${++code}`, `Üye ${code}`, createdById, createdAt, opts.deleted ? new Date().toISOString() : null],
+      `INSERT INTO loyalty_members (id, account_id, business_id, code, name, consent_at, created_by_id, created_by_name, created_at, updated_at, deleted_at, branch_id)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, now(), $5, 'Test', $6, now(), $7, $8)`,
+      [opts.accountId ?? A.accountId, opts.businessId ?? A.businessId, `UYE-${++code}`, `Üye ${code}`, createdById, createdAt, opts.deleted ? new Date().toISOString() : null, opts.branchId ?? null],
     );
   }
 
@@ -72,16 +73,19 @@ describe('sadakat üyeliği hedefi ve etkin hedefler', () => {
     await addMember(null, at(-1, 10));
     // Aralık dışı sayılmaz.
     await addMember(s1.membershipId, at(-20, 9));
+    // Şube toplamı için: A şubesinde açılan, kaydedeni plan dışı (sahip, null) iki üye; başka şubede bir üye.
+    await addMember(null, at(-2, 11), { branchId: A.branchId });
+    await addMember(null, at(-1, 11), { branchId: A.branchId });
+    await addMember(null, at(-1, 12), { branchId: '00000000-0000-4000-8000-0000000000bb' });
   });
   afterAll(async () => {
     await db.end();
     await app.close();
   });
 
-  it('kurallar: üye hedefi genel kapsamlıdır ve şube toplamıyla kurulamaz', async () => {
+  it('kurallar: üye hedefi genel kapsamlıdır', async () => {
     const tiers = [{ min: 0, rate: 5 }];
     const bad = (body: object) => api(A).post('/bonus/plans').send({ ...base(), name: 'Hatalı', tiers, ...body }).expect(400);
-    expect((await bad({ attribution: 'BRANCH', branchId: A.branchId })).body.message).toMatch(/şube toplamı seçilemez/);
     expect((await bad({ attribution: 'SHIFT', targetScope: 'PRODUCT', productMatch: ['Latte'] })).body.message).toMatch(/daraltılamaz/);
   });
 
@@ -130,5 +134,29 @@ describe('sadakat üyeliği hedefi ve etkin hedefler', () => {
     } finally {
       await api(A).put('/modules/LOYALTY').send({ enabled: true }).expect(200);
     }
+  });
+
+  it('şube toplamı: üyeliğin açıldığı şubedeki üyeler o şubedeki her kişiye sayılır; şubesi bilinmeyen yazılamayan kalır', async () => {
+    const res = await api(A)
+      .post('/bonus/plans')
+      .send({ ...base(), name: 'Şube üye hedefi', attribution: 'BRANCH', branchId: A.branchId, tiers: [{ min: 0, rate: 5 }] })
+      .expect(201);
+    expect(res.body.attributionLabel).toMatch(/şubenin toplamı/);
+    const r = await api(A).get(`/bonus/plans/${res.body.id}/results`).expect(200);
+    const of = (p: Person) => r.body.members.find((m: any) => m.membershipId === p.membershipId);
+    // A şubesinde açılan 2 üye her iki kişiye tam sayılır (2 × 5 = 10 TL); başka şubedeki üye yüklenmez.
+    expect(of(s1)).toMatchObject({ value: 2, amount: 10 });
+    expect(of(s2)).toMatchObject({ value: 2, amount: 10 });
+    // Şubesi bilinmeyen aralık içi, silinmemiş 4 üye (Ayşe 2, Burak 1, belirsiz 1) yazılamayan.
+    expect(r.body.unattributed).toBe(4);
+  });
+
+  it('panelden üye kaydı açıldığı şubeyi yazar; şube verilmezse kişinin tek şubesi kullanılır, yetki dışı şube reddedilir', async () => {
+    const withBranch = await api(A).post('/loyalty/members').send({ businessId: A.businessId, name: 'Şubeli Üye', consent: true, branchId: A.branchId }).expect(201);
+    const inferred = await api(A).post('/loyalty/members').send({ businessId: A.businessId, name: 'Tahminli Üye', consent: true }).expect(201);
+    const rows = await db.query('SELECT id, branch_id FROM loyalty_members WHERE id = ANY($1::uuid[])', [[withBranch.body.id, inferred.body.id]]);
+    for (const row of rows.rows) expect(row.branch_id).toBe(A.branchId);
+    const foreign = await api(A).post('/loyalty/members').send({ businessId: A.businessId, name: 'Yabancı', consent: true, branchId: B.branchId });
+    expect([403, 404]).toContain(foreign.status);
   });
 });
