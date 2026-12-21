@@ -9,6 +9,7 @@ import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } f
 import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
+import { autoLotNo } from './stock-lots';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
 
@@ -21,7 +22,7 @@ export interface EntryInput {
   invoiceId?: string | null;
   invoiceNo?: string | null;
   note?: string | null;
-  lines: Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'unitPrice' | 'brand'>[];
+  lines: Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'unitPrice' | 'brand' | 'lotNo' | 'expiryDate'>[];
 }
 
 const PAGE_SIZE = 100;
@@ -73,7 +74,7 @@ export class StockEntriesService {
     const { warehouse, entryDate } = input;
     const units = await unitMap(tx);
     const ids = [...new Set(input.lines.map((l) => l.productId))];
-    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, archivedAt: true } });
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, archivedAt: true, trackLots: true } });
     const cardOf = new Map(cards.map((p) => [p.id, p]));
     const prepared = input.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
@@ -90,6 +91,7 @@ export class StockEntriesService {
       if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
       const priced = l.unitPrice !== null && l.unitPrice !== undefined;
       return {
+        index: i,
         line: l,
         product: p,
         base,
@@ -129,6 +131,7 @@ export class StockEntriesService {
         businessDate: entryDate,
         sourceType: 'STOCK_ENTRY',
         sourceId: entry.id,
+        lot: p.product.trackLots ? { lotNo: p.line.lotNo?.trim() || autoLotNo(entryDate, p.index + 1), expiryDate: p.line.expiryDate ? new Date(`${p.line.expiryDate}T00:00:00Z`) : null } : null,
       })),
     );
     const costs = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, lastCost: true, lastCostAt: true } });

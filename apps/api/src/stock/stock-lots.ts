@@ -1,0 +1,224 @@
+/**
+ * Parti (lot) ve son kullanma takibi: hareket defterinin parti katmanı.
+ *
+ * Yalnız "parti takibi" açık ürünlerde çalışır ve yalnız `StockLedger.post`
+ * içinden çağrılır; böylece parti bakiyeleri depo bakiyesiyle aynı işlemde ve
+ * aynı ürün kilidi altında değişir. Her değişim bir `stock_lot_allocations`
+ * satırıdır (yalnız eklenir); partinin kalan miktarı bu satırların toplamıdır.
+ *
+ * Kurallar (sırayla):
+ *  - Giriş, partisi verilmişse o partiye yazılır (yoksa açılır).
+ *  - Aynı belgenin (kaynak türü + kimliği) daha önce bu depoda partilerden
+ *    düştüğü ya da partilere eklediği miktar varsa, ters yöndeki hareket önce
+ *    onları geri alır. Böylece zayi, satış, transfer ve sayım iptalleri miktarı
+ *    çıktığı partiye geri koyar; giriş iptali girdiği partiden düşer.
+ *  - Transfer girişi, kaynak depoda bu transferle düşülen partileri hedef depoda
+ *    aynı parti numarası ve son kullanma tarihiyle açar (oransal; birim farkı
+ *    olan işletmeler arası transfer de doğru dağılır).
+ *  - Kalan çıkış "ilk biten ilk çıkar" kuralıyla en yakın son kullanma tarihli
+ *    partiden düşer. Geri çağrılmış partiler atlanır; yalnız açıkça o partiyi
+ *    seçen kayıt (ör. geri çağrılan partinin zayi yazılması) onlardan düşer.
+ *  - Partilere sığmayan miktar partisiz kalır (takip açılmadan önceki stok gibi);
+ *    parti ekranı bunu "partisiz miktar" olarak ayrıca gösterir.
+ */
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+import { Dec, dec, ZERO } from './stock';
+
+/** Girişte verilen parti bilgisi. */
+export interface LotInput {
+  lotNo: string;
+  expiryDate?: Date | null;
+}
+
+export interface LotMovement {
+  accountId: string;
+  movementId: string;
+  type: string;
+  warehouse: { id: string; businessId: string; branchId: string };
+  productId: string;
+  /** İşaretli miktar (stok birimi). */
+  delta: Dec;
+  sourceType: string;
+  sourceId?: string | null;
+  lot?: LotInput | null;
+  /** Çıkışta önce bu partiden düş (geri çağrılmış olsa bile). */
+  lotId?: string | null;
+  /** Transfer girişinde kaynak depodaki ürün (işletmeler arası transferde farklı kart olabilir). */
+  lotSourceProductId?: string | null;
+}
+
+export const LOT_NO_MAX = 60;
+
+/** Parti numarasını sadeleştirir: kenar boşlukları ve art arda boşluklar atılır, büyük harfe çevrilir. */
+export function normalizeLotNo(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr-TR');
+}
+
+/** Otomatik parti numarası (giriş belgesinden partisiz gelen satırlar için): G + giriş günü + sıra. */
+export function autoLotNo(day: Date, seq: number): string {
+  return `G${day.toISOString().slice(0, 10).replace(/-/g, '')}-${seq}`;
+}
+
+/** Oransal dağıtım: toplamı tam `total` olan paylar (son pay yuvarlama farkını alır). */
+export function splitProportionally(total: Dec, weights: Dec[]): Dec[] {
+  const sum = weights.reduce((s, w) => s.add(w), ZERO);
+  if (sum.isZero() || !weights.length) return weights.map(() => ZERO);
+  const out: Dec[] = [];
+  let used = ZERO;
+  weights.forEach((w, i) => {
+    if (i === weights.length - 1) out.push(total.sub(used));
+    else {
+      const part = total.mul(w).div(sum).toDecimalPlaces(4, Prisma.Decimal.ROUND_DOWN);
+      out.push(part);
+      used = used.add(part);
+    }
+  });
+  return out;
+}
+
+type LotRow = { id: string; remaining: Dec; expiryDate: Date | null; recallId: string | null; createdAt: Date; lotNo: string };
+
+export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
+  if (m.delta.isZero()) return;
+  let rest = m.delta.abs();
+  const allocate = async (lotId: string, qty: Dec, fresh = false) => {
+    if (qty.lte(0)) return;
+    const signed = m.delta.isNegative() ? qty.neg() : qty;
+    await tx.stockLotAllocation.create({
+      data: { accountId: m.accountId, lotId, movementId: m.movementId, productId: m.productId, warehouseId: m.warehouse.id, sourceType: m.sourceType, sourceId: m.sourceId ?? null, quantity: signed },
+    });
+    await tx.stockLot.update({
+      where: { id: lotId },
+      data: fresh ? { remaining: { increment: signed }, receivedQuantity: { increment: signed } } : { remaining: { increment: signed } },
+    });
+    rest = rest.sub(qty);
+  };
+
+  // 1. Girişte açıkça verilen parti.
+  if (m.delta.isPositive() && m.lot) {
+    const lot = await openLot(tx, m, m.lot, null);
+    await allocate(lot.id, rest, true);
+    return;
+  }
+
+  // 2. Aynı belgenin bu depodaki ters yönlü payları geri alınır.
+  if (m.sourceId) {
+    const prior = await tx.stockLotAllocation.groupBy({
+      by: ['lotId'],
+      where: { sourceType: m.sourceType, sourceId: m.sourceId, productId: m.productId, warehouseId: m.warehouse.id },
+      _sum: { quantity: true },
+    });
+    const opposite = prior
+      .map((p) => ({ lotId: p.lotId, net: p._sum.quantity ?? ZERO }))
+      .filter((p) => (m.delta.isPositive() ? p.net.isNegative() : p.net.isPositive()));
+    if (opposite.length) {
+      const lots = await tx.stockLot.findMany({ where: { id: { in: opposite.map((o) => o.lotId) } }, select: { id: true, remaining: true, createdAt: true } });
+      const lotOf = new Map(lots.map((l) => [l.id, l]));
+      // En son açılan partiden başlayarak geri al.
+      opposite.sort((a, b) => (lotOf.get(b.lotId)?.createdAt.getTime() ?? 0) - (lotOf.get(a.lotId)?.createdAt.getTime() ?? 0));
+      for (const o of opposite) {
+        if (rest.lte(0)) break;
+        let cap = o.net.abs();
+        if (m.delta.isNegative()) cap = Prisma.Decimal.min(cap, lotOf.get(o.lotId)?.remaining ?? ZERO);
+        await allocate(o.lotId, Prisma.Decimal.min(rest, cap));
+      }
+    }
+  }
+  if (rest.lte(0)) return;
+
+  if (m.delta.isPositive()) {
+    // 3. Transfer girişi: kaynak partiler hedef depoda açılır.
+    if (m.type === 'TRANSFER_IN' && m.sourceId) {
+      const sourceProductId = m.lotSourceProductId ?? m.productId;
+      const sent = await tx.stockLotAllocation.groupBy({
+        by: ['lotId'],
+        where: { sourceType: m.sourceType, sourceId: m.sourceId, productId: sourceProductId, warehouseId: { not: m.warehouse.id } },
+        _sum: { quantity: true },
+      });
+      const out = sent.map((s) => ({ lotId: s.lotId, qty: (s._sum.quantity ?? ZERO).neg() })).filter((s) => s.qty.isPositive());
+      if (out.length) {
+        const srcLots = await tx.stockLot.findMany({ where: { id: { in: out.map((o) => o.lotId) } }, select: { id: true, lotNo: true, expiryDate: true } });
+        const srcOf = new Map(srcLots.map((l) => [l.id, l]));
+        const shares = splitProportionally(rest, out.map((o) => o.qty));
+        for (let i = 0; i < out.length; i++) {
+          const src = srcOf.get(out[i].lotId);
+          if (!src || shares[i].lte(0)) continue;
+          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate }, src.id);
+          await allocate(lot.id, shares[i], true);
+        }
+      }
+    }
+    // Kalan giriş partisiz kalır.
+    return;
+  }
+
+  // 4. Çıkış: önce seçilen parti, sonra ilk biten ilk çıkar.
+  if (m.lotId) {
+    const chosen = await tx.stockLot.findFirst({ where: { id: m.lotId, productId: m.productId, warehouseId: m.warehouse.id }, select: { id: true, remaining: true } });
+    if (!chosen) throw new BadRequestException('Seçilen parti bu depoda ve bu üründe bulunamadı.');
+    await allocate(chosen.id, Prisma.Decimal.min(rest, chosen.remaining));
+    if (rest.lte(0)) return;
+  }
+  const candidates: LotRow[] = await tx.stockLot.findMany({
+    where: { productId: m.productId, warehouseId: m.warehouse.id, remaining: { gt: 0 }, recallId: null },
+    orderBy: [{ expiryDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+    select: { id: true, remaining: true, expiryDate: true, recallId: true, createdAt: true, lotNo: true },
+  });
+  for (const lot of candidates) {
+    if (rest.lte(0)) break;
+    await allocate(lot.id, Prisma.Decimal.min(rest, lot.remaining));
+  }
+}
+
+/** Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma tarihiyle gelirse reddedilir. */
+async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
+  const lotNo = normalizeLotNo(input.lotNo);
+  if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(`Parti numarası 1–${LOT_NO_MAX} karakter olmalı.`);
+  const expiry = input.expiryDate ?? null;
+  const existing = await tx.stockLot.findUnique({ where: { warehouseId_productId_lotNo: { warehouseId: m.warehouse.id, productId: m.productId, lotNo } }, select: { id: true, expiryDate: true } });
+  if (existing) {
+    const a = existing.expiryDate?.toISOString().slice(0, 10) ?? null;
+    const b = expiry?.toISOString().slice(0, 10) ?? null;
+    if (a && b && a !== b) throw new BadRequestException(`${lotNo} partisi bu depoda ${a} son kullanma tarihiyle kayıtlı; farklı tarihle eklenemez.`);
+    if (!a && b) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry } });
+    return existing;
+  }
+  // Süren geri çağırma varsa yeni gelen kopya da kullanımdan çekilir.
+  const recall = await tx.stockRecall.findFirst({ where: { businessId: m.warehouse.businessId, productId: m.productId, lotNo, status: 'OPEN' }, select: { id: true } });
+  let recallId = recall?.id ?? null;
+  if (!recallId && parentLotId) {
+    const parent = await tx.stockLot.findUnique({ where: { id: parentLotId }, select: { recallId: true } });
+    recallId = parent?.recallId ?? null;
+  }
+  return tx.stockLot.create({
+    data: {
+      accountId: m.accountId,
+      businessId: m.warehouse.businessId,
+      branchId: m.warehouse.branchId,
+      warehouseId: m.warehouse.id,
+      productId: m.productId,
+      lotNo,
+      expiryDate: expiry,
+      parentLotId,
+      sourceType: m.sourceType,
+      sourceId: m.sourceId ?? null,
+      recallId,
+    },
+    select: { id: true, expiryDate: true },
+  });
+}
+
+/** Son kullanma durumu: gün farkına göre. */
+export type ExpiryState = 'EXPIRED' | 'SOON' | 'OK' | 'NONE';
+export function expiryState(expiry: Date | null, today: Date, soonDays: number): ExpiryState {
+  if (!expiry) return 'NONE';
+  const days = Math.round((Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) - Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / 86_400_000);
+  if (days < 0) return 'EXPIRED';
+  if (days <= soonDays) return 'SOON';
+  return 'OK';
+}
+
+export { dec };

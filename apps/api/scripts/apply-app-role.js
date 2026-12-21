@@ -78,6 +78,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION weekly_summary_account_ids() TO ${r}`,
       // Stok hareket defteri (49. aşama) yalnızca eklenir ve okunur; düzeltme ters hareketle yapılır.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_movements" FROM ${r}`,
+      // Parti payları (Kardo üstünlük turu, stok) yalnızca eklenir ve okunur.
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_lot_allocations" FROM ${r}`,
       // 54. aşama: destek yazışması yalnızca eklenir ve okunur. Güvenlik olayları
       // değiştirilemez; yalnızca kişi kendi hesabını silince (KVKK) silinir.
       `REVOKE UPDATE, TRUNCATE ON TABLE "user_security_events" FROM ${r}`,

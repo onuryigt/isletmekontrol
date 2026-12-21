@@ -20,6 +20,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { noticeRecipients } from '../access/notice-access';
+import { applyLotMovement, LotInput } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 
 export interface MovementInput {
@@ -40,6 +41,12 @@ export interface MovementInput {
   sourceId?: string | null;
   reasonCode?: string | null;
   note?: string | null;
+  /** Parti takipli üründe girişin partisi. */
+  lot?: LotInput | null;
+  /** Parti takipli üründe çıkışın önce düşeceği parti. */
+  lotId?: string | null;
+  /** Transfer girişinde kaynak depodaki ürün kartı (parti eşlemesi için). */
+  lotSourceProductId?: string | null;
 }
 
 export interface PostedMovement {
@@ -90,7 +97,7 @@ export class StockLedger {
     const [products, warehouses] = await Promise.all([
       tx.stockProduct.findMany({
         where: { id: { in: productIds } },
-        select: { id: true, name: true, businessId: true, unitId: true, criticalLevel: true, lastCost: true, unit: { select: { abbreviation: true } } },
+        select: { id: true, name: true, businessId: true, unitId: true, criticalLevel: true, lastCost: true, trackLots: true, unit: { select: { abbreviation: true } } },
       }),
       tx.stockWarehouse.findMany({ where: { id: { in: warehouseIds } }, select: { id: true, name: true, branchId: true, businessId: true } }),
     ]);
@@ -156,6 +163,21 @@ export class StockLedger {
         },
         select: { id: true },
       });
+      if (product.trackLots) {
+        await applyLotMovement(tx, {
+          accountId: actor.accountId,
+          movementId: row.id,
+          type: input.type,
+          warehouse,
+          productId: product.id,
+          delta,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          lot: input.lot,
+          lotId: input.lotId,
+          lotSourceProductId: input.lotSourceProductId,
+        });
+      }
       posted.push({ id: row.id, warehouseId: warehouse.id, productId: product.id, quantity: delta, balanceAfter: updated.quantity });
       const key = `${warehouse.branchId}|${product.id}`;
       const cur = net.get(key);

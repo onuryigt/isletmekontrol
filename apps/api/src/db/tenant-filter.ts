@@ -175,6 +175,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  StockLot: 'accountId',
+  StockLotAllocation: 'accountId',
+  StockRecall: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.

@@ -76,6 +76,7 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     displayUnit: display ? unitView(display) : null,
     criticalLevel: num(p.criticalLevel),
     maxLevel: num(p.maxLevel),
+    trackLots: p.trackLots,
     listPrice: p.listPrice,
     /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
     lastCost: num(p.lastCost),
@@ -213,6 +214,7 @@ export class StockProductsService {
           displayUnitId: p.displayUnitId,
           family: units.get(p.unitId)!.family,
           lastCost: seesCost ? num(p.lastCost) : null,
+          trackLots: p.trackLots,
         })),
         units: [...units.values()].filter((u) => !u.archivedAt).map(unitView),
       };
@@ -376,6 +378,7 @@ export class StockProductsService {
           displayUnitId: dto.displayUnitId ?? null,
           criticalLevel: dto.criticalLevel ?? null,
           maxLevel: dto.maxLevel ?? null,
+          trackLots: dto.trackLots ?? false,
           listPrice: dto.listPrice ?? null,
           brand: dto.brand?.trim() || null,
           notes: dto.notes?.trim() || null,
@@ -439,6 +442,10 @@ export class StockProductsService {
       if (dto.criticalLevel !== undefined && critical !== num(row.criticalLevel)) {
         data.criticalLevel = dto.criticalLevel;
         changed.criticalLevel = [num(row.criticalLevel), dto.criticalLevel];
+      }
+      if (dto.trackLots !== undefined && dto.trackLots !== row.trackLots) {
+        data.trackLots = dto.trackLots;
+        changed.trackLots = [row.trackLots, dto.trackLots];
       }
       if (dto.maxLevel !== undefined && max !== num(row.maxLevel)) {
         data.maxLevel = dto.maxLevel;
