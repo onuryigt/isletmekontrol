@@ -178,6 +178,18 @@ describe("veri API'si", () => {
     expect(stock.body).toMatchObject({ code: 'MODULE_DISABLED', module: 'STOCK' });
     await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
     await v1(readKey, 'get', '/stock/levels').expect(200);
+    // Kritik seviye şube eşiğiyle döner (kart eşiği ayrıca verilir).
+    const units = (await api(A).get('/stock/units').expect(200)).body.items;
+    const kg = units.find((u: any) => u.abbreviation === 'kg').id;
+    const cat = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Dış uç' }).expect(201)).body.id;
+    const p = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Kritik un', unitId: kg, criticalLevel: 5 }).expect(201)).body.id;
+    const wh = (await api(A).get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.branchId === A.branchId && w.isSales).id;
+    await api(A).post('/stock/entries').send({ warehouseId: wh, lines: [{ productId: p, quantity: 3, unitId: kg, unitPrice: 1_000 }] }).expect(201);
+    const card = (await v1(readKey, 'get', '/stock/levels').expect(200)).body.items.find((r: any) => r.product?.id === p || r.productId === p);
+    expect(card).toMatchObject({ criticalLevel: '5', criticalLevelSource: 'CARD', cardCriticalLevel: '5' });
+    await api(A).put(`/stock/products/${p}/branch-levels`).send({ levels: [{ branchId: A.branchId, criticalLevel: 2 }] }).expect(200);
+    const branch = (await v1(readKey, 'get', '/stock/levels').expect(200)).body.items.find((r: any) => r.product?.id === p || r.productId === p);
+    expect(branch).toMatchObject({ criticalLevel: '2', criticalLevelSource: 'BRANCH', cardCriticalLevel: '5' });
   });
 
   it('satış özeti ve fişler kasadan gelen veriyi döner', async () => {

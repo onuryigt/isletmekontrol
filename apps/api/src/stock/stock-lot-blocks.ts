@@ -163,8 +163,7 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
   const wanted = new Set<string>();
   const create: Prisma.PosStockOutCreateManyInput[] = [];
   for (const b of branches) {
-    const keys = keysOf.get(b.id);
-    if (!keys) continue;
+    const keys = keysOf.get(b.id) ?? new Set<string>();
     for (const item of items) {
       if (item.businessId !== b.businessId || !keys.has(item.productKey)) continue;
       const k = markKey(b.id, { menuItemId: item.id, optionId: null });
