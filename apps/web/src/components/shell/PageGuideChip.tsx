@@ -20,9 +20,9 @@ export function tourMinutes(t: Pick<TourDef, 'steps'>): number {
 }
 
 export function PageGuideChip({ access, en, compact, groups }: { access: MyAccess | undefined; en: boolean; compact?: boolean; groups?: readonly MenuGroupLike[] }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   // Elle yazılmış tur yoksa menüden türeyen kısa sayfa tanıtımı: çip her menü sayfasında görünür.
-  const tour = pageTourFor(access, pathname, groups);
+  const tour = pageTourFor(access, pathname + search, groups);
   const progress = useGuideProgress(!!tour);
   const { set } = useGuideMutations();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);

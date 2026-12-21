@@ -83,6 +83,7 @@ export function ReportDeliveryPage() {
     <Box>
       <PageHeader title="Rapor dosyaları ve abonelikler" subtitle="Büyük raporları arka planda hazırlayın, özetleri e-postayla düzenli alın." />
       <Tabs
+        data-tour="e-rapor-dosya-sekme"
         value={tab}
         onChange={(_, v: string) => setParams(v === 'dosyalar' ? {} : { sekme: v }, { replace: true })}
         variant="scrollable"
@@ -131,7 +132,7 @@ function FilesTab() {
   const data = files.data;
   return (
     <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+      <Stack data-tour="e-rapor-dosya-suzgec" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
         <TextField select size="small" label="Rapor türü" value={slug} onChange={(e) => setSlug(e.target.value)} sx={{ minWidth: 220 }}>
           <MenuItem value="">Bütün raporlar</MenuItem>
           {(catalog.data ?? []).map((c) => (
@@ -175,7 +176,7 @@ function FilesTab() {
         />
       )}
       {data && data.items.length > 0 && (
-        <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Rapor dosyaları">
+        <Stack data-tour="e-rapor-dosya-liste" spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Rapor dosyaları">
           {data.items.map((f) => (
             <Paper key={f.id} component="li" variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
               <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
@@ -283,7 +284,7 @@ function SubscriptionsTab() {
         <Typography color="text.secondary" sx={{ maxWidth: 640 }}>
           Seçtiğiniz saatte satış özeti e-postayla gider. Özet, aboneliği kaydeden kişinin yetkisindeki şubelerle sınırlıdır.
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <Button data-tour="e-rapor-abonelik-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
           Yeni abonelik
         </Button>
       </Stack>
@@ -305,7 +306,7 @@ function SubscriptionsTab() {
         />
       )}
       {subs.data && subs.data.length > 0 && (
-        <Stack spacing={1.25} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="E-posta abonelikleri">
+        <Stack data-tour="e-rapor-abonelik-liste" spacing={1.25} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="E-posta abonelikleri">
           {subs.data.map((s) => (
             <Paper key={s.id} component="li" variant="outlined" sx={{ p: 1.5 }}>
               <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }}>

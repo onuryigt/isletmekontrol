@@ -841,7 +841,11 @@ export function SaleScreen({
   /** Temizle: kayda geçmiş kalem varsa adisyon iptali (sebep), yoksa eski akış (kalemleri çıkar, boş adisyonu kapat). */
   const askClear = useCallback(() => {
     const o = opsRef.current;
-    if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) return o.cancelTicket();
+    if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) {
+      // Kayda geçmiş kalem varken temizlemek adisyon iptalidir; yetkisi olmayana iptal akışı açılmaz.
+      if (o.ops?.can.cancelTicket === false) return setNotice({ severity: 'error', text: tr('Kayda geçmiş ürünü olan adisyonu iptal etme yetkiniz yok.', 'You are not allowed to cancel a ticket with recorded items.') });
+      return o.cancelTicket();
+    }
     if (lines.length) setConfirmClear(true);
     else void clearRef.current();
   }, [lines]);
@@ -1561,7 +1565,7 @@ export function SaleScreen({
                   </Button>
                 </Box>
               )}
-              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen}/>
+              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen} canReprint={opsCtl.ops?.can.reprint !== false}/>
               {closed && ticket.server && (
                 <ClosedBanner
                   ticket={ticket.server}

@@ -280,7 +280,8 @@ export async function escalateDue(tx: Tx, accountId: string, now: Date, notify?:
     if (notify && recipients.length) {
       const where = model === 'SINGLE' ? '' : ` (${branch.name})`;
       await notify(tx, accountId, {
-        kind: 'POS_COMPLAINT_ESCALATED', inAppOnly: true, branchId: c.branchId, link: link(c.id),
+        // Uygulama içi + telefon + e-posta (Müşteri şikâyetleri kategorisi; e-postası varsayılan açık, sessiz saate uyar).
+        kind: 'POS_COMPLAINT_ESCALATED', branchId: c.branchId, link: link(c.id),
         title: `Şikâyet #${c.number}${where} süresinde açıklanmadı`,
         body: c.summary.slice(0, 200), recipients: recipients.map(r => r.membershipId),
       });

@@ -600,11 +600,11 @@ export function QuestionBankPage() {
         </Grid>
       )}
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 3 }}>
+        <Grid data-tour="i-soru-bolumler" size={{ xs: 12, md: 3 }}>
           <SectionsCard sections={sections.data.items} canEdit={sections.data.canEdit} unsectioned={sections.data.unsectioned} selected={sectionId} onSelect={setSectionId} />
         </Grid>
         <Grid size={{ xs: 12, md: 9 }}>
-          <Tabs value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)} sx={{ mb: 1 }}>
+          <Tabs data-tour="i-soru-durum" value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)} sx={{ mb: 1 }}>
             <Tab value="" label="Etkin" />
             <Tab value="arsiv" label="Arşiv" />
           </Tabs>

@@ -645,6 +645,8 @@ export class PosOpsService {
           treat: has('POS_TREAT'),
           void: has('POS_VOID'),
           cancelTicket: has('POS_TICKET_CANCEL'),
+          // Hesap fişini yeniden yazdırma; yoksa satış ekranında "Son fişi bas" gizlenir.
+          reprint: has('POS_REPRINT'),
           waste: has('POS_WASTE'),
           discount: has('POS_DISCOUNT'),
           priceOverride: has('POS_PRICE_OVERRIDE'),

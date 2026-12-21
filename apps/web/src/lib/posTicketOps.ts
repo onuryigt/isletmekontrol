@@ -89,6 +89,10 @@ export interface OpsCan {
   approve: boolean;
   /** POS-4b: fiyat artırma (POS_PRICE_INCREASE); yoksa eski sunucu: fiyat değiştirme yetkisi geçer. */
   priceIncrease?: boolean;
+  /** Adisyonun tamamını iptal (POS_TICKET_CANCEL). Yoksa "Adisyonu iptal et" görünmez. Eski sunucuda alan yok: kalem iptali yetkisine bakılır. */
+  cancelTicket?: boolean;
+  /** Hesap fişini yeniden yazdırma (POS_REPRINT). Yoksa "Son fişi bas" görünmez. */
+  reprint?: boolean;
 }
 
 export interface TerminalOps {
