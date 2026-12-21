@@ -263,7 +263,7 @@ function NewConversationDialog({
     if (!f) return;
     if (f.size > maxMb * 1024 ** 2) {
       setFile(null);
-      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      setFileError(t('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
       return;
     }
     setFileError(null);
@@ -338,7 +338,7 @@ function NewConversationDialog({
             <FormControlLabel control={<Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />} label={t('Acil')} />
             <Stack direction="row" spacing={1} alignItems="center">
               <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()}>
-                {file ? t('Dosyayı değiştir') : 'Dosya ekle'}
+                {file ? t('Dosyayı değiştir') : t('Dosya ekle')}
               </Button>
               {file && <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />}
               <input ref={input} type="file" accept={SUPPORT_FILE_ACCEPT} hidden onChange={pick} data-testid="hq-file" />

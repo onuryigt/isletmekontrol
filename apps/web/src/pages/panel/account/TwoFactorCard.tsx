@@ -254,7 +254,7 @@ function ConfirmCodeDialog({ mode, onClose, onDone }: { mode: 'disable' | 'renew
         <DialogActions>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={mode === 'disable' ? 'error' : 'primary'} disabled={!password || !code || run.isPending}>
-            {mode === 'disable' ? 'Kapat' : 'Yenile'}
+            {mode === 'disable' ? t('Kapat') : t('Yenile')}
           </Button>
         </DialogActions>
       </form>

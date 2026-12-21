@@ -546,7 +546,7 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
           {previewMut.isPending ? translate('Hazırlanıyor') : translate('Önizle')}
         </Button>
         <Button variant="contained" disabled={errors.length > 0 || save.isPending} onClick={() => save.mutate(body, { onSuccess: onClose })}>
-          {save.isPending ? 'Kaydediliyor' : 'Kaydet'}
+          {save.isPending ? translate('Kaydediliyor') : translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

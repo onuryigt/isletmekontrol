@@ -86,7 +86,7 @@ export function TrialTable({ rows, label }: { rows: TrialRow[]; label: string })
               {fmtMoney(total.credit)}
             </TableCell>
             <TableCell align="right" sx={{ fontWeight: 700 }}>
-              {total.debit === total.credit ? 'Dengeli' : 'Dengesiz'}
+              {total.debit === total.credit ? t('Dengeli') : t('Dengesiz')}
             </TableCell>
           </TableRow>
         </TableBody>

@@ -293,7 +293,7 @@ export function ActiveFilters({ params, set, options, branches }: { params: URLS
     if (k === 'staff') return options?.staff.find((o) => o.value === value)?.label ?? value;
     if (k === 'branchId') return branches?.find((b) => b.id === value)?.name ?? translate('Seçili şube');
     if (k === 'groupId') return options?.groups.find((g) => g.id === value)?.name ?? value;
-    if (value === 'yes') return 'Evet';
+    if (value === 'yes') return translate('Evet');
     if (value === 'no') return translate('Hayır');
     return value;
   };
@@ -372,7 +372,7 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
           {choice('deleted',translate('Silinmiş ürünleri göster'),v('deleted') === 'yes','yes')}
         </>}
         {slug === 'items' && <>
-          {[['treated',translate('İkram')],['discounted',translate('İndirim yapıldı')],['deleted','Silindi'],['waste',translate('Atık')],['unposted','Masaya eklenmedi'],['approved',translate('Onaylandı')]].map(([key,label]) =>
+          {[['treated',translate('İkram')],['discounted',translate('İndirim yapıldı')],['deleted',translate('Silindi')],['waste',translate('Atık')],['unposted',translate('Masaya eklenmedi')],['approved',translate('Onaylandı')]].map(([key,label]) =>
             <Pick key={key} label={label} value={v(key)} all={translate('Tümü')} options={[{value:'yes',label:translate('Evet')},{value:'no',label:translate('Hayır')}]} onChange={value => set({ [key]: value || undefined, ...(['unposted','approved','deleted'].includes(key) ? { unknownKitchen: undefined } : {}) })}/>)}
           <FormControlLabel data-tour="kalem-mutfak" label={translate('Gönderim bilgisi yok')} control={<Checkbox checked={v('unknownKitchen') === 'yes'}
             onChange={e => set({ unknownKitchen: e.target.checked ? 'yes' : undefined, unposted: undefined, approved: undefined, deleted: undefined })}/>}/>
@@ -556,7 +556,7 @@ function DataTable(props: { columns: ReportCol[]; rows: ReportRow[]; totals?: Re
             <TableRow>
               {props.columns.map((col, i) => (
                 <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, color: 'text.primary', fontVariantNumeric: 'tabular-nums', borderTop: `2px solid ${ds.line}`, ...(i === 0 ? sticky : {}) }}>
-                  {i === 0 ? 'Toplam' : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
+                  {i === 0 ? translate('Toplam') : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
                 </TableCell>
               ))}
             </TableRow>
@@ -656,7 +656,7 @@ export function SalesReportPage() {
                   color="success"
                   variant="outlined"
                   icon={<RefreshIcon />}
-                  label={report.isFetching ? 'Yenileniyor…' : freshnessLabel(data.generatedAt)}
+                  label={report.isFetching ? translate('Yenileniyor…') : freshnessLabel(data.generatedAt)}
                   onClick={() => void report.refetch()}
                   aria-label={translate('{freshnessLabel}. Raporu yenile', { freshnessLabel: freshnessLabel(data.generatedAt) ?? '' })}
                 />

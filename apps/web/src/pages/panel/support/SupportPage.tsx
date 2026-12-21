@@ -63,7 +63,7 @@ const FILTERS = [
 
 /** Başlık: "Destek talepleri (2 açık / 12)". Sayaç yoksa (eski sunucu) düz başlık. */
 export function supportTitle(counts: { open: number; answered: number; total: number } | undefined) {
-  if (!counts) return 'Destek talepleri';
+  if (!counts) return translate('Destek talepleri');
   const active = counts.open + counts.answered;
   return active ? translate('Destek talepleri ({active} süren / {total})', { active, total: counts.total }) : translate('Destek talepleri ({total})', { total: counts.total });
 }
@@ -198,7 +198,7 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
     if (!f) return;
     if (f.size > maxMb * 1024 ** 2) {
       setFile(null);
-      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      setFileError(translate('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
       return;
     }
     setFileError(null);
@@ -211,7 +211,7 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
     if (!subjectOk || !bodyOk || !phoneOk) return;
     if (file && file.size > maxMb * 1024 ** 2) {
       setFile(null);
-      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      setFileError(translate('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
       return;
     }
     create.mutate();
@@ -263,7 +263,7 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
             />
             <Stack direction="row" spacing={1} alignItems="center">
               <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()}>
-                {file ? translate('Dosyayı değiştir') : 'Dosya ekle'}
+                {file ? translate('Dosyayı değiştir') : translate('Dosya ekle')}
               </Button>
               {file && (
                 <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />

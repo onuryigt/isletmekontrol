@@ -136,7 +136,7 @@ function AccessCard({ id, name }: { id: string; name: string }) {
         </Box>
         {active ?
           <Button variant="outlined" color="error" disabled={busy} onClick={() => void change(true)}>
-            {sessions.length ? translate('Erişimi sonlandır') : 'Kodu iptal et'}
+            {sessions.length ? translate('Erişimi sonlandır') : translate('Kodu iptal et')}
           </Button> :
           needsEmailVerification(user) ? <Button variant="outlined" onClick={() => setVerify(true)}>{translate('E-postayı doğrula')}</Button> :
           <Button variant="outlined" disabled={!status.data || status.isError || busy} onClick={() => { setIssue(true); setError(null); }}>

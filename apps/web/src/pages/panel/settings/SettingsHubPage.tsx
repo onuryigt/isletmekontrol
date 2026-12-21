@@ -128,7 +128,7 @@ function SettingCard({ entry: e, overview, searching, onHours }: { entry: Settin
                 disableGutters
                 secondaryAction={
                   <Button size="small" onClick={() => onHours(b.id)}>
-                    {b.workingHoursConfigured ? translate('Saatleri gör') : 'Saatleri gir'}
+                    {b.workingHoursConfigured ? translate('Saatleri gör') : translate('Saatleri gir')}
                   </Button>
                 }
               >

@@ -80,10 +80,10 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
   const t = p?.totals;
   const lines: [string, number][] = t
     ? [
-        ['Taban', t.base],
+        [translate('Taban'), t.base],
         [translate('Devamsızlık kesintisi'), -t.absenceDeduction],
         [translate('Ücretsiz izin kesintisi'), -t.unpaidLeaveDeduction],
-        ['Fazla mesai', t.overtimePay],
+        [translate('Fazla mesai'), t.overtimePay],
         [translate('Hafta tatilinde çalışma'), t.restDayWorkPay],
         [translate('Resmi tatilde çalışma'), t.holidayWorkPay],
         [translate('Ücretli izin'), t.paidLeavePay],
@@ -137,14 +137,14 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
                   [
                     [translate('Çalışılan gün'), String(t.workedDays)],
                     [translate('Net çalışma'), hours(t.netMinutes)],
-                    ['Fazla mesai', hours(t.overtimeMinutes)],
-                    ['Onay bekleyen', hours(t.pendingOvertimeMinutes)],
+                    [translate('Fazla mesai'), hours(t.overtimeMinutes)],
+                    [translate('Onay bekleyen'), hours(t.pendingOvertimeMinutes)],
                     [translate('Devamsız'), translate('{absentDays} gün', { absentDays: t.absentDays })],
                     [translate('Ücretsiz izin'), translate('{unpaidLeaveDays} gün', { unpaidLeaveDays: t.unpaidLeaveDays })],
                     [translate('Ücretli izin'), translate('{paidLeaveDays} gün', { paidLeaveDays: t.paidLeaveDays })],
                     [translate('Dönemde ödenen'), fmtMoney(p.ledger.paidInPeriod)],
                     [translate('Dönemde avans'), fmtMoney(p.ledger.advancesInPeriod)],
-                    ['Kalan bakiye', fmtMoney(p.ledger.balance)],
+                    [translate('Kalan bakiye'), fmtMoney(p.ledger.balance)],
                   ] as const
                 ).map(([k, v]) => (
                   <Stack key={k} direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>

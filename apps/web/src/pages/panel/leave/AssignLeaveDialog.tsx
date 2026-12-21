@@ -136,7 +136,7 @@ function AssignLeaveForm({ onClose, membershipId: fixedPerson, personName, day, 
               const s = settings.data?.types.find((x) => x.type === t);
               return (
                 <MenuItem key={t} value={t}>
-                  {LEAVE_TYPE_LABEL[t]}
+                  {translate(LEAVE_TYPE_LABEL[t])}
                   {s && <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>{s.paid ? translate('Ücretli') : translate('Ücretsiz')}</Typography>}
                 </MenuItem>
               );

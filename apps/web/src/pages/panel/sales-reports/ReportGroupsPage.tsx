@@ -66,7 +66,7 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
   const nameError = draft.name.trim() ? null : t('Grup adı yazın.');
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{draft.id ? t('Rapor grubunu düzenle') : 'Yeni rapor grubu'}</DialogTitle>
+      <DialogTitle>{draft.id ? t('Rapor grubunu düzenle') : t('Yeni rapor grubu')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <TextField label={t('Grup adı')} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required autoFocus slotProps={{ htmlInput: { maxLength: 80 } }} />

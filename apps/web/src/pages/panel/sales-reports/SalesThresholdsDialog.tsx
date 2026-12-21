@@ -173,7 +173,7 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{manage ? translate('Vazgeç') : 'Kapat'}</Button>
+        <Button onClick={onClose}>{manage ? translate('Vazgeç') : translate('Kapat')}</Button>
         {manage && (
           <Button variant="contained" disabled={!input || save.isPending} onClick={() => void submit()}>
             {translate('Kaydet')}

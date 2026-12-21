@@ -164,7 +164,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
             <Typography fontWeight={700}>{branchLabel(branch)}</Typography>
             {record ? <>
               <Typography variant="body2">
-                {record.enabled ? 'Kurulu' : t('Duraklatıldı')} · {record.version} · {fmtDateTime(record.updatedAt)}
+                {record.enabled ? t('Kurulu') : t('Duraklatıldı')} · {record.version} · {fmtDateTime(record.updatedAt)}
               </Typography>
               {latest && <Typography variant="body2">{t('Yeni katalog sürümü ·')}{' '}{item.version}</Typography>}
             </> : <Typography variant="body2">{ready ? t('Kurulum kaydı yok.') : t('Kurulum durumu doğrulanamadı.')}</Typography>}

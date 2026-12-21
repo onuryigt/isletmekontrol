@@ -41,7 +41,7 @@ export function ReportCalendar({ start, end, today, cap, onChange }: {
             sx={{ '& select': { bgcolor: 'background.paper', color: 'text.primary', border: 0, font: 'inherit', height: 40 } }}>
             <IconButton aria-label={t('Önceki ay')} onClick={() => setMonth(year, month - 1)}><ChevronLeftIcon/></IconButton>
             <select aria-label={t('Ay')} value={month} onChange={e => setMonth(year, Number(e.target.value))}>
-              {months.map((name, i) => <option key={name} value={i}>{name}</option>)}
+              {months.map((name, i) => <option key={name} value={i}>{t(name)}</option>)}
             </select>
             <select aria-label={t('Yıl')} value={year} onChange={e => setMonth(Number(e.target.value), month)}>
               {Array.from({ length: 101 }, (_, i) => year - 90 + i).map(y => <option key={y}>{y}</option>)}

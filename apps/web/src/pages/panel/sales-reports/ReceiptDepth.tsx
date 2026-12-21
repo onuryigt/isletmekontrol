@@ -157,7 +157,7 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
                     <TableCell align="right" sx={numeric}>
                       {fmtMoney(r.total)}
                     </TableCell>
-                    <TableCell>{r.waste ? 'Zayi' : r.sentToKitchen === false ? translate('Hazırlanmadan silindi') : '–'}</TableCell>
+                    <TableCell>{r.waste ? translate('Zayi') : r.sentToKitchen === false ? translate('Hazırlanmadan silindi') : '–'}</TableCell>
                     <TableCell>{r.removedByName ?? '–'}</TableCell>
                     <TableCell>{[r.reason, r.note].filter(Boolean).join(' · ') || '–'}</TableCell>
                     <TableCell>{r.removedAt ? fmtDateTime(r.removedAt) : '–'}</TableCell>

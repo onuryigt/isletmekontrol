@@ -30,7 +30,7 @@ function SetupSection() {
       subtitle={s.complete ? translate('Kurulum tamamlandı. Bilgileri değiştirmek için sihirbazı yeniden açabilirsiniz.') : translate('{doneCount} / {total} adım tamam. Kaldığınız yerden devam edin.', { doneCount: s.doneCount, total: s.total })}
       action={
         <Button variant={s.complete ? 'outlined' : 'contained'} onClick={() => setOpen(true)}>
-          {s.complete ? translate('Sihirbazı aç') : 'Devam et'}
+          {s.complete ? translate('Sihirbazı aç') : translate('Devam et')}
         </Button>
       }
     >
@@ -220,7 +220,7 @@ export function GuidesPage() {
                             </TableCell>
                             <TableCell align="right">
                               <Button size="small" variant="outlined" onClick={() => startTour(t.key, row?.status === 'STARTED' ? row.step : 0)} aria-label={translate('{title} turunu başlat', { title: translate(t.title) })}>
-                                {row?.status === 'DONE' ? 'Yeniden izle' : row?.status === 'STARTED' ? 'Devam et' : translate('Başlat')}
+                                {row?.status === 'DONE' ? translate('Yeniden izle') : row?.status === 'STARTED' ? translate('Devam et') : translate('Başlat')}
                               </Button>
                             </TableCell>
                           </TableRow>

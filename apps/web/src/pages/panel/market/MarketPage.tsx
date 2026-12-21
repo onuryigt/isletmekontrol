@@ -184,7 +184,7 @@ function Market() {
           <Typography variant="body2" sx={{ mt: 0.5 }}>
             {!id ? t('Kurulumları görmek için bir şube seçin.') : snapshot
               ? t('{kurulum} kurulum · {guncelleme} güncelleme', { kurulum: installed.size, guncelleme: updates.length })
-              : loading ? 'Kurulumlar okunuyor…' : t('Kurulumlar doğrulanamadı.')}
+              : loading ? t('Kurulumlar okunuyor…') : t('Kurulumlar doğrulanamadı.')}
           </Typography>
         </Box>
         <TextField data-tour="c-market-sube" select label={t('Market şubesi')} value={id} disabled={!branches.length}

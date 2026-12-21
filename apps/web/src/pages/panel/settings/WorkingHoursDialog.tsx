@@ -150,7 +150,7 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? 'Kapat' : t('Vazgeç')}</Button>
+        <Button onClick={onClose}>{result ? t('Kapat') : t('Vazgeç')}</Button>
         {data.canEdit && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
             {t('Kaydet')}

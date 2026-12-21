@@ -56,7 +56,7 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
       {ro && <Alert severity="warning">{translate('Bu ayarlar bütün hesap için geçerlidir; yalnızca hesap kapsamında izin yönetme yetkisi olan değiştirebilir.')}</Alert>}
       <ErrorAlert error={save.error} />
       {saved && <Alert severity="success">{translate('Ayarlar kaydedildi. Yeni hesaplar bundan sonraki bakiye ve puantajda geçerlidir.')}</Alert>}
-      <SimpleTable label={translate('İzin türleri')} head={[translate('İzin türü'), translate('Ücretli'), translate('Bakiyeden düşer'), 'Personel talep edebilir']}>
+      <SimpleTable label={translate('İzin türleri')} head={[translate('İzin türü'), translate('Ücretli'), translate('Bakiyeden düşer'), translate('Personel talep edebilir')]}>
         {types.map((t, i) => (
           <Row
             key={t.type}

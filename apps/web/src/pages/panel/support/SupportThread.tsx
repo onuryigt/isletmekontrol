@@ -20,7 +20,7 @@ const CONTEXT_LABEL: Record<string, string> = {
   screen: tx('Ekran'),
   timeZone: tx('Saat dilimi'),
   appVersion: tx('Sürüm'),
-  language: 'Dil',
+  language: tx('Dil'),
 };
 
 export function ContextFacts({ context }: { context: Record<string, unknown> | null }) {
@@ -117,7 +117,7 @@ export function ReplyBox({
     if (!f) return;
     if (f.size > maxMb * 1024 ** 2) {
       setFile(null);
-      return setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      return setFileError(t('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
     }
     setFileError(null);
     setFile(f);
@@ -128,7 +128,7 @@ export function ReplyBox({
     if (!body.trim()) return;
     if (file && file.size > maxMb * 1024 ** 2) {
       setFile(null);
-      return setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      return setFileError(t('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
     }
     m.mutate();
   }
@@ -153,7 +153,7 @@ export function ReplyBox({
         </Button>
         {allowFile && (
           <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} disabled={disabled}>
-            {file ? t('Dosyayı değiştir') : 'Dosya ekle'}
+            {file ? t('Dosyayı değiştir') : t('Dosya ekle')}
           </Button>
         )}
         {allowFile && <Typography variant="caption" color="text.secondary">{t('En fazla {mb} MB', { mb: maxMb })}</Typography>}

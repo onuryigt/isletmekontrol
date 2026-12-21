@@ -19,7 +19,7 @@ export const LOGO_ACCEPT = 'image/png,image/jpeg,image/webp';
 /** Seçilen dosyanın sorunu (yoksa null). */
 export function logoProblem(file: { size: number; type: string }): string | null {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return t('Logo PNG, JPEG ya da WebP olmalı.');
-  if (file.size > LOGO_MAX) return 'Logo en fazla 1 MB olabilir.';
+  if (file.size > LOGO_MAX) return t('Logo en fazla 1 MB olabilir.');
   return null;
 }
 

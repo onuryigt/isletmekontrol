@@ -351,14 +351,14 @@ function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): v
     [t('Kişi'), e.personName],
     [t('Tür'), t(KIND_LABEL[e.kind])],
     [t('Kalem'), t(CATEGORY_LABEL[e.category])],
-    ['Tutar', fmtMoney(e.amount)],
-    ['Tarih', fmtDate(e.entryDate)],
+    [t('Tutar'), fmtMoney(e.amount)],
+    [t('Tarih'), fmtDate(e.entryDate)],
     [t('Dönem'), e.periodStart && e.periodEnd ? `${fmtDate(e.periodStart)} – ${fmtDate(e.periodEnd)}` : '–'],
     [t('Ödeme şekli'), e.method ? t(METHOD_LABEL[e.method]) : '–'],
-    ['Banka', e.bankName ?? '–'],
+    [t('Banka'), e.bankName ?? '–'],
     [t('Açıklama'), e.description ?? '–'],
     [t('Kaynak'), t(SOURCE_LABEL[e.source] ?? e.source)],
-    ['Giren', `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
+    [t('Giren'), `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
   ];
   if (e.updatedByName) rows.push([t('Son düzelten'), `${e.updatedByName} · ${fmtDateTime(e.updatedAt)}`]);
   return (

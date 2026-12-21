@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 const FALLBACK: Record<number, string> = {
-  400: 'Bilgileri kontrol edin.',
+  400: tx('Bilgileri kontrol edin.'),
   401: tx('Oturumunuz sona erdi. Lütfen yeniden giriş yapın.'),
   403: tx('Bu işlem için yetkiniz yok.'),
   404: tx('Kayıt bulunamadı.'),
@@ -33,18 +33,18 @@ const FALLBACK: Record<number, string> = {
 /** class-validator alan adlarını Türkçe etiketlere çevirir (yalnızca bilinenler). */
 const FIELD_LABELS: Record<string, string> = {
   email: 'E-posta',
-  password: 'Parola',
-  fullName: 'Ad soyad',
-  phone: 'Telefon',
+  password: tx('Parola'),
+  fullName: tx('Ad soyad'),
+  phone: tx('Telefon'),
   businessName: tx('İşletme adı'),
   accountName: tx('Hesap adı'),
   branchName: tx('Şube adı'),
   name: 'Ad',
   title: tx('Başlık'),
   description: tx('Açıklama'),
-  note: 'Not',
+  note: tx('Not'),
   token: tx('Bağlantı'),
-  dueTime: 'Saat',
+  dueTime: tx('Saat'),
 };
 
 export function humanizeValidation(msg: string): string {

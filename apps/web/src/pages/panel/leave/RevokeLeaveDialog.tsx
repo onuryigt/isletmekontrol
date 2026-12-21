@@ -22,7 +22,7 @@ export function RevokeLeaveDialog({ leave, onClose, onDone }: { leave: RevokeTar
       <DialogContent>
         <ErrorAlert error={revoke.error} />
         <Typography sx={{ mb: 1 }}>
-          {leave.personName} · {LEAVE_TYPE_LABEL[leave.type]} · {leaveRange(leave as Leave)} · {leaveLength(leave as Leave)}
+          {leave.personName} · {t(LEAVE_TYPE_LABEL[leave.type])} · {leaveRange(leave as Leave)} · {leaveLength(leave as Leave)}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {t('İzin kaydı silinmez, iptal edildi olarak kalır. Günler bakiyeye geri döner ve kişiye bildirim gider. Kaldırılan vardiyalar geri gelmez.')}

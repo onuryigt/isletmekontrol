@@ -246,7 +246,7 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
   const valid = (f.title.trim().length >= 3 || !!f.courseId) && f.location.trim().length >= 2 && f.trainerName.trim().length >= 2 && !!f.startsAt && !!f.endsAt;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
-      <DialogTitle>{session ? t('Oturumu düzenle') : 'Yeni oturum'}</DialogTitle>
+      <DialogTitle>{session ? t('Oturumu düzenle') : t('Yeni oturum')}</DialogTitle>
       <DialogContent>
         {need && (
           <Alert severity="info" sx={{ mb: 2 }}>
@@ -311,7 +311,7 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={save.isPending || !valid}>
-          {session ? 'Kaydet' : t('Oturumu aç')}
+          {session ? t('Kaydet') : t('Oturumu aç')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -339,7 +339,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
   const invited = new Set(s?.attendees.map((a) => a.membershipId) ?? []);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="oturum-baslik">
-      <DialogTitle id="oturum-baslik">{s ? s.title : 'Oturum'}</DialogTitle>
+      <DialogTitle id="oturum-baslik">{s ? s.title : t('Oturum')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
           <Loading />
@@ -395,7 +395,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                     actions: manage ? (
                       <Stack direction="row" spacing={1}>
                         <Button size="small" variant={a.checkedInAt ? 'outlined' : 'contained'} onClick={() => checkIn.mutate({ membershipId: a.membershipId, present: !a.checkedInAt })}>
-                          {a.checkedInAt ? t('Yoklamadan çıkar') : 'Geldi'}
+                          {a.checkedInAt ? t('Yoklamadan çıkar') : t('Geldi')}
                         </Button>
                         {!a.checkedInAt && (
                           <Button size="small" color="error" onClick={() => remove.mutate(a.membershipId)}>
@@ -430,11 +430,11 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                               )}
                             </TableCell>
                             <TableCell>{a.checkedInAt ? `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? t('kodla') : t('panelden')}` : '–'}</TableCell>
-                            <TableCell>{a.certificateId ? 'Verildi' : a.completedAt ? t('Tamamladı') : '–'}</TableCell>
+                            <TableCell>{a.certificateId ? t('Verildi') : a.completedAt ? t('Tamamladı') : '–'}</TableCell>
                             {manage && (
                               <TableCell align="right">
                                 <Button size="small" variant={a.checkedInAt ? 'outlined' : 'contained'} onClick={() => checkIn.mutate({ membershipId: a.membershipId, present: !a.checkedInAt })}>
-                                  {a.checkedInAt ? t('Yoklamadan çıkar') : 'Geldi'}
+                                  {a.checkedInAt ? t('Yoklamadan çıkar') : t('Geldi')}
                                 </Button>
                                 {!a.checkedInAt && (
                                   <Button size="small" color="error" onClick={() => remove.mutate(a.membershipId)} sx={{ ml: 1 }}>

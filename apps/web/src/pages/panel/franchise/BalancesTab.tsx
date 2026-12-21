@@ -87,7 +87,7 @@ export function BalancesTab({ onStatement }: { onStatement(branchId: string): vo
           title: r.branchName,
           subtitle: r.businessName,
           amount: fmtMoney(r.balance),
-          amountLabel: 'Bakiye',
+          amountLabel: t('Bakiye'),
           tone: r.lastAck?.status === 'DISPUTED' ? 'warning' : undefined,
           fields: [
             { label: t('Borç'), value: fmtMoney(r.debit) },

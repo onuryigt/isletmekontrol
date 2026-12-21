@@ -245,7 +245,7 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
       )}
       {format && (
         <Dialog open onClose={() => setFormat(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveFormat.mutate(format, { onSuccess: () => setFormat(null) }); }}>
-          <DialogTitle>{format.id ? translate('Formatı düzenle') : 'Format ekle'}</DialogTitle>
+          <DialogTitle>{format.id ? translate('Formatı düzenle') : translate('Format ekle')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {saveFormat.error && <ErrorAlert error={saveFormat.error} />}
@@ -498,7 +498,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
       </ResponsiveTable>
       {edit && (
         <Dialog open onClose={() => setEdit(null)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(edit, { onSuccess: () => setEdit(null) }); }}>
-          <DialogTitle>{edit.id ? translate('Belgeyi düzenle') : 'Belge ekle'}</DialogTitle>
+          <DialogTitle>{edit.id ? translate('Belgeyi düzenle') : translate('Belge ekle')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {save.error && <ErrorAlert error={save.error} />}

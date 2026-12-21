@@ -398,7 +398,7 @@ function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         {a?.canManage && a.status === 'ACTIVE' && mode === 'view' && (
           <>
-            <Button onClick={() => setMode('assign')}>{a.holder ? 'Zimmeti devret' : 'Zimmetle'}</Button>
+            <Button onClick={() => setMode('assign')}>{a.holder ? t('Zimmeti devret') : t('Zimmetle')}</Button>
             {a.holder && (
               <Button disabled={act.isPending} onClick={() => act.mutate({ path: 'return', body: {} })}>
                 {t('Teslim al')}

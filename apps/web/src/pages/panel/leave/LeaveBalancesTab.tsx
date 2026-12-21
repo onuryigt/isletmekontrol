@@ -78,7 +78,7 @@ export function LeaveBalancesTab({ onOpen }: { onOpen?: (membershipId: string) =
       </Typography>
       <SimpleTable
         label={translate('İzin bakiyeleri')}
-        head={[translate('Kişi'), translate('Kıdem'), 'Hak', 'Devreden', translate('Düzeltme'), translate('Kullanılan'), 'Bekleyen', 'Kalan', 'Sonraki hak']}
+        head={[translate('Kişi'), translate('Kıdem'), translate('Hak'), translate('Devreden'), translate('Düzeltme'), translate('Kullanılan'), translate('Bekleyen'), translate('Kalan'), translate('Sonraki hak')]}
         empty={rows.length === 0}
         emptyText={balances.data!.rows.length ? translate('Bu süzgece uyan kişi yok.') : translate('Bakiyesini görebileceğiniz kişi yok.')}
       >

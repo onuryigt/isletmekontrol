@@ -299,7 +299,7 @@ export function NeedDialog({ need, source, onClose }: { need?: TrainingNeed; sou
                 </TextField>
                 <TextField select label={translate('Oturum')} value={sessionId} onChange={(e) => setSessionId(e.target.value)} fullWidth>
                   <MenuItem value="">{translate('Bağlı değil')}</MenuItem>
-                  {need.sessionId && !(sessions.data?.items ?? []).some((s) => s.id === need.sessionId) && <MenuItem value={need.sessionId}>{need.sessionTitle ?? 'Oturum'}</MenuItem>}
+                  {need.sessionId && !(sessions.data?.items ?? []).some((s) => s.id === need.sessionId) && <MenuItem value={need.sessionId}>{need.sessionTitle ?? translate('Oturum')}</MenuItem>}
                   {(sessions.data?.items ?? []).map((s) => (
                     <MenuItem key={s.id} value={s.id}>
                       {s.title} · {sessionWhen(s)}
@@ -319,7 +319,7 @@ export function NeedDialog({ need, source, onClose }: { need?: TrainingNeed; sou
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={!valid || save.isPending}>
-          {need ? 'Kaydet' : translate('Aç')}
+          {need ? translate('Kaydet') : translate('Aç')}
         </Button>
       </DialogActions>
     </Dialog>

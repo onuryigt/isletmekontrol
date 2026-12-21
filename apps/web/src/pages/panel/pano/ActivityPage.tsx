@@ -71,10 +71,10 @@ export function ActivityPage() {
               toExportTable(
                 t('Durum akışı'),
                 [
-                  { header: 'Zaman', value: (r: ActivityItem) => fmtDateTime(r.at), width: 20 },
+                  { header: t('Zaman'), value: (r: ActivityItem) => fmtDateTime(r.at), width: 20 },
                   { header: t('Kişi'), value: (r) => r.actorName, width: 22 },
                   { header: t('İşlem'), value: (r) => r.label, width: 34 },
-                  { header: 'Konu', value: (r) => r.subject ?? '', width: 30 },
+                  { header: t('Konu'), value: (r) => r.subject ?? '', width: 30 },
                   { header: t('Şube'), value: (r) => r.branchName ?? '', width: 18 },
                   { header: t('Tür'), value: (r) => r.categoryLabel, width: 16 },
                 ],

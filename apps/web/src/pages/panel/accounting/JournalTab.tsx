@@ -141,7 +141,7 @@ export function JournalTab({ businessId }: { businessId: string }) {
               <StatTile label={t('Toplam alacak')} value={fmtMoney(j.totals.credit)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Denge')} value={j.totals.debit === j.totals.credit ? 'Dengeli' : 'Dengesiz'} />
+              <StatTile label={t('Denge')} value={j.totals.debit === j.totals.credit ? t('Dengeli') : t('Dengesiz')} />
             </Grid>
           </Grid>
           {j.entryCount === 0 ? (

@@ -93,7 +93,7 @@ export function FranchiseDailyPage() {
             title: `${x.rank}. ${x.branch}`,
             subtitle: x.business,
             amount: fmtMoney(x.net),
-            amountLabel: 'Net ciro',
+            amountLabel: t('Net ciro'),
             tone: x.alerts.length ? 'warning' : undefined,
             fields: [
               { label: t('Fiş'), value: String(x.receipts) },

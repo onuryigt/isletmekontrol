@@ -166,7 +166,7 @@ export function HqConversationPage() {
                 </Button>
               )}
               <Button variant="outlined" color="inherit" disabled={status.isPending} onClick={() => status.mutate(c.status === 'CLOSED')}>
-                {c.status === 'CLOSED' ? t('Yeniden aç') : 'Kapat'}
+                {c.status === 'CLOSED' ? t('Yeniden aç') : t('Kapat')}
               </Button>
             </Stack>
             <ErrorAlert error={status.error} />
@@ -195,7 +195,7 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
   });
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{kind === 'task' ? t('Şubeye görev aç') : 'Destek ekibine ilet'}</DialogTitle>
+      <DialogTitle>{kind === 'task' ? t('Şubeye görev aç') : t('Destek ekibine ilet')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={m.error} />
         <Stack spacing={2} sx={{ pt: 1 }}>
