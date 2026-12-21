@@ -12,7 +12,9 @@ import { useAccess, useSession } from '../../lib/session';
 import { inviteLink } from './PeopleDialogs';
 import { address, draftProblem, isTeamRole, parseTeam, TEAM_LIMIT, type TeamDraft } from './teamDraft';
 
-export function TeamIntake() {
+type IntakeProps = { disabled?: boolean; onSendingChange?(sending: boolean): void };
+
+export function TeamIntake(props: IntakeProps) {
   const { accountId, user, view } = useSession();
   const { data: access } = useAccess();
   const allowed = !view && !!access?.role.isOwner && can(access, 'MEMBER_MANAGE') && user?.emailVerified !== false;
@@ -20,7 +22,7 @@ export function TeamIntake() {
   const roles = useRoles(allowed);
   if (!allowed || !accountId || !user || !setup?.emailVerified || !setup.branch || !roles.data) return null;
   return (
-    <TeamEditor key={[accountId, user.id, setup.branch.id].join('/')} branch={setup.branch}
+    <TeamEditor {...props} key={[accountId, user.id, setup.branch.id].join('/')} branch={setup.branch}
       roles={roles.data.filter(isTeamRole)} />
   );
 }
@@ -30,7 +32,7 @@ interface Entry extends TeamDraft {
   error?: string;
 }
 
-function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; roles: Role[] }) {
+function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & { branch: { id: string; name: string }; roles: Role[] }) {
   const { api, accountId, user } = useSession();
   const qc = useQueryClient();
   const [text, setText] = useState('');
@@ -38,6 +40,7 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
   const [issue, setIssue] = useState('');
   const [approved, setApproved] = useState('');
   const [sending, setSending] = useState(false);
+  const locked = sending || disabled;
   const [copied, setCopied] = useState('');
   const [copyFailed, setCopyFailed] = useState('');
   const busy = useRef(false);
@@ -45,8 +48,11 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
   // Çıkışta, hesap değişiminde ve sihirbaz kapanınca kalan istekleri başlatma.
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+    return () => {
+      mounted.current = false;
+      if (busy.current) onSendingChange?.(false);
+    };
+  }, [onSendingChange]);
   const pending = rows.filter((r) => !r.invitation);
   const invitations = useInvitations(pending.length > 0);
   const members = useMembers(pending.length > 0);
@@ -79,8 +85,9 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
   }
 
   async function send() {
-    if (!confirmed || busy.current) return;
+    if (!confirmed || locked || busy.current) return;
     busy.current = true;
+    onSendingChange?.(true);
     setSending(true);
     setApproved('');
     try {
@@ -101,9 +108,12 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
     } finally {
       // Bağlantı kesilmiş olsa bile davet kayda geçmiş olabilir. Yeniden
       // deneme öncesi bekleyenleri tekrar al, başarılıları asla tekrar gönderme.
-      await Promise.all(['invitations', 'onboarding'].map((name) => qc.invalidateQueries({ queryKey: [name, accountId] })));
+      await Promise.allSettled(['invitations', 'onboarding'].map((name) => qc.invalidateQueries({ queryKey: [name, accountId] })));
       busy.current = false;
-      if (mounted.current) setSending(false);
+      if (mounted.current) {
+        setSending(false);
+        onSendingChange?.(false);
+      }
     }
   }
 
@@ -123,12 +133,12 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
       {roles.length === 0 ? <Alert severity="info">{t('Toplu davet için uygun personel rolü bulunamadı.')}</Alert>
         : !rows.length ? (
           <>
-            <TextField multiline minRows={2} maxRows={6} label={t('Çalışan listesi')}
+            <TextField disabled={locked} multiline minRows={2} maxRows={6} label={t('Çalışan listesi')}
               placeholder={t('Ali garson ali@example.com ve Ece kasiyer ece@example.com')}
               helperText={t('Bir cümle yazın veya liste yapıştırın. Eksik adresleri önizlemede tamamlayabilirsiniz.')}
               value={text} onChange={(e) => { setText(e.target.value); setIssue(''); }} />
             {issue && <Alert severity="warning">{issue}</Alert>}
-            <Button onClick={preview} disabled={!text.trim()} variant="outlined">{t('Önizle')}</Button>
+            <Button onClick={preview} disabled={locked || !text.trim()} variant="outlined">{t('Önizle')}</Button>
           </>
         ) : (
           <>
@@ -163,34 +173,40 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
                     <>
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="flex-start">
                         <TextField fullWidth type="email" size="small" label={t('E-posta')} value={row.email}
-                          onChange={(e) => change(row.id, { email: e.target.value })} disabled={sending} error={!!problem}
+                          onChange={(e) => change(row.id, { email: e.target.value })} disabled={locked} error={!!problem}
                           helperText={problem === 'duplicate' ? t('Yinelenen') : problem === 'existing' ? t('Bu adres zaten üye veya davetli.')
                             : problem === 'invalid' ? t('Geçerli bir e-posta adresi yazın.') : undefined} />
                         <TextField select label={t('Rol')} value={role?.id ?? ''} size="small" sx={{ minWidth: { sm: 140 }, width: { xs: '100%', sm: 'auto' } }}
-                          disabled={sending} error={!role} onChange={(e) => change(row.id, { roleId: e.target.value })}>
+                          disabled={locked} error={!role} onChange={(e) => change(row.id, { roleId: e.target.value })}>
                           {roles.map((r) => <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>)}
                         </TextField>
                       </Stack>
                       {row.error && <Alert severity="error">{row.error}</Alert>}
-                      <Button size="small" sx={{ alignSelf: 'end' }} disabled={sending} onClick={() => change(row.id)}>{t('Kaldır')}</Button>
+                      <Button size="small" sx={{ alignSelf: 'end' }} disabled={locked} onClick={() => change(row.id)}>{t('Kaldır')}</Button>
                     </>
                   )}
                 </Stack>
               );
             })}
             {sending && <LinearProgress aria-label={t('Yükleniyor')} />}
+            {!sending && (hasResults || pending.some(row => row.error)) && (
+              <Typography role="status" variant="body2">
+                {t('Tamamlandı')} · {rows.length - pending.length} / {rows.length}
+                {pending.length > 0 && <> · {t('Başarısız')} · {pending.length}</>}
+              </Typography>
+            )}
             {pending.length > 0 && (
               <>
-                <FormControlLabel control={<Checkbox checked={confirmed} disabled={!ready || sending}
+                <FormControlLabel control={<Checkbox checked={confirmed} disabled={!ready || locked}
                   onChange={(e) => setApproved(e.target.checked ? review : '')} />}
                   label={t('{sube} şubesi için adresleri ve rolleri kontrol ettim.', { sube: branch.name })} />
-                <Button disabled={!confirmed || sending} variant="contained" onClick={() => void send()}>
+                <Button disabled={!confirmed || locked} variant="contained" onClick={() => void send()}>
                   {t('{n} daveti gönder', { n: pending.length })}
                 </Button>
               </>
             )}
             {(!hasResults || pending.length === 0) && (
-              <Button disabled={sending} onClick={() => { if (hasResults) setText(''); setRows([]); setApproved(''); }}>
+              <Button disabled={locked} onClick={() => { if (hasResults) setText(''); setRows([]); setApproved(''); }}>
                 {hasResults ? t('Yeni liste') : t('Düzenle')}
               </Button>
             )}

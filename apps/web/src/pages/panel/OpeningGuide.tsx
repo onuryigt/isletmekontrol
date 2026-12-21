@@ -9,6 +9,7 @@ import { moduleOn } from '../../lib/modules';
 import { can, isOwner } from '../../lib/permissions';
 import { POS_PATHS } from '../../lib/posPanel';
 import { useSession } from '../../lib/session';
+import { openingOrigin, type OpeningOrigin } from './OpeningReturn';
 
 type Check = {
   key: string;
@@ -56,7 +57,8 @@ export function openingPlan(data: Readiness | undefined, branchId: string, busin
 
 // Onboarding edits the first business and invites people to its first branch.
 // Never substitute a different branch saved by another panel screen.
-function BranchGuide({ branchId, businessId, label, withAi }: {
+function BranchGuide({ branchId, businessId, label, withAi, origin }: {
+  origin: OpeningOrigin;
   branchId: string; businessId: string; label: string; withAi: boolean;
 }) {
   const { api, accountId, user } = useSession();
@@ -100,13 +102,13 @@ function BranchGuide({ branchId, businessId, label, withAi }: {
       </Typography>
     </Box>
     <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap flexWrap="wrap" gap={1}>
-      <Button component={Link} variant="contained" sx={{ minHeight: 44 }} to={importMenu ? menu : setup}>
+      <Button component={Link} variant="contained" sx={{ minHeight: 44 }} state={origin} to={importMenu ? menu : setup}>
         {importMenu ? menuTitle : next ? t('Kurulum ve test') : t('Kasa provası')}
       </Button>
       {next?.key !== 'catalog' && next?.key !== 'business' && (
-        <Button component={Link} sx={{ minHeight: 44 }} to={menu}>{menuTitle}</Button>
+        <Button component={Link} sx={{ minHeight: 44 }} state={origin} to={menu}>{menuTitle}</Button>
       )}
-      {importMenu && <Button component={Link} sx={{ minHeight: 44 }} to={setup}>{t('Kurulum ve test')}</Button>}
+      {importMenu && <Button component={Link} sx={{ minHeight: 44 }} state={origin} to={setup}>{t('Kurulum ve test')}</Button>}
       {refresh}
     </Stack>
   </Stack>;
@@ -115,22 +117,23 @@ function BranchGuide({ branchId, businessId, label, withAi }: {
 export function OpeningGuide({ state, access }: { state: OnboardingState; access: MyAccess }) {
   const { accountId, view } = useSession();
   if (view || !isOwner(access) || !accountId || accountId !== access.account.id) return null;
+  const origin = openingOrigin(access, state.business?.id, state.branch?.id);
   const pos = moduleOn(access, 'POS') && can(access, 'POS_MANAGE');
   const ai = moduleOn(access, 'AI') && can(access, 'AI_USE');
   const reports = moduleOn(access, 'SALES') && can(access, 'SALES_VIEW');
   return <Stack spacing={2} divider={<Divider />}>
     {pos && (state.business && state.branch
-      ? <BranchGuide businessId={state.business.id} branchId={state.branch.id}
+      ? <BranchGuide origin={origin} businessId={state.business.id} branchId={state.branch.id}
           label={state.business.name === state.branch.name ? state.branch.name : state.business.name + ' · ' + state.branch.name}
           withAi={ai || (moduleOn(access, 'AI') && can(access, 'AI_MANAGE'))} />
       : <Alert severity="warning">{t('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}</Alert>)}
     {(ai || reports) && <Box>
       <Typography variant="subtitle1" fontWeight={650}>{t('İlk gününüz')}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap flexWrap="wrap" gap={1}>
-        {ai && <Button component={Link} variant="outlined" sx={{ minHeight: 44 }} to={AI_PATH + '?sekme=asistan'}>
+        {ai && <Button component={Link} variant="outlined" sx={{ minHeight: 44 }} state={origin} to={AI_PATH + '?sekme=asistan'}>
           {t('Asistana sorun')}
         </Button>}
-        {reports && <Button component={Link} sx={{ minHeight: 44 }} to={ai ? AI_PATH + '?sekme=bildirimler' : '/panel/raporlar/dosyalar?sekme=abonelikler'}>
+        {reports && <Button component={Link} sx={{ minHeight: 44 }} state={origin} to={ai ? AI_PATH + '?sekme=bildirimler' : '/panel/raporlar/dosyalar?sekme=abonelikler'}>
           {t('Günlük özeti e-postayla alın')}
         </Button>}
       </Stack>

@@ -15,6 +15,7 @@ import { readSharedBranch, writeSharedBranch } from '../../../lib/sharedBranch';
 import { POS_PATHS, type PosUnitBranch, usePosUnits } from '../../../lib/posPanel';
 import { useAccess, useSession } from '../../../lib/session';
 import { POS6_PATHS } from '../../pos/pos6Routes';
+import { OpeningReturn, useOpeningOrigin } from '../OpeningReturn';
 import { BranchPicker, NoUnits } from './common';
 import { RehearsalLauncher } from './RehearsalLauncher';
 import { SetupGuide } from './SetupGuide';
@@ -119,6 +120,7 @@ function steps(b: PosUnitBranch): Step[] {
 }
 
 export default function PosSetupCenter() {
+  const origin = useOpeningOrigin();
   const units = usePosUnits();
   const [params, navigate] = useSearchParams();
   const { accountId, user } = useSession();
@@ -148,10 +150,12 @@ export default function PosSetupCenter() {
     next.set('sube',branch.id);
     return <Navigate replace to={{ search:next.toString() }} />;
   }
+  const source = origin?.opening.branchId === branch.id && origin.opening.businessId === branch.businessId ? origin : undefined;
   return <>
+    <OpeningReturn origin={source} />
     <PageHeader title={translate('Kurulum ve test')} subtitle={branch.businessName + ' · ' + branch.name}
       action={<BranchPicker branches={branches} value={branch.id} onChange={choose} />} />
-    <Center key={[accountId,user?.id,branch.id].join(':')} branch={branch} slug={params.get('adim')} go={adim => navigate({sube:branch.id, adim}, {replace:true})} />
+    <Center key={[accountId,user?.id,branch.id].join(':')} branch={branch} slug={params.get('adim')} go={adim => navigate({sube:branch.id, adim}, {replace:true, state:source})} />
   </>;
 }
 

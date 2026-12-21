@@ -11,6 +11,7 @@ import { Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { can } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
+import { OpeningReturn, useOpeningOrigin } from '../OpeningReturn';
 import { AiConnectionsTab } from './AiConnectionsTab';
 import { AiCreditsTab } from './AiCreditsTab';
 import { AiPackage } from './AiPackage';
@@ -25,6 +26,7 @@ type TabKey = 'asistan' | 'bildirimler' | 'ayarlar' | 'kredi' | 'baglantilar';
 export function AiPage() {
   const { data: access } = useAccess();
   const { view } = useSession();
+  const origin = useOpeningOrigin();
   const manage = can(access, 'AI_MANAGE');
   const briefs = !view && can(access, 'AI_USE') && can(access, 'SALES_VIEW');
   const tabs: { key: TabKey; label: string }[] = [
@@ -39,11 +41,12 @@ export function AiPage() {
   const go = (next: TabKey) => {
     const p = new URLSearchParams();
     if (next !== 'asistan') p.set('sekme', next);
-    setParams(p, { replace: true });
+    setParams(p, { replace: true, state: origin });
   };
 
   return (
     <Box>
+      <OpeningReturn origin={origin} />
       {pendingConsent && (
         <Alert
           severity="info"
@@ -73,7 +76,7 @@ export function AiPage() {
       )}
       {tab === 'bildirimler' && (
         <Suspense fallback={<Loading />}>
-          <AiNotificationsTab />
+          <AiNotificationsTab key={origin?.opening.branchId} openingBranchId={origin?.opening.branchId} />
         </Suspense>
       )}
       {tab === 'ayarlar' && <AiSettingsTab />}
