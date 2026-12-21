@@ -61,6 +61,13 @@ import {
   type Warehouse,
 } from '../../../lib/stock';
 
+/** Çevrilmiş cümlede `{yer}` yerine `BOLD_MARK` verilir; parça kalın çizilir. */
+export const BOLD_MARK = '\u0000';
+export function withBold(sentence: string, value: ReactNode) {
+  const [before, after = ''] = sentence.split(BOLD_MARK);
+  return <>{before}<strong>{value}</strong>{after}</>;
+}
+
 export const todayKey = () => dayKey(new Date());
 
 // ---------------------------------------------------------------------------
