@@ -34,22 +34,24 @@ import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffP
 import { SalesTargets } from './SalesTargets';
 import { SalesBudgets } from './SalesBudgets';
 import { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters } from './salesFilters';
+import { t as translate, tx, currentLocale, numberFormat } from '../../i18n';
+import { withParts } from './textParts';
 
 export { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters };
 
 export type SalesTab = 'branches' | 'businesses' | 'days' | 'hours' | 'payments' | 'products' | 'categories' | 'staff' | 'tax' | 'receipts';
 
 const TABS: { value: SalesTab; label: string; csv?: string }[] = [
-  { value: 'branches', label: 'Şubeler', csv: 'branches' },
-  { value: 'businesses', label: 'İşletmeler' },
-  { value: 'days', label: 'Günler', csv: 'days' },
-  { value: 'hours', label: 'Saatler ve yoğunluk', csv: 'hours' },
-  { value: 'payments', label: 'Ödeme tipleri', csv: 'payments' },
-  { value: 'products', label: 'Ürünler', csv: 'products' },
-  { value: 'categories', label: 'Kategoriler', csv: 'categories' },
-  { value: 'staff', label: 'Personel', csv: 'staff' },
-  { value: 'tax', label: 'KDV', csv: 'tax' },
-  { value: 'receipts', label: 'Fişler' },
+  { value: 'branches', label: tx('Şubeler'), csv: 'branches' },
+  { value: 'businesses', label: tx('İşletmeler') },
+  { value: 'days', label: tx('Günler'), csv: 'days' },
+  { value: 'hours', label: tx('Saatler ve yoğunluk'), csv: 'hours' },
+  { value: 'payments', label: tx('Ödeme tipleri'), csv: 'payments' },
+  { value: 'products', label: tx('Ürünler'), csv: 'products' },
+  { value: 'categories', label: tx('Kategoriler'), csv: 'categories' },
+  { value: 'staff', label: tx('Personel'), csv: 'staff' },
+  { value: 'tax', label: tx('KDV'), csv: 'tax' },
+  { value: 'receipts', label: tx('Fişler') },
 ];
 
 /** Ürün sekmesinin süzgeci: ad ya da kod araması, kategori ve sıralama. */
@@ -112,21 +114,21 @@ export function SalesPage() {
   return (
     <>
       <PageHeader
-        title="Satışlar"
-        subtitle="Kasadan gelen satışlar: ciro, yoğun saatler, ürünler, personel, KDV ve tek tek fişler. Tutarlar KDV dahil, iadeler düşülmüş."
+        title={translate('Satışlar')}
+        subtitle={translate('Kasadan gelen satışlar: ciro, yoğun saatler, ürünler, personel, KDV ve tek tek fişler. Tutarlar KDV dahil, iadeler düşülmüş.')}
         action={
           <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!csvTable || !!invalid || downloading}>
-            CSV indir
+            {translate('CSV indir')}
           </Button>
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
-          <TextField type="date" label="Başlangıç" value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField type="date" label="Bitiş" value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
-            <TextField select label="İşletme" value={filters.businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
-              <MenuItem value="">Bütün işletmeler</MenuItem>
+            <TextField select label={translate('İşletme')} value={filters.businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
               {businesses.data!.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -134,11 +136,11 @@ export function SalesPage() {
               ))}
             </TextField>
           )}
-          <RegionBranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
-          <TextField select label="Karşılaştır" value={filters.compare} onChange={(e) => set({ compare: e.target.value as SalesFilters['compare'] })} sx={{ minWidth: 200 }}>
-            <MenuItem value="">Karşılaştırma yok</MenuItem>
-            <MenuItem value="previous">Önceki dönem</MenuItem>
-            <MenuItem value="lastYear">Geçen yıl aynı günler</MenuItem>
+          <RegionBranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
+          <TextField select label={translate('Karşılaştır')} value={filters.compare} onChange={(e) => set({ compare: e.target.value as SalesFilters['compare'] })} sx={{ minWidth: 200 }}>
+            <MenuItem value="">{translate('Karşılaştırma yok')}</MenuItem>
+            <MenuItem value="previous">{translate('Önceki dönem')}</MenuItem>
+            <MenuItem value="lastYear">{translate('Geçen yıl aynı günler')}</MenuItem>
           </TextField>
         </Stack>
       </Card>
@@ -155,50 +157,50 @@ export function SalesPage() {
           <Kpis data={data} />
           {noSales && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Bu aralıkta satış yok.{' '}
+              {translate('Bu aralıkta satış yok.')}{' '}
               {can(access.data, 'SALES_MANAGE') ? (
                 <>
-                  Satışları <RouterLink to="/panel/satis-kaynaklari">Satış kaynakları</RouterLink> sayfasından dosyayla ya da kasa bağlantısıyla alabilirsiniz.
+                  {withParts(translate('Satışları {sayfa} sayfasından dosyayla ya da kasa bağlantısıyla alabilirsiniz.'), { sayfa: <RouterLink to="/panel/satis-kaynaklari">{translate('Satış kaynakları')}</RouterLink> })}
                 </>
               ) : (
-                'Satışlar kasadan ya da dosyadan alındıkça burada görünür.'
+                translate('Satışlar kasadan ya da dosyadan alındıkça burada görünür.')
               )}
             </Alert>
           )}
           {data.days.length > 1 && (
             <Card sx={{ p: 2.5, mb: 2 }}>
               <BarChart
-                title="Günlere göre net ciro"
+                title={translate('Günlere göre net ciro')}
                 axis={(v) => `₺${compactMoney.format(v / 100)}`}
                 points={data.days.map((d) => ({
                   key: d.day,
                   label: d.day.slice(8),
                   value: d.net,
                   title: fmtDate(d.day),
-                  detail: `${fmtMoney(d.net)} · ${d.receipts} fiş`,
+                  detail: translate('{fmtMoney} · {receipts} fiş', { fmtMoney: fmtMoney(d.net), receipts: d.receipts }),
                 }))}
               />
             </Card>
           )}
           <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
             {TABS.map((t) => (
-              <Tab key={t.value} value={t.value} label={t.label} />
+              <Tab key={t.value} value={t.value} label={translate(t.label)} />
             ))}
           </Tabs>
           {tab === 'branches' && (
             <UnitTable
-              first="Şube"
+              first={translate('Şube')}
               compare={!!data.compare}
               rows={data.branches.map((r) => ({ key: r.branchId, name: (data.businesses.length > 1 ? `${r.businessName} · ` : '') + r.branchName, ...r }))}
             />
           )}
-          {tab === 'businesses' && <UnitTable first="İşletme" compare={!!data.compare} rows={data.businesses.map((r) => ({ key: r.businessId, name: r.businessName, ...r }))} />}
+          {tab === 'businesses' && <UnitTable first={translate('İşletme')} compare={!!data.compare} rows={data.businesses.map((r) => ({ key: r.businessId, name: r.businessName, ...r }))} />}
           {tab === 'days' && <DaysTable data={data} />}
           {tab === 'hours' && <HoursPanel filters={filters} hours={data.hours} />}
           {tab === 'payments' && (
-            <SimpleTable label="Ödeme tipleri" empty={data.payments.length === 0} head={['Ödeme tipi', 'Tutar', 'Pay', 'Fiş']}>
+            <SimpleTable label={translate('Ödeme tipleri')} empty={data.payments.length === 0} head={[translate('Ödeme tipi'), 'Tutar', 'Pay', translate('Fiş')]}>
               {data.payments.map((p) => (
-                <Row key={p.method} cells={[p.label, fmtMoney(p.amount), `%${p.share.toLocaleString('tr-TR')}`, p.count]} />
+                <Row key={p.method} cells={[p.label, fmtMoney(p.amount), `%${p.share.toLocaleString(currentLocale())}`, p.count]} />
               ))}
             </SimpleTable>
           )}
@@ -208,15 +210,15 @@ export function SalesPage() {
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
                   <TextField
                     size="small"
-                    label="Ürün ara"
+                    label={translate('Ürün ara')}
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
                     sx={{ minWidth: 220 }}
                   />
                   {data.categories.length > 1 && (
-                    <TextField select size="small" label="Kategori" value={productCategory} onChange={(e) => setProductCategory(e.target.value)} sx={{ minWidth: 180 }}>
-                      <MenuItem value="">Bütün kategoriler</MenuItem>
+                    <TextField select size="small" label={translate('Kategori')} value={productCategory} onChange={(e) => setProductCategory(e.target.value)} sx={{ minWidth: 180 }}>
+                      <MenuItem value="">{translate('Bütün kategoriler')}</MenuItem>
                       {data.categories.map((c) => (
                         <MenuItem key={c.category} value={c.category}>
                           {c.category}
@@ -224,17 +226,17 @@ export function SalesPage() {
                       ))}
                     </TextField>
                   )}
-                  <TextField select size="small" label="Sırala" value={productSort} onChange={(e) => setProductSort(e.target.value as 'revenue' | 'quantity')} sx={{ minWidth: 160 }}>
-                    <MenuItem value="revenue">Ciroya göre</MenuItem>
-                    <MenuItem value="quantity">Adede göre</MenuItem>
+                  <TextField select size="small" label={translate('Sırala')} value={productSort} onChange={(e) => setProductSort(e.target.value as 'revenue' | 'quantity')} sx={{ minWidth: 160 }}>
+                    <MenuItem value="revenue">{translate('Ciroya göre')}</MenuItem>
+                    <MenuItem value="quantity">{translate('Adede göre')}</MenuItem>
                   </TextField>
                 </Stack>
               )}
               <SimpleTable
-                label="Ürünler"
+                label={translate('Ürünler')}
                 empty={products.length === 0}
-                emptyText={data.products.length ? 'Aramaya uyan ürün yok.' : 'Ürün bilgisi, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.'}
-                head={['Ürün', 'Kategori', 'Miktar', 'Ciro', 'Ciro payı', 'Fiş']}
+                emptyText={data.products.length ? translate('Aramaya uyan ürün yok.') : translate('Ürün bilgisi, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.')}
+                head={[translate('Ürün'), 'Kategori', 'Miktar', 'Ciro', translate('Ciro payı'), translate('Fiş')]}
               >
                 {products.map((p) => (
                   <Row
@@ -245,7 +247,7 @@ export function SalesPage() {
                         {p.name}
                       </Button>,
                       p.category ?? '–',
-                      p.quantity.toLocaleString('tr-TR'),
+                      p.quantity.toLocaleString(currentLocale()),
                       fmtMoney(p.revenue),
                       categoryTotal ? fmtPct((p.revenue / categoryTotal) * 100) : '–',
                       p.receipts,
@@ -255,13 +257,13 @@ export function SalesPage() {
               </SimpleTable>
               {data.products.length >= 200 && (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                  En çok satan 200 ürün gösteriliyor; hepsi için CSV indirin.
+                  {translate('En çok satan 200 ürün gösteriliyor; hepsi için CSV indirin.')}
                 </Typography>
               )}
             </>
           )}
           {tab === 'categories' && (
-            <SimpleTable label="Kategoriler" empty={data.categories.length === 0} emptyText="Kategori bilgisi, ürün satırlarıyla birlikte gelir." head={['Kategori', 'Miktar', 'Ciro', 'Pay', '']}>
+            <SimpleTable label={translate('Kategoriler')} empty={data.categories.length === 0} emptyText={translate('Kategori bilgisi, ürün satırlarıyla birlikte gelir.')} head={['Kategori', 'Miktar', 'Ciro', 'Pay', '']}>
               {data.categories.map((c) => (
                 <Row
                   key={c.category}
@@ -272,7 +274,7 @@ export function SalesPage() {
                   }}
                   cells={[
                     c.category,
-                    c.quantity.toLocaleString('tr-TR'),
+                    c.quantity.toLocaleString(currentLocale()),
                     fmtMoney(c.revenue),
                     categoryTotal ? fmtPct((c.revenue / categoryTotal) * 100) : '–',
                     <Bar key="b" value={c.revenue} max={maxCategory} />,
@@ -313,34 +315,34 @@ export function discountRate(t: { gross: number; discount: number }): number {
 function Kpis({ data }: { data: SalesSummary }) {
   const t = data.totals;
   const c = data.compare;
-  const cmpLabel = c ? `${c.kind === 'lastYear' ? 'Geçen yıl' : 'Önceki dönem'}: ${fmtDate(c.from)} – ${fmtDate(c.to)}` : undefined;
-  const cmpNote = c ? (c.kind === 'lastYear' ? 'geçen yıla göre' : 'önceki döneme göre') : '';
+  const cmpLabel = c ? `${c.kind === 'lastYear' ? translate('Geçen yıl') : translate('Önceki dönem')}: ${fmtDate(c.from)} – ${fmtDate(c.to)}` : undefined;
+  const cmpNote = c ? (c.kind === 'lastYear' ? translate('geçen yıla göre') : translate('önceki döneme göre')) : '';
   return (
     <>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
         {fmtDate(data.period.from)} – {fmtDate(data.period.to)}
-        {cmpLabel ? ` · karşılaştırma ${cmpLabel}` : ''}
+        {cmpLabel ? translate(' · karşılaştırma {cmpLabel}', { cmpLabel }) : ''}
       </Typography>
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile
-            label="Net ciro"
+            label={translate('Net ciro')}
             value={fmtMoney(t.net)}
             {...changeProps(c?.change.net, cmpNote)}
-            note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns)}` : '', t.nonRevenue ? `ciro dışı ${fmtMoney(t.nonRevenue)} hariç` : ''].filter(Boolean).join(' · ') || undefined)}
+            note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns)}` : '', t.nonRevenue ? translate('ciro dışı {fmtMoney} hariç', { fmtMoney: fmtMoney(t.nonRevenue) }) : ''].filter(Boolean).join(' · ') || undefined)}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label="Fiş sayısı" value={t.receipts.toLocaleString('tr-TR')} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />
+          <StatTile label={translate('Fiş sayısı')} value={t.receipts.toLocaleString(currentLocale())} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label="Ortalama sepet" value={fmtMoney(t.avgBasket)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
+          <StatTile label={translate('Ortalama sepet')} value={fmtMoney(t.avgBasket)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label="İndirim" value={fmtMoney(t.discount)} note={t.discount ? `indirimsiz tutarın ${fmtPct(discountRate(t))}` : 'indirim yok'} />
+          <StatTile label={translate('İndirim')} value={fmtMoney(t.discount)} note={t.discount ? translate('indirimsiz tutarın {fmtPct}', { fmtPct: fmtPct(discountRate(t)) }) : 'indirim yok'} />
         </Grid>
         <Grid size={{ xs: 12, md: 'grow' }}>
-          <StatTile label="İptal ve iade" value={`${t.cancelledCount} iptal · ${t.returnCount} iade`} note={t.cancelledCount || t.returnCount ? `${fmtMoney(t.cancelledTotal)} iptal · ${fmtMoney(t.returns)} iade` : 'iptal ve iade yok'} />
+          <StatTile label={translate('İptal ve iade')} value={`${t.cancelledCount} iptal · ${t.returnCount} iade`} note={t.cancelledCount || t.returnCount ? `${fmtMoney(t.cancelledTotal)} iptal · ${fmtMoney(t.returns)} iade` : 'iptal ve iade yok'} />
         </Grid>
       </Grid>
     </>
@@ -358,7 +360,7 @@ function ChangeText({ value }: { value: number | null }) {
 type UnitRow = { key: string; name: string; gross: number; returns: number; net: number; receipts: number; avgBasket: number; cancelledCount: number; previousNet: number | null; change: number | null };
 
 function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; compare: boolean }) {
-  const head = [first, 'Brüt', 'İade', 'Net', 'Fiş', 'Ort. sepet', 'İptal', ...(compare ? ['Önceki net', 'Değişim'] : [])];
+  const head = [first, translate('Brüt'), translate('İade'), 'Net', translate('Fiş'), 'Ort. sepet', translate('İptal'), ...(compare ? [translate('Önceki net'), translate('Değişim')] : [])];
   return (
     <SimpleTable empty={rows.length === 0} head={head}>
       {rows.map((r) => (
@@ -380,12 +382,12 @@ function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; c
   );
 }
 
-const compactMoney = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
+const compactMoney = { format: (n: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(n) };
 
 function DaysTable({ data }: { data: SalesSummary }) {
   const max = Math.max(0, ...data.days.map((d) => d.net));
   return (
-    <SimpleTable empty={data.days.length === 0} head={['Gün', 'Net ciro', 'Fiş', '']}>
+    <SimpleTable empty={data.days.length === 0} head={[translate('Gün'), 'Net ciro', translate('Fiş'), '']}>
       {data.days.map((d) => (
         <Row key={d.day} cells={[fmtDate(d.day), fmtMoney(d.net), d.receipts, <Bar key="b" value={d.net} max={max} />]} />
       ))}

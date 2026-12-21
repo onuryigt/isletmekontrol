@@ -43,6 +43,7 @@ import type { AccountOverride } from '../../api/phase54';
 import { posRolePresets } from '../pos/rolePresets';
 import { copyPermissions, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, subgroupsOf, toggleGroup } from './roleInsights';
 import { RoleTwoFactorSection } from './RoleTwoFactorSection';
+import { t, currentLocale } from '../../i18n';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
 export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permissions' | 'role'> | undefined): Scope[] {
@@ -83,21 +84,21 @@ export function RolesPage() {
   return (
     <>
       <PageHeader
-        title="Roller ve izinler"
-        subtitle="Rol, kişinin neleri yapabileceğini; kapsam ise bunu hangi işletme ve şubelerde yapabileceğini belirler."
+        title={t('Roller ve izinler')}
+        subtitle={t('Rol, kişinin neleri yapabileceğini; kapsam ise bunu hangi işletme ve şubelerde yapabileceğini belirler.')}
         action={
           canManage && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} disabled={!catalog.data}>
-              Yeni rol
+              {t('Yeni rol')}
             </Button>
           )
         }
       />
       <ErrorAlert error={roles.error ?? catalog.error ?? remove.error} />
       {roles.isSuccess && catalog.isSuccess && roles.data.length > 1 && (
-        <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label="Görünüm" sx={{ mb: 2 }}>
-          <Tab value="cards" label="Roller" />
-          <Tab value="matrix" label="Karşılaştır" />
+        <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label={t('Görünüm')} sx={{ mb: 2 }}>
+          <Tab value="cards" label={t('Roller')} />
+          <Tab value="matrix" label={t('Karşılaştır')} />
         </Tabs>
       )}
       {roles.isPending ? (
@@ -118,7 +119,7 @@ export function RolesPage() {
                       <Typography variant="h6" component="h2">
                         {role.name}
                       </Typography>
-                      {role.isOwner && <LockIcon fontSize="small" color="action" titleAccess="Değiştirilemez" />}
+                      {role.isOwner && <LockIcon fontSize="small" color="action" titleAccess={t('Değiştirilemez')} />}
                     </Stack>
                     {role.description && (
                       <Typography color="text.secondary" variant="body2" sx={{ mb: 1.5 }}>
@@ -126,8 +127,8 @@ export function RolesPage() {
                       </Typography>
                     )}
                     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-                      <Chip size="small" label={`${count} kişi`} />
-                      <Chip size="small" variant="outlined" label={role.isOwner ? 'Bütün izinler' : catalog.data ? `${role.permissions.length}/${catalog.data.length} izin` : `${role.permissions.length} izin`} />
+                      <Chip size="small" label={t('{count} kişi', { count })} />
+                      <Chip size="small" variant="outlined" label={role.isOwner ? t('Bütün izinler') : catalog.data ? t('{acik}/{toplam} izin', { acik: role.permissions.length, toplam: catalog.data.length }) : t('{acik} izin', { acik: role.permissions.length })} />
                     </Stack>
                     {!role.isOwner && role.permissions.length > 0 && (
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
@@ -140,7 +141,7 @@ export function RolesPage() {
                     )}
                     {sensitiveOf(role).length > 0 && (
                       <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
-                        Dikkat: {sensitiveOf(role).join(', ')}.
+                        {t('Dikkat: {izinler}.', { izinler: sensitiveOf(role).join(', ') })}
                       </Typography>
                     )}
                     {members.data && count > 0 && (
@@ -151,15 +152,15 @@ export function RolesPage() {
                     <CardActions>
                       {editable && (
                         <Button onClick={() => setEditing(role)} disabled={!catalog.data}>
-                          Düzenle
+                          {t('Düzenle')}
                         </Button>
                       )}
-                      <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data} aria-label={`${role.name} rolünü kopyala`}>
-                        Kopyala
+                      <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data} aria-label={t('{name} rolünü kopyala', { name: role.name })}>
+                        {t('Kopyala')}
                       </Button>
                       {editable && count === 0 && (
                         <Button color="error" onClick={() => setDeleting(role)}>
-                          Sil
+                          {t('Sil')}
                         </Button>
                       )}
                     </CardActions>
@@ -176,9 +177,9 @@ export function RolesPage() {
       {copyFrom && catalog.data && <RoleDialog role={null} catalog={catalog.data} roles={roles.data ?? []} startFrom={copyFrom} onClose={() => setCopyFrom(null)} />}
       <ConfirmDialog
         open={!!deleting}
-        title="Rol silinsin mi?"
-        text={`"${deleting?.name}" rolü silinecek. Bu rolde kimse olmadığı için kimse etkilenmez.`}
-        confirmLabel="Sil"
+        title={t('Rol silinsin mi?')}
+        text={t('"{name}" rolü silinecek. Bu rolde kimse olmadığı için kimse etkilenmez.', { name: deleting?.name ?? '' })}
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -267,25 +268,25 @@ export function RoleDialog({
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
-      <DialogTitle>{role ? `${role.name} rolünü düzenle` : 'Yeni rol'}</DialogTitle>
+      <DialogTitle>{role ? t('{name} rolünü düzenle', { name: role.name }) : t('Yeni rol')}</DialogTitle>
       <Box sx={{ px: 3, pb: 1.5 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 0.5 }}>
           <Typography variant="body2" color="text.secondary" aria-live="polite" data-testid="role-perm-counter">
-            {chosen}/{catalog.length} izin açık
+            {t('{chosen}/{toplam} izin açık', { chosen, toplam: catalog.length })}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             %{percent}
           </Typography>
         </Stack>
-        <LinearProgress variant="determinate" value={percent} aria-label={`Açık izin oranı: ${chosen}/${catalog.length}`} />
+        <LinearProgress variant="determinate" value={percent} aria-label={t('Açık izin oranı: {chosen}/{length}', { chosen, length: catalog.length })} />
       </Box>
       <DialogContent dividers>
         <ErrorAlert error={save.error} />
         <Stack spacing={2}>
           {!role && (bases.length > 0 || Object.keys(initialMoves(catalog, access)).length > 0) && (
-            <TextField select label="Şu rolden başla" value={base} onChange={(e) => startWith(e.target.value)} helperText="İzinleri bir rolden kopyalayıp değiştirin.">
-              <MenuItem value="">Boş başla</MenuItem>
-              {!!Object.keys(initialMoves(catalog, access)).length && <MenuItem value="moves">Şubede taşıma ve birleştirme</MenuItem>}
+            <TextField select label={t('Şu rolden başla')} value={base} onChange={(e) => startWith(e.target.value)} helperText={t('İzinleri bir rolden kopyalayıp değiştirin.')}>
+              <MenuItem value="">{t('Boş başla')}</MenuItem>
+              {!!Object.keys(initialMoves(catalog, access)).length && <MenuItem value="moves">{t('Şubede taşıma ve birleştirme')}</MenuItem>}
               {bases.map((r) => (
                 <MenuItem key={r.id} value={r.id}>
                   {r.name}
@@ -298,29 +299,28 @@ export function RoleDialog({
               {copyNote}
             </Typography>
           )}
-          <TextField label="Rol adı" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!role} error={save.isError && !nameOk} />
-          <TextField label="Açıklama (isteğe bağlı)" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={2} />
+          <TextField label={t('Rol adı')} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!role} error={save.isError && !nameOk} />
+          <TextField label={t('Açıklama (isteğe bağlı)')} value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={2} />
           <Typography variant="body2" color="text.secondary">
-            Her izin için kapsam seçin. "Yok" seçili izinler bu role verilmez. Kendi sahip olmadığınız bir izni veya kapsamı başkasına veremezsiniz. Grup başındaki kutu, gruptaki
-            bütün izinleri verebileceğiniz en geniş kapsamla açar ya da hepsini kapatır.
+            {t('Her izin için kapsam seçin. "Yok" seçili izinler bu role verilmez. Kendi sahip olmadığınız bir izni veya kapsamı başkasına veremezsiniz. Grup başındaki kutu, gruptaki bütün izinleri verebileceğiniz en geniş kapsamla açar ya da hepsini kapatır.')}
           </Typography>
           <TextField
             size="small"
-            label="İzin ara"
-            placeholder="Ör. indirim, vardiya, stok"
+            label={t('İzin ara')}
+            placeholder={t('Ör. indirim, vardiya, stok')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 60 } }}
           />
           {visibleGroups.length === 0 && (
             <Typography variant="body2" color="text.secondary" role="status">
-              Aramaya uyan izin yok.
+              {t('Aramaya uyan izin yok.')}
             </Typography>
           )}
           {visibleGroups.map(([group, defs]) => {
             const st = groupState(defs, perms, optionsOf);
             return (
-            <Box key={group} component="section" aria-label={`${group} izinleri`}>
+            <Box key={group} component="section" aria-label={t('{group} izinleri', { group })}>
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
                 <Typography variant="subtitle2" component="h3">
                   {group}{' '}
@@ -330,7 +330,7 @@ export function RoleDialog({
                 </Typography>
                 <FormControlLabel
                   labelPlacement="start"
-                  label={<Typography variant="body2">Tümünü seç</Typography>}
+                  label={<Typography variant="body2">{t('Tümünü seç')}</Typography>}
                   disabled={st.editable === 0}
                   control={
                     <Checkbox
@@ -338,7 +338,7 @@ export function RoleDialog({
                       checked={st.all}
                       indeterminate={!st.all && st.some}
                       onChange={(e) => setPerms((p) => toggleGroup(defs, p, optionsOf, e.target.checked))}
-                      slotProps={{ input: { 'aria-label': `${group}: tümünü seç` } }}
+                      slotProps={{ input: { 'aria-label': t('{group}: tümünü seç', { group }) } }}
                     />
                   }
                 />
@@ -367,7 +367,7 @@ export function RoleDialog({
                         sx={{ minWidth: 220 }}
                         slotProps={{ htmlInput: { 'aria-label': def.label } }}
                       >
-                        <MenuItem value="">Yok</MenuItem>
+                        <MenuItem value="">{t('Yok')}</MenuItem>
                         {(value && !options.includes(value) ? [...options, value] : options).map((s) => (
                           <MenuItem key={s} value={s}>
                             {SCOPE_LABEL[s]}
@@ -386,9 +386,9 @@ export function RoleDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || !nameOk} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -397,8 +397,8 @@ export function RoleDialog({
 
 function copyNoteOf(c: { dropped: number; narrowed: number }): string | null {
   const parts: string[] = [];
-  if (c.narrowed) parts.push(`${c.narrowed} izin sizin kapsamınıza daraltıldı`);
-  if (c.dropped) parts.push(`${c.dropped} izin sizde olmadığı için alınmadı`);
+  if (c.narrowed) parts.push(t('{narrowed} izin sizin kapsamınıza daraltıldı', { narrowed: c.narrowed }));
+  if (c.dropped) parts.push(t('{dropped} izin sizde olmadığı için alınmadı', { dropped: c.dropped }));
   return parts.length ? `${parts.join('; ')}.` : null;
 }
 
@@ -418,7 +418,7 @@ function RolePeople({
   const shown = people.slice(0, 4);
   const withOverrides = people.filter((p) => (overrideCounts?.get(p.id) ?? 0) > 0).length;
   return (
-    <Box component="p" aria-label={`${roleName} rolündeki kişiler`} sx={{ m: 0, mt: 1, fontSize: 14 }}>
+    <Box component="p" aria-label={t('{roleName} rolündeki kişiler', { roleName })} sx={{ m: 0, mt: 1, fontSize: 14 }}>
       {shown.map((p, i) => (
         <Fragment key={p.id}>
           {i > 0 && ', '}
@@ -428,8 +428,8 @@ function RolePeople({
           {(overrideCounts?.get(p.id) ?? 0) > 0 && ' (istisna)'}
         </Fragment>
       ))}
-      {people.length > shown.length && ` ve ${people.length - shown.length} kişi daha`}
-      {withOverrides > 0 && `. ${withOverrides} kişinin kişiye özel izin istisnası var.`}
+      {people.length > shown.length && t(' ve {kalan} kişi daha', { kalan: people.length - shown.length })}
+      {withOverrides > 0 && t('. {withOverrides} kişinin kişiye özel izin istisnası var.', { withOverrides })}
     </Box>
   );
 }
@@ -455,12 +455,12 @@ function RoleMatrix({
   const groups = [...new Set(rows.map((r) => r.group))];
   return (
     <>
-      <FormControlLabel control={<Switch checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label="Yalnız rollere göre değişenler" sx={{ mb: 1 }} />
+      <FormControlLabel control={<Switch checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label={t('Yalnız rollere göre değişenler')} sx={{ mb: 1 }} />
       <TableContainer component={Card}>
-        <Table size="small" aria-label="İzin karşılaştırması">
+        <Table size="small" aria-label={t('İzin karşılaştırması')}>
           <TableHead>
             <TableRow>
-              <TableCell>İzin</TableCell>
+              <TableCell>{t('İzin')}</TableCell>
               {roles.map((r) => (
                 <TableCell key={r.id} align="center">
                   {r.name}
@@ -484,7 +484,7 @@ function RoleMatrix({
                         {r.label}
                         {byPermission.has(r.key) && (
                           <Typography component="span" variant="caption" color="warning.main" sx={{ ml: 1 }}>
-                            {byPermission.get(r.key)!.length} kişide istisna
+                            {t('{n} kişide istisna', { n: byPermission.get(r.key)!.length })}
                           </Typography>
                         )}
                       </TableCell>
@@ -501,25 +501,25 @@ function RoleMatrix({
         </Table>
       </TableContainer>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        Hesap: bütün hesap · İşletme: bağlı işletmeleri · Şube: bağlı şubeleri · Kendisi: yalnız kendi kaydı.
+        {t('Hesap: bütün hesap · İşletme: bağlı işletmeleri · Şube: bağlı şubeleri · Kendisi: yalnız kendi kaydı.')}
       </Typography>
       {active.length > 0 && (
         <Card variant="outlined" sx={{ mt: 2 }}>
           <CardContent>
             <Typography variant="subtitle1" component="h2" sx={{ mb: 1 }}>
-              Kişiye özel istisnalar
+              {t('Kişiye özel istisnalar')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Bu kişilerin izinleri rollerinden farklıdır; tablo yalnız rolleri gösterir.
+              {t('Bu kişilerin izinleri rollerinden farklıdır; tablo yalnız rolleri gösterir.')}
             </Typography>
-            <Box component="ul" aria-label="İstisnası olan kişiler" sx={{ m: 0, pl: 2.5 }}>
+            <Box component="ul" aria-label={t('İstisnası olan kişiler')} sx={{ m: 0, pl: 2.5 }}>
               {active.map((o) => (
                 <li key={o.id}>
                   <Link component="button" type="button" onClick={() => onOpen(o.membershipId)} sx={{ verticalAlign: 'baseline' }}>
                     {o.fullName}
                   </Link>
-                  {` (${roles.find((r) => r.id === o.roleId)?.name ?? 'rol'}): ${o.label} ${o.effect === 'GRANT' ? 'verildi' : 'kaldırıldı'}`}
-                  {o.expiresAt && `, ${new Date(o.expiresAt).toLocaleDateString('tr-TR')} tarihine kadar`}
+                  {' '}{o.effect === 'GRANT' ? t('({rol}): {izin} verildi', { rol: roles.find((r) => r.id === o.roleId)?.name ?? t('rol'), izin: o.label }) : t('({rol}): {izin} kaldırıldı', { rol: roles.find((r) => r.id === o.roleId)?.name ?? t('rol'), izin: o.label })}
+                  {o.expiresAt && `, ${new Date(o.expiresAt).toLocaleDateString(currentLocale())} tarihine kadar`}
                 </li>
               ))}
             </Box>

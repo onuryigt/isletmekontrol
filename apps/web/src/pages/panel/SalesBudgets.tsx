@@ -44,9 +44,11 @@ import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { readSheetFile, type Table as SheetTable } from '../../lib/sheet';
 import { parseTl } from './WageDialog';
+import { t as translate, tx, currentLocale, dateFormat } from '../../i18n';
 
-export const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-const SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+export const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
+const SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']; // i18n-ignore: yalnız anahtar; görünen ad shortMonth()
+const shortMonth = (i: number) => dateFormat({ month: 'short' }).format(new Date(2000, i, 1));
 
 export type BudgetStatus = 'NONE' | 'FUTURE' | 'AHEAD' | 'ON_TRACK' | 'BEHIND' | 'MET' | 'MISSED';
 
@@ -84,17 +86,17 @@ export interface BudgetOverview {
 }
 
 export const STATUS: Record<BudgetStatus, { label: string; color: 'success' | 'error' | 'warning' | 'info' | 'default' }> = {
-  NONE: { label: 'Bütçe yok', color: 'default' },
-  FUTURE: { label: 'Gelecek ay', color: 'default' },
-  AHEAD: { label: 'Önde', color: 'success' },
-  ON_TRACK: { label: 'Yolunda', color: 'info' },
-  BEHIND: { label: 'Geride', color: 'warning' },
-  MET: { label: 'Tuttu', color: 'success' },
-  MISSED: { label: 'Tutmadı', color: 'error' },
+  NONE: { label: tx('Bütçe yok'), color: 'default' },
+  FUTURE: { label: tx('Gelecek ay'), color: 'default' },
+  AHEAD: { label: tx('Önde'), color: 'success' },
+  ON_TRACK: { label: tx('Yolunda'), color: 'info' },
+  BEHIND: { label: tx('Geride'), color: 'warning' },
+  MET: { label: tx('Tuttu'), color: 'success' },
+  MISSED: { label: tx('Tutmadı'), color: 'error' },
 };
 
-const pctText = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString('tr-TR')}`);
-const toInput = (kurus: number | null) => (kurus ? (kurus / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
+const pctText = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString(currentLocale())}`);
+const toInput = (kurus: number | null) => (kurus ? (kurus / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 }) : '');
 
 /** 12 TL girişini TL sayısına çevirir (boş: 0); geçersiz girişte null. */
 export function parseBudgetInputs(values: string[]): number[] | null {
@@ -126,11 +128,11 @@ function MonthCell({ m }: { m: BudgetMonth }) {
   }
   const s = STATUS[m.status];
   const tip = [
-    `Bütçe ${fmtMoney(m.budget)}`,
-    `Gerçekleşen ${fmtMoney(m.actual)} (${pctText(m.progressPct)})`,
-    m.expectedPct !== null && m.status !== 'MET' && m.status !== 'MISSED' && m.status !== 'FUTURE' ? `Bu güne kadar beklenen ${pctText(m.expectedPct)}` : null,
-    m.forecast !== null ? `Bu hızla ay sonu ${fmtMoney(m.forecast)}` : null,
-    m.lastYear ? `Geçen yıl ${fmtMoney(m.lastYear)}` : null,
+    translate('Bütçe {fmtMoney}', { fmtMoney: fmtMoney(m.budget) }),
+    translate('Gerçekleşen {fmtMoney} ({pctText})', { fmtMoney: fmtMoney(m.actual), pctText: pctText(m.progressPct) }),
+    m.expectedPct !== null && m.status !== 'MET' && m.status !== 'MISSED' && m.status !== 'FUTURE' ? translate('Bu güne kadar beklenen {pctText}', { pctText: pctText(m.expectedPct) }) : null,
+    m.forecast !== null ? translate('Bu hızla ay sonu {fmtMoney}', { fmtMoney: fmtMoney(m.forecast) }) : null,
+    m.lastYear ? translate('Geçen yıl {fmtMoney}', { fmtMoney: fmtMoney(m.lastYear) }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -140,7 +142,7 @@ function MonthCell({ m }: { m: BudgetMonth }) {
         <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {pctText(m.progressPct)}
         </Typography>
-        <Chip size="small" variant="outlined" color={s.color} label={s.label} />
+        <Chip size="small" variant="outlined" color={s.color} label={translate(s.label)} />
       </Stack>
     </Tooltip>
   );
@@ -161,9 +163,9 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
     e.preventDefault();
     setFormError(null);
     const months = parseBudgetInputs(values);
-    if (!months) return setFormError('Tutarları TL olarak girin (en çok 20 milyon TL, iki kuruş hanesi). Bütçe olmayan ayı boş bırakın.');
+    if (!months) return setFormError(translate('Tutarları TL olarak girin (en çok 20 milyon TL, iki kuruş hanesi). Bütçe olmayan ayı boş bırakın.'));
     const pct = Number(threshold);
-    if (!Number.isInteger(pct) || pct < 1 || pct > 100) return setFormError('Uyarı eşiği 1 ile 100 arasında olmalı.');
+    if (!Number.isInteger(pct) || pct < 1 || pct > 100) return setFormError(translate('Uyarı eşiği 1 ile 100 arasında olmalı.'));
     save.mutate({ months, pct }, { onSuccess: onClose });
   }
 
@@ -171,12 +173,12 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
-        {row.branchName}: {year} ciro bütçesi
+        {translate('{sube}: {year} ciro bütçesi', { sube: row.branchName, year })}
       </DialogTitle>
       <DialogContent>
         <Box component="form" id="budget-form" onSubmit={submit} noValidate>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Her ay için KDV dahil net ciro bütçesini girin. Bütçe olmayan ayı boş bırakın.
+            {translate('Her ay için KDV dahil net ciro bütçesini girin. Bütçe olmayan ayı boş bırakın.')}
           </Typography>
           {formError && (
             <Alert severity="error" sx={{ mb: 2 }}>
@@ -186,9 +188,9 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
           <ErrorAlert error={save.error} />
           {hasLastYear && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
-              <TextField size="small" type="number" label="Geçen yıla göre büyüme (%)" value={growth} onChange={(e) => setGrowth(e.target.value)} sx={{ maxWidth: 220 }} />
+              <TextField size="small" type="number" label={translate('Geçen yıla göre büyüme (%)')} value={growth} onChange={(e) => setGrowth(e.target.value)} sx={{ maxWidth: 220 }} />
               <Button size="small" onClick={() => setValues(suggestInputs(row.months.map((m) => m.lastYear), Number(growth) || 0))}>
-                Geçen yıldan öner
+                {translate('Geçen yıldan öner')}
               </Button>
             </Stack>
           )}
@@ -196,10 +198,10 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
             {MONTHS.map((m, i) => (
               <Grid key={m} size={{ xs: 6, sm: 4, md: 3 }}>
                 <TextField
-                  label={`${m} (TL)`}
+                  label={translate('{ay} (TL)', { ay: translate(m) })}
                   value={values[i]}
                   onChange={(e) => setValues((a) => a.map((v, j) => (j === i ? e.target.value : v)))}
-                  helperText={row.months[i].lastYear ? `Geçen yıl ${fmtMoney(row.months[i].lastYear)}` : ' '}
+                  helperText={row.months[i].lastYear ? translate('Geçen yıl {fmtMoney}', { fmtMoney: fmtMoney(row.months[i].lastYear) }) : ' '}
                   inputMode="decimal"
                   size="small"
                   fullWidth
@@ -209,16 +211,16 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mt: 1 }}>
             <Button size="small" onClick={() => setValues((a) => a.map(() => a[0]))} disabled={!values[0]}>
-              Ocağı her aya yaz
+              {translate('Ocağı her aya yaz')}
             </Button>
             <Typography variant="body2" sx={{ flex: 1 }}>
-              Yıl toplamı: <b>{fmtMoney(Math.round(total * 100))}</b>
+              {translate('Yıl toplamı:')} <b>{fmtMoney(Math.round(total * 100))}</b>
             </Typography>
             <TextField
               size="small"
               type="number"
-              label="Sapma uyarısı eşiği (%)"
-              helperText="Gerçekleşen, bu güne kadar beklenenin bu yüzdesinin altındaysa"
+              label={translate('Sapma uyarısı eşiği (%)')}
+              helperText={translate('Gerçekleşen, bu güne kadar beklenenin bu yüzdesinin altındaysa')}
               value={threshold}
               onChange={(e) => setThreshold(e.target.value)}
               slotProps={{ htmlInput: { min: 1, max: 100 } }}
@@ -226,14 +228,14 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
             />
           </Stack>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
-            Beklenen ilerleme, şubenin haftalık ciro hedefi varsa günlerin ağırlığıyla (ör. hafta sonu yoğun), yoksa geçen gün sayısıyla hesaplanır. Ayın ilk haftasından sonra şube geride kalırsa satışları görebilenlere ayda bir kez bildirim gider.
+            {translate('Beklenen ilerleme, şubenin haftalık ciro hedefi varsa günlerin ağırlığıyla (ör. hafta sonu yoğun), yoksa geçen gün sayısıyla hesaplanır. Ayın ilk haftasından sonra şube geride kalırsa satışları görebilenlere ayda bir kez bildirim gider.')}
           </Typography>
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button type="submit" form="budget-form" variant="contained" disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -256,24 +258,24 @@ interface ImportResult {
 }
 
 const IMPORT_STATUS: Record<ImportRow['status'], { label: string; color: 'success' | 'info' | 'default' | 'error' }> = {
-  NEW: { label: 'Yeni', color: 'success' },
-  CHANGED: { label: 'Değişecek', color: 'info' },
-  SAME: { label: 'Aynı', color: 'default' },
-  ERROR: { label: 'Hatalı', color: 'error' },
+  NEW: { label: tx('Yeni'), color: 'success' },
+  CHANGED: { label: tx('Değişecek'), color: 'info' },
+  SAME: { label: tx('Aynı'), color: 'default' },
+  ERROR: { label: tx('Hatalı'), color: 'error' },
 };
 
 /** "Oca 100.000 ₺ → 120.000 ₺" biçiminde değişen aylar. */
 export function budgetChangeText(r: ImportRow): string {
-  if (r.status === 'ERROR') return r.error ?? 'Hatalı satır';
+  if (r.status === 'ERROR') return r.error ?? translate('Hatalı satır');
   if (!r.months) return '';
   const out = r.months
     .map((v, i) => {
       const b = r.before?.[i] ?? null;
       if (b === v) return null;
-      return `${SHORT[i]} ${b ? `${fmtMoney(b)} → ` : ''}${v ? fmtMoney(v) : 'yok'}`;
+      return `${shortMonth(i)} ${b ? `${fmtMoney(b)} → ` : ''}${v ? fmtMoney(v) : translate('yok')}`;
     })
     .filter(Boolean);
-  return out.length ? out.join(' · ') : 'Değişiklik yok';
+  return out.length ? out.join(' · ') : translate('Değişiklik yok');
 }
 
 function BudgetTransfer({ year, canManage }: { year: number; canManage: boolean }) {
@@ -318,21 +320,21 @@ function BudgetTransfer({ year, canManage }: { year: number; canManage: boolean 
       await qc.invalidateQueries({ queryKey: ['sales-budgets'] });
     });
 
-  const label = 'Bütçe içe aktarma önizlemesi';
+  const label = translate('Bütçe içe aktarma önizlemesi');
   return (
     <>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         <Button size="small" startIcon={<DownloadIcon />} onClick={download} disabled={busy}>
-          Excel'e aktar
+          {translate('Excel\'e aktar')}
         </Button>
         {canManage && (
           <Button size="small" component="label" startIcon={<UploadFileIcon />} disabled={busy}>
-            Excel'den yükle
+            {translate('Excel\'den yükle')}
             <input
               hidden
               type="file"
               accept=".xlsx,.csv,.txt"
-              aria-label="Ciro bütçesi dosyası"
+              aria-label={translate('Ciro bütçesi dosyası')}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = '';
@@ -345,19 +347,19 @@ function BudgetTransfer({ year, canManage }: { year: number; canManage: boolean 
       <ErrorAlert error={error} />
       {done && (
         <Alert severity="success" onClose={() => setDone(null)} sx={{ mt: 1 }}>
-          Bütçe güncellendi: {done.created} yeni, {done.changed} değişen, {done.same} aynı şube.
+          {translate('Bütçe güncellendi: {yeni} yeni, {degisen} değişen, {ayni} aynı şube.', { yeni: done.created, degisen: done.changed, ayni: done.same })}
         </Alert>
       )}
       {preview && file && (
         <Dialog open fullWidth maxWidth="md" onClose={() => setPreview(null)}>
-          <DialogTitle>{year} ciro bütçesini içe aktar</DialogTitle>
+          <DialogTitle>{translate('{year} ciro bütçesini içe aktar', { year })}</DialogTitle>
           <DialogContent>
             <Typography sx={{ mb: 1.5 }}>
-              <b>{file.name}</b>: {preview.summary.created} yeni, {preview.summary.changed} değişecek, {preview.summary.same} aynı, {preview.summary.errors} hatalı satır.
+              <b>{file.name}</b>: {translate('{yeni} yeni, {degisecek} değişecek, {ayni} aynı, {hatali} hatalı satır.', { yeni: preview.summary.created, degisecek: preview.summary.changed, ayni: preview.summary.same, hatali: preview.summary.errors })}
             </Typography>
             {preview.summary.errors > 0 && (
               <Alert severity="warning" sx={{ mb: 1.5 }}>
-                Hatalı satırlar düzeltilmeden hiçbir bütçe değişmez. Dosyayı düzeltip yeniden yükleyin.
+                {translate('Hatalı satırlar düzeltilmeden hiçbir bütçe değişmez. Dosyayı düzeltip yeniden yükleyin.')}
               </Alert>
             )}
             <ResponsiveTable
@@ -365,21 +367,21 @@ function BudgetTransfer({ year, canManage }: { year: number; canManage: boolean 
               rows={preview.rows}
               rowKey={(r) => String(r.row)}
               card={(r) => ({
-                title: r.branchName ?? `Satır ${r.row}`,
-                badge: <Chip size="small" label={IMPORT_STATUS[r.status].label} color={IMPORT_STATUS[r.status].color} />,
+                title: r.branchName ?? translate('Satır {row}', { row: r.row }),
+                badge: <Chip size="small" label={translate(IMPORT_STATUS[r.status].label)} color={IMPORT_STATUS[r.status].color} />,
                 fields: [
-                  { label: 'Satır', value: r.row },
-                  { label: r.status === 'ERROR' ? 'Hata' : 'Değişiklik', value: budgetChangeText(r) },
+                  { label: translate('Satır'), value: r.row },
+                  { label: r.status === 'ERROR' ? translate('Hata') : translate('Değişiklik'), value: budgetChangeText(r) },
                 ],
               })}
             >
               <Table size="small" aria-label={label}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Satır</TableCell>
-                    <TableCell>Şube</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell>Değişiklik</TableCell>
+                    <TableCell>{translate('Satır')}</TableCell>
+                    <TableCell>{translate('Şube')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell>{translate('Değişiklik')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -388,7 +390,7 @@ function BudgetTransfer({ year, canManage }: { year: number; canManage: boolean 
                       <TableCell>{r.row}</TableCell>
                       <TableCell>{r.branchName ?? '–'}</TableCell>
                       <TableCell>
-                        <Chip size="small" label={IMPORT_STATUS[r.status].label} color={IMPORT_STATUS[r.status].color} />
+                        <Chip size="small" label={translate(IMPORT_STATUS[r.status].label)} color={IMPORT_STATUS[r.status].color} />
                       </TableCell>
                       <TableCell>{budgetChangeText(r)}</TableCell>
                     </TableRow>
@@ -398,9 +400,9 @@ function BudgetTransfer({ year, canManage }: { year: number; canManage: boolean 
             </ResponsiveTable>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setPreview(null)}>Vazgeç</Button>
+            <Button onClick={() => setPreview(null)}>{translate('Vazgeç')}</Button>
             <Button variant="contained" onClick={apply} disabled={busy || preview.summary.errors > 0 || preview.summary.created + preview.summary.changed === 0}>
-              Uygula
+              {translate('Uygula')}
             </Button>
           </DialogActions>
         </Dialog>
@@ -432,14 +434,14 @@ export function SalesBudgets() {
   const rows = d?.branches ?? [];
   const multiBusiness = new Set(rows.map((r) => r.businessId)).size > 1;
   const nameOf = (r: BudgetBranch) => (multiBusiness ? `${r.businessName} · ${r.branchName}` : r.branchName);
-  const label = `${year} ciro bütçesi`;
+  const label = translate('{year} ciro bütçesi', { year });
 
   return (
-    <Box component="section" id="ciro-butcesi" aria-label="Aylık ciro bütçesi" sx={{ mt: 3 }} data-tour="ciro-butcesi">
+    <Box component="section" id="ciro-butcesi" aria-label={translate('Aylık ciro bütçesi')} sx={{ mt: 3 }} data-tour="ciro-butcesi">
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
         <Stack direction="row" spacing={1.5} alignItems="center">
-          <Typography variant="h6">Aylık ciro bütçesi</Typography>
-          <TextField select size="small" label="Yıl" value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 100 }}>
+          <Typography variant="h6">{translate('Aylık ciro bütçesi')}</Typography>
+          <TextField select size="small" label={translate('Yıl')} value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 100 }}>
             {years.map((y) => (
               <MenuItem key={y} value={y}>
                 {y}
@@ -449,48 +451,48 @@ export function SalesBudgets() {
         </Stack>
         {d && <BudgetTransfer year={year} canManage={d.canManage} />}
       </Stack>
-      {q.isPending && <Loading label="Ciro bütçesi yükleniyor" />}
+      {q.isPending && <Loading label={translate('Ciro bütçesi yükleniyor')} />}
       <ErrorAlert error={q.error} />
       {d && (
         <>
           <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Yıl bütçesi" value={d.total.budget ? fmtMoney(d.total.budget) : '–'} />
+              <StatTile label={translate('Yıl bütçesi')} value={d.total.budget ? fmtMoney(d.total.budget) : '–'} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Gerçekleşen" value={fmtMoney(d.total.actual)} />
+              <StatTile label={translate('Gerçekleşen')} value={fmtMoney(d.total.actual)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="İlerleme" value={pctText(d.total.progressPct)} note="Gerçekleşen / yıl bütçesi" />
+              <StatTile label={translate('İlerleme')} value={pctText(d.total.progressPct)} note={translate('Gerçekleşen / yıl bütçesi')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Geride kalan şube" value={String(d.total.behind)} trend={d.total.behind ? 'bad' : 'neutral'} note="Bu ay beklenenin eşiği altında" />
+              <StatTile label={translate('Geride kalan şube')} value={String(d.total.behind)} trend={d.total.behind ? 'bad' : 'neutral'} note={translate('Bu ay beklenenin eşiği altında')} />
             </Grid>
           </Grid>
           {d.total.budget === 0 && (
             <Alert severity="info" sx={{ mb: 1.5 }}>
-              {year} için bütçe girilmemiş. {d.canManage ? 'Şubenin satırındaki "Bütçe gir" ile ya da Excel dosyasıyla girebilirsiniz; geçen yılın satışından büyüme oranıyla önerilebilir.' : 'Bütçeyi satış yöneticisi girer.'}
+              {translate('{year} için bütçe girilmemiş.', { year })}{' '}{d.canManage ? translate('Şubenin satırındaki "Bütçe gir" ile ya da Excel dosyasıyla girebilirsiniz; geçen yılın satışından büyüme oranıyla önerilebilir.') : translate('Bütçeyi satış yöneticisi girer.')}
             </Alert>
           )}
           <ResponsiveTable
             label={label}
             rows={rows}
             rowKey={(r) => r.branchId}
-            empty="Görebildiğiniz şube yok."
+            empty={translate('Görebildiğiniz şube yok.')}
             card={(r) => ({
               title: nameOf(r),
               badge: <Chip size="small" variant="outlined" label={pctText(r.year.progressPct)} />,
               fields: [
-                { label: 'Yıl bütçesi', value: r.year.budget ? fmtMoney(r.year.budget) : '–' },
-                { label: 'Gerçekleşen', value: fmtMoney(r.year.actual) },
-                { label: 'Geçen yıla göre', value: pctText(r.year.changeVsLastYear) },
+                { label: translate('Yıl bütçesi'), value: r.year.budget ? fmtMoney(r.year.budget) : '–' },
+                { label: translate('Gerçekleşen'), value: fmtMoney(r.year.actual) },
+                { label: translate('Geçen yıla göre'), value: pctText(r.year.changeVsLastYear) },
                 ...r.months
                   .filter((m) => m.budget !== null)
-                  .map((m) => ({ label: MONTHS[m.month - 1], value: `${fmtMoney(m.actual)} / ${fmtMoney(m.budget!)} · ${pctText(m.progressPct)} · ${STATUS[m.status].label}` })),
+                  .map((m) => ({ label: translate(MONTHS[m.month - 1]), value: `${fmtMoney(m.actual)} / ${fmtMoney(m.budget!)} · ${pctText(m.progressPct)} · ${translate(STATUS[m.status].label)}` })),
               ],
               actions: r.canManage ? (
                 <Button size="small" onClick={() => setEditing(r)}>
-                  {r.year.budget ? 'Düzenle' : 'Bütçe gir'}
+                  {r.year.budget ? translate('Düzenle') : translate('Bütçe gir')}
                 </Button>
               ) : undefined,
             })}
@@ -499,13 +501,13 @@ export function SalesBudgets() {
               <Table size="small" aria-label={label}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Şube</TableCell>
-                    {SHORT.map((m) => (
+                    <TableCell>{translate('Şube')}</TableCell>
+                    {SHORT.map((m, i) => (
                       <TableCell key={m} align="right">
-                        {m}
+                        {shortMonth(i)}
                       </TableCell>
                     ))}
-                    <TableCell align="right">Yıl</TableCell>
+                    <TableCell align="right">{translate('Yıl')}</TableCell>
                     <TableCell align="right" />
                   </TableRow>
                 </TableHead>
@@ -521,13 +523,13 @@ export function SalesBudgets() {
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         <Typography variant="body2">{fmtMoney(r.year.actual)}</Typography>
                         <Typography variant="caption" color="text.secondary" component="div">
-                          {r.year.budget ? `${pctText(r.year.progressPct)} / ${fmtMoney(r.year.budget)}` : 'Bütçe yok'}
+                          {r.year.budget ? `${pctText(r.year.progressPct)} / ${fmtMoney(r.year.budget)}` : translate('Bütçe yok')}
                         </Typography>
                       </TableCell>
                       <TableCell align="right">
                         {r.canManage && (
                           <Button size="small" onClick={() => setEditing(r)}>
-                            {r.year.budget ? 'Düzenle' : 'Bütçe gir'}
+                            {r.year.budget ? translate('Düzenle') : translate('Bütçe gir')}
                           </Button>
                         )}
                       </TableCell>
@@ -535,7 +537,7 @@ export function SalesBudgets() {
                   ))}
                   {rows.length > 1 && (
                     <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Toplam</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>{translate('Toplam')}</TableCell>
                       {d.totals.map((t) => (
                         <TableCell key={t.month} align="right" sx={{ fontWeight: 600 }}>
                           {t.budget ? pctText(t.progressPct) : '–'}

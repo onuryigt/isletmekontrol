@@ -9,6 +9,7 @@ import { ErrorAlert } from '../../components/common';
 import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { SectionCard, StatusBadge } from '../../components/ui';
 import { useAccountMutation, useAccountQuery } from '../../lib/queries';
+import { t } from '../../i18n';
 
 export interface RoleTwoFactor {
   roleId: string;
@@ -26,34 +27,34 @@ export function RoleTwoFactorSection() {
   const toggle = (r: RoleTwoFactor) => (
     <FormControlLabel
       control={<Switch checked={r.required} disabled={set.isPending} onChange={(e) => set.mutate({ roleId: r.roleId, required: e.target.checked })} />}
-      label={`${r.name}: zorunlu`}
+      label={t('{name}: zorunlu', { name: r.name })}
       sx={{ m: 0 }}
     />
   );
   const usage = (r: RoleTwoFactor) =>
-    r.members === 0 ? 'Kimse yok' : r.required && r.enabled < r.members ? <StatusBadge status="behind" label={`${r.enabled}/${r.members} açtı, ${r.members - r.enabled} kişi giremiyor`} /> : `${r.enabled}/${r.members} kişi açtı`;
+    r.members === 0 ? t('Kimse yok') : r.required && r.enabled < r.members ? <StatusBadge status="behind" label={t('{enabled}/{members} açtı, {kalan} kişi giremiyor', { enabled: r.enabled, members: r.members, kalan: r.members - r.enabled })} /> : t('{enabled}/{members} kişi açtı', { enabled: r.enabled, members: r.members });
 
   return (
     <SectionCard
-      title="İki adımlı doğrulama"
-      subtitle="Zorunlu kıldığınız roldeki kişiler, telefonlarındaki doğrulayıcı uygulamayla iki adımlı doğrulamayı açmadan bu hesaba giremez. Kendi rolünüz için zorunlu kılmadan önce kendiniz açın (Hesabım > Güvenlik)."
+      title={t('İki adımlı doğrulama')}
+      subtitle={t('Zorunlu kıldığınız roldeki kişiler, telefonlarındaki doğrulayıcı uygulamayla iki adımlı doğrulamayı açmadan bu hesaba giremez. Kendi rolünüz için zorunlu kılmadan önce kendiniz açın (Hesabım > Güvenlik).')}
     >
       <ErrorAlert error={set.error} />
       <ResponsiveTable
-        label="Rollere göre iki adımlı doğrulama"
+        label={t('Rollere göre iki adımlı doğrulama')}
         rows={list}
         rowKey={(r) => r.roleId}
         loading={rows.isPending}
         error={rows.error}
-        card={(r) => ({ title: r.name, fields: [{ label: 'Kullanım', value: usage(r) }], actions: toggle(r) })}
+        card={(r) => ({ title: r.name, fields: [{ label: t('Kullanım'), value: usage(r) }], actions: toggle(r) })}
       >
         <TableContainer>
-          <Table size="small" aria-label="Rollere göre iki adımlı doğrulama">
+          <Table size="small" aria-label={t('Rollere göre iki adımlı doğrulama')}>
             <TableHead>
               <TableRow>
-                <TableCell>Rol</TableCell>
-                <TableCell>Kullanım</TableCell>
-                <TableCell align="right">Zorunlu</TableCell>
+                <TableCell>{t('Rol')}</TableCell>
+                <TableCell>{t('Kullanım')}</TableCell>
+                <TableCell align="right">{t('Zorunlu')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -66,7 +67,7 @@ export function RoleTwoFactorSection() {
                       checked={r.required}
                       disabled={set.isPending}
                       onChange={(e) => set.mutate({ roleId: r.roleId, required: e.target.checked })}
-                      slotProps={{ input: { 'aria-label': `${r.name} için zorunlu` } }}
+                      slotProps={{ input: { 'aria-label': t('{name} için zorunlu', { name: r.name }) } }}
                     />
                   </TableCell>
                 </TableRow>
