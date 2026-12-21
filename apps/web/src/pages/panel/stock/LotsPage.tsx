@@ -495,7 +495,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
             </Typography>
             <Typography variant="body2" color="text.secondary">
               {translate('Açan:')}{' '}{r.openedByName} · {fmtDateTime(r.openedAt)}{' '}{translate('· Sorumlu:')}{' '}{r.responsibleName}
-              {r.closedAt && ` · Kapatan: ${r.closedByName} · ${fmtDateTime(r.closedAt)}`}
+              {r.closedAt && translate(' · Kapatan: {kisi} · {zaman}', { kisi: r.closedByName ?? '', zaman: fmtDateTime(r.closedAt) })}
             </Typography>
             {r.dispositionLabel && (
               <Alert severity="success">
@@ -669,7 +669,7 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           card={(r) => ({
             label: translate('{name} geri çağırması', { name: r.product.name }),
             title: r.product.name,
-            subtitle: `Parti ${r.lotNo} · ${r.lotCount} depo · ${r.sourceLabel}`,
+            subtitle: `${translate('Parti {parti} · {n} depo', { parti: r.lotNo, n: r.lotCount })} · ${r.sourceLabel}`,
             amount: r.remaining === null ? '–' : `${fmtQty(r.remaining)} ${r.product.unit}`,
             amountLabel: translate('Kalan'),
             badge: <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (r.dispositionLabel ?? translate('Kapandı'))} />,

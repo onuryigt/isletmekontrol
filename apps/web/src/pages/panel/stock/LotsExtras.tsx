@@ -16,7 +16,7 @@ import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
 import { fmtDay, type Lot, type LotDetail, type LotList, type LotState, type RecallDetail } from '../../../lib/stock-lots';
-import { t, tx } from '../../../i18n';
+import { currentLocale, t, tx } from '../../../i18n';
 import { BOLD_MARK, withBold } from './common';
 
 // ---------------------------------------------------------------------------
@@ -87,7 +87,7 @@ export const QUARANTINE_OPTION = { key: 'QUARANTINE' as const, label: tx('Karant
 const DOC_TYPES = 'application/pdf,image/jpeg,image/png,image/webp';
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
-export const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024)).toLocaleString('tr-TR')} KB`);
+export const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024)).toLocaleString(currentLocale())} KB`);
 
 // ---------------------------------------------------------------------------
 // Karantina
@@ -221,7 +221,7 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
   const remove = useAccountMutation((a, docId: string) => a.delete(`/stock/recalls/${recallId}/documents/${docId}`), LOTS_INVALIDATE);
   const pick = (file: File | undefined) => {
     if (!file) return;
-    if (file.size > MAX_DOC_BYTES) return setError('Belge en fazla 10 MB olabilir.');
+    if (file.size > MAX_DOC_BYTES) return setError(t('Belge en fazla 10 MB olabilir.'));
     setError(null);
     upload.mutate(file);
   };

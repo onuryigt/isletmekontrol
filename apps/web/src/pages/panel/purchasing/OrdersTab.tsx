@@ -46,7 +46,7 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
     },
     {
       id: 'status',
-      header: 'Durum',
+      header: t('Durum'),
       primary: true,
       cell: (o) => (
         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
@@ -58,10 +58,10 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
     },
     { id: 'supplier', header: t('Tedarikçi'), cell: (o) => o.supplier.name },
     { id: 'date', header: t('Sipariş tarihi'), cell: (o) => fmtDate(o.orderDate) },
-    { id: 'expected', header: 'Beklenen teslim', cell: (o) => (o.expectedDate ? fmtDate(o.expectedDate) : '–') },
-    { id: 'warehouse', header: 'Teslim yeri', cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
+    { id: 'expected', header: t('Beklenen teslim'), cell: (o) => (o.expectedDate ? fmtDate(o.expectedDate) : '–') },
+    { id: 'warehouse', header: t('Teslim yeri'), cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
     ...(prices ? [{ id: 'total', header: t('Tutar (KDV hariç)'), align: 'right' as const, cell: (o: PurchaseOrder) => (o.totalAmount === null ? '–' : fmtMoney(o.totalAmount)) }] : []),
-    { id: 'invoice', header: 'Fatura', cell: (o) => (o.matches.length ? o.matches.map((m) => m.documentNo).join(', ') : '–') },
+    { id: 'invoice', header: t('Fatura'), cell: (o) => (o.matches.length ? o.matches.map((m) => m.documentNo).join(', ') : '–') },
   ];
 
   const counts = q.data?.counts;
@@ -103,9 +103,9 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
       {counts && (
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Sipariş sayaçları')}>
           {chip('OPEN', t('Açık'), counts.open)}
-          {chip('OVERDUE', 'Geciken', counts.overdue, 'error')}
+          {chip('OVERDUE', t('Geciken'), counts.overdue, 'error')}
           {chip('UNMATCHED', t('Faturası eşlenmemiş'), counts.unmatched, 'warning')}
-          {chip('DRAFT', 'Taslak', counts.drafts)}
+          {chip('DRAFT', t('Taslak'), counts.drafts)}
         </Stack>
       )}
       {q.isPending ? (

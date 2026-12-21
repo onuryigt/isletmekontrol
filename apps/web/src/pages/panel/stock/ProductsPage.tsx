@@ -94,7 +94,7 @@ function BarcodeInput({ value, onChange }: { value: string[]; onChange(v: string
     const code = raw.replace(/\s+/g, '');
     if (!code) return;
     if (!/^[\x21-\x7e]{3,64}$/.test(code)) return setError(translate('Barkod 3 ile 64 karakter arasında olmalı ve Türkçe harf içermemeli.'));
-    if (value.includes(code)) return setError('Bu barkod zaten ekli.');
+    if (value.includes(code)) return setError(translate('Bu barkod zaten ekli.'));
     if (value.length >= MAX_BARCODES) return setError(translate('Bir ürüne en çok {MAX_BARCODES} barkod eklenebilir.', { MAX_BARCODES }));
     setError(null);
     onChange([...value, code]);

@@ -119,7 +119,7 @@ function TransferLink({ transfer }: { transfer: NonNullable<RequestView['transfe
   return (
     <Link component={RouterLink} to={`${STOCK2_PATHS.transfers}?ara=${encodeURIComponent(transfer.documentNo)}`} aria-label={translate('Transfer {documentNo} ayrıntısı', { documentNo: transfer.documentNo })}>
       {transfer.documentNo}
-      {transfer.hasDifference ? ' (teslimde fark var)' : ''}
+      {transfer.hasDifference ? translate(' (teslimde fark var)') : ''}
     </Link>
   );
 }
@@ -376,7 +376,7 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
     for (const l of request.lines) {
       const q = parseQty(values[l.id] ?? '');
       if (q === null || q < 0) return setError(translate('{productName}: onaylanan miktarı sıfır ya da daha büyük bir sayı olarak girin.', { productName: l.productName }));
-      if (q > l.quantity) return setError(`${l.productName}: onaylanan miktar istenenden fazla olamaz.`);
+      if (q > l.quantity) return setError(translate('{urun}: onaylanan miktar istenenden fazla olamaz.', { urun: l.productName }));
       if (q !== l.quantity) changed = true;
       lines.push({ lineId: l.id, approvedQuantity: q });
     }
@@ -747,8 +747,12 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
             )}
             {r.decidedAt && (
               <Alert severity={r.status === 'REJECTED' ? 'warning' : 'info'}>
-                {r.decidedByName} {fmtDateTime(r.decidedAt)} {r.status === 'REJECTED' ? 'reddetti' : r.status === 'CANCELLED' ? translate('geri çekti') : 'karar verdi'}.
-                {r.decisionNote ? ` ${r.status === 'REJECTED' ? translate('Gerekçe') : 'Not'}: ${r.decisionNote}` : ''}
+                {r.status === 'REJECTED'
+                  ? translate('{kisi} {zaman} reddetti.', { kisi: r.decidedByName ?? '', zaman: fmtDateTime(r.decidedAt) })
+                  : r.status === 'CANCELLED'
+                    ? translate('{kisi} {zaman} geri çekti.', { kisi: r.decidedByName ?? '', zaman: fmtDateTime(r.decidedAt) })
+                    : translate('{kisi} {zaman} karar verdi.', { kisi: r.decidedByName ?? '', zaman: fmtDateTime(r.decidedAt) })}
+                {r.decisionNote ? ` ${r.status === 'REJECTED' ? translate('Gerekçe') : translate('Not')}: ${r.decisionNote}` : ''}
               </Alert>
             )}
             {r.mergedIntoId && (
@@ -982,7 +986,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {fmtDate(r.createdAt.slice(0, 10))} · {translate('{n} ürün', { n: r.lineCount })}
-                        {r.neededDate ? ` · istenen ${fmtDate(r.neededDate)}` : ''}
+                        {r.neededDate ? translate(' · istenen {tarih}', { tarih: fmtDate(r.neededDate) }) : ''}
                         {r.transfer ? ` · ${r.transfer.documentNo}` : ''}
                       </Typography>
                     </CardActionArea>

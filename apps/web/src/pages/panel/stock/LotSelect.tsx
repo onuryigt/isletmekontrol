@@ -5,14 +5,14 @@ import { fmtQty } from '../../../lib/stock';
 import { expiryText, fmtDay, useLots } from '../../../lib/stock-lots';
 import { t } from '../../../i18n';
 
-export function LotSelect({ warehouseId, productId, value, onChange, label = 'Parti', ariaLabel }: { warehouseId: string; productId: string; value: string; onChange(id: string): void; label?: string; ariaLabel?: string }) {
+export function LotSelect({ warehouseId, productId, value, onChange, label, ariaLabel }: { warehouseId: string; productId: string; value: string; onChange(id: string): void; label?: string; ariaLabel?: string }) {
   const lots = useLots({ warehouseId, productId, state: 'ACTIVE' }, !!warehouseId && !!productId);
   const items = lots.data?.items ?? [];
   return (
     <TextField
       select
       size="small"
-      label={label}
+      label={label ?? t('Parti')}
       value={items.some((l) => l.id === value) ? value : ''}
       onChange={(e) => onChange(e.target.value)}
       disabled={lots.isPending}
@@ -23,7 +23,7 @@ export function LotSelect({ warehouseId, productId, value, onChange, label = 'Pa
       {items.map((l) => (
         <MenuItem key={l.id} value={l.id}>
           {t('{parti} · SKT {tarih}', { parti: l.lotNo, tarih: fmtDay(l.expiryDate) })} · {fmtQty(l.remaining)} {l.product.unit}
-          {l.recalled ? t(' · geri çağrıldı') : l.expiryState === 'EXPIRED' || l.expiryState === 'SOON' ? ` · ${expiryText(l).label}` : ''}
+          {l.recalled ? t(' · geri çağrıldı') : l.expiryState === 'EXPIRED' || l.expiryState === 'SOON' ? ` · ${t(expiryText(l).label)}` : ''}
         </MenuItem>
       ))}
     </TextField>

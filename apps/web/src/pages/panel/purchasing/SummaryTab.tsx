@@ -59,12 +59,12 @@ export function SummaryTab({ ctx }: { ctx: PurchasingCtx }) {
   return (
     <Stack spacing={3}>
       <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', md: 'repeat(6, 1fr)' } }}>
-        <Tile label={translate('Açık siparişler')} value={s.openOrders} note="Teslim bekleyen" onClick={to('siparisler', { durum: 'OPEN' })} />
+        <Tile label={translate('Açık siparişler')} value={s.openOrders} note={translate('Teslim bekleyen')} onClick={to('siparisler', { durum: 'OPEN' })} />
         <Tile label={translate('Geciken siparişler')} value={s.overdueOrders} tone="error" note={translate('Beklenen gün geçti')} onClick={to('siparisler', { durum: 'OVERDUE' })} />
         <Tile label={translate('Faturası eşlenmemiş')} value={s.unmatchedOrders} tone="warning" note={translate('Teslim alındı, fatura yok')} onClick={to('siparisler', { durum: 'UNMATCHED' })} />
         <Tile label={translate('Onay bekleyen talepler')} value={s.pendingRequests} tone="warning" onClick={to('talepler', { talep: 'SUBMITTED' })} />
         <Tile label={translate('Siparişe dönüşecek talepler')} value={s.approvedRequests} note={translate('Onaylı talepler')} onClick={to('talepler', { talep: 'APPROVED' })} />
-        <Tile label={translate('Taslak siparişler')} value={s.draftOrders} note="Onay bekliyor" onClick={to('siparisler', { durum: 'DRAFT' })} />
+        <Tile label={translate('Taslak siparişler')} value={s.draftOrders} note={translate('Onay bekliyor')} onClick={to('siparisler', { durum: 'DRAFT' })} />
       </Box>
       {s.orderedAmount !== null && (
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>

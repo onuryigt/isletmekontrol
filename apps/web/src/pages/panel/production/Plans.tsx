@@ -187,7 +187,7 @@ function PlanFormDialog({ scope, plan, onClose }: { scope: StockScope; plan?: Pl
   );
   const submit = () => {
     if (!warehouseId) return setError(translate('Planın deposunu seçin.'));
-    if (!name.trim()) return setError('Plana ad verin.');
+    if (!name.trim()) return setError(translate('Plana ad verin.'));
     if (!start || !end) return setError(translate('Başlangıç ve bitiş gününü seçin.'));
     if (end < start) return setError(translate('Bitiş günü başlangıçtan önce olamaz.'));
     setError(null);
@@ -267,7 +267,7 @@ function PlanView({ id, scope, onBack }: { id: string; scope: StockScope; onBack
               </Stack>
               <Typography variant="body2" color="text.secondary">
                 {d.plan.branch.name} · {d.plan.warehouse.name} · {fmtDate(d.plan.startDate)} – {fmtDate(d.plan.endDate)}
-                {d.plan.lockedByName ? ` · Kilitleyen: ${d.plan.lockedByName}` : ''}
+                {d.plan.lockedByName ? translate(' · Kilitleyen: {kisi}', { kisi: d.plan.lockedByName }) : ''}
               </Typography>
               {d.plan.note && <Typography variant="body2">{d.plan.note}</Typography>}
             </Box>
@@ -495,7 +495,7 @@ function ItemsSection({ d, onOpenOrder }: { d: PlanDetail; onOpenOrder(id: strin
                   <TableCell sx={sticky}>
                     {i.recipeName}
                     <Typography variant="caption" color="text.secondary" display="block" sx={{ display: { sm: 'none' } }}>
-                      {i.lineName ?? 'Hat yok'}
+                      {i.lineName ?? translate('Hat yok')}
                     </Typography>
                   </TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(i.plannedDate)}</TableCell>
@@ -505,7 +505,7 @@ function ItemsSection({ d, onOpenOrder }: { d: PlanDetail; onOpenOrder(id: strin
                       {translate('{n} sefer', { n: i.batches })}
                     </Typography>
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{i.lineName ?? 'Hat yok'}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{i.lineName ?? translate('Hat yok')}</TableCell>
                   <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
                     {i.minutes === null ? translate('Süre girilmemiş') : fmtMinutes(i.minutes)}{i.stepCount > 0 ? translate(' · {n} adım', { n: i.stepCount }) : ''}
                   </TableCell>

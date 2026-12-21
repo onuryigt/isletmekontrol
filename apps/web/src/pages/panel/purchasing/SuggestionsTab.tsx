@@ -46,12 +46,12 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
           </Stack>
           <Box component="dl" sx={{ m: 0, mt: 0.5, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' } }}>
             {[
-              ['Mevcut', `${fmtQty(i.stock)} ${u}`],
-              ['Yolda', `${fmtQty(i.incoming)} ${u}`],
-              ...(i.requested ? [['Talep bekliyor', `${fmtQty(i.requested)} ${u}`]] : []),
+              [t('Mevcut'), `${fmtQty(i.stock)} ${u}`],
+              [t('Yolda'), `${fmtQty(i.incoming)} ${u}`],
+              ...(i.requested ? [[t('Talep bekliyor'), `${fmtQty(i.requested)} ${u}`]] : []),
               [t('Günlük tüketim'), `${fmtQty(i.dailyUse)} ${u}`],
               [t('Teslim günü'), fmtDate(i.deliveryDate)],
-              ...(i.estimatedAmount !== null ? [['Tahmini tutar', fmtMoney(qty !== null && i.unitCost !== null ? Math.round(i.unitCost * qty) : i.estimatedAmount)]] : []),
+              ...(i.estimatedAmount !== null ? [[t('Tahmini tutar'), fmtMoney(qty !== null && i.unitCost !== null ? Math.round(i.unitCost * qty) : i.estimatedAmount)]] : []),
             ].map(([k, v]) => (
               <Box key={k}>
                 <Typography component="dt" variant="caption" color="text.secondary">
@@ -82,7 +82,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
               />
             )}
             <Button size="small" onClick={() => setWhy((v) => !v)} aria-expanded={why} aria-controls={`neden-${i.product.id}`}>
-              {why ? t('Gerekçeyi gizle') : 'Neden?'}
+              {why ? t('Gerekçeyi gizle') : t('Neden?')}
             </Button>
           </Stack>
           <Collapse in={why} unmountOnExit>
@@ -225,8 +225,8 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       {t('{n} ürün', { n: g.count })}
-                      {g.deliveryDate ? ` · ilk teslim ${fmtDate(g.deliveryDate)}` : ''}
-                      {g.amount !== null ? ` · tahmini ${fmtMoney(g.amount)}` : ''}
+                      {g.deliveryDate ? t(' · ilk teslim {tarih}', { tarih: fmtDate(g.deliveryDate) }) : ''}
+                      {g.amount !== null ? t(' · tahmini {tutar}', { tutar: fmtMoney(g.amount) }) : ''}
                       {g.minOrderAmount !== null ? t(' · en az sipariş {tutar}', { tutar: fmtMoney(g.minOrderAmount) }) : ''}
                     </Typography>
                   </Box>

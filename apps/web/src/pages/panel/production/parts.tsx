@@ -71,8 +71,8 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') 
       </TableContainer>
       <Typography variant="body2" color="text.secondary">
         {translate('{n} sefer üretim', { n: data.batches })}
-        {data.totalCost !== null && ` · Tahmini maliyet ${fmtMoney(data.totalCost)}`}
-        {data.unitCost !== null && ` (birimi ${fmtMoney(data.unitCost)})`}
+        {data.totalCost !== null && translate(' · Tahmini maliyet {tutar}', { tutar: fmtMoney(data.totalCost) })}
+        {data.unitCost !== null && translate(' (birimi {tutar})', { tutar: fmtMoney(data.unitCost) })}
         {data.totalCost !== null && data.costIncomplete && translate(' · bazı malzemelerin maliyeti bilinmiyor')}
       </Typography>
     </Stack>

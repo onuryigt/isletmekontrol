@@ -163,7 +163,7 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
                 <StatTile label={translate('Zayi')} value={fmtMoney(d.total.wasteValue)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={translate('Sayım farkı')} value={fmtMoney(d.total.countValue)} note="Eksik pozitif, fazla negatif" />
+                <StatTile label={translate('Sayım farkı')} value={fmtMoney(d.total.countValue)} note={translate('Eksik pozitif, fazla negatif')} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
                 <StatTile label={translate('Sapma')} value={d.total.deviation === null ? '–' : `%${d.total.deviation}`} note={translate('Sayım farkı / reçeteden')} />

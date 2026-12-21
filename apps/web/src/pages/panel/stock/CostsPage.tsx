@@ -13,9 +13,9 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
-import { t } from '../../../i18n';
+import { currentLocale, t } from '../../../i18n';
 
-const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString('tr-TR')}`);
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString(currentLocale())}`);
 
 function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
   if (lines.length === 0) return <Typography variant="body2" color="text.secondary">{t('Bu reçetede malzeme yok.')}</Typography>;
@@ -90,14 +90,14 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
         {detail.isPending && <Loading rows={3} />}
         {d && (
           <Stack spacing={2}>
-            <StatTile label={t('Ürün tipi')} value={d.kind === 'SEMI' ? 'Yarı mamul' : 'Menü ürünü'}
-              note={d.kind === 'SEMI' ? `Verim ${fmtQty(d.yieldQuantity)} ${d.yieldUnit ?? ''}` : d.category ?? undefined} />
+            <StatTile label={t('Ürün tipi')} value={d.kind === 'SEMI' ? t('Yarı mamul') : t('Menü ürünü')}
+              note={d.kind === 'SEMI' ? t('Verim {miktar}', { miktar: `${fmtQty(d.yieldQuantity)} ${d.yieldUnit ?? ''}`.trim() }) : d.category ?? undefined} />
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, sm: 3 }}>
                 <StatTile label={t('Maliyet')} value={fmtMoney(d.cost)} note={d.costMax !== d.costMin ? `${fmtMoney(d.costMin)} – ${fmtMoney(d.costMax)}` : undefined} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={t('Satış fiyatı')} value={d.salePrice === null ? '–' : fmtMoney(d.salePrice)} note={d.salePriceSource === 'POS' ? 'Kasadaki son fiyat' : d.salePriceSource === 'RECIPE' ? t('Reçetede girilen') : undefined} />
+                <StatTile label={t('Satış fiyatı')} value={d.salePrice === null ? '–' : fmtMoney(d.salePrice)} note={d.salePriceSource === 'POS' ? t('Kasadaki son fiyat') : d.salePriceSource === 'RECIPE' ? t('Reçetede girilen') : undefined} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
                 <StatTile label={t('Brüt kâr')} value={d.grossProfit === null ? '–' : fmtMoney(d.grossProfit)} />
@@ -125,7 +125,7 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
                         {o.name}
                         {o.isDefault ? t(' · varsayılan') : ''} · {fmtMoney(o.cost)}
-                        {o.extraPrice ? ` · ek fiyat ${fmtMoney(o.extraPrice)}` : ''}
+                        {o.extraPrice ? t(' · ek fiyat {tutar}', { tutar: fmtMoney(o.extraPrice) }) : ''}
                       </Typography>
                       <LinesTable lines={o.lines} label={`${g.name}: ${o.name}`} />
                     </Box>
@@ -290,7 +290,7 @@ export function StockCostsPage() {
                         {r.name}
                         <Typography variant="caption" color="text.secondary" display="block">
                           {r.kind === 'SEMI' ? t('Yarı mamul · {miktar} {deger} verim', { miktar: fmtQty(r.yieldQuantity), deger: r.yieldUnit ?? '' }) : (r.category ?? t('Menü ürünü'))}
-                          {r.incomplete ? ' · eksik fiyat' : ''}
+                          {r.incomplete ? t(' · eksik fiyat') : ''}
                         </Typography>
                         {r.costJump && <StatusBadge status="critical" label={t('Maliyet %{oran} arttı', { oran: r.costChangePct ?? '' })} />}
                       </TableCell>

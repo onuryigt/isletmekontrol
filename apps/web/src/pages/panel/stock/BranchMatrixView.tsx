@@ -21,7 +21,7 @@ const COLOR: Record<MatrixCell['status'], string | undefined> = { CRITICAL: 'err
 
 function cellLabel(row: MatrixRow, branch: string, c: MatrixCell) {
   const u = row.unit.abbreviation;
-  const parts = [`${row.name}, ${branch}: ${c.status === 'NONE' ? 'hareket yok' : showQty(c.quantity, row.unit, row.displayUnit)}`, STATUS_TEXT[c.status]];
+  const parts = [`${row.name}, ${branch}: ${c.status === 'NONE' ? t('hareket yok') : showQty(c.quantity, row.unit, row.displayUnit)}`, t(STATUS_TEXT[c.status])];
   if (c.criticalLevel !== null) parts.push(`kritik ${fmtQty(c.criticalLevel)} ${u}`);
   if (c.maxLevel !== null) parts.push(`azami ${fmtQty(c.maxLevel)} ${u}`);
   if (c.overridden) parts.push(t('şubeye özel seviye'));

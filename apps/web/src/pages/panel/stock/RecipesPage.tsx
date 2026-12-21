@@ -54,7 +54,7 @@ import {
   useSaleProducts,
 } from '../../../lib/stock2';
 import { BusinessSelect, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, ProductPicker, QtyField, SearchField, sortRows, SortCell, tlInput, unitsOfFamily, useSort, useStockScope, useUrlParam } from './common';
-import { t, tx } from '../../../i18n';
+import { currentLocale, t, tx } from '../../../i18n';
 
 const STATUS_LABEL: Record<RecipeRow['status'], string> = { RECIPE: tx('Reçeteli'), MISSING: tx('Reçetesiz'), IGNORED: tx('Yok sayılıyor'), OPTION: tx('Opsiyon olarak eşli') };
 const STATUS_TONE = { RECIPE: 'ahead', MISSING: 'behind', IGNORED: 'info', OPTION: 'info' } as const;
@@ -211,11 +211,11 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
   const submit = () => {
     if (!name.trim() && kind === 'MENU') return setError(t('Ürün adını yazın.'));
     if (kind === 'SEMI' && !recipe && !stockProductId) return setError(t('Reçetesi yazılan yarı mamul kartını seçin.'));
-    const main = linesOut(lines, 'Ana malzemeler');
+    const main = linesOut(lines, t('Ana malzemeler'));
     if (typeof main === 'string') return setError(main);
     const groupsOut = [];
     for (const g of groups) {
-      if (!g.name.trim()) return setError('Her opsiyon grubuna ad verin.');
+      if (!g.name.trim()) return setError(t('Her opsiyon grubuna ad verin.'));
       const opts = [];
       for (const o of g.options) {
         if (!o.name.trim()) return setError(t('{name}: her seçeneğe ad verin.', { name: g.name }));
@@ -287,7 +287,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
             )}
             <div>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                {kind === 'MENU' ? 'Ana malzemeler' : t('Malzemeler (verim miktarı için)')}
+                {kind === 'MENU' ? t('Ana malzemeler') : t('Malzemeler (verim miktarı için)')}
               </Typography>
               <LinesEditor catalog={target.catalog} lines={lines} onChange={setLines} products={products} units={units} label={t('Ana malzemeler')} exclude={recipe?.stockProductId ?? (stockProductId || undefined)} />
             </div>
@@ -353,8 +353,8 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
             {recipe?.cost && (
               <Alert severity={recipe.cost.incomplete ? 'warning' : 'info'}>
                 {t('Kayıtlı maliyet:')}{' '}{fmtMoney(recipe.cost.cost)}
-                {recipe.cost.max !== recipe.cost.min ? ` (opsiyonlarla ${fmtMoney(recipe.cost.min)} – ${fmtMoney(recipe.cost.max)})` : ''}
-                {recipe.cost.margin !== null ? ` · Marj %${recipe.cost.margin.toLocaleString('tr-TR')}` : ''}
+                {recipe.cost.max !== recipe.cost.min ? t(' (opsiyonlarla {enAz} – {enCok})', { enAz: fmtMoney(recipe.cost.min), enCok: fmtMoney(recipe.cost.max) }) : ''}
+                {recipe.cost.margin !== null ? t(' · Marj %{oran}', { oran: recipe.cost.margin.toLocaleString(currentLocale()) }) : ''}
                 {recipe.cost.incomplete ? t(' · Alış fiyatı olmayan malzeme: {liste}', { liste: recipe.cost.missing.join(', ') }) : ''}
                 {recipe.updatedByName ? t(' · Son değişiklik: {updatedByName}, {zaman}', { updatedByName: recipe.updatedByName, zaman: fmtDateTime(recipe.updatedAt) }) : ''}
               </Alert>
@@ -515,7 +515,7 @@ export function StockRecipesPage() {
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         {r.lineCount}
-                        {r.groupCount ? ` + ${r.groupCount} grup` : ''}
+                        {r.groupCount ? t(' + {n} grup', { n: r.groupCount }) : ''}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         <Money v={r.cost} />
@@ -531,7 +531,7 @@ export function StockRecipesPage() {
                             <Money v={r.salePrice} />
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
-                            {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={`%${r.margin.toLocaleString('tr-TR')}`} />}
+                            {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={`%${r.margin.toLocaleString(currentLocale())}`} />}
                           </TableCell>
                           <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
                             {fmtQty(r.soldQuantity)}
@@ -547,7 +547,7 @@ export function StockRecipesPage() {
                         <TableCell align="right" onClick={(e) => e.stopPropagation()} sx={{ whiteSpace: 'nowrap' }}>
                           {r.kind === 'MENU' && r.productKey && r.status !== 'RECIPE' && r.status !== 'OPTION' && (
                             <Button size="small" disabled={ignore.isPending} onClick={() => ignore.mutate({ row: r, ignored: r.status !== 'IGNORED' })} aria-label={`${r.name}: ${r.status === 'IGNORED' ? t('yok saymayı kaldır') : t('yok say')}`}>
-                              {r.status === 'IGNORED' ? 'Geri al' : 'Yok say'}
+                              {r.status === 'IGNORED' ? t('Geri al') : t('Yok say')}
                             </Button>
                           )}
                           {r.recipeId && r.status === 'RECIPE' && (

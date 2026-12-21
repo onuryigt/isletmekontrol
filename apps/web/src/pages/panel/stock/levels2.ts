@@ -112,7 +112,7 @@ export const useStockMatrix = (f: MatrixFilter, enabled = true) => useAccountQue
 export const useCrossBranchCritical = (f: CriticalFilter, enabled = true) => useAccountQuery<CrossBranchCritical>('stock-levels', criticalPath(f), enabled, ['critical', criticalPath(f)]);
 export const useBranchLevels = (productId: string) => useAccountQuery<BranchLevels>('stock-product', `/stock/products/${productId}/branch-levels`, !!productId, ['branch-levels', productId]);
 
-export const STATUS_TEXT: Record<CellStatus, string> = { CRITICAL: 'Kritik', OVER: tx('Azaminin üstünde'), OK: 'Yeterli', NONE: 'Hareket yok' };
+export const STATUS_TEXT: Record<CellStatus, string> = { CRITICAL: tx('Kritik'), OVER: tx('Azaminin üstünde'), OK: tx('Yeterli'), NONE: tx('Hareket yok') };
 
 /** Sayı → giriş kutusu metni ("2500" → "2500", "2,5"). */
 export const qtyText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n).replace('.', ','));

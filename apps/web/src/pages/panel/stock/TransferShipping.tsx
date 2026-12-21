@@ -317,7 +317,7 @@ export function ReceiptSummary({ transfer }: { transfer: TransferDetail }) {
         <Alert severity="warning" icon={false}>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
             {translate('Farklı teslim')}
-            {transfer.shortageActionLabel ? ` · Eksik: ${transfer.shortageActionLabel}` : ''}
+            {transfer.shortageActionLabel ? translate(' · Eksik: {islem}', { islem: transfer.shortageActionLabel }) : ''}
             {loss > 0 ? translate(' · Kayıp değeri {tutar}', { tutar: fmtMoney(loss) }) : ''}
           </Typography>
           <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label={translate('Teslim farkları')}>

@@ -71,8 +71,8 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
           },
         ]
       : []),
-    { id: 'no', header: 'Talep', primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.no}</Typography> },
-    { id: 'status', header: 'Durum', primary: true, cell: (r) => <RequestStatusChip status={r.status} label={r.statusLabel} /> },
+    { id: 'no', header: t('Talep'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.no}</Typography> },
+    { id: 'status', header: t('Durum'), primary: true, cell: (r) => <RequestStatusChip status={r.status} label={r.statusLabel} /> },
     { id: 'where', header: t('Şube · depo'), cell: (r) => `${r.branch.name} · ${r.warehouse.name}` },
     {
       id: 'lines',
@@ -93,7 +93,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'needed', header: t('İhtiyaç tarihi'), cell: (r) => (r.neededBy ? fmtDate(r.neededBy) : '–') },
     {
       id: 'by',
-      header: 'Talep eden',
+      header: t('Talep eden'),
       cell: (r) => (
         <Box>
           <Typography variant="body2">{r.requestedByName}</Typography>
@@ -107,7 +107,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
           )}
           {r.decidedByName && (
             <Typography variant="caption" color={r.status === 'REJECTED' ? 'error' : 'text.secondary'} display="block">
-              {r.status === 'REJECTED' ? 'Reddeden' : 'Karar'}: {r.decidedByName}
+              {r.status === 'REJECTED' ? t('Reddeden: {kisi}', { kisi: r.decidedByName }) : t('Karar: {kisi}', { kisi: r.decidedByName })}
               {r.decisionNote ? ` · ${r.decisionNote}` : ''}
             </Typography>
           )}

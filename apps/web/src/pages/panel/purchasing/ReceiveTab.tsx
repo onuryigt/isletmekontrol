@@ -32,7 +32,7 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'no', header: t('Sipariş'), primary: true, cell: (o) => <strong>{o.no}</strong> },
     {
       id: 'when',
-      header: 'Beklenen teslim',
+      header: t('Beklenen teslim'),
       primary: true,
       cell: (o) => (
         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
@@ -42,10 +42,10 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
         </Stack>
       ),
     },
-    { id: 'status', header: 'Durum', cell: (o) => <OrderStatusChip status={o.status} label={o.statusLabel} /> },
+    { id: 'status', header: t('Durum'), cell: (o) => <OrderStatusChip status={o.status} label={o.statusLabel} /> },
     { id: 'supplier', header: t('Tedarikçi'), cell: (o) => o.supplier.name },
-    { id: 'warehouse', header: 'Teslim yeri', cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
-    { id: 'lines', header: 'Kalem', cell: (o) => `${o.lines.filter((l) => l.remaining > 0).length} kalem bekliyor` },
+    { id: 'warehouse', header: t('Teslim yeri'), cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
+    { id: 'lines', header: t('Kalem'), cell: (o) => t('{n} kalem bekliyor', { n: o.lines.filter((l) => l.remaining > 0).length }) },
     {
       id: 'act',
       header: '',
@@ -80,9 +80,9 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
             rowKey={(s) => s.id}
             columns={[
               { id: 'name', header: t('Tedarikçi'), primary: true, cell: (s) => s.name },
-              { id: 'days', header: 'Teslim takvimi', primary: true, cell: (s) => scheduleText(s.schedule) },
+              { id: 'days', header: t('Teslim takvimi'), primary: true, cell: (s) => scheduleText(s.schedule) },
               { id: 'contact', header: t('İletişim'), cell: (s) => [s.phone, s.email].filter(Boolean).join(' · ') || '–' },
-              { id: 'note', header: 'Not', cell: (s) => s.schedule?.note || '–' },
+              { id: 'note', header: t('Not'), cell: (s) => s.schedule?.note || '–' },
             ]}
           />
           <Typography variant="caption" color="text.secondary">

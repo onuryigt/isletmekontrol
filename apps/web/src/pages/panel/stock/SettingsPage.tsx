@@ -366,13 +366,12 @@ function UnitsTab() {
 function NamedDialog({ item, kind, businessId, onClose }: { item: NamedItem | null; kind: 'categories' | 'waste-reasons'; businessId: string; onClose(): void }) {
   const [name, setName] = useState(item?.name ?? '');
   const save = useAccountMutation((api, body: Record<string, unknown>) => (item ? api.patch(`/stock/${kind}/${item.id}`, body) : api.post(`/stock/${kind}`, body)), STOCK_INVALIDATE);
-  const what = kind === 'categories' ? 'Kategori' : 'Zayi nedeni';
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{item ? translate('{what} adını değiştir', { what }) : `${what} ekle`}</DialogTitle>
+      <DialogTitle>{item ? (kind === 'categories' ? translate('Kategori adını değiştir') : translate('Zayi nedeni adını değiştir')) : kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label={translate('{what} adı', { what })} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField size="small" label={kind === 'categories' ? translate('Kategori adı') : translate('Zayi nedeni adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
@@ -396,7 +395,6 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
   const act = useAccountMutation((api, v: { item: NamedItem; action: 'archive' | 'restore' }) => api.post(`/stock/${kind}/${v.item.id}/${v.action}`, {}), STOCK_INVALIDATE);
   const reorder = useAccountMutation((api, ids: string[]) => api.post('/stock/categories/reorder', { businessId: scope.businessId, ids }), STOCK_INVALIDATE);
   const data = list.data;
-  const what = kind === 'categories' ? 'kategori' : 'zayi nedeni';
   const active = (data?.items ?? []).filter((i) => !i.archived);
   const move = (item: NamedItem, by: -1 | 1) => {
     const ids = active.map((i) => i.id);
@@ -415,7 +413,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
         </Stack>
         {data?.canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            {kind === 'categories' ? 'Kategori ekle' : 'Zayi nedeni ekle'}
+            {kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}
           </Button>
         )}
       </Stack>
@@ -428,7 +426,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
       <ErrorAlert error={list.error ?? reorder.error} />
       {data &&
         (data.items.length === 0 ? (
-          <EmptyState title={translate('Henüz {what} yok', { what })} text={translate('İlk {what} kaydını ekleyin.', { what })} />
+          <EmptyState title={kind === 'categories' ? translate('Henüz kategori yok') : translate('Henüz zayi nedeni yok')} text={kind === 'categories' ? translate('İlk kategori kaydını ekleyin.') : translate('İlk zayi nedeni kaydını ekleyin.')} />
         ) : (
           <TableContainer component={Card}>
             <Table size="small" aria-label={kind === 'categories' ? translate('Stok kategorileri') : translate('Zayi nedenleri')}>
@@ -522,7 +520,7 @@ export function StockSettingsPage() {
   const tab = TABS.some((t) => t.key === tabRaw) ? tabRaw : 'depolar';
   return (
     <>
-      <PageHeader title={translate('Stok tanımları')} subtitle="Depolar, birimler, stok kategorileri ve zayi nedenleri." />
+      <PageHeader title={translate('Stok tanımları')} subtitle={translate('Depolar, birimler, stok kategorileri ve zayi nedenleri.')} />
       <Tabs data-tour="stok-tanim-sekmeler" value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Stok tanımları')}>
         {TABS.map((t) => (
           <Tab key={t.key} value={t.key} label={translate(t.label)} />

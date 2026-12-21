@@ -413,7 +413,7 @@ export function StockCountDetailPage() {
     setScanInfo(null);
     try {
       const hit = await api.get<{ productId: string; name: string; unit: string; countedQuantity: number | null }>(`/stock/counts/${id}/scan${stockQs({ code: code.trim() })}`);
-      enter.mutate([{ productId: hit.productId, quantity: 1, add: true }], { onSuccess: () => setScanInfo(`${hit.name}: 1 ${hit.unit} eklendi (${fmtQty((hit.countedQuantity ?? 0) + 1)} ${hit.unit}).`) });
+      enter.mutate([{ productId: hit.productId, quantity: 1, add: true }], { onSuccess: () => setScanInfo(translate('{urun}: 1 {birim} eklendi ({toplam}).', { urun: hit.name, birim: hit.unit, toplam: `${fmtQty((hit.countedQuantity ?? 0) + 1)} ${hit.unit}` })) });
     } catch (e) {
       setScanInfo(e instanceof ApiError ? e.message : translate('Ürün bulunamadı.'));
     }
@@ -491,7 +491,7 @@ export function StockCountDetailPage() {
       </Grid>
       {editable && (
         <Box sx={{ mb: 2 }}>
-          <SectionCard title={translate('Hızlı sayım')} subtitle="Barkodu ya da stok kodunu okutun; her okutma 1 birim ekler.">
+          <SectionCard title={translate('Hızlı sayım')} subtitle={translate('Barkodu ya da stok kodunu okutun; her okutma 1 birim ekler.')}>
             <Stack direction="row" spacing={1} alignItems="center">
               <TextField
                 size="small"
@@ -759,7 +759,7 @@ export function StockCountCheckPage() {
           <>
             {d.recurring.length > 0 && (
               <Alert severity="warning" sx={{ mb: 2 }}>
-                {translate('Son sayımlarda sürekli eksik çıkan ürünler:')}{' '}{d.recurring.map((r) => `${r.productName} (${r.times} kez, ${fmtMoney(r.amount)})`).join(', ')}.
+                {translate('Son sayımlarda sürekli eksik çıkan ürünler:')}{' '}{d.recurring.map((r) => translate('{urun} ({n} kez, {tutar})', { urun: r.productName, n: r.times, tutar: fmtMoney(r.amount) })).join(', ')}.
               </Alert>
             )}
             <ResponsiveTable
@@ -775,7 +775,7 @@ export function StockCountCheckPage() {
                 fields: [
                   ...i.cells.map((cell) => ({
                     label: d.warehouses.find((w) => w.id === cell.warehouseId)?.name ?? translate('Depo'),
-                    value: `${cell.counted === null ? '–' : fmtQty(cell.counted)}${cell.previousCounted !== null ? ` (önceki ${fmtQty(cell.previousCounted)}${cell.consumed !== null ? `, tüketim ${fmtQty(cell.consumed)}` : ''})` : ''}`,
+                    value: `${cell.counted === null ? '–' : fmtQty(cell.counted)}${cell.previousCounted !== null ? (cell.consumed !== null ? translate(' (önceki {onceki}, tüketim {tuketim})', { onceki: fmtQty(cell.previousCounted), tuketim: fmtQty(cell.consumed) }) : translate(' (önceki {onceki})', { onceki: fmtQty(cell.previousCounted) })) : ''}`,
                   })),
                   { label: translate('Toplam sayılan'), value: i.counted === null ? '–' : `${fmtQty(i.counted)} ${i.unit}` },
                   !d.blind && { label: translate('Beklenen'), value: i.expected === null ? '–' : fmtQty(i.expected) },

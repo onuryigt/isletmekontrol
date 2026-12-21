@@ -14,7 +14,7 @@ import { DayField, ExportButtons, Filters, kurusOf, MoneyField, tlInput, useUrlP
 import { type Column, ResponsiveTable, SectionBar, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { GradeChip } from './SummaryTab';
-import { t } from '../../../i18n';
+import { currentLocale, t } from '../../../i18n';
 
 export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
@@ -31,7 +31,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'name', header: t('Tedarikçi'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography> },
     {
       id: 'score',
-      header: 'Puan',
+      header: t('Puan'),
       primary: true,
       cell: (r) => (
         <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
@@ -43,14 +43,14 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'orders', header: t('Sipariş'), align: 'right', cell: (r) => r.orders },
     { id: 'onTime', header: t('Zamanında'), align: 'right', cell: (r) => `${rateText(r.onTimeRate)}${r.late ? t(' ({late} geç)', { late: r.late }) : ''}` },
     { id: 'fill', header: t('Karşılama'), align: 'right', cell: (r) => rateText(r.fillRate) },
-    { id: 'short', header: 'Eksik teslim', align: 'right', cell: (r) => r.shortOrders },
+    { id: 'short', header: t('Eksik teslim'), align: 'right', cell: (r) => r.shortOrders },
     { id: 'price', header: t('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.avgPriceDeviationPermille) },
-    { id: 'lead', header: 'Ort. teslim', align: 'right', cell: (r) => (r.avgLeadDays === null ? '–' : t('{toLocaleString} gün', { toLocaleString: r.avgLeadDays.toLocaleString('tr-TR') })) },
+    { id: 'lead', header: t('Ort. teslim'), align: 'right', cell: (r) => (r.avgLeadDays === null ? '–' : t('{n} gün', { n: r.avgLeadDays.toLocaleString(currentLocale()) })) },
     { id: 'open', header: t('Açık / geciken / eşlenmemiş'), align: 'right', cell: (r) => `${r.openOrders} / ${r.overdueOrders} / ${r.unmatchedOrders}` },
     ...(q.data?.rows.some((r) => r.orderedAmount !== null) ? [{ id: 'amount', header: t('Sipariş tutarı'), align: 'right' as const, cell: (r: ScoreRow) => (r.orderedAmount === null ? '–' : fmtMoney(r.orderedAmount)) }] : []),
     {
       id: 'schedule',
-      header: 'Teslim takvimi',
+      header: t('Teslim takvimi'),
       cell: (r) => {
         const s = supplierOf(r.supplier.id);
         return (

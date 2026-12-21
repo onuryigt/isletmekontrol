@@ -62,7 +62,7 @@ export interface ProductTimeline {
 const GRANULARITY_LABEL: Record<Granularity, string> = { day: tx('Gün'), week: tx('Hafta'), month: tx('Ay') };
 /** Varsayılan aralık (gün): 30 gün, 12 hafta, 12 ay. */
 const DEFAULT_DAYS: Record<Granularity, number> = { day: 30, week: 84, month: 365 };
-const MONTHS = ['Oca', tx('Şub'), 'Mar', 'Nis', 'May', 'Haz', 'Tem', tx('Ağu'), 'Eyl', 'Eki', 'Kas', 'Ara'];
+const MONTHS = [tx('Oca'), tx('Şub'), tx('Mar'), tx('Nis'), tx('May'), tx('Haz'), tx('Tem'), tx('Ağu'), tx('Eyl'), tx('Eki'), tx('Kas'), tx('Ara')];
 
 /** Grafikte "diğer çıkış": sayım eksiği, transfer çıkışı ve eksi düzeltme. */
 export const otherOut = (p: Pick<TimelinePeriod, 'out'>) => p.out.production + p.out.countLoss + p.out.transfer + p.out.adjustment;
@@ -70,8 +70,8 @@ export const otherOut = (p: Pick<TimelinePeriod, 'out'>) => p.out.production + p
 /** Dönemin eksendeki kısa adı: gün "14", hafta "14 Ara", ay "Ara 26". */
 export function periodLabel(p: Pick<TimelinePeriod, 'key' | 'from' | 'to'>, g: Granularity): string {
   const [y, m, d] = p.from.split('-').map(Number);
-  if (g === 'month') return `${MONTHS[m - 1]} ${String(y).slice(2)}`;
-  if (g === 'week') return `${d} ${MONTHS[m - 1]}`;
+  if (g === 'month') return `${translate(MONTHS[m - 1])} ${String(y).slice(2)}`;
+  if (g === 'week') return `${d} ${translate(MONTHS[m - 1])}`;
   return String(d);
 }
 
@@ -435,7 +435,7 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
               <StatTile label={translate('Toplam giriş')} value={qty(data.totals.totalIn)} note={data.totals.value ? translate('Alış {tutar}', { tutar: fmtMoney(data.totals.value.purchase) }) : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Toplam tüketim')} value={qty(data.totals.consumption)} note={data.totals.value ? `Maliyet ${fmtMoney(data.totals.value.consumption)}` : translate('Satış, zayi ve sayım farkı')} />
+              <StatTile label={translate('Toplam tüketim')} value={qty(data.totals.consumption)} note={data.totals.value ? translate('Maliyet {tutar}', { tutar: fmtMoney(data.totals.value.consumption) }) : translate('Satış, zayi ve sayım farkı')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('Ortalama günlük tüketim')} value={qty(data.totals.avgDailyConsumption)} note={translate('{days} gün üzerinden', { days: data.days })} />

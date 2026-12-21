@@ -103,8 +103,8 @@ export function LinesTab({ scope, canManage }: { scope: StockScope; canManage: b
                             {t('Düzenle')}
                           </Button>
                         )}
-                        <Button size="small" color={l.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: l.id, archived: !l.archived })} disabled={archive.isPending} aria-label={t('{name} hattını {deger}', { name: l.name, deger: l.archived ? 'arşivden çıkar' : 'arşive al' })}>
-                          {l.archived ? 'Geri al' : t('Arşive al')}
+                        <Button size="small" color={l.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: l.id, archived: !l.archived })} disabled={archive.isPending} aria-label={(l.archived ? t('{hat} hattını arşivden çıkar', { hat: l.name }) : t('{hat} hattını arşive al', { hat: l.name }))}>
+                          {l.archived ? t('Geri al') : t('Arşive al')}
                         </Button>
                       </>
                     )}
@@ -136,7 +136,7 @@ function LineDialog({ scope, line, onClose }: { scope: StockScope; line: Product
   const submit = () => {
     if (!line && !branchId) return setError(t('Şubeyi seçin.'));
     if (!warehouseId) return setError(t('Hattın deposunu seçin.'));
-    if (!name.trim()) return setError('Hatta ad verin.');
+    if (!name.trim()) return setError(t('Hatta ad verin.'));
     const m = Number(minutes);
     if (!Number.isInteger(m) || m < 1 || m > 1440) return setError(t('Günlük çalışma süresi 1–1440 dakika olmalı.'));
     setError(null);
@@ -234,8 +234,8 @@ export function CategoriesTab({ businessId }: { businessId: string | undefined }
                             {t('Düzenle')}
                           </Button>
                         )}
-                        <Button size="small" color={c.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: c.id, archived: !c.archived })} disabled={archive.isPending} aria-label={t('{name} kategorisini {deger}', { name: c.name, deger: c.archived ? 'arşivden çıkar' : 'arşive al' })}>
-                          {c.archived ? 'Geri al' : t('Arşive al')}
+                        <Button size="small" color={c.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: c.id, archived: !c.archived })} disabled={archive.isPending} aria-label={(c.archived ? t('{kategori} kategorisini arşivden çıkar', { kategori: c.name }) : t('{kategori} kategorisini arşive al', { kategori: c.name }))}>
+                          {c.archived ? t('Geri al') : t('Arşive al')}
                         </Button>
                       </>
                     )}

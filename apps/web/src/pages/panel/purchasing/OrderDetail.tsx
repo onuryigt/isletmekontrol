@@ -98,14 +98,14 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
         </Box>
       ),
     },
-    { id: 'flag', header: 'Durum', primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label={t('Fazla teslim')} /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label={t('Tamam')} /> : null), wideOnly: false },
+    { id: 'flag', header: t('Durum'), primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label={t('Fazla teslim')} /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label={t('Tamam')} /> : null), wideOnly: false },
     { id: 'ordered', header: t('Sipariş'), align: 'right', cell: (l) => `${fmtQty(l.quantity)} ${l.unit.abbreviation}` },
     { id: 'received', header: t('Teslim'), align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
-    { id: 'remaining', header: 'Kalan', align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
+    { id: 'remaining', header: t('Kalan'), align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
       ? [
-          { id: 'price', header: 'Birim fiyat', align: 'right' as const, cell: (l: OrderLine) => fmtUnitCost(l.unitPrice) },
-          { id: 'total', header: 'Tutar', align: 'right' as const, cell: (l: OrderLine) => (l.lineTotal === null ? '–' : fmtMoney(l.lineTotal)) },
+          { id: 'price', header: t('Birim fiyat'), align: 'right' as const, cell: (l: OrderLine) => fmtUnitCost(l.unitPrice) },
+          { id: 'total', header: t('Tutar'), align: 'right' as const, cell: (l: OrderLine) => (l.lineTotal === null ? '–' : fmtMoney(l.lineTotal)) },
         ]
       : []),
   ];
@@ -134,13 +134,13 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             <Box component="dl" sx={{ m: 0, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' } }}>
               {[
                 [t('Tedarikçi'), o.supplier.name],
-                ['Teslim yeri', `${o.branch.name} · ${o.warehouse.name}`],
+                [t('Teslim yeri'), `${o.branch.name} · ${o.warehouse.name}`],
                 [t('Sipariş tarihi'), fmtDate(o.orderDate)],
-                ['Beklenen teslim', o.expectedDate ? fmtDate(o.expectedDate) : 'Belirtilmedi'],
+                [t('Beklenen teslim'), o.expectedDate ? fmtDate(o.expectedDate) : t('Belirtilmedi')],
                 ...(o.totalAmount !== null ? [[t('Tutar (KDV hariç)'), fmtMoney(o.totalAmount)]] : []),
                 ...(o.receivedAmount !== null && activeReceipts.length ? [[t('Teslim alınan'), fmtMoney(o.receivedAmount)]] : []),
                 [t('Oluşturan'), o.createdByName],
-                ...(o.approvedByName ? [['Onaylayan', o.approvedByName]] : []),
+                ...(o.approvedByName ? [[t('Onaylayan'), o.approvedByName]] : []),
                 ...(o.sentAt ? [[t('Gönderildi'), `${fmtDateTime(o.sentAt)}${o.sentByName ? ` · ${o.sentByName}` : ''}`]] : []),
               ].map(([k, v]) => (
                 <Box key={k}>
@@ -205,7 +205,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
               </Button>
               {o.can.close && (
                 <Button color="error" onClick={() => setPanel('close')}>
-                  {activeReceipts.length ? 'Eksikle kapat' : t('Siparişi iptal et')}
+                  {activeReceipts.length ? t('Eksikle kapat') : t('Siparişi iptal et')}
                 </Button>
               )}
             </Stack>

@@ -147,7 +147,7 @@ function Summary({ data }: { data: ProductDetail }) {
                     {s.lastEntry.unitPrice !== null ? ` · ${fmtMoney(s.lastEntry.unitPrice)} / ${s.lastEntry.unit}` : ''}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {[s.lastEntry.supplierName, s.lastEntry.invoiceNo ? `Fatura ${s.lastEntry.invoiceNo}` : null].filter(Boolean).join(' · ') || translate('Tedarikçi yazılmamış')}
+                    {[s.lastEntry.supplierName, s.lastEntry.invoiceNo ? translate('Fatura {belge}', { belge: s.lastEntry.invoiceNo }) : null].filter(Boolean).join(' · ') || translate('Tedarikçi yazılmamış')}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {translate('Toplam {n} giriş', { n: s.entryCount })}

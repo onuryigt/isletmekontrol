@@ -193,8 +193,8 @@ function OrderRow({ o, seesCost, onOpen }: { o: WorkOrder; seesCost: boolean; on
         </Link>
         <Typography variant="caption" color="text.secondary" display="block">
           {fmtQty(o.producedQuantity)} / {fmtQty(o.plannedQuantity)} {o.product.unit}
-          {o.lotNo ? ` · Parti ${o.lotNo}` : ''}
-          {o.steps ? translate(' · Adım {closed}/{total}{v}', { closed: o.steps.closed, total: o.steps.total, v: o.steps.current ? ` (${o.steps.current})` : '' }) : ''}
+          {o.lotNo ? translate(' · Parti {parti}', { parti: o.lotNo }) : ''}
+          {o.steps ? translate(' · Adım {biten}/{toplam}{simdiki}', { biten: o.steps.closed, toplam: o.steps.total, simdiki: o.steps.current ? ` (${o.steps.current})` : '' }) : ''}
           <Box component="span" sx={{ display: { sm: 'none' } }}> · {fmtDate(o.plannedDate)}</Box>
         </Typography>
       </TableCell>
@@ -206,7 +206,7 @@ function OrderRow({ o, seesCost, onOpen }: { o: WorkOrder; seesCost: boolean; on
         <Progress value={o.progress} label={translate('İş emri #{no} ilerlemesi', { no: o.no })} />
       </TableCell>
       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-        {o.line?.name ?? 'Hat yok'}
+        {o.line?.name ?? translate('Hat yok')}
         <Typography variant="caption" color="text.secondary" display="block">
           {o.branch.name} · {o.sourceWarehouse.name}
         </Typography>
@@ -430,7 +430,7 @@ export function RecordDialog({ order, mode, onClose }: { order: WorkOrder; mode:
           </Button>
         )}
         <Button variant="contained" onClick={() => send(false)} disabled={save.isPending}>
-          {mode === 'record' ? 'Kaydet' : 'Tamamla'}
+          {mode === 'record' ? translate('Kaydet') : translate('Tamamla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -490,7 +490,7 @@ export function StepsPanel({ orderId, steps, orderStatus }: { orderId: string; s
                 {s.line?.name ?? translate('Hat yok')}{' '}{translate('· plan {sure}', { sure: fmtMinutes(s.plannedMinutes) })}
                 {s.actualMinutes !== null ? ` · ${s.live ? translate('şu ana dek ') : translate('gerçek ')}${fmtMinutes(s.actualMinutes)}` : ''}
                 {s.diffMinutes !== null && !s.live ? ` (${fmtDiff(s.diffMinutes)})` : ''}
-                {s.pausedMinutes ? ` · duraklama ${fmtMinutes(s.pausedMinutes)}` : ''}
+                {s.pausedMinutes ? translate(' · duraklama {sure}', { sure: fmtMinutes(s.pausedMinutes) }) : ''}
                 {s.byName ? ` · ${s.byName}` : ''}
                 {s.note ? ` · ${s.note}` : ''}
               </Typography>
@@ -564,9 +564,9 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
             <Typography variant="body2" color="text.secondary">
               {o.branch.name}{' '}{translate('· Malzeme:')}{' '}{o.sourceWarehouse.name}{' '}{translate('· Ürün:')}{' '}{o.outputWarehouse.name}
               {o.outputBranch ? ` (${o.outputBranch.name})` : ''}
-              {o.line ? ` · Hat: ${o.line.name}` : ''}
-              {o.lotNo ? ` · Parti ${o.lotNo}` : ''}
-              {o.expiryDate ? ` · SKT ${fmtDate(o.expiryDate)}` : ''}
+              {o.line ? translate(' · Hat: {hat}', { hat: o.line.name }) : ''}
+              {o.lotNo ? translate(' · Parti {parti}', { parti: o.lotNo }) : ''}
+              {o.expiryDate ? translate(' · SKT {tarih}', { tarih: fmtDate(o.expiryDate) }) : ''}
             </Typography>
             {o.note && <Typography variant="body2">{translate('Not:')}{' '}{o.note}</Typography>}
             {o.closedReason && <Alert severity={o.status === 'REVERSED' ? 'error' : 'info'}>{o.closedReason}</Alert>}

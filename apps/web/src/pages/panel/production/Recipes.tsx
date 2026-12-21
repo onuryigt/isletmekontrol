@@ -361,7 +361,7 @@ function RouteDialog({ recipe, businessId, onClose, onVersions }: { recipe: Prod
       <DialogActions>
         {recipe.versioned && <Button onClick={onVersions}>{t('Sürümlere git')}</Button>}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose}>{recipe.versioned ? 'Kapat' : t('Vazgeç')}</Button>
+        <Button onClick={onClose}>{recipe.versioned ? t('Kapat') : t('Vazgeç')}</Button>
         {!recipe.versioned && (
           <Button variant="contained" onClick={submit} disabled={save.isPending || q.isPending}>
             {t('Kaydet')}
@@ -500,7 +500,7 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
       )}
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
         {t('Öneren:')}{' '}{v.submittedByName ?? '–'} · {fmtDateTime(v.submittedAt)}
-        {v.decidedAt && ` · Karar: ${v.decidedByName ?? '–'} · ${fmtDateTime(v.decidedAt)}`}
+        {v.decidedAt && t(' · Karar: {kisi} · {zaman}', { kisi: v.decidedByName ?? '–', zaman: fmtDateTime(v.decidedAt) })}
         {v.decisionNote ? ` · ${v.decisionNote}` : ''}
       </Typography>
       {v.cost && <CostPreview cost={v.cost} />}
