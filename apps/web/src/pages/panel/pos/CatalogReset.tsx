@@ -11,8 +11,9 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
+import { t as translate, tx } from '../../../i18n';
 
-export const RESET_WORD = 'TEMİZLE';
+export const RESET_WORD = tx('TEMİZLE');
 
 export interface ResetCount {
   total: number;
@@ -39,31 +40,31 @@ export function resetConfirmed(text: string): boolean {
 }
 
 const ROWS: { key: 'categories' | 'items' | 'optionGroups' | 'setSlots'; label: string }[] = [
-  { key: 'categories', label: 'Kategori' },
-  { key: 'items', label: 'Ürün' },
-  { key: 'optionGroups', label: 'Seçim grubu' },
-  { key: 'setSlots', label: 'Menü bölümü' },
+  { key: 'categories', label: tx('Kategori') },
+  { key: 'items', label: tx('Ürün') },
+  { key: 'optionGroups', label: tx('Seçim grubu') },
+  { key: 'setSlots', label: tx('Menü bölümü') },
 ];
 
 export function CatalogResetCard({ businessId }: { businessId: string }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<CatalogResetPlan | null>(null);
   return (
-    <SectionCard title="Tehlikeli bölge" subtitle="Geri alınamayan işlemler. Yalnız işletme sahibi ya da işletme yöneticisi yapabilir.">
+    <SectionCard title={translate('Tehlikeli bölge')} subtitle={translate('Geri alınamayan işlemler. Yalnız işletme sahibi ya da işletme yöneticisi yapabilir.')}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
         <Box>
-          <Typography fontWeight={600}>Kataloğu temizle (deneme verisi)</Typography>
+          <Typography fontWeight={600}>{translate('Kataloğu temizle (deneme verisi)')}</Typography>
           <Typography variant="body2" color="text.secondary">
-            Kurulum asistanı, Excel ya da denemeyle eklenen kategori, ürün, seçim grubu ve menü bölümlerini kaldırır. Satışı olanlar arşivlenir; satış ve rapor kayıtları silinmez.
+            {translate('Kurulum asistanı, Excel ya da denemeyle eklenen kategori, ürün, seçim grubu ve menü bölümlerini kaldırır. Satışı olanlar arşivlenir; satış ve rapor kayıtları silinmez.')}
           </Typography>
         </Box>
         <Button variant="outlined" color="error" onClick={() => { setDone(null); setOpen(true); }} sx={{ flexShrink: 0 }}>
-          Kataloğu temizle
+          {translate('Kataloğu temizle')}
         </Button>
       </Stack>
       {done && (
         <Alert severity="success" sx={{ mt: 2 }} onClose={() => setDone(null)}>
-          Katalog temizlendi: {done.items.remove} ürün silindi, {done.items.archive} ürün arşivlendi.
+          {translate('Katalog temizlendi: {silinen} ürün silindi, {arsivlenen} ürün arşivlendi.', { silinen: done.items.remove, arsivlenen: done.items.archive })}
         </Alert>
       )}
       {open && <CatalogResetDialog businessId={businessId} onClose={() => setOpen(false)} onDone={(p) => { setDone(p); setOpen(false); }} />}
@@ -85,28 +86,28 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
 
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullScreen={narrow} fullWidth maxWidth="sm" aria-labelledby="catalog-reset-title">
-      <DialogTitle id="catalog-reset-title">Kataloğu temizle (deneme verisi)</DialogTitle>
+      <DialogTitle id="catalog-reset-title">{translate('Kataloğu temizle (deneme verisi)')}</DialogTitle>
       <DialogContent dividers>
         {q.isLoading ? (
-          <Loading label="Temizlenecekler hesaplanıyor" />
+          <Loading label={translate('Temizlenecekler hesaplanıyor')} />
         ) : q.isError ? (
           <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
         ) : !plan ? null : plan.empty ? (
-          <Alert severity="info">Temizlenecek bir şey yok. Katalog zaten boş; arşivde kalanların satış geçmişi var.</Alert>
+          <Alert severity="info">{translate('Temizlenecek bir şey yok. Katalog zaten boş; arşivde kalanların satış geçmişi var.')}</Alert>
         ) : (
           <Stack spacing={2}>
             {blocked && (
               <Alert severity="warning">
-                {plan.openTickets} açık adisyonda katalogdaki {plan.openTicketItems} ürün kullanılıyor. Adisyonlar kapanınca yeniden deneyin.
+                {translate('{adisyon} açık adisyonda katalogdaki {urun} ürün kullanılıyor. Adisyonlar kapanınca yeniden deneyin.', { adisyon: plan.openTickets, urun: plan.openTicketItems })}
               </Alert>
             )}
             <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small" aria-label="Temizlenecekler">
+              <Table size="small" aria-label={translate('Temizlenecekler')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Kayıt</TableCell>
-                    <TableCell align="right">Silinecek</TableCell>
-                    <TableCell align="right">Arşivlenecek</TableCell>
+                    <TableCell>{translate('Kayıt')}</TableCell>
+                    <TableCell align="right">{translate('Silinecek')}</TableCell>
+                    <TableCell align="right">{translate('Arşivlenecek')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -118,7 +119,7 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
                     </TableRow>
                   ))}
                   <TableRow>
-                    <TableCell component="th" scope="row">Fiyat versiyonu taslağı</TableCell>
+                    <TableCell component="th" scope="row">{translate('Fiyat versiyonu taslağı')}</TableCell>
                     <TableCell align="right">{drafts}</TableCell>
                     <TableCell align="right">0</TableCell>
                   </TableRow>
@@ -127,16 +128,16 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
             </Box>
             <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.5 } }}>
               <Typography component="li" variant="body2">
-                Satış geçmişi olan {plan.items.withSales} ürün ve reçetesi (stok bağı) olan {plan.items.withRecipe} ürün silinmez, arşivlenir; raporlar bozulmaz.
+                {translate('Satış geçmişi olan {satisli} ürün ve reçetesi (stok bağı) olan {receteli} ürün silinmez, arşivlenir; raporlar bozulmaz.', { satisli: plan.items.withSales, receteli: plan.items.withRecipe })}
               </Typography>
               <Typography component="li" variant="body2">
-                Seçeneği satılmış {plan.optionGroups.withSales} seçim grubu ve adisyonda kullanılmış {plan.setSlots.withSales} menü bölümü arşivlenir.
+                {translate('Seçeneği satılmış {grup} seçim grubu ve adisyonda kullanılmış {bolum} menü bölümü arşivlenir.', { grup: plan.optionGroups.withSales, bolum: plan.setSlots.withSales })}
               </Typography>
-              <Typography component="li" variant="body2">Satış, adisyon, rapor ve stok kayıtları silinmez. Silinenler geri alınamaz.</Typography>
-              <Typography component="li" variant="body2">Satış ekranları menü değişikliğini hemen alır.</Typography>
+              <Typography component="li" variant="body2">{translate('Satış, adisyon, rapor ve stok kayıtları silinmez. Silinenler geri alınamaz.')}</Typography>
+              <Typography component="li" variant="body2">{translate('Satış ekranları menü değişikliğini hemen alır.')}</Typography>
             </Box>
             <TextField
-              label={`Onaylamak için ${RESET_WORD} yazın`}
+              label={translate('Onaylamak için {RESET_WORD} yazın', { RESET_WORD })}
               value={text}
               onChange={(e) => setText(e.target.value)}
               disabled={blocked || busy}
@@ -145,14 +146,14 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
               slotProps={{ htmlInput: { 'aria-describedby': 'catalog-reset-hint' } }}
             />
             <Typography id="catalog-reset-hint" variant="caption" color="text.secondary">
-              Bu işlem işlem geçmişine kaydedilir.
+              {translate('Bu işlem işlem geçmişine kaydedilir.')}
             </Typography>
             {run.isError && <ErrorAlert error={run.error} />}
           </Stack>
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose} disabled={busy}>Vazgeç</Button>
+        <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
         {plan && !plan.empty && (
           <Button
             variant="contained"
@@ -160,7 +161,7 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
             disabled={!ok || blocked || busy}
             onClick={() => run.mutate(text.trim(), { onSuccess: (r) => onDone(r) })}
           >
-            {busy ? 'Temizleniyor…' : 'Kataloğu temizle'}
+            {busy ? 'Temizleniyor…' : translate('Kataloğu temizle')}
           </Button>
         )}
       </DialogActions>

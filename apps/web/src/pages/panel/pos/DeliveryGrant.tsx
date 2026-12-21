@@ -7,9 +7,10 @@ import { fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import type { PosUnitBranch } from '../../../lib/posPanel';
 import { useAccess, useSession } from '../../../lib/session';
+import { t, tx } from '../../../i18n';
 
 type Grant = { active: boolean; expiresAt: string | null };
-const details = 'Platform yöneticisi ve müşteri operasyonları ekibi yalnızca telefon siparişi, kurye atama, kabul sonrası çıktı, hazırlama süresi sorusu ve ileri tarihli sipariş seçeneklerini açıp kapatabilir.';
+const details = tx('Platform yöneticisi ve müşteri operasyonları ekibi yalnızca telefon siparişi, kurye atama, kabul sonrası çıktı, hazırlama süresi sorusu ve ileri tarihli sipariş seçeneklerini açıp kapatabilir.');
 const durations = [15, 30, 60];
 
 export function DeliveryGrant({ branch }: { branch: PosUnitBranch }) {
@@ -64,35 +65,35 @@ function PermissionCard({ branch, writable }: { branch: PosUnitBranch; writable:
     }
   }
 
-  return <Card component="section" aria-label="Uzaktan teslimat ayarları" sx={{ p: { xs: 2, sm: 3 } }}>
+  return <Card component="section" aria-label={t('Uzaktan teslimat ayarları')} sx={{ p: { xs: 2, sm: 3 } }}>
     <Stack spacing={1.5}>
-      <Typography component="h3" variant="h6">Uzaktan teslimat ayarları</Typography>
-      <Typography variant="body2">{details}</Typography>
+      <Typography component="h3" variant="h6">{t('Uzaktan teslimat ayarları')}</Typography>
+      <Typography variant="body2">{t(details)}</Typography>
       <Typography variant="body2" color="text.secondary">
-        Bu izin bilgisayara erişim veya sipariş yönetimi sağlamaz. İzin bittiğinde yapılan ayarlar korunur.
+        {t('Bu izin bilgisayara erişim veya sipariş yönetimi sağlamaz. İzin bittiğinde yapılan ayarlar korunur.')}
       </Typography>
       {query.isPending ? <Loading /> : query.isError ?
-        <Alert severity="warning" action={<Button disabled={query.isFetching} onClick={() => void refetch()}>Yeniden dene</Button>}>
-          Uzaktan ayar izni doğrulanamadı.
+        <Alert severity="warning" action={<Button disabled={query.isFetching} onClick={() => void refetch()}>{t('Yeniden dene')}</Button>}>
+          {t('Uzaktan ayar izni doğrulanamadı.')}
         </Alert> : <>
-          {error && <Alert severity="warning">İşlem doğrulanamadı. Güncel izin durumunu kontrol edin.</Alert>}
+          {error && <Alert severity="warning">{t('İşlem doğrulanamadı. Güncel izin durumunu kontrol edin.')}</Alert>}
           <Typography role="status" fontWeight={600}>{branch.businessName} · {branch.name} · {active
-            ? 'İzin açık' + (Number.isFinite(expiry) ? ' · Bitiş ' + fmtDateTime(new Date(expiry)) + ' (cihaz saati)' : '')
-            : 'İzin kapalı'}</Typography>
+            ? t('İzin açık') + (Number.isFinite(expiry) ? t(' · Bitiş {tarih} (cihaz saati)', { tarih: fmtDateTime(new Date(expiry)) }) : '')
+            : t('İzin kapalı')}</Typography>
           {active ? <Button sx={{ alignSelf: 'flex-start', minHeight: 44 }} color="error" variant="outlined"
-            disabled={busy} onClick={() => void update(false)}>İzni şimdi kaldır</Button> : writable &&
+            disabled={busy} onClick={() => void update(false)}>{t('İzni şimdi kaldır')}</Button> : writable &&
             <Stack direction={{ xs: 'column', sm: 'row' }} gap={1} alignItems={{ sm: 'center' }}>
-              <TextField select size="small" label="İzin süresi" sx={{ minWidth: 150 }} value={minutes}
+              <TextField select size="small" label={t('İzin süresi')} sx={{ minWidth: 150 }} value={minutes}
                 disabled={busy} onChange={e => setMinutes(Number(e.target.value))}>
-                {durations.map(value => <MenuItem key={value} value={value}>{value} dakika</MenuItem>)}
+                {durations.map(value => <MenuItem key={value} value={value}>{t('{dakika} dakika', { dakika: value })}</MenuItem>)}
               </TextField>
               <Button variant="outlined" disabled={busy || query.isFetching} sx={{ minHeight: 44 }}
-                onClick={() => setDialog(true)}>Geçici izin ver</Button>
+                onClick={() => setDialog(true)}>{t('Geçici izin ver')}</Button>
             </Stack>}
         </>}
     </Stack>
     <ConfirmDialog open={dialog} title={branch.businessName + ' · ' + branch.name}
-      text={minutes + ' dakika boyunca bu şubenin teslimat ayarları uzaktan değiştirilebilir. ' + details + ' İzni istediğiniz an kaldırabilirsiniz.'}
-      busy={busy} confirmLabel={minutes + ' dakika izin ver'} onClose={() => { if (!busy) setDialog(false); }} onConfirm={() => void update(true)} />
+      text={t('{dakika} dakika boyunca bu şubenin teslimat ayarları uzaktan değiştirilebilir. {ayrinti} İzni istediğiniz an kaldırabilirsiniz.', { dakika: minutes, ayrinti: t(details) })}
+      busy={busy} confirmLabel={t('{dakika} dakika izin ver', { dakika: minutes })} onClose={() => { if (!busy) setDialog(false); }} onConfirm={() => void update(true)} />
   </Card>;
 }

@@ -16,11 +16,12 @@ import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
 import { type BranchMatrix, cellText, DEVIATION_ALERT_BP, deviationText, filterMatrix, MATRIX_FILTERS, type MatrixCell, type MatrixFilter } from '../../../lib/posMenuUstun';
 import { useAccountQuery } from '../../../lib/queries';
+import { t } from '../../../i18n';
 
 function Cell({ c }: { c: MatrixCell }) {
   const ds = useDs();
   const alert = c.available && Math.abs(c.deviationBp ?? 0) >= DEVIATION_ALERT_BP;
-  if (!c.available) return <Typography component="span" sx={{ color: ds.ink3, fontSize: 13 }}>Kapalı</Typography>;
+  if (!c.available) return <Typography component="span" sx={{ color: ds.ink3, fontSize: 13 }}>{t('Kapalı')}</Typography>;
   return (
     <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end' }}>
       <Typography component="span" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: c.override ? 700 : 400, color: alert ? ds.warn : undefined, textDecoration: c.soldOut ? 'line-through' : undefined }}>
@@ -28,7 +29,7 @@ function Cell({ c }: { c: MatrixCell }) {
       </Typography>
       {(c.deviationBp || c.soldOut) && (
         <Typography component="span" sx={{ fontSize: 11, color: c.soldOut ? ds.crit : alert ? ds.warn : ds.ink3 }}>
-          {[c.soldOut ? 'tükendi' : '', deviationText(c.deviationBp)].filter(Boolean).join(' · ')}
+          {[c.soldOut ? t('tükendi') : '', deviationText(c.deviationBp) ? t(deviationText(c.deviationBp)) : ''].filter(Boolean).join(' · ')}
         </Typography>
       )}
     </Box>
@@ -44,45 +45,45 @@ export function BranchPriceMatrix({ businessId }: { businessId: string }) {
   const nameOf = new Map(branches.map((b) => [b.id, b.name]));
   return (
     <SectionCard
-      title="Şube fiyatları"
-      subtitle={`Her ürünün şubelerdeki geçerli fiyatı ve satış durumu. Kalın fiyat şubeye özeldir; merkez fiyatından %${DEVIATION_ALERT_BP / 100} ve fazla sapan fiyat vurgulanır. Üstü çizili: şubede tükendi.`}
+      title={t('Şube fiyatları')}
+      subtitle={t('Her ürünün şubelerdeki geçerli fiyatı ve satış durumu. Kalın fiyat şubeye özeldir; merkez fiyatından %{oran} ve fazla sapan fiyat vurgulanır. Üstü çizili: şubede tükendi.', { oran: DEVIATION_ALERT_BP / 100 })}
     >
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
-        <TextField size="small" label="Ürün ara" value={query} onChange={(e) => setQuery(e.target.value)} sx={{ minWidth: { sm: 240 } }} />
-        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label="Süzgeç">
+        <TextField size="small" label={t('Ürün ara')} value={query} onChange={(e) => setQuery(e.target.value)} sx={{ minWidth: { sm: 240 } }} />
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeç')}>
           {MATRIX_FILTERS.map((f) => (
-            <Chip key={f.value} label={f.label} color={filter === f.value ? 'primary' : 'default'} variant={filter === f.value ? 'filled' : 'outlined'} onClick={() => setFilter(f.value)} aria-pressed={filter === f.value} />
+            <Chip key={f.value} label={t(f.label)} color={filter === f.value ? 'primary' : 'default'} variant={filter === f.value ? 'filled' : 'outlined'} onClick={() => setFilter(f.value)} aria-pressed={filter === f.value} />
           ))}
         </Stack>
       </Stack>
-      {branches.length === 1 && <Alert severity="info" sx={{ mb: 1.5 }}>Yönettiğiniz tek şube var; kıyas için birden çok şube gerekir.</Alert>}
+      {branches.length === 1 && <Alert severity="info" sx={{ mb: 1.5 }}>{t('Yönettiğiniz tek şube var; kıyas için birden çok şube gerekir.')}</Alert>}
       <ResponsiveTable
-        label="Şube fiyatları"
+        label={t('Şube fiyatları')}
         rows={rows}
         rowKey={(r) => r.id}
         loading={q.isPending}
         error={q.error}
         onRetry={() => void q.refetch()}
-        empty={filter === 'all' && !query ? 'Katalogda ürün yok.' : 'Bu süzgece uyan ürün yok; şubelerde fiyatlar aynı.'}
+        empty={filter === 'all' && !query ? t('Katalogda ürün yok.') : t('Bu süzgece uyan ürün yok; şubelerde fiyatlar aynı.')}
         card={(r) => ({
           title: r.name,
-          subtitle: `Merkez ${fmtMoney(r.price)}${r.spread ? ` · açıklık ${fmtMoney(r.spread)} (${deviationText(r.spreadBp)})` : ''}`,
+          subtitle: `${t('Merkez {fiyat}', { fiyat: fmtMoney(r.price) })}${r.spread ? t(' · açıklık {tutar} ({sapma})', { tutar: fmtMoney(r.spread), sapma: t(deviationText(r.spreadBp)) }) : ''}`,
           tone: r.cells.some((c) => c.available && Math.abs(c.deviationBp ?? 0) >= DEVIATION_ALERT_BP) ? 'warning' : undefined,
-          fields: r.cells.map((c) => ({ label: nameOf.get(c.branchId) ?? 'Şube', value: <Cell c={c} /> })),
+          fields: r.cells.map((c) => ({ label: nameOf.get(c.branchId) ?? t('Şube'), value: <Cell c={c} /> })),
         })}
       >
         <Box sx={{ overflowX: 'auto' }}>
-          <Table size="small" aria-label="Ürün ve şube fiyat tablosu">
+          <Table size="small" aria-label={t('Ürün ve şube fiyat tablosu')}>
             <TableHead>
               <TableRow>
-                <TableCell>Ürün</TableCell>
-                <TableCell align="right">Merkez</TableCell>
+                <TableCell>{t('Ürün')}</TableCell>
+                <TableCell align="right">{t('Merkez')}</TableCell>
                 {branches.map((b) => (
                   <TableCell key={b.id} align="right">
                     {b.name}
                   </TableCell>
                 ))}
-                <TableCell align="right">Açıklık</TableCell>
+                <TableCell align="right">{t('Açıklık')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -90,11 +91,11 @@ export function BranchPriceMatrix({ businessId }: { businessId: string }) {
                 <TableRow key={r.id} hover>
                   <TableCell component="th" scope="row">
                     {r.name}
-                    {!r.active && <Typography component="span" sx={{ fontSize: 12, ml: 0.75 }} color="text.secondary">(satışta değil)</Typography>}
+                    {!r.active && <Typography component="span" sx={{ fontSize: 12, ml: 0.75 }} color="text.secondary">{t('(satışta değil)')}</Typography>}
                   </TableCell>
                   <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(r.price)}</TableCell>
                   {r.cells.map((c) => (
-                    <TableCell key={c.branchId} align="right" aria-label={`${nameOf.get(c.branchId)}: ${c.available ? fmtMoney(c.price) + ', ' : ''}${cellText(c)}${c.deviationBp ? ', ' + deviationText(c.deviationBp) : ''}`}>
+                    <TableCell key={c.branchId} align="right" aria-label={`${nameOf.get(c.branchId)}: ${c.available ? fmtMoney(c.price) + ', ' : ''}${t(cellText(c))}${c.deviationBp ? ', ' + t(deviationText(c.deviationBp)) : ''}`}>
                       <Cell c={c} />
                     </TableCell>
                   ))}
@@ -121,15 +122,15 @@ export function ItemBranchSummary({ businessId, itemId }: { businessId: string; 
   return (
     <Box component="section" aria-labelledby={`ibs-${itemId}`} sx={{ border: `1px solid ${ds.line}`, borderRadius: 1.5, p: 1.5 }}>
       <Typography id={`ibs-${itemId}`} component="h3" sx={{ fontWeight: 700, mb: 0.5 }}>
-        Şubelerde
+        {t('Şubelerde')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
         {same
-          ? `${item.cells.length} şubede aynı fiyatla (${fmtMoney(item.price)}) satışta.`
-          : [item.overrides ? `${item.overrides} şubede özel fiyat` : '', item.closedIn ? `${item.closedIn} şubede satışa kapalı` : '', item.soldOutIn ? `${item.soldOutIn} şubede tükendi` : '', item.spread ? `açıklık ${fmtMoney(item.spread)}` : ''].filter(Boolean).join(' · ')}
+          ? t('{sube} şubede aynı fiyatla ({fiyat}) satışta.', { sube: item.cells.length, fiyat: fmtMoney(item.price) })
+          : [item.overrides ? t('{sube} şubede özel fiyat', { sube: item.overrides }) : '', item.closedIn ? t('{sube} şubede satışa kapalı', { sube: item.closedIn }) : '', item.soldOutIn ? t('{sube} şubede tükendi', { sube: item.soldOutIn }) : '', item.spread ? t('açıklık {tutar}', { tutar: fmtMoney(item.spread) }) : ''].filter(Boolean).join(' · ')}
       </Typography>
       {!same && (
-        <Box component="ul" aria-label="Şube durumları" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+        <Box component="ul" aria-label={t('Şube durumları')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
           {item.cells.map((c) => (
             <Stack key={c.branchId} component="li" direction="row" justifyContent="space-between" spacing={1} sx={{ fontSize: 14 }}>
               <span>{names.get(c.branchId)}</span>
