@@ -269,6 +269,15 @@ const COLUMNS: Record<ReportTab, Col[]> = {
     { key: 'points', label: 'Puan', align: 'right', cell: (r) => (num(r.points) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.points) },
     { key: 'value', label: 'Liste değeri', align: 'right', cell: (r) => money(pick(r, 'listValue', 'amount')), csv: (r) => tlOf(pick(r, 'listValue', 'amount')) },
   ],
+  'loyalty-point-sales': [
+    { key: 'at', label: 'Zaman', cell: (r) => when(pick(r, 'createdAt', 'date')), csv: (r) => str(pick(r, 'createdAt', 'date')) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} />, csv: (r) => str(r.ticketNumber) },
+    { key: 'item', label: 'Ürün', cell: (r) => sub(str(r.name) ?? '–', str(r.categoryName)), csv: (r) => str(r.name) },
+    { key: 'qty', label: 'Adet', align: 'right', cell: (r) => (num(r.quantity) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.quantity) },
+    { key: 'points', label: 'Puan', align: 'right', cell: (r) => (num(r.points) ?? 0).toLocaleString('tr-TR'), csv: (r) => num(r.points) },
+    { key: 'discount', label: 'Puan indirimi', align: 'right', cell: (r) => money(r.discount), csv: (r) => tlOf(r.discount) },
+    { key: 'value', label: 'Kalem tutarı', align: 'right', cell: (r) => money(r.amount), csv: (r) => tlOf(r.amount) },
+  ],
   'staff-consumption': [
     { key: 'label', label: 'Kırılım', cell: (r) => str(r.label) ?? '–', csv: (r) => str(r.label) },
     { key: 'tickets', label: 'Adisyon', align: 'right', cell: (r) => String(num(r.ticketCount) ?? '–'), csv: (r) => num(r.ticketCount) },
@@ -326,6 +335,7 @@ const EMPTY_TEXT: Record<ReportTab, string> = {
   'loyalty-activity': 'Bu süzgeçlere uyan sadakat hareketi yok.',
   'loyalty-tickets': 'Bu aralıkta müşteri sadakat indirimi yok.',
   'point-sales': 'Bu aralıkta puanla satış yok.',
+  'loyalty-point-sales': 'Bu aralıkta sadakat puanıyla ödenen fiş yok.',
   'staff-consumption': 'Bu aralıkta personel tüketimi yok.',
   'loyalty-products': 'Bu aralıkta sadakat indirimi alan ürün yok.',
   accounts: 'Cari hesabı açık müşteri yok.',
@@ -364,7 +374,7 @@ export function PosPaymentReportsPage() {
   const [emailSearch, setEmailSearch] = useState('');
   const path = reportPath(f, businessId, f.tab === 'loyalty-cards' ? { q:emailSearch } : f.tab === 'loyalty-activity' ? { q: activitySearch } : {});
   const report = useReport(path, !!businessId && rangeOk);
-  const menu = usePosMenu(f.tab === 'loyalty-products' ? businessId : undefined);
+  const menu = usePosMenu(f.tab === 'loyalty-products' || f.tab === 'loyalty-point-sales' ? businessId : undefined);
 
   const update = (patch: Partial<ReportFilters>) => {
     const next = { ...f, ...patch };
@@ -588,7 +598,7 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
         <MenuItem value="DAY">Gün</MenuItem>
       </TextField>
     );
-  if (f.tab === 'loyalty-products')
+  if (f.tab === 'loyalty-products' || f.tab === 'loyalty-point-sales')
     return (
       <TextField select size="small" label="Kategori" value={f.categoryId} onChange={(e) => update({ categoryId: e.target.value })} sx={{ minWidth: 180 }}>
         <MenuItem value="">Hepsi</MenuItem>
