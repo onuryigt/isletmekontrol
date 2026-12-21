@@ -251,6 +251,30 @@ describe('Asistanda rapor kapsamının yeniden kontrolü', () => {
     expect(dialog.getByRole('combobox', { name: 'Tarih aralığı' })).toHaveTextContent('Dün');
   });
 
+  it.each<[string, (d: Awaited<ReturnType<typeof open>>['dialog']) => Promise<void>]>([
+    ['arama yazılmışsa', (d) => userEvent.type(d.getByRole('searchbox', { name: 'Rapor ara' }), 'satış')],
+    ['rapor seçilmişse', (d) => userEvent.click(d.getByRole('button', { name: /Satış adetleri/ }))],
+  ])('hata sırasında %s kapsam düzelince eski yanıtı geri açmaz', async (_name, work) => {
+    let fail = false;
+    const { api, dialog, ask, choose } = await open([], {
+      [SCOPE]: () => fail ? reply(503, { message: 'Şubeler alınamadı.' }) : scope([kadikoy, moda]),
+    });
+    await ask();
+    await choose(moda);
+    expect(await dialog.findByText('Kart sube-2')).toBeVisible();
+    fail = true;
+    await reconnect();
+    await dialog.findByRole('alert');
+    await work(dialog);
+    fail = false;
+    const before = api.find('GET', SCOPE.slice(4)).length;
+    await reconnect();
+    await waitFor(() => expect(api.find('GET', SCOPE.slice(4)).length).toBeGreaterThan(before));
+    await waitFor(() => expect(dialog.queryByRole('alert')).toBeNull());
+    expect(dialog.getByRole('searchbox', { name: 'Rapor ara' })).toBeVisible();
+    expect(dialog.queryByText('Kart sube-2')).toBeNull();
+  });
+
   it('yetkisi kaldırılan şubeyi başarılı kontrolden sonra yanıtıyla birlikte kaldırır, kalan şubeyi seçtirir', async () => {
     let branches = [kadikoy, moda];
     const { dialog, ask, choose } = await open([], { [SCOPE]: () => scope(branches) });
@@ -275,6 +299,7 @@ describe('Asistanda rapor yanıtının kapsamı', () => {
   const comparison = 'Şube cirosu önceki döneme göre nasıl değişti?';
   const partial = 'Bugünkü satışlar henüz tamamlanmadı. Önceki dönem tam günleri kapsar.';
   const paymentScope = 'Yalnızca satış ödemeleri gösterilir. Cari tahsilatlar ve mobil ödemeler dahil değildir.';
+  const missingPayments = 'Ödeme satırı olmayan fişler ve sadakat veya personel puanıyla ödenen tutarlar bu özete dahil değildir.';
   const compared = (req: FakeRequest) => report(req, {
     slug: 'branches', title: 'Şubeler', cards: [], generatedAt: new Date().toISOString(),
     columns: [
@@ -324,10 +349,12 @@ describe('Asistanda rapor yanıtının kapsamı', () => {
     expect(await dialog.findByText('₺50,00')).toBeVisible();
     expect(dialog.getByText('₺70,00')).toBeVisible();
     expect(dialog.getByText(paymentScope)).toBeVisible();
+    expect(dialog.getByText(missingPayments)).toBeVisible();
     await userEvent.click(dialog.getByRole('button', { name: 'Geri' }));
     await ask();
     expect(await dialog.findByText('Kart sube-1')).toBeVisible();
     expect(dialog.queryByText(paymentScope)).toBeNull();
+    expect(dialog.queryByText(missingPayments)).toBeNull();
   });
 
   it.each<[string, string | undefined, string]>([

@@ -294,6 +294,60 @@ describe('Asistanda serbest soru kapalıyken', () => {
     expect(await panel.findByText('Yanıt 1')).toBeVisible();
     expect(asked()).toEqual([{ text: 'ciro bugün kaç' }]);
   });
+
+  // Bunların hazır düğmesi yok ya da harfi harfine aynı değil; sunucu ücretsiz eşleştirir.
+  it.each(['bugünkü ciro ne kadar', '1234 numaralı fiş', 'Ahmet cari bakiyesi'])(
+    'sağlayıcı varken de "%s" metnini anahtarsız sunucuya gönderir', async (text) => {
+      const { panel, input, asked } = await open(closed(true));
+      fireEvent.change(input, { target: { value: text } });
+      await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+      expect(await panel.findByText('Yanıt 1')).toBeVisible();
+      expect(asked()).toEqual([{ text }]);
+    });
+
+  it('son soruyu düzenletir, değişen metni kredi uyarısı vermeden gönderir', async () => {
+    const { panel, input, asked } = await open(closed(true));
+    await askPreset(panel);
+    await userEvent.click(panel.getByRole('button', { name: 'Soruyu düzenle' }));
+    expect(panel.getByText('Hazır sorular kredi harcamaz.')).toBeVisible();
+    fireEvent.change(input, { target: { value: 'dünkü ciro' } });
+    expect(panel.getByText('Soru ücretsiz eşleştirme için kontrol edilir.')).toBeVisible();
+    expect(panel.queryByText('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')).toBeNull();
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    expect(await panel.findByText('Yanıt 2')).toBeVisible();
+    expect(asked()[1]).toEqual({ conversationId: 'chat', text: 'dünkü ciro' });
+  });
+
+  it('belge okuma da kapalıysa eklenemeyecek belgeyi yeniden istemez', async () => {
+    let documents = true;
+    const features = { ...overview.features, freeText: false };
+    const { panel, input } = await open({
+      'GET /ai': () => ({ ...overview, features: { ...features, document: documents } }),
+      'POST /ai/ask': () => {
+        documents = false;
+        return { conversation: { id: 'chat' }, credits: 0, messages: [
+          message('q1', 'USER', 'Belgeyi özetle', { attachmentName: 'belge.txt' }),
+          message('a1', 'ASSISTANT', 'Yanıt 1', { intent: 'document' }),
+        ] };
+      },
+      'GET /ai/conversations/chat': { id: 'chat', messages: [
+        message('q1', 'USER', 'Belgeyi özetle', { attachmentName: 'belge.txt' }),
+        message('a1', 'ASSISTANT', 'Yanıt 1', { intent: 'document' }),
+      ] },
+    });
+    await askDocument(panel, input);
+    expect(await panel.findByText('Bu belgeli soru mevcut izinlerle tekrarlanamıyor. Başka bir soru yazabilirsiniz.')).toBeVisible();
+    expect(panel.queryByText(REATTACH)).toBeNull();
+  });
+});
+
+describe('Asistanın başlangıç ekranında', () => {
+  it('kısayolları göründüğü sırada, hazır sorulardan önce okutur', async () => {
+    const { panel } = await open();
+    const report = panel.getByRole('button', { name: 'Rapor ara' });
+    const preset = panel.getByRole('button', { name: revenue.question });
+    expect(report.compareDocumentPosition(preset) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
 
 describe('Asistan salt okunur destek oturumunda', () => {
