@@ -167,6 +167,7 @@ const MyStaffPurchasePage = lazy(() => import('./pages/staff/MyStaffPurchasePage
 const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
+const AccountingClosePage = lazy(() => import('./pages/panel/accounting/AccountingClosePage').then((m) => ({ default: m.AccountingClosePage })));
 const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
 const StockOverviewPage = lazy(() => import('./pages/panel/stock/OverviewPage').then((m) => ({ default: m.StockOverviewPage })));
 const StockProductsPage = lazy(() => import('./pages/panel/stock/ProductsPage').then((m) => ({ default: m.StockProductsPage })));
@@ -562,6 +563,7 @@ export function AppRoutes() {
           <Route path="finans/fatura-kalemleri" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceLinesPage /></RequireAnyPermission>} />
           <Route path="finans/kdv-raporlari" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><VatReportsPage /></RequireAnyPermission>} />
           <Route path="finans/etiketler" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><LedgerTagsPage /></RequireAnyPermission>} />
+          <Route path="finans/muhasebe-kapanisi" element={<RequireAnyPermission anyOf={FINANCE_READERS}><AccountingClosePage /></RequireAnyPermission>} />
           <Route path="stok/genel" element={<RequirePermission permission="STOCK_VIEW"><StockOverviewPage /></RequirePermission>} />
           <Route path="stok/durum" element={<RequirePermission permission="STOCK_VIEW"><StockLevelsPage /></RequirePermission>} />
           <Route path="stok/giris" element={<RequireAnyPermission anyOf={STOCK_ENTRY_READERS}><StockEntriesPage /></RequireAnyPermission>} />
