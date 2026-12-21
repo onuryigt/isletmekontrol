@@ -42,6 +42,7 @@ import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { InvoiceDisputePanel } from './PartyDisputesTab';
 import { DocumentPdfButton, type LedgerBranch, MoveBranchDialog, moveTargets, NUM, ReasonDialog, TagChips } from './ledgerCommon';
 import { type Cari2Fields, closingOf, discountOf } from './settlementDiscount';
+import { t as translate } from '../../../i18n';
 
 type Action = 'submit' | 'approve' | 'reject' | 'unapprove' | 'cancel' | 'delete';
 
@@ -59,19 +60,19 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
     for (const [invoiceId, text] of Object.entries(values)) {
       if (!text.trim()) continue;
       const amount = kurusOf(text);
-      if (amount === null) return setError('Tutarlardan biri geçersiz.');
+      if (amount === null) return setError(translate('Tutarlardan biri geçersiz.'));
       if (amount > 0) allocations.push({ invoiceId, amount });
     }
-    if (total > closing) return setError('Ayrılan tutar belgenin kapattığı tutarı aşamaz.');
+    if (total > closing) return setError(translate('Ayrılan tutar belgenin kapattığı tutarı aşamaz.'));
     setError(null);
     save.mutate(allocations, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Fatura eşlemesi</DialogTitle>
+      <DialogTitle>{translate('Fatura eşlemesi')}</DialogTitle>
       <DialogContent>
         {open.isPending && <Loading />}
-        {open.data && open.data.items.length === 0 && <Typography color="text.secondary">Bu carinin açık faturası yok.</Typography>}
+        {open.data && open.data.items.length === 0 && <Typography color="text.secondary">{translate('Bu carinin açık faturası yok.')}</Typography>}
         {(open.data?.items ?? []).map((o) => (
           <Stack key={o.id} direction="row" spacing={2} alignItems="center" sx={{ py: 0.75 }}>
             <Box sx={{ flex: 1 }}>
@@ -79,14 +80,14 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
                 {o.documentNo} · {fmtDate(o.documentDate)}
               </Typography>
               <Typography variant="caption" color={o.overdue ? 'error' : 'text.secondary'}>
-                Açık {fmtMoney(o.open)}
+                {translate('Açık')}{' '}{fmtMoney(o.open)}
               </Typography>
             </Box>
-            <MoneyField label="Ayrılan" value={values[o.id] ?? ''} onChange={(v) => setValues((x) => ({ ...x, [o.id]: v }))} sx={{ width: 150 }} slotProps={{ htmlInput: { 'aria-label': `${o.documentNo} faturasına ayrılan tutar` } }} />
+            <MoneyField label={translate('Ayrılan')} value={values[o.id] ?? ''} onChange={(v) => setValues((x) => ({ ...x, [o.id]: v }))} sx={{ width: 150 }} slotProps={{ htmlInput: { 'aria-label': translate('{documentNo} faturasına ayrılan tutar', { documentNo: o.documentNo }) } }} />
           </Stack>
         ))}
         <Typography variant="body2" color={total > closing ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
-          {closing !== invoice.grandTotal ? `Kapanan tutar ${fmtMoney(closing)} (iskonto dahil)` : `Belge tutarı ${fmtMoney(invoice.grandTotal)}`} · ayrılan {fmtMoney(total)}
+          {closing !== invoice.grandTotal ? translate('Kapanan tutar {tutar} (iskonto dahil)', { tutar: fmtMoney(closing) }) : translate('Belge tutarı {tutar}', { tutar: fmtMoney(invoice.grandTotal) })} · {translate('ayrılan {tutar}', { tutar: fmtMoney(total) })}
         </Typography>
         {error && (
           <Alert severity="error" sx={{ mt: 1 }}>
@@ -96,9 +97,9 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
         <ErrorAlert error={open.error ?? save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -161,9 +162,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 {inv.dueState !== 'NONE' && <StatusBadge status={DUE_BADGE[inv.dueState]} label={inv.dueStateLabel} />}
                 <TagChips tags={inv.tags} />
               </Stack>
-              {inv.status === 'REJECTED' && inv.decisionReason && <Alert severity="warning">Reddedildi: {inv.decisionReason}. Düzeltip yeniden onaya gönderebilirsiniz.</Alert>}
-              {inv.status === 'CANCELLED' && inv.decisionReason && <Alert severity="info">İptal edildi: {inv.decisionReason}</Alert>}
-              {inv.status === 'DRAFT' && inv.decisionReason && <Alert severity="info">Onayı kaldırıldı: {inv.decisionReason}</Alert>}
+              {inv.status === 'REJECTED' && inv.decisionReason && <Alert severity="warning">{translate('Reddedildi: {neden}. Düzeltip yeniden onaya gönderebilirsiniz.', { neden: inv.decisionReason })}</Alert>}
+              {inv.status === 'CANCELLED' && inv.decisionReason && <Alert severity="info">{translate('İptal edildi:')}{' '}{inv.decisionReason}</Alert>}
+              {inv.status === 'DRAFT' && inv.decisionReason && <Alert severity="info">{translate('Onayı kaldırıldı:')}{' '}{inv.decisionReason}</Alert>}
 
               <Box>
                 <Row
@@ -178,14 +179,14 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                     )
                   }
                 />
-                <Row k="Şube" v={inv.branchName} />
-                <Row k="Belge tarihi" v={fmtDate(inv.documentDate)} />
-                {inv.dueDate && <Row k="Vade" v={`${fmtDate(inv.dueDate)}${inv.daysLeft !== null ? (inv.daysLeft < 0 ? ` (${-inv.daysLeft} gün geçti)` : ` (${inv.daysLeft} gün kaldı)`) : ''}`} />}
-                {inv.paymentMethodLabel && <Row k="Ödeme şekli" v={inv.paymentMethodLabel} />}
-                {inv.description && <Row k="Açıklama" v={inv.description} />}
+                <Row k={translate('Şube')} v={inv.branchName} />
+                <Row k={translate('Belge tarihi')} v={fmtDate(inv.documentDate)} />
+                {inv.dueDate && <Row k={translate('Vade')} v={`${fmtDate(inv.dueDate)}${inv.daysLeft !== null ? (inv.daysLeft < 0 ? translate(' ({n} gün geçti)', { n: -inv.daysLeft }) : translate(' ({n} gün kaldı)', { n: inv.daysLeft })) : ''}`} />}
+                {inv.paymentMethodLabel && <Row k={translate('Ödeme şekli')} v={inv.paymentMethodLabel} />}
+                {inv.description && <Row k={translate('Açıklama')} v={inv.description} />}
                 {source.data?.incoming && (
                   <Row
-                    k="e-Fatura"
+                    k={translate('e-Fatura')}
                     v={
                       <Link component={RouterLink} to={`${EBELGE_PATHS.incoming}?durum=ALL&belge=${source.data.incoming.id}`} underline="hover">
                         {source.data.incoming.documentNo}
@@ -197,14 +198,14 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
 
               {inv.lines.length > 0 && (
                 <TableContainer>
-                  <Table size="small" aria-label="Kalemler">
+                  <Table size="small" aria-label={translate('Kalemler')}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Ürün</TableCell>
-                        <TableCell align="right">Miktar</TableCell>
-                        <TableCell align="right">Birim fiyat</TableCell>
-                        <TableCell align="right">KDV</TableCell>
-                        <TableCell align="right">Toplam</TableCell>
+                        <TableCell>{translate('Ürün')}</TableCell>
+                        <TableCell align="right">{translate('Miktar')}</TableCell>
+                        <TableCell align="right">{translate('Birim fiyat')}</TableCell>
+                        <TableCell align="right">{translate('KDV')}</TableCell>
+                        <TableCell align="right">{translate('Toplam')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -214,7 +215,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                             {l.productName}
                             {(l.discount > 0 || l.otv > 0 || l.vatIncluded) && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                {[l.vatIncluded ? 'KDV dahil fiyat' : null, l.discount ? `iskonto ${fmtMoney(l.discount)}` : null, l.otv ? `ÖTV ${fmtMoney(l.otv)}` : null].filter(Boolean).join(' · ')}
+                                {[l.vatIncluded ? translate('KDV dahil fiyat') : null, l.discount ? translate('iskonto {tutar}', { tutar: fmtMoney(l.discount) }) : null, l.otv ? translate('ÖTV {tutar}', { tutar: fmtMoney(l.otv) }) : null].filter(Boolean).join(' · ')}
                               </Typography>
                             )}
                             <TagChips tags={l.tags} />
@@ -238,69 +239,69 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 </TableContainer>
               )}
 
-              <Box sx={{ maxWidth: 360, ml: 'auto', width: '100%' }} role="region" aria-label="Toplamlar">
-                {!money && <Row k="Ara toplam" v={fmtMoney(inv.subtotal)} />}
-                {inv.discount > 0 && <Row k="Fatura iskontosu" v={fmtMoney(-inv.discount)} />}
-                {inv.otvTotal > 0 && <Row k="ÖTV" v={fmtMoney(inv.otvTotal)} />}
-                {inv.shipping > 0 && <Row k="Kargo" v={fmtMoney(inv.shipping)} />}
+              <Box sx={{ maxWidth: 360, ml: 'auto', width: '100%' }} role="region" aria-label={translate('Toplamlar')}>
+                {!money && <Row k={translate('Ara toplam')} v={fmtMoney(inv.subtotal)} />}
+                {inv.discount > 0 && <Row k={translate('Fatura iskontosu')} v={fmtMoney(-inv.discount)} />}
+                {inv.otvTotal > 0 && <Row k={translate('ÖTV')} v={fmtMoney(inv.otvTotal)} />}
+                {inv.shipping > 0 && <Row k={translate('Kargo')} v={fmtMoney(inv.shipping)} />}
                 {inv.vatBreakdown.map((b) => (
-                  <Row key={b.rate} k={`KDV %${b.rate} (matrah ${fmtMoney(b.base)})`} v={fmtMoney(b.vat)} />
+                  <Row key={b.rate} k={translate('KDV %{oran} (matrah {matrah})', { oran: b.rate, matrah: fmtMoney(b.base) })} v={fmtMoney(b.vat)} />
                 ))}
-                {inv.rounding !== 0 && <Row k="Yuvarlama farkı" v={fmtMoney(inv.rounding)} />}
+                {inv.rounding !== 0 && <Row k={translate('Yuvarlama farkı')} v={fmtMoney(inv.rounding)} />}
                 <Divider sx={{ my: 0.5 }} />
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? 'Tahsil edilen' : 'Ödenen') : 'Genel toplam'}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? translate('Tahsil edilen') : translate('Ödenen')) : translate('Genel toplam')}</Typography>
                   <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(inv.grandTotal)}</Typography>
                 </Stack>
                 {money && discount > 0 && (
                   <>
-                    <Row k={inv.kind === 'COLLECTION' ? 'Verilen iskonto' : 'Alınan iskonto'} v={fmtMoney(discount)} />
-                    <Row k="Hesaptan kapanan" v={<strong>{fmtMoney(inv.grandTotal + discount)}</strong>} />
-                    {inv.kind === 'COLLECTION' && extra?.settlementDiscountCategoryName && <Row k="İskonto gider kategorisi" v={extra.settlementDiscountCategoryName} />}
+                    <Row k={inv.kind === 'COLLECTION' ? translate('Verilen iskonto') : translate('Alınan iskonto')} v={fmtMoney(discount)} />
+                    <Row k={translate('Hesaptan kapanan')} v={<strong>{fmtMoney(inv.grandTotal + discount)}</strong>} />
+                    {inv.kind === 'COLLECTION' && extra?.settlementDiscountCategoryName && <Row k={translate('İskonto gider kategorisi')} v={extra.settlementDiscountCategoryName} />}
                   </>
                 )}
                 {inv.open !== null && (
                   <>
-                    <Row k="Kapanan" v={fmtMoney(inv.paid ?? 0)} />
-                    <Row k="Açık tutar" v={fmtMoney(inv.open)} />
-                    {inv.pendingPayments > 0 && <Row k="Onay bekleyen ödemelerde" v={fmtMoney(inv.pendingPayments)} />}
+                    <Row k={translate('Kapanan')} v={fmtMoney(inv.paid ?? 0)} />
+                    <Row k={translate('Açık tutar')} v={fmtMoney(inv.open)} />
+                    {inv.pendingPayments > 0 && <Row k={translate('Onay bekleyen ödemelerde')} v={fmtMoney(inv.pendingPayments)} />}
                   </>
                 )}
                 {inv.allocated !== null && (
                   <>
-                    <Row k="Faturalara ayrılan" v={fmtMoney(inv.allocated)} />
-                    <Row k="Boşta kalan" v={fmtMoney(inv.unallocated ?? 0)} />
+                    <Row k={translate('Faturalara ayrılan')} v={fmtMoney(inv.allocated)} />
+                    <Row k={translate('Boşta kalan')} v={fmtMoney(inv.unallocated ?? 0)} />
                   </>
                 )}
               </Box>
 
               {inv.effects.length > 0 && (
                 <Alert severity={inv.effectsApplied ? 'success' : 'info'} role="status">
-                  <Typography variant="subtitle2">{inv.effectsApplied ? 'Onayın etkileri' : inv.status === 'CANCELLED' ? 'Bu belgenin etkisi yok (iptal edildi)' : 'Onaylanınca'}</Typography>
+                  <Typography variant="subtitle2">{inv.effectsApplied ? translate('Onayın etkileri') : inv.status === 'CANCELLED' ? translate('Bu belgenin etkisi yok (iptal edildi)') : translate('Onaylanınca')}</Typography>
                   {inv.status !== 'CANCELLED' &&
                     inv.effects.map((e) => (
                       <Typography key={e} variant="body2">
                         {e}
                       </Typography>
                     ))}
-                  {!inv.effectsApplied && inv.status !== 'CANCELLED' && <Typography variant="body2">Onaylanana kadar hiçbir bakiye değişmez.</Typography>}
+                  {!inv.effectsApplied && inv.status !== 'CANCELLED' && <Typography variant="body2">{translate('Onaylanana kadar hiçbir bakiye değişmez.')}</Typography>}
                 </Alert>
               )}
 
               {inv.payments.length > 0 && (
                 <Box>
                   <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                    Bu faturayı kapatan belgeler
+                    {translate('Bu faturayı kapatan belgeler')}
                   </Typography>
                   {inv.payments.map((p) => (
-                    <Row key={p.paymentId} k={`${p.kindLabel} · ${p.documentNo} · ${fmtDate(p.documentDate)}${p.counted ? '' : ` (${p.statusLabel}: sayılmıyor)`}`} v={fmtMoney(p.amount)} />
+                    <Row key={p.paymentId} k={`${p.kindLabel} · ${p.documentNo} · ${fmtDate(p.documentDate)}${p.counted ? '' : translate(' ({statusLabel}: sayılmıyor)', { statusLabel: p.statusLabel })}`} v={fmtMoney(p.amount)} />
                   ))}
                 </Box>
               )}
               {inv.allocations.length > 0 && (
                 <Box>
                   <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                    Eşlenen faturalar
+                    {translate('Eşlenen faturalar')}
                   </Typography>
                   {inv.allocations.map((a) => (
                     <Row key={a.invoiceId} k={`${a.documentNo} · ${fmtDate(a.documentDate)}`} v={fmtMoney(a.amount)} />
@@ -315,8 +316,8 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
               <Typography variant="caption" color="text.secondary">
                 {[
                   inv.createdByName ? `Giren: ${inv.createdByName}, ${fmtDateTime(inv.createdAt)}` : null,
-                  inv.submittedByName && inv.submittedAt ? `Onaya gönderen: ${inv.submittedByName}, ${fmtDateTime(inv.submittedAt)}` : null,
-                  inv.decidedByName && inv.decidedAt ? `Son karar: ${inv.decidedByName}, ${fmtDateTime(inv.decidedAt)}` : null,
+                  inv.submittedByName && inv.submittedAt ? translate('Onaya gönderen: {submittedByName}, {zaman}', { submittedByName: inv.submittedByName, zaman: fmtDateTime(inv.submittedAt) }) : null,
+                  inv.decidedByName && inv.decidedAt ? translate('Son karar: {kisi}, {zaman}', { kisi: inv.decidedByName, zaman: fmtDateTime(inv.decidedAt) }) : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -327,34 +328,34 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
         <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
           {inv?.can.delete && (
             <Button color="error" onClick={() => setAction('delete')}>
-              Sil
+              {translate('Sil')}
             </Button>
           )}
           {inv?.can.cancel && (
             <Button color="error" onClick={() => setAction('cancel')}>
-              İptal et
+              {translate('İptal et')}
             </Button>
           )}
-          {inv?.can.unapprove && <Button onClick={() => setAction('unapprove')}>Onayı kaldır</Button>}
-          {inv?.can.allocate && inv.status === 'APPROVED' && <Button onClick={() => setAllocating(true)}>Eşlemeyi düzenle</Button>}
-          {canMove && <Button onClick={() => setMoving(true)}>Şubeye taşı</Button>}
+          {inv?.can.unapprove && <Button onClick={() => setAction('unapprove')}>{translate('Onayı kaldır')}</Button>}
+          {inv?.can.allocate && inv.status === 'APPROVED' && <Button onClick={() => setAllocating(true)}>{translate('Eşlemeyi düzenle')}</Button>}
+          {canMove && <Button onClick={() => setMoving(true)}>{translate('Şubeye taşı')}</Button>}
           {inv && <DocumentPdfButton invoiceId={inv.id} documentNo={inv.documentNo} />}
           <Box sx={{ flex: 1 }} />
-          <Button onClick={onClose}>Kapat</Button>
-          {inv?.can.edit && <Button onClick={() => setEditing(true)}>Düzenle</Button>}
+          <Button onClick={onClose}>{translate('Kapat')}</Button>
+          {inv?.can.edit && <Button onClick={() => setEditing(true)}>{translate('Düzenle')}</Button>}
           {inv?.can.reject && (
             <Button color="error" onClick={() => setAction('reject')}>
-              Reddet
+              {translate('Reddet')}
             </Button>
           )}
           {inv?.can.submit && !inv.can.approve && (
             <Button variant="contained" onClick={() => setAction('submit')}>
-              Onaya gönder
+              {translate('Onaya gönder')}
             </Button>
           )}
           {inv?.can.approve && (
             <Button variant="contained" onClick={() => setAction('approve')}>
-              Onayla
+              {translate('Onayla')}
             </Button>
           )}
         </DialogActions>
@@ -364,9 +365,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
         <>
           <ConfirmDialog
             open={action === 'submit'}
-            title="Belge onaya gönderilsin mi?"
-            text="Onay yetkisi olanlara bildirim gider. Onaylanana kadar hiçbir bakiye değişmez."
-            confirmLabel="Onaya gönder"
+            title={translate('Belge onaya gönderilsin mi?')}
+            text={translate('Onay yetkisi olanlara bildirim gider. Onaylanana kadar hiçbir bakiye değişmez.')}
+            confirmLabel={translate('Onaya gönder')}
             busy={run.isPending}
             error={run.error}
             onConfirm={() => run.mutate({ action: 'submit' }, { onSuccess: done('submit') })}
@@ -384,9 +385,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           />
           <ConfirmDialog
             open={action === 'delete'}
-            title="Belge silinsin mi?"
-            text={`${inv.kindLabel} ${inv.documentNo} (${fmtMoney(inv.grandTotal)}) silinir. Onaylanmadığı için hiçbir bakiyeyi etkilememişti. Silme işlemi kayıt altına alınır.`}
-            confirmLabel="Sil"
+            title={translate('Belge silinsin mi?')}
+            text={translate('{kindLabel} {documentNo} ({tutar}) silinir. Onaylanmadığı için hiçbir bakiyeyi etkilememişti. Silme işlemi kayıt altına alınır.', { kindLabel: inv.kindLabel, documentNo: inv.documentNo, tutar: fmtMoney(inv.grandTotal) })}
+            confirmLabel={translate('Sil')}
             danger
             busy={run.isPending}
             error={run.error}
@@ -396,9 +397,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           {action === 'reject' && (
             <ReasonDialog
               open
-              title="Belge reddedilsin mi?"
-              text="Belgeyi giren kişiye gerekçenizle birlikte bildirim gider; düzeltip yeniden gönderebilir."
-              confirmLabel="Reddet"
+              title={translate('Belge reddedilsin mi?')}
+              text={translate('Belgeyi giren kişiye gerekçenizle birlikte bildirim gider; düzeltip yeniden gönderebilir.')}
+              confirmLabel={translate('Reddet')}
               danger
               busy={run.isPending}
               error={run.error}
@@ -409,9 +410,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           {action === 'unapprove' && (
             <ReasonDialog
               open
-              title="Onay kaldırılsın mı?"
-              text={`Belge taslağa döner ve etkileri geri alınır: cari bakiyedeki ${fmtMoney(closingOf(extra ?? inv))} tutarındaki etkisi geri alınır${inv.expense ? ', gider kaydı kaldırılır' : ''}${inv.payments.length ? ', bu faturaya yapılan eşlemeler silinir' : ''}. Düzeltip yeniden onaylayabilirsiniz.`}
-              confirmLabel="Onayı kaldır"
+              title={translate('Onay kaldırılsın mı?')}
+              text={[translate('Belge taslağa döner ve etkileri geri alınır: cari bakiyedeki {tutar} tutarındaki etkisi geri alınır', { tutar: fmtMoney(closingOf(extra ?? inv)) }), inv.expense ? translate('gider kaydı kaldırılır') : null, inv.payments.length ? translate('bu faturaya yapılan eşlemeler silinir') : null].filter(Boolean).join(', ') + '. ' + translate('Düzeltip yeniden onaylayabilirsiniz.')}
+              confirmLabel={translate('Onayı kaldır')}
               danger
               busy={run.isPending}
               error={run.error}
@@ -422,9 +423,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           {action === 'cancel' && (
             <ReasonDialog
               open
-              title="Belge iptal edilsin mi?"
-              text={`Belgenin etkileri geri alınır ve belge "İptal" olarak kayıtta kalır. İptal edilen belge yeniden onaylanamaz${inv.payments.length || inv.allocations.length ? '; eşlemeleri silinir' : ''}.`}
-              confirmLabel="İptal et"
+              title={translate('Belge iptal edilsin mi?')}
+              text={inv.payments.length || inv.allocations.length ? translate('Belgenin etkileri geri alınır ve belge "İptal" olarak kayıtta kalır. İptal edilen belge yeniden onaylanamaz; eşlemeleri silinir.') : translate('Belgenin etkileri geri alınır ve belge "İptal" olarak kayıtta kalır. İptal edilen belge yeniden onaylanamaz.')}
+              confirmLabel={translate('İptal et')}
               danger
               busy={run.isPending}
               error={run.error}

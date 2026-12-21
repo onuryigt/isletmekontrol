@@ -36,14 +36,15 @@ import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
+import { t as translate, tx } from '../../../i18n';
 
 const SOURCES = [
-  { value: '', label: 'Bütün kaynaklar' },
-  { value: 'MANUAL', label: 'Elle girilen' },
-  { value: 'RECURRING', label: 'Sabit maliyetten' },
-  { value: 'POS', label: 'Satış ekranı' },
-  { value: 'CLOSING', label: 'Kasa kapanışından' },
-  { value: 'INVOICE', label: 'Onaylı faturadan' },
+  { value: '', label: tx('Bütün kaynaklar') },
+  { value: 'MANUAL', label: tx('Elle girilen') },
+  { value: 'RECURRING', label: tx('Sabit maliyetten') },
+  { value: 'POS', label: tx('Satış ekranı') },
+  { value: 'CLOSING', label: tx('Kasa kapanışından') },
+  { value: 'INVOICE', label: tx('Onaylı faturadan') },
 ];
 
 /** Tek işletme varsa ya da şube seçiliyse kategoriler o işletmeden okunur. */
@@ -114,10 +115,10 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
 
   const submit = () => {
     const amount = kurusOf(d.amount);
-    if (!d.branchId) return setError('Şubeyi seçin.');
-    if (!d.categoryId) return setError('Kategoriyi seçin.');
-    if (!d.businessDate) return setError('Gider gününü seçin.');
-    if (!amount) return setError('Tutarı girin.');
+    if (!d.branchId) return setError(translate('Şubeyi seçin.'));
+    if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
+    if (!d.businessDate) return setError(translate('Gider gününü seçin.'));
+    if (!amount) return setError(translate('Tutarı girin.'));
     setError(null);
     save.mutate(
       {
@@ -138,11 +139,11 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{expense ? 'Gideri düzenle' : 'Gider ekle'}</DialogTitle>
+      <DialogTitle>{expense ? translate('Gideri düzenle') : translate('Gider ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FinanceBranchSelect branches={expense ? branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, categoryId: '' })} required fullWidth disabled={!!expense} />
-          <TextField select size="small" label="Kategori" value={options.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
+          <TextField select size="small" label={translate('Kategori')} value={options.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
             {options.map((c) => (
               <MenuItem key={c.id} value={c.id}>
                 {c.name}
@@ -150,43 +151,43 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
             ))}
           </TextField>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <DayField label="Gider günü" value={d.businessDate} onChange={(businessDate) => set({ businessDate })} required fullWidth />
-            <MoneyField label="Tutar" value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
+            <DayField label={translate('Gider günü')} value={d.businessDate} onChange={(businessDate) => set({ businessDate })} required fullWidth />
+            <MoneyField label={translate('Tutar')} value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
           </Stack>
-          <TextField select size="small" label="Ödeme şekli" value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
+          <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
             {(meta.data?.paymentMethods ?? []).map((m) => (
               <MenuItem key={m.key} value={m.key}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
-          <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label="Tedarikçi ya da ödeme yapılan yer" />
+          <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label={translate('Tedarikçi ya da ödeme yapılan yer')} />
           <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
-          <TextField size="small" label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={translate('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {expense ? (
             <Documents ownerType="EXPENSE" ownerId={expense.id} documents={expense.documents} canManage={expense.canManage} />
           ) : (
             <Stack direction="row" spacing={1} alignItems="center">
               <Button component="label" size="small" variant="outlined">
-                Fiş ya da fatura seç
-                <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label="Fiş ya da fatura dosyası" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                {translate('Fiş ya da fatura seç')}
+                <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label={translate('Fiş ya da fatura dosyası')} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               </Button>
               <Typography variant="body2" color="text.secondary" noWrap>
-                {file ? file.name : 'İsteğe bağlı: görsel ya da PDF'}
+                {file ? file.name : translate('İsteğe bağlı: görsel ya da PDF')}
               </Typography>
             </Stack>
           )}
           {d.paymentMethod === 'CASH_REGISTER' && (
-            <Alert severity="info">Kasadan ödenen gider o günün kasa kapanışına da yansır. Kapanış onaylandıysa değiştirilemez.</Alert>
+            <Alert severity="info">{translate('Kasadan ödenen gider o günün kasa kapanışına da yansır. Kapanış onaylandıysa değiştirilemez.')}</Alert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error ?? categories.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -217,45 +218,45 @@ export function ExpensesPage() {
   return (
     <>
       <PageHeader
-        title="Giderler"
-        subtitle="İşletmenin günlük giderleri: kategori, ödeme şekli ve ciroya oranıyla."
+        title={translate('Giderler')}
+        subtitle={translate('İşletmenin günlük giderleri: kategori, ödeme şekli ve ciroya oranıyla.')}
         action={
           data?.canCreate && (
             <Button data-tour="muh-gider-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Gider ekle
+              {translate('Gider ekle')}
             </Button>
           )
         }
       />
       <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange}>
         {businessId && (
-          <TextField select size="small" label="Kategori" value={validCategory} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Bütün kategoriler</MenuItem>
+          <TextField select size="small" label={translate('Kategori')} value={validCategory} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Bütün kategoriler')}</MenuItem>
             {(categories.data?.items ?? []).map((c) => (
               <MenuItem key={c.id} value={c.id}>
                 {c.name}
-                {c.archivedAt ? ' (arşivli)' : ''}
+                {c.archivedAt ? translate(' (arşivli)') : ''}
               </MenuItem>
             ))}
           </TextField>
         )}
-        <TextField select size="small" label="Ödeme şekli" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Bütün ödeme şekilleri</MenuItem>
+        <TextField select size="small" label={translate('Ödeme şekli')} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Bütün ödeme şekilleri')}</MenuItem>
           {(meta.data?.paymentMethods ?? []).map((m) => (
             <MenuItem key={m.key} value={m.key}>
               {m.label}
             </MenuItem>
           ))}
         </TextField>
-        <TextField data-tour="muh-gider-kaynak" select size="small" label="Kaynak" value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField data-tour="muh-gider-kaynak" select size="small" label={translate('Kaynak')} value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 160 }}>
           {SOURCES.map((s) => (
             <MenuItem key={s.value} value={s.value}>
-              {s.label}
+              {translate(s.label)}
             </MenuItem>
           ))}
         </TextField>
         <TagFilter businessId={businessId} value={tagId} onChange={setTagId} />
-        <TextField size="small" label="Ara" placeholder="Açıklama ya da tedarikçi" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField size="small" label={translate('Ara')} placeholder={translate('Açıklama ya da tedarikçi')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </FilterBar>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -269,20 +270,20 @@ export function ExpensesPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Toplam gider" value={fmtMoney(data.total.amount)} note={`${data.total.count} kayıt`} />
+              <StatTile label={translate('Toplam gider')} value={fmtMoney(data.total.amount)} note={translate('{count} kayıt', { count: data.total.count })} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Dönem cirosu" value={data.revenue ? fmtMoney(data.revenue.net) : '–'} note={data.revenue ? undefined : 'Ciro verisi yok'} />
+              <StatTile label={translate('Dönem cirosu')} value={data.revenue ? fmtMoney(data.revenue.net) : '–'} note={data.revenue ? undefined : translate('Ciro verisi yok')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Giderin ciroya oranı" value={data.revenue?.ratioPct !== null && data.revenue?.ratioPct !== undefined ? fmtPct(data.revenue.ratioPct) : '–'} />
+              <StatTile label={translate('Giderin ciroya oranı')} value={data.revenue?.ratioPct !== null && data.revenue?.ratioPct !== undefined ? fmtPct(data.revenue.ratioPct) : '–'} />
             </Grid>
           </Grid>
 
           {data.byCategory.length > 0 && (
             <Grid data-tour="muh-gider-dokum" container spacing={2} sx={{ mb: 2 }}>
               <Grid size={{ xs: 12, md: 7 }}>
-                <SectionCard title="Kategoriye göre">
+                <SectionCard title={translate('Kategoriye göre')}>
                   <Stack spacing={1.25}>
                     {data.byCategory.map((c) => (
                       <div key={c.categoryId}>
@@ -292,14 +293,14 @@ export function ExpensesPage() {
                             {fmtMoney(c.amount)} · {fmtPct(c.sharePct)}
                           </Typography>
                         </Stack>
-                        <Meter value={c.amount} max={data.total.amount || 1} label={`${c.name}: toplam giderin ${fmtPct(c.sharePct)} kadarı`} height={6} />
+                        <Meter value={c.amount} max={data.total.amount || 1} label={translate('{name}: toplam giderin {oran} kadarı', { name: c.name, oran: fmtPct(c.sharePct) })} height={6} />
                       </div>
                     ))}
                   </Stack>
                 </SectionCard>
               </Grid>
               <Grid size={{ xs: 12, md: 5 }}>
-                <SectionCard title="Ödeme şekline göre">
+                <SectionCard title={translate('Ödeme şekline göre')}>
                   {data.byMethod.map((m) => (
                     <Stack key={m.method} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
                       <Typography variant="body2">
@@ -318,19 +319,19 @@ export function ExpensesPage() {
           <Stack data-tour="muh-gider-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {fmtDate(data.from)} – {fmtDate(data.to)}
-              {data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
+              {data.truncated ? translate(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
             <ExportButtons path={`/finance/expenses/export${financeQs(filter)}`} name="giderler" disabled={data.items.length === 0} />
           </Stack>
 
           {data.items.length === 0 ? (
             <EmptyState
-              title="Bu aralıkta gider yok"
-              text={data.canCreate ? 'İlk gideri ekleyin ya da süzgeçleri değiştirin.' : 'Süzgeçleri değiştirin.'}
+              title={translate('Bu aralıkta gider yok')}
+              text={data.canCreate ? translate('İlk gideri ekleyin ya da süzgeçleri değiştirin.') : translate('Süzgeçleri değiştirin.')}
               action={
                 data.canCreate && (
                   <Button variant="contained" onClick={() => setEditing('new')}>
-                    Gider ekle
+                    {translate('Gider ekle')}
                   </Button>
                 )
               }
@@ -338,30 +339,30 @@ export function ExpensesPage() {
           ) : (
             <Box data-tour="muh-gider-tablo">
               <ResponsiveTable
-                label="Giderler"
+                label={translate('Giderler')}
                 rows={data.items}
                 rowKey={(e) => e.id}
                 card={(e) => ({
-                  label: `${e.categoryName} ${fmtMoney(e.amount)} gideri`,
+                  label: translate('{categoryName} {tutar} gideri', { categoryName: e.categoryName, tutar: fmtMoney(e.amount) }),
                   title: e.categoryName,
                   subtitle: [fmtDate(e.businessDate), e.branchName].filter(Boolean).join(' · '),
                   amount: fmtMoney(e.amount),
                   badge: <TagChips tags={e.tags ?? []} />,
                   fields: [
-                    e.source !== 'MANUAL' && { label: 'Kaynak', value: e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel },
-                    { label: 'Açıklama', value: e.description || '–' },
-                    !!e.supplierName && { label: 'Tedarikçi', value: e.supplierName },
-                    e.documents.length > 0 && { label: 'Belge', value: `${e.documents.length} belge` },
-                    { label: 'Ödeme şekli', value: e.paymentMethodLabel },
+                    e.source !== 'MANUAL' && { label: translate('Kaynak'), value: e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel },
+                    { label: translate('Açıklama'), value: e.description || '–' },
+                    !!e.supplierName && { label: translate('Tedarikçi'), value: e.supplierName },
+                    e.documents.length > 0 && { label: translate('Belge'), value: `${e.documents.length} belge` },
+                    { label: translate('Ödeme şekli'), value: e.paymentMethodLabel },
                   ],
                   actions: (
                     <>
-                      <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini ${e.canManage ? 'düzenle' : 'aç'}`}>
-                        {e.canManage ? 'Düzenle' : 'Aç'}
+                      <Button size="small" onClick={() => setEditing(e)} aria-label={e.canManage ? translate('{kategori} {tutar} giderini düzenle', { kategori: e.categoryName, tutar: fmtMoney(e.amount) }) : translate('{kategori} {tutar} giderini aç', { kategori: e.categoryName, tutar: fmtMoney(e.amount) })}>
+                        {e.canManage ? translate('Düzenle') : translate('Aç')}
                       </Button>
                       {e.canManage && (
-                        <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini sil`}>
-                          Sil
+                        <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={translate('{categoryName} {tutar} giderini sil', { categoryName: e.categoryName, tutar: fmtMoney(e.amount) })}>
+                          {translate('Sil')}
                         </Button>
                       )}
                     </>
@@ -369,15 +370,15 @@ export function ExpensesPage() {
                 })}
               >
                 <TableContainer component={Card}>
-                  <Table size="small" aria-label="Giderler">
+                  <Table size="small" aria-label={translate('Giderler')}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Gün</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
-                        <TableCell>Kategori</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Açıklama</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ödeme şekli</TableCell>
-                        <TableCell align="right">Tutar</TableCell>
+                        <TableCell>{translate('Gün')}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Şube')}</TableCell>
+                        <TableCell>{translate('Kategori')}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Açıklama')}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Ödeme şekli')}</TableCell>
+                        <TableCell align="right">{translate('Tutar')}</TableCell>
                         <TableCell />
                       </TableRow>
                     </TableHead>
@@ -399,7 +400,7 @@ export function ExpensesPage() {
                             {e.description || '–'}
                             {(e.supplierName || e.documents.length > 0) && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                {[e.supplierName, e.documents.length ? `${e.documents.length} belge` : null].filter(Boolean).join(' · ')}
+                                {[e.supplierName, e.documents.length ? translate('{n} belge', { n: e.documents.length }) : null].filter(Boolean).join(' · ')}
                               </Typography>
                             )}
                           </TableCell>
@@ -408,12 +409,12 @@ export function ExpensesPage() {
                             {fmtMoney(e.amount)}
                           </TableCell>
                           <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                            <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini ${e.canManage ? 'düzenle' : 'aç'}`}>
-                              {e.canManage ? 'Düzenle' : 'Aç'}
+                            <Button size="small" onClick={() => setEditing(e)} aria-label={e.canManage ? translate('{kategori} {tutar} giderini düzenle', { kategori: e.categoryName, tutar: fmtMoney(e.amount) }) : translate('{kategori} {tutar} giderini aç', { kategori: e.categoryName, tutar: fmtMoney(e.amount) })}>
+                              {e.canManage ? translate('Düzenle') : translate('Aç')}
                             </Button>
                             {e.canManage && (
-                              <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={`${e.categoryName} ${fmtMoney(e.amount)} giderini sil`}>
-                                Sil
+                              <Button size="small" color="error" onClick={() => setDeleting(e)} aria-label={translate('{categoryName} {tutar} giderini sil', { categoryName: e.categoryName, tutar: fmtMoney(e.amount) })}>
+                                {translate('Sil')}
                               </Button>
                             )}
                           </TableCell>
@@ -432,9 +433,9 @@ export function ExpensesPage() {
       {current && (current.canManage ? <ExpenseDialog key={current.id} expense={current} branches={scope.branches} initialBranch={scope.branchId} onClose={() => setEditing(null)} /> : <ExpenseView expense={current} onClose={() => setEditing(null)} />)}
       <ConfirmDialog
         open={!!deleting}
-        title="Gider silinsin mi?"
-        text={deleting ? `${fmtDate(deleting.businessDate)} günlü ${fmtMoney(deleting.amount)} tutarındaki ${deleting.categoryName} gideri silinir. Silme işlemi kayıt altına alınır.` : ''}
-        confirmLabel="Sil"
+        title={translate('Gider silinsin mi?')}
+        text={deleting ? translate('{tarih} günlü {tutar} tutarındaki {categoryName} gideri silinir. Silme işlemi kayıt altına alınır.', { tarih: fmtDate(deleting.businessDate), tutar: fmtMoney(deleting.amount), categoryName: deleting.categoryName }) : ''}
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -448,19 +449,19 @@ export function ExpensesPage() {
 /** Düzenleme yetkisi olmayan kişi için giderin ayrıntısı. */
 function ExpenseView({ expense: e, onClose }: { expense: Expense; onClose(): void }) {
   const rows: [string, string][] = [
-    ['Gün', fmtDate(e.businessDate)],
-    ['Şube', e.branchName],
+    [translate('Gün'), fmtDate(e.businessDate)],
+    [translate('Şube'), e.branchName],
     ['Kategori', e.categoryName],
     ['Tutar', fmtMoney(e.amount)],
-    ['Ödeme şekli', e.paymentMethodLabel],
-    ['Tedarikçi', e.supplierName ?? '–'],
-    ['Açıklama', e.description ?? '–'],
+    [translate('Ödeme şekli'), e.paymentMethodLabel],
+    [translate('Tedarikçi'), e.supplierName ?? '–'],
+    [translate('Açıklama'), e.description ?? '–'],
     ['Kaynak', e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel],
     ['Giren', e.createdByName ?? '–'],
   ];
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Gider</DialogTitle>
+      <DialogTitle>{translate('Gider')}</DialogTitle>
       <DialogContent>
         {rows.map(([k, v]) => (
           <Stack key={k} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.5 }}>
@@ -469,16 +470,16 @@ function ExpenseView({ expense: e, onClose }: { expense: Expense; onClose(): voi
           </Stack>
         ))}
         <TagChips tags={e.tags ?? []} />
-        {e.source === 'INVOICE' && <Alert severity="info" sx={{ my: 1 }}>Bu gider onaylı bir faturadan doğdu. Değiştirmek için faturanın onayını kaldırın.</Alert>}
+        {e.source === 'INVOICE' && <Alert severity="info" sx={{ my: 1 }}>{translate('Bu gider onaylı bir faturadan doğdu. Değiştirmek için faturanın onayını kaldırın.')}</Alert>}
         <Documents ownerType="EXPENSE" ownerId={e.id} documents={e.documents} canManage={false} />
       </DialogContent>
       <DialogActions>
         {e.invoiceId && (
           <Button component={RouterLink} to={invoicePath(e.invoiceId)}>
-            Faturayı aç
+            {translate('Faturayı aç')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

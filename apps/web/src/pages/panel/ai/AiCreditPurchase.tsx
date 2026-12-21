@@ -14,6 +14,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard } from '../../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { currentLocale, t, tx } from '../../../i18n';
 
 export interface CreditPackView {
   key: 'S' | 'M' | 'L';
@@ -47,27 +48,27 @@ export interface CreditPurchase {
 
 const kurus = (k: number) => fmtMoney(k);
 const STATUS: Record<CreditPurchase['status'], { label: string; color: 'warning' | 'success' | 'error' }> = {
-  PENDING: { label: 'Bekliyor', color: 'warning' },
-  SUCCEEDED: { label: 'Yüklendi', color: 'success' },
-  FAILED: { label: 'Alınamadı', color: 'error' },
+  PENDING: { label: tx('Bekliyor'), color: 'warning' },
+  SUCCEEDED: { label: tx('Yüklendi'), color: 'success' },
+  FAILED: { label: tx('Alınamadı'), color: 'error' },
 };
 const RETURN_TEXT: Record<string, { severity: 'success' | 'info' | 'error'; text: string }> = {
-  basarili: { severity: 'success', text: 'Ödeme alındı; kredi bakiyenize yüklendi.' },
-  bekliyor: { severity: 'info', text: 'Ödemenin sonucu henüz kesinleşmedi. Birkaç dakika içinde geçmişte görünür.' },
-  basarisiz: { severity: 'error', text: 'Ödeme alınamadı. Kartınızdan para çekilmedi.' },
-  hata: { severity: 'error', text: 'Ödeme sonucu okunamadı. Satın alma geçmişini kontrol edin.' },
+  basarili: { severity: 'success', text: tx('Ödeme alındı; kredi bakiyenize yüklendi.') },
+  bekliyor: { severity: 'info', text: tx('Ödemenin sonucu henüz kesinleşmedi. Birkaç dakika içinde geçmişte görünür.') },
+  basarisiz: { severity: 'error', text: tx('Ödeme alınamadı. Kartınızdan para çekilmedi.') },
+  hata: { severity: 'error', text: tx('Ödeme sonucu okunamadı. Satın alma geçmişini kontrol edin.') },
 };
 
 export function coverText(days: number | null): string {
-  if (days == null) return 'Şu anki kullanımınızla aylık ücretsiz kredi yetiyor';
-  if (days >= 365) return 'Kullanım hızınızla bir yıldan uzun yeter';
-  return `Kullanım hızınızla yaklaşık ${days} gün yeter`;
+  if (days == null) return t('Şu anki kullanımınızla aylık ücretsiz kredi yetiyor');
+  if (days >= 365) return t('Kullanım hızınızla bir yıldan uzun yeter');
+  return t('Kullanım hızınızla yaklaşık {days} gün yeter', { days });
 }
 
 function invoiceText(p: CreditPurchase): string {
-  if (!p.invoice) return p.status === 'SUCCEEDED' ? 'Fatura sırada' : '–';
+  if (!p.invoice) return p.status === 'SUCCEEDED' ? t('Fatura sırada') : '–';
   if (p.invoice.number) return p.invoice.number;
-  return p.invoice.status === 'MANUAL' ? 'Elle kesilecek' : 'Kesiliyor';
+  return p.invoice.status === 'MANUAL' ? t('Elle kesilecek') : t('Kesiliyor');
 }
 
 export function AiCreditPurchase() {
@@ -106,23 +107,23 @@ export function AiCreditPurchase() {
     }
   };
 
-  const label = 'Kredi satın alma geçmişi';
+  const label = t('Kredi satın alma geçmişi');
   const rows = history.data ?? [];
   return (
     <SectionCard
-      title="Kredi satın al"
-      subtitle={`Son 30 günde ${d.usage.last30Days.toLocaleString('tr-TR')} kredi kullanıldı; aylık ücretsiz kredi ${d.usage.monthlyFree.toLocaleString('tr-TR')}. Paket kredisi ücretsiz krediden sonra harcanır ve aydan aya devreder.`}
+      title={t('Kredi satın al')}
+      subtitle={t('Son 30 günde {kullanilan} kredi kullanıldı; aylık ücretsiz kredi {ucretsiz}. Paket kredisi ücretsiz krediden sonra harcanır ve aydan aya devreder.', { kullanilan: d.usage.last30Days.toLocaleString(currentLocale()), ucretsiz: d.usage.monthlyFree.toLocaleString(currentLocale()) })}
     >
       <Stack spacing={2} data-tour="yz-kredi-satin-al">
         {back && RETURN_TEXT[back] && (
           <Alert severity={RETURN_TEXT[back].severity} onClose={() => { const n = new URLSearchParams(params); n.delete('odeme'); setParams(n, { replace: true }); }}>
-            {RETURN_TEXT[back].text}
+            {t(RETURN_TEXT[back].text)}
           </Alert>
         )}
-        {d.provider.testMode && <Alert severity="info">Test ortamı: ödeme sahte sağlayıcıyla alınır, karttan para çekilmez.</Alert>}
-        {!d.owner && <Alert severity="info">Kredi satın almayı yalnız hesap sahibi yapabilir.</Alert>}
-        {d.owner && !d.provider.enabled && <Alert severity="warning">Ödeme altyapısı henüz bağlanmadı.</Alert>}
-        {bought != null && <Alert severity="success">{bought.toLocaleString('tr-TR')} kredi bakiyenize yüklendi.</Alert>}
+        {d.provider.testMode && <Alert severity="info">{t('Test ortamı: ödeme sahte sağlayıcıyla alınır, karttan para çekilmez.')}</Alert>}
+        {!d.owner && <Alert severity="info">{t('Kredi satın almayı yalnız hesap sahibi yapabilir.')}</Alert>}
+        {d.owner && !d.provider.enabled && <Alert severity="warning">{t('Ödeme altyapısı henüz bağlanmadı.')}</Alert>}
+        {bought != null && <Alert severity="success">{t('{n} kredi bakiyenize yüklendi.', { n: bought.toLocaleString(currentLocale()) })}</Alert>}
         <ErrorAlert error={error} />
         <Grid container spacing={2}>
           {d.packs.map((p) => (
@@ -130,19 +131,19 @@ export function AiCreditPurchase() {
               <Card variant="outlined" component="section" aria-label={p.label} sx={{ p: 2, height: '100%', display: 'flex', flexDirection: 'column', gap: 1, borderColor: d.recommended === p.key ? 'primary.main' : undefined }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Typography fontWeight={700}>{p.label}</Typography>
-                  {d.recommended === p.key && <Chip size="small" color="primary" label="Size önerilen" />}
+                  {d.recommended === p.key && <Chip size="small" color="primary" label={t('Size önerilen')} />}
                 </Stack>
                 <Typography variant="h5" component="p">
-                  {(p.credits + p.bonus).toLocaleString('tr-TR')} kredi
+                  {t('{n} kredi', { n: (p.credits + p.bonus).toLocaleString(currentLocale()) })}
                 </Typography>
-                {p.bonus > 0 && <Typography variant="body2" color="success.main">{p.bonus.toLocaleString('tr-TR')} kredi hediye dahil</Typography>}
+                {p.bonus > 0 && <Typography variant="body2" color="success.main">{t('{n} kredi hediye dahil', { n: p.bonus.toLocaleString(currentLocale()) })}</Typography>}
                 <Typography variant="body2">
-                  {kurus(p.totalKurus)} <Box component="span" sx={{ color: 'text.secondary' }}>(KDV dahil; KDV hariç {kurus(p.netKurus)})</Box>
+                  {kurus(p.totalKurus)} <Box component="span" sx={{ color: 'text.secondary' }}>{t('(KDV dahil; KDV hariç {tutar})', { tutar: kurus(p.netKurus) })}</Box>
                 </Typography>
                 <Typography variant="body2" color="text.secondary">{coverText(p.daysCovered)}</Typography>
                 <Box sx={{ flex: 1 }} />
                 <Button variant={d.recommended === p.key ? 'contained' : 'outlined'} disabled={!d.canBuy || !!buying} onClick={() => void buy(p)} sx={{ minHeight: 44 }}>
-                  {buying === p.key ? 'Ödeme başlatılıyor…' : `${kurus(p.totalKurus)} öde`}
+                  {buying === p.key ? t('Ödeme başlatılıyor…') : t('{tutar} öde', { tutar: kurus(p.totalKurus) })}
                 </Button>
               </Card>
             </Grid>
@@ -154,22 +155,22 @@ export function AiCreditPurchase() {
             rows={rows}
             rowKey={(r) => r.id}
             card={(r) => ({
-              title: `${r.credits.toLocaleString('tr-TR')} kredi`,
+              title: t('{n} kredi', { n: r.credits.toLocaleString(currentLocale()) }),
               subtitle: fmtDateTime(r.createdAt),
               amount: kurus(r.totalKurus),
-              badge: <Chip size="small" label={STATUS[r.status].label} color={STATUS[r.status].color} />,
-              fields: [{ label: 'Fatura', value: invoiceText(r) }, r.failureReason ? { label: 'Neden', value: r.failureReason } : null],
+              badge: <Chip size="small" label={t(STATUS[r.status].label)} color={STATUS[r.status].color} />,
+              fields: [{ label: t('Fatura'), value: invoiceText(r) }, r.failureReason ? { label: t('Neden'), value: r.failureReason } : null],
             })}
           >
             <Table size="small" aria-label={label}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Tarih</TableCell>
-                  <TableCell>Paket</TableCell>
-                  <TableCell align="right">Kredi</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Fatura</TableCell>
+                  <TableCell>{t('Tarih')}</TableCell>
+                  <TableCell>{t('Paket')}</TableCell>
+                  <TableCell align="right">{t('Kredi')}</TableCell>
+                  <TableCell align="right">{t('Tutar')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell>{t('Fatura')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -177,10 +178,10 @@ export function AiCreditPurchase() {
                   <TableRow key={r.id}>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.createdAt)}</TableCell>
                     <TableCell>{d.packs.find((p) => p.key === r.pack)?.label ?? r.pack ?? '–'}</TableCell>
-                    <TableCell align="right">{r.credits.toLocaleString('tr-TR')}</TableCell>
+                    <TableCell align="right">{r.credits.toLocaleString(currentLocale())}</TableCell>
                     <TableCell align="right">{kurus(r.totalKurus)}</TableCell>
                     <TableCell>
-                      <Chip size="small" label={STATUS[r.status].label} color={STATUS[r.status].color} />
+                      <Chip size="small" label={t(STATUS[r.status].label)} color={STATUS[r.status].color} />
                       {r.failureReason && <Typography variant="caption" color="error" component="div">{r.failureReason}</Typography>}
                     </TableCell>
                     <TableCell>{invoiceText(r)}</TableCell>

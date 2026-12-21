@@ -249,4 +249,24 @@ describe('u-rapor-isletme: aylık bütçe, abonelik bölümleri, personel indiri
       expect(me).toMatchObject({ monthlyLimit: 20_000, monthUsed: 18_000, monthLeft: 2_000, monthLevel: 'NEAR' });
     });
   });
+  describe('izinde planlanan ile gerçekleşen (52)', () => {
+    it('izin günlerinde giriş kaydı fark olarak görünür; saatlik ve ileri tarihli izinde yok', async () => {
+      const p = await invite('Personel', [{ branchId: A.branchId }], 'İzinli Kişi');
+      const day = (offset: number) => istDay(new Date(Date.now() + offset * DAY));
+      // Üç günlük (dün dahil geçmiş) izin; izinliyken bir gün 3,5 saat çalıştı.
+      const leave = (await api(A).post('/leaves/assign').send({ membershipId: p.membershipId, type: 'EXCUSE', startDate: day(-3), endDate: day(-1), workDays: 3, shifts: 'keep' }).expect(201)).body;
+      const future = (await api(A).post('/leaves/assign').send({ membershipId: p.membershipId, type: 'EXCUSE', startDate: day(5), endDate: day(6), shifts: 'keep' }).expect(201)).body;
+      const inAt = new Date(`${day(-2)}T09:00:00+03:00`);
+      await db.query(
+        `INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $4, $4)`,
+        [A.accountId, A.branchId, p.membershipId, inAt.toISOString().replace('T', ' ').replace('Z', ''), new Date(inAt.getTime() + 210 * 60_000).toISOString().replace('T', ' ').replace('Z', '')],
+      );
+      const list = (await api(A).get('/leaves').query({ from: day(-10), to: day(10) }).expect(200)).body;
+      expect(list.find((l: any) => l.id === leave.id).actual).toEqual({ plannedDays: 3, elapsedDays: 3, workedDays: 1, workedMinutes: 210, actualDays: 2, diffDays: -1 });
+      expect(list.find((l: any) => l.id === future.id).actual).toBeNull();
+      // İzin onay yetkisi olmayan liste ucuna giremez.
+      await api(staff).get('/leaves').query({ from: day(-10), to: day(10) }).expect(403);
+    });
+  });
 });

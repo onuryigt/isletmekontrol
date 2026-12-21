@@ -38,36 +38,37 @@ import { Stars } from '../staff/MyTasksPage';
 import { BranchSelect } from './BranchFilter';
 import { ReviewDialog } from './TaskReview';
 import { rateText, TaskSubNav, useUrlFilters, validDay, validId } from './taskPages';
+import { t as translate, tx } from '../../i18n';
 
 const KINDS: { value: TaskTargetKind; label: string }[] = [
-  { value: 'TEAM', label: 'Ekip' },
-  { value: 'PERSON', label: 'Bireysel' },
-  { value: 'ROLE', label: 'Rol tabanlı' },
+  { value: 'TEAM', label: tx('Ekip') },
+  { value: 'PERSON', label: tx('Bireysel') },
+  { value: 'ROLE', label: tx('Rol tabanlı') },
 ];
 const validKind = (v: string | null): TaskTargetKind | '' => (KINDS.some((k) => k.value === v) ? (v as TaskTargetKind) : '');
 
 type DayTask = Task & { carried: boolean };
 
 function statusOf(task: DayTask, now: number): { status: 'ahead' | 'critical' | 'behind' | 'info'; label: string } {
-  if (task.status === 'DONE') return task.onTime === false ? { status: 'behind', label: 'Geç tamamlandı' } : { status: 'ahead', label: 'Tamamlandı' };
-  if (task.dueAt && Date.parse(task.dueAt) < now) return { status: 'critical', label: 'Gecikti' };
-  return { status: 'info', label: 'Açık' };
+  if (task.status === 'DONE') return task.onTime === false ? { status: 'behind', label: translate('Geç tamamlandı') } : { status: 'ahead', label: translate('Tamamlandı') };
+  if (task.dueAt && Date.parse(task.dueAt) < now) return { status: 'critical', label: translate('Gecikti') };
+  return { status: 'info', label: translate('Açık') };
 }
 
 function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task): void }) {
   const now = Date.now();
   return (
     <TableContainer component={Card}>
-      <Table size="small" aria-label="Günün görevleri">
+      <Table size="small" aria-label={translate('Günün görevleri')}>
         <TableHead>
           <TableRow>
-            <TableCell>Görev</TableCell>
-            <TableCell>Hedef</TableCell>
-            <TableCell>Son zaman</TableCell>
-            <TableCell>Durum</TableCell>
-            <TableCell>Tamamlayan</TableCell>
-            <TableCell>Puan</TableCell>
-            <TableCell align="right">İşlem</TableCell>
+            <TableCell>{translate('Görev')}</TableCell>
+            <TableCell>{translate('Hedef')}</TableCell>
+            <TableCell>{translate('Son zaman')}</TableCell>
+            <TableCell>{translate('Durum')}</TableCell>
+            <TableCell>{translate('Tamamlayan')}</TableCell>
+            <TableCell>{translate('Puan')}</TableCell>
+            <TableCell align="right">{translate('İşlem')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -82,22 +83,22 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
                     {t.title}
                   </Typography>
                   <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-                    {t.urgent && <Chip size="small" color="error" label="Acil" />}
-                    {t.carried && <Chip size="small" variant="outlined" color="warning" label="Önceki günden devretti" />}
+                    {t.urgent && <Chip size="small" color="error" label={translate('Acil')} />}
+                    {t.carried && <Chip size="small" variant="outlined" color="warning" label={translate('Önceki günden devretti')} />}
                     {t.recurrenceLabel && <Chip size="small" variant="outlined" label={t.recurrenceLabel} />}
-                    {t.photoRequired && <Chip size="small" variant="outlined" label="Fotoğraf ister" />}
-                    {t.noteRequired && <Chip size="small" variant="outlined" label="Açıklama ister" />}
-                    {items > 0 && <Chip size="small" variant="outlined" label={`${itemsDone}/${items} madde`} />}
-                    {t.photos.length > 0 && <Chip size="small" variant="outlined" label={`${t.photos.length} fotoğraf`} />}
+                    {t.photoRequired && <Chip size="small" variant="outlined" label={translate('Fotoğraf ister')} />}
+                    {t.noteRequired && <Chip size="small" variant="outlined" label={translate('Açıklama ister')} />}
+                    {items > 0 && <Chip size="small" variant="outlined" label={translate('{itemsDone}/{items} madde', { itemsDone, items })} />}
+                    {t.photos.length > 0 && <Chip size="small" variant="outlined" label={translate('{n} fotoğraf', { n: t.photos.length })} />}
                   </Stack>
                   {t.completionNote && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      Açıklama: {t.completionNote}
+                      {translate('Açıklama:')} {t.completionNote}
                     </Typography>
                   )}
                 </TableCell>
                 <TableCell>
-                  <Typography variant="body2">{t.targetLabel ?? t.assigneeName ?? 'Şubedeki herkes'}</Typography>
+                  <Typography variant="body2">{t.targetLabel ?? t.assigneeName ?? translate('Şubedeki herkes')}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {[t.targetKindLabel, t.branchName].filter(Boolean).join(' · ')}
                   </Typography>
@@ -119,7 +120,7 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
                     <Stars rating={t.review.rating} />
                   ) : t.reviewPending ? (
                     <Typography variant="caption" color="warning.main" sx={{ fontWeight: 600 }}>
-                      bekliyor
+                      {translate('bekliyor')}
                     </Typography>
                   ) : (
                     '–'
@@ -128,8 +129,8 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
                 <TableCell align="right">
                   <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                     {t.status === 'DONE' && t.canReview && (
-                      <Button size="small" onClick={() => onReview(t)} aria-label={`${t.title} ${t.review ? 'puanı düzenle' : 'değerlendir'}`}>
-                        {t.review ? 'Puanı düzenle' : 'Değerlendir'}
+                      <Button size="small" onClick={() => onReview(t)} aria-label={`${t.title} ${t.review ? translate('puanı düzenle') : translate('değerlendir')}`}>
+                        {t.review ? translate('Puanı düzenle') : translate('Değerlendir')}
                       </Button>
                     )}
                     {t.reportKey && (
@@ -137,9 +138,9 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
                         size="small"
                         component={RouterLink}
                         to={`/panel/gorevler/rapor/gorev?key=${encodeURIComponent(t.reportKey)}`}
-                        aria-label={`${t.title} geçmişi`}
+                        aria-label={translate('{title} geçmişi', { title: t.title })}
                       >
-                        Geçmiş
+                        {translate('Geçmiş')}
                       </Button>
                     )}
                   </Stack>
@@ -179,30 +180,30 @@ export function TaskDayPage() {
   return (
     <>
       <PageHeader
-        title="Günün görevleri"
-        subtitle={d ? `${fmtLongDay(`${d.day}T12:00:00`)}${d.isToday ? ' · bugün' : ''}` : 'Seçilen günün bütün görevleri, tek ekranda.'}
+        title={translate('Günün görevleri')}
+        subtitle={d ? `${fmtLongDay(`${d.day}T12:00:00`)}${d.isToday ? translate(' · bugün') : ''}` : translate('Seçilen günün bütün görevleri, tek ekranda.')}
       />
       <TaskSubNav current="day" />
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <Stack direction="row" spacing={0.5} alignItems="center">
-          <IconButton aria-label="Önceki gün" disabled={!d} onClick={() => d && patch({ gun: d.previousDay === d.today ? null : d.previousDay })}>
+          <IconButton aria-label={translate('Önceki gün')} disabled={!d} onClick={() => d && patch({ gun: d.previousDay === d.today ? null : d.previousDay })}>
             <ChevronLeftIcon />
           </IconButton>
           <TextField
-            label="Gün"
+            label={translate('Gün')}
             type="date"
             size="small"
             value={d?.day ?? day}
             onChange={(e) => patch({ gun: validDay(e.target.value) && e.target.value !== d?.today ? e.target.value : null })}
             slotProps={{ inputLabel: { shrink: true } }}
           />
-          <IconButton aria-label="Sonraki gün" disabled={!d} onClick={() => d && patch({ gun: d.nextDay === d.today ? null : d.nextDay })}>
+          <IconButton aria-label={translate('Sonraki gün')} disabled={!d} onClick={() => d && patch({ gun: d.nextDay === d.today ? null : d.nextDay })}>
             <ChevronRightIcon />
           </IconButton>
           {d && !d.isToday && (
             <Button size="small" onClick={() => patch({ gun: null })}>
-              Bugüne dön
+              {translate('Bugüne dön')}
             </Button>
           )}
         </Stack>
@@ -214,25 +215,25 @@ export function TaskDayPage() {
             setBranchId(id);
             patch({ sube: id || null });
           }}
-          allLabel="Bütün şubeler"
+          allLabel={translate('Bütün şubeler')}
         />
         <ToggleButtonGroup
           exclusive
           size="small"
           value={kind || 'ALL'}
           onChange={(_e, v: string | null) => v && patch({ tur: v === 'ALL' ? null : v })}
-          aria-label="Görev türü"
+          aria-label={translate('Görev türü')}
         >
-          <ToggleButton value="ALL">Hepsi</ToggleButton>
+          <ToggleButton value="ALL">{translate('Hepsi')}</ToggleButton>
           {KINDS.map((k) => (
             <ToggleButton key={k.value} value={k.value}>
-              {k.label}
+              {translate(k.label)}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
         {(d?.roles.length ?? 0) > 0 && (
-          <TextField select size="small" label="Rol" value={roleId} onChange={(e) => patch({ rol: e.target.value || null })} sx={{ minWidth: 180 }}>
-            <MenuItem value="">Bütün roller</MenuItem>
+          <TextField select size="small" label={translate('Rol')} value={roleId} onChange={(e) => patch({ rol: e.target.value || null })} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Bütün roller')}</MenuItem>
             {d!.roles.map((r) => (
               <MenuItem key={r.id} value={r.id}>
                 {r.name}
@@ -242,7 +243,7 @@ export function TaskDayPage() {
         )}
         {(kind || roleId) && (
           <Button size="small" onClick={() => patch({ tur: null, rol: null })}>
-            Süzgeçleri temizle
+            {translate('Süzgeçleri temizle')}
           </Button>
         )}
       </Stack>
@@ -254,43 +255,43 @@ export function TaskDayPage() {
         <>
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Toplam görev" value={String(s.total)} note={`${s.byKind.TEAM} ekip · ${s.byKind.PERSON} bireysel · ${s.byKind.ROLE} rol`} />
+              <StatTile label={translate('Toplam görev')} value={String(s.total)} note={`${s.byKind.TEAM} ekip · ${s.byKind.PERSON} bireysel · ${s.byKind.ROLE} rol`} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Tamamlanan" value={String(s.done)} note={s.total ? `${rateText(s.completionRate)} tamamlandı` : 'görev yok'} />
+              <StatTile label={translate('Tamamlanan')} value={String(s.done)} note={s.total ? translate('{rateText} tamamlandı', { rateText: rateText(s.completionRate) }) : translate('görev yok')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
               <StatTile
-                label="Açık"
+                label={translate('Açık')}
                 value={String(s.open)}
                 change={s.overdue ? `${s.overdue} gecikti` : undefined}
                 trend="bad"
-                note={s.overdue ? undefined : 'geciken yok'}
+                note={s.overdue ? undefined : translate('geciken yok')}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Acil" value={String(s.urgent)} note={s.carried ? `${s.carried} görev önceki günden devretti` : 'devreden yok'} />
+              <StatTile label={translate('Acil')} value={String(s.urgent)} note={s.carried ? translate('{n} görev önceki günden devretti', { n: s.carried }) : translate('devreden yok')} />
             </Grid>
             <Grid size={{ xs: 12, md: 2.4 }}>
-              <StatTile label="Değerlendirme bekleyen" value={String(s.reviewPending)} note="tamamlanıp puanlanmayan" />
+              <StatTile label={translate('Değerlendirme bekleyen')} value={String(s.reviewPending)} note={translate('tamamlanıp puanlanmayan')} />
             </Grid>
           </Grid>
           {s.total > 0 && (
             <Box sx={{ mb: 2 }}>
-              <Meter value={s.done} max={s.total} label="Günün tamamlanma oranı" />
+              <Meter value={s.done} max={s.total} label={translate('Günün tamamlanma oranı')} />
             </Box>
           )}
           {d.tasks.length === 0 ? (
             <EmptyState
-              title={filtering ? 'Bu süzgeçlere uyan görev yok' : 'Bu gün için görev yok'}
+              title={filtering ? translate('Bu süzgeçlere uyan görev yok') : translate('Bu gün için görev yok')}
               text={
                 filtering
-                  ? 'Şube, tür ya da rol seçimini değiştirerek tekrar bakabilirsiniz.'
-                  : 'Görevler sayfasından tek seferlik ya da tekrarlı görev tanımlayabilirsiniz.'
+                  ? translate('Şube, tür ya da rol seçimini değiştirerek tekrar bakabilirsiniz.')
+                  : translate('Görevler sayfasından tek seferlik ya da tekrarlı görev tanımlayabilirsiniz.')
               }
               action={
                 <Button component={RouterLink} to="/panel/gorevler" variant="outlined">
-                  Görevlere git
+                  {translate('Görevlere git')}
                 </Button>
               }
             />

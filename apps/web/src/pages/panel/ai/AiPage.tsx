@@ -15,6 +15,7 @@ import { AiCreditsTab } from './AiCreditsTab';
 import { AiPackage } from './AiPackage';
 import { AiSettingsTab } from './AiSettingsTab';
 import { OAUTH_PENDING_KEY } from './OAuthConsentPage';
+import { t as translate } from '../../../i18n';
 
 type TabKey = 'asistan' | 'ayarlar' | 'kredi' | 'baglantilar';
 
@@ -22,9 +23,9 @@ export function AiPage() {
   const { data: access } = useAccess();
   const manage = can(access, 'AI_MANAGE');
   const tabs: { key: TabKey; label: string }[] = [
-    { key: 'asistan', label: 'Asistan' },
-    ...(manage ? ([{ key: 'ayarlar', label: 'Ayarlar' }, { key: 'kredi', label: 'Kredi' }] as const) : []),
-    { key: 'baglantilar', label: 'Dış asistan bağlantısı' },
+    { key: 'asistan', label: translate('Asistan') },
+    ...(manage ? ([{ key: 'ayarlar', label: translate('Ayarlar') }, { key: 'kredi', label: translate('Kredi') }] as const) : []),
+    { key: 'baglantilar', label: translate('Dış asistan bağlantısı') },
   ];
   const [params, setParams] = useSearchParams();
   const pendingConsent = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(OAUTH_PENDING_KEY);
@@ -43,15 +44,15 @@ export function AiPage() {
           sx={{ mb: 2 }}
           action={
             <Button component={RouterLink} to={`/baglan/yapay-zeka${pendingConsent}`} size="small">
-              Onaya dön
+              {translate('Onaya dön')}
             </Button>
           }
         >
-          Girişten önce başlattığınız bir asistan bağlantısı onayınızı bekliyor.
+          {translate('Girişten önce başlattığınız bir asistan bağlantısı onayınızı bekliyor.')}
         </Alert>
       )}
-      <PageHeader title="Yapay zekâ" subtitle="Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz." />
-      <Tabs data-tour="c-yz-bolumler" value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
+      <PageHeader title={translate('Yapay zekâ')} subtitle={translate('Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz.')} />
+      <Tabs data-tour="c-yz-bolumler" value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label={translate('Yapay zekâ bölümleri')} variant="scrollable">
         {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}

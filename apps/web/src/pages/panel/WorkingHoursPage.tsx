@@ -42,13 +42,14 @@ import { hoursLabel, useWorkingHours, workingHoursPath } from '../../lib/phase41
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { t as translate, tx } from '../../i18n';
 
 export type HoursPreset = 'this-week' | 'last-week' | 'this-month' | 'last-month';
 export const HOURS_PRESETS: { value: HoursPreset; label: string }[] = [
-  { value: 'this-week', label: 'Bu hafta' },
-  { value: 'last-week', label: 'Geçen hafta' },
-  { value: 'this-month', label: 'Bu ay' },
-  { value: 'last-month', label: 'Geçen ay' },
+  { value: 'this-week', label: tx('Bu hafta') },
+  { value: 'last-week', label: tx('Geçen hafta') },
+  { value: 'this-month', label: tx('Bu ay') },
+  { value: 'last-month', label: tx('Geçen ay') },
 ];
 export function hoursPreset(p: HoursPreset, now = new Date()): { from: string; to: string } {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -60,12 +61,12 @@ export function hoursPreset(p: HoursPreset, now = new Date()): { from: string; t
 }
 
 const COLUMNS: { key: keyof WorkingHoursFigures; label: string; help: string }[] = [
-  { key: 'plannedMinutes', label: 'Tanımlı vardiya', help: 'Planlanan vardiyaların toplam süresi.' },
-  { key: 'presenceMinutes', label: 'Vardiyada geçen', help: 'Girişten çıkışa geçen brüt süre.' },
-  { key: 'breakMinutes', label: 'Mola', help: 'Kullanılan molaların toplamı.' },
-  { key: 'activeMinutes', label: 'Aktif çalışma', help: 'Brüt süreden molalar düşülür.' },
-  { key: 'limitedMinutes', label: 'Vardiyayla sınırlı', help: 'Çalışılan sürenin planlı vardiya saatlerine düşen kısmı. Erken giriş ve geç çıkış sayılmaz.' },
-  { key: 'differenceMinutes', label: 'Fark', help: 'Vardiyayla sınırlı eksi tanımlı vardiya. Eksi değer eksik çalışmadır.' },
+  { key: 'plannedMinutes', label: tx('Tanımlı vardiya'), help: tx('Planlanan vardiyaların toplam süresi.') },
+  { key: 'presenceMinutes', label: tx('Vardiyada geçen'), help: tx('Girişten çıkışa geçen brüt süre.') },
+  { key: 'breakMinutes', label: tx('Mola'), help: tx('Kullanılan molaların toplamı.') },
+  { key: 'activeMinutes', label: tx('Aktif çalışma'), help: tx('Brüt süreden molalar düşülür.') },
+  { key: 'limitedMinutes', label: tx('Vardiyayla sınırlı'), help: tx('Çalışılan sürenin planlı vardiya saatlerine düşen kısmı. Erken giriş ve geç çıkış sayılmaz.') },
+  { key: 'differenceMinutes', label: tx('Fark'), help: tx('Vardiyayla sınırlı eksi tanımlı vardiya. Eksi değer eksik çalışmadır.') },
 ];
 type SortKey = 'personName' | keyof WorkingHoursFigures;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -148,15 +149,15 @@ export function WorkingHoursPage() {
   return (
     <>
       <PageHeader
-        title="Çalışma saatleri"
-        subtitle="Planlanan vardiya ile gerçekleşen çalışmanın kişi bazında karşılaştırması."
+        title={translate('Çalışma saatleri')}
+        subtitle={translate('Planlanan vardiya ile gerçekleşen çalışmanın kişi bazında karşılaştırması.')}
         action={
           <Stack direction="row" spacing={1} data-tour="c-calisma-indir">
             <Button variant="outlined" startIcon={<DownloadIcon />} disabled={downloading || !rows.length} onClick={() => download('xlsx')}>
-              Excel indir
+              {translate('Excel indir')}
             </Button>
             <Button startIcon={<DownloadIcon />} disabled={downloading || !rows.length} onClick={() => download('csv')}>
-              CSV indir
+              {translate('CSV indir')}
             </Button>
           </Stack>
         }
@@ -165,7 +166,7 @@ export function WorkingHoursPage() {
         {HOURS_PRESETS.map((p) => (
           <Chip
             key={p.value}
-            label={p.label}
+            label={translate(p.label)}
             clickable
             aria-pressed={preset === p.value}
             color={preset === p.value ? 'primary' : 'default'}
@@ -178,73 +179,73 @@ export function WorkingHoursPage() {
         ))}
       </Stack>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap data-tour="c-calisma-suzgec">
-        <TextField type="date" label="Başlangıç" value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" label={translate('Başlangıç')} value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField
           type="date"
-          label="Bitiş"
+          label={translate('Bitiş')}
           value={to}
           onChange={(e) => set({ bit: e.target.value })}
           error={!valid}
-          helperText={valid ? undefined : 'Bitiş, başlangıçtan önce olamaz.'}
+          helperText={valid ? undefined : translate('Bitiş, başlangıçtan önce olamaz.')}
           slotProps={{ inputLabel: { shrink: true } }}
         />
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={(id) => set({ sube: id })} allLabel="Tüm şubeler" />
+          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={(id) => set({ sube: id })} allLabel={translate('Tüm şubeler')} />
         )}
-        <TextField select label="Rol" value={roles.some((r) => r.id === roleId) ? roleId : ''} onChange={(e) => set({ rol: e.target.value })} sx={{ minWidth: 180 }}>
-          <MenuItem value="">Tüm roller</MenuItem>
+        <TextField select label={translate('Rol')} value={roles.some((r) => r.id === roleId) ? roleId : ''} onChange={(e) => set({ rol: e.target.value })} sx={{ minWidth: 180 }}>
+          <MenuItem value="">{translate('Tüm roller')}</MenuItem>
           {roles.map((r) => (
             <MenuItem key={r.id} value={r.id}>
               {r.name}
             </MenuItem>
           ))}
         </TextField>
-        <TextField label="Kişi ara" value={text} onChange={(e) => set({ ara: e.target.value })} placeholder="Ad soyad" sx={{ minWidth: 200 }} />
+        <TextField label={translate('Kişi ara')} value={text} onChange={(e) => set({ ara: e.target.value })} placeholder={translate('Ad soyad')} sx={{ minWidth: 200 }} />
       </Stack>
       <ErrorAlert error={report.error ?? downloadError} />
       {!valid ? null : report.isPending ? (
         <Loading />
       ) : !report.data ? null : rows.length === 0 ? (
         <EmptyState
-          title="Bu dönemde kayıt yok"
+          title={translate('Bu dönemde kayıt yok')}
           text={
             report.data.rows.length
-              ? 'Aramanıza uyan kişi bulunamadı. Aramayı temizleyip yeniden deneyin.'
-              : 'Seçtiğiniz dönem ve süzgeçlerde planlanmış vardiya ya da giriş-çıkış kaydı bulunmuyor. Dönemi genişletmeyi deneyin.'
+              ? translate('Aramanıza uyan kişi bulunamadı. Aramayı temizleyip yeniden deneyin.')
+              : translate('Seçtiğiniz dönem ve süzgeçlerde planlanmış vardiya ya da giriş-çıkış kaydı bulunmuyor. Dönemi genişletmeyi deneyin.')
           }
         />
       ) : (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Tanımlı vardiya" value={hoursLabel(shown.plannedMinutes)} note={`${rows.length} kişi`} />
+              <StatTile label={translate('Tanımlı vardiya')} value={hoursLabel(shown.plannedMinutes)} note={translate('{n} kişi', { n: rows.length })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Aktif çalışma" value={hoursLabel(shown.activeMinutes)} note={`Mola ${hoursLabel(shown.breakMinutes)}`} />
+              <StatTile label={translate('Aktif çalışma')} value={hoursLabel(shown.activeMinutes)} note={translate('Mola {sure}', { sure: hoursLabel(shown.breakMinutes) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Vardiyayla sınırlı" value={hoursLabel(shown.limitedMinutes)} note="Plan saatleri içinde" />
+              <StatTile label={translate('Vardiyayla sınırlı')} value={hoursLabel(shown.limitedMinutes)} note={translate('Plan saatleri içinde')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Fark" value={hoursLabel(shown.differenceMinutes)} note={shown.differenceMinutes < 0 ? 'Plana göre eksik' : 'Plan karşılandı'} />
+              <StatTile label={translate('Fark')} value={hoursLabel(shown.differenceMinutes)} note={shown.differenceMinutes < 0 ? translate('Plana göre eksik') : translate('Plan karşılandı')} />
             </Grid>
             <Grid size={{ xs: 12, md: 2.4 }}>
-              <StatTile label="Gelinmeyen vardiya günü" value={String(shown.missedShifts)} note={`${fmtDate(report.data.from)} – ${fmtDate(report.data.to)}`} />
+              <StatTile label={translate('Gelinmeyen vardiya günü')} value={String(shown.missedShifts)} note={`${fmtDate(report.data.from)} – ${fmtDate(report.data.to)}`} />
             </Grid>
           </Grid>
           <Box sx={{ mb: 1 }}>
             <Link component="button" type="button" variant="body2" onClick={() => setShowHelp((v) => !v)} aria-expanded={showHelp}>
-              Sütunlar nasıl hesaplanır?
+              {translate('Sütunlar nasıl hesaplanır?')}
             </Link>
             <Collapse in={showHelp} unmountOnExit>
               <Box component="dl" sx={{ m: 0, mt: 1, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' }, rowGap: 0.5, columnGap: 2 }}>
                 {COLUMNS.map((c) => (
                   <Fragment key={c.key}>
                     <Typography component="dt" variant="body2" fontWeight={600}>
-                      {c.label}
+                      {translate(c.label)}
                     </Typography>
                     <Typography component="dd" variant="body2" color="text.secondary" sx={{ m: 0 }}>
-                      {c.help}
+                      {translate(c.help)}
                     </Typography>
                   </Fragment>
                 ))}
@@ -252,19 +253,19 @@ export function WorkingHoursPage() {
             </Collapse>
           </Box>
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Çalışma saatleri">
+            <Table size="small" aria-label={translate('Çalışma saatleri')}>
               <TableHead>
                 <TableRow>
                   <TableCell padding="checkbox" />
                   <TableCell sortDirection={sortKey === 'personName' ? (desc ? 'desc' : 'asc') : false}>
                     <TableSortLabel active={sortKey === 'personName'} direction={desc ? 'desc' : 'asc'} onClick={() => sortBy('personName')}>
-                      Kişi
+                      {translate('Kişi')}
                     </TableSortLabel>
                   </TableCell>
                   {COLUMNS.map((c) => (
                     <TableCell key={c.key} align="right" sortDirection={sortKey === c.key ? (desc ? 'desc' : 'asc') : false}>
                       <TableSortLabel active={sortKey === c.key} direction={sortKey === c.key && desc ? 'desc' : 'asc'} onClick={() => sortBy(c.key)}>
-                        {c.label}
+                        {translate(c.label)}
                       </TableSortLabel>
                     </TableCell>
                   ))}
@@ -278,7 +279,7 @@ export function WorkingHoursPage() {
               <TableFooter>
                 <TableRow>
                   <TableCell />
-                  <TableCell>Toplam ({rows.length} kişi)</TableCell>
+                  <TableCell>{translate('Toplam ({n} kişi)', { n: rows.length })}</TableCell>
                   {COLUMNS.map((c) => (
                     <TableCell key={c.key} align="right">
                       <Figure value={shown[c.key]} signed={c.key === 'differenceMinutes'} />
@@ -299,7 +300,7 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
     <>
       <TableRow hover>
         <TableCell padding="checkbox">
-          <IconButton size="small" onClick={onToggle} aria-expanded={open} aria-label={`${row.personName} gün gün dökümü ${open ? 'kapat' : 'aç'}`}>
+          <IconButton size="small" onClick={onToggle} aria-expanded={open} aria-label={(open ? translate('{personName} gün gün dökümü kapat', { personName: row.personName }) : translate('{personName} gün gün dökümü aç', { personName: row.personName }))}>
             {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
           </IconButton>
         </TableCell>
@@ -314,7 +315,7 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
             </Typography>
           )}
           <Typography variant="caption" color="text.secondary" component="div">
-            {[row.roleName, row.branchNames.join(', '), `${row.shiftCount} vardiya`, row.missedShifts ? `${row.missedShifts} gün gelinmedi` : null].filter(Boolean).join(' · ')}
+            {[row.roleName, row.branchNames.join(', '), translate('{n} vardiya', { n: row.shiftCount }), row.missedShifts ? translate('{n} gün gelinmedi', { n: row.missedShifts }) : null].filter(Boolean).join(' · ')}
           </Typography>
         </TableCell>
         {COLUMNS.map((c) => (
@@ -327,13 +328,13 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
         <TableRow>
           <TableCell />
           <TableCell colSpan={COLUMNS.length + 1} sx={{ py: 1 }}>
-            <Table size="small" aria-label={`${row.personName} gün gün döküm`}>
+            <Table size="small" aria-label={translate('{personName} gün gün döküm', { personName: row.personName })}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Gün</TableCell>
+                  <TableCell>{translate('Gün')}</TableCell>
                   {COLUMNS.map((c) => (
                     <TableCell key={c.key} align="right">
-                      {c.label}
+                      {translate(c.label)}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -345,12 +346,12 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
                       {fmtDate(d.day)}
                       {d.shiftCount > 0 && d.recordCount === 0 && (
                         <Typography component="span" variant="caption" color="error" sx={{ ml: 1 }}>
-                          Gelinmedi
+                          {translate('Gelinmedi')}
                         </Typography>
                       )}
                       {d.shiftCount === 0 && (
                         <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                          Vardiyasız
+                          {translate('Vardiyasız')}
                         </Typography>
                       )}
                     </TableCell>

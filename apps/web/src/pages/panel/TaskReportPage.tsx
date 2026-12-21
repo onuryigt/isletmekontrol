@@ -19,13 +19,14 @@ import { BranchSelect } from './BranchFilter';
 import { activePreset, presetRange, RANGE_PRESETS } from './reportInsights';
 import { Row, SimpleTable } from './SalesInsights';
 import { ExportButtons, rateText, ratingText, TaskSubNav, useUrlFilters, validDay } from './taskPages';
+import { t as translate, tx } from '../../i18n';
 
 type TableKey = 'people' | 'tasks' | 'branches' | 'reviewers';
 const TABLES: { key: TableKey; slug: string; label: string }[] = [
-  { key: 'people', slug: 'kisiler', label: 'Kişiler' },
-  { key: 'tasks', slug: 'gorevler', label: 'Görevler' },
-  { key: 'branches', slug: 'subeler', label: 'Şubeler' },
-  { key: 'reviewers', slug: 'degerlendirenler', label: 'Değerlendirenler' },
+  { key: 'people', slug: 'kisiler', label: tx('Kişiler') },
+  { key: 'tasks', slug: 'gorevler', label: tx('Görevler') },
+  { key: 'branches', slug: 'subeler', label: tx('Şubeler') },
+  { key: 'reviewers', slug: 'degerlendirenler', label: tx('Değerlendirenler') },
 ];
 
 type Dir = 'asc' | 'desc';
@@ -69,21 +70,21 @@ function PeopleTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: 
   const sum = (f: (p: TaskGeneralReport['people'][number]) => number) => rows.reduce((a, p) => a + f(p), 0);
   return (
     <SimpleTable
-      label="Kişi bazında görev raporu"
+      label={translate('Kişi bazında görev raporu')}
       head={[
-        h('name', 'Kişi'),
+        h('name', translate('Kişi')),
         h('assigned', 'Atanan'),
-        h('completed', 'Tamamladığı'),
-        h('successRate', 'Başarı oranı'),
-        h('onTimeRate', 'Zamanında'),
-        h('late', 'Geç'),
-        h('share', 'Payı'),
+        h('completed', translate('Tamamladığı')),
+        h('successRate', translate('Başarı oranı')),
+        h('onTimeRate', translate('Zamanında')),
+        h('late', translate('Geç')),
+        h('share', translate('Payı')),
         h('averageRating', 'Ortalama puan'),
-        h('photos', 'Fotoğraf'),
+        h('photos', translate('Fotoğraf')),
       ]}
       empty={rows.length === 0}
-      emptyText={query ? 'Aramaya uyan kişi yok.' : 'Bu aralıkta görev tamamlayan ya da görev atanan kişi yok.'}
-      footer={rows.length > 1 ? ['Toplam', sum((p) => p.assigned), sum((p) => p.completed), '', '', sum((p) => p.late), '', '', sum((p) => p.photos)] : undefined}
+      emptyText={query ? translate('Aramaya uyan kişi yok.') : translate('Bu aralıkta görev tamamlayan ya da görev atanan kişi yok.')}
+      footer={rows.length > 1 ? [translate('Toplam'), sum((p) => p.assigned), sum((p) => p.completed), '', '', sum((p) => p.late), '', '', sum((p) => p.photos)] : undefined}
     >
       {rows.map((p) => (
         <Row
@@ -116,21 +117,21 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
   const sum = (f: (t: TaskGeneralReport['tasks'][number]) => number) => rows.reduce((a, t) => a + f(t), 0);
   return (
     <SimpleTable
-      label="Görev bazında rapor"
+      label={translate('Görev bazında rapor')}
       head={[
-        h('title', 'Görev'),
-        'Hedef',
+        h('title', translate('Görev')),
+        translate('Hedef'),
         h('total', 'Toplam'),
-        h('done', 'Yapıldı'),
-        h('open', 'Yapılmadı'),
+        h('done', translate('Yapıldı')),
+        h('open', translate('Yapılmadı')),
         h('completionRate', 'Tamamlanma'),
-        h('onTimeRate', 'Zamanında'),
+        h('onTimeRate', translate('Zamanında')),
         h('averageRating', 'Ortalama puan'),
         'Son tamamlanma',
       ]}
       empty={rows.length === 0}
-      emptyText={query ? 'Aramaya uyan görev yok.' : 'Bu aralıkta görev yok.'}
-      footer={rows.length > 1 ? ['Toplam', '', sum((t) => t.total), sum((t) => t.done), sum((t) => t.open), '', '', '', ''] : undefined}
+      emptyText={query ? translate('Aramaya uyan görev yok.') : translate('Bu aralıkta görev yok.')}
+      footer={rows.length > 1 ? [translate('Toplam'), '', sum((t) => t.total), sum((t) => t.done), sum((t) => t.open), '', '', '', ''] : undefined}
     >
       {rows.map((t) => (
         <Row
@@ -142,7 +143,7 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
                 {t.title}
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                {[t.typeLabel, t.branchName, t.archived ? 'arşivde' : ''].filter(Boolean).join(' · ')}
+                {[t.typeLabel, t.branchName, t.archived ? translate('arşivde') : ''].filter(Boolean).join(' · ')}
               </Typography>
             </Box>,
             `${t.targetKindLabel}: ${t.targetLabel}`,
@@ -151,7 +152,7 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
             t.open,
             <Stack key="c" direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
               <Box sx={{ width: 72 }}>
-                <Meter value={t.done} max={t.total} label={`${t.title} tamamlanma oranı`} height={6} />
+                <Meter value={t.done} max={t.total} label={translate('{title} tamamlanma oranı', { title: t.title })} height={6} />
               </Box>
               <span>{rateText(t.completionRate)}</span>
             </Stack>,
@@ -170,10 +171,10 @@ function BranchesTable({ r, sort, onSort }: { r: TaskGeneralReport; sort: Sort; 
   const h = (id: string, label: string) => <SortHead key={id} id={id} label={label} sort={sort} onSort={onSort} />;
   return (
     <SimpleTable
-      label="Şube bazında görev raporu"
-      head={[h('name', 'Şube'), h('total', 'Toplam'), h('done', 'Yapıldı'), h('overdue', 'Geciken'), h('completionRate', 'Tamamlanma'), h('onTimeRate', 'Zamanında'), h('reviewRate', 'Değerlendirilen'), h('averageRating', 'Ortalama puan')]}
+      label={translate('Şube bazında görev raporu')}
+      head={[h('name', translate('Şube')), h('total', 'Toplam'), h('done', translate('Yapıldı')), h('overdue', 'Geciken'), h('completionRate', 'Tamamlanma'), h('onTimeRate', translate('Zamanında')), h('reviewRate', translate('Değerlendirilen')), h('averageRating', 'Ortalama puan')]}
       empty={rows.length === 0}
-      emptyText="Bu aralıkta görev yok."
+      emptyText={translate('Bu aralıkta görev yok.')}
     >
       {rows.map((b) => (
         <Row
@@ -189,10 +190,10 @@ function ReviewersTable({ r }: { r: TaskGeneralReport }) {
   return (
     <>
       <SimpleTable
-        label="Değerlendirenler"
-        head={['Değerlendiren', 'Değerlendirme', 'Ortalama puan', '1', '2', '3', '4', '5']}
+        label={translate('Değerlendirenler')}
+        head={[translate('Değerlendiren'), translate('Değerlendirme'), translate('Ortalama puan'), '1', '2', '3', '4', '5']}
         empty={r.reviewers.length === 0}
-        emptyText="Bu aralıkta değerlendirilen görev yok. Tamamlanan görevleri Görevler sayfasındaki 'Değerlendirme bekleyen' sekmesinden puanlayabilirsiniz."
+        emptyText={translate('Bu aralıkta değerlendirilen görev yok. Tamamlanan görevleri Görevler sayfasındaki \'Değerlendirme bekleyen\' sekmesinden puanlayabilirsiniz.')}
       >
         {r.reviewers.map((v) => (
           <Row
@@ -200,7 +201,7 @@ function ReviewersTable({ r }: { r: TaskGeneralReport }) {
             cells={[
               <Stack key="n" direction="row" spacing={1} alignItems="center">
                 <span>{v.name}</span>
-                {v.sameScore && <Chip size="small" color="warning" variant="outlined" label="hep aynı puan" />}
+                {v.sameScore && <Chip size="small" color="warning" variant="outlined" label={translate('hep aynı puan')} />}
               </Stack>,
               v.count,
               ratingText(v.averageRating),
@@ -211,8 +212,7 @@ function ReviewersTable({ r }: { r: TaskGeneralReport }) {
       </SimpleTable>
       {r.reviewers.some((v) => v.sameScore) && (
         <Alert severity="info" sx={{ mt: 1.5 }}>
-          "Hep aynı puan" işareti, en az beş değerlendirmenin tamamına aynı puanı veren kişileri gösterir. Puanların ayırt edici olması için
-          değerlendirmeleri gözden geçirmek isteyebilirsiniz.
+          {translate('"Hep aynı puan" işareti, en az beş değerlendirmenin tamamına aynı puanı veren kişileri gösterir. Puanların ayırt edici olması için değerlendirmeleri gözden geçirmek isteyebilirsiniz.')}
         </Alert>
       )}
     </>
@@ -222,8 +222,8 @@ function ReviewersTable({ r }: { r: TaskGeneralReport }) {
 function changeOf(now: number | null, before: number | null | undefined): { text?: string; trend: 'good' | 'bad' | 'neutral' } {
   if (now === null || before === null || before === undefined) return { trend: 'neutral' };
   const diff = Math.round((now - before) * 10) / 10;
-  if (diff === 0) return { text: 'değişmedi', trend: 'neutral' };
-  return { text: `${fmtSignedPct(diff, 1).replace('%', '')} puan`, trend: diff > 0 ? 'good' : 'bad' };
+  if (diff === 0) return { text: translate('değişmedi'), trend: 'neutral' };
+  return { text: translate('{fark} puan', { fark: fmtSignedPct(diff, 1).replace('%', '') }), trend: diff > 0 ? 'good' : 'bad' };
 }
 
 export function TaskReportPage() {
@@ -252,7 +252,7 @@ export function TaskReportPage() {
   const exportPath = `/task-reports/general/export?table=${tab}&from=${from}&to=${to}${branchId ? `&branchId=${branchId}` : ''}`;
   const t = r?.totals;
   const prev = r?.previous;
-  const prevNote = prev ? `önceki ${r!.days} güne göre` : undefined;
+  const prevNote = prev ? translate('önceki {days} güne göre', { days: r!.days }) : undefined;
   const completion = changeOf(t?.completionRate ?? null, prev?.completionRate);
   const onTime = changeOf(t?.onTimeRate ?? null, prev?.onTimeRate);
 
@@ -267,17 +267,17 @@ export function TaskReportPage() {
   return (
     <>
       <PageHeader
-        title="Görev raporu"
-        subtitle={r ? `${fmtDate(r.from)} – ${fmtDate(r.to)} · ${r.days} gün` : 'Kim, hangi görevi, ne kadar zamanında tamamladı.'}
+        title={translate('Görev raporu')}
+        subtitle={r ? translate('{baslangic} – {bitis} · {days} gün', { baslangic: fmtDate(r.from), bitis: fmtDate(r.to), days: r.days }) : translate('Kim, hangi görevi, ne kadar zamanında tamamladı.')}
         action={<ExportButtons path={exportPath} name={`gorev-raporu_${from}_${to}`} disabled={!r || invalid} />}
       />
       <TaskSubNav current="report" />
 
-      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label="Hazır aralıklar">
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label={translate('Hazır aralıklar')}>
         {RANGE_PRESETS.map((p) => (
           <Chip
             key={p.value}
-            label={p.label}
+            label={translate(p.label)}
             clickable
             color={preset === p.value ? 'primary' : 'default'}
             variant={preset === p.value ? 'filled' : 'outlined'}
@@ -286,8 +286,8 @@ export function TaskReportPage() {
         ))}
       </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-        <TextField label="Başlangıç" type="date" size="small" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField label="Bitiş" type="date" size="small" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField label={translate('Başlangıç')} type="date" size="small" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField label={translate('Bitiş')} type="date" size="small" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         <BranchSelect
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
@@ -296,11 +296,11 @@ export function TaskReportPage() {
             setBranchId(id);
             patch({ sube: id || null });
           }}
-          allLabel="Bütün şubeler"
+          allLabel={translate('Bütün şubeler')}
         />
       </Stack>
 
-      {invalid && <Alert severity="warning">Başlangıç tarihi bitiş tarihinden sonra olamaz.</Alert>}
+      {invalid && <Alert severity="warning">{translate('Başlangıç tarihi bitiş tarihinden sonra olamaz.')}</Alert>}
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       {!invalid && q.isPending && <Loading />}
 
@@ -308,33 +308,33 @@ export function TaskReportPage() {
         <>
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Görev" value={String(t.total)} note={`${t.definitions} farklı görev${prev ? ` · önceki dönem ${prev.total}` : ''}`} />
+              <StatTile label={translate('Görev')} value={String(t.total)} note={(prev ? translate('{definitions} farklı görev · önceki dönem {onceki}', { definitions: t.definitions, onceki: prev.total }) : translate('{definitions} farklı görev', { definitions: t.definitions }))} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Tamamlanma" value={rateText(t.completionRate)} change={completion.text} trend={completion.trend} note={completion.text ? prevNote : `${t.done} yapıldı · ${t.open} açık`} />
+              <StatTile label={translate('Tamamlanma')} value={rateText(t.completionRate)} change={completion.text} trend={completion.trend} note={completion.text ? prevNote : translate('{done} yapıldı · {open} açık', { done: t.done, open: t.open })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Zamanında" value={rateText(t.onTimeRate)} change={onTime.text} trend={onTime.trend} note={onTime.text ? prevNote : `${t.late} geç tamamlandı`} />
+              <StatTile label={translate('Zamanında')} value={rateText(t.onTimeRate)} change={onTime.text} trend={onTime.trend} note={onTime.text ? prevNote : translate('{late} geç tamamlandı', { late: t.late })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Geciken açık görev" value={String(t.overdue)} note={t.overdue ? 'son zamanı geçti, hâlâ açık' : 'geciken yok'} />
+              <StatTile label={translate('Geciken açık görev')} value={String(t.overdue)} note={t.overdue ? translate('son zamanı geçti, hâlâ açık') : translate('geciken yok')} />
             </Grid>
             <Grid size={{ xs: 12, md: 2.4 }}>
               <StatTile
-                label="Ortalama puan"
+                label={translate('Ortalama puan')}
                 value={ratingText(t.averageRating)}
-                note={`${t.reviewed} değerlendirildi · ${t.reviewPending} bekliyor${prev?.averageRating != null ? ` · önceki ${ratingText(prev.averageRating)}` : ''}`}
+                note={(prev?.averageRating != null ? translate('{reviewed} değerlendirildi · {reviewPending} bekliyor · önceki {puan}', { reviewed: t.reviewed, reviewPending: t.reviewPending, puan: ratingText(prev.averageRating) }) : translate('{reviewed} değerlendirildi · {reviewPending} bekliyor', { reviewed: t.reviewed, reviewPending: t.reviewPending }))}
               />
             </Grid>
           </Grid>
 
           {t.total === 0 ? (
             <EmptyState
-              title="Bu aralıkta görev yok"
-              text="Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz."
+              title={translate('Bu aralıkta görev yok')}
+              text={translate('Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')}
               action={
                 <Button component={RouterLink} to="/panel/gorevler" variant="outlined">
-                  Görevlere git
+                  {translate('Görevlere git')}
                 </Button>
               }
             />
@@ -343,17 +343,17 @@ export function TaskReportPage() {
               <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} justifyContent="space-between" sx={{ mb: 1.5 }}>
                 <Tabs value={tab} onChange={(_e, v: TableKey) => patch({ tablo: v === 'people' ? null : TABLES.find((x) => x.key === v)!.slug })} variant="scrollable" allowScrollButtonsMobile>
                   {TABLES.map((x) => (
-                    <Tab key={x.key} value={x.key} label={`${x.label} (${r[x.key].length})`} />
+                    <Tab key={x.key} value={x.key} label={`${translate(x.label)} (${r[x.key].length})`} />
                   ))}
                 </Tabs>
                 {(tab === 'people' || tab === 'tasks') && (
                   <TextField
                     size="small"
-                    placeholder={tab === 'people' ? 'Kişi ara' : 'Görev ara'}
+                    placeholder={tab === 'people' ? translate('Kişi ara') : translate('Görev ara')}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     slotProps={{
-                      htmlInput: { 'aria-label': tab === 'people' ? 'Kişi ara' : 'Görev ara' },
+                      htmlInput: { 'aria-label': tab === 'people' ? translate('Kişi ara') : translate('Görev ara') },
                       input: {
                         startAdornment: (
                           <InputAdornment position="start">
@@ -368,7 +368,7 @@ export function TaskReportPage() {
               {table}
               {tab === 'tasks' && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                  Bir görevin satırına tıklayınca o görevin gün gün geçmişi açılır.
+                  {translate('Bir görevin satırına tıklayınca o görevin gün gün geçmişi açılır.')}
                 </Typography>
               )}
             </>
