@@ -1,0 +1,304 @@
+/**
+ * Taslak vardiyalar: yönetici haftayı taslak olarak kurar, gözden geçirir ve
+ * "Tümünü onayla" ile yayınlar. Taslak personele görünmez, bildirim gitmez.
+ * Engel çıkan taslak nedeniyle birlikte taslakta kalır.
+ */
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+import {
+  Alert,
+  Box,
+  Button,
+  ButtonBase,
+  Card,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  MenuItem,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { FormEvent, useState } from 'react';
+
+import type { StaffPerson } from '../../api/types';
+import { errorText } from '../../components/common';
+import { dsOf } from '../../design/ds';
+import { addDays, dayKey, fmtDay, shiftTimes, timeOf } from '../../lib/format';
+import { useAccountMutation, useAccountQuery } from '../../lib/queries';
+
+export interface ShiftDraft {
+  id: string;
+  branchId: string;
+  membershipId: string;
+  personName: string;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+  stationId: string | null;
+}
+
+export interface SkippedDraft {
+  id: string | null;
+  membershipId: string;
+  personName: string;
+  startsAt: string;
+  endsAt: string;
+  reason: string;
+}
+
+export interface ApproveResult {
+  approved: number;
+  skipped: SkippedDraft[];
+  warnings: number;
+  people: number;
+}
+
+export interface CopyResult {
+  created: number;
+  skipped: SkippedDraft[];
+}
+
+const INVALIDATE = ['shift-drafts', 'shifts', 'shift-week-summary'];
+
+/** Haftanın taslakları; yalnız planlayan için. */
+export function useShiftDrafts(branchId: string | undefined, week: Date, enabled: boolean) {
+  const from = week.toISOString();
+  const to = addDays(week, 7).toISOString();
+  const q = new URLSearchParams({ branchId: branchId ?? '', from, to });
+  return useAccountQuery<ShiftDraft[]>('shift-drafts', `/shift-drafts?${q}`, enabled && !!branchId, [branchId, from]);
+}
+
+/** Onay ve kopyalama sonucunu tek cümleyle anlatır. */
+export function approveText(r: ApproveResult): string {
+  if (!r.approved && !r.skipped.length) return 'Onaylanacak taslak yoktu.';
+  const parts = [`${r.approved} vardiya yayınlandı`];
+  if (r.people) parts.push(`${r.people} kişiye bildirim gitti`);
+  if (r.skipped.length) parts.push(`${r.skipped.length} taslak engel nedeniyle bekliyor`);
+  return `${parts.join(', ')}.`;
+}
+
+export function copyText(r: CopyResult): string {
+  return r.skipped.length ? `${r.created} taslak eklendi, ${r.skipped.length} satır atlandı.` : `${r.created} taslak eklendi.`;
+}
+
+const skippedLine = (s: SkippedDraft) => `${s.personName}, ${fmtDay(s.startsAt)} ${timeOf(s.startsAt)}–${timeOf(s.endsAt)}: ${s.reason}`;
+
+/**
+ * Taslak çubuğu: taslak modunu açıp kapatır, haftadaki taslak sayısını
+ * gösterir; geçen haftayı taslağa kopyalar, tümünü onaylar ya da siler.
+ */
+export function DraftBar({
+  branchId,
+  week,
+  drafts,
+  error,
+  draftMode,
+  onDraftMode,
+}: {
+  branchId: string;
+  week: Date;
+  drafts: ShiftDraft[];
+  error: unknown;
+  draftMode: boolean;
+  onDraftMode(on: boolean): void;
+}) {
+  const range = { branchId, from: week.toISOString(), to: addDays(week, 7).toISOString() };
+  const approve = useAccountMutation((api, _: void) => api.post<ApproveResult>('/shift-drafts/approve', range), INVALIDATE);
+  const discard = useAccountMutation((api, _: void) => api.post<{ discarded: number }>('/shift-drafts/discard', range), INVALIDATE);
+  const copy = useAccountMutation(
+    (api, _: void) => api.post<CopyResult>('/shift-drafts/copy-week', { branchId, fromWeek: dayKey(addDays(week, -7)), weekStart: dayKey(week) }),
+    INVALIDATE,
+  );
+  const [result, setResult] = useState<{ text: string; skipped: SkippedDraft[]; severity: 'success' | 'info' | 'warning' } | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const busy = approve.isPending || discard.isPending || copy.isPending;
+  const failure = approve.error ?? discard.error ?? copy.error ?? (draftMode ? error : null);
+
+  const runApprove = () =>
+    approve.mutate(undefined, {
+      onSuccess: (r) => setResult({ text: approveText(r), skipped: r.skipped, severity: r.skipped.length ? 'warning' : 'success' }),
+    });
+  const runCopy = () =>
+    copy.mutate(undefined, {
+      onSuccess: (r) => {
+        onDraftMode(true);
+        setResult({ text: copyText(r), skipped: r.skipped, severity: r.skipped.length ? 'info' : 'success' });
+      },
+    });
+
+  return (
+    <Card
+      component="section"
+      aria-label="Taslak plan"
+      variant="outlined"
+      sx={(t) => ({ p: 1.5, mb: 2, borderStyle: draftMode || drafts.length ? 'dashed' : 'solid', bgcolor: draftMode ? dsOf(t).surface2 : undefined, '@media print': { display: 'none' } })}
+    >
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} useFlexGap flexWrap="wrap">
+        <FormControlLabel control={<Switch checked={draftMode} onChange={(e) => onDraftMode(e.target.checked)} />} label="Taslak olarak planla" />
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }} role="status">
+          {drafts.length ? `Bu hafta ${drafts.length} taslak vardiya var. Personel onaylayana kadar görmez.` : draftMode ? 'Eklediğiniz vardiyalar taslak olur; onaylayana kadar personele görünmez.' : 'Taslak yok.'}
+        </Typography>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+          <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={runCopy} disabled={busy}>
+            Geçen haftayı taslağa kopyala
+          </Button>
+          {drafts.length > 0 && (
+            <>
+              <Button size="small" color="error" onClick={() => setConfirmDiscard(true)} disabled={busy}>
+                Taslakları sil
+              </Button>
+              <Button size="small" variant="contained" startIcon={<DoneAllIcon />} onClick={runApprove} disabled={busy}>
+                Tümünü onayla ({drafts.length})
+              </Button>
+            </>
+          )}
+        </Stack>
+      </Stack>
+      {failure ? (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {errorText(failure)}
+        </Alert>
+      ) : null}
+      {result && (
+        <Alert severity={result.severity} sx={{ mt: 1 }} onClose={() => setResult(null)}>
+          {result.text}
+          {result.skipped.length > 0 && (
+            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }} aria-label="Atlanan satırlar">
+              {result.skipped.slice(0, 8).map((s, i) => (
+                <li key={s.id ?? i}>{skippedLine(s)}</li>
+              ))}
+              {result.skipped.length > 8 && <li>ve {result.skipped.length - 8} satır daha</li>}
+            </Box>
+          )}
+        </Alert>
+      )}
+      <Dialog open={confirmDiscard} onClose={() => setConfirmDiscard(false)} aria-labelledby="draft-discard-title">
+        <DialogTitle id="draft-discard-title">Taslaklar silinsin mi?</DialogTitle>
+        <DialogContent>
+          <Typography>Bu haftadaki {drafts.length} taslak vardiya silinir. Onaylanmış vardiyalar etkilenmez.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDiscard(false)}>Vazgeç</Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={discard.isPending}
+            onClick={() =>
+              discard.mutate(undefined, {
+                onSuccess: (r) => {
+                  setConfirmDiscard(false);
+                  setResult({ text: `${r.discarded} taslak silindi.`, skipped: [], severity: 'info' });
+                },
+              })
+            }
+          >
+            Sil
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Card>
+  );
+}
+
+/** Plan hücresinde taslak: kesik çizgili kutu ve "Taslak" etiketi (renk tek başına anlam taşımaz). */
+export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): void }) {
+  const label = `${timeOf(draft.startsAt)}–${timeOf(draft.endsAt)}`;
+  return (
+    <ButtonBase
+      onClick={onClick}
+      aria-label={`${draft.personName} ${label} taslağını düzenle`}
+      sx={(t) => {
+        const ds = dsOf(t);
+        return {
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          width: '100%',
+          minWidth: 96,
+          px: 1,
+          py: 0.5,
+          borderRadius: 1.5,
+          border: `1px dashed ${ds.line2}`,
+          color: ds.ink,
+          textAlign: 'left',
+          '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: 1 },
+        };
+      }}
+    >
+      <Box component="span" sx={{ fontSize: 12.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+        {label}
+      </Box>
+      <Box component="span" sx={{ fontSize: 11, color: 'text.secondary' }}>
+        Taslak
+      </Box>
+    </ButtonBase>
+  );
+}
+
+export type DraftEditing = { draft?: ShiftDraft; day: string; membershipId: string };
+
+/** Taslak ekleme/düzenleme penceresi. Engel (Engelle kuralı, çakışma, izin) varsa sunucu reddeder. */
+export function DraftDialog({ editing, branchId, people, onClose }: { editing: DraftEditing; branchId: string; people: StaffPerson[]; onClose(): void }) {
+  const d = editing.draft;
+  const [membershipId, setMember] = useState(editing.membershipId);
+  const [day, setDay] = useState(editing.day);
+  const [start, setStart] = useState(d ? timeOf(d.startsAt) : '09:00');
+  const [end, setEnd] = useState(d ? timeOf(d.endsAt) : '17:00');
+  const [note, setNote] = useState(d?.note ?? '');
+  const save = useAccountMutation(
+    (api, body: object) => (d ? api.patch<ShiftDraft>(`/shift-drafts/${d.id}`, body) : api.post<ShiftDraft>('/shift-drafts', body)),
+    INVALIDATE,
+  );
+  const remove = useAccountMutation((api, id: string) => api.delete(`/shift-drafts/${id}`), INVALIDATE);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const { startsAt, endsAt } = shiftTimes(day, start, end);
+    const body = { membershipId, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), note: note.trim() };
+    save.mutate(d ? body : { ...body, branchId }, { onSuccess: onClose });
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="draft-dialog-title">
+      <form onSubmit={submit} noValidate>
+        <DialogTitle id="draft-dialog-title">{d ? 'Taslağı düzenle' : 'Taslak vardiya ekle'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField select label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)} required>
+              {people.map((p) => (
+                <MenuItem key={p.membershipId} value={p.membershipId}>
+                  {p.fullName}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
+            <Stack direction="row" spacing={1}>
+              <TextField fullWidth type="time" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
+              <TextField fullWidth type="time" label="Bitiş" value={end} onChange={(e) => setEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
+            </Stack>
+            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <Typography variant="caption" color="text.secondary">
+              Taslak, "Tümünü onayla" ile yayınlanana kadar personele görünmez ve bildirim gitmez.
+            </Typography>
+            {(save.error || remove.error) && <Alert severity="error">{errorText(save.error ?? remove.error)}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          {d && (
+            <Button color="error" onClick={() => remove.mutate(d.id, { onSuccess: onClose })} disabled={remove.isPending} sx={{ mr: 'auto' }}>
+              Taslağı sil
+            </Button>
+          )}
+          <Button onClick={onClose}>Vazgeç</Button>
+          <Button type="submit" variant="contained" disabled={save.isPending || !membershipId || !day || !start || !end}>
+            Kaydet
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}

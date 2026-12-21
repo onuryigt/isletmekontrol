@@ -67,6 +67,7 @@ import type { QuickShift } from '../../api/phase41';
 import { targetText } from '../../lib/shiftSuggest';
 import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu, StaffingGapsAlert, StationField } from './ShiftPlanExtras';
 import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
+import { DraftBar, DraftBlock, DraftDialog, type DraftEditing, useShiftDrafts } from './ShiftDrafts';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
 export type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
@@ -168,6 +169,9 @@ export function ShiftPlanPage() {
   const [savingWeek, setSavingWeek] = useState(false);
   // Hazır vardiya şeridi (56. aşama): seçiliyken hücredeki + doğrudan ekler.
   const [armed, setArmed] = useState<QuickShift | null>(null);
+  // Taslak plan: açıkken hücredeki + taslak ekler; "Tümünü onayla" yayınlar.
+  const [draftMode, setDraftMode] = useState(false);
+  const [draftEditing, setDraftEditing] = useState<DraftEditing | null>(null);
   const closeApply = () => {
     setApplying(null);
     if (search.has('sablon')) {
@@ -183,6 +187,8 @@ export function ShiftPlanPage() {
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
   const params = useMemo(() => ({ from: week.toISOString(), to: addDays(week, 7).toISOString(), branchId }), [week, branchId]);
   const shifts = useShifts(params, !!branchId);
+  const drafts = useShiftDrafts(branchId || undefined, week, canManage);
+  const draftList = drafts.data ?? [];
   const staff = useBranchStaff(branchId || undefined, canManage);
   const requests = useShiftRequestsToDecide('OPEN', canManage && !!branchId, branchId || undefined);
   const waiting = waitingCount(requests.data);
@@ -291,6 +297,9 @@ export function ShiftPlanPage() {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2, '@media print': { display: 'none' } }}>
           Hücredeki kutuya saat aralığını yazıp Enter'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.
         </Typography>
+      )}
+      {canManage && branchId && (
+        <DraftBar branchId={branchId} week={week} drafts={draftList} error={drafts.error} draftMode={draftMode} onDraftMode={setDraftMode} />
       )}
       {canManage && branchId && <QuickShiftStrip businessId={businessId} armed={armed} onArm={setArmed} />}
       {quick.problem && (
@@ -408,6 +417,10 @@ export function ShiftPlanPage() {
                             </Tooltip>
                           );
                         })}
+                        {canManage &&
+                          draftList
+                            .filter((x) => x.membershipId === p.membershipId && dayKey(new Date(x.startsAt)) === dayKey(d))
+                            .map((x) => <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: x.membershipId })} />)}
                         {canManage && quickEntry && (
                           <QuickHoursInput
                             label={`${p.fullName} ${fmtDay(d)} saat yaz`}
@@ -422,9 +435,17 @@ export function ShiftPlanPage() {
                         {canManage && (
                           <IconButton
                             size="small"
-                            aria-label={armed ? `${p.fullName} ${fmtDay(d)} ${armed.name} ekle` : `${p.fullName} ${fmtDay(d)} vardiya ekle`}
+                            aria-label={
+                              draftMode ? `${p.fullName} ${fmtDay(d)} taslak ekle` : armed ? `${p.fullName} ${fmtDay(d)} ${armed.name} ekle` : `${p.fullName} ${fmtDay(d)} vardiya ekle`
+                            }
                             disabled={quick.busy}
-                            onClick={() => (armed ? quick.assign(armed, dayKey(d), p.membershipId) : setEditing({ day: dayKey(d), membershipId: p.membershipId }))}
+                            onClick={() =>
+                              draftMode
+                                ? setDraftEditing({ day: dayKey(d), membershipId: p.membershipId })
+                                : armed
+                                  ? quick.assign(armed, dayKey(d), p.membershipId)
+                                  : setEditing({ day: dayKey(d), membershipId: p.membershipId })
+                            }
                             sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}
                           >
                             <AddIcon fontSize="small" />
@@ -498,6 +519,7 @@ export function ShiftPlanPage() {
         />
       )}
       {savingWeek && branchId && <SaveWeekAsTemplateDialog branchId={branchId} weekStart={dayKey(week)} onClose={() => setSavingWeek(false)} />}
+      {draftEditing && branchId && <DraftDialog editing={draftEditing} branchId={branchId} people={people} onClose={() => setDraftEditing(null)} />}
       {editing && (
         <ShiftDialog
           editing={editing}

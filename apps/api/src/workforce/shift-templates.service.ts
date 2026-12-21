@@ -11,15 +11,17 @@ import { memberAccesses } from '../notifications/recipients';
 import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
 import { loadSlots, needsConfirmation } from './availability.service';
 import { DAY, parseDay } from './dates';
-import { ApplyShiftTemplateDto, CopyShiftWeekDto, CreateShiftTemplateDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
+import { ApplyShiftTemplateDto, CopyShiftWeekDto, CreateShiftTemplateDto, ShiftTemplateFromHistoryDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
 import {
   expandTemplate,
+  historyThreshold,
   isMonday,
   MAX_WEEKS_AHEAD,
   mondayOf,
   normalizeSlots,
   SlotError,
   SlotInput,
+  slotsFromHistory,
   slotsFromShifts,
   TemplateSlot,
 } from './shift-template';
@@ -358,6 +360,59 @@ export class ShiftTemplatesService {
       if (!slots.length) throw new BadRequestException('Bu haftada şablona alınacak vardiya yok.');
       const t = await this.createRow(tx, access, branch.id, dto.name, null, slots.slice(0, 200));
       return this.view(access, t);
+    });
+  }
+
+  /**
+   * Geçmişi analiz eder: son N haftada en az yarısında tekrarlanan
+   * kişi-gün-saat satırlarından şablon kurar. `preview` ile yalnız sonucu
+   * döndürür; aksi halde şablonu kaydeder.
+   */
+  async fromHistory(access: Access, dto: ShiftTemplateFromHistoryDto, now = new Date()) {
+    if (dto.lastWeek && (!parseDay(dto.lastWeek) || !isMonday(dto.lastWeek))) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
+    return this.db.run(access, async (tx) => {
+      const branch = await loadBranch(tx, dto.branchId, { active: true });
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+      const tz = branchTimeZone(branch);
+      const lastWeek = dto.lastWeek ?? addDays(mondayOf(localParts(now, tz).day), -7);
+      const firstWeek = addDays(lastWeek, -7 * (dto.weeks - 1));
+      const weekStarts = Array.from({ length: dto.weeks }, (_, i) => addDays(firstWeek, 7 * i));
+      const shifts = await tx.shift.findMany({
+        where: { branchId: branch.id, startsAt: { gte: zonedInstant(firstWeek, 0, tz), lt: zonedInstant(addDays(lastWeek, 7), 0, tz) } },
+        include: { membership: { select: { user: { select: { fullName: true } } } } },
+        orderBy: { startsAt: 'asc' },
+        take: 10_000,
+      });
+      const staff = await this.branchStaff(tx, branch.id);
+      const names = new Map(shifts.map((s) => [s.membershipId, s.membership.user.fullName]));
+      const found = slotsFromHistory(shifts.filter((s) => staff.has(s.membershipId)), weekStarts, tz, localParts).slice(0, 200);
+      const summary = {
+        firstWeek,
+        lastWeek,
+        weeks: dto.weeks,
+        threshold: historyThreshold(dto.weeks),
+        shiftsAnalyzed: shifts.length,
+        slots: found.map((s) => ({
+          weekday: s.weekday,
+          start: formatClock(s.startMinute),
+          end: formatClock(s.endMinute),
+          membershipId: s.membershipId,
+          personName: s.membershipId ? (names.get(s.membershipId) ?? null) : null,
+          label: s.label,
+          weeksSeen: s.weeks,
+        })),
+      };
+      if (dto.preview) return { saved: false, ...summary };
+      if (!found.length) throw new BadRequestException('Bu dönemde düzenli tekrarlanan vardiya bulunamadı.');
+      const t = await this.createRow(
+        tx,
+        access,
+        branch.id,
+        dto.name,
+        `Son ${dto.weeks} haftanın düzenli planından üretildi.`,
+        found.map(({ weeks: _w, ...slot }) => slot),
+      );
+      return { saved: true, ...summary, template: this.view(access, t) };
     });
   }
 
