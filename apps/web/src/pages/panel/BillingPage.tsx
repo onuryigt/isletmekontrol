@@ -35,6 +35,7 @@ import { readPlanIntent, savePlanIntent } from '../../lib/planIntent';
 import { useAccountMutation, useModules } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { branchUsageText, paymentsSummary, periodProgress, periodText } from './billingInsights';
+import { NextInvoiceCard } from './NextInvoiceCard';
 
 const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
 export const tl = (kurus: number) => money.format(kurus / 100);
@@ -284,6 +285,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
             <Row label={`${day(s.currentPeriodEnd)} ödemesi`} value={`${tl(o.renewal.totalKurus)} (${o.renewal.branches} şube, ${PERIOD_LABEL[o.renewal.period].toLocaleLowerCase('tr')})`} />
           )}
         </Stack>
+        {!o.renewalError && o.nextInvoice && s && !s.cancelAtPeriodEnd && <NextInvoiceCard invoice={o.nextInvoice} />}
         {paid && !s?.paymentMethodLabel && !s?.cancelAtPeriodEnd && (
           <Alert severity="warning" sx={{ mt: 2 }}>
             Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.{canUpdateCard ? ' Kart ekleyin.' : ''}

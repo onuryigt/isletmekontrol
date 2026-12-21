@@ -24,7 +24,9 @@ import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, require
 import { StockCostsService } from '../stock/stock-costs.service';
 import { createsCycle, loadRecipeData, RECIPE_INCLUDE } from '../stock/stock-recipe-data';
 import { RecipeLineDto } from '../stock/stock2.dto';
-import { MAX_VERSION_LINES, normalizeSteps, RouteStep, stepDiff, VERSION_STATUSES, VersionStatus } from './production';
+import { COST_NOTE_PCT, costPreview, MAX_VERSION_LINES, normalizeSteps, RouteStep, stepDiff, VERSION_STATUSES, VersionStatus } from './production';
+import { recipeCost } from '../stock/stock-calc';
+import type { RecipeData } from '../stock/stock-recipe-data';
 import { ArchiveDto, BusinessQueryDto, CategoryDto, DecideVersionDto, FromMenuDto, LineDto, LineQueryDto, ProposeVersionDto, RecipeSettingsDto, RecipeStepDto, RecipeStepsDto, RejectVersionDto, UpdateCategoryDto, UpdateLineDto } from './production.dto';
 
 export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
@@ -211,6 +213,19 @@ export class ProductionSetupService {
     return this.db.run(access, (tx) => this.versionsIn(tx, access, recipeId));
   }
 
+  /**
+   * Bekleyen sürümün maliyet önizlemesi: geçerli reçetenin ve önerilen
+   * satırların yarı mamul birimi başına maliyeti (son alış fiyatlarından),
+   * ve kartı kullanan menü reçeteleri.
+   */
+  private versionCost(data: RecipeData, stockProductId: string, v: { yieldQuantity: Dec; lines: VersionLine[] }) {
+    const cur = data.semi(stockProductId);
+    const curCost = cur && cur.lines.length ? recipeCost(cur, data.lookup) : null;
+    const proposed = recipeCost({ id: 'proposed', yieldQuantity: v.yieldQuantity, explodeOnSale: true, lines: v.lines.map((l) => ({ productId: l.productId, baseQuantity: dec(l.baseQuantity), optionId: null })), groups: [] }, data.lookup);
+    const perUnit = (cost: number, y: Dec) => (y.gt(0) ? cost / Number(y) : null);
+    return costPreview(curCost && !curCost.incomplete ? perUnit(curCost.cost, cur!.yieldQuantity) : null, proposed.incomplete ? null : perUnit(proposed.cost, v.yieldQuantity), proposed.incomplete || !!curCost?.incomplete);
+  }
+
   private async versionsIn(tx: Tx, access: Access, recipeId: string) {
     requireAny(access, [...PRODUCTION_READERS]);
     const r = await this.semiRecipe(tx, recipeId);
@@ -256,6 +271,11 @@ export class ProductionSetupService {
       }
     }
     const stepView = (st: RouteStep) => ({ stepNo: st.stepNo, name: st.name, lineId: st.lineId, lineName: st.lineId ? (lineName.get(st.lineId) ?? '') : null, minutes: st.minutes, setupMinutes: st.setupMinutes, note: st.note ?? null });
+    // Maliyet önizlemesi yalnız bekleyen sürüm için ve fiyatı görebilene (stok görme ya da yönetimi).
+    const seesCost = access.coversBusiness('STOCK_VIEW', r.businessId) || access.coversBusiness('STOCK_MANAGE', r.businessId) || canApprove;
+    const pendingRow = rows.find((v) => v.status === 'PENDING');
+    const recipeData = pendingRow && seesCost ? await loadRecipeData(tx, r.businessId) : null;
+    const menus = recipeData ? [...recipeData.menuByKey.values()].filter((m) => m.lines.some((l) => l.productId === r.stockProductId)).map((m) => m.name).sort((a, b) => a.localeCompare(b, 'tr')) : [];
     return {
       recipe: {
         id: r.id,
@@ -290,6 +310,8 @@ export class ProductionSetupService {
           submittedByMe: mine,
           /** Onaylayabilir mi: onay izni var ve öneren kişi değil (dört göz). */
           canDecide: v.status === 'PENDING' && canApprove && !mine,
+          /** Bekleyen sürümde birim maliyet farkı ve kartı kullanan menü reçeteleri. */
+          cost: v.status === 'PENDING' && recipeData ? { ...this.versionCost(recipeData, r.stockProductId!, { yieldQuantity: v.yieldQuantity, lines: v.lines as unknown as VersionLine[] }), menus: menus.slice(0, 20), menuCount: menus.length } : null,
         };
       }),
     };
@@ -558,6 +580,11 @@ export class ProductionSetupService {
       const gone = cards.filter((c) => c.archivedAt).map((c) => c.name);
       if (cards.length !== new Set(lines.map((l) => l.productId)).size || gone.length) throw new BadRequestException(`Sürümdeki ürün arşivlenmiş ya da silinmiş${gone.length ? `: ${gone.join(', ')}` : ''}. Sürümü reddedip yenisini önerin.`);
       const data0 = await loadRecipeData(tx, r.businessId);
+      // Maliyeti belirgin artıran sürüm gerekçesiz onaylanmaz.
+      const preview = this.versionCost(data0, r.stockProductId!, { yieldQuantity: v.yieldQuantity, lines });
+      if (preview.noteRequired && !clean(dto.note)) {
+        throw new BadRequestException({ statusCode: 400, code: 'COST_NOTE_REQUIRED', message: `Bu sürüm birim maliyeti %${preview.pct} artırıyor (eşik %${COST_NOTE_PCT}); onaylamak için karar notu yazın.`, cost: preview });
+      }
       data0.semiByProduct.delete(r.stockProductId!);
       if (createsCycle(r.stockProductId!, lines.map((l) => l.productId), data0.semiByProduct)) throw new BadRequestException('Bu sürüm onaylanırsa reçetede döngü oluşur; reddedin.');
       const name = await actorName(tx, access);
@@ -577,7 +604,7 @@ export class ProductionSetupService {
       const data = await loadRecipeData(tx, r.businessId);
       await this.costs.snapshot(tx, access.accountId, data, `${r.name}: ${v.versionNo}. sürüm onaylandı`, { recipeIds: [r.id] });
       await this.costs.snapshot(tx, access.accountId, data, `${r.name} reçetesi değişti`, { touching: new Set([r.stockProductId!]) });
-      await audit(tx, access, { action: 'production.version_approved', entityType: 'STOCK_RECIPE', entityId: r.id, meta: { name: r.name, versionNo: v.versionNo, submittedBy: v.submittedByName } });
+      await audit(tx, access, { action: 'production.version_approved', entityType: 'STOCK_RECIPE', entityId: r.id, meta: { name: r.name, versionNo: v.versionNo, submittedBy: v.submittedByName, unitCostBefore: preview.current, unitCostAfter: preview.proposed } });
       return this.versionsIn(tx, access, r.id);
     });
   }

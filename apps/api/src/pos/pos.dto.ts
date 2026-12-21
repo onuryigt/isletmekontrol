@@ -83,6 +83,9 @@ export class BarcodeQueryDto extends MenuQueryDto {
   @IsOptional() @IsIn(['EAN13', 'S10']) format?: 'EAN13' | 'S10';
 }
 
+/** M10: "SS:DD" (00:00–23:59). */
+const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export class CreateCategoryDto {
   @IsOptional() @IsBoolean() printLabel?: boolean | null;
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
@@ -101,6 +104,9 @@ export class CreateCategoryDto {
   @IsOptional() @IsBoolean() showOnQr?: boolean;
   @IsOptional() @IsBoolean() showOnKiosk?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleTo?: string | null;
 }
 
 export class UpdateCategoryDto {
@@ -118,6 +124,9 @@ export class UpdateCategoryDto {
   @IsOptional() @IsBoolean() showOnQr?: boolean;
   @IsOptional() @IsBoolean() showOnKiosk?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleTo?: string | null;
 }
 
 export class ReorderDto {
@@ -241,6 +250,15 @@ export class PriceListQueryDto {
 
 const cell = (_: unknown, v: unknown) => v !== null && v !== undefined;
 
+/** M6: dışa aktarılan dosyanın şube sütunları ("<Şube> fiyatı (TL)", "<Şube> satışta"). */
+export class PriceImportBranchCellDto {
+  @IsUUID() branchId!: string;
+  /** Boş hücre (null): şubeye özel fiyat kalkar, varsayılan geçer. Sütun yoksa (undefined) değişmez. */
+  @IsOptional() price?: string | number | null;
+  /** "Evet"/"Hayır". Boş ya da yok: değişmez. */
+  @IsOptional() available?: string | boolean | null;
+}
+
 export class PriceImportRowDto {
   @IsInt() @Min(1) @Max(1_000_000) row!: number;
   @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 64) id?: string | null;
@@ -251,6 +269,8 @@ export class PriceImportRowDto {
   @IsOptional() price?: string | number | null;
   /** "10", "%10", 10 … */
   @IsOptional() taxPercent?: string | number | null;
+  /** M6: şube fiyatı ve satış durumu sütunları. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PriceImportBranchCellDto) branches?: PriceImportBranchCellDto[];
 }
 
 export class PriceImportDto {
@@ -485,11 +505,16 @@ export class ItemSetSlotsDto {
 export class CreateNotePresetDto {
   @IsUUID() businessId!: string;
   @Transform(trim) @IsString() @Length(1, 60) text!: string;
+  /** u-sadakat-qr 9: kapsam (boş: her üründe). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
 }
 
 export class UpdateNotePresetDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) text?: string;
   @IsOptional() @IsBoolean() archived?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
 }
 
 // ---- Adisyon ----

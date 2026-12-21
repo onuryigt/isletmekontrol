@@ -3,7 +3,7 @@
  * ve e-postanın metni. Veritabanına dokunmaz; birim testiyle denenir.
  */
 
-export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'chart', 'alerts'] as const;
+export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'budget', 'mobile', 'chart', 'alerts'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_CATALOG: { key: SectionKey; label: string; description: string }[] = [
@@ -15,6 +15,9 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   { key: 'hours', label: 'Yoğun saatler', description: 'En yoğun üç saat ve o saatlerin cirosu.' },
   // k-merkez: franchise günlük raporu
   { key: 'franchise', label: 'Franchise günlük raporu', description: 'Dönemin son günü için bütün şubeler: net ciro, fiş, ortalama hesap, geçen haftanın aynı günüyle kıyas ve uyarılar (satış yok, sert düşüş, yüksek iptal). Yalnız şubeli işletmede.' },
+  // u-rapor-isletme: aylık bütçe ilerlemesi ve müşteri uygulaması raporu.
+  { key: 'budget', label: 'Aylık bütçe ilerlemesi', description: 'Bu ayın ciro bütçesi, gerçekleşen, bu güne kadar beklenen ve ay sonu tahmini; geride kalan şube işaretli.' },
+  { key: 'mobile', label: 'Müşteri uygulaması', description: 'Aktif üye, yeni kurulum, bildirim açılma oranı, uygulamadan sipariş ve puan ortalaması; önceki döneme göre değişim.' },
   // u-rapor-satis (28, 58)
   { key: 'chart', label: 'Satış grafiği (görsel)', description: 'Günlükte saat saat, haftalıkta gün gün net ciro sütun grafiği; e-postaya görsel (SVG) olarak eklenir.' },
   { key: 'alerts', label: 'Eşik uyarıları', description: 'Olağandışı ikram yapan personel-günler ve saat başı cirosu alt eşiğin altında kalan personel (Satış raporu eşikleri). Uyarı yoksa "uyarı yok" yazar.' },
@@ -148,6 +151,42 @@ export interface DigestData {
   alerts?: { limits: string; rows: { kind: string; day: string; branch: string; staff: string; detail: string }[]; skipped: string[] } | null;
   /** k-merkez: franchise günlük raporu (dönemin son günü); tek işletmede ya da yetki yoksa boş. */
   franchise?: { day: string; compareDay: string; rows: { branch: string; net: number; receipts: number; avgBasket: number; prevNet: number; change: number | null; alerts: string[] }[] } | null;
+  /** u-rapor-isletme: içinde bulunulan ayın bütçe ilerlemesi; bütçe yoksa boş dizi. */
+  budget?: { month: string; rows: DigestBudgetRow[] } | null;
+  /** u-rapor-isletme: müşteri uygulaması (işletme başına); uygulama yetkisi yoksa null. */
+  mobile?: DigestMobileRow[] | null;
+}
+
+export interface DigestBudgetRow {
+  branch: string;
+  budget: number;
+  actual: number;
+  progressPct: number | null;
+  expectedPct: number | null;
+  forecast: number | null;
+  behind: boolean;
+}
+
+export interface DigestMobileFigures {
+  activeMembers: number;
+  installs: number;
+  notificationsSent: number;
+  openRate: number | null;
+  inAppOrders: number;
+  inAppOrderTotal: number;
+  ratingAvg: number | null;
+}
+
+export interface DigestMobileRow {
+  business: string;
+  current: DigestMobileFigures;
+  previous: DigestMobileFigures;
+}
+
+/** Önceki döneme göre yüzde değişim (bir ondalık); önceki 0 ise null. */
+export function changePct(cur: number, prev: number): number | null {
+  if (!prev) return null;
+  return Math.round(((cur - prev) / prev) * 1000) / 10;
 }
 
 export interface DigestInput {
@@ -223,6 +262,36 @@ function blocks(data: DigestData, sections: SectionKey[]): Block[] {
         rows: (f?.rows ?? []).map((r) => [r.branch, money(r.net), qty(r.receipts), money(r.avgBasket), money(r.prevNet), pct(r.change), r.alerts.join('; ') || '—']),
         empty: f ? 'Şube yok.' : 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.',
       });
+    } else if (key === 'budget') {
+      const b = data.budget;
+      out.push({
+        title: b ? `Aylık bütçe ilerlemesi · ${b.month}` : 'Aylık bütçe ilerlemesi',
+        head: ['Şube', 'Bütçe', 'Gerçekleşen', 'İlerleme', 'Beklenen', 'Ay sonu tahmini'],
+        rows: (b?.rows ?? []).map((r) => [
+          r.behind ? `${r.branch} (geride)` : r.branch,
+          money(r.budget),
+          money(r.actual),
+          r.progressPct === null ? '—' : `%${r.progressPct.toLocaleString('tr-TR')}`,
+          r.expectedPct === null ? '—' : `%${r.expectedPct.toLocaleString('tr-TR')}`,
+          r.forecast === null ? '—' : money(r.forecast),
+        ]),
+        empty: 'Bu ay için girilmiş bütçe yok.',
+      });
+    } else if (key === 'mobile') {
+      const rows: string[][] = [];
+      for (const m of data.mobile ?? []) {
+        const c = m.current;
+        const p = m.previous;
+        const rate = (v: number | null) => (v === null ? '—' : `%${(Math.round(v * 1000) / 10).toLocaleString('tr-TR')}`);
+        rows.push(
+          [m.business, 'Aktif üye', qty(c.activeMembers), pct(changePct(c.activeMembers, p.activeMembers))],
+          [m.business, 'Yeni kurulum', qty(c.installs), pct(changePct(c.installs, p.installs))],
+          [m.business, 'Bildirim açılma oranı', rate(c.openRate), `önceki ${rate(p.openRate)}`],
+          [m.business, 'Uygulamadan sipariş', `${qty(c.inAppOrders)} · ${money(c.inAppOrderTotal)}`, pct(changePct(c.inAppOrderTotal, p.inAppOrderTotal))],
+          [m.business, 'Puan ortalaması', c.ratingAvg === null ? '—' : c.ratingAvg.toLocaleString('tr-TR', { maximumFractionDigits: 1 }), p.ratingAvg === null ? '' : `önceki ${p.ratingAvg.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`],
+        );
+      }
+      out.push({ title: 'Müşteri uygulaması', head: ['İşletme', 'Gösterge', 'Değer', 'Önceki döneme göre'], rows, empty: data.mobile ? 'Müşteri uygulaması açık işletme yok.' : 'Müşteri uygulaması raporunu görme yetkiniz yok.' });
     } else if (key === 'chart') {
       const ch = chartSeries(data);
       out.push({ title: `${ch.title} (görsel ekte)`, head: [ch.axis, 'Net ciro'], rows: ch.points.filter((p) => p.value !== 0).map((p) => [p.label, money(p.value)]), empty: 'Grafikte gösterilecek satış yok.' });
@@ -393,6 +462,14 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
   if (on('products')) sheets.push({ name: 'Ürünler', widths: [36, 10, 16], rows: [['Ürün', 'Adet', 'Tutar (TL)'], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
   if (on('categories')) sheets.push({ name: 'Kategoriler', widths: [30, 10, 16], rows: [['Kategori', 'Adet', 'Ciro (TL)'], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
   if (on('payments')) sheets.push({ name: 'Ödeme tipleri', widths: [24, 16, 10], rows: [['Ödeme tipi', 'Tutar (TL)', 'Pay (%)'], ...data.payments.map((p) => [p.label, tl(p.amount), p.share])] });
+  if (on('budget') && data.budget) {
+    sheets.push({ name: 'Bütçe', widths: [30, 16, 16, 12, 12, 18, 10], rows: [['Şube', 'Bütçe (TL)', 'Gerçekleşen (TL)', 'İlerleme (%)', 'Beklenen (%)', 'Ay sonu tahmini (TL)', 'Geride'], ...data.budget.rows.map((r) => [r.branch, tl(r.budget), tl(r.actual), r.progressPct, r.expectedPct, r.forecast === null ? null : tl(r.forecast), r.behind ? 'Evet' : 'Hayır'])] });
+  }
+  if (on('mobile') && data.mobile) {
+    const h = ['İşletme', 'Aktif üye', 'Yeni kurulum', 'Gönderilen bildirim', 'Açılma oranı (%)', 'Uygulamadan sipariş', 'Sipariş tutarı (TL)', 'Puan ortalaması'];
+    const row = (b: string, f: DigestMobileFigures, label: string) => [`${b} (${label})`, f.activeMembers, f.installs, f.notificationsSent, f.openRate === null ? null : Math.round(f.openRate * 1000) / 10, f.inAppOrders, tl(f.inAppOrderTotal), f.ratingAvg === null ? null : Math.round(f.ratingAvg * 10) / 10];
+    sheets.push({ name: 'Müşteri uygulaması', widths: [34, 12, 12, 14, 14, 14, 16, 12], rows: [h, ...data.mobile.flatMap((m) => [row(m.business, m.current, 'dönem'), row(m.business, m.previous, 'önceki')])] });
+  }
   if (on('alerts') && data.alerts) sheets.push({ name: 'Uyarılar', widths: [16, 12, 24, 28, 60], rows: [['Uyarı', 'Gün', 'Şube', 'Personel', 'Ayrıntı'], ...data.alerts.rows.map((r) => [r.kind, r.day || null, r.branch, r.staff, r.detail])] });
   if (on('hours')) sheets.push({ name: 'Saatler', widths: [14, 16, 10], rows: [['Saat', 'Net ciro (TL)', 'Fiş'], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
   return sheets;

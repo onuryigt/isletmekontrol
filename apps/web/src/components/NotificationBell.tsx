@@ -167,6 +167,8 @@ export function notificationTarget(
     REMIND_CLOCK_OUT: '/m/giris-cikis',
     REMIND_TASK_DUE: '/m/gorevler',
     REMIND_TASK_OVERDUE: '/m/gorevler',
+    // u-personel: yöneticinin gönderdiği vardiya listesi.
+    SHIFT_LIST_SENT: '/m/vardiya',
   };
   const managerial: Record<string, string> = {
     LEAVE_REQUESTED: '/panel/izinler',
@@ -178,6 +180,12 @@ export function notificationTarget(
     TASK_OVERDUE_TEAM: '/panel/gorevler',
     TASK_DIGEST: '/panel/gorevler',
   };
+  // Erişim isteği (üstünlük turu): hesap sahibi isteyen kişinin kartında rolünü düzenler.
+  if (n.kind === 'ACCESS_REQUEST') {
+    if (variant !== 'panel') return null;
+    const id = n.entityType === 'MEMBER' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return id ? `/panel/kisiler/${id}` : '/panel/kisiler';
+  }
   if (personal[n.kind]) return personal[n.kind];
   if (managerial[n.kind]) return variant === 'panel' ? managerial[n.kind] : null;
   if (n.entityType === 'ACCOUNT') return variant === 'panel' ? '/panel/gizlilik' : '/m/verilerim';

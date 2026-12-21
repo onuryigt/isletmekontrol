@@ -38,6 +38,7 @@ import {
   costOf,
   daysBetween,
   loadOf,
+  rebalanceSuggestions,
   MAX_PLAN_DAYS,
   openSteps,
   productionLotNo,
@@ -58,7 +59,7 @@ import {
   WorkOrderAction,
   WorkOrderStatus,
 } from './production';
-import { CompleteDto, CreateWorkOrderDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
+import { CompleteDto, CreateWorkOrderDto, MovePlanItemDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
 import { PRODUCTION_READERS } from './production-setup.service';
 
 export const PRODUCTION_SOURCE = 'PRODUCTION';
@@ -822,6 +823,35 @@ export class ProductionOrdersService {
     return this.db.run(access, (tx) => this.planIn(tx, access, id));
   }
 
+  /**
+   * Kalemi başka hatta al (taslak planda). Kalemin kendi hattına yazılan
+   * yükü hedef hatta o gün sığmıyorsa reddedilir (409 `LINE_FULL`): kaydırma
+   * aşımı başka hatta taşımamalı.
+   */
+  moveItem(access: Access, id: string, itemId: string, dto: MovePlanItemDto) {
+    return this.db.run(access, async (tx) => {
+      const { plan } = await this.editablePlan(tx, access, id);
+      const item = await tx.productionPlanItem.findFirst({ where: { id: itemId, planId: id } });
+      if (!item) throw new NotFoundException('Plan kalemi bulunamadı.');
+      if (item.lineId === dto.lineId) throw new BadRequestException('Kalem zaten bu hatta.');
+      const line = await tx.productionLine.findUnique({ where: { id: dto.lineId }, select: { id: true, name: true, branchId: true, archivedAt: true, dailyMinutes: true } });
+      if (!line || line.branchId !== plan.branchId) throw new BadRequestException('Hat bu şubede bulunamadı.');
+      if (line.archivedAt) throw new BadRequestException(`${line.name} hattı arşivde.`);
+      const view = await this.planIn(tx, access, id);
+      const it = view.items.find((x) => x.id === itemId)!;
+      const day = it.plannedDate;
+      const moving = it.lineMinutes ?? it.minutes ?? 0;
+      const used = view.capacity.find((c) => c.lineId === line.id && c.day === day)?.required ?? 0;
+      if (used + moving > line.dailyMinutes) {
+        throw new ConflictException({ statusCode: 409, code: 'LINE_FULL', message: `${line.name} hattında ${day} günü ${Math.max(0, line.dailyMinutes - used)} dk boş; bu kalem ${moving} dk istiyor.` });
+      }
+      await tx.productionPlanItem.update({ where: { id: itemId }, data: { lineId: line.id } });
+      await tx.productionPlan.update({ where: { id }, data: { updatedAt: new Date() } });
+      await audit(tx, access, { action: 'production.plan_item_moved', entityType: 'PRODUCTION_PLAN', entityId: id, meta: { name: plan.name, item: it.recipeName, day, from: it.lineName, to: line.name, minutes: moving } });
+      return this.planIn(tx, access, id);
+    });
+  }
+
   private async planIn(tx: Tx, access: Access, id: string) {
     requireAny(access, [...PRODUCTION_READERS]);
     const plan = await tx.productionPlan.findUnique({ where: { id }, include: { items: { orderBy: [{ plannedDate: 'asc' }, { sortOrder: 'asc' }] } } });
@@ -859,7 +889,9 @@ export class ProductionOrdersService {
       }
       const o = orderOf.get(it.id);
       const steps = stepsOf.get(it.recipeId) ?? [];
-      if (r) for (const l of loadOf({ lineId: it.lineId, quantity: it.quantity }, { yieldQuantity: yieldQ, batchMinutes: r.batchMinutes, steps }, branchLines)) loads.push({ ...l, day: iso(it.plannedDate) });
+      const pieces = r ? loadOf({ lineId: it.lineId, quantity: it.quantity }, { yieldQuantity: yieldQ, batchMinutes: r.batchMinutes, steps }, branchLines) : [];
+      for (const l of pieces) loads.push({ ...l, day: iso(it.plannedDate) });
+      const own = it.lineId ? pieces.find((x) => x.lineId === it.lineId) : undefined;
       return {
         id: it.id,
         recipeId: it.recipeId,
@@ -872,6 +904,8 @@ export class ProductionOrdersService {
         batches: batchesFor(it.quantity, yieldQ),
         minutes: r ? routeMinutes(it.quantity, yieldQ, steps, r.batchMinutes) : null,
         stepCount: steps.length,
+        /** Kalemin kendi hattına yazılan dakika (başka hatta alınınca taşınan yük; adımın kendi hattı olanlar kalır). */
+        lineMinutes: own ? own.minutes : null,
         warehouseId: wh,
         workOrder: o ? { id: o.id, no: o.no, status: o.status, statusLabel: WORK_ORDER_STATUSES[o.status as WorkOrderStatus] ?? o.status, produced: Number(o.producedQuantity) } : null,
       };
@@ -898,6 +932,13 @@ export class ProductionOrdersService {
     ).map((c) => ({ ...c, lineName: lineOf.get(c.lineId)?.name ?? '' }));
     const canEdit = plan.status === 'DRAFT' && access.coversBranch('PRODUCTION_MANAGE', branch);
     const canLock = access.coversBranch('PRODUCTION_APPROVE', branch);
+    // Kapasite aşımında kalemi başka hatta alma önerisi (yalnız arşivlenmemiş hatlar).
+    const activeLines = lines.filter((l) => !l.archivedAt);
+    const rebalance = rebalanceSuggestions(
+      items.map((i) => ({ id: i.id, name: i.recipeName, day: i.plannedDate, lineId: i.lineId, movableMinutes: i.lineMinutes })),
+      capacity,
+      activeLines.map((l) => ({ id: l.id, dailyMinutes: l.dailyMinutes })),
+    ).map((x) => ({ ...x, fromLineName: lineOf.get(x.fromLineId)?.name ?? '', toLineName: lineOf.get(x.toLineId)?.name ?? '' }));
     return {
       plan: {
         id: plan.id,
@@ -919,6 +960,7 @@ export class ProductionOrdersService {
       shortageCount: materials.filter((m) => m.shortage > 0).length,
       capacity,
       overloaded: capacity.filter((c) => c.over).length,
+      rebalance,
       noLine: items.filter((i) => !i.lineId).length,
       canEdit,
       canLock: plan.status === 'DRAFT' && canLock && items.length > 0,

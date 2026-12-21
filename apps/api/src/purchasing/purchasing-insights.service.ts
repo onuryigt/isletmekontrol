@@ -10,10 +10,12 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, dec, ZERO } from '../stock/stock';
+import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
 import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
+import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { PURCHASE_READERS, PurchasingService } from './purchasing.service';
 
 /** Tüketim sayılan hareketler (satış, zayi, şubeye/depoya transfer çıkışı) ve ters kayıtları. */
@@ -87,6 +89,23 @@ export class PurchasingInsightsService {
         draftOf.set(l.productId, cur);
       } else incomingOf.set(l.productId, (incomingOf.get(l.productId) ?? 0) + rest);
     }
+    // Bu şubenin depolarından sevk bekleyen onaylı ürün talepleri (kalan, stok biriminde).
+    const requestRows = await tx.stockProductRequest.findMany({ where: { supplyWarehouseId: { in: whIds }, status: { in: ['APPROVED', 'PARTIAL'] } }, select: { id: true, documentNo: true } });
+    const requestLines = requestRows.length ? await tx.stockProductRequestLine.findMany({ where: { requestId: { in: requestRows.map((r) => r.id) }, productId: { in: ids } } }) : [];
+    const docOf = new Map(requestRows.map((r) => [r.id, r.documentNo]));
+    const requestedOf = new Map<string, { quantity: number; nos: Set<string> }>();
+    for (const l of requestLines) {
+      const p = productOf.get(l.productId);
+      const from = units.get(l.unitId);
+      const to = p ? units.get(p.unitId) : undefined;
+      if (!p || !from || !to || from.family !== to.family) continue;
+      const rest = Number(convertQuantity(lineRemaining(l), from, to));
+      if (rest <= 0) continue;
+      const cur = requestedOf.get(l.productId) ?? { quantity: 0, nos: new Set<string>() };
+      cur.quantity += rest;
+      cur.nos.add(docOf.get(l.requestId) ?? '');
+      requestedOf.set(l.productId, cur);
+    }
     const preferred = await this.purchasing.preferredSuppliers(tx, warehouse.businessId, ids);
     const supplierIds = [...new Set([...preferred.values()].map((p) => p.supplierId))];
     const suppliers = supplierIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true, archivedAt: true } }) : [];
@@ -114,6 +133,8 @@ export class PurchasingInsightsService {
         supplierName: supplier?.name ?? null,
         unit: unit.abbreviation,
         wholeUnits: unit.family === 'PIECE',
+        requested: requestedOf.get(p.id)?.quantity ?? 0,
+        requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
       });
       if (!s) continue;
       const draft = draftOf.get(p.id);
@@ -126,6 +147,8 @@ export class PurchasingInsightsService {
         supplier: supplier ? { id: supplier.id, name: supplier.name } : null,
         stock: levelOf.get(p.id) ?? 0,
         incoming: incomingOf.get(p.id) ?? 0,
+        requested: Math.round((requestedOf.get(p.id)?.quantity ?? 0) * 10000) / 10000,
+        requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
         critical: p.criticalLevel === null ? null : Number(p.criticalLevel),
         max: p.maxLevel === null ? null : Number(p.maxLevel),
         dailyUse: Math.round(daily * 1000) / 1000,
@@ -207,7 +230,7 @@ export class PurchasingInsightsService {
     const range = resolveRange(q.from, q.to, stockReportDay(branches), 90);
     const orders = await tx.purchaseOrder.findMany({
       where: { branchId: { in: branches.map((b) => b.id) }, status: { notIn: ['DRAFT', 'CANCELLED'] }, orderDate: { gte: range.from, lte: range.to } },
-      include: { lines: true, receipts: { where: { status: 'ACTIVE' }, include: { lines: true } }, matches: true },
+      include: SCORE_INCLUDE,
     });
     const units = await unitMap(tx);
     const products = await tx.stockProduct.findMany({ where: { id: { in: [...new Set(orders.flatMap((o) => o.lines.map((l) => l.productId)))] } }, select: { id: true, unitId: true } });
@@ -217,33 +240,8 @@ export class PurchasingInsightsService {
     const bySupplier = new Map<string, { score: ScoreOrder[]; ordered: number; received: number; open: number; overdue: number; unmatched: number; diffMatches: number }>();
     for (const o of orders) {
       const g = bySupplier.get(o.supplierId) ?? { score: [], ordered: 0, received: 0, open: 0, overdue: 0, unmatched: 0, diffMatches: 0 };
-      const firstReceipt = o.receipts.length ? o.receipts.map((r) => iso(r.receiptDate)).sort()[0] : null;
-      const lines = o.lines.map((l) => {
-        const from = units.get(l.unitId)!;
-        const to = units.get(baseOf.get(l.productId) ?? l.unitId) ?? from;
-        const conv = from.family === to.family;
-        return { ordered: Number(conv ? convertQuantity(l.quantity, from, to) : l.quantity), received: Number(conv ? convertQuantity(l.receivedQuantity, from, to) : l.receivedQuantity) };
-      });
-      const deviations: number[] = [];
-      for (const r of o.receipts) {
-        for (const rl of r.lines) {
-          const ol = o.lines.find((x) => x.id === rl.orderLineId);
-          if (ol?.unitPrice && Number(ol.unitPrice) > 0 && rl.unitPrice !== null) deviations.push(((Number(rl.unitPrice) - Number(ol.unitPrice)) / Number(ol.unitPrice)) * 1000);
-        }
-      }
-      for (const m of o.matches) {
-        const rows = (m.summary as { rows?: { priceDiffPermille: number | null }[] })?.rows ?? [];
-        for (const r of rows) if (r.priceDiffPermille !== null && r.priceDiffPermille !== undefined) deviations.push(r.priceDiffPermille);
-        if (m.quantityDiff || m.priceDiff) g.diffMatches += 1;
-      }
-      g.score.push({
-        orderDate: iso(o.orderDate),
-        expectedDate: o.expectedDate ? iso(o.expectedDate) : null,
-        firstReceipt,
-        done: o.status === 'RECEIVED' || o.status === 'CLOSED',
-        lines,
-        priceDeviations: deviations,
-      });
+      for (const m of o.matches) if (m.quantityDiff || m.priceDiff) g.diffMatches += 1;
+      g.score.push(scoreOrderOf(o, units, baseOf));
       g.ordered += o.totalAmount;
       g.received += o.receipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + (l.unitPrice === null ? 0 : Math.round(Number(l.quantity) * Number(l.unitPrice))), 0), 0);
       const st = o.status as OrderStatus;
@@ -255,6 +253,9 @@ export class PurchasingInsightsService {
       bySupplier.set(o.supplierId, g);
     }
     const seesPrices = branches.some((b) => access.coversBranch('STOCK_VIEW', b) || access.coversBranch('STOCK_MANAGE', b));
+    // Karne uyarı eşiği: tek işletme görülüyorsa onun ayarı (birden çok işletmede en yükseği).
+    const alertRows = await tx.purchaseSettings.findMany({ where: { businessId: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { scoreAlert: true } });
+    const scoreAlert = alertRows.reduce<number | null>((m, r) => (r.scoreAlert === null ? m : Math.max(m ?? 0, r.scoreAlert)), null);
     const rows = [...bySupplier.entries()].map(([id, g]) => ({
       supplier: { id, name: suppliers.find((s) => s.id === id)?.name ?? '' },
       orderedAmount: seesPrices ? g.ordered : null,
@@ -264,9 +265,9 @@ export class PurchasingInsightsService {
       unmatchedOrders: g.unmatched,
       diffMatches: g.diffMatches,
       ...scorecard(g.score),
-    }));
+    })).map((r) => ({ ...r, belowAlert: scoreAlert !== null && r.score !== null && r.score < scoreAlert }));
     rows.sort((a, b) => (b.orderedAmount ?? 0) - (a.orderedAmount ?? 0) || a.supplier.name.localeCompare(b.supplier.name, 'tr'));
-    return { range: { from: iso(range.from), to: iso(range.to) }, rows };
+    return { range: { from: iso(range.from), to: iso(range.to) }, rows, scoreAlert };
   }
 
   scorecard(access: Access, q: PeriodQueryDto) {

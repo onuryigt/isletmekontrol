@@ -125,9 +125,39 @@ async function staffByPin(tx: Tx, membershipId: string, pin: string, now = Date.
   return { membershipId: m.id, name: m.user.fullName };
 }
 
+const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+
 const todayOf = async (tx: Tx, branchId: string, now = new Date()) => {
   const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
   return dayIn(now, b?.timezone ?? b?.business.timezone ?? 'Europe/Istanbul');
+};
+
+/**
+ * u-rapor-isletme: kişinin bir takvim ayında (YYYY-AA, verilen saat diliminde)
+ * personel puanıyla aldığı tutar (kuruş): harcamalar eksi geri almalar. Geri
+ * alma, geri aldığı harcamanın ayına sayılır.
+ */
+export async function staffMonthUsed(tx: Tx, businessId: string, membershipId: string, month: string, timeZone: string): Promise<number> {
+  const rows = await tx.$queryRaw<{ used: number }[]>(Prisma.sql`
+    SELECT COALESCE(SUM(CASE WHEN t.kind = 'SPEND' THEN t.amount ELSE -t.amount END), 0)::float8 AS used
+    FROM pos_staff_point_txs t
+    LEFT JOIN pos_staff_point_txs s ON t.kind = 'REVERSE' AND s.kind = 'SPEND' AND s.payment_id = t.payment_id
+    WHERE t.business_id = ${businessId}::uuid AND t.membership_id = ${membershipId}::uuid AND t.kind IN ('SPEND', 'REVERSE')
+      AND to_char((COALESCE(s.created_at, t.created_at) AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, 'YYYY-MM') = ${month}`);
+  return Math.max(0, Math.round(Number(rows[0]?.used ?? 0)));
+}
+
+/** Aylık limit durumu: kalan, kullanım yüzdesi ve uyarı düzeyi (%80 ve üstü yaklaşıyor, %100 doldu). */
+export function monthlyLimitState(limit: number | null | undefined, used: number) {
+  if (limit === null || limit === undefined) return { monthlyLimit: null, monthUsed: used, monthLeft: null, monthPct: null, monthLevel: 'NONE' as const };
+  const left = Math.max(0, limit - used);
+  const p = limit > 0 ? Math.round((used / limit) * 1000) / 10 : 100;
+  return { monthlyLimit: limit, monthUsed: used, monthLeft: left, monthPct: p, monthLevel: (used >= limit ? 'FULL' : p >= 80 ? 'NEAR' : 'OK') as 'FULL' | 'NEAR' | 'OK' };
+}
+
+const tzOfBranch = async (tx: Tx, branchId: string) => {
+  const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+  return b?.timezone ?? b?.business.timezone ?? 'Europe/Istanbul';
 };
 
 // Sınır ve tüketim işletme ile kişi başına tutulur.
@@ -198,6 +228,22 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
   const split = splitSpend(wallet, today, need);
   if (split.short || (!wallet && need > 0)) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: `Yetersiz puan: gerekli ${need}, mevcut ${split.available}.`, required: need, available: split.available, staffName: staff.name });
+  }
+  // u-rapor-isletme: kişi başı aylık limit sunucuda zorlanır.
+  if (wallet && wallet.monthlyLimit !== null && wallet.monthlyLimit !== undefined && i.amount > 0) {
+    const used = await staffMonthUsed(tx, ticket.businessId, staff.membershipId, today.slice(0, 7), await tzOfBranch(tx, ticket.branchId));
+    if (used + i.amount > wallet.monthlyLimit) {
+      const left = Math.max(0, wallet.monthlyLimit - used);
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'STAFF_MONTHLY_LIMIT',
+        message: `${staff.name || 'Personel'} bu ayki personel indirimi limitini aşıyor: limit ${tl(wallet.monthlyLimit)}, kullanılan ${tl(used)}, kalan ${tl(left)}.`,
+        limit: wallet.monthlyLimit,
+        used,
+        left,
+        staffName: staff.name,
+      });
+    }
   }
   if (wallet) {
     const s = walletToday(wallet, today);

@@ -8,9 +8,10 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatchError, valueOf, ZERO } from './stock';
 import { effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
-import { BulkAdjustDto, CriticalQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
+import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
+import { StockRequestsService } from './stock-requests.service';
 import { ExportFile, exportFile } from './stock-products.service';
 
 const PRODUCT_LIMIT = 3000;
@@ -45,6 +46,7 @@ export class StockBranchLevelsService {
   constructor(
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
+    private readonly requests: StockRequestsService,
   ) {}
 
   // --- Ortak okuma ---
@@ -229,6 +231,79 @@ export class StockBranchLevelsService {
     });
     if (q.critical) rows = rows.filter((r) => r.criticalCount > 0);
     return { businessId, businesses, branches, rows, truncated: products.length > PRODUCT_LIMIT, units };
+  }
+
+  // --- Kritik hücreden şubeler arası sevk talebi ---
+
+  /**
+   * Kritik hücre için sevk seçenekleri: talep eden şubenin depoları, önerilen
+   * miktar (azami seviyeye, yoksa kritik seviyenin iki katına tamamlayan) ve
+   * fazlası olan şubelerin depoları. Bir şubenin verebileceği: deposundaki
+   * miktar, şube toplamının kendi kritik seviyesini aşan kısmıyla sınırlı.
+   */
+  private async transferOptions(tx: Tx, access: Access, q: CriticalTransferQueryDto) {
+    const target = await coveredBranch(tx, access, q.branchId, ['STOCK_REQUEST', 'STOCK_TRANSFER'], { active: true });
+    const p = await tx.stockProduct.findUnique({ where: { id: q.productId }, select: { ...PRODUCT_SELECT, archivedAt: true, requestable: true } });
+    if (!p || p.businessId !== target.businessId) throw new NotFoundException('Ürün bulunamadı.');
+    if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde.`);
+    const branches = await tx.branch.findMany({ where: { businessId: p.businessId, archivedAt: null }, select: { id: true, name: true } });
+    const overrides = await loadBranchLevels(tx, { productIds: [p.id], branchIds: branches.map((b) => b.id) });
+    const totals = (await this.branchTotals(tx, branches.map((b) => b.id), [p.id])).get(p.id) ?? new Map<string, Dec>();
+    const here = this.cell(p, target.id, totals, overrides);
+    const warehouses = await tx.stockWarehouse.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, archivedAt: null }, select: { id: true, name: true, branchId: true, isSales: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+    const levels = await tx.stockLevel.findMany({ where: { productId: p.id, warehouseId: { in: warehouses.map((w) => w.id) } }, select: { warehouseId: true, quantity: true } });
+    const qtyOf = new Map(levels.map((l) => [l.warehouseId, l.quantity]));
+    const nameOf = new Map(branches.map((b) => [b.id, b.name]));
+    const sources = warehouses
+      .filter((w) => w.branchId !== target.id)
+      .map((w) => {
+        const c = this.cell(p, w.branchId, totals, overrides);
+        const surplus = c.eff.critical ? c.quantity.sub(c.eff.critical) : c.quantity;
+        const inWh = qtyOf.get(w.id) ?? ZERO;
+        const available = Prisma.Decimal.max(ZERO, Prisma.Decimal.min(inWh, surplus));
+        return { warehouseId: w.id, warehouseName: w.name, branchId: w.branchId, branchName: nameOf.get(w.branchId) ?? '', quantity: Number(inWh), branchQuantity: Number(c.quantity), branchCritical: num(c.eff.critical), available: Number(available) };
+      })
+      .filter((x) => x.available > 0)
+      .sort((a, b) => b.available - a.available || a.branchName.localeCompare(b.branchName, 'tr'));
+    const goal = here.eff.max ?? (here.eff.critical ? here.eff.critical.mul(2) : null);
+    const suggested = goal ? Prisma.Decimal.max(ZERO, goal.sub(here.quantity)) : ZERO;
+    const units = await unitMap(tx);
+    return {
+      product: { id: p.id, name: p.name, code: p.code, requestable: p.requestable, unit: unitView(units.get(p.unitId)!) },
+      branch: { id: target.id, name: target.name },
+      quantity: Number(here.quantity),
+      criticalLevel: num(here.eff.critical),
+      maxLevel: num(here.eff.max),
+      critical: here.status === 'CRITICAL',
+      suggested: Number(suggested.toDecimalPlaces(4)),
+      warehouses: warehouses.filter((w) => w.branchId === target.id).map((w) => ({ id: w.id, name: w.name, isSales: w.isSales })),
+      sources,
+    };
+  }
+
+  criticalTransferOptions(access: Access, q: CriticalTransferQueryDto) {
+    requireAny(access, ['STOCK_REQUEST', 'STOCK_TRANSFER']);
+    return this.db.run(access, (tx) => this.transferOptions(tx, access, q));
+  }
+
+  /**
+   * Kritik hücreden sevk talebi açar. Sunucu kuralları: hücre gerçekten kritik,
+   * tedarik deposu aynı işletmenin başka şubesinde ve miktar o deponun
+   * verebileceğini (kendi kritik seviyesinin üstündeki fazlası) aşmıyor.
+   * Talep olağan ürün talebi akışına düşer (onay, sevk, bildirim).
+   */
+  async criticalTransfer(access: Access, dto: CriticalTransferDto) {
+    requireAny(access, ['STOCK_REQUEST', 'STOCK_TRANSFER']);
+    const opts = await this.db.run(access, (tx) => this.transferOptions(tx, access, dto));
+    if (!opts.critical) throw new BadRequestException(`${opts.product.name} ${opts.branch.name} şubesinde kritik seviyede değil.`);
+    if (!opts.warehouses.some((w) => w.id === dto.warehouseId)) throw new BadRequestException('Talep eden depo bu şubede bulunamadı.');
+    const src = opts.sources.find((s) => s.warehouseId === dto.supplyWarehouseId);
+    if (!src) throw new BadRequestException('Seçilen depoda verilebilecek fazla yok.');
+    if (dto.quantity > src.available + 1e-9) {
+      throw new BadRequestException(`${src.branchName} / ${src.warehouseName} en çok ${src.available.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${opts.product.unit.abbreviation} verebilir (kendi kritik seviyesinin üstündeki fazla).`);
+    }
+    const note = [`Şube stok matrisinden kritik seviye talebi (${opts.branch.name}: ${opts.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${opts.product.unit.abbreviation}, kritik ${opts.criticalLevel ?? '—'})`, dto.note?.trim()].filter(Boolean).join(' · ').slice(0, 500);
+    return this.requests.create(access, { warehouseId: dto.warehouseId, supplyWarehouseId: dto.supplyWarehouseId, note, lines: [{ productId: opts.product.id, quantity: dto.quantity, unitId: opts.product.unit.id }] });
   }
 
   /** Satır ürün, sütun şube (şubenin bütün depolarının toplamı); hücrede etkin kritik/azami ve durum. */

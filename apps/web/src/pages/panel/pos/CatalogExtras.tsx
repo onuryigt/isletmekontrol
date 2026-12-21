@@ -598,9 +598,14 @@ export function AllergenField({ value, onChange }: { value: string[]; onChange(v
 export const allergenText = (codes: readonly string[] | undefined) => (codes ?? []).map(allergenName).join(', ');
 
 /** Kategori satırında QR/kiosk görünürlük rozetleri (yalnız gizliyse görünür). */
-export function VisibilityBadges({ category }: { category: Pick<MenuCategory, 'showOnQr' | 'showOnKiosk'> }) {
+export function VisibilityBadges({ category }: { category: Pick<MenuCategory, 'showOnQr' | 'showOnKiosk'> & Partial<Pick<MenuCategory, 'visibleFrom' | 'visibleTo'>> }) {
   const ds = useDs();
-  const tags = [category.showOnQr === false ? 'QR gizli' : null, category.showOnKiosk === false ? 'Kiosk gizli' : null].filter(Boolean) as string[];
+  const tags = [
+    category.showOnQr === false ? 'QR gizli' : null,
+    category.showOnKiosk === false ? 'Kiosk gizli' : null,
+    // M10: QR/kiosk görünme saatleri.
+    category.visibleFrom && category.visibleTo ? `QR ${category.visibleFrom}–${category.visibleTo}` : null,
+  ].filter(Boolean) as string[];
   if (!tags.length) return null;
   return (
     <Stack direction="row" spacing={0.5} aria-hidden sx={{ flex: 'none' }}>

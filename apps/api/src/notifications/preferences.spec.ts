@@ -1,4 +1,4 @@
-import { categoryOf, toStored, wantsEmail, wantsInApp, wantsPush } from './preferences';
+import { categoryOf, kindMuted, mutedKindMap, toStored, wantsEmail, wantsInApp, wantsPush, withKindMute } from './preferences';
 
 describe('bildirim tercihleri', () => {
   it('türler kategorilere ayrılır', () => {
@@ -60,5 +60,34 @@ describe('bildirim tercihleri', () => {
     expect(toStored([{ code: 'TASKS', inApp: true, push: true, email: false }], prev).emailOn).toEqual([]);
     const off = toStored([{ code: 'TASKS', inApp: false, push: true }], prev);
     expect(wantsEmail(off, 'TASK_ASSIGNED')).toBe(false);
+  });
+
+  describe('tür bazında sessize alma', () => {
+    const now = new Date('2027-03-01T10:00:00Z');
+    const base = { mutedInApp: [], mutedPush: [], emailOn: ['TASKS'] };
+
+    it('süreli sessiz bitene kadar her kanalı kapatır, aynı kategorideki diğer türlere dokunmaz', () => {
+      const pref = { ...base, mutedKinds: withKindMute(base, 'TASK_ASSIGNED', { days: 1 }, now) };
+      expect(wantsInApp(pref, 'TASK_ASSIGNED', now)).toBe(false);
+      expect(wantsPush(pref, 'TASK_ASSIGNED', now)).toBe(false);
+      expect(wantsEmail(pref, 'TASK_ASSIGNED', now)).toBe(false);
+      expect(wantsInApp(pref, 'TASK_COMPLETED', now)).toBe(true);
+      const later = new Date(now.getTime() + 86_400_000 + 1);
+      expect(wantsInApp(pref, 'TASK_ASSIGNED', later)).toBe(true);
+    });
+
+    it('süresiz sessiz kaldırılana kadar sürer; kaldırınca ve süresi geçenler ayıklanır', () => {
+      const once = withKindMute(base, 'SHIFT_CHANGED', { days: null }, now);
+      const withOld = { ...base, mutedKinds: { ...once, TASK_ASSIGNED: '2027-01-01T00:00:00.000Z' } };
+      expect(kindMuted(withOld, 'SHIFT_CHANGED', new Date('2030-01-01T00:00:00Z'))).toBe(true);
+      expect(withKindMute(withOld, 'SHIFT_CHANGED', 'unmute', now)).toEqual({});
+    });
+
+    it('hesap bildirimleri sessize alınmış görünse de gelir; bozuk kayıt yok sayılır', () => {
+      const pref = { ...base, mutedKinds: { INVITATION_ACCEPTED: null, 'bozuk tür': null, TASK_ASSIGNED: 'tarih değil', LEAVE_DECIDED: 5 } };
+      expect(wantsInApp(pref, 'INVITATION_ACCEPTED', now)).toBe(true);
+      expect(mutedKindMap(pref)).toEqual({ INVITATION_ACCEPTED: null });
+      expect(wantsInApp({ ...base, mutedKinds: [] }, 'TASK_ASSIGNED', now)).toBe(true);
+    });
   });
 });

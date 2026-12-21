@@ -82,6 +82,13 @@ export interface SuggestionInput {
   unit: string;
   /** Adetle sayılan ürünler tam sayıya yuvarlanır. */
   wholeUnits: boolean;
+  /**
+   * Bu şubenin depolarından sevk bekleyen onaylı ürün talepleri (kalan,
+   * stok birimi): sevk edilince stoktan çıkacağı için teslimde kalandan düşülür.
+   */
+  requested?: number;
+  /** Talep belge numaraları (gerekçede gösterilir). */
+  requestNos?: string[];
 }
 
 export interface Suggestion {
@@ -113,9 +120,10 @@ export function suggest(i: SuggestionInput): Suggestion | null {
   const max = i.max && i.max > 0 ? i.max : null;
   const daysUntil = Math.max(0, dayDiff(i.today, i.delivery.first));
   const cover = Math.max(1, dayDiff(i.delivery.first, i.delivery.next));
-  const projected = i.stock + i.incoming - i.daily * daysUntil;
+  const requested = i.requested && i.requested > 0 ? i.requested : 0;
+  const projected = i.stock + i.incoming - i.daily * daysUntil - requested;
   const need = i.daily * cover;
-  if (!critical && !max && i.daily <= 0) return null;
+  if (!critical && !max && i.daily <= 0 && requested <= 0) return null;
   const threshold = critical + need;
   if (projected > threshold && !(max && projected < critical)) return null;
   const target = max ?? critical + need;
@@ -127,6 +135,7 @@ export function suggest(i: SuggestionInput): Suggestion | null {
   if (i.daily > 0) why.push(`Son ${i.historyDays} günde günlük ortalama ${fmt(i.daily)} ${u} tüketildi.`);
   else why.push(`Son ${i.historyDays} günde tüketim yok; öneri seviyelere göre.`);
   if (i.incoming > 0) why.push(`Açık siparişlerde ${fmt(i.incoming)} ${u} yolda; hesaba katıldı.`);
+  if (requested > 0) why.push(`Onaylı ürün taleplerinde ${fmt(requested)} ${u} sevk bekliyor${i.requestNos?.length ? ` (${i.requestNos.join(', ')})` : ''}; stoktan çıkacağı için düşüldü.`);
   why.push(
     i.delivery.fromSchedule
       ? `${i.supplierName ?? 'Tedarikçi'} en erken ${dayText(i.delivery.first)} teslim edebilir (${daysUntil} gün); sonraki teslim ${dayText(i.delivery.next)}.`
@@ -143,7 +152,7 @@ export function suggest(i: SuggestionInput): Suggestion | null {
   }
   if (i.stock < 0) deviations.push('Stok eksiye düşmüş; önce sayım ya da giriş eksikliğini kontrol edin.');
   if (!i.supplierName) deviations.push('Bu ürün için tedarikçi bulunamadı; siparişte seçmeniz gerekir.');
-  return { quantity, urgency: i.stock <= critical ? 'CRITICAL' : 'SOON', projected, target, daysUntilDelivery: daysUntil, coverDays: cover, why, deviations };
+  return { quantity, urgency: i.stock - requested <= critical ? 'CRITICAL' : 'SOON', projected, target, daysUntilDelivery: daysUntil, coverDays: cover, why, deviations };
 }
 
 // ---------------------------------------------------------------------------

@@ -58,6 +58,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION sales_api_key_lookup(text), api_key_resolve(text), api_logs_prune(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
+      // u-rapor-isletme: aylık ciro bütçesi sapma kontrolü.
+      `GRANT EXECUTE ON FUNCTION revenue_budget_account_ids(integer, integer) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION stock_lot_expiry_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_hub_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_delivery_due_accounts() TO ${r}`,
@@ -79,6 +81,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION open_break_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION scheduled_notice_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION inspection_schedule_account_ids() TO ${r}`,
+      // u-personel: eğitim oturumu hatırlatmasının hesap listesi.
+      `GRANT EXECUTE ON FUNCTION training_reminder_account_ids(timestamp, timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION ai_connection_resolve(text) TO ${r}`,
       // qr2: özel menü adresi çözümü.
       `GRANT EXECUTE ON FUNCTION pos_qr_slug_resolve(text), pos_qr_slug_foreign(text) TO ${r}`,
@@ -138,6 +142,8 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE DELETE, TRUNCATE ON TABLE "pos_accounting_runs", "pos_accounting_transfers" FROM ${r}`,
       // Müşteri uygulaması: zamanlayıcı yalnız kuyrukta kampanyası, etkin otomatik kuralı ya da süresi dolmuş hediye kodu olan hesapları görür.
       `GRANT EXECUTE ON FUNCTION mobile_due_accounts() TO ${r}`,
+      // Menü: tükendi işaretinin kendiliğinden açılması; zamanlayıcı yalnız açılma zamanı gelmiş hesapları görür.
+      `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

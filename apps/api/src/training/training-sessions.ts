@@ -134,3 +134,92 @@ export function needStatusAfterLink(status: string, linked: boolean): string {
   if (!linked && status === 'PLANNED') return 'OPEN';
   return status;
 }
+
+// ---------------------------------------------------------------------------
+// Üstünlük turu (u-personel): takvim daveti ve bir gün önce hatırlatma
+// ---------------------------------------------------------------------------
+
+/** Hatırlatmanın gideceği pencere: başlangıçtan bu kadar önce. */
+export const REMINDER_LEAD_MS = 24 * 60 * 60_000;
+
+/** Hatırlatma alacak yanıtlar: katılacak ya da henüz yanıtlamamış (reddeden ve bekleme listesi almaz). */
+export const REMINDER_RSVPS: readonly Rsvp[] = ['INVITED', 'ACCEPTED'];
+
+/**
+ * Hatırlatma zamanı geldi mi: oturum planlı, hatırlatması gitmemiş, 24 saat
+ * içinde başlıyor ve davet 24 saatten önce açılmış (yeni açılan oturumda
+ * davet bildirimi zaten taze; ikinci bildirim gürültü olur).
+ */
+export function reminderDue(s: { status: string; reminderSentAt: Date | null; startsAt: Date; createdAt: Date }, now: Date): boolean {
+  if (s.status !== 'PLANNED' || s.reminderSentAt) return false;
+  const left = s.startsAt.getTime() - now.getTime();
+  if (left <= 0 || left > REMINDER_LEAD_MS) return false;
+  return s.startsAt.getTime() - s.createdAt.getTime() > REMINDER_LEAD_MS;
+}
+
+const icsEsc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsTime = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+
+/** RFC 5545 satır katlama: 75 sekizliden uzun satır bölünür, devam satırı boşlukla başlar. */
+function fold(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let bytes = 0;
+  for (const ch of line) {
+    const n = Buffer.byteLength(ch);
+    if (bytes + n > (out.length ? 74 : 75)) {
+      out.push(cur);
+      cur = '';
+      bytes = 0;
+    }
+    cur += ch;
+    bytes += n;
+  }
+  out.push(cur);
+  return out.map((l, i) => (i ? ` ${l}` : l));
+}
+
+/**
+ * Eğitim oturumu için takvim daveti (.ics). Saatler UTC yazılır; telefon
+ * takvimi kişinin saat dilimine çevirir. Bir gün önce ve bir saat önce uyarı.
+ * İptal edilen oturum `STATUS:CANCELLED` ve `METHOD:CANCEL` ile gider; aynı
+ * UID takvimdeki kaydı günceller.
+ */
+export function sessionIcs(
+  s: { id: string; title: string; description: string | null; location: string; trainerName: string; startsAt: Date; endsAt: Date; status: string; updatedAt: Date },
+  extra: { branchName?: string | null; now: Date },
+): { filename: string; body: string } {
+  const cancelled = s.status === 'CANCELLED';
+  const desc = [s.description ?? '', `Eğitmen: ${s.trainerName}`, extra.branchName ? `Şube: ${extra.branchName}` : ''].filter(Boolean).join('\n');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//isletmekontrol//egitim-oturumu//TR',
+    'CALSCALE:GREGORIAN',
+    `METHOD:${cancelled ? 'CANCEL' : 'PUBLISH'}`,
+    'BEGIN:VEVENT',
+    `UID:${s.id}@egitim-oturumu`,
+    `DTSTAMP:${icsTime(extra.now)}`,
+    `LAST-MODIFIED:${icsTime(s.updatedAt)}`,
+    `SEQUENCE:${Math.floor(s.updatedAt.getTime() / 1000) % 2_000_000_000}`,
+    `DTSTART:${icsTime(s.startsAt)}`,
+    `DTEND:${icsTime(s.endsAt)}`,
+    `SUMMARY:${icsEsc(`Eğitim: ${s.title}`)}`,
+    `LOCATION:${icsEsc(s.location)}`,
+    `DESCRIPTION:${icsEsc(desc)}`,
+    `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
+  ];
+  if (!cancelled) {
+    for (const trigger of ['-P1D', '-PT1H']) {
+      lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(s.title)}`, `TRIGGER:${trigger}`, 'END:VALARM');
+    }
+  }
+  lines.push('END:VEVENT', 'END:VCALENDAR');
+  const slug = s.title
+    .toLocaleLowerCase('tr')
+    .replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return { filename: `egitim-${slug || 'oturum'}.ics`, body: lines.flatMap(fold).join('\r\n') + '\r\n' };
+}

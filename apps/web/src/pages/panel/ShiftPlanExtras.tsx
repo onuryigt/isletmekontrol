@@ -6,6 +6,7 @@
 import DownloadIcon from '@mui/icons-material/DownloadOutlined';
 import PrintIcon from '@mui/icons-material/PrintOutlined';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdfOutlined';
+import SendIcon from '@mui/icons-material/SendOutlined';
 import {
   Alert,
   Button,
@@ -37,7 +38,9 @@ import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDay, fmtLongDay, shiftTimes, timeOf } from '../../lib/format';
 import { shiftListPath, useQuickShifts, useStaffingGaps, useStations } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
-import { useSession } from '../../lib/session';
+import { can } from '../../lib/permissions';
+import { useAccess, useSession } from '../../lib/session';
+import { ShiftListSendDialog } from './ShiftListSendDialog';
 import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -267,6 +270,10 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // u-personel: listeyi personele gönderme (yalnız vardiya planlayabilen).
+  const { data: access } = useAccess();
+  const canSend = can(access, 'SHIFT_MANAGE');
+  const [sending, setSending] = useState<{ from: string; to: string; label: string } | null>(null);
   const monthStart = new Date(week.getFullYear(), week.getMonth(), 1);
   const ranges = {
     week: { from: dayKey(week), to: dayKey(addDays(week, 6)), label: `Hafta (${fmtDay(week)} – ${fmtDay(addDays(week, 6))})` },
@@ -322,8 +329,24 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
               <ListItemText primary={`${ranges[k].label}: yazdır ya da PDF`} />
             </MenuItem>
           ))}
+          {canSend &&
+            (['week', 'month'] as const).map((k) => (
+              <MenuItem
+                key={`s-${k}`}
+                onClick={() => {
+                  setAnchor(null);
+                  setSending(ranges[k]);
+                }}
+              >
+                <ListItemIcon>
+                  <SendIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary={`${ranges[k].label}: personele gönder`} secondary="Kişiye kendi listesi, PDF ekli e-posta ve bildirim" />
+              </MenuItem>
+            ))}
         </Menu>
       )}
+      {sending && <ShiftListSendDialog range={sending} branchId={branchId} onClose={() => setSending(null)} />}
       {error != null && <ErrorAlert error={error} />}
     </>
   );

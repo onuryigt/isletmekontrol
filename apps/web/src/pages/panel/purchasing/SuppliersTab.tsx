@@ -3,7 +3,7 @@
  * teslim, fiyat sapması, teslim süresi, açık/geciken/eşlenmemiş siparişler),
  * Excel/CSV indirme ve tedarikçi başına teslim takvimi.
  */
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, FormLabel, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, FormLabel, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
@@ -28,7 +28,17 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
 
   const columns: Column<ScoreRow>[] = [
     { id: 'name', header: 'Tedarikçi', primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography> },
-    { id: 'score', header: 'Puan', primary: true, cell: (r) => <GradeChip grade={r.grade} score={r.score} /> },
+    {
+      id: 'score',
+      header: 'Puan',
+      primary: true,
+      cell: (r) => (
+        <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
+          <GradeChip grade={r.grade} score={r.score} />
+          {r.belowAlert && <Chip size="small" color="error" variant="outlined" label={`Eşiğin altında (${q.data?.scoreAlert ?? ''})`} />}
+        </Stack>
+      ),
+    },
     { id: 'orders', header: 'Sipariş', align: 'right', cell: (r) => r.orders },
     { id: 'onTime', header: 'Zamanında', align: 'right', cell: (r) => `${rateText(r.onTimeRate)}${r.late ? ` (${r.late} geç)` : ''}` },
     { id: 'fill', header: 'Karşılama', align: 'right', cell: (r) => rateText(r.fillRate) },

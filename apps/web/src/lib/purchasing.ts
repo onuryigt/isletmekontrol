@@ -22,6 +22,10 @@ export interface PurchaseSettings {
   historyDays: number;
   /** Binde fiyat toleransı. */
   priceTolerance: number;
+  /** Tedarikçi karnesi puanı bu eşiğin altına inince bildirim (boş: kapalı). */
+  scoreAlert?: number | null;
+  /** Stok girişinde son alış fiyatından bu yüzde ya da fazla sapma onay ister (boş: kapalı). */
+  entryPriceAlert?: number | null;
 }
 
 export interface SupplierSchedule {
@@ -228,6 +232,9 @@ export interface SuggestionItem {
   deviations: string[];
   unitCost: number | null;
   estimatedAmount: number | null;
+  /** Onaylı ürün taleplerinde bu depodan sevk bekleyen miktar (stoktan düşüldü). */
+  requested?: number;
+  requestNos?: string[];
 }
 
 export interface SuggestionGroup {
@@ -269,11 +276,15 @@ export interface ScoreRow {
   avgLeadDays: number | null;
   score: number | null;
   grade: 'A' | 'B' | 'C' | 'D' | null;
+  /** Puan bildirim eşiğinin altında. */
+  belowAlert?: boolean;
 }
 
 export interface Scorecard {
   range: { from: string; to: string };
   rows: ScoreRow[];
+  /** Karne bildirim eşiği (puan; boş: kapalı). */
+  scoreAlert?: number | null;
 }
 
 export interface PurchaseSummary {

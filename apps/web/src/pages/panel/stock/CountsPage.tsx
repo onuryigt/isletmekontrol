@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -44,8 +45,8 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
-import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts } from '../../../lib/stock2';
-import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, Money, numCell, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, tlInput, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
 
@@ -125,6 +126,74 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
   );
 }
 
+/**
+ * İkinci sayım eşiği (işletme ayarı): sayım farkı tutarı bu eşiği aşan satır,
+ * eşitlemeden önce ikinci kez sayılmak zorundadır (sunucu onayı reddeder).
+ */
+function RecountSetting({ businessId }: { businessId: string }) {
+  const settings = useSaleSettings(businessId);
+  const s = settings.data;
+  const [value, setValue] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const save = useAccountMutation((a, body: Record<string, unknown>) => a.put<SaleSettings>('/stock/sale-deduction/settings', body), STOCK2_INVALIDATE);
+  if (!s) return null;
+  const current = value ?? tlInput(s.recountAmount ?? null);
+  const amount = current.trim() ? kurusOf(current) : null;
+  const invalid = current.trim() !== '' && (amount === null || amount <= 0);
+  return (
+    <Box sx={{ mb: 2 }}>
+      <SectionCard title="İkinci sayım" subtitle="Fark tutarı bu eşiği aşan ürün, stoklar eşitlenmeden önce ikinci kez sayılır. Boş: kapalı.">
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+          <MoneyField label="Fark tutarı eşiği" value={current} onChange={(v) => { setSaved(false); setValue(v); }} placeholder="Kapalı" disabled={!s.canManage} error={invalid} sx={{ maxWidth: { sm: 220 } }} />
+          {s.canManage && (
+            <Button
+              onClick={() =>
+                save.mutate(
+                  { businessId, saleDeduction: s.saleDeduction, allowNegative: s.allowNegative, restockReturns: s.restockReturns, ...(s.deductSince ? { deductSince: s.deductSince } : {}), recountAmount: amount },
+                  { onSuccess: () => { setValue(null); setSaved(true); } },
+                )
+              }
+              disabled={invalid || value === null || save.isPending}
+            >
+              Kaydet
+            </Button>
+          )}
+          {saved && (
+            <Typography variant="body2" color="success.main" role="status">
+              Kaydedildi.
+            </Typography>
+          )}
+        </Stack>
+        <ErrorAlert error={save.error ?? settings.error} />
+      </SectionCard>
+    </Box>
+  );
+}
+
+function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine; busy: boolean; error: unknown; onSave(quantity: number): void; onClose(): void }) {
+  const [text, setText] = useState('');
+  const qty = parseQty(text);
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="ikinci-sayim-baslik">
+      <DialogTitle id="ikinci-sayim-baslik">İkinci sayım: {line.productName}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          İlk sayım {fmtQty(line.firstCountedQuantity ?? line.countedQuantity ?? 0)} {line.unit}
+          {line.firstCountedByName ?? line.countedByName ? ` (${line.firstCountedByName ?? line.countedByName})` : ''}. Ürünü yeniden sayıp bulduğunuz miktarı yazın; ilk sayım kayıtta kalır.
+        </Typography>
+        <TextField size="small" autoFocus fullWidth label={`İkinci sayım (${line.unit})`} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={text !== '' && (qty === null || qty < 0)} />
+        <ErrorAlert error={error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={busy || qty === null || qty < 0} onClick={() => qty !== null && onSave(qty)}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export function StockCountsPage() {
   const scope = useStockScope();
   const navigate = useNavigate();
@@ -177,6 +246,7 @@ export function StockCountsPage() {
           {rangeError}
         </Alert>
       )}
+      {scope.businessId && <RecountSetting businessId={scope.businessId} />}
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />
       {data && (
@@ -327,6 +397,7 @@ export function StockCountDetailPage() {
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [confirm, setConfirm] = useState<'submit' | 'approve' | 'archive' | null>(null);
   const [reopen, setReopen] = useState(false);
+  const [recounting, setRecounting] = useState<CountLine | null>(null);
   const enter = useAccountMutation((a, entries: { productId: string; quantity?: number | null; unitId?: string; outOfStock?: boolean; add?: boolean }[]) => a.post(`/stock/counts/${id}/entries`, { entries }), STOCK2_INVALIDATE);
   const act = useAccountMutation((a, v: { path: string; body?: unknown }) => a.post<CountDetail>(`/stock/counts/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
   const lines = useMemo(() => (c?.lines ?? []).filter((l) => (!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0))), [c, category, onlyDiff]);
@@ -392,6 +463,11 @@ export function StockCountDetailPage() {
       {c.status === 'APPROVED' && (
         <Alert severity="success" sx={{ mb: 2 }}>
           {c.approvedByName} {c.approvedAt ? fmtDateTime(c.approvedAt) : ''} stokları eşitledi. Fark sayım düzeltmesi olarak hareket defterine yazıldı.
+        </Alert>
+      )}
+      {!!c.total.recountPending && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {c.total.recountPending} ürünün fark tutarı {fmtMoney(c.recountAmount ?? 0)} eşiğini aşıyor; stoklar eşitlenmeden önce ikinci kez sayılmalı: {c.lines.filter((l) => l.needsRecount).map((l) => l.productName).join(', ')}.
         </Alert>
       )}
       <Grid container spacing={2} sx={{ mb: 2 }}>
@@ -482,8 +558,14 @@ export function StockCountDetailPage() {
             !c.blind && { label: 'Beklenen', value: l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}` },
             !c.blind && { label: 'Fark', value: l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}` },
             !!l.countedByName && { label: 'Sayan', value: l.countedByName },
+            l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && { label: 'İlk sayım', value: `${fmtQty(l.firstCountedQuantity)} ${l.unit}${l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}` },
+            l.needsRecount && { label: 'Durum', value: <Chip size="small" color="warning" label="İkinci sayım gerekli" /> },
           ],
-          actions: editable ? (
+          actions: c.can.recount && l.countedQuantity !== null ? (
+            <Button size="small" color={l.needsRecount ? 'warning' : 'inherit'} onClick={() => setRecounting(l)}>
+              İkinci sayım
+            </Button>
+          ) : editable ? (
             <FormControlLabel
               control={
                 <Checkbox
@@ -533,6 +615,22 @@ export function StockCountDetailPage() {
                   <Typography variant="caption" color="text.secondary" display="block">
                     {l.categoryName} · {l.productCode}
                   </Typography>
+                  {l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && (
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      İlk sayım {fmtQty(l.firstCountedQuantity)} {l.unit}
+                      {l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}, ikinci sayım {l.recountedByName ?? ''}
+                    </Typography>
+                  )}
+                  {(l.needsRecount || (c.can.recount && l.countedQuantity !== null)) && (
+                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5 }}>
+                      {l.needsRecount && <Chip size="small" color="warning" label="İkinci sayım gerekli" />}
+                      {c.can.recount && l.countedQuantity !== null && (
+                        <Button size="small" onClick={() => setRecounting(l)} aria-label={`${l.productName}: ikinci sayım`}>
+                          İkinci sayım
+                        </Button>
+                      )}
+                    </Stack>
+                  )}
                 </TableCell>
                 <TableCell>
                   <QtyCell line={l} editable={editable && !l.outOfStock} busy={enter.isPending} onSave={(v) => enter.mutate([{ productId: l.productId, ...v }])} />
@@ -566,6 +664,18 @@ export function StockCountDetailPage() {
         </Table>
       </TableContainer>
       </ResponsiveTable>
+      {recounting && (
+        <RecountDialog
+          line={recounting}
+          busy={act.isPending}
+          error={act.error}
+          onSave={(quantity) => act.mutate({ path: 'recount', body: { productId: recounting.productId, quantity } }, { onSuccess: () => setRecounting(null) })}
+          onClose={() => {
+            act.reset();
+            setRecounting(null);
+          }}
+        />
+      )}
       {camera && (
         <ScanDialog
           onText={(t) => {

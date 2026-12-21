@@ -32,6 +32,7 @@ import { useAccess, useSession } from '../../lib/session';
 import { RegionBranchSelect } from './BranchFilter';
 import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffPanel, TaxPanel } from './SalesInsights';
 import { SalesTargets } from './SalesTargets';
+import { SalesBudgets } from './SalesBudgets';
 import { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters } from './salesFilters';
 
 export { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters };
@@ -287,6 +288,7 @@ export function SalesPage() {
         </>
       )}
       <SalesTargets />
+      <SalesBudgets />
     </>
   );
 }

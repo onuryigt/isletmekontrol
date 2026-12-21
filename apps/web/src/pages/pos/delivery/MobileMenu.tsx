@@ -23,7 +23,32 @@ type Item = {
   availableAt?: string;
   slots: { id: string; name: string; prompt?: string | null; nameI18n?: Names; promptI18n?: Names; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; names?: Names; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
-export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
+/** u-sadakat-qr 53: şubenin Wi-Fi ağı ve standart Wi-Fi karekodu (SVG veri adresi). */
+export type GuestWifi = { ssid: string; label: string | null; password: string | null; qr: string };
+export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[] };
+
+/** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
+export function WifiCards({ networks }: { networks: GuestWifi[] }) {
+  const [copied, setCopied] = useState('');
+  if (!networks.length) return null;
+  async function copy(w: GuestWifi) {
+    try { await navigator.clipboard.writeText(w.password ?? ''); setCopied(w.ssid); } catch { setCopied(''); }
+  }
+  return <section className="card stack" aria-label="Wi-Fi">
+    <h2>Wi-Fi</h2>
+    {networks.map(w => <div key={w.ssid} className="row">
+      <img src={w.qr} alt={w.ssid + ' ağına bağlanma karekodu'} width={132} height={132} />
+      <div className="stack">
+        <strong>{w.label ? w.label + ' · ' : ''}{w.ssid}</strong>
+        <small>Telefon kamerasıyla karekodu okutun; telefon ağa katılmayı önerir.</small>
+        {w.password ? <>
+          <span>Şifre: <code>{w.password}</code></span>
+          <button type="button" onClick={() => void copy(w)}>{copied === w.ssid ? 'Şifre kopyalandı' : 'Şifreyi kopyala'}</button>
+        </> : <small>Şifresiz ağ.</small>}
+      </div>
+    </div>)}
+  </section>;
+}
 /** Seçilen dilde karşılık varsa onu, yoksa Türkçe adı gösterir. */
 export const local = (text: string, names: Names | undefined, lang: string) => (lang !== 'tr' && names?.[lang]) || text;
 
@@ -294,7 +319,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       </header>
       {reset && <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>}
       {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
-      {q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
+      {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', 'Garson çağır'], ['BILL', 'Hesap iste'], ['WATER', 'Su iste']].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}
       {!m.open && <p>Mutfak şu an kapalı.</p>}

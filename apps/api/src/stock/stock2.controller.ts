@@ -19,6 +19,7 @@ import {
   CostQueryDto,
   CostRecordDto,
   CountApproveDto,
+  CountRecountDto,
   CountApproveLinesDto,
   CountCheckQueryDto,
   CountEntriesDto,
@@ -256,6 +257,12 @@ export class Stock2Controller {
   @HttpCode(200)
   approveCountLines(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CountApproveLinesDto) {
     return this.counts.approveLines(access, id, dto);
+  }
+
+  @Post('counts/:id/recount')
+  @HttpCode(200)
+  recountLine(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CountRecountDto) {
+    return this.counts.recount(access, id, dto);
   }
 
   @Post('counts/:id/approve')

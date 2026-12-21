@@ -44,6 +44,14 @@ export function sendText(inv: Invitation): string {
   return count > 1 ? `${count} kez gönderildi, son ${last}` : `Gönderildi ${last}`;
 }
 
+/** Davet bağlantısının açılma durumu: "Görüldü 12.03 14:20 (2 kez)" ya da "Henüz açılmadı". */
+export function seenText(inv: Invitation): string {
+  if (!inv.lastOpenedAt) return 'Henüz açılmadı';
+  const at = new Date(inv.lastOpenedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const n = inv.openCount ?? 1;
+  return n > 1 ? `Görüldü ${at} (${n} kez açıldı)` : `Görüldü ${at}`;
+}
+
 export function PendingInvitations({ invitations, loading, roles, label }: { invitations?: Invitation[]; loading: boolean; roles: Role[]; label(u: Unit): string }) {
   const revoke = useAccountMutation<string>((api, id) => api.delete(`/invitations/${id}`), ['invitations']);
   const resend = useAccountMutation<string, ResentInvitation>((api, id) => api.post(`/invitations/${id}/resend`, {}), ['invitations']);
@@ -93,6 +101,9 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
                       Süresi doldu
                     </Typography>
                   )}
+                  <Typography component="span" color={inv.lastOpenedAt ? 'success.main' : 'text.secondary'} sx={{ fontSize: 13, ml: 1 }}>
+                    {seenText(inv)}
+                  </Typography>
                 </>
               }
               secondary={`${roles.find((r) => r.id === inv.roleId)?.name ?? 'Rol'} · ${inv.units.map(label).join(', ')} · Son gün ${new Date(inv.expiresAt).toLocaleDateString('tr-TR')} · ${sendText(inv)}${inv.hasPosPin ? " · satış ekranı PIN'i hazır" : ''}`}

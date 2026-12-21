@@ -10,7 +10,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile } from '../../../components/ui';
-import { fmtDateTime } from '../../../lib/format';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccess } from '../../../lib/session';
 import { POS_PATHS } from '../../../lib/posPanel';
@@ -77,6 +77,7 @@ export function PosStaffWalletsPage() {
                         <TableCell>Günlük puan</TableCell>
                         <TableCell align="right">Bugün kalan</TableCell>
                         <TableCell align="right">Harcanabilir</TableCell>
+                        <TableCell>Aylık limit</TableCell>
                         <TableCell align="right">İşlem</TableCell>
                       </TableRow>
                     </TableHead>
@@ -174,12 +175,81 @@ function WalletRow({ businessId, w, onGrant, drinks }: { drinks: StaffPointItem[
       <TableCell align="right" sx={{ ...numeric, fontWeight: 600 }}>
         {fmtPts(spendable(w))}
       </TableCell>
+      <TableCell>
+        <MonthlyLimitField businessId={businessId} w={w} />
+      </TableCell>
       <TableCell align="right">
         <Button size="small" onClick={onGrant} aria-label={`${w.name}: puan yükle`}>
           Puan yükle
         </Button>
       </TableCell>
     </TableRow>
+  );
+}
+
+/** "1.500" / "1.500,50" TL → TL; boş → null (sınır yok); geçersiz → undefined. */
+export function parseLimit(text: string): number | null | undefined {
+  let s = text.trim().replace(/\s|₺|TL/gi, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return undefined;
+  const n = Number(s);
+  return n <= 1_000_000 ? n : undefined;
+}
+
+/** Bu ayki kullanım satırı ve uyarı düzeyi. */
+export function limitNote(w: Pick<StaffWallet, 'monthlyLimit' | 'monthUsed' | 'monthLeft' | 'monthPct' | 'monthLevel'>): { text: string; level: 'none' | 'ok' | 'near' | 'full' } {
+  const used = w.monthUsed ?? 0;
+  if (w.monthlyLimit === null || w.monthlyLimit === undefined) return { text: used ? `Bu ay ${fmtMoney(used)}, sınır yok` : 'Sınır yok', level: 'none' };
+  const text = `Bu ay ${fmtMoney(used)} / ${fmtMoney(w.monthlyLimit)} · kalan ${fmtMoney(w.monthLeft ?? 0)}`;
+  return { text, level: w.monthLevel === 'FULL' ? 'full' : w.monthLevel === 'NEAR' ? 'near' : 'ok' };
+}
+
+function MonthlyLimitField({ businessId, w }: { businessId: string; w: StaffWallet }) {
+  const shown = w.monthlyLimit ? (w.monthlyLimit / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '';
+  const [text, setText] = useState(shown);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => setText(shown), [shown]);
+  const save = useAccountMutation((api, monthlyLimit: number | null) => api.put(`/pos-admin/staff-points/wallets/${w.membershipId}`, { businessId, dailyPoints: w.dailyPoints, monthlyLimit }), STAFF_POINTS_INVALIDATE);
+  const note = limitNote(w);
+  const commit = () => {
+    const v = parseLimit(text);
+    if (v === undefined) return setProblem('TL olarak girin (en çok 1.000.000); boş: sınır yok.');
+    setProblem(null);
+    const cur = w.monthlyLimit === null || w.monthlyLimit === undefined ? null : w.monthlyLimit / 100;
+    if (v !== cur) save.mutate(v);
+  };
+  return (
+    <Stack spacing={0.5} sx={{ minWidth: 170 }}>
+      <TextField
+        size="small"
+        label="Aylık limit (TL)"
+        placeholder="Sınır yok"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+        }}
+        error={!!problem || !!save.error}
+        helperText={problem ?? (save.error ? 'Kaydedilemedi.' : undefined)}
+        disabled={save.isPending}
+        slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${w.name} aylık indirim limiti` } }}
+      />
+      {note.level === 'full' || note.level === 'near' ? (
+        <Alert severity={note.level === 'full' ? 'error' : 'warning'} sx={{ py: 0, fontSize: 12 }}>
+          {note.level === 'full' ? 'Limit doldu: satış ekranı bu ay puanla ödemeyi reddeder.' : `Limitin %${(w.monthPct ?? 0).toLocaleString('tr-TR')}'i kullanıldı.`} {note.text}
+        </Alert>
+      ) : (
+        <Typography variant="caption" color="text.secondary">
+          {note.text}
+        </Typography>
+      )}
+    </Stack>
   );
 }
 

@@ -299,6 +299,40 @@ describe('abonelik ekranı', () => {
     expect(screen.getByRole('table', { name: 'Ödemeler' })).toBeVisible();
   });
 
+  it('sonraki faturayı satır satır, KDV, değişiklik ve tek seferlik ödemelerle gösterir', async () => {
+    const o = activeOverview();
+    o.nextInvoice = {
+      dueAt: o.subscription!.currentPeriodEnd,
+      lines: [
+        { key: 'BASE', label: 'Temel ücret (3 şube)', netKurus: 300000 },
+        { key: 'BONUS', label: 'Prim ve hedef', netKurus: 59700 },
+      ],
+      netKurus: 359700,
+      taxKurus: 71940,
+      totalKurus: 431640,
+      vatPercent: 20,
+      changes: ['Şube sayısı 2 → 3', 'Eklenecek paket: Prim ve hedef'],
+      previousTotalKurus: 300000,
+      oneOff: { aiCreditsKurus: 25000, upgradesKurus: 0 },
+    };
+    renderApp('/panel/abonelik', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': o, 'GET /billing/quote': quoteRoute } });
+    const table = within(await screen.findByRole('table', { name: 'Sonraki fatura dökümü' }));
+    expect(table.getByText('Temel ücret (3 şube)')).toBeInTheDocument();
+    expect(table.getByText('Prim ve hedef')).toBeInTheDocument();
+    expect(table.getByText('KDV (%20)')).toBeInTheDocument();
+    expect(table.getByText(/4\.316,40/)).toBeInTheDocument();
+    expect(screen.getByText('Şube sayısı 2 → 3')).toBeInTheDocument();
+    expect(screen.getByText(/göre .*1\.316,40.* fazla/)).toBeInTheDocument();
+    expect(screen.getByText(/250,00.* yapay zekâ kredisi ödendi; bunlar tek seferliktir/)).toBeInTheDocument();
+  });
+
+  it('iptal planlanmışsa ya da sunucu göndermezse sonraki fatura kutusu çıkmaz', async () => {
+    const o = activeOverview();
+    renderApp('/panel/abonelik', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /billing': o, 'GET /billing/quote': quoteRoute } });
+    await screen.findByRole('table', { name: 'Ödemeler' });
+    expect(screen.queryByRole('table', { name: 'Sonraki fatura dökümü' })).toBeNull();
+  });
+
   it('kartın son kullanma tarihini gösterir, yaklaşınca uyarır; fatura kesilmemişse hazırlanıyor der', async () => {
     const o = activeOverview();
     const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();

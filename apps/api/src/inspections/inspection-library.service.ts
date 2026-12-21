@@ -358,6 +358,7 @@ export class InspectionLibraryService {
         businessNames: f.businessIds.map((id) => bizName.get(id) ?? 'İşletme'),
         autoTasks: f.autoTasks,
         taskDueDays: f.taskDueDays,
+        dailySurvey: f.dailySurvey,
         archived: !!f.archivedAt,
         completedCount: st?._count._all ?? 0,
         avgPct: st?._avg.scorePct === null || st?._avg.scorePct === undefined ? null : Math.round(st._avg.scorePct * 10) / 10,
@@ -409,7 +410,7 @@ export class InspectionLibraryService {
       if (!prev) throw new NotFoundException('Form bulunamadı.');
       if (prev.archivedAt) throw new BadRequestException('Arşivdeki form düzenlenemez. Önce arşivden geri alın.');
       // Formda zaten olup sonradan arşivlenen sorular formda kalabilir (yeni denetime girmezler).
-      const data = await this.checkFormLoose(tx, dto, prev.questionIds);
+      const data = await this.checkFormLoose(tx, dto, prev.questionIds, prev.dailySurvey);
       const clash = await tx.inspectionForm.findFirst({ where: { archivedAt: null, id: { not: id }, name: { equals: data.name, mode: 'insensitive' } } });
       if (clash) throw new ConflictException('Bu adda bir form zaten var.');
       const row = await tx.inspectionForm.update({ where: { id }, data });
@@ -419,10 +420,13 @@ export class InspectionLibraryService {
   }
 
   /** Güncellemede: formda önceden olan (sonradan arşivlenmiş) sorular kalabilir. */
-  private async checkFormLoose(tx: Tx, dto: SaveFormDto, kept: string[]) {
+  private async checkFormLoose(tx: Tx, dto: SaveFormDto, kept: string[], keptDaily = false) {
     const ids = [...new Set(dto.questionIds)];
     if (ids.length > MAX_QUESTIONS_PER_FORM) throw new BadRequestException(`Bir formda en fazla ${MAX_QUESTIONS_PER_FORM} soru olabilir.`);
-    const qs = await tx.inspectionQuestion.findMany({ where: { id: { in: ids } }, select: { id: true, archivedAt: true } });
+    const qs = await tx.inspectionQuestion.findMany({ where: { id: { in: ids } }, select: { id: true, archivedAt: true, answerType: true } });
+    const dailySurvey = dto.dailySurvey ?? keptDaily;
+    // Günlük anket kısa ve tek dokunuşluk: yalnız evet/hayır soruları.
+    if (dailySurvey && qs.some((q) => !q.archivedAt && q.answerType !== 'YES_NO')) throw new BadRequestException('Günlük ankette yalnız evet/hayır soruları olabilir.');
     if (qs.length !== ids.length) throw new BadRequestException('Seçilen sorulardan biri bulunamadı.');
     if (qs.some((q) => q.archivedAt && !kept.includes(q.id))) throw new BadRequestException('Arşivdeki soru forma eklenemez.');
     if (!qs.some((q) => !q.archivedAt)) throw new BadRequestException('Formda en az bir etkin soru olmalı.');
@@ -436,6 +440,7 @@ export class InspectionLibraryService {
       businessIds: bizIds,
       autoTasks: dto.autoTasks ?? true,
       taskDueDays: dto.taskDueDays ?? 3,
+      dailySurvey,
     };
   }
 
@@ -450,7 +455,7 @@ export class InspectionLibraryService {
       let name = `${prev.name} (kopya)`.slice(0, 80);
       for (let i = 2; names.has(name.toLocaleLowerCase('tr')); i++) name = `${prev.name} (kopya ${i})`.slice(0, 80);
       const row = await tx.inspectionForm.create({
-        data: { accountId: access.accountId, name, description: prev.description, questionIds: prev.questionIds.filter((q) => activeIds.has(q)), passPct: prev.passPct, businessIds: prev.businessIds, autoTasks: prev.autoTasks, taskDueDays: prev.taskDueDays, createdById: access.userId },
+        data: { accountId: access.accountId, name, description: prev.description, questionIds: prev.questionIds.filter((q) => activeIds.has(q)), passPct: prev.passPct, businessIds: prev.businessIds, autoTasks: prev.autoTasks, taskDueDays: prev.taskDueDays, dailySurvey: prev.dailySurvey, createdById: access.userId },
       });
       await audit(tx, access, { action: 'inspection.form_saved', entityType: 'InspectionForm', entityId: row.id, meta: { name, copiedFrom: id } });
       return (await this.formViews(tx, [row]))[0];
