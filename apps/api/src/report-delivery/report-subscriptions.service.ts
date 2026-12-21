@@ -19,6 +19,7 @@ import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { franchiseDaily } from '../franchise-office/franchise-daily';
 import { appName, appUrl, MAIL_SENDER, type MailSender } from '../mail/mail';
 import { SalesReportsService } from '../sales/sales-reports.service';
 import {
@@ -332,7 +333,20 @@ export class ReportSubscriptionsService {
       categories: res.categories,
       payments: res.payments,
       hours: res.hours,
+      franchise: await this.franchiseOf(owner, s, period.to),
     };
+  }
+
+  /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */
+  private async franchiseOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['franchise']> {
+    try {
+      const f = await this.db.run(owner, (tx) => franchiseDaily(tx, owner, day));
+      const rows = f.rows.filter((r) => (!s.branchId || r.branchId === s.branchId) && (!s.businessId || r.businessId === s.businessId));
+      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: r.prevNet, change: r.change, alerts: r.alerts })) };
+    } catch (e) {
+      if (e instanceof HttpException) return null;
+      throw e;
+    }
   }
 
   private scopeLabelOf(s: { businessId: string | null; branchId: string | null }, data: DigestData) {
