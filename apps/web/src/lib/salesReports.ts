@@ -183,6 +183,8 @@ export const FILTER_PARAMS = [
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
   'optionGroups', 'optionArchive',
   'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
+  // rapor3: olağandışı ikram eşiği.
+  'factor', 'minTreat',
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
@@ -269,6 +271,11 @@ export const GROUP_BY: Record<string, Opt[]> = {
   'staff-matrix': [
     { value: 'category', label: 'Kategoriler' },
     { value: 'product', label: 'Ürünler' },
+  ],
+  // rapor3: personel-saat başı satış.
+  'staff-hours': [
+    { value: 'staff', label: 'Personele göre' },
+    { value: 'branch', label: 'Şubeye göre' },
   ],
   'days-side': [
     { value: 'total', label: 'Yalnızca toplamlar' },

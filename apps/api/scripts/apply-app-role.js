@@ -80,6 +80,11 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_movements" FROM ${r}`,
       // Parti payları (Kardo üstünlük turu, stok) yalnızca eklenir ve okunur.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_lot_allocations" FROM ${r}`,
+      // rapor3: kişinin rapor kısayolları ve şube royalty oranları (yukarıdaki genel izin de kapsar; açıkça yazıldı).
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "report_shortcuts", "branch_royalty_rates" TO ${r}`,
+      // rapor3: rapor dosyaları kuyruğu ve abonelik zamanlayıcısı; teslim kaydı yalnızca eklenir ve okunur.
+      `GRANT EXECUTE ON FUNCTION report_job_account_ids(timestamp) TO ${r}`,
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "report_deliveries" FROM ${r}`,
       // 54. aşama: destek yazışması yalnızca eklenir ve okunur. Güvenlik olayları
       // değiştirilemez; yalnızca kişi kendi hesabını silince (KVKK) silinir.
       `REVOKE UPDATE, TRUNCATE ON TABLE "user_security_events" FROM ${r}`,

@@ -375,6 +375,9 @@ export const NAV_GROUPS: NavGroup[] = [
     // Rapor ekibinin sayfaları buraya eklenir; alt başlıklar: Satış, Ürün, Finans, Çalışan.
     items: [
       { to: '/panel/raporlar', label: 'Rapor merkezi', icon: <ReportIcon />, permission: 'REPORT_VIEW', keywords: 'raporlar özet karşılaştırma' },
+      // rapor3: şube gelir raporu (ciro) kısayolu; yalnız şubeli işletmede.
+      { to: '/panel/satis-raporlari/branches', label: 'Ciro', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', models: WITH_BRANCHES, keywords: 'şube gelir raporu ciro servis zayi', section: 'Satış' },
+      { to: '/panel/raporlar/dosyalar', label: 'Rapor dosyaları ve abonelikler', icon: <DownloadForOfflineIcon />, permission: 'SALES_VIEW', keywords: 'arka plan dışa aktarma excel csv indir e-posta abonelik özet gönderim', section: 'Satış' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/ik-karnesi', label: 'İK karnesi', icon: <GradingIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },

@@ -539,6 +539,17 @@ export const AUDIT_ACTIONS = {
   'pos.hub_relay_rejected': 'Ana kasa üzerinden aktarılan işlem reddedildi (cihazın erişimi kaldırılmıştı)',
   'pos.hub_pay_rebased': 'Ana kasa üzerinden alınan nakit, değişmiş kalanla adisyona işlendi',
   'pos.hub_pay_held': 'Ana kasa üzerinden alınan nakit kasa farkına yazıldı (iade/kontrol gerekli)',
+  // rapor3: şube royalty oranı
+  'sales.royalty_rate_set': 'Şube royalty oranı değiştirildi',
+  // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği
+  'report.file_requested': 'Rapor dosyası arka planda hazırlanmak üzere sıraya alındı',
+  'report.file_downloaded': 'Hazırlanan rapor dosyası indirildi',
+  'report.file_deleted': 'Rapor dosyası silindi',
+  'report.subscription_created': 'E-posta rapor aboneliği oluşturuldu',
+  'report.subscription_updated': 'E-posta rapor aboneliği değiştirildi',
+  'report.subscription_toggled': 'E-posta rapor aboneliği açıldı/kapatıldı',
+  'report.subscription_deleted': 'E-posta rapor aboneliği silindi',
+  'report.subscription_test_sent': 'E-posta rapor aboneliği için deneme gönderimi yapıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

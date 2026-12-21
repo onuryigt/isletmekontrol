@@ -365,7 +365,13 @@ export const DEPTH_REPORTS = [
   'set-components',
   'option-groups',
 ] as const;
-export type DepthReport = (typeof DEPTH_REPORTS)[number];
+/**
+ * rapor3: personel ve şube ağı raporları (network-reports.ts). Ayrı listede
+ * durur: bazıları yalnız şubeli işletmede, bazıları ek izinle açılır.
+ */
+export const NETWORK_REPORTS = ['staff-hours', 'unusual-treats', 'branch-sell-counts', 'staff-demographics', 'royalty'] as const;
+export type NetworkReport = (typeof NETWORK_REPORTS)[number];
+export type DepthReport = (typeof DEPTH_REPORTS)[number] | NetworkReport;
 
 /** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
 export class DepthQueryDto extends SalesQueryDto {
@@ -429,6 +435,10 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
   /** Asgari satış adedi (satış sayıları). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;
+  /** rapor3, olağandışı ikram: personel-gün ortalamasının kaç katı olağandışı sayılır (1,2–10; varsayılan 2). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1.2) @Max(10) factor?: number;
+  /** rapor3, olağandışı ikram: bu tutarın (TL) altındaki ikram işaretlenmez (varsayılan 50). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minTreat?: number;
   @IsOptional() @IsString() @MaxLength(80) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
