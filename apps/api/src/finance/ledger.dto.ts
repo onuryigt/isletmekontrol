@@ -176,6 +176,11 @@ class InvoiceBodyDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockWarehouseId?: string | null;
   /** Ödeme ve tahsilat tutarı (kuruş). */
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DOC_AMOUNT) amount?: number;
+  /**
+   * Ödeme ve tahsilatta iskonto (kuruş): carinin borcunu kapatan tutar =
+   * kasaya / bankaya giren tutar (`amount`) + iskonto.
+   */
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) settlementDiscount?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) discount?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) shipping?: number;
   @IsOptional() @IsInt() @Min(0) @Max(100) shippingVatRate?: number;
@@ -232,6 +237,12 @@ export class SummaryQueryDto {
 }
 
 export class ReasonDto {
+  @IsString() @Length(3, 300, { message: 'Gerekçe en az 3, en çok 300 karakter olmalı.' }) reason!: string;
+}
+
+/** Onaysız belgeyi başka şubeye taşır. */
+export class MoveBranchDto {
+  @IsUUID() branchId!: string;
   @IsString() @Length(3, 300, { message: 'Gerekçe en az 3, en çok 300 karakter olmalı.' }) reason!: string;
 }
 

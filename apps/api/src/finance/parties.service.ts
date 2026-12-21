@@ -474,9 +474,12 @@ export class PartiesService {
       const before = await tx.ledgerInvoice.groupBy({
         by: ['kind', 'isReturn'],
         where: { ...base, status: 'APPROVED', documentDate: { lt: dbDate(range.from) } },
-        _sum: { grandTotal: true },
+        _sum: { grandTotal: true, settlementDiscount: true },
       });
-      opening = before.reduce((a, g) => a + balanceEffect({ kind: g.kind as InvoiceKind, isReturn: g.isReturn, grandTotal: g._sum.grandTotal ?? 0 }), 0);
+      opening = before.reduce(
+        (a, g) => a + balanceEffect({ kind: g.kind as InvoiceKind, isReturn: g.isReturn, grandTotal: g._sum.grandTotal ?? 0, settlementDiscount: g._sum.settlementDiscount ?? 0 }),
+        0,
+      );
     }
     const found = await tx.ledgerInvoice.findMany({
       where: { ...base, status: { in: ['APPROVED', 'DRAFT', 'PENDING'] }, ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}) },
@@ -490,6 +493,7 @@ export class PartiesService {
         dueDate: true,
         description: true,
         grandTotal: true,
+        settlementDiscount: true,
         createdAt: true,
         branch: { select: { name: true } },
       },
@@ -504,6 +508,7 @@ export class PartiesService {
       isReturn: d.isReturn,
       status: d.status as InvoiceStatus,
       grandTotal: d.grandTotal,
+      settlementDiscount: d.settlementDiscount,
       documentNo: d.documentNo,
       dueDate: d.dueDate ? dayOf(d.dueDate) : null,
       description: d.description,
@@ -524,6 +529,8 @@ export class PartiesService {
       branchName: r.doc.branchName,
       debit: r.debit,
       credit: r.credit,
+      /** cari2: alacak sütununa giren iskonto (kasaya giren = credit - settlementDiscount). */
+      settlementDiscount: r.doc.settlementDiscount ?? 0,
       balance: r.balance,
       counted: r.counted,
     }));
@@ -540,6 +547,8 @@ export class PartiesService {
       debit: st.debit,
       credit: st.credit,
       closing: st.closing,
+      /** Onaylı satırlardaki iskonto toplamı (alacak toplamının içinde). */
+      discount: rows.reduce((a, r) => a + (r.counted ? r.settlementDiscount : 0), 0),
       rows,
       truncated: found.length > STATEMENT_LIMIT,
       /** Onay bekleyen ya da taslak belgeler: listede görünür, bakiyeyi değiştirmez. */
@@ -580,11 +589,12 @@ export class PartiesService {
         { header: 'Vade', value: (r) => (isOpening(r) ? null : r.dueDate), width: 12 },
         { header: 'Borç (TL)', value: (r) => (isOpening(r) ? null : r.debit ? tl(r.debit) : null), width: 14 },
         { header: 'Alacak (TL)', value: (r) => (isOpening(r) ? null : r.credit ? tl(r.credit) : null), width: 14 },
+        { header: 'İskonto (TL)', value: (r) => (isOpening(r) ? null : r.settlementDiscount ? tl(r.settlementDiscount) : null), width: 14 },
         { header: 'Bakiye (TL)', value: (r) => (isOpening(r) ? tl(s.opening) : tl(r.balance)), width: 14 },
       ],
       [...(s.from ? [{ opening: true as const }] : []), ...s.rows],
       { partyId: id, partyName: s.party.name, side: s.side, from: s.from, to: s.to, rows: s.rows.length },
-      ['', 'Toplam', '', '', '', '', '', tl(s.debit), tl(s.credit), tl(s.closing)],
+      ['', 'Toplam', '', '', '', '', '', tl(s.debit), tl(s.credit), tl(s.discount), tl(s.closing)],
     );
   }
 }

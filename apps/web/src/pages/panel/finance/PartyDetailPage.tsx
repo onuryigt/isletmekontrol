@@ -20,12 +20,18 @@ import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { NUM, PrintButton, TagChips, useLedgerBranches } from './ledgerCommon';
 import { PartyDialog } from './PartiesPage';
 import { PartyLoyaltyTab } from '../loyalty/PartyLoyaltyTab';
+import { PartyDisputesTab } from './PartyDisputesTab';
+import { PartyPlansTab } from './PartyPlansTab';
+import { PartyPromisesTab } from './PartyPromisesTab';
 
 const TABS = [
   { value: 'ozet', label: 'Özet' },
   { value: 'belgeler', label: 'Belgeler' },
   { value: 'odemeler', label: 'Ödemeler ve tahsilatlar' },
   { value: 'ekstre', label: 'Cari ekstre' },
+  { value: 'plan', label: 'Ödeme planı' },
+  { value: 'sozler', label: 'Ödeme sözleri' },
+  { value: 'itirazlar', label: 'İtirazlar' },
 ];
 
 const Info = ({ k, v }: { k: string; v: string | null }) => (
@@ -422,6 +428,9 @@ export function PartyDetailPage() {
           {tab === 'odemeler' && <Documents partyId={p.id} money onOpen={(x) => setParam('belge', x)} />}
           {tab === 'ekstre' && <StatementTab p={p} onOpen={(x) => setParam('belge', x)} />}
           {tab === 'sadakat' && loyaltyTab && <PartyLoyaltyTab partyId={p.id} />}
+          {tab === 'plan' && <PartyPlansTab p={p} />}
+          {tab === 'sozler' && <PartyPromisesTab p={p} />}
+          {tab === 'itirazlar' && <PartyDisputesTab p={p} onOpenInvoice={(x) => setParam('belge', x)} />}
           {editing && <PartyDialog party={p} role={p.isSupplier ? 'SUPPLIER' : 'CUSTOMER'} businessId={p.businessId} onClose={() => setEditing(false)} />}
           {creating && (
             <InvoiceFormDialog

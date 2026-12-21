@@ -1,4 +1,5 @@
 import { EInvoiceProviderError, einvoiceProvidersFromEnv, FakeEInvoiceProvider } from './einvoice-provider';
+import { isCommercial, remainingMs, RESPONSE_WINDOW_DAYS, respondBlock, responseDeadline, ResponseState, revertBlock } from './einvoice-response';
 import { DisabledInvoiceReader, FakeInvoiceReader, invoiceReaderFromEnv } from './invoice-reader';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
 import { amountToKurus, draftFromEInvoice, paymentMeansLabel, parseUblInvoice, parseXml, UblError } from './ubl';
@@ -140,5 +141,72 @@ describe('sürücüler', () => {
     expect(await f.testConnection({ username: 'a', secret: 'yanlis', taxId: null })).toMatchObject({ ok: false });
     expect(await f.testConnection({ username: 'a', secret: 'dogru-parola', taxId: null })).toMatchObject({ ok: true });
     await expect(f.listIncoming({ username: 'a', secret: 'yanlis', taxId: null }, null, 10)).rejects.toBeInstanceOf(EInvoiceProviderError);
+  });
+
+  it('deneme entegratörü kabul / ret yanıtını kuyruğa alır; GİB\'e ulaşanı geri çekmez', async () => {
+    const f = new FakeEInvoiceProvider();
+    const ok = { username: 'a', secret: 'dogru-parola', taxId: null };
+    const uuid = 'F47AC10B-58CC-4372-A567-0E02B2C3D479';
+    f.inbox.push({ uuid, xml: '<Invoice/>' });
+    await expect(f.respondIncoming({ ...ok, secret: 'yanlis' }, uuid, 'ACCEPT', null)).rejects.toThrow('kabul etmedi');
+    await expect(f.respondIncoming(ok, 'bilinmeyen-ettn', 'ACCEPT', null)).rejects.toThrow('ETTN');
+    await expect(f.respondIncoming(ok, uuid, 'REJECT', '  ')).rejects.toThrow('gerekçe');
+    const r = await f.respondIncoming(ok, uuid, 'REJECT', 'Fiyat yanlış');
+    expect(r.reference).toMatch(/^FAKE-YANIT-/);
+    expect(f.responses.get(uuid.toLowerCase())).toMatchObject({ decision: 'REJECT', note: 'Fiyat yanlış', state: 'QUEUED' });
+    await expect(f.respondIncoming(ok, uuid, 'ACCEPT', null)).rejects.toThrow('zaten');
+    await f.withdrawResponse(ok, uuid);
+    expect(f.responses.size).toBe(0);
+    await expect(f.withdrawResponse(ok, uuid)).rejects.toThrow('bekleyen');
+    await f.respondIncoming(ok, uuid, 'ACCEPT', null);
+    f.deliver(uuid);
+    await expect(f.withdrawResponse(ok, uuid)).rejects.toThrow('geri alınamaz');
+  });
+});
+
+describe('kabul / ret kuralları', () => {
+  const received = new Date('2027-01-10T09:00:00Z');
+  const base: ResponseState = { profile: 'TICARIFATURA', receivedAt: received, status: 'NEW', invoiceStatus: null, responseStatus: 'NONE', responseSent: false };
+  const at = (days: number) => new Date(received.getTime() + days * 86_400_000);
+
+  it('yalnız ticari faturada; temel faturada ve profilsizde açık neden verir', () => {
+    expect(isCommercial('ticarifatura')).toBe(true);
+    expect(isCommercial('TEMELFATURA')).toBe(false);
+    expect(respondBlock(base, at(1), 'ACCEPT')).toBeNull();
+    expect(respondBlock({ ...base, profile: 'TEMELFATURA' }, at(1), 'ACCEPT')).toContain('Temel faturada');
+    expect(respondBlock({ ...base, profile: null }, at(1), 'REJECT')).toContain('senaryosu');
+    expect(respondBlock({ ...base, profile: 'IHRACAT' }, at(1), 'REJECT')).toContain('IHRACAT');
+    expect(responseDeadline('TEMELFATURA', received)).toBeNull();
+  });
+
+  it('süre alıştan itibaren 8 gün; geçince kabul edilmiş sayılır', () => {
+    expect(responseDeadline('TICARIFATURA', received)?.toISOString()).toBe('2027-01-18T09:00:00.000Z');
+    expect(respondBlock(base, at(7.99), 'REJECT')).toBeNull();
+    const late = respondBlock(base, at(8.01), 'REJECT');
+    expect(late).toContain('doldu');
+    expect(late).toContain('kabul edilmiş sayılır');
+    expect(remainingMs('TICARIFATURA', received, 'NONE', at(6))).toBe(2 * 86_400_000);
+    expect(remainingMs('TICARIFATURA', received, 'ACCEPTED', at(6))).toBeNull();
+    expect(RESPONSE_WINDOW_DAYS).toBe(8);
+  });
+
+  it('verilen yanıt değiştirilmez; iletilmemişse aynı kararla yeniden denenir', () => {
+    expect(respondBlock({ ...base, responseStatus: 'ACCEPTED', responseSent: true }, at(1), 'ACCEPT')).toContain('iletildi');
+    expect(respondBlock({ ...base, responseStatus: 'ACCEPTED' }, at(1), 'REJECT')).toContain('geri alın');
+    expect(respondBlock({ ...base, responseStatus: 'ACCEPTED' }, at(1), 'ACCEPT')).toBeNull();
+    expect(respondBlock({ ...base, responseStatus: 'ACCEPTED' }, at(9), 'ACCEPT')).toContain('doldu');
+  });
+
+  it('aktarılan faturayı reddetmek için önce taslak iptal edilir', () => {
+    expect(respondBlock({ ...base, status: 'CONVERTED', invoiceStatus: 'DRAFT' }, at(1), 'REJECT')).toContain('iptal edin');
+    expect(respondBlock({ ...base, status: 'CONVERTED', invoiceStatus: 'DRAFT' }, at(1), 'ACCEPT')).toBeNull();
+    expect(respondBlock({ ...base, status: 'CONVERTED', invoiceStatus: 'CANCELLED' }, at(1), 'REJECT')).toBeNull();
+  });
+
+  it('geri alma: yerel yanıt ya da kuyruktaki yanıt geri alınır, GİB\'e iletilen alınmaz', () => {
+    expect(revertBlock({ responseStatus: 'NONE', responseSent: false }, false)).toContain('yok');
+    expect(revertBlock({ responseStatus: 'REJECTED', responseSent: false }, false)).toBeNull();
+    expect(revertBlock({ responseStatus: 'REJECTED', responseSent: true }, true)).toBeNull();
+    expect(revertBlock({ responseStatus: 'REJECTED', responseSent: true }, false)).toContain('geri alınamaz');
   });
 });

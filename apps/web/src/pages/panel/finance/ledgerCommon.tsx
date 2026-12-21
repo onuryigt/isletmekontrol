@@ -2,13 +2,15 @@
  * Cari ve fatura ekranlarının ortak parçaları: kapsam (şube ve işletme
  * seçimi), etiket rozetleri ve seçici, cari seçici, gerekçeli onay penceresi.
  */
-import { Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
+import DownloadIcon from '@mui/icons-material/Download';
+import { Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
 import { useMemo, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
+import { saveBlob } from '../../../lib/download';
 import { type InvoiceKind, LEDGER_READERS, type LedgerTag, type Party, type PartyRole, TAG_COLOR, tagFitsKind, useLedgerScope, useLedgerTags, useParties } from '../../../lib/ledger';
 import { canAny } from '../../../lib/permissions';
-import { useAccess } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { useSharedBranch } from '../../../lib/sharedBranch';
 
 /** Kişinin cari ve fatura ekranlarında kullanabildiği şubeler; seçim ekranlar arasında korunur. */
@@ -256,5 +258,91 @@ export function PrintButton({ label = 'Yazdır' }: { label?: string }) {
         {label}
       </Button>
     </Box>
+  );
+}
+
+/** cari2: belge PDF'ini indirir (irsaliyede fiyatsız sevk belgesi). */
+export function DocumentPdfButton({ invoiceId, documentNo, label = 'PDF indir' }: { invoiceId: string; documentNo: string; label?: string }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const file = await api.download(`/finance/invoices/${invoiceId}/pdf`, `belge-${documentNo}.pdf`);
+      saveBlob(file.blob, file.filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Box sx={{ displayPrint: 'none' }}>
+      <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy} onClick={() => void run()} aria-label={`${documentNo} belgesinin PDF'ini indir`}>
+        {busy ? 'Hazırlanıyor…' : label}
+      </Button>
+      <ErrorAlert error={error} />
+    </Box>
+  );
+}
+
+/** Belgenin taşınabileceği şubeler: aynı işletme, belge girme yetkisi, şimdiki ve karşı şube hariç. */
+export function moveTargets(branches: LedgerBranch[], inv: { branchId: string; businessId: string; counterBranchId: string | null }) {
+  return branches.filter((b) => b.businessId === inv.businessId && b.canCreate && b.id !== inv.branchId && b.id !== inv.counterBranchId);
+}
+
+/** cari2: onaysız belgeyi başka şubeye taşıma penceresi (şube seçimi + zorunlu gerekçe). */
+export function MoveBranchDialog(props: {
+  branchName: string;
+  targets: LedgerBranch[];
+  hasWarehouse: boolean;
+  busy?: boolean;
+  error?: unknown;
+  onConfirm(v: { branchId: string; reason: string }): void;
+  onClose(): void;
+}) {
+  const [branchId, setBranchId] = useState(props.targets.length === 1 ? props.targets[0].id : '');
+  const [reason, setReason] = useState('');
+  const ok = !!branchId && reason.trim().length >= 3;
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="move-branch-title">
+      <DialogTitle id="move-branch-title">Belge başka şubeye taşınsın mı?</DialogTitle>
+      <DialogContent>
+        <ErrorAlert error={props.error} />
+        <DialogContentText sx={{ mb: 2 }}>
+          Belge şu an {props.branchName} şubesinde. Onaylanmadığı için hiçbir bakiyeyi, gideri ya da stoğu etkilememişti; taşıma kayıt altına alınır.
+        </DialogContentText>
+        <Stack spacing={2}>
+          <TextField select size="small" label="Hedef şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
+            {props.targets.map((b) => (
+              <MenuItem key={b.id} value={b.id}>
+                {b.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          {props.hasWarehouse && <Alert severity="info">Seçili stok deposu hedef şubeye ait değilse temizlenir; onayda hedef şubenin satış deposu kullanılır.</Alert>}
+          <TextField
+            size="small"
+            label="Gerekçe"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            required
+            fullWidth
+            multiline
+            minRows={2}
+            helperText="En az 3 karakter. Gerekçe kayıt altına alınır."
+            slotProps={{ htmlInput: { maxLength: 300 } }}
+          />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={!ok || props.busy} onClick={() => props.onConfirm({ branchId, reason: reason.trim() })}>
+          Şubeye taşı
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

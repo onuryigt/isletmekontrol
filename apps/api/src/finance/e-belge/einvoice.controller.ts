@@ -6,7 +6,7 @@ import { CurrentAccess } from '../../common/decorators';
 import { FinanceDocumentUploadInterceptor } from '../finance-document-upload.interceptor';
 import { LineMatchQueryDto, ResolveDto, SaveLineMatchDto, UnmatchedQueryDto } from '../line-matches.dto';
 import { LineMatchesService } from '../line-matches.service';
-import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto } from './einvoice.dto';
+import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
 import { EInvoiceService, UploadedXml } from './einvoice.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -95,6 +95,18 @@ export class EInvoiceController {
   @Post('e-belge/incoming/:id/link')
   link(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: LinkInvoiceDto) {
     return this.einvoice.linkInvoice(access, id, dto);
+  }
+
+  /** Ticari faturaya kabul ya da ret yanıtı (retde gerekçe zorunlu). */
+  @Post('e-belge/incoming/:id/respond')
+  respond(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RespondDto) {
+    return this.einvoice.respond(access, id, dto);
+  }
+
+  /** Yanıtı geri alır (GİB'e ulaşmamışsa). */
+  @Post('e-belge/incoming/:id/response/revert')
+  revertResponse(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.einvoice.revertResponse(access, id);
   }
 
   // --- Belgeden okuma ---
