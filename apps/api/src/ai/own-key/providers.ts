@@ -283,7 +283,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           url: 'https://api.anthropic.com/v1/messages',
           headers,
           timeoutMs: COMPLETION_TIMEOUT,
-          body: { model: input.model, max_tokens: MAX_OUTPUT, system: input.system, messages: enrich(input) },
+          body: { model: input.model, max_tokens: input.maxOutputTokens ?? MAX_OUTPUT, system: input.system, messages: enrich(input) },
         }),
         parseCompletion: parse,
         document: (input) => {
@@ -310,7 +310,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           url: 'https://api.openai.com/v1/responses',
           headers,
           timeoutMs: COMPLETION_TIMEOUT,
-          body: { model: input.model, store: false, instructions: input.system, max_output_tokens: MAX_OUTPUT, input: enrich(input).map((m) => ({ role: m.role, content: m.content })) },
+          body: { model: input.model, store: false, instructions: input.system, max_output_tokens: input.maxOutputTokens ?? MAX_OUTPUT, input: enrich(input).map((m) => ({ role: m.role, content: m.content })) },
         }),
         parseCompletion: (json) => {
           const r = asRecord(json);
@@ -358,7 +358,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           url: 'https://api.x.ai/v1/chat/completions',
           headers,
           timeoutMs: COMPLETION_TIMEOUT,
-          body: { model: input.model, max_tokens: MAX_OUTPUT, messages: [{ role: 'system', content: input.system }, ...enrich(input)] },
+          body: { model: input.model, max_tokens: input.maxOutputTokens ?? MAX_OUTPUT, messages: [{ role: 'system', content: input.system }, ...enrich(input)] },
         }),
         parseCompletion: (json) => {
           const r = asRecord(json);
@@ -409,7 +409,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
             contents: enrich(input).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-            generationConfig: { maxOutputTokens: MAX_OUTPUT },
+            generationConfig: { maxOutputTokens: input.maxOutputTokens ?? MAX_OUTPUT },
           },
         }),
         parseCompletion: parse,

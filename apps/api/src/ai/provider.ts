@@ -43,6 +43,8 @@ export interface AiCompletionInput {
   document?: { name: string; text: string } | null;
   /** Modelin bakabileceği hazır veri (araçların çıktısı), JSON olarak. */
   context?: unknown;
+  /** Yanıtın en çok uzunluğu (çıktı birimi); yoksa sürücünün varsayılanı. */
+  maxOutputTokens?: number;
 }
 
 export interface AiCompletion {
