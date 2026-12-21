@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { installmentPreview, installmentsFor } from './installments';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -157,7 +158,8 @@ export class BillingService {
     const selected = this.assertModules(modules);
     const { pricing, revision } = await this.db.run({}, tx => marketTariff(tx, this.pricing));
     // Also used to preview an existing subscription with grandfathered items.
-    return { ...quote(pricing, branches, period, selected), marketRevision: revision, yearlyFreeMonths: pricing.yearlyFreeMonths };
+    const q = quote(pricing, branches, period, selected);
+    return { ...q, marketRevision: revision, yearlyFreeMonths: pricing.yearlyFreeMonths, installments: installmentPreview(period, q.totalKurus) };
   }
 
   async discountQuote(access: Access, dto: CheckoutDto) {
@@ -403,6 +405,7 @@ export class BillingService {
     const res = await this.runCheckout(access.accountId, prepared.paymentId, {
       description: `Abonelik: ${branches} şube, ${period === 'MONTHLY' ? 'aylık' : 'yıllık'}${modules.length ? ` + ${moduleNames(modules)}` : ''}`,
       totalKurus: prepared.total,
+      installments: installmentsFor(period, prepared.total),
       buyer: prepared.buyer,
       paymentMethodRef: prepared.methodRef,
     }, now);
@@ -416,7 +419,7 @@ export class BillingService {
   private async runCheckout(
     accountId: string,
     paymentId: string,
-    req: Pick<CheckoutRequest, 'description' | 'totalKurus' | 'buyer' | 'paymentMethodRef'>,
+    req: Pick<CheckoutRequest, 'description' | 'totalKurus' | 'buyer' | 'paymentMethodRef' | 'installments'>,
     now: Date,
   ): Promise<{ status: 'REDIRECT'; redirectUrl: string } | { status: 'DONE' }> {
     let result;

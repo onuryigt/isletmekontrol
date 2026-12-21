@@ -1267,6 +1267,8 @@ export interface QuoteModuleLine {
 export interface Quote {
   marketRevision?: number;
   yearlyFreeMonths?: number;
+  /** Ödeme sayfasında seçilebilecek taksitler (yalnız yıllık); vade farksız yaklaşık tutar. */
+  installments?: { count: number; perInstallmentKurus: number }[];
   discountKurus?: number;
   branches: number;
   period: BillingPeriod;

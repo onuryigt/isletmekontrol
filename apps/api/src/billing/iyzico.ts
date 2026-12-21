@@ -288,7 +288,7 @@ export class IyzicoPaymentProvider implements PaymentProvider {
       ...this.basket(req),
       buyer: this.buyer(req.accountId, req.buyer, req.buyerIp),
       callbackUrl: req.callbackUrl,
-      enabledInstallments: [1],
+      enabledInstallments: req.installments?.length ? req.installments : [1],
       ...(card ? { cardUserKey: card.cardUserKey } : {}),
     };
     const res = await this.call('POST', '/payment/iyzipos/checkoutform/initialize/auth/ecom', body);
