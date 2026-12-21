@@ -461,7 +461,7 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
   return (
     <Card variant="outlined" sx={{ p: 1.5 }} aria-label={t('{versionNo}. sürüm', { versionNo: v.versionNo })} role="group">
       <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-        <Typography variant="subtitle2">{v.versionNo}{t('. sürüm')}</Typography>
+        <Typography variant="subtitle2">{t('{n}. sürüm', { n: v.versionNo })}</Typography>
         <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={v.statusLabel} />
         <Typography variant="caption" color="text.secondary">
           {t('verim {miktar}', { miktar: fmtQty(v.yieldQuantity) })} · {fmtMinutes(v.batchMinutes)}
@@ -699,7 +699,7 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
                 <Box>
                   <Link component="button" type="button" underline="hover" onClick={() => openRecipe(v.recipeId)}>
-                    {v.recipeName} · {v.versionNo}{t('. sürüm')}
+                    {v.recipeName} · {t('{n}. sürüm', { n: v.versionNo })}
                   </Link>
                   <Typography variant="body2">{v.changeNote}</Typography>
                   <Typography variant="caption" color="text.secondary">
