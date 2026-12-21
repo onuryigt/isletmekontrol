@@ -19,6 +19,7 @@ import {
   FormControlLabel,
   GlobalStyles,
   IconButton,
+  Link,
   Skeleton,
   MenuItem,
   Stack,
@@ -64,6 +65,7 @@ import {
   productKeys,
   productsParam,
   type ReportCol,
+  type ReportLink,
   type ReportOptions,
   reportQs,
   type ReportRow,
@@ -233,6 +235,70 @@ function OptionGroupsPicker({ value, options, onChange }: { value: string; optio
   );
 }
 
+/** Çoklu seçim (personel, cihaz): değer virgülle ayrılmış, her biri adres kodlamalı anahtarlar. */
+function MultiPick({ label, value, options, onChange, width = 220 }: { label: string; value: string; options: { value: string; label: string }[]; onChange(v: string | undefined): void; width?: number }) {
+  const keys = productKeys(value);
+  const selected = keys.map((k) => options.find((o) => o.value === k) ?? { value: k, label: k });
+  return (
+    <Autocomplete
+      multiple
+      size="small"
+      disableCloseOnSelect
+      limitTags={1}
+      options={options}
+      value={selected}
+      isOptionEqualToValue={(a, b) => a.value === b.value}
+      getOptionLabel={(o) => o.label}
+      onChange={(_, next) => onChange(next.length ? productsParam(next.slice(0, 100).map((o) => o.value)) : undefined)}
+      renderInput={(p) => <TextField {...p} label={label} placeholder={keys.length ? undefined : 'Hepsi'} />}
+      sx={{ width }}
+    />
+  );
+}
+
+/** Etkin süzgeç çipleri: her süzgeç tek tıkla kalkar; "Tümünü temizle" dönemi ve görünümü korur. */
+const CHIP_LABELS: Record<string, string> = {
+  branchId: 'Şube', staff: 'Garson', staffs: 'Personel', category: 'Kategori', categories: 'Kategoriler', device: 'Cihaz', devices: 'Cihazlar',
+  channel: 'Kanal', table: 'Masa', method: 'Ödeme tipi', methods: 'Ödeme yöntemleri', integrations: 'Entegrasyonlar', payState: 'Ödeme durumu',
+  orderType: 'Satış türü', groupId: 'Rapor grubu', products: 'Ürünler', product: 'Ürün', optionGroups: 'Seçim grupları', minQty: 'En az adet', q: 'Ara',
+  line: 'Kalem türü', state: 'Fiş durumu', platform: 'Platform', segment: 'Kanal', excludeStaff: 'Çalışan satışları hariç', deleted: 'Silindi',
+  treated: 'İkram', discounted: 'İndirim', waste: 'Atık', unposted: 'Masaya eklenmedi', approved: 'Onaylandı', unknownKitchen: 'Gönderim bilgisi yok',
+  discountLabel: 'İndirim', usage: 'Dönem kullanımı',
+};
+const KEEP_ON_CLEAR = ['from', 'to', 'groupBy', 'dim', 'bucket', 'measure', 'limit', 'offset', 'weekly', 'days', 'day', 'day2', 'from2', 'to2', 'until', 'bos', 'sort'];
+const MULTI = ['staffs', 'devices', 'categories', 'products', 'methods', 'integrations', 'optionGroups'];
+
+export function ActiveFilters({ params, set, options, branches }: { params: URLSearchParams; set: Setter; options?: ReportOptions; branches?: { id: string; name: string }[] }) {
+  const active = [...params.keys()].filter((k, i, all) => all.indexOf(k) === i && CHIP_LABELS[k] && !KEEP_ON_CLEAR.includes(k) && params.get(k));
+  if (!active.length) return null;
+  const show = (k: string) => {
+    const value = params.get(k) ?? '';
+    if (MULTI.includes(k)) {
+      const list = productKeys(value);
+      if (k === 'staffs') return list.map((x) => options?.staff.find((o) => o.value === x)?.label ?? x).join(', ');
+      return list.length > 2 ? `${list.length} seçili` : list.join(', ');
+    }
+    if (k === 'staff') return options?.staff.find((o) => o.value === value)?.label ?? value;
+    if (k === 'branchId') return branches?.find((b) => b.id === value)?.name ?? 'Seçili şube';
+    if (k === 'groupId') return options?.groups.find((g) => g.id === value)?.name ?? value;
+    if (value === 'yes') return 'Evet';
+    if (value === 'no') return 'Hayır';
+    return value;
+  };
+  return (
+    <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mt: 1.25 }} role="group" aria-label="Etkin süzgeçler">
+      {active.map((k) => (
+        <Chip key={k} size="small" color="primary" variant="outlined" label={`${CHIP_LABELS[k]}: ${show(k)}`} onDelete={() => set({ [k]: undefined, ...(k === 'discountLabel' ? { discountGroup: undefined } : {}) })} />
+      ))}
+      {active.length > 0 && (
+        <Button size="small" onClick={() => set(Object.fromEntries([...active, 'discountGroup'].map((k) => [k, undefined])))}>
+          Tümünü temizle
+        </Button>
+      )}
+    </Stack>
+  );
+}
+
 function itemScope(params: URLSearchParams) {
   const dim = params.get('dim');
   return dim !== 'payment' && (dim === 'category' || dim === 'product' ||
@@ -267,11 +333,15 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
     ? MEASURES.map(m => m.value === 'quantity' ? { ...m, disabled: true, label: 'Adet (ürün veya kategori seçin)' } : m)
     : MEASURES;
   const text = (list: string[] | undefined) => (list ?? []).map((x) => ({ value: x, label: x }));
+  // Seçim grupları yapı raporu tarihsizdir; dönem kullanımı açılınca tarih seçilir.
+  const withRange = has('range') || (has('usage') && v('usage') === 'yes');
+  const kindTabs = optionReport && (GROUP_BY[slug] ?? []).some((o) => o.value === 'required');
   return (
     <Box className="no-print" sx={{ mb: 2.5 }}>
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" role="group" aria-label="Süzgeçler" data-tour="rapor-donem">
         <Pick label="Şube" value={v('branchId')} onChange={one('branchId')} all="Bütün şubeler" options={(branches.data ?? []).filter((b) => !b.archivedAt || b.id === v('branchId')).map((b) => ({ value: b.id, label: b.name }))} />
-        {has('range') && <>
+        {has('usage') && choice('usage', 'Dönem kullanımını göster', v('usage') === 'yes', 'yes')}
+        {withRange && <>
           <Day label="Başlangıç" value={start} onChange={setStart} />
           <Day label="Bitiş" value={end} onChange={setEnd} />
           <ReportCalendar start={start} end={end} today={options?.today ?? result?.range?.toDay ?? presets[0].to} cap={cap}
@@ -299,7 +369,7 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
         {slug === 'day-compare' && choice('until','Aynı saate kadar',!!v('until'),now)}
         {['category-compare','days-side'].includes(slug) && choice('archived','Arşivli kategorileri göster',v('archived') !== 'no',undefined,'no')}
         {slug === 'staff-matrix' && choice('includeBundle','Menü satışlarını dahil et',v('includeBundle') !== 'no',undefined,'no')}
-        {['matrix','staff-matrix'].includes(slug) && v('dim') !== 'payment' &&
+        {(['matrix','staff-matrix','sell-counts'].includes(slug)) && v('dim') !== 'payment' &&
           <ReportSelection title="Kategoriler" value={v('categories')} options={options?.categories ?? []} parents={options?.categoryParents} onChange={categories => set({ categories, category: undefined })}/>}
         {slug === 'matrix' && <>
           {v('dim') === 'payment' ? <>
@@ -316,7 +386,7 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
         {has('day') && <Day max={has('day2') ? options?.today : undefined} label="Gün" value={v('day') || (has('day2') ? comparisonDay('a') : '')} onChange={one('day')} />}
         {has('day2') && <Day max={options?.today} label="Karşılaştırılan gün" value={v('day2') || comparisonDay('b')} onChange={one('day2')} />}
         {has('until') && <TextField size="small" type="time" label="Bu saate kadar" value={v('until')} onChange={(e) => set({ until: e.target.value || undefined })} slotProps={{ inputLabel: { shrink: true } }} />}
-        {has('groupBy') && GROUP_BY[entry.slug] && (
+        {has('groupBy') && GROUP_BY[entry.slug] && !kindTabs && (
           <Pick label="Kırılım" value={v('groupBy') || GROUP_BY[entry.slug][0].value} onChange={(value) => set({ groupBy: entry.slug === 'days-side' && value === 'total' ? undefined : value })} options={GROUP_BY[entry.slug]} />
         )}
         {has('dim') && <Pick label="Satırlar" value={v('dim') || 'total'} onChange={dim => set(dim === 'payment'
@@ -332,6 +402,8 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
         {has('method') && <Pick label="Ödeme tipi" value={v('method')} onChange={one('method')} all="Hepsi" options={options?.methods ?? []} />}
         {has('payState') && <Pick label="Ödeme durumu" value={v('payState')} onChange={one('payState')} all="Hepsi" options={PAY_STATES} width={150} />}
         {has('staff') && <Pick label="Garson" value={v('staff')} onChange={one('staff')} all="Hepsi" options={options?.staff ?? []} />}
+        {has('staffs') && <MultiPick label="Personel" value={v('staffs')} options={options?.staff ?? []} onChange={(staffs) => set({ staffs, staff: undefined })} />}
+        {has('devices') && <MultiPick label="Cihazlar" value={v('devices')} options={text(options?.devices)} onChange={(devices) => set({ devices, device: undefined })} width={200} />}
         {v('dim') !== 'payment' && has('category') && <Pick label="Kategori" value={v('category')} onChange={one('category')} all="Hepsi" options={text(options?.categories)} />}
         {v('dim') !== 'payment' && has('products') && <ProductsPicker value={v('products')} onChange={(value) => set({ products: value })} />}
         {has('optionArchive') && (
@@ -346,7 +418,13 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
         {v('dim') !== 'payment' && has('minQty') && <TextFilter label="En az adet" type="number" value={v('minQty')} onCommit={one('minQty')} width={120} />}
         {has('q') && <Box data-tour="rapor-ara"><TextFilter label="Ara" value={v('q')} onCommit={one('q')} /></Box>}
       </Stack>
-      {has('range') && (
+      {kindTabs && (
+        <Tabs value={v('groupBy') || GROUP_BY[slug][0].value} onChange={(_, groupBy: string) => set({ groupBy: groupBy === GROUP_BY[slug][0].value ? undefined : groupBy })} aria-label="Seçim türü" sx={{ mt: 1 }}>
+          {GROUP_BY[slug].map((o) => <Tab key={o.value} value={o.value} label={o.label} />)}
+        </Tabs>
+      )}
+      <ActiveFilters params={params} set={set} options={options} branches={branches.data} />
+      {withRange && (
         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.25 }} role="group" aria-label="Hazır aralıklar">
           {presets.map((p) => (
             <Chip key={p.key} size="small" label={p.label} variant={v('from') === p.from && v('to') === p.to ? 'filled' : 'outlined'} color={v('from') === p.from && v('to') === p.to ? 'primary' : 'default'} onClick={() => set({ from: p.from, to: p.to })} />
@@ -366,7 +444,8 @@ function ReportCell({ col, row, previous }: { col: ReportCol; row: ReportRow; pr
   const value = row[col.key];
   const text = cellText(col.kind, value, row._kind);
   if (col.key === 'kitchen') return <Chip size="small" color={value === 'Gönderim bilgisi yok' ? 'default' : row.deleted ? 'warning' : 'success'} label={text}/>;
-  if (col.key === 'status') return <Chip size="small" label={text} color={value === 'Tamamlandı' ? 'success' : value === 'İptal' ? 'error' : 'default'}/>;
+  if (col.key === 'status') return <Chip size="small" label={text} color={value === 'Tamamlandı' ? 'success' : value === 'İptal' ? 'error' : value === 'Açık' ? 'warning' : 'default'}/>;
+  if (col.key === 'open' && row.table !== undefined) return Number(value) > 0 ? <Chip size="small" color="warning" label={`${text} açık`}/> : <>–</>;
   const delta = col.key === 'change' || col.key === 'diff' || col.key === 'qtyDiff' ? Number(value)
     : String(row.section).startsWith('Kategori') && col.key.startsWith('d_') && previous?.key.startsWith('d_')
       ? Number(value) - Number(row[previous.key]) : 0;
@@ -376,7 +455,7 @@ function ReportCell({ col, row, previous }: { col: ReportCol; row: ReportRow; pr
   </Box>;
 }
 
-function DataTable(props: { columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; label: string }) {
+function DataTable(props: { columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; onCell?(link: ReportLink): void; label: string }) {
   const ds = useDs();
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
   const rows = useMemo(() => (sort ? sortRows(props.rows, sort.key, sort.dir) : props.rows), [props.rows, sort]);
@@ -421,7 +500,12 @@ function DataTable(props: { columns: ReportCol[]; rows: ReportRow[]; totals?: Re
                   <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', ...(i === 0 ? { ...sticky, fontWeight: 500 } : {}) }}>
                     {col.key === 'receipt' && row._saleId && props.onRow && <IconButton size="small" className="no-print" aria-label={`Adisyon ayrıntısı • ${row.receipt}`}
                       onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); props.onRow!(row); }}><VisibilityIcon fontSize="small"/></IconButton>}
-                    <ReportCell row={row} col={col} previous={props.columns[i - 1]}/>
+                    {row._cells?.[col.key] && props.onCell ? (
+                      <Link component="button" type="button" underline="hover" aria-label={`${String(row[props.columns[0].key] ?? '')} · ${col.label} ayrıntısı`}
+                        onClick={(e: { stopPropagation(): void }) => { e.stopPropagation(); props.onCell!(row._cells![col.key]); }}>
+                        <ReportCell row={row} col={col} previous={props.columns[i - 1]}/>
+                      </Link>
+                    ) : <ReportCell row={row} col={col} previous={props.columns[i - 1]}/>}
                     {row[`pair_${col.key}`] !== undefined && <Typography display="block" variant="caption">{cellText(col.kind === 'money' ? 'number' : 'money',row[`pair_${col.key}`])}</Typography>}
                     {row[`share_${col.key}`] !== undefined && <Typography display="block" variant="caption">{cellText('percent',row[`share_${col.key}`])}</Typography>}
                   </TableCell>
@@ -483,16 +567,18 @@ export function SalesReportPage() {
     setParams(next, { replace: true });
   };
 
-  const open = (row: ReportRow) => {
-    if (row._saleId) return setSaleId(row._saleId);
-    if (!row._link) return;
+  const go = (link: ReportLink) => {
     const next = new URLSearchParams();
     for (const k of ['from', 'to', 'branchId']) {
       const value = params.get(k);
       if (value) next.set(k, value);
     }
-    for (const [k, value] of Object.entries(row._link.params)) next.set(k, value);
-    navigate(`${REPORTS_PATH}/${row._link.slug}?${next.toString()}`);
+    for (const [k, value] of Object.entries(link.params)) next.set(k, value);
+    navigate(`${REPORTS_PATH}/${link.slug}?${next.toString()}`);
+  };
+  const open = (row: ReportRow) => {
+    if (row._saleId) return setSaleId(row._saleId);
+    if (row._link) go(row._link);
   };
 
   if (catalog.isLoading) return <Loading />;
@@ -556,6 +642,7 @@ export function SalesReportPage() {
       )}
       {emptyDays && <Typography>Karşılaştırmak için gün seçin.</Typography>}
       {slug === 'ledger' && <LedgerActions qs={optionQs}/>}
+      {slug === 'matrix' && (!params.get('bucket') || params.get('bucket') === 'day') && params.get('dim') !== 'payment' && <DaySheets qs={qs} disabled={!data || data.rows.length === 0}/>}
       {slug === 'treats' && <Stack direction="row" sx={{ mb: 1 }}>
         <Button variant="contained">İkramlar</Button>
         <Button component={RouterLink} to={`/panel/satis-ekrani/odeme-raporlari?sekme=personel&bas=${params.get('from') ?? ''}&bit=${params.get('to') ?? ''}&sube=${params.get('branchId') ?? ''}`}>Personel tüketimi</Button>
@@ -590,19 +677,21 @@ export function SalesReportPage() {
           ) : (
             <>
               {chart && slug === 'matrix' && <MatrixChart title={entry.title} chart={chart}/>}
-              {chart && slug !== 'matrix' && (
+              {chart && slug !== 'matrix' && chart.stacked && <ReportComparison title={entry.title} {...chart}/>}
+              {chart && slug !== 'matrix' && !chart.stacked && (
                 <Stack spacing={2} sx={{ mb: 2.5 }} className="no-print">
                   {chart.series.slice(0, 3).map((s) => (
                     <BarChart
                       key={s.name}
                       title={s.name}
+                      total={cellText(chart.kind, s.values.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0))}
                       axis={(value) => cellText(chart.kind, Math.round(value))}
                       points={chart.labels.map((label, i) => ({ key: `${i}`, label: label.length > 12 ? `${label.slice(0, 11)}…` : label, value: s.values[i] ?? 0, title: label, detail: cellText(chart.kind, s.values[i] ?? 0) }))}
                     />
                   ))}
                 </Stack>
               )}
-              <ReportRows key={slug === 'matrix' ? qs : slug} data={data} open={open} />
+              <ReportRows key={slug === 'matrix' ? qs : slug} data={data} open={open} openCell={go} />
               {data.paged && data.count !== undefined && (
                 <TablePagination
                   className="no-print"
@@ -672,6 +761,30 @@ function LedgerActions({ qs }: { qs: string }) {
   </Stack>;
 }
 
+/** Zaman kırılımı: gün başına ayrı sayfalı Excel (ilk sayfa bütün günler, adet ve tutar yan yana). */
+function DaySheets({ qs, disabled }: { qs: string; disabled: boolean }) {
+  const { api } = useSession();
+  const [error, setError] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const file = await api.download(`/sales-reports/matrix/export?format=xlsx&sheets=day${qs ? `&${qs}` : ''}`, 'satis-matrix-gunluk.xlsx');
+      saveBlob(file.blob, file.filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} className="no-print" alignItems="center">
+    <Button size="small" variant="outlined" disabled={busy || disabled} onClick={download}>Excel · gün başına sayfa</Button>
+    <Typography variant="caption" color="text.secondary">Tek sayfalık Excel için yukarıdaki dışa aktarma düğmesini kullanın.</Typography>
+    <ErrorAlert error={error}/>
+  </Stack>;
+}
+
 function MatrixChart({ title, chart }: { title: string; chart: NonNullable<SalesReport['chart']> }) {
   const [search, setSearch] = useState('');
   if (chart.series.length <= 20) return <ReportComparison title={title} {...chart}/>;
@@ -686,7 +799,7 @@ function MatrixChart({ title, chart }: { title: string; chart: NonNullable<Sales
   </>;
 }
 
-function ReportRows({ data, open }: { data: SalesReport; open(r: ReportRow): void }) {
+function ReportRows({ data, open, openCell }: { data: SalesReport; open(r: ReportRow): void; openCell(link: ReportLink): void }) {
   const [expanded, setExpanded] = useState({ open: true, version: 0 });
   const expand = (open: boolean) => setExpanded(prev => ({ open, version: prev.version + 1 }));
   const [day, setDay] = useState('');
@@ -701,7 +814,7 @@ function ReportRows({ data, open }: { data: SalesReport; open(r: ReportRow): voi
       <DataTable columns={columns} rows={data.rows} totals={data.totals} label={data.title}/>
     </>;
   }
-  if (data.slug !== 'tables') return <DataTable columns={data.columns} rows={data.rows} totals={data.totals} onRow={open} label={data.title}/>;
+  if (data.slug !== 'tables') return <DataTable columns={data.columns} rows={data.rows} totals={data.totals} onRow={open} onCell={openCell} label={data.title}/>;
   const groups = new Map<string, ReportRow[]>();
   for (const row of data.rows) {
     const key = [row.branch, row.section || 'Bölümsüz'].filter(Boolean).join(' / ');
