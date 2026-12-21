@@ -12,6 +12,7 @@ import { type InvoiceKind, LEDGER_READERS, type LedgerTag, type Party, type Part
 import { canAny } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 import { useSharedBranch } from '../../../lib/sharedBranch';
+import { t as translate } from '../../../i18n';
 
 /** Kişinin cari ve fatura ekranlarında kullanabildiği şubeler; seçim ekranlar arasında korunur. */
 export function useLedgerBranches() {
@@ -46,7 +47,7 @@ export type LedgerBranch = ReturnType<typeof useLedgerBranches>['branches'][numb
 export function BusinessSelect({ businesses, value, onChange }: { businesses: { id: string; name: string }[]; value: string | undefined; onChange(id: string): void }) {
   if (businesses.length < 2) return null;
   return (
-    <TextField select size="small" label="İşletme" value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 200 }}>
+    <TextField select size="small" label={translate('İşletme')} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 200 }}>
       {businesses.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {b.name}
@@ -61,7 +62,7 @@ export function TagChip({ tag, onDelete }: { tag: LedgerTag; onDelete?: () => vo
   return (
     <Chip
       size="small"
-      label={tag.archived ? `${tag.name} (arşivli)` : tag.name}
+      label={tag.archived ? translate('{name} (arşivli)', { name: tag.name }) : tag.name}
       onDelete={onDelete}
       sx={(theme) => {
         const dark = theme.palette.mode === 'dark';
@@ -110,14 +111,14 @@ export function TagPicker(props: {
       onChange={(_, v) => props.onChange(v.slice(0, 10))}
       getOptionLabel={(t) => t.name}
       isOptionEqualToValue={(a, b) => a.id === b.id}
-      noOptionsText={tags.data ? 'Etiket yok. Etiketler ekranından ekleyebilirsiniz.' : 'Yükleniyor…'}
+      noOptionsText={tags.data ? translate('Etiket yok. Etiketler ekranından ekleyebilirsiniz.') : translate('Yükleniyor…')}
       renderTags={(value, getTagProps) =>
         value.map((t, i) => {
           const { key, onDelete } = getTagProps({ index: i });
           return <TagChip key={key} tag={t} onDelete={() => onDelete(null)} />;
         })
       }
-      renderInput={(params) => <TextField {...params} label={props.label ?? 'Etiketler'} />}
+      renderInput={(params) => <TextField {...params} label={props.label ?? translate('Etiketler')} />}
     />
   );
 }
@@ -128,12 +129,12 @@ export function TagFilter({ businessId, value, onChange }: { businessId: string 
   const items = tags.data?.items ?? [];
   if (!businessId || items.length === 0) return null;
   return (
-    <TextField select size="small" label="Etiket" value={items.some((t) => t.id === value) ? value : ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 150 }}>
-      <MenuItem value="">Bütün etiketler</MenuItem>
+    <TextField select size="small" label={translate('Etiket')} value={items.some((t) => t.id === value) ? value : ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 150 }}>
+      <MenuItem value="">{translate('Bütün etiketler')}</MenuItem>
       {items.map((t) => (
         <MenuItem key={t.id} value={t.id}>
           {t.name}
-          {t.archived ? ' (arşivli)' : ''}
+          {t.archived ? ` (${translate('arşivli')})` : ''}
         </MenuItem>
       ))}
     </TextField>
@@ -166,7 +167,7 @@ export function PartySelect(props: {
       onChange={(_, v) => props.onChange(v)}
       getOptionLabel={(p) => p.name}
       isOptionEqualToValue={(a, b) => a.id === b.id}
-      noOptionsText={list.data ? 'Cari kart bulunamadı.' : 'Yükleniyor…'}
+      noOptionsText={list.data ? translate('Cari kart bulunamadı.') : translate('Yükleniyor…')}
       sx={props.sx}
       renderInput={(params) => <TextField {...params} label={props.label} required={props.required} />}
     />
@@ -198,7 +199,7 @@ export function SupplierField(props: {
       inputValue={props.supplierName}
       onInputChange={(_, v) => props.onChange({ supplierId: options.find((p) => key(p.name) === key(v))?.id ?? null, supplierName: v })}
       renderInput={(params) => (
-        <TextField {...params} label={props.label} helperText={props.supplierId ? 'Tedarikçi kartına bağlı' : undefined} slotProps={{ htmlInput: { ...params.inputProps, maxLength: 120 } }} />
+        <TextField {...params} label={props.label} helperText={props.supplierId ? translate('Tedarikçi kartına bağlı') : undefined} slotProps={{ htmlInput: { ...params.inputProps, maxLength: 120 } }} />
       )}
     />
   );
@@ -226,7 +227,7 @@ export function ReasonDialog(props: {
         <DialogContentText sx={{ mb: 2 }}>{props.text}</DialogContentText>
         <TextField
           size="small"
-          label="Gerekçe"
+          label={translate('Gerekçe')}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           required
@@ -234,12 +235,12 @@ export function ReasonDialog(props: {
           multiline
           minRows={2}
           autoFocus
-          helperText="En az 3 karakter. Gerekçe kayıt altına alınır."
+          helperText={translate('En az 3 karakter. Gerekçe kayıt altına alınır.')}
           slotProps={{ htmlInput: { maxLength: 300 } }}
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={props.danger ? 'error' : 'primary'} disabled={!ok || props.busy} onClick={() => props.onConfirm(reason.trim())}>
           {props.confirmLabel}
         </Button>
@@ -251,7 +252,7 @@ export function ReasonDialog(props: {
 /** Sayıların hizalı durduğu tablo hücresi biçimi. */
 export const NUM = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
-export function PrintButton({ label = 'Yazdır' }: { label?: string }) {
+export function PrintButton({ label = translate('Yazdır') }: { label?: string }) {
   return (
     <Box sx={{ displayPrint: 'none' }}>
       <Button size="small" variant="outlined" onClick={() => window.print()}>
@@ -280,8 +281,8 @@ export function DocumentPdfButton({ invoiceId, documentNo, label = 'PDF indir' }
   };
   return (
     <Box sx={{ displayPrint: 'none' }}>
-      <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy} onClick={() => void run()} aria-label={`${documentNo} belgesinin PDF'ini indir`}>
-        {busy ? 'Hazırlanıyor…' : label}
+      <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy} onClick={() => void run()} aria-label={translate('{documentNo} belgesinin PDF\'ini indir', { documentNo })}>
+        {busy ? translate('Hazırlanıyor…') : label}
       </Button>
       <ErrorAlert error={error} />
     </Box>
@@ -308,39 +309,39 @@ export function MoveBranchDialog(props: {
   const ok = !!branchId && reason.trim().length >= 3;
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="move-branch-title">
-      <DialogTitle id="move-branch-title">Belge başka şubeye taşınsın mı?</DialogTitle>
+      <DialogTitle id="move-branch-title">{translate('Belge başka şubeye taşınsın mı?')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
         <DialogContentText sx={{ mb: 2 }}>
-          Belge şu an {props.branchName} şubesinde. Onaylanmadığı için hiçbir bakiyeyi, gideri ya da stoğu etkilememişti; taşıma kayıt altına alınır.
+          {translate('Belge şu an {sube} şubesinde. Onaylanmadığı için hiçbir bakiyeyi, gideri ya da stoğu etkilememişti; taşıma kayıt altına alınır.', { sube: props.branchName })}
         </DialogContentText>
         <Stack spacing={2}>
-          <TextField select size="small" label="Hedef şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
+          <TextField select size="small" label={translate('Hedef şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
             {props.targets.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>
-          {props.hasWarehouse && <Alert severity="info">Seçili stok deposu hedef şubeye ait değilse temizlenir; onayda hedef şubenin satış deposu kullanılır.</Alert>}
+          {props.hasWarehouse && <Alert severity="info">{translate('Seçili stok deposu hedef şubeye ait değilse temizlenir; onayda hedef şubenin satış deposu kullanılır.')}</Alert>}
           <TextField
             size="small"
-            label="Gerekçe"
+            label={translate('Gerekçe')}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             required
             fullWidth
             multiline
             minRows={2}
-            helperText="En az 3 karakter. Gerekçe kayıt altına alınır."
+            helperText={translate('En az 3 karakter. Gerekçe kayıt altına alınır.')}
             slotProps={{ htmlInput: { maxLength: 300 } }}
           />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || props.busy} onClick={() => props.onConfirm({ branchId, reason: reason.trim() })}>
-          Şubeye taşı
+          {translate('Şubeye taşı')}
         </Button>
       </DialogActions>
     </Dialog>

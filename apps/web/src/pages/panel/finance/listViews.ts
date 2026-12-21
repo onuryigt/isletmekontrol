@@ -5,6 +5,7 @@
  * aynı kuralları kullanır.
  */
 import type { InvoiceKind, Party, PartyRole } from '../../../lib/ledger';
+import { t as translate } from '../../../i18n';
 
 /** Bağlantıdaki `tur` değerleri: kısa Türkçe adlar da, sunucu anahtarları da kabul edilir. */
 const KIND_ALIASES: Record<string, InvoiceKind> = {
@@ -29,17 +30,17 @@ export function kindFromParam(raw: string | null): InvoiceKind | '' {
 export function invoiceListCopy(kind: InvoiceKind | ''): { title: string; subtitle: string } {
   switch (kind) {
     case 'SALES':
-      return { title: 'Satış faturaları', subtitle: 'Müşteri işletmelere ve şubelere kesilen gelir faturaları. Onaylanınca alacak bakiyesine yazılır.' };
+      return { title: translate('Satış faturaları'), subtitle: translate('Müşteri işletmelere ve şubelere kesilen gelir faturaları. Onaylanınca alacak bakiyesine yazılır.') };
     case 'PURCHASE':
-      return { title: 'Alış faturaları', subtitle: 'Tedarikçilerden gelen gider faturaları. Onaylanınca borç bakiyesine ve stoğa yazılır.' };
+      return { title: translate('Alış faturaları'), subtitle: translate('Tedarikçilerden gelen gider faturaları. Onaylanınca borç bakiyesine ve stoğa yazılır.') };
     case 'PAYMENT':
-      return { title: 'Ödemeler', subtitle: 'Tedarikçilere yapılan ödemeler. Onaylanınca borç bakiyesinden düşer.' };
+      return { title: translate('Ödemeler'), subtitle: translate('Tedarikçilere yapılan ödemeler. Onaylanınca borç bakiyesinden düşer.') };
     case 'COLLECTION':
-      return { title: 'Tahsilatlar', subtitle: 'Müşteri işletmelerden alınan tahsilatlar. Onaylanınca alacak bakiyesinden düşer.' };
+      return { title: translate('Tahsilatlar'), subtitle: translate('Müşteri işletmelerden alınan tahsilatlar. Onaylanınca alacak bakiyesinden düşer.') };
     case 'DISPATCH':
-      return { title: 'İrsaliyeler', subtitle: 'Mal teslim belgeleri. Cari bakiyeyi etkilemez.' };
+      return { title: translate('İrsaliyeler'), subtitle: translate('Mal teslim belgeleri. Cari bakiyeyi etkilemez.') };
     default:
-      return { title: 'Faturalar', subtitle: 'Gelir ve gider faturaları, irsaliyeler, ödemeler ve tahsilatlar. Belge onaylanınca cari bakiyeyi etkiler.' };
+      return { title: translate('Faturalar'), subtitle: translate('Gelir ve gider faturaları, irsaliyeler, ödemeler ve tahsilatlar. Belge onaylanınca cari bakiyeyi etkiler.') };
   }
 }
 
