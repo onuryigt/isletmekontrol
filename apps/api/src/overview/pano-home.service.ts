@@ -23,13 +23,13 @@ import { LEDGER_READERS } from '../finance/ledger-common';
 import { isModuleEnabled } from '../modules/module-state';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { dayStartIn } from '../reports/period';
-import { recipeCost } from '../stock/stock-calc';
+import { CostLookup, recipeCost } from '../stock/stock-calc';
 import { visibleBranches } from '../stock/stock-common';
 import { loadRecipeData, RecipeData, toShape } from '../stock/stock-recipe-data';
 import { dayIn } from '../workforce/dates';
 import { clockText } from '../workforce/leave-terms';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
-import { nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
+import { costOnDay, groupCostHistory, nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
 import { addDays, fromDay, mondayOf, PeriodPreset, resolvePeriod } from './period-range';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -103,21 +103,51 @@ export class PanoHomeService {
       const costOf = new Map<string, UnitCost>();
       const businesses = [...new Set(branches.map((b) => b.businessId))];
       if (costAvailable) for (const id of businesses) recipes.set(id, await loadRecipeData(tx, id));
-      const unitCost = (businessId: string, key: string | null): UnitCost => {
+      // Hareketin günündeki maliyet: kartın maliyet geçmişinden (giriş, fatura,
+      // transfer, elle) o güne kadarki son kayıt; geçmişi olmayan kart bugünkü
+      // maliyetiyle sayılır. Reçetenin kendisi bugünkü hâlidir.
+      const history = costAvailable
+        ? groupCostHistory(
+            (
+              await tx.stockCostRecord.findMany({
+                where: { businessId: { in: businesses }, status: 'ACTIVE', effectiveDate: { lte: fromDay(p.to) } },
+                select: { productId: true, effectiveDate: true, unitCost: true, previousCost: true },
+                orderBy: [{ effectiveDate: 'asc' }, { createdAt: 'asc' }],
+              })
+            ).map((r) => ({ productId: r.productId, day: iso(r.effectiveDate), unitCost: Number(r.unitCost), previousCost: r.previousCost === null ? null : Number(r.previousCost) })),
+          )
+        : new Map();
+      const lookups = new Map<string, CostLookup>();
+      const lookupOn = (data: RecipeData, businessId: string, day: string | null): CostLookup => {
+        if (!day) return data.lookup;
+        const lk = `${businessId}:${day}`;
+        let out = lookups.get(lk);
+        if (!out) {
+          out = (id) => {
+            const info = data.lookup(id);
+            if (!info) return info;
+            const dated = costOnDay(history.get(id), day);
+            return dated === undefined ? info : { ...info, unitCost: dated === null ? null : new Prisma.Decimal(dated) };
+          };
+          lookups.set(lk, out);
+        }
+        return out;
+      };
+      const unitCost = (businessId: string, key: string | null, day: string | null = null): UnitCost => {
         if (!costAvailable || !key) return null;
-        const ck = `${businessId}:${key}`;
+        const ck = `${businessId}:${key}:${day ?? ''}`;
         if (costOf.has(ck)) return costOf.get(ck)!;
         const data = recipes.get(businessId);
         let out: UnitCost = null;
         const recipe = data?.menuByKey.get(key);
         if (recipe?.ignored) out = 'ignored';
         else if (data && recipe && recipe.lines.length) {
-          const c = recipeCost(toShape(recipe), data.lookup);
+          const c = recipeCost(toShape(recipe), lookupOn(data, businessId, day));
           out = c.incomplete ? null : c.cost;
         } else if (data) {
           const opt = data.optionsByKey.get(key)?.[0];
           if (opt) {
-            const c = recipeCost(toShape(opt.recipe), data.lookup);
+            const c = recipeCost(toShape(opt.recipe), lookupOn(data, businessId, day));
             out = c.optionCosts[opt.optionId] ?? null;
           }
         }
@@ -133,10 +163,10 @@ export class PanoHomeService {
           if (end > now) end = now;
           return Prisma.sql`(${b.id}::uuid, (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`;
         });
-        const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; qty: number; list: number; revenue: number }[]>(Prisma.sql`
+        const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; list: number; revenue: number }[]>(Prisma.sql`
           WITH w(branch_id, ws, we) AS (VALUES ${Prisma.join(values)}),
           x AS (
-            SELECT s.business_id, i.product_key AS key, i.name,
+            SELECT s.business_id, i.product_key AS key, i.name, COALESCE(s.business_date, s.sold_at::date)::text AS day,
               CASE WHEN NOT i.treat THEN 'sale' WHEN i.discount_name = ${STAFF_DISCOUNT_NAME} THEN 'staff' ELSE 'treat' END AS kind,
               CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END AS sign, i.quantity,
               COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int) AS list,
@@ -144,9 +174,9 @@ export class PanoHomeService {
             FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
             JOIN sale_items i ON i.sale_id = s.id
           )
-          SELECT business_id, key, MAX(name) AS name, kind,
+          SELECT business_id, key, MAX(name) AS name, kind, day,
             SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
-          FROM x GROUP BY business_id, key, kind, CASE WHEN key IS NULL THEN name END`);
+          FROM x GROUP BY business_id, key, kind, day, CASE WHEN key IS NULL THEN name END`);
         for (const r of rows) {
           groups[r.kind].push({
             key: `${r.business_id}:${r.key ?? `ad:${r.name}`}`,
@@ -154,7 +184,7 @@ export class PanoHomeService {
             quantity: num(r.qty),
             value: num(r.list),
             revenue: num(r.revenue),
-            unitCost: unitCost(r.business_id, r.key),
+            unitCost: unitCost(r.business_id, r.key, r.day),
           });
         }
       }
