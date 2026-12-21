@@ -23,7 +23,8 @@ import { useDebounced } from '../../lib/useDebounced';
 import { readRecent } from '../../lib/navMenu';
 import { settingsPaletteEntries } from '../../pages/panel/settings/settingsIndex';
 import { modKey, PALETTE_EVENT, startTour } from './events';
-import { t } from '../../i18n';
+import { tourTitle } from './tourText';
+import { t, useLanguage } from '../../i18n';
 
 interface Row {
   id: string;
@@ -36,6 +37,9 @@ interface Row {
 
 export function CommandPalette({ groups, access, recentScope }: { groups: ShellNavGroup[]; access: MyAccess | undefined; recentScope?: string }) {
   const ds = useDs();
+  // Sağdan sola düzende yön gösteren ok aynalanır (dil değişince kabuk yeniden kurulur).
+  const { dir } = useLanguage();
+  const flip = dir === 'rtl' ? { transform: 'scaleX(-1)' } : undefined;
   const navigate = useNavigate();
   const { pathname, search: locSearch } = useLocation();
   const [open, setOpen] = useState(false);
@@ -98,15 +102,15 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
       for (const g of order) {
         for (const p of pageHits) {
           if (p.group !== g) continue;
-          out.push({ id: `p:${p.to}`, section: g, title: p.label, subtitle: p.desc ?? (p.section ? `${p.group} › ${p.section}` : p.group), icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+          out.push({ id: `p:${p.to}`, section: g, title: p.label, subtitle: p.desc ?? (p.section ? `${p.group} › ${p.section}` : p.group), icon: <SubdirectoryArrowRightIcon fontSize="small" sx={flip} />, run: () => go(p.to) });
         }
       }
     } else {
       const pageSection = recent.length ? t('Son açılanlar') : t('Sık kullanılanlar');
-      for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+      for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" sx={flip} />, run: () => go(p.to) });
     }
     const settingHits = term ? searchPages(settings, term, 5) : [];
-    for (const p of settingHits) out.push({ id: `s:${p.id}`, section: 'Ayarlar', title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
+    for (const p of settingHits) out.push({ id: `s:${p.id}`, section: t('Ayarlar'), title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
     if (term.length >= 2 && records.data && records.data.q === debounced.trim()) {
       for (const g of records.data.groups) {
         for (const h of g.items) {
@@ -116,10 +120,10 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
     }
     const tour = pageTourFor(access, pathname + locSearch, groups);
     const actions: Row[] = [
-      ...(tour ? [{ id: 'a:tour', section: 'Eylemler', title: t('Bu sayfanın turunu başlat: {title}', { title: tour.title }), icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
-      { id: 'a:guides', section: 'Eylemler', title: t('Rehberler'), subtitle: t('Bütün turlar ve kurulum adımları'), icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
-      { id: 'a:news', section: 'Eylemler', title: t('Yenilikler'), icon: <ArticleIcon fontSize="small" />, run: () => go('/panel/yenilikler') },
-      { id: 'a:help', section: 'Eylemler', title: t('Yardım'), icon: <HelpIcon fontSize="small" />, run: () => go('/panel/yardim') },
+      ...(tour ? [{ id: 'a:tour', section: t('Eylemler'), title: t('Bu sayfanın turunu başlat: {title}', { title: tourTitle(tour) }), icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
+      { id: 'a:guides', section: t('Eylemler'), title: t('Rehberler'), subtitle: t('Bütün turlar ve kurulum adımları'), icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
+      { id: 'a:news', section: t('Eylemler'), title: t('Yenilikler'), icon: <ArticleIcon fontSize="small" />, run: () => go('/panel/yenilikler') },
+      { id: 'a:help', section: t('Eylemler'), title: t('Yardım'), icon: <HelpIcon fontSize="small" />, run: () => go('/panel/yardim') },
     ];
     for (const a of actions) if (!term || searchPages([{ to: a.id, label: a.title, group: 'Eylemler', keywords: 'tur rehber yardım yenilik destek', setting: false }], term, 1).length) out.push(a);
     return out;

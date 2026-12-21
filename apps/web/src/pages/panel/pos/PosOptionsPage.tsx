@@ -62,11 +62,12 @@ import { draggingSx, useSortable } from './Sortable';
 import { StockOptionDialog } from './StockOptionDialog';
 import { alphabeticalOrder, GROUP_TAB_PARAM, groupTabFromParam, NAME_SORT_PARAM, type NameSort, nameSortFromParam, optionGroupPath, setSlotPath, sortByName, sourceBadgeLabel } from '../../../lib/posOptionPages';
 import { CopyNameDialog, NameSortLabel, pauseImpact, touchSx, usePauseSlot } from './optionShared';
+import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
-  { value: 'gruplar', label: 'Seçim grupları' },
-  { value: 'bolumler', label: 'Menü bölümleri' },
-  { value: 'notlar', label: 'Hazır notlar' },
+  { value: 'gruplar', label: tx('Seçim grupları') },
+  { value: 'bolumler', label: tx('Menü bölümleri') },
+  { value: 'notlar', label: tx('Hazır notlar') },
 ] as const;
 type TabValue = (typeof TABS)[number]['value'];
 
@@ -98,8 +99,8 @@ export function PosOptionsPage() {
   return (
     <>
       <PageHeader
-        title="Seçenekler"
-        subtitle="Ürünlerde sorulan seçimler (boy, süt, pişme, ekstralar), set menülerin bölümleri ve adisyona tek dokunuşla eklenen notlar."
+        title={translate('Seçenekler')}
+        subtitle={translate('Ürünlerde sorulan seçimler (boy, süt, pişme, ekstralar), set menülerin bölümleri ve adisyona tek dokunuşla eklenen notlar.')}
       />
       {units.businesses.length === 0 ? (
         <NoUnits />
@@ -112,10 +113,10 @@ export function PosOptionsPage() {
           {menu.isPending ? (
             <Loading />
           ) : !data ? null : !data.canEditCatalog ? (
-            <Alert severity="info">Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.</Alert>
+            <Alert severity="info">{translate('Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.')}</Alert>
           ) : (
             <>
-              <Tabs data-tour="menu-secenek-sekmeler" value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label="Seçenek türleri" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Tabs data-tour="menu-secenek-sekmeler" value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label={translate('Seçenek türleri')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {TABS.map((t) => (
                   <Tab key={t.value} value={t.value} label={t.label} id={`pos-opt-tab-${t.value}`} aria-controls={`pos-opt-panel-${t.value}`} />
                 ))}
@@ -161,18 +162,19 @@ function useListParams() {
 }
 
 /** "3 ürün" yazısı; üstüne gelince ya da odaklanınca adlar görünür. */
-function UsedBy({ names, empty, unit }: { names: string[]; empty: string; unit: string }) {
+function UsedBy({ names, empty, unit }: { names: string[]; empty: string; unit: 'product' | 'menu' }) {
   if (names.length === 0)
     return (
       <Typography variant="body2" color="text.secondary">
         {empty}
       </Typography>
     );
-  const list = names.slice(0, 12).join(', ') + (names.length > 12 ? ` ve ${names.length - 12} tane daha` : '');
+  const list = names.slice(0, 12).join(', ') + (names.length > 12 ? translate(' ve {adet} tane daha', { adet: names.length - 12 }) : '');
+  const count = unit === 'product' ? translate('{adet} ürün', { adet: names.length }) : translate('{adet} menü', { adet: names.length });
   return (
     <Tooltip title={list}>
-      <Box component="span" tabIndex={0} aria-label={`${names.length} ${unit}: ${list}`} sx={{ textDecoration: 'underline dotted', cursor: 'help', borderRadius: 0.5, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-        {names.length} {unit}
+      <Box component="span" tabIndex={0} aria-label={`${count}: ${list}`} sx={{ textDecoration: 'underline dotted', cursor: 'help', borderRadius: 0.5, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+        {count}
       </Box>
     </Tooltip>
   );
@@ -202,16 +204,16 @@ function ListToolbar({
   const { includeActive, setIncludeActive } = useListParams();
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
-      <TextField size="small" label="Ara" placeholder={placeholder} value={search} onChange={(e) => onSearch(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { type: 'search' } }} />
-      <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onShowArchived(e.target.checked)} />} label="Arşivdekileri göster" sx={{ minHeight: 44 }} />
+      <TextField size="small" label={translate('Ara')} placeholder={placeholder} value={search} onChange={(e) => onSearch(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { type: 'search' } }} />
+      <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onShowArchived(e.target.checked)} />} label={translate('Arşivdekileri göster')} sx={{ minHeight: 44 }} />
       {showArchived && (
-        <FormControlLabel control={<Checkbox checked={includeActive} onChange={(e) => setIncludeActive(e.target.checked)} />} label="Etkinleri de göster" sx={{ minHeight: 44 }} />
+        <FormControlLabel control={<Checkbox checked={includeActive} onChange={(e) => setIncludeActive(e.target.checked)} />} label={translate('Etkinleri de göster')} sx={{ minHeight: 44 }} />
       )}
       {narrow && nameSort && onNameSort && (
-        <TextField select size="small" label="Sıralama" value={nameSort} onChange={(e) => onNameSort(e.target.value as NameSort)} sx={{ minWidth: 200 }}>
-          <MenuItem value="manual">Elle sıra</MenuItem>
-          <MenuItem value="asc">Ada göre A→Z</MenuItem>
-          <MenuItem value="desc">Ada göre Z→A</MenuItem>
+        <TextField select size="small" label={translate('Sıralama')} value={nameSort} onChange={(e) => onNameSort(e.target.value as NameSort)} sx={{ minWidth: 200 }}>
+          <MenuItem value="manual">{translate('Elle sıra')}</MenuItem>
+          <MenuItem value="asc">{translate('Ada göre A→Z')}</MenuItem>
+          <MenuItem value="desc">{translate('Ada göre Z→A')}</MenuItem>
         </TextField>
       )}
       {children}
@@ -224,16 +226,16 @@ const visuallyHidden = srOnly;
 // ---- Seçim grupları ----
 
 const GROUP_TABS: { value: 'all' | GroupTab; label: string }[] = [
-  { value: 'all', label: 'Tümü' },
-  { value: 'required', label: 'Zorunlu' },
-  { value: 'optional', label: 'İsteğe bağlı' },
-  { value: 'portion', label: 'Porsiyon' },
+  { value: 'all', label: tx('Tümü') },
+  { value: 'required', label: tx('Zorunlu') },
+  { value: 'optional', label: tx('İsteğe bağlı') },
+  { value: 'portion', label: tx('Porsiyon') },
 ];
 
 const BOY_TEMPLATE: GroupTemplate = {
   kind: 'PORTION',
   name: 'Boy',
-  prompt: 'Hangi boy olsun?',
+  prompt: 'Hangi boy olsun?', // i18n-ignore örnek grubun kaydedilen soru metni (veri)
   options: [
     { name: 'Küçük', priceDelta: -1000, isDefault: false },
     { name: 'Orta', priceDelta: 0, isDefault: true },
@@ -251,7 +253,7 @@ function OptionPreview({ g }: { g: OptionGroupAdmin }) {
   return (
     <Box>
       <Typography variant="body2" fontWeight={600}>
-        {g.options.length} seçenek
+        {translate('{adet} seçenek', { adet: g.options.length })}
       </Typography>
       <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
         {shown.map((o, i) => (
@@ -259,8 +261,8 @@ function OptionPreview({ g }: { g: OptionGroupAdmin }) {
             {i > 0 ? ', ' : ''}
             {o.name}
             {o.priceDelta ? ` ${deltaText(o.priceDelta)}` : ''}
-            {o.isDefault ? ' (varsayılan)' : ''}
-            {!o.active ? ' (tükendi)' : ''}
+            {o.isDefault ? translate(' (varsayılan)') : ''}
+            {!o.active ? translate(' (tükendi)') : ''}
           </Box>
         ))}
         {g.options.length > shown.length ? ` ve ${g.options.length - shown.length} tane daha` : ''}
@@ -304,35 +306,35 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   });
 
   const doArchive = (g: OptionGroupAdmin, archived: boolean) =>
-    archive.mutate({ id: g.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? `"${g.name}" arşivlendi.` : `"${g.name}" arşivden geri alındı.`); } });
+    archive.mutate({ id: g.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? translate('"{ad}" arşivlendi.', { ad: g.name }) : translate('"{ad}" arşivden geri alındı.', { ad: g.name })); } });
   const actions = (g: OptionGroupAdmin) => (
     <Stack direction="row" spacing={0.5} useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} sx={{ flexWrap: { xs: 'wrap', lg: 'nowrap' } }}>
       {!g.archived && (
-        <Button size="small" onClick={() => setEditing(g)} aria-label={`${g.name} grubunu düzenle`} sx={touchSx}>
-          Düzenle
+        <Button size="small" onClick={() => setEditing(g)} aria-label={translate('{ad} grubunu düzenle', { ad: g.name })} sx={touchSx}>
+          {translate('Düzenle')}
         </Button>
       )}
-      <Button size="small" onClick={() => setCopying(g)} aria-label={`${g.name} grubunu kopyala`} sx={touchSx}>
-        Kopyala
+      <Button size="small" onClick={() => setCopying(g)} aria-label={translate('{ad} grubunu kopyala', { ad: g.name })} sx={touchSx}>
+        {translate('Kopyala')}
       </Button>
       {g.archived ? (
-        <Button size="small" disabled={archive.isPending} onClick={() => doArchive(g, false)} aria-label={`${g.name} grubunu arşivden geri al`} sx={touchSx}>
-          Geri al
+        <Button size="small" disabled={archive.isPending} onClick={() => doArchive(g, false)} aria-label={translate('{ad} grubunu arşivden geri al', { ad: g.name })} sx={touchSx}>
+          {translate('Geri al')}
         </Button>
       ) : (
-        <Button size="small" color="error" disabled={archive.isPending} onClick={() => (g.items.length ? setArchiving(g) : doArchive(g, true))} aria-label={`${g.name} grubunu arşivle`} sx={touchSx}>
-          Arşivle
+        <Button size="small" color="error" disabled={archive.isPending} onClick={() => (g.items.length ? setArchiving(g) : doArchive(g, true))} aria-label={translate('{ad} grubunu arşivle', { ad: g.name })} sx={touchSx}>
+          {translate('Arşivle')}
         </Button>
       )}
     </Stack>
   );
   const nameCell = (g: OptionGroupAdmin) => (
     <Box sx={{ minWidth: 0 }}>
-      <Link component={RouterLink} to={optionGroupPath(g.id)} variant="body2" fontWeight={600} underline="hover" sx={{ display: 'inline-block', py: 0.25 }} aria-label={`${g.name} grubunun ayrıntısı`}>
+      <Link component={RouterLink} to={optionGroupPath(g.id)} variant="body2" fontWeight={600} underline="hover" sx={{ display: 'inline-block', py: 0.25 }} aria-label={translate('{ad} grubunun ayrıntısı', { ad: g.name })}>
         {g.name}
       </Link>
-      {g.archived && <StatusBadge status="locked" label="Arşivde" />}
-      {g.paused && !g.archived && <StatusBadge status="behind" label="Geçici kapalı" />}
+      {g.archived && <StatusBadge status="locked" label={translate('Arşivde')} />}
+      {g.paused && !g.archived && <StatusBadge status="behind" label={translate('Geçici kapalı')} />}
       {g.sourceCategoryId && <StatusBadge status="info" label={sourceBadgeLabel(menu.categories, g.sourceCategoryId)} />}
       {g.prompt && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
@@ -344,15 +346,15 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
 
   return (
     <SectionCard
-      title="Seçim grupları"
-      subtitle="Ürün dokununca satış ekranında sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez; sıra, ürünün sorulma sırası için varsayılandır."
+      title={translate('Seçim grupları')}
+      subtitle={translate('Ürün dokununca satış ekranında sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez; sıra, ürünün sorulma sırası için varsayılandır.')}
       action={
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           <Button variant="outlined" size="small" startIcon={<Inventory2OutlinedIcon />} onClick={() => setFromStock(true)} disabled={q.isPending} sx={touchSx}>
-            Stok kartından ekle
+            {translate('Stok kartından ekle')}
           </Button>
           <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
-            Seçim grubu ekle
+            {translate('Seçim grubu ekle')}
           </Button>
         </Stack>
       }
@@ -368,34 +370,34 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         <Loading rows={3} />
       ) : all.length === 0 && !q.isError ? (
         <EmptyState
-          title="Henüz seçim grubu yok"
-          text="Seçim grubu, ürün satılırken sorulan sorudur: Boy (küçük, orta, büyük), Pişme derecesi, Süt (tam yağlı, laktozsuz, yulaf), Ekstralar (ekstra peynir +15 ₺). Bir kez kurun, istediğiniz ürünlere bağlayın."
+          title={translate('Henüz seçim grubu yok')}
+          text={translate('Seçim grubu, ürün satılırken sorulan sorudur: Boy (küçük, orta, büyük), Pişme derecesi, Süt (tam yağlı, laktozsuz, yulaf), Ekstralar (ekstra peynir +15 ₺). Bir kez kurun, istediğiniz ürünlere bağlayın.')}
           action={
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center">
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
-                İlk grubu ekle
+                {translate('İlk grubu ekle')}
               </Button>
               <Button variant="outlined" onClick={() => setEditing(BOY_TEMPLATE)}>
-                Örnek "Boy" grubuyla başla
+                {translate('Örnek "Boy" grubuyla başla')}
               </Button>
             </Stack>
           }
         />
       ) : (
         <>
-          <Tabs data-tour="menu-secenek-grup-turu" value={filter} onChange={(_, v: 'all' | GroupTab) => setFilter(v)} aria-label="Grup türü" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1.5, minHeight: 44, '& .MuiTab-root': { minHeight: 44 } }}>
+          <Tabs data-tour="menu-secenek-grup-turu" value={filter} onChange={(_, v: 'all' | GroupTab) => setFilter(v)} aria-label={translate('Grup türü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1.5, minHeight: 44, '& .MuiTab-root': { minHeight: 44 } }}>
             {GROUP_TABS.map((t) => (
-              <Tab key={t.value} value={t.value} label={`${t.label} (${count(t.value)})`} />
+              <Tab key={t.value} value={t.value} label={`${translate(t.label)} (${count(t.value)})`} />
             ))}
           </Tabs>
-          <ListToolbar search={search} onSearch={setSearch} placeholder="Grup ya da seçenek adı" showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort} />
+          <ListToolbar search={search} onSearch={setSearch} placeholder={translate('Grup ya da seçenek adı')} showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort} />
           {sort.live}
           {visible.length === 0 ? (
             <Typography color="text.secondary" sx={{ py: 2 }}>
-              {showArchived ? 'Arşivde bu süzgece uyan grup yok.' : 'Bu süzgece uyan grup yok.'}
+              {showArchived ? translate('Arşivde bu süzgece uyan grup yok.') : translate('Bu süzgece uyan grup yok.')}
             </Typography>
           ) : narrow ? (
-            <Stack spacing={1} component="ul" aria-label="Seçim grupları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack spacing={1} component="ul" aria-label={translate('Seçim grupları')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {sort.ordered.map((g) => (
                 <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ p: 1.5, ...draggingSx }}>
                   <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -412,7 +414,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
                         <OptionPreview g={g} />
                       </Box>
                       <Box sx={{ mt: 0.5 }}>
-                        <UsedBy names={g.items.map((i) => i.name)} empty="Hiçbir üründe kullanılmıyor" unit="ürün" />
+                        <UsedBy names={g.items.map((i) => i.name)} empty={translate('Hiçbir üründe kullanılmıyor')} unit="product" />
                       </Box>
                       <Box sx={{ mt: 1 }}>{actions(g)}</Box>
                     </Box>
@@ -422,26 +424,26 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
             </Stack>
           ) : (
             <TableContainer>
-              <Table size="small" aria-label="Seçim grupları">
+              <Table size="small" aria-label={translate('Seçim grupları')}>
                 <TableHead>
                   <TableRow>
                     {canDrag && (
                       <TableCell padding="checkbox">
                         <Box component="span" sx={visuallyHidden}>
-                          Sıra
+                          {translate('Sıra')}
                         </Box>
                       </TableCell>
                     )}
                     <TableCell sortDirection={nameSort === 'manual' ? false : nameSort}>
                       <NameSortLabel sort={nameSort} onSort={setNameSort} />
                     </TableCell>
-                    <TableCell>Tür</TableCell>
-                    <TableCell>Seçim</TableCell>
-                    <TableCell>Seçenekler</TableCell>
-                    <TableCell>Kullanan ürünler</TableCell>
+                    <TableCell>{translate('Tür')}</TableCell>
+                    <TableCell>{translate('Seçim')}</TableCell>
+                    <TableCell>{translate('Seçenekler')}</TableCell>
+                    <TableCell>{translate('Kullanan ürünler')}</TableCell>
                     <TableCell align="right">
                       <Box component="span" sx={visuallyHidden}>
-                        İşlemler
+                        {translate('İşlemler')}
                       </Box>
                     </TableCell>
                   </TableRow>
@@ -461,7 +463,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
                         <OptionPreview g={g} />
                       </TableCell>
                       <TableCell>
-                        <UsedBy names={g.items.map((i) => i.name)} empty="Kullanılmıyor" unit="ürün" />
+                        <UsedBy names={g.items.map((i) => i.name)} empty={translate('Kullanılmıyor')} unit="product" />
                       </TableCell>
                       <TableCell align="right">{actions(g)}</TableCell>
                     </TableRow>
@@ -480,15 +482,15 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
           onClose={() => setCopying(null)}
           onCopied={(c) => {
             setCopying(null);
-            setNotice(`"${copying.name}" kopyalandı: "${c.name}" listenin sonunda.`);
+            setNotice(translate('"{kaynak}" kopyalandı: "{kopya}" listenin sonunda.', { kaynak: copying.name, kopya: c.name }));
           }}
         />
       )}
       <ConfirmDialog
         open={!!archiving}
-        title="Grubu arşivle"
-        text={archiving ? `"${archiving.name}" ${archiving.items.length} üründe kullanılıyor (${archiving.items.map((i) => i.name).slice(0, 5).join(', ')}${archiving.items.length > 5 ? '…' : ''}). Arşivlenince satış ekranında sorulmaz; geçmiş satışlar ve raporlar etkilenmez. Arşivden geri alınabilir.` : ''}
-        confirmLabel="Arşivle"
+        title={translate('Grubu arşivle')}
+        text={archiving ? translate('"{grup}" {adet} üründe kullanılıyor ({urunler}). Arşivlenince satış ekranında sorulmaz; geçmiş satışlar ve raporlar etkilenmez. Arşivden geri alınabilir.', { grup: archiving.name, adet: archiving.items.length, urunler: archiving.items.map((i) => i.name).slice(0, 5).join(', ') + (archiving.items.length > 5 ? '…' : '') }) : ''}
+        confirmLabel={translate('Arşivle')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -505,21 +507,21 @@ const groupName = (g: { name: string }) => g.name;
 // ---- Menü bölümleri ----
 
 function slotComponents(s: SetSlotAdmin, menu: MenuAdmin) {
-  if (s.sourceCategoryId) return `Kategori: ${menu.categories.find((c) => c.id === s.sourceCategoryId)?.name ?? 'bulunamadı'}`;
-  return `${s.items.length} ürün`;
+  if (s.sourceCategoryId) return translate('Kategori: {kategori}', { kategori: menu.categories.find((c) => c.id === s.sourceCategoryId)?.name ?? translate('bulunamadı') });
+  return translate('{adet} ürün', { adet: s.items.length });
 }
 
 function slotSelection(s: SetSlotAdmin) {
-  if (s.minSelect === s.maxSelect) return s.minSelect === 0 ? 'İsteğe bağlı' : `${s.minSelect} seçim`;
-  return s.minSelect === 0 ? `İsteğe bağlı, en çok ${s.maxSelect}` : `en az ${s.minSelect}, en çok ${s.maxSelect}`;
+  if (s.minSelect === s.maxSelect) return s.minSelect === 0 ? translate('İsteğe bağlı') : translate('{adet} seçim', { adet: s.minSelect });
+  return s.minSelect === 0 ? translate('İsteğe bağlı, en çok {en_cok}', { en_cok: s.maxSelect ?? '' }) : translate('en az {en_az}, en çok {en_cok}', { en_az: s.minSelect, en_cok: s.maxSelect ?? '' });
 }
 
 function SlotState({ s }: { s: SetSlotAdmin }) {
-  if (s.archived) return <StatusBadge status="locked" label="Arşivde" />;
-  if (s.paused) return <StatusBadge status="behind" label="Geçici kapalı" />;
-  if (!s.sourceCategoryId && s.items.filter((i) => i.active && !i.archived).length === 0) return <StatusBadge status="critical" label="Seçilecek ürün yok" />;
-  if (s.items.some((i) => i.archived)) return <StatusBadge status="behind" label="Arşivde ürün var" />;
-  return <StatusBadge status="ontrack" label="Hazır" />;
+  if (s.archived) return <StatusBadge status="locked" label={translate('Arşivde')} />;
+  if (s.paused) return <StatusBadge status="behind" label={translate('Geçici kapalı')} />;
+  if (!s.sourceCategoryId && s.items.filter((i) => i.active && !i.archived).length === 0) return <StatusBadge status="critical" label={translate('Seçilecek ürün yok')} />;
+  if (s.items.some((i) => i.archived)) return <StatusBadge status="behind" label={translate('Arşivde ürün var')} />;
+  return <StatusBadge status="ontrack" label={translate('Hazır')} />;
 }
 
 function SlotsTab({ menu }: { menu: MenuAdmin }) {
@@ -547,43 +549,43 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
   const canDrag = !showArchived && nameSort === 'manual';
   const sort = useSortable<SetSlotAdmin>({ items: visible, getId: groupId, getLabel: groupName, onReorder: (ids) => reorder.mutateAsync(mergeOrder(all.map((s) => s.id), ids)), disabled: !canDrag });
   const doPause = (s: SetSlotAdmin, paused: boolean) =>
-    pause.mutate({ id: s.id, paused }, { onSuccess: () => { setPausing(null); setNotice(paused ? `"${s.name}" geçici kapatıldı; satış ekranında sorulmaz.` : `"${s.name}" yeniden satışta.`); } });
+    pause.mutate({ id: s.id, paused }, { onSuccess: () => { setPausing(null); setNotice(paused ? translate('"{ad}" geçici kapatıldı; satış ekranında sorulmaz.', { ad: s.name }) : translate('"{ad}" yeniden satışta.', { ad: s.name })); } });
   const doArchive = (s: SetSlotAdmin, archived: boolean) =>
-    archive.mutate({ id: s.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? `"${s.name}" arşivlendi.` : `"${s.name}" arşivden geri alındı.`); } });
+    archive.mutate({ id: s.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? translate('"{ad}" arşivlendi.', { ad: s.name }) : translate('"{ad}" arşivden geri alındı.', { ad: s.name })); } });
   const actions = (s: SetSlotAdmin) => (
     <Stack direction="row" spacing={0.5} useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'} sx={{ flexWrap: { xs: 'wrap', lg: 'nowrap' } }}>
       {!s.archived && (
-        <Button size="small" onClick={() => setEditing(s)} aria-label={`${s.name} bölümünü düzenle`} sx={touchSx}>
-          Düzenle
+        <Button size="small" onClick={() => setEditing(s)} aria-label={translate('{ad} bölümünü düzenle', { ad: s.name })} sx={touchSx}>
+          {translate('Düzenle')}
         </Button>
       )}
       {!s.archived &&
         (s.paused ? (
-          <Button size="small" disabled={pause.isPending} onClick={() => doPause(s, false)} aria-label={`${s.name} bölümünü satışa aç`} sx={touchSx}>
-            Satışa aç
+          <Button size="small" disabled={pause.isPending} onClick={() => doPause(s, false)} aria-label={translate('{ad} bölümünü satışa aç', { ad: s.name })} sx={touchSx}>
+            {translate('Satışa aç')}
           </Button>
         ) : (
-          <Button size="small" disabled={pause.isPending} onClick={() => (s.usedBy.length ? setPausing(s) : doPause(s, true))} aria-label={`${s.name} bölümünü geçici kapat`} sx={touchSx}>
-            Geçici kapat
+          <Button size="small" disabled={pause.isPending} onClick={() => (s.usedBy.length ? setPausing(s) : doPause(s, true))} aria-label={translate('{ad} bölümünü geçici kapat', { ad: s.name })} sx={touchSx}>
+            {translate('Geçici kapat')}
           </Button>
         ))}
-      <Button size="small" onClick={() => setCopying(s)} aria-label={`${s.name} bölümünü kopyala`} sx={touchSx}>
-        Kopyala
+      <Button size="small" onClick={() => setCopying(s)} aria-label={translate('{ad} bölümünü kopyala', { ad: s.name })} sx={touchSx}>
+        {translate('Kopyala')}
       </Button>
       {s.archived ? (
-        <Button size="small" disabled={archive.isPending} onClick={() => doArchive(s, false)} aria-label={`${s.name} bölümünü arşivden geri al`} sx={touchSx}>
-          Geri al
+        <Button size="small" disabled={archive.isPending} onClick={() => doArchive(s, false)} aria-label={translate('{ad} bölümünü arşivden geri al', { ad: s.name })} sx={touchSx}>
+          {translate('Geri al')}
         </Button>
       ) : (
-        <Button size="small" color="error" disabled={archive.isPending} onClick={() => (s.usedBy.length ? setArchiving(s) : doArchive(s, true))} aria-label={`${s.name} bölümünü arşivle`} sx={touchSx}>
-          Arşivle
+        <Button size="small" color="error" disabled={archive.isPending} onClick={() => (s.usedBy.length ? setArchiving(s) : doArchive(s, true))} aria-label={translate('{ad} bölümünü arşivle', { ad: s.name })} sx={touchSx}>
+          {translate('Arşivle')}
         </Button>
       )}
     </Stack>
   );
   const nameCell = (s: SetSlotAdmin) => (
     <Box sx={{ minWidth: 0 }}>
-      <Link component={RouterLink} to={setSlotPath(s.id)} variant="body2" fontWeight={600} underline="hover" sx={{ display: 'inline-block', py: 0.25 }} aria-label={`${s.name} bölümünün ayrıntısı`}>
+      <Link component={RouterLink} to={setSlotPath(s.id)} variant="body2" fontWeight={600} underline="hover" sx={{ display: 'inline-block', py: 0.25 }} aria-label={translate('{ad} bölümünün ayrıntısı', { ad: s.name })}>
         {s.name}
       </Link>
       {s.prompt && (
@@ -597,11 +599,11 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
 
   return (
     <SectionCard
-      title="Menü bölümleri"
-      subtitle="Set menüde müşterinin seçim yaptığı adımlar. Bir bölümü birden çok menüde kullanabilirsiniz; menüye bağlamak için katalogda ürünü düzenleyin."
+      title={translate('Menü bölümleri')}
+      subtitle={translate('Set menüde müşterinin seçim yaptığı adımlar. Bir bölümü birden çok menüde kullanabilirsiniz; menüye bağlamak için katalogda ürünü düzenleyin.')}
       action={
         <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
-          Bölüm ekle
+          {translate('Bölüm ekle')}
         </Button>
       }
     >
@@ -615,24 +617,24 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
         <Loading rows={3} />
       ) : all.length === 0 && !q.isError ? (
         <EmptyState
-          title="Henüz menü bölümü yok"
-          text="Menü bölümü, set menünün bir adımıdır: Ana yemek (hamburger, tavuk burger), Yan ürün (patates, soğan halkası), İçecek (bir kategorinin bütün ürünleri). Bölümleri kurup katalogda bir ürünü “menü ürünü” yaparak bağlayın."
+          title={translate('Henüz menü bölümü yok')}
+          text={translate('Menü bölümü, set menünün bir adımıdır: Ana yemek (hamburger, tavuk burger), Yan ürün (patates, soğan halkası), İçecek (bir kategorinin bütün ürünleri). Bölümleri kurup katalogda bir ürünü “menü ürünü” yaparak bağlayın.')}
           action={
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} sx={touchSx}>
-              İlk bölümü ekle
+              {translate('İlk bölümü ekle')}
             </Button>
           }
         />
       ) : (
         <>
-          <ListToolbar search={search} onSearch={setSearch} placeholder="Bölüm ya da ürün adı" showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort} />
+          <ListToolbar search={search} onSearch={setSearch} placeholder={translate('Bölüm ya da ürün adı')} showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort} />
           {sort.live}
           {visible.length === 0 ? (
             <Typography color="text.secondary" sx={{ py: 2 }}>
-              {showArchived ? 'Arşivde bu süzgece uyan bölüm yok.' : 'Bu süzgece uyan bölüm yok.'}
+              {showArchived ? translate('Arşivde bu süzgece uyan bölüm yok.') : translate('Bu süzgece uyan bölüm yok.')}
             </Typography>
           ) : narrow ? (
-            <Stack spacing={1} component="ul" aria-label="Menü bölümleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack spacing={1} component="ul" aria-label={translate('Menü bölümleri')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {sort.ordered.map((s) => (
                 <Card key={s.id} component="li" variant="outlined" {...sort.rowProps(s)} aria-label={s.name} sx={{ p: 1.5, ...draggingSx }}>
                   <Stack direction="row" spacing={1} alignItems="flex-start">
@@ -647,7 +649,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                         {s.allowRepeat ? ' · tekrar' : ''}
                       </Typography>
                       <Box sx={{ mt: 0.5 }}>
-                        <UsedBy names={used(s)} empty="Hiçbir menüde kullanılmıyor" unit="menü" />
+                        <UsedBy names={used(s)} empty={translate('Hiçbir menüde kullanılmıyor')} unit="menu" />
                       </Box>
                       <Box sx={{ mt: 1 }}>{actions(s)}</Box>
                     </Box>
@@ -657,27 +659,27 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
             </Stack>
           ) : (
             <TableContainer>
-              <Table size="small" aria-label="Menü bölümleri">
+              <Table size="small" aria-label={translate('Menü bölümleri')}>
                 <TableHead>
                   <TableRow>
                     {canDrag && (
                       <TableCell padding="checkbox">
                         <Box component="span" sx={visuallyHidden}>
-                          Sıra
+                          {translate('Sıra')}
                         </Box>
                       </TableCell>
                     )}
                     <TableCell sortDirection={nameSort === 'manual' ? false : nameSort}>
                       <NameSortLabel sort={nameSort} onSort={setNameSort} />
                     </TableCell>
-                    <TableCell>Bileşenler</TableCell>
-                    <TableCell>Seçim</TableCell>
-                    <TableCell>Tekrar</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell>Kullanan menüler</TableCell>
+                    <TableCell>{translate('Bileşenler')}</TableCell>
+                    <TableCell>{translate('Seçim')}</TableCell>
+                    <TableCell>{translate('Tekrar')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell>{translate('Kullanan menüler')}</TableCell>
                     <TableCell align="right">
                       <Box component="span" sx={visuallyHidden}>
-                        İşlemler
+                        {translate('İşlemler')}
                       </Box>
                     </TableCell>
                   </TableRow>
@@ -700,12 +702,12 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                         )}
                       </TableCell>
                       <TableCell>{slotSelection(s)}</TableCell>
-                      <TableCell>{s.allowRepeat ? 'Evet' : 'Hayır'}</TableCell>
+                      <TableCell>{s.allowRepeat ? translate('Evet') : translate('Hayır')}</TableCell>
                       <TableCell>
                         <SlotState s={s} />
                       </TableCell>
                       <TableCell>
-                        <UsedBy names={used(s)} empty="Kullanılmıyor" unit="menü" />
+                        <UsedBy names={used(s)} empty={translate('Kullanılmıyor')} unit="menu" />
                       </TableCell>
                       <TableCell align="right">{actions(s)}</TableCell>
                     </TableRow>
@@ -716,7 +718,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
           )}
         </>
       )}
-      {editing && <SetSlotDialog menu={menu} slot={editing === 'new' ? null : editing} onSaved={() => setNotice(editing === 'new' ? 'Menü bölümü eklendi.' : 'Menü bölümü güncellendi.')} onClose={() => setEditing(null)} />}
+      {editing && <SetSlotDialog menu={menu} slot={editing === 'new' ? null : editing} onSaved={() => setNotice(editing === 'new' ? translate('Menü bölümü eklendi.') : translate('Menü bölümü güncellendi.'))} onClose={() => setEditing(null)} />}
       {copying && (
         <CopyNameDialog
           kind="slot"
@@ -724,15 +726,15 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
           onClose={() => setCopying(null)}
           onCopied={(c) => {
             setCopying(null);
-            setNotice(`"${copying.name}" kopyalandı: "${c.name}" listenin sonunda.`);
+            setNotice(translate('"{kaynak}" kopyalandı: "{kopya}" listenin sonunda.', { kaynak: copying.name, kopya: c.name }));
           }}
         />
       )}
       <ConfirmDialog
         open={!!pausing}
-        title="Bölümü geçici kapat"
-        text={pausing ? `"${pausing.name}" arşivlenmeden satıştan çekilir. ${pauseImpact(pausing)} İstediğiniz an "Satışa aç" ile geri alırsınız.` : ''}
-        confirmLabel="Geçici kapat"
+        title={translate('Bölümü geçici kapat')}
+        text={pausing ? translate('"{bolum}" arşivlenmeden satıştan çekilir. {etki} İstediğiniz an "Satışa aç" ile geri alırsınız.', { bolum: pausing.name, etki: pauseImpact(pausing) }) : ''}
+        confirmLabel={translate('Geçici kapat')}
         busy={pause.isPending}
         error={pause.error}
         onConfirm={() => pausing && doPause(pausing, true)}
@@ -740,9 +742,9 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
       />
       <ConfirmDialog
         open={!!archiving}
-        title="Bölümü arşivle"
-        text={archiving ? `"${archiving.name}" ${archiving.usedBy.length} menüde kullanılıyor (${archiving.usedBy.map((u) => u.name).slice(0, 5).join(', ')}). Arşivlenince bu menülerde sorulmaz. Arşivden geri alınabilir.` : ''}
-        confirmLabel="Arşivle"
+        title={translate('Bölümü arşivle')}
+        text={archiving ? translate('"{bolum}" {adet} menüde kullanılıyor ({menuler}). Arşivlenince bu menülerde sorulmaz. Arşivden geri alınabilir.', { bolum: archiving.name, adet: archiving.usedBy.length, menuler: archiving.usedBy.map((u) => u.name).slice(0, 5).join(', ') }) : ''}
+        confirmLabel={translate('Arşivle')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -798,23 +800,23 @@ function NotesTab({ businessId }: { businessId: string }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t) return setProblem('Notu yazın.');
+    if (!t) return setProblem(translate('Notu yazın.'));
     setProblem(null);
     const lines = [...new Set(t.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
-    if (lines.some(line => line.length > 60)) return setProblem('Her not en çok 60 karakter olabilir.');
-    if (lines.length > 50) return setProblem('Bir seferde en çok 50 not ekleyin.');
+    if (lines.some(line => line.length > 60)) return setProblem(translate('Her not en çok 60 karakter olabilir.'));
+    if (lines.length > 50) return setProblem(translate('Bir seferde en çok 50 not ekleyin.'));
     if (!add.isPending) add.mutate(lines, { onSuccess: () => setText('') });
   };
 
   return (
     <SectionCard
-      title="Hazır notlar"
-      subtitle={`Satış ekranında kalem notu yazarken tek dokunuşla eklenir. Son ${q.data?.usageDays ?? 30} günde en çok kullanılan ${q.data?.top ?? 5} not satış ekranında öne çıkar; gerisi buradaki sırayla gelir. Kapsam verilen not yalnız o ürün ya da kategoride görünür.`}
+      title={translate('Hazır notlar')}
+      subtitle={translate('Satış ekranında kalem notu yazarken tek dokunuşla eklenir. Son {gun} günde en çok kullanılan {adet} not satış ekranında öne çıkar; gerisi buradaki sırayla gelir. Kapsam verilen not yalnız o ürün ya da kategoride görünür.', { gun: q.data?.usageDays ?? 30, adet: q.data?.top ?? 5 })}
       action={
-        <Tooltip title={alpha ? 'Notları bir kez alfabetik sıraya dizer; sonra sürükleyerek değiştirebilirsiniz.' : 'Notlar zaten alfabetik sırada.'}>
+        <Tooltip title={alpha ? translate('Notları bir kez alfabetik sıraya dizer; sonra sürükleyerek değiştirebilirsiniz.') : translate('Notlar zaten alfabetik sırada.')}>
           <span>
             <Button variant="outlined" size="small" onClick={sortAlpha} disabled={!alpha || reorder.isPending} sx={touchSx}>
-              A→Z sırala
+              {translate('A→Z sırala')}
             </Button>
           </span>
         </Tooltip>
@@ -828,32 +830,32 @@ function NotesTab({ businessId }: { businessId: string }) {
           onClose={() => setSorted(null)}
           action={
             <Button color="inherit" size="small" onClick={undoSort} disabled={reorder.isPending} sx={touchSx}>
-              Geri al
+              {translate('Geri al')}
             </Button>
           }
         >
-          Notlar alfabetik sıraya dizildi; satış ekranında da bu sırayla görünür.
+          {translate('Notlar alfabetik sıraya dizildi; satış ekranında da bu sırayla görünür.')}
         </Alert>
       )}
-      <Box component="form" onSubmit={submit} noValidate aria-label="Not ekle" sx={{ mb: 2 }}>
+      <Box component="form" onSubmit={submit} noValidate aria-label={translate('Not ekle')} sx={{ mb: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
           <TextField
             size="small"
-            label="Yeni not"
-            placeholder="Örn. Az pişmiş, Soğansız, Bol buzlu"
+            label={translate('Yeni not')}
+            placeholder={translate('Örn. Az pişmiş, Soğansız, Bol buzlu')}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
               setProblem(null);
             }}
             error={!!problem}
-            helperText={problem ?? 'Her satır bir not · En çok 60 karakter. Shift+Enter ile yeni satır, Enter ile ekle.'}
+            helperText={problem ?? translate('Her satır bir not · En çok 60 karakter. Shift+Enter ile yeni satır, Enter ile ekle.')}
             multiline minRows={2} maxRows={6} disabled={add.isPending}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}
             sx={{ flex: 1, maxWidth: 420 }}
           />
           <Button type="submit" variant="contained" startIcon={<AddIcon />} disabled={add.isPending} sx={touchSx}>
-            Ekle
+            {translate('Ekle')}
           </Button>
         </Stack>
         <Box sx={{ mt: add.error ? 1 : 0 }}>
@@ -864,11 +866,11 @@ function NotesTab({ businessId }: { businessId: string }) {
       {q.isPending ? (
         <Loading rows={3} />
       ) : active.length === 0 && !q.isError ? (
-        <EmptyState title="Hazır not yok" text="Az pişmiş, Soğansız, Acısız, Bol buzlu gibi sık yazılan notları ekleyin; satış ekranında kalem notuna tek dokunuşla eklenir." />
+        <EmptyState title={translate('Hazır not yok')} text={translate('Az pişmiş, Soğansız, Acısız, Bol buzlu gibi sık yazılan notları ekleyin; satış ekranında kalem notuna tek dokunuşla eklenir.')} />
       ) : (
         <>
           {sort.live}
-          <Stack component="ul" aria-label="Hazır notlar" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+          <Stack component="ul" aria-label={translate('Hazır notlar')} spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {sort.ordered.map((n) => (
               <NoteRow key={n.id} note={n} handle={sort.handle(n)} rowProps={sort.rowProps(n)} onArchive={() => archive.mutate({ id: n.id, archived: true })} busy={archive.isPending}
                 scope={scopeText(n, { items: new Map(scopeOptions.items.map((o) => [o.id, o.name])), categories: new Map(scopeOptions.categories.map((o) => [o.id, o.name])) })}
@@ -879,17 +881,17 @@ function NotesTab({ businessId }: { businessId: string }) {
       )}
       {archived.length > 0 && (
         <Box sx={{ mt: 2.5 }}>
-          <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>Arşivdeki notlar ({matches.length}/{archived.length})</Typography>
-          <TextField label="Arşivde not ara" type="search" value={archiveQuery} onChange={(e) => setArchiveQuery(e.target.value)} size="small" sx={{ my: 1 }} />
-          {!matches.length && <Typography role="status" variant="body2">Arşivde bu metne uyan not yok.</Typography>}
-          <Stack component="ul" aria-label="Arşivdeki notlar" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>{translate('Arşivdeki notlar ({bulunan}/{toplam})', { bulunan: matches.length, toplam: archived.length })}</Typography>
+          <TextField label={translate('Arşivde not ara')} type="search" value={archiveQuery} onChange={(e) => setArchiveQuery(e.target.value)} size="small" sx={{ my: 1 }} />
+          {!matches.length && <Typography role="status" variant="body2">{translate('Arşivde bu metne uyan not yok.')}</Typography>}
+          <Stack component="ul" aria-label={translate('Arşivdeki notlar')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {matches.map((n) => (
               <Stack key={n.id} component="li" direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ py: 0.5 }}>
                 <Typography variant="body2" color="text.secondary">
                   {n.text}
                 </Typography>
-                <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: n.id, archived: false })} aria-label={`"${n.text}" notunu arşivden geri al`} sx={touchSx}>
-                  Geri al
+                <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: n.id, archived: false })} aria-label={translate('"{metin}" notunu arşivden geri al', { metin: n.text })} sx={touchSx}>
+                  {translate('Geri al')}
                 </Button>
               </Stack>
             ))}
@@ -920,11 +922,11 @@ function NoteRow({ note, handle, rowProps, onArchive, busy, scope, onScope }: { 
   return (
     <Card component="li" variant="outlined" {...rowProps} sx={{ px: 1, py: 0.5, ...draggingSx }}>
       {editing ? (
-        <Box component="form" onSubmit={submit} noValidate aria-label={`"${note.text}" notunu düzenle`} sx={{ py: 0.5 }}>
+        <Box component="form" onSubmit={submit} noValidate aria-label={translate('"{metin}" notunu düzenle', { metin: note.text })} sx={{ py: 0.5 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
             <TextField
               size="small"
-              label="Not"
+              label={translate('Not')}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -939,10 +941,10 @@ function NoteRow({ note, handle, rowProps, onArchive, busy, scope, onScope }: { 
             />
             <Stack direction="row" spacing={0.5}>
               <Button type="submit" size="small" variant="contained" disabled={save.isPending || !text.trim()} sx={touchSx}>
-                Kaydet
+                {translate('Kaydet')}
               </Button>
               <Button size="small" onClick={cancel} sx={touchSx}>
-                Vazgeç
+                {translate('Vazgeç')}
               </Button>
             </Stack>
           </Stack>
@@ -958,17 +960,17 @@ function NoteRow({ note, handle, rowProps, onArchive, busy, scope, onScope }: { 
               {note.text}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-              {scope} · {note.uses ? `son 30 günde ${note.uses} satırda` : 'son 30 günde kullanılmadı'}
+              {scope} · {note.uses ? translate('son 30 günde {uses} satırda', { uses: note.uses }) : translate('son 30 günde kullanılmadı')}
             </Typography>
           </Box>
-          <Button size="small" onClick={onScope} aria-label={`"${note.text}" notunun kapsamı`} sx={touchSx}>
-            Kapsam
+          <Button size="small" onClick={onScope} aria-label={translate('"{metin}" notunun kapsamı', { metin: note.text })} sx={touchSx}>
+            {translate('Kapsam')}
           </Button>
-          <Button size="small" onClick={() => setEditing(true)} aria-label={`"${note.text}" notunu düzenle`} sx={touchSx}>
-            Düzenle
+          <Button size="small" onClick={() => setEditing(true)} aria-label={translate('"{metin}" notunu düzenle', { metin: note.text })} sx={touchSx}>
+            {translate('Düzenle')}
           </Button>
-          <Button size="small" color="error" disabled={busy} onClick={onArchive} aria-label={`"${note.text}" notunu arşivle`} sx={touchSx}>
-            Arşivle
+          <Button size="small" color="error" disabled={busy} onClick={onArchive} aria-label={translate('"{metin}" notunu arşivle', { metin: note.text })} sx={touchSx}>
+            {translate('Arşivle')}
           </Button>
         </Stack>
       )}

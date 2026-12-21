@@ -29,6 +29,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
 import { pageTourFor, toursFor, useGuideProgress } from '../../lib/guides';
+import { tourTitle } from './tourText';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { can } from '../../lib/permissions';
 import { supportLink } from '../../lib/phase54';
@@ -57,7 +58,7 @@ export function SearchButton({ compact }: { compact?: boolean }) {
       startIcon={<SearchIcon />}
       sx={{ mr: 1, color: 'text.secondary', border: `1px solid ${ds.line}`, bgcolor: ds.surface2, px: 1.5, minWidth: 200, justifyContent: 'flex-start', fontWeight: 400 }}
     >
-      {'Ara'}
+      {translate('Ara')}
       <Box component="kbd" sx={{ ml: 'auto', pl: 2, fontFamily: 'inherit', fontSize: 11.5, color: 'text.secondary' }}>
         {`${modKey()} K`}
       </Box>
@@ -102,7 +103,7 @@ export function HelpMenuButton({ access, bubbleHidden, onShowBubble, groups }: {
               startTour(tour.key);
             }}
           >
-            <ListItemText primary={translate('Bu sayfanın turu')} secondary={tour.title} />
+            <ListItemText primary={translate('Bu sayfanın turu')} secondary={tourTitle(tour)} />
           </MenuItem>
         )}
         <MenuItem onClick={() => go('/panel/rehberler')}>

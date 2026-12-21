@@ -31,7 +31,7 @@ export function VerifyEmailPage() {
 
   const next = (
     <Button component={RouterLink} to={signedIn ? '/' : '/giris'} variant="contained" fullWidth>
-      {signedIn ? 'Panele git' : t('Giriş yap')}
+      {signedIn ? t('Panele git') : t('Giriş yap')}
     </Button>
   );
 
