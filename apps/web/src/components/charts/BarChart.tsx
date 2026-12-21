@@ -4,10 +4,11 @@
  * o sütunun değeri; ayrıntılı tablo sayfada ayrı bir sekmede durur.
  * Kurallar: docs/tasarim-dili.md, "Grafikler".
  */
-import { Box, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
+import { ChartDownloads } from './chartExport';
 import { niceMax } from './HourlyChart';
 
 export interface BarPoint {
@@ -26,10 +27,15 @@ const PAD_LEFT = 48;
 const PAD_BOTTOM = 22;
 const PAD_TOP = 8;
 
-export function BarChart({ title, points, axis }: { title: string; points: BarPoint[]; axis: (v: number) => string }) {
+/**
+ * `total` verilirse başlığın yanında serinin toplamı yazılır (ör. "Toplam ₺84.200").
+ * Sağ üstte PNG ve SVG indirme düğmeleri durur.
+ */
+export function BarChart({ title, points, axis, total }: { title: string; points: BarPoint[]; axis: (v: number) => string; total?: string }) {
   const ds = useDs();
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(640);
   const [hover, setHover] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -54,11 +60,19 @@ export function BarChart({ title, points, axis }: { title: string; points: BarPo
 
   return (
     <Box>
-      <Typography id={titleId} component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>
-        {title}
-      </Typography>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1 }}>
+        <Typography id={titleId} component="h3" sx={{ fontSize: 13, fontWeight: 600 }}>
+          {title}
+          {total && (
+            <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1 }}>
+              · Toplam {total}
+            </Box>
+          )}
+        </Typography>
+        <ChartDownloads svg={svgRef} title={title} />
+      </Stack>
       <Box ref={ref} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
-        <svg width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
+        <svg ref={svgRef} width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
           {[0, 0.5, 1].map((f) => (
             <g key={f}>
               <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(max * f)} y2={y(max * f)} stroke={ds.line} strokeWidth={1} />
