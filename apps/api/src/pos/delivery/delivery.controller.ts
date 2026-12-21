@@ -15,6 +15,7 @@ import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { menuLinks, menuPdf } from '../qr/menu';
+import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
@@ -105,7 +106,16 @@ export class DeliveryAdminController {
   @Post('prices')
   prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('menu')
-  menu(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: MenuDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  menu(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: MenuDto) {
+    return this.run(a, id, async (tx, s) => {
+      const result = await change(tx, s, dto, this.drivers);
+      // qr2: QR menü ayarı denetim kaydına (ad zorunluluğu ve saatli ürün sayısı).
+      await audit(tx, a, { action: 'pos.qr_menu_settings', entityType: 'Branch', entityId: s.branchId, meta: {
+        published: dto.published, orders: dto.orders, requireName: !!dto.requireName, timedItems: dto.products.filter(p => p.from || p.days?.length).length,
+      } });
+      return result;
+    });
+  }
   @Post('test/:platform')
   test(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string) {
     return this.run(a, id, async (tx, s) => {

@@ -1,5 +1,6 @@
 import { marketPaused } from '../../modules/market-runtime';
 import { syncFeedbackComplaint } from '../complaints/complaints';
+import { formFeedback, guestForm, writeAnswers } from './feedback-forms';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +26,9 @@ import { applyPromotions } from '../promotions';
 import { pausedGroupBlocker, setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { PosTicketsService } from '../tickets.service';
 import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
+import { categoryParents, checkOrderRules, guestNameOf, hasWindow, tableView, viewAllows, viewWindow, windowOpen, windowText, withGuestName, type MenuView } from './menu-rules';
+import { guestTranslations } from './guest-i18n';
+import { resolveSlug } from './menu-slug';
 
 const closed = () => new ForbiddenException('Bu masada açık adisyon gerekli.');
 const kioskKey = (term: TerminalCtx, session: string) => ['kiosk', term.accountId, term.branchId, term.terminalId, session].join(':');
@@ -89,7 +93,16 @@ export class QrService {
     });
   }
 
-  menu(token: string, term?: TerminalCtx) {
+  /** qr2: özel menü adresi. Masa bağlamı yoktur; sipariş verilemez, yalnız menü gösterilir. */
+  async slugMenu(slug: string) {
+    const target = await this.db.run({}, tx => resolveSlug(tx, slug));
+    if ('redirect' in target) return target;
+    const scope = { accountId: target.accountId, branchId: target.branchId, tableId: null };
+    const token = menuToken(scope);
+    return { ...await this.menu(token, undefined, target.viewId), token, slug };
+  }
+
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
@@ -98,16 +111,25 @@ export class QrService {
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
         where: { businessId, active: true, archivedAt: null, openPrice: false },
-        include: { prices: { where: { branchId: s.branchId } }, menuCategory: { select: { name: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
+        include: { prices: { where: { branchId: s.branchId } }, menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, 'QR_ORDER', defs);
       const { promos, usage } = await ticketPromotions(tx, businessId, []);
       const now = new Date();
+      // qr2: görünüm (masa/bölüm bağlı ya da özel adresten gelen) ve ürün saatleri.
+      let view: MenuView | null = null, viewClosed = false;
+      if (forcedView) {
+        view = await tx.posQrMenuView.findFirst({ where: { id: forcedView, accountId: s.accountId, branchId: s.branchId, active: true, archivedAt: null } });
+        if (!view) throw new ForbiddenException('Menü yayında değil.');
+        viewClosed = !windowOpen(viewWindow(view), now, timezone);
+      } else if (!term) view = await tableView(tx, s, table, now, timezone);
+      const parents = view ? await categoryParents(tx, businessId) : new Map<string, string | null>();
+      const i18n = await guestTranslations(tx, defs.items.values(), rows);
       // Misafir yalnız seçim metnini görür. Stok anahtarları ve maliyetler çıkmaz.
       const groups = (values: CatalogGroup[]) => visibleGroups(values).map(({ hidden: _hidden, ...g }) => ({
         ...g, options: g.options.map(o => ({
-          id: o.id, name: o.name, priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
+          id: o.id, name: o.name, names: i18n.options.get(o.id), priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
         }))
       }));
       const ticket = table && await tx.posTicket.findFirst({ where: { branchId: s.branchId, tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
@@ -115,6 +137,9 @@ export class QrService {
         const def = defs.items.get(row.id);
         const meta = qr.products.find(p => p.itemId === row.id);
         if (!def || meta?.hidden || !effectivePrice(row, row.prices[0]).available) return [];
+        if (!viewAllows(view, row, parents)) return [];
+        const timed = hasWindow(meta) && !windowOpen(meta, now, timezone);
+        const availableAt = viewClosed && view ? windowText(viewWindow(view)) : timed ? windowText(meta!) : undefined;
         if (def.kind === 'SET' && !setSellable(def.slots)) return [];
         if (def.kind !== 'SET' && pausedGroupBlocker(def.groups)) return [];
         const gross = def.price;
@@ -123,11 +148,12 @@ export class QrService {
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
         return [{
           id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name, imageUrl: imageUrlOf(row.imageKey),
+          categoryNames: row.menuCategory?.nameI18n ?? undefined, ...(availableAt ? { availableAt } : {}),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder, description: meta?.description, allergens: meta?.allergens, calories: meta?.calories,
           soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
           groups: groups(def.groups), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
-              menuItemId: c.menuItemId, name: c.name, isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups),
+              menuItemId: c.menuItemId, name: c.name, names: i18n.items.get(c.menuItemId), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups),
             }))
           }))
         }];
@@ -179,25 +205,34 @@ export class QrService {
     const s = readToken(token);
     const { accountId, branchId } = s;
     const comment = dto.comment?.trim() || null;
-    if (!dto.stars && !dto.mood && dto.recommend == null && !comment) throw new BadRequestException('En az bir yanıt verin.');
+    if (!dto.formId && !dto.stars && !dto.mood && dto.recommend == null && !comment) throw new BadRequestException('En az bir yanıt verin.');
     return this.db.run(s, async tx => {
       await this.context(tx, s);
       const key = { accountId, branchId, sessionHash: sessionOf(token, dto.session) };
-      const data = { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null };
+      // qr2: özel form yanıtları etkin forma göre doğrulanır; yoksa sabit form aynen saklanır.
+      const custom = dto.formId ? await formFeedback(tx, s, dto.formId, dto.answers) : null;
+      const data = custom?.data ?? { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null, formId: null };
       const row = await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data, tableId: s.tableId ?? null }, update: data });
+      await writeAnswers(tx, s, row.id, custom?.answers ?? []);
       // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
       await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
       return { ok: true };
     });
   }
 
+  // qr2: misafir menüsünün etkin geri bildirim formu (yoksa null; sabit form gösterilir).
+  feedbackForm(token: string) {
+    const s = readToken(token);
+    return this.db.run(s, async tx => { await this.context(tx, s); return { form: await guestForm(tx, s) }; });
+  }
+
   submit(token: string, dto: RequestDto, preview: boolean, term?: TerminalCtx) {
     const s = scopeOf(token, term);
     const { accountId, branchId, tableId } = s;
-    const lines = cartOf(dto);
+    let lines = cartOf(dto);
     const sessionHash = sessionOf(token, dto.session, term);
     return this.db.run(s, async tx => {
-      const { qr, branch, timezone, open, minimum } = await this.context(tx, s, term);
+      const { qr, branch, timezone, open, minimum, table } = await this.context(tx, s, term);
       if (!term && !tableId) throw closed();
       if (!term && qr.gps) checkLocation(branch, dto);
       if (!open || (!term && !qr.orders)) throw new ForbiddenException('Mutfak siparişe kapalı.');
@@ -209,6 +244,9 @@ export class QrService {
         accountId, branchId, businessId: branch.businessId, branchName: branch.name, businessName: branch.business.name,
         currency: branch.business.currency, timezone, terminalId: '', terminalName: 'QR menü',
       }, !!term);
+      // qr2: ad zorunluluğu (yalnız gönderimde; fiyat önizlemesi adsız da çalışır). Ad satır notuna yazılır.
+      const guestName = preview ? null : guestNameOf(qr, dto.guestName);
+      lines = withGuestName(lines, guestName);
       const key = { accountId, branchId, sessionHash, requestId: dto.requestId };
       if (!preview) {
         const prev = await tx.posQrRequest.findFirst({
@@ -221,6 +259,7 @@ export class QrService {
           return { id: prev.id, status: prev.status, number: prev.ticket.callNumber || String(prev.ticket.number) };
         }
       }
+      await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, term ? null : await tableView(tx, s, table, new Date(), timezone));
       const cart = await validateCart(tx, ctx, qr, lines);
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
@@ -233,7 +272,7 @@ export class QrService {
         const tips = await mobileTipOptions(tx, ctx, price.total);
         return tips.length ? { ...price, tips } : price;
       }
-      const data = { ...key, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
+      const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {
         const request = await tx.posQrRequest.create({ data: { ...data, ticketId: ticket!.id } });
         await this.drivers.notify(tx, s, 'QR_ORDER', request.id);

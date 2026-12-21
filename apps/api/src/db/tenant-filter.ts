@@ -340,8 +340,19 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosQrRequest: 'accountId',
   PosQrVisit: 'accountId',
   PosQrFeedback: 'accountId',
+  // qr2: özel geri bildirim formları.
+  PosQrFeedbackForm: 'accountId',
+  PosQrFeedbackQuestion: 'accountId',
+  PosQrFeedbackAnswer: 'accountId',
   PosComplaint: 'accountId',
   PosComplaintEvent: 'accountId',
+  // qr2: şikâyet ayarları, şablonlar, ekler
+  PosComplaintSettings: 'accountId',
+  PosComplaintTemplate: 'accountId',
+  PosComplaintAttachment: 'accountId',
+  // qr2: QR menü görünümleri ve özel menü adresi
+  PosQrMenuView: 'accountId',
+  PosQrMenuSlug: 'accountId',
   PosServiceCall: 'accountId',
   PosCallerDevice: 'accountId',
   // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).

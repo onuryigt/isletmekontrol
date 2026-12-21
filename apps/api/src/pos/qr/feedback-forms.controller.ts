@@ -1,0 +1,46 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import type { Access } from '../../access/access';
+import { CurrentAccess, RequirePermission } from '../../common/decorators';
+import { PrismaService, Tx } from '../../db/prisma.service';
+import { adminScope, BranchScope } from '../delivery/settings';
+import { archiveForm, formDetail, formReport, listForms, saveForm, setFormActive } from './feedback-forms';
+import { FeedbackFormDto, FormActiveDto } from './feedback-forms.dto';
+
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+
+/** qr2: QR geri bildirim formları. POS modülü ve şubeyi kapsayan POS_MANAGE izni gerekir. */
+@Controller('pos/delivery/:branchId/feedback-forms')
+@RequirePermission('POS_MANAGE')
+export class QrFeedbackFormsController {
+  constructor(private db: PrismaService) { }
+  private run<T>(access: Access, id: string, fn: (tx: Tx, s: BranchScope) => Promise<T>) {
+    return this.db.run(access, async tx => fn(tx, await adminScope(tx, access, id)));
+  }
+  @Get()
+  list(@CurrentAccess() a: Access, @Id('branchId') b: string) { return this.run(a, b, listForms); }
+  @Post()
+  create(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: FeedbackFormDto) {
+    return this.run(a, b, (tx, s) => saveForm(tx, s, a, dto));
+  }
+  @Get(':id')
+  detail(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) { return this.run(a, b, (tx, s) => formDetail(tx, s, id)); }
+  @Get(':id/report')
+  report(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.run(a, b, (tx, s) => formReport(tx, s, id, from || undefined, to || undefined));
+  }
+  @Post(':id')
+  @HttpCode(200)
+  update(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: FeedbackFormDto) {
+    return this.run(a, b, (tx, s) => saveForm(tx, s, a, dto, id));
+  }
+  @Post(':id/active')
+  @HttpCode(200)
+  active(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: FormActiveDto) {
+    return this.run(a, b, (tx, s) => setFormActive(tx, s, a, id, dto.active));
+  }
+  @Post(':id/archive')
+  @HttpCode(200)
+  archive(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) {
+    return this.run(a, b, (tx, s) => archiveForm(tx, s, a, id));
+  }
+}

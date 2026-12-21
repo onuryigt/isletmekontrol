@@ -78,7 +78,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
         {c.phone && onPhone && <button disabled={claiming} onClick={() => answer('/answer/' + c.id)}>Çağrıyı kapat</button>}
       </div>)}
       {data?.requests?.map(r => <div key={r.id} className="row card">
-        <strong>QR · {r.table} #{r.number}</strong>
+        <strong>QR · {r.table} #{r.number}{r.guestName && ' · ' + r.guestName}</strong>
         {(r.lines ?? [{ ...r.selection, name: r.name, saleUnit: undefined, componentText: undefined }]).map((l, i) => <span key={i}>
           {l.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × {l.name} {l.note}
           {l.componentText && <small> · {l.componentText}</small>}

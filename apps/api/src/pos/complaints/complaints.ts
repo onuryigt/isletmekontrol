@@ -6,15 +6,16 @@ import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret
 import { membersWithAccess } from '../members';
 import type { BranchScope } from '../delivery/settings';
 import type { ComplaintActionDto, ComplaintCreateDto } from './complaints.dto';
+import { listAttachments } from './complaint-attachments';
+import { businessModel, complaintSettings, defaultAssignee, dueAt as dueFor, hoursFor, useTemplate } from './complaint-extras';
 
-/** Şube açıklamayı bu süre içinde yazmazsa şikâyet "süresi geçen" olur ve yöneticilere öne çıkar. */
+/** Varsayılan açıklama süresi; şube ayarından okunur (complaint-extras). Süre dolunca şikâyet devredilir. */
 export const RESPONSE_HOURS = 24;
-export const TABS = ['NEW', 'IN_PROGRESS', 'AWAITING_CLOSURE', 'CRITICAL', 'OVERDUE', 'CLOSED', 'ALL'] as const;
+export const TABS = ['NEW', 'IN_PROGRESS', 'AWAITING_CLOSURE', 'CRITICAL', 'OVERDUE', 'ESCALATED', 'CLOSED', 'ALL'] as const;
 export type Tab = typeof TABS[number];
 export type Actor = { membershipId: string; accountId: string };
 
 const sealId = (s: { accountId: string; branchId: string }, id: string) => ['complaint', s.accountId, s.branchId, id].join(':');
-const dueFrom = (at: Date) => new Date(at.getTime() + RESPONSE_HOURS * 3600_000);
 const clean = (v?: string | null) => v?.trim() ? v.trim() : null;
 
 function tabWhere(tab: Tab, now: Date): Prisma.PosComplaintWhereInput {
@@ -22,6 +23,7 @@ function tabWhere(tab: Tab, now: Date): Prisma.PosComplaintWhereInput {
     case 'NEW': case 'IN_PROGRESS': case 'AWAITING_CLOSURE': case 'CLOSED': return { status: tab };
     case 'CRITICAL': return { critical: true, status: { not: 'CLOSED' } };
     case 'OVERDUE': return { status: 'NEW', dueAt: { lt: now } };
+    case 'ESCALATED': return { escalatedAt: { not: null }, status: { not: 'CLOSED' } };
     default: return {};
   }
 }
@@ -69,12 +71,13 @@ export async function listComplaints(tx: Tx, s: BranchScope, tab: string = 'ALL'
   const counts = Object.fromEntries(await Promise.all(TABS.map(async k => [k, await tx.posComplaint.count({ where: { ...base, ...tabWhere(k, now) } })])));
   const tables = await tableNames(tx, s.branchId, rows.map(r => r.tableId));
   const members = new Map((await membersWithAccess(tx, s.accountId)).map(m => [m.membershipId, m.fullName]));
+  const settings = await complaintSettings(tx, s);
   return {
-    counts, responseHours: RESPONSE_HOURS,
+    counts, responseHours: settings.responseHours, criticalHours: hoursFor(settings, true), model: await businessModel(tx, s.accountId),
     items: rows.map(r => ({
       id: r.id, number: r.number, source: r.source, category: r.category, critical: r.critical, status: r.status, summary: r.summary,
       stars: r.stars, table: r.tableId ? tables.get(r.tableId) ?? null : null, assignee: r.assigneeId ? members.get(r.assigneeId) ?? null : null,
-      createdAt: r.createdAt, dueAt: r.dueAt, overdue: r.status === 'NEW' && r.dueAt < now,
+      createdAt: r.createdAt, dueAt: r.dueAt, overdue: r.status === 'NEW' && r.dueAt < now, escalatedAt: r.escalatedAt, escalatedTo: r.escalatedTo,
       responseMinutes: r.firstResponseAt ? Math.round((r.firstResponseAt.getTime() - r.createdAt.getTime()) / 60000) : null,
     })),
   };
@@ -89,9 +92,11 @@ export async function complaintDetail(tx: Tx, s: BranchScope, id: string, now = 
     try { contact = openConnectionSecret<string>(sealId(s, r.id), r.contactCipher); } catch { contact = null; }
   }
   const members = await membersWithAccess(tx, s.accountId);
+  const branch = await tx.branch.findFirst({ where: { id: s.branchId }, select: { name: true, business: { select: { name: true } } } });
   const { contactCipher: _c, events, ...rest } = r;
   return {
-    ...rest, contact, table: r.tableId ? tables.get(r.tableId) ?? null : null, overdue: r.status === 'NEW' && r.dueAt < now,
+    ...rest, contact, branchName: branch?.name ?? '', businessName: branch?.business.name ?? '', model: await businessModel(tx, s.accountId),
+    attachments: await listAttachments(tx, s.accountId, r.id), table: r.tableId ? tables.get(r.tableId) ?? null : null, overdue: r.status === 'NEW' && r.dueAt < now,
     assignee: r.assigneeId ? members.find(m => m.membershipId === r.assigneeId)?.fullName ?? null : null,
     events: events.map(e => ({ id: e.id, kind: e.kind, note: e.note, data: e.data, actor: e.actorName, createdAt: e.createdAt })),
   };
@@ -108,13 +113,17 @@ export async function createComplaint(tx: Tx, s: BranchScope, a: Actor, dto: Com
   const id = randomUUID();
   const now = new Date();
   const category = dto.category ?? 'UNCLASSIFIED';
+  const critical = !!dto.critical || category === 'FOOD_SAFETY';
+  const settings = await complaintSettings(tx, s);
+  const assignee = category !== 'UNCLASSIFIED' ? await defaultAssignee(tx, s, settings, category) : null;
   await tx.posComplaint.create({ data: {
     id, accountId: s.accountId, branchId: s.branchId, number: await nextNumber(tx, s), source: dto.source, category,
-    critical: !!dto.critical || category === 'FOOD_SAFETY', summary, stars: dto.stars ?? null, tableId: dto.tableId ?? null,
+    critical, summary, stars: dto.stars ?? null, tableId: dto.tableId ?? null,
     contactCipher: contact ? sealConnectionSecret(sealId(s, id), contact) : null, consent: contact ? dto.consent ?? 'NONE' : 'NONE',
-    dueAt: dueFrom(now), createdBy: a.membershipId, createdAt: now,
+    dueAt: dueFor(settings, now, critical), createdBy: a.membershipId, createdAt: now, assigneeId: assignee?.id ?? null,
   } });
-  await event(tx, a, id, 'OPENED', null, { source: dto.source, category });
+  await event(tx, a, id, 'OPENED', null, { source: dto.source, category, hours: hoursFor(settings, critical) });
+  if (assignee) await event(tx, a, id, 'ASSIGNED', null, { assignee: assignee.name, automatic: true });
   return { id };
 }
 
@@ -129,7 +138,7 @@ export async function fromFeedback(tx: Tx, s: { accountId: string; branchId: str
   const summary = clean(f.comment) ?? (f.stars ? `QR menüde ${f.stars} yıldız verildi.` : 'QR menüde olumsuz görüş bırakıldı.');
   await tx.posComplaint.create({ data: {
     id, accountId: s.accountId, branchId: s.branchId, number: await nextNumber(tx, s), source: 'QR', summary: summary.slice(0, 1000),
-    stars: f.stars, tableId: f.tableId, feedbackId, dueAt: dueFrom(now), createdBy: a?.membershipId ?? null, createdAt: now,
+    stars: f.stars, tableId: f.tableId, feedbackId, dueAt: dueFor(await complaintSettings(tx, s), now, false), createdBy: a?.membershipId ?? null, createdAt: now,
   } });
   await record(tx, s.accountId, a, id, 'OPENED', null, { source: 'QR', automatic: !a });
   return { id, created: true };
@@ -158,14 +167,23 @@ export async function actOnComplaint(tx: Tx, s: BranchScope, a: Actor, id: strin
   if (!r) throw new NotFoundException('Şikâyet bulunamadı.');
   const note = clean(dto.note);
   const now = new Date();
+  // Metin bir yanıt şablonundan geldiyse zaman çizelgesinde şablonun adı görünür.
+  const template = dto.templateId && ['EXPLAIN', 'REPLY', 'NOTE', 'CLOSE'].includes(dto.action) ? await useTemplate(tx, s, dto.templateId) : null;
+  const tpl = template ? { template: template.name } : {};
   const closed = () => new ConflictException('Kapalı şikâyette önce yeniden açın.');
   switch (dto.action) {
     case 'CLASSIFY': {
       if (r.status === 'CLOSED') throw closed();
       if (!dto.category || dto.category === 'UNCLASSIFIED') throw new BadRequestException('Bir sınıf seçin.');
       const critical = dto.category === 'FOOD_SAFETY' ? true : dto.critical ?? r.critical;
-      await tx.posComplaint.update({ where: { id }, data: { category: dto.category, critical } });
-      await event(tx, a, id, 'CLASSIFIED', note, { from: r.category, to: dto.category, critical });
+      const settings = await complaintSettings(tx, s);
+      // Kritikleşen ve henüz açıklanmamış şikâyette kısa süre geçerli olur (süre hiçbir zaman uzamaz).
+      const shorter = critical && r.status === 'NEW' && !r.escalatedAt ? dueFor(settings, r.createdAt, true) : null;
+      const due = shorter && shorter < r.dueAt ? shorter : null;
+      const assignee = !r.assigneeId ? await defaultAssignee(tx, s, settings, dto.category) : null;
+      await tx.posComplaint.update({ where: { id }, data: { category: dto.category, critical, ...(due ? { dueAt: due } : {}), ...(assignee ? { assigneeId: assignee.id } : {}) } });
+      await event(tx, a, id, 'CLASSIFIED', note, { from: r.category, to: dto.category, critical, ...(due ? { dueAt: due.toISOString() } : {}) });
+      if (assignee) await event(tx, a, id, 'ASSIGNED', null, { assignee: assignee.name, automatic: true });
       break;
     }
     case 'EXPLAIN': {
@@ -175,7 +193,7 @@ export async function actOnComplaint(tx: Tx, s: BranchScope, a: Actor, id: strin
       await tx.posComplaint.update({ where: { id }, data: {
         explanation: note, firstResponseAt: r.firstResponseAt ?? now, status: r.status === 'NEW' ? 'IN_PROGRESS' : r.status,
       } });
-      await event(tx, a, id, 'EXPLAINED', note, { late: !r.firstResponseAt && r.dueAt < now });
+      await event(tx, a, id, 'EXPLAINED', note, { late: !r.firstResponseAt && r.dueAt < now, ...tpl });
       break;
     }
     case 'ASSIGN': {
@@ -200,13 +218,13 @@ export async function actOnComplaint(tx: Tx, s: BranchScope, a: Actor, id: strin
       }
       if (!note) throw new BadRequestException('Müşteriye verilen yanıtı kısaca yazın.');
       await tx.posComplaint.update({ where: { id }, data: { status: 'AWAITING_CLOSURE', repliedAt: now } });
-      await event(tx, a, id, 'REPLIED', note, { channel: dto.channel });
+      await event(tx, a, id, 'REPLIED', note, { channel: dto.channel, ...tpl });
       break;
     }
     case 'CLOSE': {
       if (r.status !== 'AWAITING_CLOSURE') throw new ConflictException('Yalnız müşteriye dönülmüş şikâyet kapatılabilir.');
       await tx.posComplaint.update({ where: { id }, data: { status: 'CLOSED', closedAt: now, satisfied: dto.satisfied ?? null } });
-      await event(tx, a, id, 'CLOSED', note, { satisfied: dto.satisfied ?? null });
+      await event(tx, a, id, 'CLOSED', note, { satisfied: dto.satisfied ?? null, ...tpl });
       break;
     }
     case 'REOPEN': {
@@ -218,7 +236,7 @@ export async function actOnComplaint(tx: Tx, s: BranchScope, a: Actor, id: strin
     }
     case 'NOTE': {
       if (!note) throw new BadRequestException('Notu yazın.');
-      await event(tx, a, id, 'NOTE', note);
+      await event(tx, a, id, 'NOTE', note, template ? tpl : undefined);
       break;
     }
     case 'CONTACT': {

@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export const SOURCES = ['QR', 'PHONE', 'WHATSAPP', 'EMAIL', 'GOOGLE', 'IN_PERSON', 'OTHER'] as const;
 export const CATEGORIES = ['UNCLASSIFIED', 'FOOD_SAFETY', 'PRODUCT', 'SERVICE', 'WAITING', 'BILLING', 'HYGIENE', 'OTHER'] as const;
@@ -27,4 +27,37 @@ export class ComplaintActionDto {
   @IsOptional() @IsBoolean() satisfied?: boolean;
   @IsOptional() @IsString() @MaxLength(200) contact?: string;
   @IsOptional() @IsIn(CONSENTS) consent?: typeof CONSENTS[number];
+  /** Metin bir yanıt şablonundan geldiyse: şablonun kullanım sayısı artar, zaman çizelgesine yazılır. */
+  @IsOptional() @IsUUID() templateId?: string;
+}
+
+export const TEMPLATE_USAGES = ['ANY', 'EXPLAIN', 'REPLY'] as const;
+export const TEMPLATE_SCOPES = ['BRANCH', 'BUSINESS'] as const;
+export const TEMPLATE_CATEGORIES = CATEGORIES.filter(c => c !== 'UNCLASSIFIED');
+
+export class ComplaintTemplateDto {
+  @IsString() @MaxLength(80) name!: string;
+  @IsString() @MaxLength(2000) body!: string;
+  @IsOptional() @IsIn(TEMPLATE_USAGES) usage?: typeof TEMPLATE_USAGES[number];
+  @ValidateIf((_, v) => v !== null) @IsOptional() @IsIn(TEMPLATE_CATEGORIES) category?: string | null;
+  @IsOptional() @IsIn(TEMPLATE_SCOPES) scope?: typeof TEMPLATE_SCOPES[number];
+}
+
+export class ComplaintTemplatePatchDto {
+  @IsOptional() @IsString() @MaxLength(80) name?: string;
+  @IsOptional() @IsString() @MaxLength(2000) body?: string;
+  @IsOptional() @IsIn(TEMPLATE_USAGES) usage?: typeof TEMPLATE_USAGES[number];
+  @ValidateIf((_, v) => v !== null) @IsOptional() @IsIn(TEMPLATE_CATEGORIES) category?: string | null;
+  @IsOptional() @IsIn(TEMPLATE_SCOPES) scope?: typeof TEMPLATE_SCOPES[number];
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+export class ComplaintSettingsDto {
+  @IsInt() @Min(1) @Max(168) responseHours!: number;
+  @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) @Max(168) criticalHours!: number | null;
+  @IsBoolean() autoEscalate!: boolean;
+  @IsIn(['HQ', 'MEMBER']) escalateTo!: 'HQ' | 'MEMBER';
+  @ValidateIf((_, v) => v !== null) @IsOptional() @IsUUID() escalateMemberId?: string | null;
+  /** Sınıf → görevli üyelik. */
+  @IsOptional() @IsObject() defaultAssignees?: Record<string, string>;
 }

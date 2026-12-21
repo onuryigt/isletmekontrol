@@ -4,6 +4,7 @@ import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { bridgeChannels, carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
+import { ProductHours } from './ProductHours';
 
 export type SettingsProps = { p: Panel; save: (path: string, body: unknown) => Promise<void> };
 const checked = (f: FormData, k: string) => f.has(k);
@@ -217,7 +218,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
   return <>
     <form className="stack card" onSubmit={submit(f => save('/menu', {
       ...q, ...images, slides, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
-      showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'),
+      showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'),
       ...Object.fromEntries(['start', 'end', 'theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
     }))}>
       <h2>QR ve mobil menü</h2>
@@ -229,7 +230,9 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
         <Check name="calls" label="Garson çağırma" value={q.calls} /><Check name="show" label="Fiyatları göster" value={q.showRequestPrice} />
         <Check name="validate" label="Göndermeden önce müşteriye doğrulat" value={q.validateProductRequest} />
         <Check name="gps" label="Şube konumunu doğrula" value={q.gps} />
+        <Check name="requireName" label="Siparişte ad zorunlu" value={!!q.requireName} />
       </div>
+      <small>Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.</small>
       <small>Bildirim alan terminaller · {p.receivers.join(', ') || 'Henüz yok'} · <a href="/panel/satis-ekrani/terminaller">Terminal tercihleri</a></small>
       <div className="grid">
         <label>Mutfak açılışı<input type="time" name="start" defaultValue={q.start} required /></label>
@@ -288,7 +291,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
             <NoteKeyboard value={r.description} onChange={description => update({ ...r, description })} label="Açıklama"><label>Açıklama<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label></NoteKeyboard>
             <label>Alerjenler<input value={r.allergens} onChange={e => update({ ...r, allergens: e.target.value })} /></label>
             <label>Kalori<input type="number" min={0} value={r.calories ?? ''} onChange={e => update({ ...r, calories: e.target.value ? Number(e.target.value) : undefined })} /></label>
-          </div></div>;
+          </div><ProductHours row={r} update={update} name={item.name} /></div>;
         })}
       </details>
       <button className="go" disabled={busy} data-tour="c-qr-kaydet">Menüyü kaydet</button>

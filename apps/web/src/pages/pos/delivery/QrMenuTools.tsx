@@ -1,0 +1,242 @@
+/**
+ * qr2: QR menünün ek araçları: özel menü adresi, menü görünümleri (çoklu QR menü),
+ * basılı menü PDF'i ve Excel ile ürün içe aktarma. Ürün, fiyat ve stok tek kaynak
+ * olan satış kataloğundan gelir; görünümler yalnız süzgeçtir.
+ */
+import { useMemo, useState, type FormEvent } from 'react';
+import { errorText, Loading } from '../../../components/common';
+import { saveBlob } from '../../../lib/download';
+import { ProductImportStep } from '../../panel/pos/ProductImportStep';
+import { useRead } from './shared';
+import type { Client } from './types';
+
+export type QrView = {
+  id: string; name: string; active: boolean; categoryIds: string[]; itemIds: string[]; areaIds: string[]; tableIds: string[];
+  startTime: string | null; endTime: string | null; days: number[]; sortOrder: number; updatedAt: string; updatedByName: string | null;
+  hours: string | null; slug: string | null; itemCount: number; categoryCount: number;
+};
+export type QrMenuOverview = {
+  baseUrl: string; suggestion: string; branchUrl: string;
+  slugs: { slug: string; viewId: string | null; url: string; active: boolean; redirectUntil: string | null }[];
+  categories: { id: string; name: string; parentId: string | null }[];
+  areas: { id: string; name: string }[];
+  tables: { id: string; name: string; areaId: string }[];
+  items: { id: string; name: string; categoryId: string | null }[];
+  views: QrView[];
+};
+type Download = (query: string) => Promise<{ blob: Blob; filename: string }>;
+
+export const DAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const RESERVED = ['admin', 'api', 'app', 'assets', 'auth', 'destek', 'demo', 'giris', 'help', 'kayit', 'kurye', 'login', 'm', 'menu', 'menuler',
+  'numarator', 'odeme', 'panel', 'pos', 'qr', 'resmi', 'sadakat', 'satis', 'static', 'support', 'test', 'www', 'yardim', 'yonetim'];
+/** Sunucudaki kuralın aynısı; yalnız erken uyarı içindir. */
+export function slugProblem(slug: string) {
+  if (!/^[a-z0-9](?:[a-z0-9]|-(?!-)){1,38}[a-z0-9]$/.test(slug)) return '3–40 karakter; yalnız küçük harf, rakam ve tek tire. Tireyle başlayıp bitemez.';
+  if (RESERVED.includes(slug)) return 'Bu adres sistem tarafından ayrılmış.';
+  return '';
+}
+export function toSlug(text: string) {
+  const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' };
+  return text.toLocaleLowerCase('tr').replace(/[çğıöşü]/g, c => map[c] ?? c).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 40);
+}
+
+async function copy(text: string, done: (msg: string) => void) {
+  try { await navigator.clipboard.writeText(text); done('Bağlantı kopyalandı.'); }
+  catch { done('Kopyalanamadı. Bağlantıyı seçip elle kopyalayın.'); }
+}
+
+function SlugEditor({ api, data, viewId, refresh, label = 'Menü adresi' }: { api: Client; data: QrMenuOverview; viewId: string | null; refresh: () => Promise<unknown>; label?: string }) {
+  const current = data.slugs.find(s => s.active && s.viewId === viewId)?.slug ?? '';
+  const [value, setValue] = useState(current || (viewId ? '' : data.suggestion));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const problem = value ? slugProblem(value) : '';
+  async function save(slug: string | null) {
+    if (slug === null && !confirm('Adres kaldırılsın mı? Eski adres 90 gün boyunca bulunamadı sayfası yerine yönlendirme yapmaz; menü masa QR kodlarıyla açılmaya devam eder.')) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await api.post('/qr-menu/slug', { viewId, slug });
+      await refresh();
+      setMessage(slug ? 'Adres kaydedildi. Eski adres 90 gün yeni adrese yönlendirir.' : 'Adres kaldırıldı.');
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+  const url = current ? data.baseUrl + current : '';
+  return <div className="stack">
+    <label>Menü adresi
+      <span className="row" style={{ flexWrap: 'wrap', minWidth: 0 }}>
+        <small style={{ overflowWrap: 'anywhere' }}>{data.baseUrl}</small>
+        <input aria-label={label} value={value} maxLength={40} inputMode="url" autoCapitalize="none" spellCheck={false} aria-invalid={!!problem}
+          aria-describedby={'slug-hint-' + (viewId ?? 'main')} onChange={e => setValue(toSlug(e.target.value))} style={{ minWidth: 0, flex: '1 1 160px' }} />
+      </span>
+    </label>
+    <small id={'slug-hint-' + (viewId ?? 'main')} role={problem ? 'alert' : undefined}>{problem || 'Küçük harf, rakam ve tire. Masa QR kodlarının bağlantıları değişmez.'}</small>
+    <div className="row" style={{ flexWrap: 'wrap' }}>
+      <button type="button" className="go" disabled={busy || !value || !!problem || value === current} onClick={() => save(value)}>Adresi kaydet</button>
+      {current && <>
+        <a className="link" href={url} target="_blank" rel="noreferrer">Önizle ↗</a>
+        <button type="button" onClick={() => copy(url, setMessage)}>Bağlantıyı kopyala</button>
+        <button type="button" disabled={busy} onClick={() => save(null)}>Adresi kaldır</button>
+      </>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {message && <p role="status">{message}</p>}
+  </div>;
+}
+
+function MenuAddress({ api, data, refresh }: { api: Client; data: QrMenuOverview; refresh: () => Promise<unknown> }) {
+  const redirects = data.slugs.filter(s => !s.active);
+  const [message, setMessage] = useState('');
+  return <section className="card stack" aria-labelledby="qr-slug-title">
+    <h2 id="qr-slug-title">Özel menü adresi</h2>
+    <p className="hint">Paylaşılabilir kısa adres; menüyü sipariş vermeden görüntüler. Misafir sipariş için masadaki kodu okutur.</p>
+    <SlugEditor api={api} data={data} viewId={null} refresh={refresh} />
+    <details><summary>Adressiz şube bağlantısı</summary>
+      <p style={{ overflowWrap: 'anywhere' }}><small>{data.branchUrl}</small></p>
+      <button type="button" onClick={() => copy(data.branchUrl, setMessage)}>Şube bağlantısını kopyala</button>
+      {message && <p role="status">{message}</p>}
+    </details>
+    {!!redirects.length && <details><summary>Yönlendiren eski adresler · {redirects.length}</summary>
+      <ul>{redirects.map(r => <li key={r.slug}>{r.slug} · {r.redirectUntil ? new Date(r.redirectUntil).toLocaleDateString('tr-TR') + ' tarihine kadar' : ''}</li>)}</ul>
+    </details>}
+  </section>;
+}
+
+const LANGS: [string, string][] = [['tr', 'Türkçe'], ['en', 'İngilizce'], ['ru', 'Rusça'], ['uz', 'Özbekçe'], ['pl', 'Lehçe'], ['ro', 'Romence'], ['sr', 'Sırpça'], ['nl', 'Felemenkçe']];
+export function PrintedMenu({ data, download }: { data: QrMenuOverview; download: Download }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const q = new URLSearchParams({ lang: String(f.get('lang') ?? 'tr') });
+    for (const k of ['description', 'allergens', 'calories', 'qr']) q.set(k, f.has(k) ? '1' : '0');
+    if (f.get('view')) q.set('view', String(f.get('view')));
+    setBusy(true); setError('');
+    try { const file = await download(q.toString()); saveBlob(file.blob, file.filename); }
+    catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+  }
+  return <form className="card stack" onSubmit={submit} aria-labelledby="qr-pdf-title">
+    <h2 id="qr-pdf-title">Basılı menü (PDF)</h2>
+    <p className="hint">Kategorili ve şube fiyatlı A4 menü. Gizlenen ve satışta olmayan ürünler basılmaz; çevirisi olmayan ad Türkçe kalır.</p>
+    <div className="grid">
+      <label>Dil<select name="lang" defaultValue="tr">{LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label>Menü<select name="view" defaultValue=""><option value="">Bütün menü</option>{data.views.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+    </div>
+    <div className="grid">
+      <label><input type="checkbox" name="description" defaultChecked />Açıklama</label>
+      <label><input type="checkbox" name="allergens" defaultChecked />Alerjenler</label>
+      <label><input type="checkbox" name="calories" />Kalori</label>
+      <label><input type="checkbox" name="qr" defaultChecked />Menü QR kodu</label>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <button className="go" disabled={busy}>{busy ? 'Hazırlanıyor…' : 'Menü PDF indir'}</button>
+  </form>;
+}
+
+const emptyView = (): Omit<QrView, 'id' | 'updatedAt' | 'updatedByName' | 'hours' | 'slug' | 'itemCount' | 'categoryCount'> => ({
+  name: '', active: true, categoryIds: [], itemIds: [], areaIds: [], tableIds: [], startTime: null, endTime: null, days: [], sortOrder: 0,
+});
+function Picks({ legend, options, value, onChange }: { legend: string; options: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+  const [search, setSearch] = useState('');
+  const shown = options.filter(o => o.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr')));
+  return <fieldset className="stack" style={{ minWidth: 0 }}>
+    <legend>{legend} · {value.length ? value.length + ' seçili' : 'hepsi'}</legend>
+    {options.length > 8 && <input type="search" aria-label={legend + ' ara'} placeholder="Ara" value={search} onChange={e => setSearch(e.target.value)} />}
+    <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+      {shown.map(o => <label key={o.id} style={{ display: 'block' }}><input type="checkbox" checked={value.includes(o.id)}
+        onChange={e => onChange(e.target.checked ? [...value, o.id] : value.filter(v => v !== o.id))} />{o.name}</label>)}
+      {!options.length && <small>Seçenek yok.</small>}
+    </div>
+  </fieldset>;
+}
+export function ViewEditor({ data, view, save, cancel }: { data: QrMenuOverview; view?: QrView; save: (body: ReturnType<typeof emptyView>) => Promise<void>; cancel: () => void }) {
+  const [v, set] = useState(() => view ? { ...emptyView(), ...view } : emptyView());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const tables = data.tables.map(t => ({ id: t.id, name: (data.areas.find(a => a.id === t.areaId)?.name ?? '') + ' · ' + t.name }));
+  const timed = !!v.startTime || !!v.endTime;
+  return <form className="card stack" aria-label={view ? view.name + ' görünümünü düzenle' : 'Yeni menü görünümü'} onSubmit={async e => {
+    e.preventDefault();
+    if (!!v.startTime !== !!v.endTime || (v.startTime && v.startTime === v.endTime)) return setError('Başlangıç ve bitiş saatini birlikte ve farklı girin.');
+    setBusy(true); setError('');
+    const { name, active, categoryIds, itemIds, areaIds, tableIds, startTime, endTime, days, sortOrder } = v;
+    try { await save({ name: name.trim(), active, categoryIds, itemIds, areaIds, tableIds, startTime: startTime || null, endTime: endTime || null, days, sortOrder }); }
+    catch (err) { setError(errorText(err)); setBusy(false); }
+  }}>
+    <div className="grid">
+      <label>Görünüm adı<input required maxLength={80} value={v.name} onChange={e => set({ ...v, name: e.target.value })} placeholder="Ör. Öğle menüsü" /></label>
+      <label><input type="checkbox" checked={v.active} onChange={e => set({ ...v, active: e.target.checked })} />Etkin</label>
+      <label>Başlangıç<input type="time" value={v.startTime ?? ''} onChange={e => set({ ...v, startTime: e.target.value || null })} /></label>
+      <label>Bitiş<input type="time" value={v.endTime ?? ''} onChange={e => set({ ...v, endTime: e.target.value || null })} /></label>
+    </div>
+    <fieldset><legend>Günler · {v.days.length ? v.days.length + ' gün' : 'her gün'}</legend>
+      <div className="row" style={{ flexWrap: 'wrap' }}>{DAYS.map((d, i) => <label key={d}><input type="checkbox" checked={v.days.includes(i + 1)}
+        onChange={e => set({ ...v, days: e.target.checked ? [...v.days, i + 1].sort() : v.days.filter(x => x !== i + 1) })} />{d}</label>)}</div>
+    </fieldset>
+    <small>{timed || v.days.length ? 'Saat dışında masa bütün menüyü görür.' : 'Saat girilmezse görünüm her zaman geçerlidir.'} Kategori ve ürün seçilmezse bütün katalog gösterilir.</small>
+    <div className="grid">
+      <Picks legend="Kategoriler" options={data.categories} value={v.categoryIds} onChange={categoryIds => set({ ...v, categoryIds })} />
+      <Picks legend="Ek ürünler" options={data.items} value={v.itemIds} onChange={itemIds => set({ ...v, itemIds })} />
+      <Picks legend="Bölümler" options={data.areas} value={v.areaIds} onChange={areaIds => set({ ...v, areaIds })} />
+      <Picks legend="Masalar" options={tables} value={v.tableIds} onChange={tableIds => set({ ...v, tableIds })} />
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <div className="row"><button className="go" disabled={busy || !v.name.trim()}>{view ? 'Görünümü kaydet' : 'Görünümü ekle'}</button><button type="button" onClick={cancel}>Vazgeç</button></div>
+  </form>;
+}
+
+export function MenuViews({ api, data, refresh }: { api: Client; data: QrMenuOverview; refresh: () => Promise<unknown> }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const names = (ids: string[], list: { id: string; name: string }[]) => ids.map(id => list.find(x => x.id === id)?.name).filter(Boolean).join(', ');
+  async function archive(view: QrView) {
+    if (!confirm(`"${view.name}" görünümü kaldırılsın mı? Bağlı masalar bütün menüyü görür, adresi çalışmaz.`)) return;
+    setError('');
+    try { await api.post('/qr-menu/views/' + view.id + '/archive', {}); await refresh(); setNotice('Görünüm kaldırıldı.'); }
+    catch (e) { setError(errorText(e)); }
+  }
+  return <section className="card stack" aria-labelledby="qr-views-title">
+    <div className="row spread"><h2 id="qr-views-title">Menüler · {data.views.length}</h2>
+      {editing !== 'new' && <button type="button" onClick={() => { setEditing('new'); setNotice(''); }}>+ Yeni menü görünümü</button>}</div>
+    <p className="hint">Aynı katalogdan süzülmüş menüler (ör. öğle, bar). Fiyat ve stok katalogdan gelir; ayrı eşitleme gerekmez. Masaya, bölüme ya da özel adrese bağlayın.</p>
+    {notice && <p role="status">{notice}</p>}
+    {error && <p role="alert">{error}</p>}
+    {editing === 'new' && <ViewEditor data={data} cancel={() => setEditing(null)} save={async body => {
+      await api.post('/qr-menu/views', body); await refresh(); setEditing(null); setNotice('Görünüm eklendi.');
+    }} />}
+    {!data.views.length && editing !== 'new' && <p>Henüz menü görünümü yok. Bütün masalar tek menüyü görür.</p>}
+    {data.views.map(v => editing === v.id
+      ? <ViewEditor key={v.id} data={data} view={v} cancel={() => setEditing(null)} save={async body => {
+        await api.post('/qr-menu/views/' + v.id, body); await refresh(); setEditing(null); setNotice('Görünüm kaydedildi.');
+      }} />
+      : <article key={v.id} className="rule stack" aria-label={v.name}>
+        <div className="row spread" style={{ flexWrap: 'wrap' }}>
+          <h3 style={{ margin: 0 }}>{v.name}</h3>
+          <span className={'tag'}>{v.active ? 'Etkin' : 'Pasif'}</span>
+        </div>
+        <small>{v.itemCount} ürün · {v.categoryCount} kategori · {v.hours ?? 'Her saat'} · Güncelleme {new Date(v.updatedAt).toLocaleString('tr-TR')}{v.updatedByName ? ' · ' + v.updatedByName : ''}</small>
+        {(!!v.areaIds.length || !!v.tableIds.length) && <small>Bağlı: {[names(v.areaIds, data.areas), names(v.tableIds, data.tables)].filter(Boolean).join(' · ')}</small>}
+        <details><summary>Özel adres {v.slug ? '· ' + v.slug : '· yok'}</summary><SlugEditor api={api} data={data} viewId={v.id} refresh={refresh} label={v.name + ' menü adresi'} /></details>
+        <div className="row"><button type="button" onClick={() => { setEditing(v.id); setNotice(''); }}>Düzenle</button>
+          <button type="button" onClick={() => archive(v)}>Kaldır</button></div>
+      </article>)}
+  </section>;
+}
+
+export function QrMenuTools({ api, businessId, download }: { api: Client; businessId: string; download: Download }) {
+  const { data, error, refresh } = useRead<QrMenuOverview>(api, '/qr-menu');
+  const reload = useMemo(() => () => refresh(), [refresh]);
+  if (!data) return error ? <p role="alert">{error} <button onClick={() => void refresh()}>Yenile</button></p> : <Loading />;
+  return <div className="stack">
+    <MenuAddress api={api} data={data} refresh={reload} />
+    <MenuViews api={api} data={data} refresh={reload} />
+    <PrintedMenu data={data} download={download} />
+    <details className="card"><summary>Excel ile ürün içe aktar</summary>
+      <p className="hint">Kategori, ürün adı ve fiyat sütunlarını eşleyin; önizlemede hatalı ve zaten var olan (aynı adlı) satırlar ayrı gösterilir. Ürünler satış kataloğuna eklenir ve QR menüde hemen görünür.</p>
+      <ProductImportStep businessId={businessId} />
+    </details>
+  </div>;
+}

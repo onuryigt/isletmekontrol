@@ -210,7 +210,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
         const item = names.get(l.menuItemId);
         return { ...l, name: item?.name, saleUnit: item?.saleUnit,
           componentText: l.components?.map(c => (c.quantity ?? 1) + ' × ' + (names.get(c.menuItemId)?.name ?? 'Ürün')).join(' · ') };
-      }), number: r.ticket.number, table: name(r.ticket.tableId), name: names.get(r.itemId)?.name }))
+      }), number: r.ticket.number, table: name(r.ticket.tableId), name: names.get(r.itemId)?.name, guestName: r.guestName ?? undefined }))
   };
 }
 

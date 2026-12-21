@@ -41,12 +41,14 @@ const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
 const LoyaltyEmailPage = lazy(() => import('./LoyaltyEmailPage'));
 const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
+const SlugMenu = lazy(() => import('./delivery/MobileMenu').then((m) => ({ default: m.SlugMenu })));
 export const deliveryRoutes = [
   <Route key="sadakat-katil" path="/sadakat/katil" element={<LoyaltyJoinPage />} />,
   <Route key="sadakat-eposta" path="/sadakat/eposta" element={<LoyaltyEmailPage />} />,
   <Route key="paket" path="/satis/paket" element={<PosScreenPage />} />,
   <Route key="kurye" path="/m/kurye" element={<PosScreenPage />} />,
   <Route key="menu" path="/menu" element={<MobileMenu />} />,
+  <Route key="menu-slug" path="/menu/:slug" element={<SlugMenu />} />,
 ];
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [

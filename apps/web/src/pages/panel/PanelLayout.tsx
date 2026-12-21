@@ -306,7 +306,9 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'QR menü',
     icon: <QrCodeIcon />,
     // QR menü ekibinin sayfaları buraya eklenir (menüler, geri bildirimler, QR ayarları, raporlar, şikâyetler).
-    items: [],
+    items: [
+      { to: '/panel/satis-ekrani/paket/formlar', label: 'Geri bildirim formları', icon: <QuizIcon />, permission: 'POS_MANAGE', needsModule: 'POS' },
+    ],
   },
   {
     id: 'personel',
