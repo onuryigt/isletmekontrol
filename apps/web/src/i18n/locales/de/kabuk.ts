@@ -165,7 +165,7 @@ const dict: Dictionary = {
   'Birden fazla şubem var': 'Ich habe mehrere Filialen',
   'Birim maliyetler': 'Stückkosten',
   'Bitince toplu gönderilsin': 'Gesammelt senden, wenn sie endet',
-  'Bitir': 'Fertig',
+  'Bitir': 'Beenden',
   'Bitiş gününü seçin': 'Enddatum wählen',
   'Bölgeler, şube durumu, açılışlar, belgeler, lansman, toplu görev': 'Regionen, Filialstatus, Eröffnungen, Dokumente, Launches, Sammelaufgaben',
   'Bu adresle bir hesap varsa yenileme bağlantısı gönderdik. Bağlantı bir saat geçerli. Gelen kutunuzda yoksa istenmeyen e-postalara da bakın.': 'Falls ein Konto mit dieser Adresse existiert, haben wir einen Link zum Zurücksetzen gesendet. Der Link ist eine Stunde gültig. Wenn er nicht im Posteingang ist, sehen Sie auch im Spam-Ordner nach.',
