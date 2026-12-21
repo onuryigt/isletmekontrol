@@ -7,29 +7,30 @@ import { businessModelOf } from '../../lib/businessModel';
 import { isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
+import { t, tx } from '../../i18n';
 
 type CustomerModel = Extract<BusinessModel, 'SINGLE' | 'MULTI_BRANCH'>;
 
 /** Onay penceresinde neyin değişeceği. */
 const CHANGES: Record<CustomerModel, { title: string; lines: string[]; confirm: string }> = {
   MULTI_BRANCH: {
-    title: 'Çok şubeli yapıya geçilsin mi?',
+    title: tx('Çok şubeli yapıya geçilsin mi?'),
     lines: [
-      'Menüde "İşletmeler" ve "Şubeler" ayrı ayrı görünür; yeni şube ekleyebilirsiniz.',
-      'Modüller sayfasında şubeye özel ayarlar açılır.',
-      'Verileriniz, modülleriniz ve aboneliğiniz değişmez. Şube başına ücret yalnız şube eklediğinizde artar.',
-      'Tek şubeniz kaldığında tek işletmeye geri dönebilirsiniz.',
+      tx('Menüde "İşletmeler" ve "Şubeler" ayrı ayrı görünür; yeni şube ekleyebilirsiniz.'),
+      tx('Modüller sayfasında şubeye özel ayarlar açılır.'),
+      tx('Verileriniz, modülleriniz ve aboneliğiniz değişmez. Şube başına ücret yalnız şube eklediğinizde artar.'),
+      tx('Tek şubeniz kaldığında tek işletmeye geri dönebilirsiniz.'),
     ],
-    confirm: 'Çok şubeliye geç',
+    confirm: tx('Çok şubeliye geç'),
   },
   SINGLE: {
-    title: 'Tek işletmeye dönülsün mü?',
+    title: tx('Tek işletmeye dönülsün mü?'),
     lines: [
-      'Menü sadeleşir: işletme ve şube bilgileri tek bir "İşletme bilgileri" girişinde toplanır.',
-      'Şubeye özel modül ayarları gizlenir; modüller hesap genelinde yönetilir.',
-      'Verileriniz, modülleriniz ve aboneliğiniz değişmez.',
+      tx('Menü sadeleşir: işletme ve şube bilgileri tek bir "İşletme bilgileri" girişinde toplanır.'),
+      tx('Şubeye özel modül ayarları gizlenir; modüller hesap genelinde yönetilir.'),
+      tx('Verileriniz, modülleriniz ve aboneliğiniz değişmez.'),
     ],
-    confirm: 'Tek işletmeye dön',
+    confirm: tx('Tek işletmeye dön'),
   },
 };
 
@@ -40,16 +41,16 @@ export function BusinessModelDialog({ to, busy, error, onConfirm, onClose }: {
   const text = CHANGES[to];
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="business-model-title">
-      <DialogTitle id="business-model-title">{text.title}</DialogTitle>
+      <DialogTitle id="business-model-title">{t(text.title)}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} />
         <Typography component="ul" variant="body2" sx={{ pl: 2, m: 0, '& li': { mb: 0.75 } }}>
-          {text.lines.map((l) => <li key={l}>{l}</li>)}
+          {text.lines.map((l) => <li key={l}>{t(l)}</li>)}
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" onClick={onConfirm} disabled={busy}>{text.confirm}</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button variant="contained" onClick={onConfirm} disabled={busy}>{t(text.confirm)}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -71,14 +72,14 @@ export function BusinessModelSwitch() {
   );
   if (!access?.account.businessModel || !isOwner(access) || view) return null;
   if (model === 'FRANCHISE') {
-    return <Alert severity="info" variant="outlined" sx={{ py: 0 }}>Hesabınız franchise yapısında; değişiklik için destek ekibine yazın.</Alert>;
+    return <Alert severity="info" variant="outlined" sx={{ py: 0 }}>{t('Hesabınız franchise yapısında; değişiklik için destek ekibine yazın.')}</Alert>;
   }
   const next: CustomerModel | null = model === 'SINGLE' ? 'MULTI_BRANCH' : branches.data?.length === 1 ? 'SINGLE' : null;
   if (!next) return null;
   return (
     <>
       <Button variant={next === 'MULTI_BRANCH' ? 'outlined' : 'text'} onClick={() => setTarget(next)}>
-        {next === 'MULTI_BRANCH' ? 'Birden fazla şubem var' : 'Tek işletmeye dön'}
+        {next === 'MULTI_BRANCH' ? t('Birden fazla şubem var') : t('Tek işletmeye dön')}
       </Button>
       {target && (
         <BusinessModelDialog
