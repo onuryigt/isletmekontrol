@@ -93,6 +93,26 @@ describe('Asistanda yazılan hazır soru', () => {
     expect(asked()).toEqual([{ text: revenue.question, tool: revenue.key }]);
   });
 
+  it.each(['bugünkü ciro ne kadar', 'BUGÜNKÜ CİRO NE KADAR?', 'Bugunku ciro ne kadar'])('%s yazımını da ücretsiz gösterir', async (text) => {
+    const { panel, write } = await open();
+    write(text);
+    expect(panel.getByText(FREE)).toBeVisible();
+    expect(panel.queryByText(SHARED)).toBeNull();
+  });
+
+  it('önceki soru düzenlenirken yazılınca da ücretsizdir, anahtarıyla gider', async () => {
+    const { panel, write, asked, send } = await open();
+    write('Ciro neden düştü?');
+    await send(1);
+    await userEvent.click(panel.getByRole('button', { name: 'Soruyu düzenle' }));
+    expect(panel.getByText(EDIT)).toBeVisible();
+    write(revenue.question);
+    expect(panel.getByText(FREE)).toBeVisible();
+    expect(panel.queryByText(EDIT)).toBeNull();
+    await send(2);
+    expect(asked()[1]).toEqual({ conversationId: 'chat', text: revenue.question, tool: revenue.key });
+  });
+
   it('belge ekliyken ücretsiz sayılmaz, belge hazır soruya kaybolmaz', async () => {
     const { panel, write, asked, send } = await open();
     await attachDocument(panel);
@@ -118,11 +138,11 @@ describe('Asistanda ödeme kaynağı', () => {
     expect(asked()).toEqual([{ text: 'Ciro neden düştü?', model: 'derin', effort: 'high' }]);
   });
 
-  it('kişisel sınır varsa kullanılanı ve sınırı yazar', async () => {
+  it('kişisel sınır varsa ortak paketi, kullanılanı ve sınırı birlikte yazar', async () => {
     const { panel, write } = await open({ ...overview, me: { used: 0, limit: 20 } });
     write('Ciro neden düştü?');
-    expect(panel.getByText('Kişisel kullanımınız 0 / 20 kredi.')).toBeVisible();
-    expect(panel.queryByText(SHARED)).toBeNull();
+    expect(panel.getByText(/ortak paketinizden kredi harcayabilir/)).toBeVisible();
+    expect(panel.getByText(/Kişisel kullanımınız 0 \/ 20 kredi/)).toBeVisible();
   });
 
   it('yeni konuşma önceki konuşmanın model ve ayrıntı seçimini taşımaz', async () => {
