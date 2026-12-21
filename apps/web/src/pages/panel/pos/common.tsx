@@ -66,15 +66,21 @@ export function usePosBranch() {
   const units = usePosUnits();
   const [stored, remember] = useSharedBranch(units.query.data ? units.branches : undefined);
   const [params, navigate] = useSearchParams();
+  const { accountId, view } = useSession();
   const guided = params.has('rehber');
   const scoped = guided || params.has('sube');
+  const [initial] = useState(() => ({ accountId, id: readSharedBranch(accountId) }));
+  const fallback = scoped && !guided && !stored && accountId === initial.accountId ? initial.id : '';
   // Kurulumdan gelen bağlantı eski veya geçersizse ilk şubeyi açmayın.
   const branch = guided
     ? (params.getAll('rehber').length === 1 && params.get('rehber') === '1' &&
         params.getAll('sube').length === 1 && params.getAll('isletme').length === 1
         ? units.branches.find(b => b.id === params.get('sube') && b.businessId === params.get('isletme'))
         : undefined)
-    : units.branches.find(b => b.id === (params.get('sube') ?? stored)) ?? units.branches[0];
+    : units.branches.find(b => b.id === params.get('sube'))
+      ?? units.branches.find(b => b.id === stored)
+      ?? units.branches.find(b => b.id === fallback)
+      ?? units.branches[0];
   const setBranchId: typeof remember = (id, opts) => {
     if (scoped) {
       const next = units.branches.find(b => b.id === id);
@@ -85,9 +91,9 @@ export function usePosBranch() {
       if (guided || q.has('isletme')) q.set('isletme', next.businessId);
       navigate(q, { replace: true });
     }
-    remember(id, opts);
+    remember(id, view ? { remember: false } : opts);
   };
-  return { units, branch, setBranchId: scoped ? setBranchId : remember };
+  return { units, branch, setBranchId: scoped || view ? setBranchId : remember };
 }
 
 export function BranchPicker({ branches, value, onChange }: { branches: PosUnitBranch[]; value: string | undefined; onChange(id: string): void }) {
@@ -114,7 +120,7 @@ function InvalidGuideBranch() {
       <Alert severity="warning" action={canReturn && <Button component={Link} to="/panel?kurulum=1">{translate('Kurulum rehberi')}</Button>}>
         {translate('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}
       </Alert>
-      {!canReturn && !view && access && units.branches.length > 0 && (
+      {!canReturn && access && units.branches.length > 0 && (
         <TextField select label={translate('Şube')} value="" onChange={event => setBranchId(event.target.value)}>
           {units.branches.map(b => <MenuItem key={b.id} value={b.id}>{b.businessName} · {b.name}</MenuItem>)}
         </TextField>

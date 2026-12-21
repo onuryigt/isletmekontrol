@@ -103,7 +103,7 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   const nameError = f.name.trim().length < 2;
   const allowSuggestion = access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE'));
   // İşletme adını elle değiştiren kullanıcı önerilen adı ayrıca seçebilir.
-  const [nameEdited, setNameEdited] = useState(false);
+  const nameEdited = plan.keepName;
   const [suggestedName, setSuggestedName] = useState('');
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -132,7 +132,7 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
         </Alert>
         <Stack spacing={2}>
           <TextField label={t('İşletme adı')} value={f.name} onChange={e => {
-            setNameEdited(true);
+            plan.protectName(true);
             set('name')(e);
           }} required error={nameError} helperText={nameError ? t('İşletme adını yazın.') : undefined} />
           {state.branch && allowSuggestion && suggestedName && suggestedName !== f.name && (
@@ -141,7 +141,7 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
               <Button type="button" sx={{ minHeight: 44 }} onClick={() => {
                 setF(cur => ({ ...cur, name: suggestedName }));
                 setSuggestedName('');
-                setNameEdited(false);
+                plan.protectName(false);
               }}>{t('Uygula')}</Button>
             </Stack>
           )}

@@ -10,15 +10,15 @@ import { useSession } from '../../lib/session';
 
 const services = ['tables', 'counter', 'delivery', 'qr'] as const;
 export type OpeningService = typeof services[number];
-type Plan = { editing: boolean; suggestions: OpeningService[]; choices: Partial<Record<OpeningService, boolean>> };
-const empty: Plan = { editing: false, suggestions: [], choices: {} };
+type Plan = { keepName: boolean; editing: boolean; suggestions: OpeningService[]; choices: Partial<Record<OpeningService, boolean>> };
+const empty: Plan = { keepName: false, editing: false, suggestions: [], choices: {} };
 
 export function serviceNames() {
   return { tables: t('Masalar ve salonlar'), delivery: t('Paket servis'), counter: t('Hızlı satış'), qr: t('QR menü') };
 }
 
 /** Sekmeye dönünce şube kontrolü yenilenir ve seçici yeniden kurulur.
- * Açık panelin belleğinde dört seçim ve seçicinin açık olup olmadığı saklanır. Ad ve iletişim
+ * Açık panelde seçimler ve adın elle belirlendiği bilgisi saklanır. Ad ve iletişim
  * bilgileri tutulmaz. Oturum veya hesap değişiminde sorgu belleği boşaltılır. */
 export function useOpeningServices(businessId?: string, branchId?: string) {
   const { accountId, user, view } = useSession();
@@ -31,6 +31,10 @@ export function useOpeningServices(businessId?: string, branchId?: string) {
   return {
     selected,
     editing: plan.editing,
+    keepName: plan.keepName,
+    protectName(keepName: boolean) {
+      if (active && keepName !== plan.keepName) client.setQueryData<Plan>(key, old => ({ ...(old ?? empty), keepName }));
+    },
     toggleEditor() {
       if (active) client.setQueryData<Plan>(key, old => {
         const current = old ?? empty;

@@ -25,16 +25,20 @@ export default function DeliveryPanel() {
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   if (!branch) return <NoUnits />;
-  // Sekmeler yeniden kurulabilir. Yalnız doğrulanmış şube bağlamını taşı.
-  const scope = new URLSearchParams({ sube: branch.id });
-  if (params.has('isletme')) scope.set('isletme', branch.businessId);
-  if (params.has('rehber')) scope.set('rehber', '1');
+  // Menüden giren kişi geri döndüğünde ortak şube seçimi geçerli kalır.
+  // Yalnız açıkça şubeye bağlanmış bağlantılarda şubeyi adreste tut.
+  const scope = new URLSearchParams();
+  if (params.has('sube') || params.has('rehber')) {
+    scope.set('sube', branch.id);
+    if (params.has('isletme')) scope.set('isletme', branch.businessId);
+    if (params.has('rehber')) scope.set('rehber', '1');
+  }
   return <main className="p7 stack p7-admin">
     <header className="p7-admin__header">
       <div><p className="p7-admin__eyebrow">SATIŞ KANALLARI</p><h1>Paket ve QR</h1><p className="hint">Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.</p></div>
       <div className="p7-admin__branch" data-tour="c-paket-sube"><span>ÇALIŞILAN ŞUBE</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
     </header>
-    <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi" data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={{ pathname: panelPath + key, search: '?' + scope }} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
+    <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi" data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={{ pathname: panelPath + key, search: scope.size ? '?' + scope : '' }} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
     <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} scope={scope.toString()} />
   </main>;
 }

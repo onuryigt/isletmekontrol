@@ -63,7 +63,7 @@ export function posScreenAddress(origin = typeof window !== 'undefined' ? window
 
 export function PosTerminalsPage() {
   const { units, branch, setBranchId } = usePosBranch();
-  const terminals = usePosTerminals(branch?.id);
+  const terminals = usePosTerminals(branch?.id, !!branch);
   const settings = usePosSettings(branch?.businessId);
   const [tuning, setTuning] = useState<PosTerminal | null>(null);
   const navigate = useNavigate();
