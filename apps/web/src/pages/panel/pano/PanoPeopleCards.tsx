@@ -6,7 +6,7 @@
  */
 import { Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
@@ -268,7 +268,7 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
 
 export const entryHref = (e: RecentEntry) => (e.source === 'EXPENSE' ? '/panel/finans/giderler' : `/panel/finans/faturalar?belge=${e.id}`);
 
-export function RecentEntriesCard({ branchId, multiBranch }: { branchId?: string; multiBranch: boolean }) {
+export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId?: string; multiBranch: boolean; summary?: ReactNode }) {
   const ds = useDs();
   const q = useRecentEntries(branchId);
   if (q.error && isMissing(q.error)) return null;
@@ -291,6 +291,7 @@ export function RecentEntriesCard({ branchId, multiBranch }: { branchId?: string
       }
       padding={2}
     >
+      {summary}
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
