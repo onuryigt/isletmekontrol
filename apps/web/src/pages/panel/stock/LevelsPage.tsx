@@ -254,6 +254,8 @@ export function StockLevelsPage() {
   const [editMode, setEditMode] = useState(false);
   const [pickedEditWarehouse, setPickedEditWarehouse] = useState('');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Satır başına giriş birimi (stok, gösterim ya da alış birimi); yoksa stok birimi.
+  const [draftUnits, setDraftUnits] = useState<Record<string, string>>({});
   const [bulkLines, setBulkLines] = useState<BulkLine[] | null>(null);
   const [bulkDone, setBulkDone] = useState<BulkResult | null>(null);
   const scopeWarehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
@@ -274,22 +276,79 @@ export function StockLevelsPage() {
   const editWarehouse = editable.find((w) => w.id === editWarehouseId);
   const editing = editMode && view === '' && !!editWarehouse;
   const currentOf = (r: LevelRow) => r.byWarehouse.find((w) => w.warehouseId === editWarehouseId)?.quantity ?? 0;
+  const entryUnitOf = (r: LevelRow) => rowUnits(r).find((u) => u.id === draftUnits[r.productId]) ?? r.unit;
   const draftState = (r: LevelRow) => {
     const text = drafts[r.productId];
-    if (text === undefined || !text.trim()) return { changed: false, invalid: false, value: null as number | null };
-    const value = parseQty(text);
-    if (value === null) return { changed: false, invalid: true, value };
-    return { changed: value !== currentOf(r), invalid: false, value };
+    if (text === undefined || !text.trim()) return { changed: false, invalid: false, value: null as number | null, entered: null as number | null };
+    const entered = parseQty(text);
+    if (entered === null) return { changed: false, invalid: true, value: null as number | null, entered };
+    const unit = entryUnitOf(r);
+    const value = unit.id === r.unit.id ? entered : convertQty(entered, unit, r.unit);
+    return { changed: value !== currentOf(r), invalid: false, value, entered };
+  };
+  const editField = (r: LevelRow, st: ReturnType<typeof draftState> | null) => {
+    const options = rowUnits(r);
+    const unit = entryUnitOf(r);
+    const shownCurrent = unit.id === r.unit.id ? currentOf(r) : convertQty(currentOf(r), r.unit, unit);
+    return (
+      <>
+        <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end' }}>
+          <QtyField
+            value={drafts[r.productId] ?? qtyText(shownCurrent)}
+            onChange={(v) => setDrafts((d) => ({ ...d, [r.productId]: v }))}
+            unit={options.length > 1 ? undefined : r.unit.abbreviation}
+            error={!!st?.invalid}
+            slotProps={{ htmlInput: { 'aria-label': `${r.name}: ${editWarehouse!.name} yeni miktar`, style: { textAlign: 'right' } } }}
+            sx={{ maxWidth: 160 }}
+          />
+          {options.length > 1 && (
+            <TextField
+              select
+              size="small"
+              value={unit.id}
+              onChange={(e) => {
+                const next = e.target.value;
+                setDraftUnits((d) => ({ ...d, [r.productId]: next }));
+                // Yazılmış bir değer yoksa gösterilen mevcut miktar yeni birimle yeniden yazılır.
+                if (!st?.changed && drafts[r.productId] !== undefined)
+                  setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== r.productId)));
+              }}
+              slotProps={{ htmlInput: { 'aria-label': `${r.name}: giriş birimi` } }}
+              sx={{ minWidth: 76 }}
+            >
+              {options.map((u) => (
+                <MenuItem key={u.id} value={u.id}>
+                  {u.abbreviation}
+                  {u.id === r.purchaseUnit?.id ? ' (alış)' : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+        </Stack>
+        {st?.changed && (
+          <Typography variant="caption" display="block" color="text.secondary">
+            {unit.id === r.unit.id ? '' : `= ${fmtQty(st.value!)} ${r.unit.abbreviation} · `}önce {fmtQty(currentOf(r))} {r.unit.abbreviation}
+          </Typography>
+        )}
+      </>
+    );
   };
   const states = editing && data ? data.items.map((r) => ({ r, ...draftState(r) })) : [];
   const changedRows = states.filter((x) => x.changed);
   const invalidCount = states.filter((x) => x.invalid).length;
   const stopEditing = () => {
     setDrafts({});
+    setDraftUnits({});
     setEditMode(false);
   };
   const openBulk = () =>
-    setBulkLines(changedRows.map((x) => ({ productId: x.r.productId, name: x.r.name, before: currentOf(x.r), quantity: x.value!, unit: x.r.unit.abbreviation })));
+    setBulkLines(
+      changedRows.map((x) => {
+        const unit = entryUnitOf(x.r);
+        const other = unit.id !== x.r.unit.id;
+        return { productId: x.r.productId, name: x.r.name, before: currentOf(x.r), quantity: x.value!, unit: x.r.unit.abbreviation, ...(other ? { entered: x.entered!, enteredUnitId: unit.id, enteredUnit: unit.abbreviation } : {}) };
+      }),
+    );
 
   return (
     <>
@@ -463,23 +522,7 @@ export function StockLevelsPage() {
                   fields: [
                     editing && {
                       label: `Yeni miktar (${editWarehouse!.name})`,
-                      value: (
-                        <>
-                          <QtyField
-                            value={drafts[r.productId] ?? qtyText(currentOf(r))}
-                            onChange={(v) => setDrafts((d) => ({ ...d, [r.productId]: v }))}
-                            unit={r.unit.abbreviation}
-                            error={!!st?.invalid}
-                            slotProps={{ htmlInput: { 'aria-label': `${r.name}: ${editWarehouse!.name} yeni miktar`, style: { textAlign: 'right' } } }}
-                            sx={{ maxWidth: 160 }}
-                          />
-                          {st?.changed && (
-                            <Typography variant="caption" display="block" color="text.secondary">
-                              önce {fmtQty(currentOf(r))} {r.unit.abbreviation}
-                            </Typography>
-                          )}
-                        </>
-                      ),
+                      value: editField(r, st),
                     },
                     ...columns.map((w) => {
                       const qty = r.byWarehouse.find((x) => x.warehouseId === w.id)?.quantity;
@@ -556,19 +599,7 @@ export function StockLevelsPage() {
                           })}
                           {editing ? (
                             <TableCell align="right" sx={{ minWidth: 130 }}>
-                              <QtyField
-                                value={drafts[r.productId] ?? qtyText(currentOf(r))}
-                                onChange={(v) => setDrafts((d) => ({ ...d, [r.productId]: v }))}
-                                unit={r.unit.abbreviation}
-                                error={!!st?.invalid}
-                                slotProps={{ htmlInput: { 'aria-label': `${r.name}: ${editWarehouse!.name} yeni miktar`, style: { textAlign: 'right' } } }}
-                                sx={{ maxWidth: 160 }}
-                              />
-                              {st?.changed && (
-                                <Typography variant="caption" display="block" color="text.secondary">
-                                  önce {fmtQty(currentOf(r))} {r.unit.abbreviation}
-                                </Typography>
-                              )}
+                              {editField(r, st)}
                             </TableCell>
                           ) : (
                             <TableCell align="right" sx={{ ...numCell, fontWeight: 500, color: r.quantity < 0 ? 'error.main' : undefined }}>
@@ -626,4 +657,11 @@ export function StockLevelsPage() {
       {importing && <OpeningImport warehouses={adjustable} initialWarehouse={validWarehouse} columns={meta.data?.openingColumns ?? []} onClose={() => setImporting(false)} />}
     </>
   );
+}
+
+/** Düzenleme modunda satırın giriş birimleri: stok, gösterim ve alış birimi (aynı aile, tekil). */
+function rowUnits(r: LevelRow): UnitRef[] {
+  const out: UnitRef[] = [r.unit];
+  for (const u of [r.purchaseUnit, r.displayUnit]) if (u && u.family === r.unit.family && !out.some((x) => x.id === u.id)) out.push(u);
+  return out;
 }

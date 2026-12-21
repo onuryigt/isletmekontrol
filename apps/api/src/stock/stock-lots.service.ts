@@ -429,7 +429,7 @@ export class StockLotsService {
       canRemoveDocuments: manages && open,
       /** Satış ekranında parti engeliyle kapalı ürünler (bu partinin bulunduğu şubelerde). */
       posBlocks: blockBranches
-        .map((id) => ({ branchId: id, branchName: branchOf.get(id)?.name ?? '', items: marks.filter((m) => m.branchId === id).map((m) => ({ menuItemId: m.menuItemId!, name: m.name })) }))
+        .map((id) => ({ branchId: id, branchName: branchOf.get(id)?.name ?? '', items: marks.filter((m) => m.branchId === id).map((m) => ({ menuItemId: m.menuItemId, optionId: m.optionId, name: m.name })) }))
         .filter((b) => b.items.length),
     };
   }
@@ -770,7 +770,7 @@ export class StockLotsService {
       const branches = await visibleBranches(tx, access, STOCK_READERS, { businessId: q.businessId, branchId: q.branchId });
       const marks = await lotBlockMarks(tx, branches.map((b) => b.id));
       const nameOf = new Map(branches.map((b) => [b.id, b.name]));
-      return { items: marks.map((m) => ({ id: m.id, branchId: m.branchId, branchName: nameOf.get(m.branchId) ?? '', menuItemId: m.menuItemId!, name: m.name, since: m.createdAt.toISOString() })) };
+      return { items: marks.map((m) => ({ id: m.id, branchId: m.branchId, branchName: nameOf.get(m.branchId) ?? '', menuItemId: m.menuItemId, optionId: m.optionId, name: m.name, since: m.createdAt.toISOString() })) };
     });
   }
 }

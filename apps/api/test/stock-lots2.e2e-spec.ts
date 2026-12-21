@@ -260,4 +260,34 @@ describe('stok2: parti karantinası, geri çağırma belgesi ve sayımı, satı�
     await api(manager).post(`/stock/recalls/${r2.recall.id}/counts`).send({ lotId: r2.lots[0].id, countedQuantity: 1 }).expect(404);
     await api(manager).post(`/stock/recalls/${r2.recall.id}/counts/${closed.lots[0].count.id}/confirm`).expect(409);
   });
+  it('seçenek reçetesinin malzemesi kullanılamazsa seçenek de kapanır; son kullanma geçen parti de engeller', async () => {
+    const yulaf = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: (await api(A).get('/stock/categories').query({ businessId: A.businessId }).expect(200)).body.items[0].id, name: 'Yulaf sütü', unitId: unit.lt, trackLots: true }).expect(201)).body.id;
+    const g = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Süt türü', options: [{ name: 'İnek' }, { name: 'Yulaf', priceDelta: 1_000 }] }).expect(201)).body.id;
+    const groups = (await api(A).get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups;
+    const opt = groups.find((x: any) => x.id === g).options.find((o: any) => o.name === 'Yulaf');
+    expect(opt.saleKey).toBeTruthy();
+    const cappuccino = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Cappuccino', price: 9_000, taxRateBp: 1000 }).expect(201)).body.id;
+    const key = (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body.items.find((i: any) => i.id === cappuccino).productKey;
+    await api(A)
+      .post('/stock/recipes')
+      .send({ businessId: A.businessId, kind: 'MENU', productKey: key, name: 'Cappuccino', lines: [], groups: [{ name: 'Süt', required: false, options: [{ name: 'Yulaf', saleKey: opt.saleKey, lines: [{ productId: yulaf, quantity: 0.2, unitId: unit.lt }] }] }] })
+      .expect(201);
+    const optMark = async () => (await marks()).find((m) => m.optionId === opt.id);
+
+    // Yalnız son kullanma tarihi geçmiş parti: giriş anında engel konur.
+    await api(A).post('/stock/entries').send({ warehouseId: merkez, lines: [{ productId: yulaf, quantity: 2, unitId: unit.lt, lotNo: 'Y0', expiryDate: istDay(3) }] }).expect(201);
+    expect(await optMark()).toMatchObject({ reason: 'LOT_BLOCKED' });
+    const row = (await db.query(`SELECT set_by_name, name, menu_item_id FROM pos_stock_outs WHERE branch_id = $1 AND option_id = $2`, [A.branchId, opt.id])).rows[0];
+    expect(row).toEqual({ set_by_name: 'Parti engeli', name: 'Süt türü: Yulaf', menu_item_id: null });
+    const blocks = (await api(A).get('/stock/lot-blocks').query({ businessId: A.businessId }).expect(200)).body.items;
+    expect(blocks.some((b: any) => b.optionId === opt.id && b.menuItemId === null)).toBe(true);
+
+    // Taze parti gelince kalkar; o da karantinaya girince yeniden konur, çıkınca kalkar.
+    await api(A).post('/stock/entries').send({ warehouseId: merkez, lines: [{ productId: yulaf, quantity: 2, unitId: unit.lt, lotNo: 'Y1', expiryDate: istDay(-30) }] }).expect(201);
+    expect(await optMark()).toBeUndefined();
+    await quarantine('Y1', yulaf);
+    expect(await optMark()).toMatchObject({ reason: 'LOT_BLOCKED' });
+    await release('Y1', yulaf);
+    expect(await optMark()).toBeUndefined();
+  });
 });

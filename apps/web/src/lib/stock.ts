@@ -186,6 +186,8 @@ export interface LevelRow {
   category: { id: string; name: string };
   unit: UnitRef;
   displayUnit: UnitRef | null;
+  /** Alış birimi: son stok girişindeki birim (stok biriminden farklıysa). */
+  purchaseUnit?: UnitRef | null;
   criticalLevel: number | null;
   maxLevel: number | null;
   lastCost: number | null;

@@ -10910,7 +10910,7 @@ model StockProductRequest {
   supplyBusinessId  String    @map("supply_business_id") @db.Uuid
   supplyBranchId    String    @map("supply_branch_id") @db.Uuid
   supplyWarehouseId String    @map("supply_warehouse_id") @db.Uuid
-  /// PENDING, APPROVED, REJECTED, CANCELLED, SHIPPED
+  /// PENDING, APPROVED, REJECTED, CANCELLED, PARTIAL (kısmen sevk edildi), SHIPPED
   status            String    @default("PENDING")
   neededDate        DateTime? @map("needed_date") @db.Date
   note              String?
@@ -10943,6 +10943,8 @@ model StockProductRequestLine {
   quantity         Decimal  @db.Decimal(18, 4)
   /// Onaylanan miktar (aynı birimle); onaydan önce boş.
   approvedQuantity Decimal? @map("approved_quantity") @db.Decimal(18, 4)
+  /// Sevk edilen miktar (aynı birimle); kısmi sevkte artar, transfer iptalinde düşer.
+  shippedQuantity  Decimal  @default(0) @map("shipped_quantity") @db.Decimal(18, 4)
   note             String?
   sortOrder        Int      @default(0) @map("sort_order")
 
@@ -10950,6 +10952,41 @@ model StockProductRequestLine {
   @@index([requestId])
   @@index([productId])
   @@map("stock_product_request_lines")
+}
+
+/// Ürün talebinin bir sevki (kısmi sevkte birden çok). `lines`: [{ lineId, quantity }] (satırın birimiyle).
+model StockProductRequestShipment {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  requestId     String   @map("request_id") @db.Uuid
+  transferId    String   @map("transfer_id") @db.Uuid
+  lines         Json
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([requestId])
+  @@index([transferId])
+  @@map("stock_product_request_shipments")
+}
+
+/// Eşlemesi kaldırılan faturanın stok koruması: fatura teslim alınmış siparişle
+/// eşliyken mal teslimle stoğa girmişti; fatura yeniden onaylanınca ikinci kez girmez.
+model PurchaseInvoiceStockGuard {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  invoiceId     String   @unique @map("invoice_id") @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  reason        String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([orderId])
+  @@map("purchase_invoice_stock_guards")
 }
 
 /// Geri çağırma belgesi (tedarikçi yazısı, resmî yazı, laboratuvar sonucu, fotoğraf).
