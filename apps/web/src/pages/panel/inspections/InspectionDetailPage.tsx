@@ -34,6 +34,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { NeedFromSourceButton } from '../training/NeedFromSourceButton';
 import { InspectionFill, PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
@@ -279,6 +280,7 @@ export function InspectionDetailPage() {
             <Button component={Link} to={`/denetim-raporu/${d.id}`} target="_blank" startIcon={<PrintIcon />} variant="outlined" size="small">
               Yazdır / PDF
             </Button>
+            {d.status === 'COMPLETED' && <NeedFromSourceButton sourceType="INSPECTION" sourceId={d.id} label={`Denetim: ${d.formName} · ${fmtDate(d.plannedDay)}`} />}
             {open && d.canManage && !d.archived && (
               <Button size="small" variant="outlined" onClick={() => setDialog('plan')}>
                 Planı değiştir

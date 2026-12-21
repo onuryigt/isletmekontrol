@@ -7,6 +7,8 @@ import { usePosFloorPlan } from '../../../../lib/posPanel';
 import { useSession } from '../../../../lib/session';
 import { KitchenPanel, useRead, useSave, type BranchProps } from '../KitchenPanel';
 import { ComplaintSettingsPanel, ComplaintTemplatesPanel, fillTemplate, type Templates } from './ComplaintSetup';
+import { Link as RouterLink } from 'react-router-dom';
+import { needFromSourcePath } from '../../../../lib/trainingSessions';
 
 export const sources: Record<string, string> = { QR: 'QR menü', PHONE: 'Telefon', WHATSAPP: 'WhatsApp', EMAIL: 'E-posta', GOOGLE: 'Google yorumu', IN_PERSON: 'Yüz yüze', OTHER: 'Diğer' };
 export const categories: Record<string, string> = { UNCLASSIFIED: 'Sınıflanmadı', FOOD_SAFETY: 'Gıda güvenliği', PRODUCT: 'Ürün', SERVICE: 'Hizmet', WAITING: 'Bekleme', BILLING: 'Hesap ve ödeme', HYGIENE: 'Temizlik', OTHER: 'Diğer' };
@@ -184,6 +186,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
           <Button onClick={close}>Kapat</Button>
         </Stack>
         <Typography>{d.summary}</Typography>
+        <Box><Button component={RouterLink} to={needFromSourcePath('COMPLAINT', d.id, `Şikâyet #${d.number}: ${d.summary.slice(0, 80)}`)} size="small" variant="outlined">Eğitim ihtiyacı aç</Button></Box>
         <Typography variant="body2" color="text.secondary">
           {sources[d.source]}{d.table ? ' · Masa ' + d.table : ''}{d.stars ? ` · ${d.stars}/5` : ''} · {statuses[d.status]} · {when(d.createdAt)}
           {d.satisfied != null && (d.satisfied ? ' · Müşteri memnun' : ' · Müşteri memnun değil')}

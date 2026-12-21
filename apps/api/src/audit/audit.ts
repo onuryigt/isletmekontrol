@@ -797,6 +797,15 @@ export const AUDIT_ACTIONS = {
   'franchise.bill_issued': 'Şube ücret faturası kesildi ve cariye yazıldı',
   'franchise.bill_voided': 'Şube ücret faturası iptal edildi',
   'franchise.settings_saved': 'Merkez ofis ayarı (merkez şubesi, KDV) değişti',
+  // Kapanış turu (k-egitim): yüz yüze oturum ve eğitim ihtiyacı
+  'training.session_created': 'Eğitim oturumu planlandı',
+  'training.session_updated': 'Eğitim oturumu değişti',
+  'training.session_invited': 'Eğitim oturumuna davet gönderildi',
+  'training.session_checked_in': 'Eğitim oturumunda yoklama alındı',
+  'training.session_closed': 'Eğitim oturumu bitirildi',
+  'training.session_cancelled': 'Eğitim oturumu iptal edildi',
+  'training.need_created': 'Eğitim ihtiyacı açıldı',
+  'training.need_updated': 'Eğitim ihtiyacı güncellendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

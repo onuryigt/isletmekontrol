@@ -18,6 +18,7 @@ import {
   DialogContent,
   DialogTitle,
   Grid,
+  Link,
   MenuItem,
   Stack,
   Table,
@@ -33,6 +34,8 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+import { BONUS_SHARE_PATH } from '../../../lib/bonusShare';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { Meter, SectionCard, StatTile } from '../../../components/ui';
@@ -360,6 +363,15 @@ function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): v
             <Typography sx={{ textAlign: 'right' }}>{v}</Typography>
           </Stack>
         ))}
+        {e.locked && (
+          <Alert severity="info" sx={{ mt: 1 }}>
+            Bu kayıt prim paylaşımından aktarıldı; defterde değiştirilemez. Düzeltmek için{' '}
+            <Link component={RouterLink} to={BONUS_SHARE_PATH}>
+              prim paylaşımında
+            </Link>{' '}
+            paylaşımı geri alıp yeniden aktarın.
+          </Alert>
+        )}
         <StaffDocuments entryId={e.id} documents={e.documents} canManage={false} />
       </DialogContent>
       <DialogActions>

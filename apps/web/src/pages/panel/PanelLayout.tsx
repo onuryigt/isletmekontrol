@@ -326,6 +326,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW', section: 'Ekip' },
       { to: '/panel/belgeler', label: 'Belge takibi', icon: <FolderSharedIcon />, permission: 'PERSONNEL_VIEW', section: 'Ekip' },
       { to: '/panel/egitim', label: 'Eğitimler', icon: <SchoolIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip' },
+      { to: '/panel/egitim?sekme=oturumlar', label: 'Eğitim oturumları', icon: <EventAvailableIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip', keywords: 'yüz yüze eğitim yoklama davet kontenjan bekleme listesi sertifika' },
+      { to: '/panel/egitim?sekme=ihtiyaclar', label: 'Eğitim ihtiyaçları', icon: <LightbulbIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip', keywords: 'eğitim talebi ihtiyaç analizi denetim şikâyet' },
       { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests', section: 'Planlama' },

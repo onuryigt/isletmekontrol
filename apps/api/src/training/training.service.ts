@@ -41,7 +41,7 @@ const DAY_MS = 86_400_000;
 
 const COURSE_INCLUDE = {} as const;
 
-interface PersonRow {
+export interface PersonRow {
   membershipId: string;
   name: string;
   roleId: string;
@@ -52,7 +52,9 @@ interface PersonRow {
   branches: WorkBranch[];
 }
 
-interface Ctx {
+type Ctx = TrainingCtx;
+
+export interface TrainingCtx {
   people: PersonRow[];
   personById: Map<string, PersonRow>;
   branches: WorkBranch[];
@@ -67,9 +69,9 @@ type CourseRow = Prisma.TrainingCourseGetPayload<object>;
 type LessonRow = Prisma.TrainingLessonGetPayload<object>;
 type QuestionRow = Prisma.TrainingQuestionGetPayload<object>;
 type ProgressRow = Prisma.TrainingProgressGetPayload<object>;
-type CertRow = Prisma.TrainingCertificateGetPayload<object>;
+export type CertRow = Prisma.TrainingCertificateGetPayload<object>;
 
-interface Course {
+export interface Course {
   row: CourseRow;
   audience: Audience;
   lessons: LessonRow[];
@@ -114,7 +116,7 @@ export class TrainingService {
   // Ortak yükleme ve yetki
   // ---------------------------------------------------------------------------
 
-  private async context(tx: Tx): Promise<Ctx> {
+  async context(tx: Tx): Promise<Ctx> {
     const branches = await activeBranches(tx);
     const rows = await tx.membership.findMany({
       where: { status: 'ACTIVE' },
@@ -140,11 +142,11 @@ export class TrainingService {
     };
   }
 
-  private covers(access: Access, permission: string, p: PersonRow): boolean {
+  covers(access: Access, permission: string, p: PersonRow): boolean {
     return access.has(permission) && coversPerson(access, permission, { all: p.all, branches: p.branches });
   }
 
-  private sees(access: Access, p: PersonRow): boolean {
+  sees(access: Access, p: PersonRow): boolean {
     return this.covers(access, VIEW, p) || this.covers(access, MANAGE, p);
   }
 
@@ -166,7 +168,7 @@ export class TrainingService {
     return true;
   }
 
-  private canManage(access: Access, c: Course, ctx: Ctx): boolean {
+  canManage(access: Access, c: Course, ctx: Ctx): boolean {
     if (!access.has(MANAGE)) return false;
     if (access.scopeOf(MANAGE) === 'ACCOUNT') return true;
     if (audienceIsEmpty(c.audience)) return c.row.createdById === access.membershipId;
@@ -206,7 +208,7 @@ export class TrainingService {
     });
   }
 
-  private async loadCourse(tx: Tx, id: string): Promise<Course> {
+  async loadCourse(tx: Tx, id: string): Promise<Course> {
     const [c] = await this.loadCourses(tx, { id });
     if (!c) throw new NotFoundException('Kurs bulunamadı.');
     return c;
@@ -233,7 +235,7 @@ export class TrainingService {
     const pKey = (c: string, m: string) => `${c}:${m}`;
     const pMap = new Map(progress.map((p) => [pKey(p.courseId, p.membershipId), p]));
     const cMap = new Map<string, CertRow[]>();
-    for (const x of certs) cMap.set(pKey(x.courseId, x.membershipId), [...(cMap.get(pKey(x.courseId, x.membershipId)) ?? []), x]);
+    for (const x of certs) if (x.courseId) cMap.set(pKey(x.courseId, x.membershipId), [...(cMap.get(pKey(x.courseId, x.membershipId)) ?? []), x]);
     return (c: Course) =>
       (people ? people(c) : this.audiencePeople(c, ctx)).map((person) => this.personStatus(c, ctx, person, pMap.get(pKey(c.row.id, person.membershipId)) ?? null, cMap.get(pKey(c.row.id, person.membershipId)) ?? []));
   }
@@ -654,7 +656,7 @@ export class TrainingService {
   // Sertifikalar
   // ---------------------------------------------------------------------------
 
-  private certView(x: CertRow, ctx: Ctx) {
+  certView(x: CertRow, ctx: Ctx) {
     const valid = !x.revokedAt && (!x.expiresAt || x.expiresAt > ctx.now);
     return {
       id: x.id,
@@ -694,7 +696,7 @@ export class TrainingService {
       if (x.revokedAt) throw new ConflictException('Sertifika zaten iptal edilmiş.');
       await tx.trainingCertificate.update({ where: { id: certId }, data: { revokedAt: ctx.now } });
       // Kişi eğitimi yeniden tamamlamalı.
-      await tx.trainingProgress.updateMany({ where: { courseId: x.courseId, membershipId: x.membershipId }, data: { completedAt: null, passedAt: null, attempts: 0 } });
+      if (x.courseId) await tx.trainingProgress.updateMany({ where: { courseId: x.courseId, membershipId: x.membershipId }, data: { completedAt: null, passedAt: null, attempts: 0 } });
       await audit(tx, access, { action: 'training.certificate_revoked', entityType: 'TRAINING_CERTIFICATE', entityId: certId, meta: { number: x.number, member: x.personName } });
       return { ok: true };
     });
@@ -998,7 +1000,21 @@ export class TrainingService {
 
   private async complete(tx: Tx, access: Access, c: Course, me: PersonRow, progress: ProgressRow, score: number | null, ctx: Ctx) {
     await tx.trainingProgress.update({ where: { id: progress.id }, data: { completedAt: ctx.now } });
-    const expiresAt = c.row.certificateValidDays ? new Date(ctx.now.getTime() + c.row.certificateValidDays * DAY_MS) : null;
+    const x = await this.issueCertificate(tx, access, { courseId: c.row.id, sessionId: null, title: c.row.title, validDays: c.row.certificateValidDays, membershipId: me.membershipId, personName: me.name, score }, ctx);
+    return this.certView(x, ctx);
+  }
+
+  /**
+   * Sertifika yazar (kurs sonu ya da yüz yüze oturum). Numara çakışırsa
+   * kayıt noktasına dönüp yeni numara dener.
+   */
+  async issueCertificate(
+    tx: Tx,
+    access: Access,
+    o: { courseId: string | null; sessionId: string | null; title: string; validDays: number | null; membershipId: string; personName: string; score: number | null },
+    ctx: Ctx,
+  ): Promise<CertRow> {
+    const expiresAt = o.validDays ? new Date(ctx.now.getTime() + o.validDays * DAY_MS) : null;
     const year = Number(ctx.today.slice(0, 4));
     for (let i = 0; i < 5; i++) {
       const number = certificateNumber(year);
@@ -1006,11 +1022,11 @@ export class TrainingService {
         // Çakışma olursa işlemi bozmasın diye kayıt noktası.
         await tx.$executeRawUnsafe('SAVEPOINT cert_no');
         const x = await tx.trainingCertificate.create({
-          data: { accountId: access.accountId, courseId: c.row.id, membershipId: me.membershipId, number, courseTitle: c.row.title, personName: me.name, score, issuedAt: ctx.now, expiresAt },
+          data: { accountId: access.accountId, courseId: o.courseId, sessionId: o.sessionId, membershipId: o.membershipId, number, courseTitle: o.title, personName: o.personName, score: o.score, issuedAt: ctx.now, expiresAt },
         });
         await tx.$executeRawUnsafe('RELEASE SAVEPOINT cert_no');
-        await audit(tx, access, { action: 'training.completed', entityType: 'TRAINING_CERTIFICATE', entityId: x.id, meta: { course: c.row.title, number, score } });
-        return this.certView(x, ctx);
+        await audit(tx, access, { action: 'training.completed', entityType: 'TRAINING_CERTIFICATE', entityId: x.id, meta: { course: o.title, number, score: o.score, sessionId: o.sessionId } });
+        return x;
       } catch (e) {
         if (!isUnique(e)) throw e;
         await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT cert_no');

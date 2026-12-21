@@ -25,7 +25,7 @@ export const CATEGORY_LABEL: Record<StaffPaymentCategory, string> = {
 export const CATEGORIES = Object.keys(CATEGORY_LABEL) as StaffPaymentCategory[];
 export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: 'Nakit', BANK_TRANSFER: 'Havale / EFT', CARD: 'Kart', OTHER: 'Diğer' };
 export const METHODS = Object.keys(METHOD_LABEL) as StaffPaymentMethod[];
-export const SOURCE_LABEL: Record<string, string> = { MANUAL: 'Elle', BONUS: 'Prim', ESTIMATE: 'Tahmini maaş' };
+export const SOURCE_LABEL: Record<string, string> = { MANUAL: 'Elle', BONUS: 'Prim', ESTIMATE: 'Tahmini maaş', BONUS_SHARE: 'Prim paylaşımı' };
 export const OVERTIME_MODE_LABEL: Record<OvertimeMode, string> = {
   APPROVED: 'Onaylı fazla mesai',
   TIMESHEET: 'Puantajda sınırı aşan süre',
@@ -75,6 +75,8 @@ export interface StaffEntry {
   bankName: string | null;
   description: string | null;
   source: string;
+  /** Prim paylaşımından aktarıldı; defterde değiştirilemez. */
+  locked?: boolean;
   createdByName: string;
   createdAt: string;
   updatedByName: string | null;

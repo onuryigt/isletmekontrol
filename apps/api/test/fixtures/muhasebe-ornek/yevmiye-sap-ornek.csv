@@ -1,0 +1,20 @@
+﻿Belge no (geçici);Belge tarihi (BLDAT);Kayıt tarihi (BUDAT);Belge türü (BLART);Şirket kodu (BUKRS);Para birimi (WAERS);Referans (XBLNR);Başlık metni (BKTXT);Kalem (BUZEI);Kayıt anahtarı (BSCHL);Hesap (HKONT);Tutar (WRBTR);Kalem metni (SGTXT);İş alanı (GSBER)
+1;02.03.2027;02.03.2027;SA;1000;TRY;SF-2027-001;Toplu yemek satışı;1;40;120;12000;Örnek Yazılım AŞ · Örnek Yazılım AŞ;Kadı
+1;02.03.2027;02.03.2027;SA;1000;TRY;SF-2027-001;Toplu yemek satışı;2;50;600;11111,11;Yemek hizmeti · Örnek Yazılım AŞ;Kadı
+1;02.03.2027;02.03.2027;SA;1000;TRY;SF-2027-001;Toplu yemek satışı;3;50;391.10;1111,11;KDV %10 · Örnek Yazılım AŞ;Kadı
+1;02.03.2027;02.03.2027;SA;1000;TRY;SF-2027-001;Toplu yemek satışı;4;40;659.01;222,22;Yuvarlama farkı · Örnek Yazılım AŞ;Kadı
+2;05.03.2027;05.03.2027;SA;1000;TRY;AF-778;Sebze alımı;1;40;153;4500;Domates, biber · Hal Toptancısı Ltd;Kadı
+2;05.03.2027;05.03.2027;SA;1000;TRY;AF-778;Sebze alımı;2;40;191.01;45;KDV %1 · Hal Toptancısı Ltd;Kadı
+2;05.03.2027;05.03.2027;SA;1000;TRY;AF-778;Sebze alımı;3;50;320;4545;Hal Toptancısı Ltd · Hal Toptancısı Ltd;Kadı
+3;10.03.2027;10.03.2027;SA;1000;TRY;TH-15;Havale tahsilatı;1;40;102;11760;Havale/EFT · Örnek Yazılım AŞ;Kadı
+3;10.03.2027;10.03.2027;SA;1000;TRY;TH-15;Havale tahsilatı;2;40;653;240;İskonto · Örnek Yazılım AŞ;Kadı
+3;10.03.2027;10.03.2027;SA;1000;TRY;TH-15;Havale tahsilatı;3;50;120;12000;Örnek Yazılım AŞ · Örnek Yazılım AŞ;Kadı
+4;12.03.2027;12.03.2027;SA;1000;TRY;OD-4;Tedarikçi ödemesi;1;40;320;4545;Hal Toptancısı Ltd · Hal Toptancısı Ltd;Kadı
+4;12.03.2027;12.03.2027;SA;1000;TRY;OD-4;Tedarikçi ödemesi;2;50;100;4545;Nakit · Hal Toptancısı Ltd;Kadı
+5;15.03.2027;15.03.2027;SA;1000;TRY;;Elektrik faturası;1;40;770.01;833,34;Mart elektrik;Kadı
+5;15.03.2027;15.03.2027;SA;1000;TRY;;Elektrik faturası;2;40;191.20;166,67;KDV %20;Kadı
+5;15.03.2027;15.03.2027;SA;1000;TRY;;Elektrik faturası;3;50;100;1000;Nakit;Kadı
+5;15.03.2027;15.03.2027;SA;1000;TRY;;Elektrik faturası;4;50;659.01;0,01;Yuvarlama farkı;Kadı
+6;31.03.2027;31.03.2027;SA;1000;TRY;KAP-2027-03;Mart 2027 maliyet kapanış;1;40;621;3800;Satılan malın maliyeti;Kadı
+6;31.03.2027;31.03.2027;SA;1000;TRY;KAP-2027-03;Mart 2027 maliyet kapanış;2;40;689;125;Zayi;Kadı
+6;31.03.2027;31.03.2027;SA;1000;TRY;KAP-2027-03;Mart 2027 maliyet kapanış;3;50;153;3925;Stok çıkışı;Kadı
