@@ -239,8 +239,63 @@ export function InvoiceDisputePanel({ invoiceId, invoiceTotal }: { invoiceId: st
         </Typography>
       )}
       {d && d.items.length > 0 && <DisputeTable items={d.items} canResolve={d.canResolve} onResolve={setResolving} />}
+      {d?.open && <DisputeMailBox dispute={d.open} canSend={d.canDispute} />}
       {adding && <DisputeDialog invoiceId={invoiceId} invoiceTotal={invoiceTotal} onClose={() => setAdding(false)} />}
       {resolving && <ResolveDialog dispute={resolving} onClose={() => setResolving(null)} />}
     </SectionCard>
+  );
+}
+
+/**
+ * u-muhasebe B15: açık itirazı tedarikçiye e-postayla gönderme ve
+ * bağlantıdan gelen cevabı gösterme (mutabakat mektubundaki yol).
+ */
+export function DisputeMailBox({ dispute, canSend }: { dispute: InvoiceDispute; canSend: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState('');
+  const email = useRelMutation((api, body: { to?: string }) => api.post(`/finance/invoice-disputes/${dispute.id}/email`, body));
+  const ours = dispute.raisedBy === 'US';
+  return (
+    <Stack spacing={1} sx={{ mt: 2 }}>
+      {dispute.partyReply && (
+        <Alert severity={dispute.partyReply === 'ACCEPTED' ? 'success' : 'warning'} aria-label="Tedarikçinin cevabı">
+          {dispute.partyReplyName ?? 'Karşı taraf'} {dispute.partyRepliedAt ? `${fmtDate(dispute.partyRepliedAt)} günü ` : ''}
+          {dispute.partyReply === 'ACCEPTED' ? 'itirazı kabul etti' : 'itirazı kabul etmedi'}
+          {dispute.partyReplyNote ? `: ${dispute.partyReplyNote}` : '.'} İtirazı sonuçlandırmak yine sizin kararınız.
+        </Alert>
+      )}
+      {ours && (
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+          <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }}>
+            {dispute.emailCount
+              ? `Tedarikçiye ${dispute.emailCount} kez gönderildi (son: ${dispute.emailedTo ?? ''}${dispute.emailedAt ? `, ${fmtDate(dispute.emailedAt)}` : ''}). ${dispute.linkOpenedAt ? `Bağlantı ${fmtDate(dispute.linkOpenedAt)} günü açıldı.` : 'Bağlantı henüz açılmadı.'}`
+              : 'İtiraz tedarikçiye henüz gönderilmedi.'}
+          </Typography>
+          {canSend && (
+            <Button size="small" variant="outlined" onClick={() => setOpen(true)}>
+              {dispute.emailCount ? 'Yeniden gönder' : 'Tedarikçiye gönder'}
+            </Button>
+          )}
+        </Stack>
+      )}
+      {open && (
+        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+          <DialogTitle>İtirazı tedarikçiye gönder</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <Alert severity="info">E-postadaki bağlantıdan tedarikçi itirazı görür ve "Kabul ediyoruz / Kabul etmiyoruz" cevabını açıklamasıyla verir; cevap bu faturaya düşer.</Alert>
+              <TextField size="small" type="email" label="Alıcı" helperText="Boş bırakılırsa cari kartındaki adres kullanılır." value={to} onChange={(e) => setTo(e.target.value)} />
+              <ErrorAlert error={email.error} />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+            <Button variant="contained" disabled={email.isPending} onClick={() => email.mutate(to.trim() ? { to: to.trim() } : {}, { onSuccess: () => setOpen(false) })}>
+              Gönder
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Stack>
   );
 }
