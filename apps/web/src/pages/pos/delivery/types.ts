@@ -16,8 +16,8 @@ export type Platform = {
   };
   driver?: 'bridge'; platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; mappings: { code: string; itemId: string }[] };
 export type Product = { id: string; name: string; imageUrl?: string };
-export type QrProduct = { tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string };
-export type Style = { kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
+export type QrProduct = { tag?: string; itemId: string; hidden: boolean; rank: number; calories?: number; allergens: string; description: string; from?: string; to?: string; days?: number[] };
+export type Style = { requireName?: boolean; kiosk?: boolean; direct?: boolean; slides?: string[]; instagram?: string; facebook?: string; website?: string; published: boolean; orders: boolean; calls: boolean; gps: boolean; validateProductRequest: boolean; showRequestPrice: boolean; start: string; end: string; color: string; theme: string; wifi: string; social: string; reviews: string; logo: string; cover: string };
 export const bridgeChannels = ['GETIR', 'YEMEKSEPETI', 'MIGROS', 'TRENDYOL'];
 export interface Panel {
   printPolicy?: Record<'delivery' | 'takeaway' | 'cancelDelivery' | 'cancelTakeaway', 'ON' | 'OFF' | 'NO_RULE'>;
@@ -52,7 +52,7 @@ export interface Inbox {
   orderBellIds?: string[];
   bell: boolean; tables: { id: string; name: string }[];
   calls: { id: string; kind: string; table?: string; tableId: string; phone?: string }[];
-  requests: { id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
+  requests: { guestName?: string; id: string; name: string; number: number; table: string; selection: Line; lines?: (Line & { name: string; saleUnit?: string; componentText?: string })[] }[];
 }
 export interface QrReport {
   timezone: string;

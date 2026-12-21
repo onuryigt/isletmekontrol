@@ -483,6 +483,13 @@ export const AUDIT_ACTIONS = {
   'pos.prices_bulk_updated': 'Toplu fiyat/KDV güncellendi',
   'pos.menu_published': 'Satış kataloğu yenileme bildirimi gönderildi',
   'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
+  // qr2: QR menü ekleri
+  'pos.qr_menu_settings': 'QR menü ayarları değişti',
+  'pos.qr_slug_changed': 'Özel menü adresi değişti',
+  'pos.qr_view_created': 'QR menü görünümü eklendi',
+  'pos.qr_view_updated': 'QR menü görünümü değişti',
+  'pos.qr_view_archived': 'QR menü görünümü kaldırıldı',
+  'pos.qr_menu_printed': 'Basılı menü PDF’i indirildi',
   'pos.prices_imported': 'Excel ile fiyat içe alındı',
   'pos.item_image_set': 'Ürün görseli yüklendi',
   'pos.item_image_removed': 'Ürün görseli kaldırıldı',
@@ -539,6 +546,21 @@ export const AUDIT_ACTIONS = {
   'pos.hub_relay_rejected': 'Ana kasa üzerinden aktarılan işlem reddedildi (cihazın erişimi kaldırılmıştı)',
   'pos.hub_pay_rebased': 'Ana kasa üzerinden alınan nakit, değişmiş kalanla adisyona işlendi',
   'pos.hub_pay_held': 'Ana kasa üzerinden alınan nakit kasa farkına yazıldı (iade/kontrol gerekli)',
+  // qr2: şikâyet ayarları, yanıt şablonları, ekler ve süre aşımı devri
+  'pos.complaint_settings_updated': 'Şube şikâyet ayarları değişti',
+  'pos.complaint_template_created': 'Şikâyet yanıt şablonu eklendi',
+  'pos.complaint_template_updated': 'Şikâyet yanıt şablonu değişti',
+  'pos.complaint_template_archived': 'Şikâyet yanıt şablonu arşivlendi ya da arşivden çıkarıldı',
+  'pos.complaint_template_deleted': 'Şikâyet yanıt şablonu silindi',
+  'pos.complaint_attachment_added': 'Şikâyete fotoğraf ya da PDF eklendi',
+  'pos.complaint_attachment_removed': 'Şikâyetteki ek kaldırıldı',
+  'pos.complaint_escalated': 'Süresi geçen şikâyet devredildi',
+  // qr2: QR geri bildirim formları.
+  'pos.qr_form_created': 'QR geri bildirim formu oluşturuldu',
+  'pos.qr_form_updated': 'QR geri bildirim formu düzenlendi',
+  'pos.qr_form_activated': 'QR geri bildirim formu misafirlere açıldı',
+  'pos.qr_form_deactivated': 'QR geri bildirim formu kapatıldı',
+  'pos.qr_form_archived': 'QR geri bildirim formu arşivlendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -6,14 +6,16 @@ import { fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
+import { FeedbackForms } from './FeedbackForms';
 import { Reconcile } from './Reconcile';
 import { PanelAddressBook } from './PanelAddressBook';
+import { QrMenuTools } from './QrMenuTools';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
 
-const sections = { siparisler: 'Paket siparişler', mutabakat: 'Sipariş karşılaştırma', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
+const sections = { siparisler: 'Paket siparişler', mutabakat: 'Sipariş karşılaştırma', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları', formlar: 'Geri bildirim formları' };
 export default function DeliveryPanel() {
   const { units, branch, setBranchId } = usePosBranch();
   const { accountId, user } = useSession();
@@ -27,10 +29,10 @@ export default function DeliveryPanel() {
       <div className="p7-admin__branch"><span>ÇALIŞILAN ŞUBE</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
     </header>
     <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
-    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} section={section} />
+    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />
   </main>;
 }
-function Section({ branchId, section }: { branchId: string; section: string }) {
+function Section({ branchId, businessId, section }: { branchId: string; businessId?: string; section: string }) {
   const { api } = useSession();
   const base = '/pos/delivery/' + branchId;
   const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
@@ -43,6 +45,7 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
   }
   if (section === 'siparisler') return <OrdersPanel api={client} download={(from, to) => api.download(base + '/orders/export?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), `teslimat_kanal_${from}_${to}.csv`)} />;
   if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
+  if (section === 'formlar') return <FeedbackForms api={client} />;
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
@@ -51,6 +54,7 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;
       }} />}
+    {section === 'menu' && businessId && <QrMenuTools api={client} businessId={businessId} download={query => api.download(base + '/qr-menu/pdf?' + query, 'menu.pdf')} />}
   </>;
 }
 function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string) => void; upload: (file: File) => Promise<string> }) {
@@ -185,6 +189,7 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
         {!!r.feedback?.length && <div className="row" role="group" aria-label="Görüş süzgeci">
           {([['ALL', 'Tümü'], ['NEGATIVE', 'Olumsuz'], ['COMMENT', 'Yorumlu']] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
+        <small>Soru bazlı sonuçlar için <a className="link" href={panelPath + 'formlar'}>Geri bildirim formları</a>.</small>
         {!r.feedback?.length && <p>Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.</p>}
         {!!r.feedback?.length && !list.length && <p>Bu süzgece uyan görüş yok.</p>}
         {list.map((entry, i) => <article key={entry.id ?? i} className="rule">

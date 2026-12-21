@@ -152,3 +152,16 @@ import { PosPriceVersionsController } from './price-versions.controller';
 import { PosPriceVersionsService } from './price-versions.service';
 (POS_CONTROLLERS as unknown[]).push(PosPriceVersionsController);
 (POS_PROVIDERS as unknown[]).push(PosPriceVersionsService);
+
+// qr2: QR geri bildirim formları (panel).
+import { QrFeedbackFormsController } from './qr/feedback-forms.controller';
+(POS_CONTROLLERS as unknown[]).push(QrFeedbackFormsController);
+
+// qr2: şikâyet devri (genel merkez görünümü) ve süre aşımı zamanlayıcısı.
+import { PosEscalatedComplaintsController } from './complaints/complaints.controller';
+import { ComplaintClock } from './complaints/complaint-clock';
+(POS_CONTROLLERS as unknown[]).push(PosEscalatedComplaintsController);
+(POS_PROVIDERS as unknown[]).push(ComplaintClock);
+// qr2: özel menü adresi, menü görünümleri ve basılı menü PDF'i.
+import { QrMenuAdminController } from './qr/menu-admin.controller';
+(POS_CONTROLLERS as unknown[]).push(QrMenuAdminController);

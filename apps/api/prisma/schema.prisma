@@ -9583,10 +9583,70 @@ model PosQrFeedback {
   comment String?
   tableId String? @map("table_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at")
+  // qr2: özel geri bildirim formu ve soru bazlı yanıtlar.
+  formId String? @map("form_id") @db.Uuid
+  form PosQrFeedbackForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
+  answers PosQrFeedbackAnswer[]
 
   @@unique([accountId, branchId, sessionHash])
   @@index([accountId, branchId, createdAt])
   @@map("pos_qr_feedback")
+}
+
+// qr2: şubeye özel QR geri bildirim formları. Şube başına en çok bir etkin form (kısmi tekil dizin).
+model PosQrFeedbackForm {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  name String
+  welcome String?
+  i18n Json?
+  active Boolean @default(false)
+  archivedAt DateTime? @map("archived_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  questions PosQrFeedbackQuestion[]
+  feedback PosQrFeedback[]
+
+  @@index([accountId, branchId])
+  @@map("pos_qr_feedback_forms")
+}
+
+model PosQrFeedbackQuestion {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  formId String @map("form_id") @db.Uuid
+  form PosQrFeedbackForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  kind String
+  label String
+  i18n Json?
+  options Json?
+  required Boolean @default(false)
+  sortOrder Int @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  answers PosQrFeedbackAnswer[]
+
+  @@index([accountId, formId, sortOrder])
+  @@map("pos_qr_feedback_questions")
+}
+
+model PosQrFeedbackAnswer {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  feedbackId String @map("feedback_id") @db.Uuid
+  feedback PosQrFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  questionId String @map("question_id") @db.Uuid
+  question PosQrFeedbackQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  numberValue Int? @map("number_value")
+  boolValue Boolean? @map("bool_value")
+  optionId String? @map("option_id")
+  textValue String? @map("text_value")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([feedbackId, questionId])
+  @@index([accountId, questionId])
+  @@map("pos_qr_feedback_answers")
 }
 
 // Kardo üstünlük turu (qr): şube şikâyetleri ve zaman çizelgesi.
@@ -9616,6 +9676,9 @@ model PosComplaint {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
   events PosComplaintEvent[]
+  // qr2: süre aşımında devir
+  escalatedAt DateTime? @map("escalated_at")
+  escalatedTo String? @map("escalated_to")
 
   @@unique([accountId, branchId, number])
   @@index([accountId, branchId, status, createdAt])
@@ -9638,7 +9701,61 @@ model PosComplaintEvent {
   @@map("pos_complaint_events")
 }
 
+// qr2: şikâyet ayarları, yanıt şablonları ve ekler (göç 20270301129000_pos_complaint_extras)
+model PosComplaintSettings {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+  responseHours Int @default(24) @map("response_hours")
+  criticalHours Int? @default(4) @map("critical_hours")
+  autoEscalate Boolean @default(true) @map("auto_escalate")
+  escalateTo String @default("HQ") @map("escalate_to")
+  escalateMemberId String? @map("escalate_member_id") @db.Uuid
+  defaultAssignees Json @default("{}") @map("default_assignees")
+  updatedBy String? @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([accountId, branchId])
+  @@map("pos_complaint_settings")
+}
+
+model PosComplaintTemplate {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  branchId String? @map("branch_id") @db.Uuid
+  name String
+  usage String @default("ANY")
+  category String?
+  body String
+  usedCount Int @default(0) @map("used_count")
+  archivedAt DateTime? @map("archived_at")
+  createdBy String? @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([accountId, businessId, branchId])
+  @@map("pos_complaint_templates")
+}
+
+model PosComplaintAttachment {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  complaintId String @map("complaint_id") @db.Uuid
+  storageKey String @unique @map("storage_key")
+  mimeType String @map("mime_type")
+  sizeBytes Int @map("size_bytes")
+  uploadedBy String? @map("uploaded_by") @db.Uuid
+  uploadedByName String? @map("uploaded_by_name")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, complaintId])
+  @@map("pos_complaint_attachments")
+}
+
 model PosQrRequest {
+  /// Misafirin siparişte yazdığı ad (yalnız ad; telefon alınmaz).
+  guestName String? @map("guest_name")
   kiosk Boolean @default(false)
   lineIds String[] @default([]) @map("line_ids") @db.Uuid
   requestId   String    @map("request_id") @db.Uuid
@@ -10324,4 +10441,47 @@ model ShiftDraft {
   @@index([branchId, startsAt])
   @@index([membershipId, startsAt])
   @@map("shift_drafts")
+}
+
+/// QR menü görünümü: satış kataloğundan süzülmüş menü (ör. öğle menüsü). Fiyat ve stok katalogdan gelir.
+model PosQrMenuView {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  name          String
+  active        Boolean   @default(true)
+  /// Boş liste: süzgeç yok (bütün kategoriler/ürünler).
+  categoryIds   String[]  @default([]) @map("category_ids") @db.Uuid
+  itemIds       String[]  @default([]) @map("item_ids") @db.Uuid
+  /// Bu görünümü kullanan bölümler ve masalar.
+  areaIds       String[]  @default([]) @map("area_ids") @db.Uuid
+  tableIds      String[]  @default([]) @map("table_ids") @db.Uuid
+  /// Geçerlilik saatleri (SS:DD, şube saatiyle); boşsa her saat.
+  startTime     String?   @map("start_time")
+  endTime       String?   @map("end_time")
+  /// 1 Pazartesi … 7 Pazar; boşsa her gün.
+  days          Int[]     @default([])
+  sortOrder     Int       @default(0) @map("sort_order")
+  updatedByName String?   @map("updated_by_name")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId, branchId])
+  @@map("pos_qr_menu_views")
+}
+
+/// Özel menü adresi (/menu/<slug>). Bütün hesaplarda tekildir; değişen adres 90 gün yeni adrese yönlendirir.
+model PosQrMenuSlug {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @map("account_id") @db.Uuid
+  branchId  String    @map("branch_id") @db.Uuid
+  slug      String    @unique
+  viewId    String?   @map("view_id") @db.Uuid
+  retiredAt DateTime? @map("retired_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId, branchId])
+  @@map("pos_qr_menu_slugs")
 }
