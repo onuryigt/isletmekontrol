@@ -3448,7 +3448,19 @@ export interface ApiUsage {
   days: number;
   series: { day: string; requests: number; rejected: number; writes: number }[];
   totals: { requests: number; rejected: number; writes: number };
-  byKey: { keyId: string; name: string; prefix: string; requests: number; rejected: number; writes: number }[];
+  /** s-ai: anahtar başına kullanım özeti; dönemde isteği olmayan etkin anahtarlar da sıfırla gelir. */
+  byKey: {
+    keyId: string;
+    name: string;
+    prefix: string;
+    scope?: ApiKeyScope;
+    status?: ApiKeyStatus;
+    archived?: boolean;
+    lastUsedAt?: string | null;
+    requests: number;
+    rejected: number;
+    writes: number;
+  }[];
   reasons: { code: string; label: string; count: number }[];
 }
 

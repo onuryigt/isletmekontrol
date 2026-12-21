@@ -6285,6 +6285,10 @@ model AiConversation {
   messageCount  Int      @default(0) @map("message_count")
   creditsUsed   Int      @default(0) @map("credits_used")
   lastMessageAt DateTime @default(now()) @map("last_message_at")
+  /// s-ai: konu sekmesi (SALES, FINANCE, STAFF, OPERATIONS, GENERAL).
+  topic         String   @default("GENERAL") @db.VarChar(16)
+  /// s-ai: arşivlenen konuşma "Arşiv" sekmesinde görünür.
+  archivedAt    DateTime? @map("archived_at")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -10322,6 +10326,8 @@ model AiOwnKey {
   inputUnits    BigInt    @default(0) @map("input_units")
   outputUnits   BigInt    @default(0) @map("output_units")
   /// Görev başına model: { "invoice": "model-adi" } (ai2). Boşsa `model`.
+  /// Anahtar: ASSISTANT | INVOICE_READ | SHIFT_EXPLAIN; değer model adı.
+  taskModels    Json      @default("{}") @map("task_models")
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid
