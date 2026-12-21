@@ -9,13 +9,37 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
-import { fmtMoneyWhole } from '../../../lib/format';
+import { useDs } from '../../../design/ds';
+import { fmtChange, fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { reportQs, type ReportRow, useSalesReport } from '../../../lib/salesReports';
 
 export interface BreakdownRange {
   from: string;
   to: string;
   branchId?: string;
+}
+
+/**
+ * u-pano: kanal ve ödeme kartlarının kıyas dönemi (panonun "önceki eş dönemi").
+ * `complete` yalnız iki dönem de tamamlanmışsa doğrudur: bugünü içeren dönemde
+ * önceki dönem tam gün, bu dönem yarım olduğundan tutar farkı yazılmaz, yalnız
+ * pay (puan) farkı yazılır.
+ */
+export interface BreakdownCompare {
+  from: string;
+  to: string;
+  complete: boolean;
+}
+
+export interface ShareChange {
+  /** Önceki dönemdeki tutar (kuruş); kalem önceki dönemde yoksa 0. */
+  previousAmount: number;
+  /** Pay farkı (yüzde puanı, bir ondalık). */
+  sharePoints: number;
+  /** Tutar değişimi (%); önceki dönem sıfırsa ya da dönem tamamlanmamışsa null. */
+  amountPct: number | null;
+  /** Kalem önceki dönemde hiç yoktu. */
+  isNew: boolean;
 }
 
 const PALETTE = ['primary.main', 'success.main', 'warning.main', 'info.main', 'secondary.main', 'error.main'];
@@ -55,6 +79,43 @@ export function topShares(rows: ReportRow[], limit = 5): ShareItem[] {
   ];
 }
 
+/**
+ * Gösterilen kalemlerin önceki döneme göre değişimi. Kalemler adla eşlenir;
+ * "Diğer" önceki dönemde gösterilen adların dışında kalan her şeydir.
+ * Pay önceki dönemin toplamına göre yeniden hesaplanır (rapordaki pay
+ * yuvarlanmış olduğu için).
+ */
+export function shareChanges(items: ShareItem[], previousRows: ReportRow[], complete: boolean): Map<string, ShareChange> {
+  const prev = new Map<string, number>();
+  for (const r of previousRows) {
+    const label = String(r.label ?? '—');
+    prev.set(label, (prev.get(label) ?? 0) + (Number(r.amount) || 0));
+  }
+  const prevTotal = [...prev.values()].reduce((a, v) => a + Math.max(0, v), 0);
+  const curTotal = items.reduce((a, r) => a + Math.max(0, r.amount), 0);
+  const named = new Set(items.map((r) => r.label));
+  const out = new Map<string, ShareChange>();
+  for (const it of items) {
+    const before =
+      it.label === 'Diğer' && !prev.has('Diğer') ? [...prev.entries()].filter(([k]) => !named.has(k)).reduce((a, [, v]) => a + v, 0) : (prev.get(it.label) ?? 0);
+    const curShare = curTotal > 0 ? (Math.max(0, it.amount) / curTotal) * 100 : 0;
+    const prevShare = prevTotal > 0 ? (Math.max(0, before) / prevTotal) * 100 : 0;
+    out.set(it.label, {
+      previousAmount: before,
+      sharePoints: Math.round((curShare - prevShare) * 10) / 10,
+      amountPct: complete && before > 0 ? Math.round(((it.amount - before) / before) * 1000) / 10 : null,
+      isNew: before === 0 && prevTotal > 0,
+    });
+  }
+  return out;
+}
+
+/** "+4,2 puan" / "−1 puan" / "aynı". */
+export function pointsText(v: number): string {
+  if (v === 0) return 'aynı';
+  return `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} puan`;
+}
+
 const pctText = (v: number) => `%${v.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
 
 function ReportLink({ to, label }: { to: string; label: string }) {
@@ -85,7 +146,7 @@ function Empty({ text }: { text: string }) {
 }
 
 /** Tek yatay şerit üzerinde paylar ve altında kalem listesi. */
-export function ShareBar({ items, label }: { items: ShareItem[]; label: string }) {
+export function ShareBar({ items, label, changes }: { items: ShareItem[]; label: string; changes?: Map<string, ShareChange> }) {
   const total = items.reduce((a, r) => a + Math.max(0, r.amount), 0);
   return (
     <Box>
@@ -100,6 +161,7 @@ export function ShareBar({ items, label }: { items: ShareItem[]; label: string }
             <Box component="span" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
               {pctText(r.share)}
             </Box>
+            {changes?.has(r.label) && <ChangeText c={changes.get(r.label)!} />}
             <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 88, textAlign: 'right' }}>
               {fmtMoneyWhole(r.amount)}
             </Box>
@@ -110,12 +172,35 @@ export function ShareBar({ items, label }: { items: ShareItem[]; label: string }
   );
 }
 
-function ShareCard({ title, groupBy, range, empty }: { title: string; groupBy: 'channel' | 'payment'; range: BreakdownRange; empty: string }) {
-  const q = useSalesReport('register', breakdownQs(range, { groupBy }));
-  const items = q.data ? topShares(q.data.rows) : [];
+/** Kalemin yanındaki kıyas: pay farkı (puan) ve tamamlanmış dönemde tutar değişimi; renk yalnız yön için. */
+function ChangeText({ c }: { c: ShareChange }) {
+  const ds = useDs();
+  const text = c.isNew ? 'yeni' : c.amountPct !== null ? `${fmtChange(c.amountPct)} · ${pointsText(c.sharePoints)}` : pointsText(c.sharePoints);
+  const dir = c.isNew ? 1 : c.amountPct ?? c.sharePoints;
+  const color = dir === 0 ? ds.ink3 : dir > 0 ? ds.good : ds.crit;
   return (
-    <SectionCard title={title} action={<ReportLink to={reportHref('register', range, { groupBy })} label={`${title}: raporu gör`} />} padding={2}>
-      {q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data ? <CardSkeleton /> : items.length ? <ShareBar items={items} label={title} /> : <Empty text={empty} />}
+    <Box
+      component="span"
+      title={`Önceki dönem: ${fmtMoneyWhole(c.previousAmount)}`}
+      aria-label={`önceki döneme göre ${text}, önceki dönem ${fmtMoneyWhole(c.previousAmount)}`}
+      sx={{ color, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}
+    >
+      {text}
+    </Box>
+  );
+}
+
+function ShareCard({ title, groupBy, range, compare, empty }: { title: string; groupBy: 'channel' | 'payment'; range: BreakdownRange; compare?: BreakdownCompare; empty: string }) {
+  const q = useSalesReport('register', breakdownQs(range, { groupBy }));
+  const prevQs = compare ? breakdownQs({ from: compare.from, to: compare.to, branchId: range.branchId }, { groupBy }) : '';
+  const p = useSalesReport('register', prevQs, !!compare);
+  const items = q.data ? topShares(q.data.rows) : [];
+  // Kıyas gelmezse ya da hata verirse kart kıyassız çizilir; asıl sayılar beklemez.
+  const changes = compare && p.data ? shareChanges(items, p.data.rows, compare.complete) : undefined;
+  const subtitle = compare && p.data ? `Önceki dönem ${fmtDate(compare.from)}${compare.from !== compare.to ? ` – ${fmtDate(compare.to)}` : ''}${compare.complete ? '' : ' · pay farkı'}` : undefined;
+  return (
+    <SectionCard title={title} subtitle={subtitle} action={<ReportLink to={reportHref('register', range, { groupBy })} label={`${title}: raporu gör`} />} padding={2}>
+      {q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data ? <CardSkeleton /> : items.length ? <ShareBar items={items} label={title} changes={changes} /> : <Empty text={empty} />}
     </SectionCard>
   );
 }
@@ -194,14 +279,14 @@ function OpenChecksCard({ range }: { range: BreakdownRange }) {
 }
 
 /** Dört kart; her biri yarım genişlikte, dar ekranda tam genişlikte. */
-export function PanoBreakdowns({ range }: { range: BreakdownRange }) {
+export function PanoBreakdowns({ range, compare }: { range: BreakdownRange; compare?: BreakdownCompare }) {
   return (
     <>
       <Grid size={{ xs: 12, md: 6 }}>
-        <ShareCard title="Kanal dağılımı" groupBy="channel" range={range} empty="Bu dönemde satış yok." />
+        <ShareCard title="Kanal dağılımı" groupBy="channel" range={range} compare={compare} empty="Bu dönemde satış yok." />
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <ShareCard title="Ödeme dağılımı" groupBy="payment" range={range} empty="Bu dönemde ödeme kaydı yok." />
+        <ShareCard title="Ödeme dağılımı" groupBy="payment" range={range} compare={compare} empty="Bu dönemde ödeme kaydı yok." />
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
         <TopProductsCard range={range} />

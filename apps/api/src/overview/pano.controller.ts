@@ -1,6 +1,6 @@
-import { Controller, ForbiddenException, Get, Query, Res } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { Access } from '../access/access';
@@ -25,6 +25,11 @@ export class PanoQueryDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
+}
+
+/** u-pano: doğum günü kutlamasının isteğe bağlı kısa notu. */
+export class CelebrateDto {
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value)) @IsString() @MaxLength(200) message?: string;
 }
 
 export class ActivityQueryDto {
@@ -120,6 +125,13 @@ export class PanoController {
   @Get('people')
   people(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
     return this.home.people(access, q);
+  }
+
+  /** u-pano: doğum günü kartından kutlama bildirimi (kurallar serviste). */
+  @Post('birthdays/:membershipId/celebrate')
+  @HttpCode(200)
+  celebrate(@CurrentAccess() access: Access, @Param('membershipId', new ParseUUIDPipe()) membershipId: string, @Body() dto: CelebrateDto) {
+    return this.home.celebrate(access, membershipId, dto.message);
   }
 
   /** Anasayfa son muhasebe kayıtları (fatura, ödeme, tahsilat, gider). */
