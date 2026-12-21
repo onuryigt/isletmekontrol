@@ -1704,7 +1704,7 @@ export function SaleScreen({
         <Button color="inherit" sx={{ minHeight: 48, px: 1 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
         <Button sx={{ minHeight: 52, px: 1, gap: 0.5, borderRadius: '10px', flexWrap: 'wrap', fontWeight: 700 }} variant={receipt ? 'outlined' : 'contained'} onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>
-            <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{view?.tableName || tr('Adisyon', 'Ticket')} · {lines.length}</Box>
+            <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{tr('Adisyon', 'Ticket')} {lines.length}</Box>
             <span>{fmtMoney(view?.total ?? 0)} →</span>
             {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
           </>}
