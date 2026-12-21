@@ -321,7 +321,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           <GiftCard session={session} me={d} onDone={refresh} />
         </Stack>
       )}
-      {tab === 2 && (x ? <OrderSection session={session} extras={x} fakePay={home.payments === 'FAKE'} /> : <Loading />)}
+      {tab === 2 && (x ? <OrderSection session={session} extras={x} fakePay={home.payments === 'FAKE'} appToken={token} /> : <Loading />)}
       {tab === 3 && (
         <Stack spacing={2}>
           <SectionCard title="Siparişlerim">

@@ -11,6 +11,7 @@
  * penceresi açılır ve aynı komut `approval` ile (yeni clientOpId) yeniden
  * gönderilir; PIN hiçbir durumda saklanmaz.
  */
+import { MobileGiftDialog } from './MobileGiftDialog';
 import { Alert, Button, Snackbar } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -77,7 +78,9 @@ type Flow =
   | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] }
   /** Kişi başı servis ücreti için kişi sayısı; `cmd` verilirse sayı ile yeniden gönderilir, yoksa SET_INFO. */
   | { kind: 'guests'; cmd?: TicketCommand }
-  | { kind: 'priceMulti'; ids?: string[] };
+  | { kind: 'priceMulti'; ids?: string[] }
+  // k-mobil: uygulama hediyesi teslim kodu.
+  | { kind: 'mobileGift' };
 
 interface Pending {
   clientOpId: string;
@@ -547,6 +550,8 @@ export function useTicketOps(d: TicketOpsDeps) {
           return void runUndo(undoFor(t.id));
         case 'PROMO':
           return setFlow({ kind: 'promo' });
+        case 'MOBILE_GIFT':
+          return setFlow({ kind: 'mobileGift' });
       }
     },
     [direct, removeServiceCharge, cancelTicket, runUndo, applyService],
@@ -664,6 +669,26 @@ export function useTicketOps(d: TicketOpsDeps) {
           if (!t) return;
           setFlow(null);
           depsRef.current.notify({ severity: 'success', text: line ? `${line.name}: indirim uygulandı.` : 'Adisyon indirimi uygulandı.' });
+        }}
+      />
+    );
+  } else if (flow?.kind === 'mobileGift' && server) {
+    layer = (
+      <MobileGiftDialog
+        number={server.number}
+        onClose={close}
+        onSubmit={async (code) => {
+          const dd = depsRef.current;
+          try {
+            const r = await dd.api.mobileGift(server.id, code);
+            dd.switchTo(r.ticket);
+            setFlow(null);
+            dd.notify({ severity: 'success', text: `${r.productName} ikram olarak eklendi${r.memberName ? ` · ${r.memberName}` : ''}.` });
+            return null;
+          } catch (err) {
+            if (dd.onFatal(err)) return null;
+            return opsErrorText(err);
+          }
         }}
       />
     );
