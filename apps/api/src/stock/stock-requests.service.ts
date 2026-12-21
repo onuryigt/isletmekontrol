@@ -1,0 +1,652 @@
+/**
+ * Kardo üstünlük turu (sevkiyat): şubeden ürün talebi.
+ *
+ * Şube (talep eden depo) tedarik deposundan (merkez depo, merkez mutfak ya
+ * da başka şubenin deposu) "talep edilebilir" işaretli kartları ister.
+ * Tedarik eden taraf onaylar (miktarı düşürebilir), reddeder ya da kararını
+ * geri alır. Onaylı talepler tek tıkla sevk edilir: aynı tedarik deposundan
+ * aynı depoya giden talepler tek transferde birleşir ve transfer yolda olarak
+ * gönderilir; şube satır satır sayarak teslim alır. Transfer iptal edilirse
+ * talep yeniden onaylı duruma döner. Onay bekleyen talepler birleştirilebilir.
+ *
+ * Yetki: talep açmak, düzeltmek ve geri çekmek talep eden şubede
+ * STOCK_REQUEST (ya da STOCK_TRANSFER); onay, ret, geri alma ve sevk tedarik
+ * eden şubede STOCK_TRANSFER ister. Her adım denetim kaydına yazılır.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import type { PermissionKey } from '../access/permissions';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { convertQuantity, Dec, dec, ZERO } from './stock';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { ExportFile, exportFile } from './stock-products.service';
+import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
+import { StockTransfersService } from './stock-transfers.service';
+import type { ReasonDto } from './stock2.dto';
+
+const REQUESTERS = ['STOCK_REQUEST', 'STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
+const SUPPLIERS = ['STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
+const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const satisfies readonly PermissionKey[];
+
+export const REQUEST_STATUS_LABEL = {
+  PENDING: 'Onay bekliyor',
+  APPROVED: 'Onaylandı',
+  REJECTED: 'Reddedildi',
+  CANCELLED: 'Geri çekildi',
+  SHIPPED: 'Sevk edildi',
+  RECEIVED: 'Teslim alındı',
+} as const;
+type ViewStatus = keyof typeof REQUEST_STATUS_LABEL;
+
+type RequestRow = Prisma.StockProductRequestGetPayload<object>;
+type LineRow = Prisma.StockProductRequestLineGetPayload<object>;
+
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+
+export function requestNo(day: string, seq: number): string {
+  return `TLP-${day.replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+}
+
+@Injectable()
+export class StockRequestsService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly transfers: StockTransfersService,
+  ) {}
+
+  // -------------------------------------------------------------------------
+  // Seçenekler: tedarik depoları ve talep edilebilir ürünler
+  // -------------------------------------------------------------------------
+
+  /** Talep eden depodan istenebilecek depolar. */
+  sources(access: Access, q: RequestSourcesQueryDto) {
+    requireAny(access, REQUESTERS);
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch } = await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS);
+      const all = await tx.stockWarehouse.findMany({
+        where: { archivedAt: null, id: { not: warehouse.id } },
+        select: { id: true, name: true, branchId: true, businessId: true, branch: { select: { name: true, archivedAt: true, business: { select: { name: true, archivedAt: true } } } } },
+        orderBy: [{ isSales: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      });
+      const counts = await tx.stockProduct.groupBy({ by: ['businessId'], where: { requestable: true, archivedAt: null }, _count: { _all: true } });
+      const countOf = new Map(counts.map((c) => [c.businessId, c._count._all]));
+      return {
+        items: all
+          .filter((w) => !w.branch.archivedAt && !w.branch.business.archivedAt)
+          .map((w) => ({
+            id: w.id,
+            name: w.name,
+            branchId: w.branchId,
+            branchName: w.branch.name,
+            businessId: w.businessId,
+            businessName: w.branch.business.name,
+            sameBranch: w.branchId === branch.id,
+            crossBusiness: w.businessId !== warehouse.businessId,
+            requestableCount: countOf.get(w.businessId) ?? 0,
+          })),
+      };
+    });
+  }
+
+  /** Tedarik deposunun işletmesindeki talep edilebilir kartlar ve o depodaki mevcut. */
+  catalog(access: Access, q: RequestCatalogQueryDto) {
+    requireAny(access, REQUESTERS);
+    return this.db.run(access, async (tx) => {
+      const w = await tx.stockWarehouse.findUnique({ where: { id: q.supplyWarehouseId }, select: { id: true, businessId: true, archivedAt: true } });
+      if (!w || w.archivedAt) throw new NotFoundException('Tedarik deposu bulunamadı.');
+      const products = await tx.stockProduct.findMany({
+        where: { businessId: w.businessId, requestable: true, archivedAt: null },
+        select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, category: { select: { name: true } }, barcodes: { select: { barcode: true } } },
+        orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+        take: 2000,
+      });
+      const levels = products.length ? await tx.stockLevel.findMany({ where: { warehouseId: w.id, productId: { in: products.map((p) => p.id) } }, select: { productId: true, quantity: true } }) : [];
+      const levelOf = new Map(levels.map((l) => [l.productId, Number(l.quantity)]));
+      const units = await unitMap(tx);
+      return {
+        items: products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          code: p.code,
+          categoryName: p.category.name,
+          barcodes: p.barcodes.map((b) => b.barcode),
+          unitId: p.displayUnitId ?? p.unitId,
+          stockUnitId: p.unitId,
+          stockUnit: units.get(p.unitId)?.abbreviation ?? '',
+          family: units.get(p.unitId)?.family ?? null,
+          available: levelOf.get(p.id) ?? 0,
+        })),
+        units: [...units.values()].filter((u) => !u.archivedAt).map((u) => ({ id: u.id, name: u.name, abbreviation: u.abbreviation, family: u.family })),
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Talep aç, düzelt, geri çek
+  // -------------------------------------------------------------------------
+
+  private async validLines(tx: Tx, supplyBusinessId: string, dto: RequestBodyDto) {
+    const units = await unitMap(tx);
+    const ids = [...new Set(dto.lines.map((l) => l.productId))];
+    if (ids.length !== dto.lines.length) throw new BadRequestException('Aynı ürün talepte iki kez geçiyor; miktarı tek satırda toplayın.');
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, requestable: true, archivedAt: true } });
+    const cardOf = new Map(cards.map((c) => [c.id, c]));
+    return dto.lines.map((l, i) => {
+      const p = cardOf.get(l.productId);
+      if (!p || p.businessId !== supplyBusinessId) throw new BadRequestException(`${i + 1}. satır: ürün tedarik deposunun kartlarında yok.`);
+      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; talep edilemez.`);
+      if (!p.requestable) throw new BadRequestException(`${p.name} talep edilebilir olarak işaretli değil.`);
+      unitsFor(units, l.unitId, p.unitId, p.name);
+      return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), note: l.note?.trim() || null, sortOrder: i };
+    });
+  }
+
+  private async nextNo(tx: Tx, day: string) {
+    const prefix = requestNo(day, 0).slice(0, -3);
+    const last = await tx.stockProductRequest.findFirst({ where: { documentNo: { startsWith: prefix } }, orderBy: { documentNo: 'desc' }, select: { documentNo: true } });
+    return requestNo(day, last ? Number(last.documentNo.slice(prefix.length)) + 1 : 1);
+  }
+
+  create(access: Access, dto: CreateRequestDto) {
+    requireAny(access, REQUESTERS);
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, REQUESTERS, { active: true });
+      if (dto.supplyWarehouseId === warehouse.id) throw new BadRequestException('Talep eden ve tedarik eden depo aynı olamaz.');
+      const supply = await tx.stockWarehouse.findUnique({ where: { id: dto.supplyWarehouseId }, select: { id: true, name: true, branchId: true, businessId: true, archivedAt: true, branch: { select: { archivedAt: true } } } });
+      if (!supply) throw new NotFoundException('Tedarik deposu bulunamadı.');
+      if (supply.archivedAt || supply.branch.archivedAt) throw new BadRequestException('Arşivlenmiş depodan talep edilemez.');
+      const lines = await this.validLines(tx, supply.businessId, dto);
+      const name = await actorName(tx, access);
+      const today = iso(documentDay(undefined, branch.tz));
+      const documentNo = await this.nextNo(tx, today);
+      const r = await tx.stockProductRequest.create({
+        data: {
+          accountId: access.accountId,
+          documentNo,
+          businessId: warehouse.businessId,
+          branchId: branch.id,
+          warehouseId: warehouse.id,
+          supplyBusinessId: supply.businessId,
+          supplyBranchId: supply.branchId,
+          supplyWarehouseId: supply.id,
+          neededDate: dto.neededDate ? documentDay(dto.neededDate, branch.tz) : null,
+          note: dto.note?.trim() || null,
+          requestedById: access.userId,
+          requestedByName: name,
+        },
+      });
+      await tx.stockProductRequestLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, requestId: r.id })) });
+      await audit(tx, access, { action: 'stock.request_created', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo, from: `${branch.name} / ${warehouse.name}`, supply: supply.name, lineCount: lines.length } });
+      return this.detailIn(tx, access, r.id);
+    });
+  }
+
+  private async load(tx: Tx, id: string) {
+    const r = await tx.stockProductRequest.findUnique({ where: { id } });
+    if (!r) throw new NotFoundException('Ürün talebi bulunamadı.');
+    return r;
+  }
+
+  update(access: Access, id: string, dto: RequestBodyDto) {
+    requireAny(access, REQUESTERS);
+    return this.db.run(access, async (tx) => {
+      const r = await this.load(tx, id);
+      const branch = await coveredBranch(tx, access, r.branchId, REQUESTERS, { active: true });
+      if (r.status !== 'PENDING') throw new ConflictException('Yalnız onay bekleyen talep düzeltilir.');
+      const lines = await this.validLines(tx, r.supplyBusinessId, dto);
+      await tx.stockProductRequestLine.deleteMany({ where: { requestId: id } });
+      await tx.stockProductRequestLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, requestId: id })) });
+      await tx.stockProductRequest.update({
+        where: { id },
+        data: { note: dto.note !== undefined ? dto.note.trim() || null : r.note, neededDate: dto.neededDate !== undefined ? documentDay(dto.neededDate, branch.tz) : r.neededDate },
+      });
+      await audit(tx, access, { action: 'stock.request_updated', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /** Talep eden taraf talebini geri çeker (sevk edilmemişse). */
+  cancel(access: Access, id: string, dto: RequestNoteDto) {
+    requireAny(access, REQUESTERS);
+    return this.db.run(access, async (tx) => {
+      const r = await this.load(tx, id);
+      await coveredBranch(tx, access, r.branchId, REQUESTERS);
+      if (r.status !== 'PENDING' && r.status !== 'APPROVED') throw new ConflictException(r.status === 'SHIPPED' ? 'Sevk edilmiş talep geri çekilemez; önce transferi iptal edin.' : 'Bu talep zaten kapanmış.');
+      const name = await actorName(tx, access);
+      await tx.stockProductRequest.update({ where: { id }, data: { status: 'CANCELLED', decidedAt: new Date(), decidedByName: name, decisionNote: dto.note?.trim() || null } });
+      await audit(tx, access, { action: 'stock.request_cancelled', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Tedarik eden taraf: onay, ret, geri alma
+  // -------------------------------------------------------------------------
+
+  approve(access: Access, id: string, dto: ApproveRequestDto) {
+    requireAny(access, SUPPLIERS);
+    return this.db.run(access, async (tx) => {
+      const r = await this.load(tx, id);
+      await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
+      if (r.status !== 'PENDING') throw new ConflictException('Yalnız onay bekleyen talep onaylanır.');
+      const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: id }, orderBy: { sortOrder: 'asc' } });
+      const given = new Map((dto.lines ?? []).map((l) => [l.lineId, l.approvedQuantity]));
+      for (const lineId of given.keys()) if (!lines.some((l) => l.id === lineId)) throw new BadRequestException('Onay satırı bu talebe ait değil.');
+      const approved = lines.map((l) => ({ id: l.id, qty: given.has(l.id) ? dec(given.get(l.id)!) : l.quantity }));
+      if (approved.every((a) => a.qty.isZero())) throw new BadRequestException('En az bir satırda onaylanan miktar sıfırdan büyük olmalı; hiçbiri verilmeyecekse talebi reddedin.');
+      for (const a of approved) await tx.stockProductRequestLine.update({ where: { id: a.id }, data: { approvedQuantity: a.qty } });
+      const name = await actorName(tx, access);
+      await tx.stockProductRequest.update({ where: { id }, data: { status: 'APPROVED', decidedAt: new Date(), decidedByName: name, decisionNote: dto.note?.trim() || null } });
+      const reduced = approved.filter((a, i) => !a.qty.eq(lines[i].quantity)).length;
+      await audit(tx, access, { action: 'stock.request_approved', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length, changedLines: reduced } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  reject(access: Access, id: string, dto: ReasonDto) {
+    requireAny(access, SUPPLIERS);
+    return this.db.run(access, async (tx) => {
+      const r = await this.load(tx, id);
+      await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
+      if (r.status !== 'PENDING' && r.status !== 'APPROVED') throw new ConflictException('Yalnız onay bekleyen ya da onaylı (sevk edilmemiş) talep reddedilir.');
+      const name = await actorName(tx, access);
+      const reason = dto.reason.trim();
+      await tx.stockProductRequest.update({ where: { id }, data: { status: 'REJECTED', decidedAt: new Date(), decidedByName: name, decisionNote: reason } });
+      await audit(tx, access, { action: 'stock.request_rejected', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, reason } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  /** Onay ya da ret kararını geri alır; talep yeniden onay bekler. */
+  revert(access: Access, id: string) {
+    requireAny(access, SUPPLIERS);
+    return this.db.run(access, async (tx) => {
+      const r = await this.load(tx, id);
+      await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
+      if (r.status !== 'APPROVED' && r.status !== 'REJECTED') throw new ConflictException(r.status === 'SHIPPED' ? 'Sevk edilmiş talebin kararı geri alınamaz; önce transferi iptal edin.' : 'Yalnız onaylanmış ya da reddedilmiş talebin kararı geri alınır.');
+      await tx.stockProductRequestLine.updateMany({ where: { requestId: id }, data: { approvedQuantity: null } });
+      await tx.stockProductRequest.update({ where: { id }, data: { status: 'PENDING', decidedAt: null, decidedByName: null, decisionNote: null } });
+      await audit(tx, access, { action: 'stock.request_reverted', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, decidedBy: r.decidedByName } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Birleştirme ve sevk
+  // -------------------------------------------------------------------------
+
+  /** Aynı depodan aynı tedarik deposuna açılmış onay bekleyen talepleri en eskisinde birleştirir. */
+  merge(access: Access, dto: RequestIdsDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const ids = [...new Set(dto.ids)];
+      if (ids.length < 2) throw new BadRequestException('Birleştirmek için en az iki talep seçin.');
+      const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { documentNo: 'asc' }] });
+      if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
+      const [into, ...rest] = rows;
+      if (rows.some((r) => r.status !== 'PENDING')) throw new ConflictException('Yalnız onay bekleyen talepler birleştirilir.');
+      if (rows.some((r) => r.warehouseId !== into.warehouseId || r.supplyWarehouseId !== into.supplyWarehouseId)) throw new BadRequestException('Birleştirilecek talepler aynı depodan aynı tedarik deposuna açılmış olmalı.');
+      const b = await tx.branch.findUniqueOrThrow({ where: { id: into.branchId }, select: { id: true, businessId: true } });
+      const sb = await tx.branch.findUniqueOrThrow({ where: { id: into.supplyBranchId }, select: { id: true, businessId: true } });
+      if (!REQUESTERS.some((p) => access.coversBranch(p, b)) && !SUPPLIERS.some((p) => access.coversBranch(p, sb))) throw new ForbiddenException('Bu talepler yetki alanınızda değil.');
+      const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
+      const merged = new Map<string, { productId: string; unitId: string; quantity: Dec; notes: string[] }>();
+      for (const r of rows)
+        for (const l of lines.filter((x) => x.requestId === r.id)) {
+          const key = `${l.productId}:${l.unitId}`;
+          const m = merged.get(key) ?? { productId: l.productId, unitId: l.unitId, quantity: ZERO, notes: [] };
+          m.quantity = m.quantity.plus(l.quantity);
+          if (l.note) m.notes.push(l.note);
+          merged.set(key, m);
+        }
+      await tx.stockProductRequestLine.deleteMany({ where: { requestId: into.id } });
+      await tx.stockProductRequestLine.createMany({
+        data: [...merged.values()].map((m, i) => ({ accountId: access.accountId, requestId: into.id, productId: m.productId, unitId: m.unitId, quantity: m.quantity, note: m.notes.join(' · ').slice(0, 200) || null, sortOrder: i })),
+      });
+      const name = await actorName(tx, access);
+      const notes = rows.map((r) => r.note).filter(Boolean).join(' · ');
+      await tx.stockProductRequest.update({ where: { id: into.id }, data: { note: notes.slice(0, 500) || null } });
+      await tx.stockProductRequest.updateMany({
+        where: { id: { in: rest.map((r) => r.id) } },
+        data: { status: 'CANCELLED', mergedIntoId: into.id, decidedAt: new Date(), decidedByName: name, decisionNote: `${into.documentNo} numaralı talepte birleştirildi.` },
+      });
+      await audit(tx, access, { action: 'stock.request_merged', entityType: 'STOCK_PRODUCT_REQUEST', entityId: into.id, meta: { documentNo: into.documentNo, merged: rest.map((r) => r.documentNo), lineCount: merged.size } });
+      return this.detailIn(tx, access, into.id);
+    });
+  }
+
+  /**
+   * Onaylı talepleri sevk eder: aynı tedarik deposundan aynı depoya giden
+   * talepler tek transferde birleşir (aynı ürün ve birimin miktarları
+   * toplanır). Transfer yolda olarak gönderilir.
+   */
+  ship(access: Access, dto: ShipRequestsDto) {
+    requireAny(access, SUPPLIERS);
+    return this.db.run(access, async (tx) => {
+      const ids = [...new Set(dto.ids)];
+      const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { documentNo: 'asc' }] });
+      if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
+      const bad = rows.find((r) => r.status !== 'APPROVED');
+      if (bad) throw new ConflictException(`${bad.documentNo} onaylı değil; yalnız onaylı talepler sevk edilir.`);
+      for (const sb of new Set(rows.map((r) => r.supplyBranchId))) await coveredBranch(tx, access, sb, SUPPLIERS, { active: true });
+      const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
+      const groups = new Map<string, RequestRow[]>();
+      for (const r of rows) groups.set(`${r.supplyWarehouseId}:${r.warehouseId}`, [...(groups.get(`${r.supplyWarehouseId}:${r.warehouseId}`) ?? []), r]);
+      const name = await actorName(tx, access);
+      const out = [];
+      for (const group of groups.values()) {
+        const sum = new Map<string, { productId: string; unitId: string; quantity: Dec }>();
+        for (const r of group)
+          for (const l of lines.filter((x) => x.requestId === r.id)) {
+            const qty = l.approvedQuantity ?? l.quantity;
+            if (qty.isZero()) continue;
+            const key = `${l.productId}:${l.unitId}`;
+            const s = sum.get(key) ?? { productId: l.productId, unitId: l.unitId, quantity: ZERO };
+            s.quantity = s.quantity.plus(qty);
+            sum.set(key, s);
+          }
+        if (!sum.size) throw new BadRequestException(`${group.map((r) => r.documentNo).join(', ')}: sevk edilecek miktar yok.`);
+        const docs = group.map((r) => r.documentNo).join(', ');
+        const note = [dto.note?.trim(), `Ürün talebi: ${docs}`].filter(Boolean).join(' · ').slice(0, 500);
+        const t = await this.transfers.createIn(tx, access, {
+          sourceWarehouseId: group[0].supplyWarehouseId,
+          targetWarehouseId: group[0].warehouseId,
+          transferDate: dto.transferDate,
+          note,
+          receiveNow: false,
+          force: dto.force,
+          lines: [...sum.values()].map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity) })),
+        });
+        await tx.stockProductRequest.updateMany({ where: { id: { in: group.map((r) => r.id) } }, data: { status: 'SHIPPED', transferId: t.id } });
+        for (const r of group)
+          await audit(tx, access, { action: 'stock.request_shipped', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo, transfer: t.documentNo, shippedBy: name, mergedWith: group.length - 1 } });
+        out.push({ transferId: t.id, transferNo: t.documentNo, requests: group.map((r) => ({ id: r.id, documentNo: r.documentNo })) });
+      }
+      return { transfers: out };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Liste, ayrıntı, bekleyen talepler, dışa aktarma
+  // -------------------------------------------------------------------------
+
+  private async scope(tx: Tx, access: Access, q: RequestQueryDto) {
+    const branches = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const ids = branches.map((b) => b.id);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
+    const end = new Date(range.to.getTime() + 86_400_000);
+    const side = (dir: 'IN' | 'OUT'): Prisma.StockProductRequestWhereInput =>
+      dir === 'IN' ? { branchId: { in: ids }, ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}) } : { supplyBranchId: { in: ids }, ...(q.warehouseId ? { supplyWarehouseId: q.warehouseId } : {}) };
+    const text = q.q?.trim();
+    const status = q.status === 'RECEIVED' ? 'SHIPPED' : q.status;
+    const where: Prisma.StockProductRequestWhereInput = {
+      createdAt: { gte: range.from, lt: end },
+      ...(status ? { status } : {}),
+      ...(q.direction ? side(q.direction) : { OR: [side('IN'), side('OUT')] }),
+      ...(text ? { AND: [{ OR: [{ documentNo: { contains: text, mode: 'insensitive' } }, { note: { contains: text, mode: 'insensitive' } }, { requestedByName: { contains: text, mode: 'insensitive' } }] }] } : {}),
+    };
+    return { where, branches, range };
+  }
+
+  private async context(tx: Tx, rows: RequestRow[]) {
+    const branchIds = [...new Set(rows.flatMap((r) => [r.branchId, r.supplyBranchId]))];
+    const whIds = [...new Set(rows.flatMap((r) => [r.warehouseId, r.supplyWarehouseId]))];
+    const trIds = [...new Set(rows.map((r) => r.transferId).filter((x): x is string => !!x))];
+    const [branches, whs, trs, lines] = await Promise.all([
+      branchIds.length ? tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true, businessId: true, business: { select: { name: true } } } }) : [],
+      whIds.length ? tx.stockWarehouse.findMany({ where: { id: { in: whIds } }, select: { id: true, name: true } }) : [],
+      trIds.length ? tx.stockTransfer.findMany({ where: { id: { in: trIds } }, select: { id: true, documentNo: true, status: true, hasDifference: true } }) : [],
+      rows.length ? tx.stockProductRequestLine.findMany({ where: { requestId: { in: rows.map((r) => r.id) } }, orderBy: { sortOrder: 'asc' } }) : [],
+    ]);
+    return {
+      branch: new Map(branches.map((b) => [b.id, b])),
+      wh: new Map(whs.map((w) => [w.id, w.name])),
+      tr: new Map(trs.map((t) => [t.id, t])),
+      lines: lines as LineRow[],
+    };
+  }
+
+  private view(access: Access, r: RequestRow, ctx: Awaited<ReturnType<StockRequestsService['context']>>) {
+    const tr = r.transferId ? ctx.tr.get(r.transferId) : undefined;
+    const status: ViewStatus = r.status === 'SHIPPED' && tr?.status === 'RECEIVED' ? 'RECEIVED' : (r.status as ViewStatus);
+    const b = ctx.branch.get(r.branchId);
+    const sb = ctx.branch.get(r.supplyBranchId);
+    const lines = ctx.lines.filter((l) => l.requestId === r.id);
+    const isRequester = !!b && REQUESTERS.some((p) => access.coversBranch(p, { id: b.id, businessId: b.businessId }));
+    const isSupplier = !!sb && SUPPLIERS.some((p) => access.coversBranch(p, { id: sb.id, businessId: sb.businessId }));
+    return {
+      id: r.id,
+      documentNo: r.documentNo,
+      status,
+      statusLabel: REQUEST_STATUS_LABEL[status],
+      createdAt: r.createdAt,
+      neededDate: r.neededDate ? iso(r.neededDate) : null,
+      branchId: r.branchId,
+      branchName: b?.name ?? '',
+      businessName: b?.business.name ?? '',
+      warehouseId: r.warehouseId,
+      warehouseName: ctx.wh.get(r.warehouseId) ?? '',
+      supplyBranchId: r.supplyBranchId,
+      supplyBranchName: sb?.name ?? '',
+      supplyBusinessName: sb?.business.name ?? '',
+      supplyWarehouseId: r.supplyWarehouseId,
+      supplyWarehouseName: ctx.wh.get(r.supplyWarehouseId) ?? '',
+      crossBusiness: r.businessId !== r.supplyBusinessId,
+      note: r.note,
+      requestedByName: r.requestedByName,
+      decidedAt: r.decidedAt,
+      decidedByName: r.decidedByName,
+      decisionNote: r.decisionNote,
+      mergedIntoId: r.mergedIntoId,
+      transfer: tr ? { id: tr.id, documentNo: tr.documentNo, status: tr.status, hasDifference: tr.hasDifference } : null,
+      lineCount: lines.length,
+      role: isSupplier ? (isRequester ? 'BOTH' : 'SUPPLIER') : 'REQUESTER',
+      can: {
+        edit: r.status === 'PENDING' && isRequester,
+        cancel: (r.status === 'PENDING' || r.status === 'APPROVED') && isRequester,
+        approve: r.status === 'PENDING' && isSupplier,
+        reject: (r.status === 'PENDING' || r.status === 'APPROVED') && isSupplier,
+        revert: (r.status === 'APPROVED' || r.status === 'REJECTED') && isSupplier,
+        ship: r.status === 'APPROVED' && isSupplier,
+        merge: r.status === 'PENDING' && (isRequester || isSupplier),
+      },
+    };
+  }
+
+  list(access: Access, q: RequestQueryDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const { where, range } = await this.scope(tx, access, q);
+      const rows = await tx.stockProductRequest.findMany({ where, orderBy: [{ createdAt: 'desc' }, { documentNo: 'desc' }], take: 1000 });
+      const ctx = await this.context(tx, rows);
+      let items = rows.map((r) => this.view(access, r, ctx));
+      if (q.status === 'SHIPPED') items = items.filter((i) => i.status === 'SHIPPED');
+      if (q.status === 'RECEIVED') items = items.filter((i) => i.status === 'RECEIVED');
+      const count = (s: ViewStatus) => items.filter((i) => i.status === s).length;
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        items,
+        total: { count: items.length, pending: count('PENDING'), approved: count('APPROVED'), shipped: count('SHIPPED') },
+        canCreate: REQUESTERS.some((p) => access.has(p)),
+        canSupply: SUPPLIERS.some((p) => access.has(p)),
+      };
+    });
+  }
+
+  private async detailIn(tx: Tx, access: Access, id: string) {
+    const r = await this.load(tx, id);
+    const seen = new Set((await visibleBranches(tx, access, READERS, { includeArchived: true })).map((b) => b.id));
+    if (!seen.has(r.branchId) && !seen.has(r.supplyBranchId)) throw new ForbiddenException('Bu talep yetki alanınızda değil.');
+    const ctx = await this.context(tx, [r]);
+    const lines = ctx.lines;
+    const products = lines.length ? await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, name: true, code: true, unitId: true } }) : [];
+    const productOf = new Map(products.map((p) => [p.id, p]));
+    const levels = lines.length ? await tx.stockLevel.findMany({ where: { warehouseId: r.supplyWarehouseId, productId: { in: lines.map((l) => l.productId) } }, select: { productId: true, quantity: true } }) : [];
+    const levelOf = new Map(levels.map((l) => [l.productId, Number(l.quantity)]));
+    const units = await unitMap(tx);
+    const merged = await tx.stockProductRequest.findMany({ where: { mergedIntoId: id }, select: { id: true, documentNo: true }, orderBy: { documentNo: 'asc' } });
+    return {
+      ...this.view(access, r, ctx),
+      merged,
+      lines: lines.map((l) => {
+        const p = productOf.get(l.productId);
+        return {
+          id: l.id,
+          productId: l.productId,
+          productName: p?.name ?? '',
+          productCode: p?.code ?? '',
+          unitId: l.unitId,
+          unit: units.get(l.unitId)?.abbreviation ?? '',
+          stockUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
+          quantity: Number(l.quantity),
+          approvedQuantity: l.approvedQuantity === null ? null : Number(l.approvedQuantity),
+          available: levelOf.get(l.productId) ?? 0,
+          note: l.note,
+        };
+      }),
+    };
+  }
+
+  detail(access: Access, id: string) {
+    requireAny(access, READERS);
+    return this.db.run(access, (tx) => this.detailIn(tx, access, id));
+  }
+
+  async export(access: Access, q: RequestQueryDto): Promise<ExportFile> {
+    requireAny(access, READERS);
+    const { rows, range } = await this.db.run(access, async (tx) => {
+      const { where, range } = await this.scope(tx, access, q);
+      const list = await tx.stockProductRequest.findMany({ where, orderBy: [{ createdAt: 'desc' }, { documentNo: 'desc' }], take: 5000 });
+      const ctx = await this.context(tx, list);
+      const products = ctx.lines.length ? await tx.stockProduct.findMany({ where: { id: { in: [...new Set(ctx.lines.map((l) => l.productId))] } }, select: { id: true, name: true, code: true } }) : [];
+      const productOf = new Map(products.map((p) => [p.id, p]));
+      const units = await unitMap(tx);
+      const views = list.map((r) => this.view(access, r, ctx)).filter((v) => !q.status || v.status === q.status);
+      return {
+        rows: views.flatMap((v) =>
+          ctx.lines
+            .filter((l) => l.requestId === v.id)
+            .map((l) => ({ v, l, product: productOf.get(l.productId), unit: units.get(l.unitId)?.abbreviation ?? '' })),
+        ),
+        range,
+      };
+    });
+    type Row = (typeof rows)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Tarih', value: (r) => iso(r.v.createdAt) },
+      { header: 'Talep no', value: (r) => r.v.documentNo },
+      { header: 'Durum', value: (r) => r.v.statusLabel },
+      { header: 'Talep eden', value: (r) => `${r.v.branchName} / ${r.v.warehouseName}` },
+      { header: 'Tedarik eden', value: (r) => `${r.v.supplyBranchName} / ${r.v.supplyWarehouseName}` },
+      { header: 'İstenen tarih', value: (r) => r.v.neededDate ?? '' },
+      { header: 'Stok kodu', value: (r) => r.product?.code ?? '' },
+      { header: 'Ürün', value: (r) => r.product?.name ?? '' },
+      { header: 'İstenen', value: (r) => Number(r.l.quantity) },
+      { header: 'Onaylanan', value: (r) => (r.l.approvedQuantity === null ? '' : Number(r.l.approvedQuantity)) },
+      { header: 'Birim', value: (r) => r.unit },
+      { header: 'Talep eden kişi', value: (r) => r.v.requestedByName },
+      { header: 'Karar veren', value: (r) => r.v.decidedByName ?? '' },
+      { header: 'Transfer', value: (r) => r.v.transfer?.documentNo ?? '' },
+    ];
+    return exportFile(`urun-talepleri-${range.fromDay}_${range.toDay}`, 'Ürün talepleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+  }
+
+  /**
+   * Bekleyen talepler (tedarik eden taraf): sevk edilmemiş onaylı (isteğe
+   * bağlı onay bekleyen) taleplerin tedarik deposu × ürün toplamı, depodaki
+   * mevcut ve eksik.
+   */
+  private async demandRows(tx: Tx, access: Access, q: PendingDemandQueryDto) {
+    const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_TRANSFER'], { businessId: q.businessId, branchId: q.branchId });
+    const requests = await tx.stockProductRequest.findMany({
+      where: { supplyBranchId: { in: branches.map((b) => b.id) }, status: { in: q.includePending ? ['APPROVED', 'PENDING'] : ['APPROVED'] }, ...(q.supplyWarehouseId ? { supplyWarehouseId: q.supplyWarehouseId } : {}) },
+      orderBy: { createdAt: 'asc' },
+    });
+    const ctx = await this.context(tx, requests);
+    const products = ctx.lines.length ? await tx.stockProduct.findMany({ where: { id: { in: [...new Set(ctx.lines.map((l) => l.productId))] } }, select: { id: true, name: true, code: true, unitId: true } }) : [];
+    const productOf = new Map(products.map((p) => [p.id, p]));
+    const units = await unitMap(tx);
+    const reqOf = new Map(requests.map((r) => [r.id, r]));
+    const groups = new Map<string, { supplyWarehouseId: string; productId: string; quantity: Dec; approved: Dec; pending: Dec; requestIds: Set<string>; branches: Set<string>; neededDate: string | null }>();
+    for (const l of ctx.lines) {
+      const r = reqOf.get(l.requestId)!;
+      const p = productOf.get(l.productId);
+      if (!p) continue;
+      const qty = r.status === 'APPROVED' ? (l.approvedQuantity ?? l.quantity) : l.quantity;
+      if (qty.isZero()) continue;
+      const base = convertQuantity(qty, units.get(l.unitId)!, units.get(p.unitId)!);
+      const key = `${r.supplyWarehouseId}:${l.productId}`;
+      const g = groups.get(key) ?? { supplyWarehouseId: r.supplyWarehouseId, productId: l.productId, quantity: ZERO, approved: ZERO, pending: ZERO, requestIds: new Set<string>(), branches: new Set<string>(), neededDate: null };
+      g.quantity = g.quantity.plus(base);
+      if (r.status === 'APPROVED') g.approved = g.approved.plus(base);
+      else g.pending = g.pending.plus(base);
+      g.requestIds.add(r.id);
+      g.branches.add(ctx.branch.get(r.branchId)?.name ?? '');
+      const nd = r.neededDate ? iso(r.neededDate) : null;
+      if (nd && (!g.neededDate || nd < g.neededDate)) g.neededDate = nd;
+      groups.set(key, g);
+    }
+    const levels = groups.size
+      ? await tx.stockLevel.findMany({ where: { OR: [...groups.values()].map((g) => ({ warehouseId: g.supplyWarehouseId, productId: g.productId })) }, select: { warehouseId: true, productId: true, quantity: true } })
+      : [];
+    const levelOf = new Map(levels.map((l) => [`${l.warehouseId}:${l.productId}`, Number(l.quantity)]));
+    return [...groups.entries()]
+      .map(([key, g]) => {
+        const p = productOf.get(g.productId)!;
+        const available = levelOf.get(key) ?? 0;
+        const quantity = round4(Number(g.quantity));
+        return {
+          supplyWarehouseId: g.supplyWarehouseId,
+          supplyWarehouseName: ctx.wh.get(g.supplyWarehouseId) ?? '',
+          productId: g.productId,
+          productName: p.name,
+          productCode: p.code,
+          unit: units.get(p.unitId)?.abbreviation ?? '',
+          quantity,
+          approved: round4(Number(g.approved)),
+          pending: round4(Number(g.pending)),
+          available,
+          shortage: round4(Math.max(quantity - available, 0)),
+          requestCount: g.requestIds.size,
+          requestIds: [...g.requestIds],
+          branches: [...g.branches].filter(Boolean).sort((a, b) => a.localeCompare(b, 'tr')),
+          neededDate: g.neededDate,
+        };
+      })
+      .sort((a, b) => b.shortage - a.shortage || a.productName.localeCompare(b.productName, 'tr'));
+  }
+
+  pendingDemands(access: Access, q: PendingDemandQueryDto) {
+    requireAny(access, ['STOCK_VIEW', 'STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const items = await this.demandRows(tx, access, q);
+      return { items, total: { products: items.length, short: items.filter((i) => i.shortage > 0).length, requests: new Set(items.flatMap((i) => i.requestIds)).size } };
+    });
+  }
+
+  async exportDemands(access: Access, q: PendingDemandQueryDto): Promise<ExportFile> {
+    requireAny(access, ['STOCK_VIEW', 'STOCK_TRANSFER']);
+    const items = await this.db.run(access, (tx) => this.demandRows(tx, access, q));
+    type Row = (typeof items)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Tedarik deposu', value: (r) => r.supplyWarehouseName },
+      { header: 'Stok kodu', value: (r) => r.productCode },
+      { header: 'Ürün', value: (r) => r.productName },
+      { header: 'Birim', value: (r) => r.unit },
+      { header: 'Toplam istenen', value: (r) => r.quantity },
+      { header: 'Onaylı', value: (r) => r.approved },
+      { header: 'Onay bekleyen', value: (r) => r.pending },
+      { header: 'Depodaki mevcut', value: (r) => r.available },
+      { header: 'Eksik', value: (r) => r.shortage },
+      { header: 'Talep sayısı', value: (r) => r.requestCount },
+      { header: 'Şubeler', value: (r) => r.branches.join(', ') },
+      { header: 'En erken istenen tarih', value: (r) => r.neededDate ?? '' },
+    ];
+    return exportFile('bekleyen-urun-talepleri', 'Bekleyen ürün talepleri', q.format, columns, items, {});
+  }
+}

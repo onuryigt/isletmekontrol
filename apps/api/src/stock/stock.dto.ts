@@ -133,6 +133,8 @@ export class CreateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
   /** Parti ve son kullanma takibi. */
   @IsOptional() @IsBoolean() trackLots?: boolean;
+  /** Şubeler merkezden ya da depodan talep edebilir. */
+  @IsOptional() @IsBoolean() requestable?: boolean;
 }
 
 export class UpdateProductDto {
@@ -150,6 +152,8 @@ export class UpdateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
   /** Parti ve son kullanma takibi. */
   @IsOptional() @IsBoolean() trackLots?: boolean;
+  /** Şubeler merkezden ya da depodan talep edebilir. */
+  @IsOptional() @IsBoolean() requestable?: boolean;
 }
 
 /** İçe aktarma: web dosyayı okur, satırları başlık anahtarlarıyla gönderir. */

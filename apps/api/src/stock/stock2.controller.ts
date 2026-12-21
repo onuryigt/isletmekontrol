@@ -12,6 +12,7 @@ import { StockRecipesService } from './stock-recipes.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockSalesService } from './stock-sales.service';
 import { StockTransfersService } from './stock-transfers.service';
+import { ReceiveTransferDto } from './stock-shipping.dto';
 import {
   BackfillDto,
   ConsumptionQueryDto,
@@ -315,8 +316,8 @@ export class Stock2Controller {
 
   @Post('transfers/:id/receive')
   @HttpCode(200)
-  receiveTransfer(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.transfers.receive(access, id);
+  receiveTransfer(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReceiveTransferDto) {
+    return this.transfers.receive(access, id, dto);
   }
 
   @Post('transfers/:id/cancel')
