@@ -4706,6 +4706,10 @@ enum StockMovementType {
   TRANSFER_IN
   /// 50. aşama: transferin iptali (kaynakta geri giriş, hedefte geri çıkış).
   TRANSFER_REVERSAL
+  /// Üretim (ikinci tur): iş emrinde hammadde çıkışı, mamul girişi ve geri alma.
+  PRODUCTION_CONSUME
+  PRODUCTION_OUTPUT
+  PRODUCTION_REVERSAL
 }
 
 enum StockRecordStatus {
@@ -5838,6 +5842,9 @@ model StockRecipe {
   updatedByName  String?         @map("updated_by_name")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")
+  /// Üretim (ikinci tur): reçete kategorisi ve bir partinin hazırlanma süresi (dakika, kapasite için).
+  categoryId     String?         @map("category_id") @db.Uuid
+  batchMinutes   Int?            @map("batch_minutes")
 
   account      Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
   stockProduct StockProduct?       @relation(fields: [stockProductId], references: [id], onDelete: Cascade)
@@ -10324,4 +10331,188 @@ model ShiftDraft {
   @@index([branchId, startsAt])
   @@index([membershipId, startsAt])
   @@map("shift_drafts")
+}
+
+// ---------------------------------------------------------------------------
+// Üretim (Kardo üstünlük turu, ikinci tur): merkez mutfak üretimi.
+// Hesap, işletme, şube, depo ve reçete bağları veritabanında yabancı anahtarla kurulur;
+// ortak modellere ilişki alanı eklenmez.
+// ---------------------------------------------------------------------------
+
+model StockRecipeCategory {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, name])
+  @@index([accountId])
+  @@map("stock_recipe_categories")
+}
+
+/// Reçete sürümü: öneri → onay (dört göz) ya da ret. Onaylanan sürüm reçeteye yazılır.
+model StockRecipeVersion {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  recipeId        String    @map("recipe_id") @db.Uuid
+  versionNo       Int       @map("version_no")
+  /// PENDING, APPROVED, REJECTED, SUPERSEDED
+  status          String
+  yieldQuantity   Decimal   @map("yield_quantity") @db.Decimal(18, 4)
+  batchMinutes    Int?      @map("batch_minutes")
+  /// [{ productId, quantity, unitId, baseQuantity }]
+  lines           Json
+  changeNote      String?   @map("change_note")
+  submittedById   String?   @map("submitted_by_id") @db.Uuid
+  submittedByName String    @map("submitted_by_name")
+  submittedAt     DateTime  @default(now()) @map("submitted_at")
+  decidedById     String?   @map("decided_by_id") @db.Uuid
+  decidedByName   String?   @map("decided_by_name")
+  decidedAt       DateTime? @map("decided_at")
+  decisionNote    String?   @map("decision_note")
+
+  @@unique([accountId, id])
+  @@unique([recipeId, versionNo])
+  @@index([accountId])
+  @@index([businessId, status])
+  @@map("stock_recipe_versions")
+}
+
+model ProductionLine {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  warehouseId  String    @map("warehouse_id") @db.Uuid
+  name         String
+  /// Günlük çalışma dakikası (kapasite).
+  dailyMinutes Int       @map("daily_minutes")
+  note         String?
+  archivedAt   DateTime? @map("archived_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([branchId, name])
+  @@index([accountId])
+  @@map("production_lines")
+}
+
+model ProductionPlan {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  warehouseId   String    @map("warehouse_id") @db.Uuid
+  name          String
+  startDate     DateTime  @map("start_date") @db.Date
+  endDate       DateTime  @map("end_date") @db.Date
+  /// DRAFT, LOCKED
+  status        String    @default("DRAFT")
+  note          String?
+  lockedById    String?   @map("locked_by_id") @db.Uuid
+  lockedByName  String?   @map("locked_by_name")
+  lockedAt      DateTime? @map("locked_at")
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  items ProductionPlanItem[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId, startDate])
+  @@map("production_plans")
+}
+
+model ProductionPlanItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  planId      String   @map("plan_id") @db.Uuid
+  recipeId    String   @map("recipe_id") @db.Uuid
+  lineId      String?  @map("line_id") @db.Uuid
+  plannedDate DateTime @map("planned_date") @db.Date
+  /// Üretilecek miktar (yarı mamulün stok birimiyle).
+  quantity    Decimal  @db.Decimal(18, 4)
+  sortOrder   Int      @default(0) @map("sort_order")
+
+  plan ProductionPlan @relation(fields: [accountId, planId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([planId])
+  @@map("production_plan_items")
+}
+
+/// İş emri: PLANNED → IN_PROGRESS ⇄ PAUSED → COMPLETED; geri alma REVERSED, iptal CANCELLED.
+model ProductionWorkOrder {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  no                Int
+  recipeId          String    @map("recipe_id") @db.Uuid
+  recipeVersionNo   Int?      @map("recipe_version_no")
+  /// { yieldQuantity, lines: [{ productId, baseQuantity }] } — iş emri açıldığındaki reçete.
+  recipeSnapshot    Json      @map("recipe_snapshot")
+  productId         String    @map("product_id") @db.Uuid
+  lineId            String?   @map("line_id") @db.Uuid
+  planId            String?   @map("plan_id") @db.Uuid
+  planItemId        String?   @map("plan_item_id") @db.Uuid
+  sourceWarehouseId String    @map("source_warehouse_id") @db.Uuid
+  outputWarehouseId String    @map("output_warehouse_id") @db.Uuid
+  plannedDate       DateTime  @map("planned_date") @db.Date
+  plannedQuantity   Decimal   @map("planned_quantity") @db.Decimal(18, 4)
+  producedQuantity  Decimal   @default(0) @map("produced_quantity") @db.Decimal(18, 4)
+  /// Kuruş: kaydedilen üretimlerde düşülen malzemenin maliyeti.
+  totalCost         Decimal   @default(0) @map("total_cost") @db.Decimal(18, 6)
+  costIncomplete    Boolean   @default(false) @map("cost_incomplete")
+  status            String    @default("PLANNED")
+  lotNo             String?   @map("lot_no")
+  expiryDate        DateTime? @map("expiry_date") @db.Date
+  note              String?
+  startedAt         DateTime? @map("started_at")
+  completedAt       DateTime? @map("completed_at")
+  closedReason      String?   @map("closed_reason")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String    @map("created_by_name")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  events ProductionWorkOrderEvent[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, no])
+  @@index([accountId])
+  @@index([branchId, plannedDate])
+  @@index([planId])
+  @@map("production_work_orders")
+}
+
+model ProductionWorkOrderEvent {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  workOrderId  String    @map("work_order_id") @db.Uuid
+  /// CREATE, START, RECORD, STOP, COMPLETE, REVERSE, CANCEL
+  type         String
+  quantity     Decimal?  @db.Decimal(18, 4)
+  cost         Decimal?  @db.Decimal(18, 6)
+  businessDate DateTime? @map("business_date") @db.Date
+  note         String?
+  byId         String?   @map("by_id") @db.Uuid
+  byName       String    @map("by_name")
+  at           DateTime  @default(now())
+
+  workOrder ProductionWorkOrder @relation(fields: [accountId, workOrderId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([workOrderId, at])
+  @@map("production_work_order_events")
 }
