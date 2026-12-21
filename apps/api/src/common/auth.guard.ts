@@ -27,6 +27,7 @@ import { PlatformTokens, ViewClaims } from '../platform/platform-tokens';
 import { PlatformViewService } from '../platform/view.service';
 import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY, VERIFIED_EMAIL_KEY } from './decorators';
 import { TokenVerifier } from './token-verifier';
+import { ALLOW_WITHOUT_2FA_KEY } from '../account/two-factor.decorator';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -65,7 +66,7 @@ export class AuthGuard implements CanActivate {
     const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
     if (view) return this.viewRequest(req, view, context);
 
-    const { userId, emailVerified, sessionId } = await this.tokens.verify(req.headers['authorization']);
+    const { userId, emailVerified, sessionId, twoFactorEnabled } = await this.tokens.verify(req.headers['authorization']);
     req.userId = userId;
     req.sessionId = sessionId;
     req.emailVerified = emailVerified;
@@ -110,6 +111,15 @@ export class AuthGuard implements CanActivate {
       });
     }
     req.access = loaded.access;
+
+    // u-merkez G10: rolü iki adımlı doğrulamayı zorunlu kılan kişi, açmadan hesaba giremez.
+    if (loaded.twoFactorRequired && !twoFactorEnabled && !this.reflector.getAllAndOverride<boolean>(ALLOW_WITHOUT_2FA_KEY, targets)) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'TWO_FACTOR_REQUIRED',
+        message: 'Bu hesapta rolünüz için iki adımlı doğrulama zorunlu. Hesabım > Güvenlik bölümünden açın.',
+      });
+    }
 
     if (this.reflector.getAllAndOverride<boolean>(OWNER_ONLY_KEY, targets) && !loaded.access.isOwner) {
       throw new ForbiddenException('Bu işlemi yalnızca hesap sahibi yapabilir.');

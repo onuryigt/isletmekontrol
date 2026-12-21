@@ -527,6 +527,7 @@ export const AUDIT_ACTIONS = {
   'branch.holiday_policy_updated': 'Şubenin resmi tatil kuralı değişti',
   'branch.special_day_set': 'Şubeye özel gün (tatil istisnası) yazıldı',
   'branch.special_day_removed': 'Şubenin özel gün istisnası kaldırıldı',
+  'role.two_factor_updated': 'Rol için iki adımlı doğrulama zorunluluğu değişti',
   'support.ticket_created': 'Destek talebi açıldı',
   'support.message_added': 'Destek talebine yanıt yazıldı',
   'support.replied': 'Destek ekibi talebi yanıtladı',
