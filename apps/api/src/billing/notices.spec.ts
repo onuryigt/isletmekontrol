@@ -43,6 +43,16 @@ describe('zamana bağlı abonelik bildirimleri', () => {
     expect(scheduledNotices(active(), sub({ paymentMethodExpiresAt: at(-1) }), now)).toEqual([]);
   });
 
+  it('kart değişmediyse son haftada ayrı anahtarla ikinci kez uyarır; kart değişince eski uyarılar kesilir', () => {
+    const final = scheduledNotices(active(), sub({ paymentMethodExpiresAt: at(5) }), now);
+    expect(final).toEqual([
+      { kind: 'CARD_EXPIRING', dedupeKey: `card-final:${at(5).toISOString()}`, data: { label: 'Kart •••• 4242', expiresAt: at(5).toISOString(), final: true } },
+    ]);
+    expect(inAppText(final[0])?.title).toBe('Kayıtlı kartınızın süresi bu hafta doluyor');
+    expect(scheduledNotices(active(), sub({ paymentMethodExpiresAt: at(8) }), now)[0].dedupeKey).toBe(`card:${at(8).toISOString()}`);
+    expect(cardExpiringMail({ name: 'A', accountName: 'B', label: null, expiresAt: at(5), link: 'https://ornek.test', final: true }).subject).toContain('Son hatırlatma');
+  });
+
   it('zil bildirimi metni üretir, makbuz için üretmez', () => {
     expect(inAppText({ kind: 'TRIAL_ENDING', dedupeKey: 'x', data: { trialEndsAt: at(2).toISOString(), daysLeft: 2 } })?.title).toBe(
       'Deneme süreniz 2 gün içinde bitiyor',

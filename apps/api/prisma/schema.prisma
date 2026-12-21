@@ -2399,6 +2399,8 @@ model NotificationPreference {
   quietTimeZone String    @default("Europe/Istanbul") @map("quiet_time_zone")
   /// Sessiz saatte gelenler: DIGEST bitişte toplu gönderilir, SKIP gönderilmez.
   quietMode     QuietMode @default(DIGEST) @map("quiet_mode")
+  /// Tür bazında sessize alınanlar: { "TASK_ASSIGNED": "ISO tarih" | null (süresiz) }.
+  mutedKinds    Json      @default("{}") @map("muted_kinds")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -6614,6 +6616,8 @@ model ApiKey {
   archivedAt    DateTime?   @map("archived_at")
   createdById   String?     @map("created_by_id") @db.Uuid
   createdByName String?     @map("created_by_name")
+  /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
+  dailyLimit    Int?        @map("daily_limit")
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
 

@@ -908,6 +908,10 @@ const dict: Dictionary = {
   'Zayi ve fire kayıtları': 'سجلات الهدر والتلف',
   'Zorunlu': 'إلزامي',
   'Zorunlu alan seçilmedi: {alanlar}.': 'لم يُحدَّد الحقل الإلزامي: {alanlar}.',
+  'Sessize alınan bildirim türleri': 'أنواع الإشعارات المكتومة',
+  '{date} tarihine kadar sessiz': 'مكتوم حتى {date}',
+  'Süresiz sessiz': 'مكتوم بلا حد',
+  'Sessizi kaldır': 'إلغاء الكتم',
 };
 
 export default dict;

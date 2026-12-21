@@ -17,6 +17,9 @@ import {
 
 export const API_SCOPES = ['READ', 'READ_WRITE', 'POS_READ'] as const;
 
+/** Günlük tavanın üst sınırı (veritabanı kısıtıyla aynı). */
+export const API_DAILY_LIMIT_MAX = 10_000_000;
+
 export class CreateApiKeyDto {
   @IsString() @MinLength(2) @MaxLength(80) name!: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
@@ -24,11 +27,15 @@ export class CreateApiKeyDto {
   /** Boş ya da yok: bütün şubeler. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) branchIds?: string[];
   @IsOptional() @IsDateString() expiresAt?: string;
+  /** Günlük kabul edilen istek tavanı; yok ya da null: tavan yok. */
+  @IsOptional() @IsInt() @Min(1) @Max(API_DAILY_LIMIT_MAX) dailyLimit?: number | null;
 }
 
 export class UpdateApiKeyDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string | null;
+  /** null: tavanı kaldır. */
+  @IsOptional() @IsInt() @Min(1) @Max(API_DAILY_LIMIT_MAX) dailyLimit?: number | null;
 }
 
 export class ApiKeysQueryDto {

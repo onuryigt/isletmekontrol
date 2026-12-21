@@ -16,6 +16,10 @@ const items = [
 describe('bildirimler', () => {
   it('bildirim türüne göre doğru ekranı açar', () => {
     expect(notificationTarget({ kind: 'LEAVE_REQUESTED', entityType: 'LEAVE' }, 'panel')).toBe('/panel/izinler');
+    expect(notificationTarget({ kind: 'ACCESS_REQUEST', entityType: 'MEMBER', entityId: 'aaaaaaaa-0000-4000-8000-000000000001' }, 'panel')).toBe(
+      '/panel/kisiler/aaaaaaaa-0000-4000-8000-000000000001',
+    );
+    expect(notificationTarget({ kind: 'ACCESS_REQUEST', entityType: 'MEMBER' }, 'staff')).toBeNull();
     expect(notificationTarget({ kind: 'LEAVE_APPROVED', entityType: 'LEAVE' }, 'panel')).toBe('/m/izin');
     expect(notificationTarget({ kind: 'SHIFT_CHANGED', entityType: 'SHIFT' }, 'staff')).toBe('/m/vardiya');
     expect(notificationTarget({ kind: 'SHIFT_REQUEST_OFFERED', entityType: 'SHIFT_REQUEST' }, 'staff')).toBe('/m/vardiya');
@@ -139,5 +143,40 @@ describe('bildirimler', () => {
       quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'SKIP' },
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('ayarlarda sessize alınan türleri listeler ve sessizi kaldırır', async () => {
+    const base = {
+      devices: 1,
+      pushEnabled: true,
+      emailEnabled: true,
+      quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'DIGEST' },
+      categories: [],
+    };
+    const { api } = renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /notifications': { unread: 0, items: [] },
+        'GET /notifications/preferences': {
+          ...base,
+          mutedKinds: [
+            { kind: 'TASK_ASSIGNED', until: null, sample: 'Size görev verildi' },
+            { kind: 'SHIFT_CHANGED', until: '2026-12-27T09:00:00Z', sample: null },
+          ],
+        },
+        'POST /notifications/unmute-kind': { ...base, mutedKinds: [{ kind: 'SHIFT_CHANGED', until: '2026-12-27T09:00:00Z', sample: null }] },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bildirim ayarları' }));
+    const dialog = await screen.findByRole('dialog');
+    const list = await within(dialog).findByRole('list', { name: 'Sessize alınan bildirim türleri' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByText('Süresiz sessiz')).toBeInTheDocument();
+    expect(within(list).getByText(/tarihine kadar sessiz/)).toBeInTheDocument();
+    await userEvent.click(within(list).getByRole('button', { name: 'Sessizi kaldır: Size görev verildi' }));
+    await waitFor(() => expect(api.find('POST', '/notifications/unmute-kind')[0]?.body).toEqual({ kind: 'TASK_ASSIGNED' }));
+    await waitFor(() => expect(within(dialog).queryByText('Size görev verildi')).not.toBeInTheDocument());
   });
 });

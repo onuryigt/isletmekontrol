@@ -30,6 +30,13 @@ import { useSharedBranch } from '../../../lib/sharedBranch';
 import { branchLabel, enabledHere, installPath, labels, newer, plans, searchKey,
   type Branch, type Catalog, type Entry, type Installs, type Policy } from './catalog';
 import { MarketDetails } from './MarketDetails';
+import { pagesOpenedBy, pagesSummary } from './modulePages';
+
+/** Kullanıma göre önerilen paket (sunucu son 30 günün sayılarıyla gerekçelendirir). */
+export interface Recommendations {
+  windowDays: number;
+  items: { key: string; label: string; reason: string; score: number }[];
+}
 
 const icons: Record<string, typeof ApiOutlined> = {
   POS: PointOfSaleOutlined, SALES: TrendingUp, BONUS: LoyaltyOutlined, POS_HUB: CloudSyncOutlined,
@@ -85,6 +92,7 @@ function Market() {
   const { data: access } = useAccess();
   const { view } = useSession();
   const catalog = useAccountQuery<Catalog>('module-market', '/modules/market');
+  const recommended = useAccountQuery<Recommendations>('module-market-recommendations', '/modules/market/recommendations');
   const list = useAccountQuery<Branch[]>('module-branches', '/me/branches?permission=ACCOUNT_MANAGE');
   const [selected, select] = useSharedBranch(list.data);
   const branches = list.data ?? [];
@@ -205,6 +213,22 @@ function Market() {
       </Stack>
       <CategoryChips chips={chips} total={searched.length} value={category} onChange={setCategory} />
     </Box>
+    {!!recommended.data?.items.length && tab === 'all' && !term && !category && <Box component="section" aria-labelledby="market-oneri"
+      sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
+      <Typography id="market-oneri" component="h2" variant="subtitle1" fontWeight={700}>Kullanımınıza göre önerilen</Typography>
+      <Typography variant="caption" color="text.secondary">Son {recommended.data.windowDays} günün kayıtlarından hesaplanır; satın alma yalnız sizin onayınızla olur.</Typography>
+      <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, mt: 1, p: 0 }}>
+        {recommended.data.items.map(r => <Stack component="li" key={r.key} direction={{ xs: 'column', sm: 'row' }} gap={1}
+          alignItems={{ sm: 'center' }} justifyContent="space-between">
+          <Box sx={{ minWidth: 0 }}>
+            <Typography fontWeight={600}>{r.label}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{r.reason}</Typography>
+          </Box>
+          {items.some(i => i.key === r.key) && <Button size="small" variant="outlined" sx={{ flexShrink: 0 }}
+            aria-label={r.label + ' ayrıntılarını aç'} onClick={() => open(r.key)}>İncele</Button>}
+        </Stack>)}
+      </Stack>
+    </Box>}
     {!matches.length && <EmptyState title={tab === 'updates' && !updates.length ? 'Listelenecek güncelleme yok.' :
       tab === 'installed' && !installed.size ? 'Bu şubede kayıtlı kurulum yok.' : 'Aramanızla eşleşen ürün yok.'}
       action={(!!term || !!category) && <Button onClick={() => { setTerm(''); setCategory(''); }}>Filtreleri temizle</Button>} />}
@@ -230,6 +254,10 @@ function Market() {
               </Typography>}
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, display: '-webkit-box', WebkitLineClamp: 4,
                 WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.description}</Typography>
+              {!integration && pagesSummary(pagesOpenedBy(item.key, access)) && <Typography variant="caption" color="text.secondary"
+                component="p" sx={{ mt: 0.75 }}>
+                Açtığı sayfalar: {pagesSummary(pagesOpenedBy(item.key, access))}
+              </Typography>}
             </Box>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
               <Typography variant="body2" fontWeight={600}>

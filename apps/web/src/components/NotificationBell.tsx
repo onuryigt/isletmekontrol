@@ -180,6 +180,12 @@ export function notificationTarget(
     TASK_OVERDUE_TEAM: '/panel/gorevler',
     TASK_DIGEST: '/panel/gorevler',
   };
+  // Erişim isteği (üstünlük turu): hesap sahibi isteyen kişinin kartında rolünü düzenler.
+  if (n.kind === 'ACCESS_REQUEST') {
+    if (variant !== 'panel') return null;
+    const id = n.entityType === 'MEMBER' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return id ? `/panel/kisiler/${id}` : '/panel/kisiler';
+  }
   if (personal[n.kind]) return personal[n.kind];
   if (managerial[n.kind]) return variant === 'panel' ? managerial[n.kind] : null;
   if (n.entityType === 'ACCOUNT') return variant === 'panel' ? '/panel/gizlilik' : '/m/verilerim';

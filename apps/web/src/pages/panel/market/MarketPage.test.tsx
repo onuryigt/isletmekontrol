@@ -250,3 +250,33 @@ describe('Market kategori çipleri', () => {
     expect(within(group).getByRole('button', { name: 'Personel, 0 ürün' })).toBeInTheDocument();
   });
 });
+
+describe('Market önerisi ve açtığı sayfalar', () => {
+  it('kullanıma göre önerilen paketi gerekçesiyle gösterir, incele ayrıntıyı açar', async () => {
+    const actor = userEvent.setup();
+    mount({
+      'GET /modules/market/recommendations': {
+        windowDays: 30,
+        items: [{ key: 'BONUS', label: 'Prim ve hedef', reason: 'Hesapta 6 kişi çalışıyor; hedef ve prim takibi elle zorlaşır.', score: 1.2 }],
+      },
+    });
+    const box = within(await screen.findByRole('region', { name: 'Kullanımınıza göre önerilen' }));
+    expect(box.getByText(/6 kişi çalışıyor/)).toBeInTheDocument();
+    expect(box.getByText(/Son 30 günün kayıtlarından/)).toBeInTheDocument();
+    await actor.click(box.getByRole('button', { name: 'Prim ve hedef ayrıntılarını aç' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Prim ve hedef' })).toBeInTheDocument();
+  });
+
+  it('öneri yoksa kutu çıkmaz; modül kartı ve ayrıntısı açtığı sayfaları listeler', async () => {
+    const actor = userEvent.setup();
+    mount({ 'GET /modules/market/recommendations': { windowDays: 30, items: [] } });
+    await screen.findByText('Satış ve kasa');
+    expect(screen.queryByRole('region', { name: 'Kullanımınıza göre önerilen' })).toBeNull();
+    const card = within(screen.getByRole('button', { name: 'Satış ve kasa ayrıntıları' }));
+    expect(card.getByText(/^Açtığı sayfalar: /)).toBeInTheDocument();
+    await actor.click(screen.getByRole('button', { name: 'Satış ve kasa ayrıntıları' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Bu işletmede açtığı sayfalar')).toBeInTheDocument();
+    expect(dialog.getAllByRole('listitem').some(li => /Satışlar/.test(li.textContent ?? ''))).toBe(true);
+  });
+});

@@ -816,6 +816,8 @@ export const AUDIT_ACTIONS = {
   // Üstünlük turu (u-personel).
   'inspection.survey_answered': 'Günlük anket dolduruldu',
   'shift_list.sent': 'Vardiya listesi personele gönderildi',
+  // Üstünlük turu (u-kabuk): açamadığı sayfa için hesap sahibinden erişim isteği
+  'access.requested': 'Kişi açamadığı sayfa için hesap sahibinden erişim istedi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
