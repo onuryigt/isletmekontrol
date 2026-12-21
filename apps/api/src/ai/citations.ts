@@ -16,6 +16,9 @@ export interface AnswerSource {
   ref?: string;
   /** Model yanıtta bu kaynağa atıf yaptı mı. */
   cited?: boolean;
+  /** k4-sadakat (78): kaynak tek bir kayıtsa türü ve kimliği (yol o kaydın ayrıntısını açar). */
+  kind?: string;
+  id?: string;
 }
 
 /** Yanıtın dayanağı: hazır veri, eklenen belge, ikisi ya da hiçbiri (genel bilgi). */
@@ -26,7 +29,7 @@ export const CITATION_HINT =
   'Listede olmayan kimlik yazma. Verilen kaynaklarda olmayan bir bilgiyi yazıyorsan bunu açıkça belirt.';
 
 /** Kaynaklara K1, K2… kimliği verir; modele giden kısa liste de döner. */
-export function numberSources(sources: { label: string; path: string }[]): { sources: AnswerSource[]; list: { id: string; ad: string }[] } {
+export function numberSources(sources: { label: string; path: string; kind?: string; id?: string }[]):{ sources: AnswerSource[]; list: { id: string; ad: string }[] } {
   const numbered = sources.map((s, i) => ({ ...s, ref: `K${i + 1}`, cited: false }));
   return { sources: numbered, list: numbered.map((s) => ({ id: s.ref, ad: s.label })) };
 }

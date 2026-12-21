@@ -12,6 +12,7 @@ import { RateLimit } from '../common/rate-limit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { loadModuleState } from '../modules/module-state';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../pos-hub/secret';
+import { envPlatformKey, onboardingPlatformKeys, type PanelKeys } from '../ai/platform-key';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
 import { platformAudit } from './platform-audit';
 
@@ -144,8 +145,24 @@ export async function platformAiConnection(tx:Tx,branchId:string,provider?:AiPro
     if(id && values[id]?.enabled) return values[id];
     return;
   }
-  if((!provider || provider==='openai') && process.env.POS_ONBOARDING_AI_ENABLED==='true')
-    return process.env.POS_ONBOARDING_OPENAI_KEY?.trim() ? {key:process.env.POS_ONBOARDING_OPENAI_KEY.trim(),enabled:true} : undefined;
+  // k4-sadakat (5): panel yönetilmiyorsa ortam anahtarı, sürücüyle aynı kuraldan (ai/platform-key.ts).
+  if(process.env.POS_ONBOARDING_AI_ENABLED!=='true') return;
+  const id=provider ?? builtins.find(p=>envPlatformKey(p));
+  const key=id && !isCustom(id) ? envPlatformKey(id) : undefined;
+  return key ? {key,enabled:true} : undefined;
+}
+/**
+ * k4-sadakat (5): sürücünün panel okuması. Mühür açılamazsa panel yok sayılır
+ * (sürücü ortam anahtarına düşer); hata metnine anahtar yazılmaz.
+ */
+export async function platformPanelKeys(tx:Tx):Promise<PanelKeys|null>{
+  const [row]=await tx.$queryRaw<Pick<Row,'managed'|'sealed'>[]>`SELECT * FROM platform_ai_key_sealed()`;
+  if(!row) return null;
+  if(!row.managed) return {managed:false,keys:{}};
+  try {
+    const values=unpack(row.sealed);
+    return {managed:true,keys:Object.fromEntries(builtins.flatMap(id=>values[id]?[[id,{key:values[id]!.key,enabled:values[id]!.enabled}]]:[]))};
+  } catch {return null}
 }
 export async function platformAiKey(tx:Tx,branchId:string,provider?:AiProvider){
   return (await platformAiConnection(tx,branchId,provider))?.key;
@@ -154,10 +171,10 @@ async function current(tx:Tx,lock=false){
   if(lock) await tx.$queryRaw`SELECT pg_advisory_xact_lock(110725, 1)::text`;
   const [row]=lock?await tx.$queryRaw<Row[]>`SELECT * FROM platform_ai_settings WHERE id=1 FOR UPDATE`
                   :await tx.$queryRaw<Row[]>`SELECT * FROM platform_ai_settings WHERE id=1`;
-  const legacy=process.env.POS_ONBOARDING_OPENAI_KEY?.trim();
   let values:Credentials;
   try {
-    values=row.managed ? unpack(row.sealed) : legacy ? {openai:{key:legacy,enabled:true}} : {};
+    // k4-sadakat (5): yönetilmeyen panelde ortam anahtarları sürücüyle aynı kuraldan gelir.
+    values=row.managed ? unpack(row.sealed) : onboardingPlatformKeys(builtins,{managed:false,keys:{}}) as Credentials;
   } catch {
     throw new ConflictException('Kayıtlı anahtarlar açılamadı. Sunucunun şifreleme anahtarını kontrol edin.');
   }

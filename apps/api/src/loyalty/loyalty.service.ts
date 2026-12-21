@@ -57,6 +57,10 @@ const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'c
   codeFormat: 'QR',
   cardTitle: null,
   adjustApprovalLimit: null,
+  birthdayEnabled: false,
+  birthdayBonus: 0,
+  birthdayGiftProductId: null,
+  birthdayMessage: null,
 };
 
 const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp' | 'minSpend' | 'discountRateBp' | 'discountCap' | 'discountFrequency'>): ProgramRules => ({

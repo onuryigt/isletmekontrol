@@ -938,6 +938,9 @@ const dict: Dictionary = {
   'Zayi ve fire kayıtları': 'Учёт потерь и брака',
   'Zorunlu': 'Обязательно',
   'Zorunlu alan seçilmedi: {alanlar}.': 'Не выбрано обязательное поле: {alanlar}.',
+  // k4-sadakat 78: asistan kaynak türü
+  'Stok ürünü': 'Складская позиция',
+  '{kind}: {label}': '{kind}: {label}',
 };
 
 export default dict;
