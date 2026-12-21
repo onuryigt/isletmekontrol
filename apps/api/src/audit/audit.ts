@@ -658,6 +658,9 @@ export const AUDIT_ACTIONS = {
   'pos.hub_pay_held': 'Ana kasa üzerinden alınan nakit kasa farkına yazıldı (iade/kontrol gerekli)',
   // rapor3: şube royalty oranı
   'sales.royalty_rate_set': 'Şube royalty oranı değiştirildi',
+  // s-rapor: paket platformu hakedişi
+  'sales.channel_settlement_created': 'Paket platformu hakedişi girildi',
+  'sales.channel_settlement_deleted': 'Paket platformu hakedişi silindi',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği
   'report.file_requested': 'Rapor dosyası arka planda hazırlanmak üzere sıraya alındı',
   'report.file_downloaded': 'Hazırlanan rapor dosyası indirildi',

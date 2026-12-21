@@ -2000,7 +2000,7 @@ export class SalesDepthService {
     return out;
   }
 
-  // ---- t-rapor2: kanal payları ----
+  // ---- t-rapor2: kanal payları (s-rapor: gerçekleşen hakediş) ----
 
   private async channels(ctx: Ctx): Promise<ReportResult> {
     const range = this.range(ctx, 92);
@@ -2031,6 +2031,13 @@ export class SalesDepthService {
           COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
         ${FROM} ${DV} WHERE ${W} AND ${IS_DELIVERY} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`),
     ]);
+    // s-rapor: elle girilen gerçek hakedişler. Yalnız dönemi rapor aralığının
+    // tamamen içinde kalan kayıtlar sayılır; kısmen taşanlar notta belirtilir.
+    const settlementRows = await ctx.tx.channelSettlement.findMany({
+      where: { branchId: { in: ctx.scope.branchIds }, periodFrom: { lte: new Date(`${range.toDay}T00:00:00Z`) }, periodTo: { gte: new Date(`${range.fromDay}T00:00:00Z`) } },
+      select: { platform: true, periodFrom: true, periodTo: true, payoutAmount: true, commissionAmount: true },
+    });
+    const settle = settlementSummary(settlementRows.map((r) => ({ platform: r.platform, from: r.periodFrom.toISOString().slice(0, 10), to: r.periodTo.toISOString().slice(0, 10), payout: r.payoutAmount, commission: r.commissionAmount })), range);
     const LABEL: Record<string, string> = { hall: 'Salon (masada)', takeaway: 'Gel-al', self: 'Self servis (kiosk, QR)', market: 'Paket · pazaryeri', own: 'Paket · komisyonsuz' };
     const order = ['hall', 'takeaway', 'self', 'market', 'own'];
     const total = groupsRaw.reduce((a, r) => a + num(r.net), 0);
@@ -2058,8 +2065,24 @@ export class SalesDepthService {
       ],
       sections: [{
         title: 'Paket platformları',
-        columns: [c('label', 'Platform / kanal'), c('type', 'Tür'), c('receipts', 'Fiş', 'number'), c('net', 'Ciro', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money')],
-        rows: platforms.map((p) => ({ label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), commission: num(p.commission), after: num(p.net) - num(p.commission) })),
+        columns: [
+          c('label', 'Platform / kanal'), c('type', 'Tür'), c('receipts', 'Fiş', 'number'), c('net', 'Ciro', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money'),
+          c('actualCommission', 'Gerçekleşen kesinti', 'money'), c('payout', 'Gerçekleşen hakediş', 'money'), c('diff', 'Fark (hakediş − tahmin)', 'money'),
+        ],
+        rows: [
+          ...platforms.map((p) => {
+            const st = settle.byPlatform.get(platformKey(String(p.label)));
+            const after = num(p.net) - num(p.commission);
+            return {
+              label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), commission: num(p.commission), after,
+              actualCommission: st?.commission ?? null, payout: st ? st.payout : null, diff: st ? st.payout - after : null,
+            };
+          }),
+          // Satışı olmayan ama hakedişi girilmiş platform da görünsün.
+          ...[...settle.byPlatform.entries()]
+            .filter(([k]) => !platforms.some((p) => platformKey(String(p.label)) === k))
+            .map(([, st]) => ({ label: st.label, type: 'Pazaryeri', receipts: 0, net: 0, commission: 0, after: 0, actualCommission: st.commission, payout: st.payout, diff: st.payout })),
+        ],
       }],
       chart: {
         labels: days,
@@ -2069,7 +2092,8 @@ export class SalesDepthService {
       },
       notes: [
         'Kanal sırası: paket siparişler (satış türü paket ya da teslimat kaydı olan), self servis (kanal adında kiosk/QR), gel-al, kalan her şey salon.',
-        'Pazaryeri: platformdan gelen ya da komisyon oranı tanımlı paket siparişler. Komisyon, teslimat ayarındaki orandan tahmindir; platformun hakediş ödemesini doğrulamaz.',
+        'Pazaryeri: platformdan gelen ya da komisyon oranı tanımlı paket siparişler. "Tahmini komisyon" teslimat ayarındaki orandan hesaplanır; "Gerçekleşen hakediş" platformun ödediği ve elle girilen tutardır, fark ikisinin uyuşmazlığını gösterir.',
+        ...(settle.partial ? [`Dönemi rapor aralığını aşan ${settle.partial} hakediş kaydı karşılaştırmaya katılmadı; aralığı kaydın dönemini kapsayacak biçimde seçin.`] : []),
       ],
     };
   }
@@ -2133,4 +2157,30 @@ export class SalesDepthService {
       ],
     };
   }
+}
+
+/** Platform adını eşleştirme anahtarına çevirir (büyük/küçük harf, boşluk farkı yok). */
+export const platformKey = (label: string) => label.trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ');
+
+/**
+ * Elle girilen hakedişleri platform başına toplar. Yalnız dönemi rapor
+ * aralığının tamamen içinde kalan kayıtlar sayılır; taşanlar `partial`.
+ * Kesinti tutarı kayıtlardan biri boşsa bilinmiyor (null) sayılır.
+ */
+export function settlementSummary(rows: { platform: string; from: string; to: string; payout: number; commission: number | null }[], range: { fromDay: string; toDay: string }) {
+  const byPlatform = new Map<string, { label: string; payout: number; commission: number | null; count: number }>();
+  let partial = 0;
+  for (const r of rows) {
+    if (r.from < range.fromDay || r.to > range.toDay) {
+      partial += 1;
+      continue;
+    }
+    const k = platformKey(r.platform);
+    const cur = byPlatform.get(k) ?? { label: r.platform.trim(), payout: 0, commission: 0 as number | null, count: 0 };
+    cur.payout += r.payout;
+    cur.commission = cur.commission === null || r.commission === null ? null : cur.commission + r.commission;
+    cur.count += 1;
+    byPlatform.set(k, cur);
+  }
+  return { byPlatform, partial };
 }
