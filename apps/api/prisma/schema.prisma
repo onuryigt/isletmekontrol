@@ -12986,6 +12986,8 @@ model MobileContentViewDay {
   @@index([accountId])
   @@index([businessId, day])
   @@map("mobile_content_view_days")
+}
+
 // ---------------------------------------------------------------------------
 // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı. İlişki alanı
 // yoktur (ortak modellere satır eklememek için); yabancı anahtarlar göçtedir.
