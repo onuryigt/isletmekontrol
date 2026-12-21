@@ -43,7 +43,10 @@ export const AUDIENCE_LABEL: Record<AnnouncementAudience, string> = {
   ALL: 'Herkes',
   MEMBERS: 'Seçili kişiler',
   ON_SHIFT: 'O gün vardiyası olanlar',
+  CLOCKED_IN: 'Şu an mesaide olanlar',
 };
+/** Açık giriş kaydı bundan eskiyse unutulmuş sayılır, "mesaide" listesine girmez. */
+const OPEN_CLOCK_MAX_MS = 16 * 3_600_000;
 
 export interface UploadedImage {
   buffer: Buffer;
@@ -182,6 +185,17 @@ export class AnnouncementsService {
       list = people.filter((p) => a.memberIds.includes(p.id));
     } else if (a.audience === 'ALL') {
       list = people.filter((p) => !p.isOwner && inScope(p));
+    } else if (a.audience === 'CLOCKED_IN') {
+      // Gönderim anında girişi açık olanlar: seçilen şubelerde, çıkışı yapılmamış ve unutulmuş sayılmayan kayıt.
+      const ids = (a.branchIds.length ? branches.filter((b) => a.branchIds.includes(b.id)) : branches).map((b) => b.id);
+      const open = ids.length
+        ? await tx.attendanceRecord.findMany({
+            where: { branchId: { in: ids }, clockOutAt: null, clockOutMissing: false, clockInAt: { lte: now, gt: new Date(now.getTime() - OPEN_CLOCK_MAX_MS) } },
+            select: { membershipId: true },
+          })
+        : [];
+      const on = new Set(open.map((r) => r.membershipId));
+      list = people.filter((p) => on.has(p.id));
     } else {
       const target = a.branchIds.length ? branches.filter((b) => a.branchIds.includes(b.id)) : branches;
       const ids = target.map((b) => b.id);

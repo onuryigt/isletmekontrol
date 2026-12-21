@@ -1,0 +1,38 @@
+/** Taslak vardiya uçlarının girdileri. */
+import { Transform } from 'class-transformer';
+import { IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export class ShiftDraftRangeDto {
+  @IsUUID() branchId: string;
+  @IsISO8601() from: string;
+  @IsISO8601() to: string;
+}
+
+export class CreateShiftDraftDto {
+  @IsUUID() branchId: string;
+  @IsUUID() membershipId: string;
+  @IsISO8601() startsAt: string;
+  @IsISO8601() endsAt: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+  @IsOptional() @IsUUID() stationId?: string | null;
+}
+
+export class UpdateShiftDraftDto {
+  @IsOptional() @IsUUID() membershipId?: string;
+  @IsOptional() @IsISO8601() startsAt?: string;
+  @IsOptional() @IsISO8601() endsAt?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+  @IsOptional() @IsUUID() stationId?: string | null;
+}
+
+/** Bir haftanın onaylı vardiyalarını başka bir haftaya taslak olarak kopyalar. */
+export class CopyWeekToDraftDto {
+  @IsUUID() branchId: string;
+  /** Kaynak haftanın Pazartesisi (şubenin yerel günü). */
+  @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) fromWeek: string;
+  /** Hedef haftanın Pazartesisi. */
+  @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;
+}

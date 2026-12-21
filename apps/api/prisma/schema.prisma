@@ -1293,6 +1293,8 @@ model TaskRecurrence {
   monthDays       Int[]                   @default([]) @map("month_days")
   /// MULTI_DAILY: günün saatleri ("SS:DD", 1–24 adet, sıralı).
   times           String[]                @default([])
+  /// WEEKDAYS: güne özel saatler { "1": "08:00", "6": "10:30" }. Saati yazılmayan gün dueTime'ı kullanır.
+  dayTimes        Json                    @default("{}") @map("day_times")
   /// Hedef (43. aşama). PERSON: assigneeIds; ROLE: roleIds.
   targetKind      TaskTargetKind          @default(TEAM) @map("target_kind")
   assigneeIds     String[]                @default([]) @map("assignee_ids") @db.Uuid
@@ -5155,6 +5157,8 @@ enum AnnouncementAudience {
   MEMBERS
   /// Gönderildiği gün vardiyası olanlar
   ON_SHIFT
+  /// Gönderim anında mesaiye giriş yapmış (çıkış yapmamış) olanlar
+  CLOCKED_IN
 }
 
 enum AnnouncementStatus {
@@ -10241,4 +10245,25 @@ model StockRecall {
   @@index([accountId])
   @@index([businessId, status])
   @@map("stock_recalls")
+
+/// Taslak vardiya: yönetici haftayı taslak olarak kurar,
+/// "Tümünü onayla" ile gerçek vardiyaya çevirir. Taslak personele görünmez,
+/// bildirim gitmez; giriş-çıkış ve raporlar yalnız onaylı vardiyayı sayar.
+model ShiftDraft {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  startsAt     DateTime @map("starts_at")
+  endsAt       DateTime @map("ends_at")
+  note         String?
+  stationId    String?  @map("station_id") @db.Uuid
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([branchId, startsAt])
+  @@index([membershipId, startsAt])
+  @@map("shift_drafts")
 }

@@ -27,7 +27,7 @@ export interface TaskExportFile {
 const REPORT_INCLUDE = {
   branch: { select: { name: true, business: { select: { name: true } } } },
   assignee: { select: { user: { select: { fullName: true } } } },
-  recurrence: { select: { title: true, frequency: true, weekdays: true, dueTime: true, monthDays: true, times: true, archivedAt: true, pausedAt: true } },
+  recurrence: { select: { title: true, frequency: true, weekdays: true, dueTime: true, dayTimes: true, monthDays: true, times: true, archivedAt: true, pausedAt: true } },
   _count: { select: { photos: true } },
 } as const;
 

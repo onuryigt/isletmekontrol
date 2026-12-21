@@ -137,6 +137,35 @@ export function filterMembers(
   });
 }
 
+/** Liste sıralaması; "default" sunucunun verdiği sırayı korur. */
+export type PeopleSort = 'default' | 'name' | 'nameDesc' | 'role' | 'hiredNew' | 'hiredOld';
+export const PEOPLE_SORT_LABEL: Record<PeopleSort, string> = {
+  default: 'Varsayılan',
+  name: 'Ad (A–Z)',
+  nameDesc: 'Ad (Z–A)',
+  role: 'Rol',
+  hiredNew: 'İşe giriş (yeni önce)',
+  hiredOld: 'İşe giriş (eski önce)',
+};
+
+/** Kişileri seçilen ölçüte göre sıralar (saf mantık); işe giriş tarihi olmayanlar sona kalır. */
+export function sortMembers(list: Member[], by: PeopleSort): Member[] {
+  if (by === 'default') return list;
+  const name = (a: Member, b: Member) => a.user.fullName.localeCompare(b.user.fullName, 'tr');
+  const hired = (m: Member) => (m.hiredOn ? String(m.hiredOn).slice(0, 10) : null);
+  return [...list].sort((a, b) => {
+    if (by === 'name') return name(a, b);
+    if (by === 'nameDesc') return name(b, a);
+    if (by === 'role') return a.role.name.localeCompare(b.role.name, 'tr') || name(a, b);
+    const ha = hired(a);
+    const hb = hired(b);
+    if (ha === hb) return name(a, b);
+    if (!ha) return 1;
+    if (!hb) return -1;
+    return by === 'hiredNew' ? hb.localeCompare(ha) : ha.localeCompare(hb);
+  });
+}
+
 /** Satırın ay özeti: "Bu ay 112 sa / 120 sa planlı · 2 geç · 1 gelmedi". */
 export function monthLine(r: MemberOverviewRow | undefined): string | null {
   if (!r) return null;
@@ -168,6 +197,7 @@ export function PeoplePage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<PeopleFilter>(EMPTY_FILTER);
+  const [sortBy, setSortBy] = useState<PeopleSort>('default');
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
@@ -209,7 +239,7 @@ export function PeoplePage() {
   const listing = tab === 'team' || tab === 'departed';
   const base = tab === 'departed' ? departed : team;
   // Durum çipleri yalnızca ekipte anlamlıdır; arşivde arama, şube ve rol kalır.
-  const shown = listing ? filterMembers(base, tab === 'team' ? filter : { ...filter, state: 'all' }, ov, branches.data, extraOf) : [];
+  const shown = listing ? sortMembers(filterMembers(base, tab === 'team' ? filter : { ...filter, state: 'all' }, ov, branches.data, extraOf), sortBy) : [];
   const filtering = !!filter.query.trim() || !!filter.roleId || !!filter.branchId || (tab === 'team' && filter.state !== 'all');
   const counts = {
     working: team.filter((m) => ['WORKING', 'ON_BREAK'].includes(ov.get(m.id)?.now.state ?? '')).length,
@@ -317,6 +347,13 @@ export function PeoplePage() {
                   ))}
                 </TextField>
               )}
+              <TextField select size="small" label="Sırala" value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)} sx={{ minWidth: 190 }}>
+                {(Object.keys(PEOPLE_SORT_LABEL) as PeopleSort[]).map((k) => (
+                  <MenuItem key={k} value={k}>
+                    {PEOPLE_SORT_LABEL[k]}
+                  </MenuItem>
+                ))}
+              </TextField>
             </Stack>
             <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 2 }}>
               {tab === 'team' && (

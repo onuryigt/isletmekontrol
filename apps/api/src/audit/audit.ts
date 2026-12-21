@@ -139,6 +139,8 @@ export const AUDIT_ACTIONS = {
   'shift_template.deleted': 'Vardiya şablonu silindi',
   'shift_template.applied': 'Vardiya şablonu bir haftaya uygulandı',
   'shift_week.copied': 'Bir haftanın vardiyaları başka haftaya kopyalandı',
+  'shift_draft.approved': 'Taslak vardiyalar onaylanıp yayınlandı',
+  'shift_draft.discarded': 'Taslak vardiyalar silindi',
   'billing.profile_updated': 'Fatura bilgileri değişti',
   'billing.subscribed': 'Abonelik başlatıldı',
   'billing.branches_changed': 'Abonelik şube sayısı değişti',

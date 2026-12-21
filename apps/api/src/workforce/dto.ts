@@ -10,6 +10,7 @@ import {
   IsLatitude,
   IsLongitude,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -301,6 +302,8 @@ export class CreateTaskRecurrenceDto {
   times?: string[];
   /** "SS:DD" */
   @IsOptional() @Matches(TIME, { message: 'dueTime must match' }) dueTime?: string;
+  /** WEEKDAYS: güne özel saat, { "1": "08:00", "6": "10:30" } (ayrıntılı denetim kuralda). */
+  @IsOptional() @IsObject() dayTimes?: Record<string, string | null>;
   /** "YYYY-MM-DD"; verilmezse bugün. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string;
@@ -331,6 +334,8 @@ export class UpdateTaskRecurrenceDto {
   times?: string[];
   /** null: saat yok. */
   @IsOptional() @Matches(TIME, { message: 'dueTime must match' }) dueTime?: string | null;
+  /** WEEKDAYS: güne özel saatler; {} hepsini kaldırır. */
+  @IsOptional() @IsObject() dayTimes?: Record<string, string | null>;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
   /** null: bitiş yok. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string | null;
@@ -598,6 +603,17 @@ export class ShiftTemplateFromWeekDto {
   @IsUUID() branchId: string;
   @Transform(trim) @IsString() @Length(1, 60) name: string;
   @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) weekStart: string;
+}
+
+/** Son N haftanın düzenli planından şablon üretir (en az 2, en çok 13 hafta). */
+export class ShiftTemplateFromHistoryDto {
+  @IsUUID() branchId: string;
+  @Transform(trim) @IsString() @Length(1, 60) name: string;
+  @Type(() => Number) @IsInt() @Min(2) @Max(13) weeks: number;
+  /** Analize giren son haftanın Pazartesisi; verilmezse geçen hafta. */
+  @IsOptional() @Matches(DAY, { message: 'Hafta YYYY-AA-GG biçiminde olmalı.' }) lastWeek?: string;
+  /** Yalnız önizle: şablonu kaydetmeden çıkan satırları döndür. */
+  @IsOptional() @IsBoolean() preview?: boolean;
 }
 
 export class ApplyShiftTemplateDto {

@@ -133,3 +133,46 @@ export function slotsFromShifts(
   }
   return out.sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute || a.endMinute - b.endMinute);
 }
+
+/** Geçmişten şablon çıkarırken bir satırın kaç haftada görüldüğü. */
+export interface HistorySlot extends TemplateSlot {
+  /** Bu kişi bu gün bu saatlerde kaç haftada çalıştı. */
+  weeks: number;
+}
+
+/** Bir satırın şablona girmesi için görülmesi gereken en az hafta (yarısı, en az 2). */
+export const historyThreshold = (weeks: number) => Math.max(2, Math.ceil(weeks / 2));
+
+/**
+ * Geçmiş haftalardan düzenli planı çıkarır: aynı kişinin aynı gün aynı
+ * saatlerdeki vardiyası haftaların en az yarısında tekrarlanıyorsa şablona
+ * girer. Kişi başına her güne tek satır kalır (en sık görülen; eşitse erken
+ * başlayan). Etiket, o satırın en son haftadaki notundan alınır.
+ */
+export function slotsFromHistory(
+  shifts: { membershipId: string; startsAt: Date; endsAt: Date; note: string | null }[],
+  weekStarts: string[],
+  timeZone: string,
+  local: (instant: Date, tz: string) => { day: string; minute: number },
+): HistorySlot[] {
+  const counts = new Map<string, HistorySlot>();
+  for (const week of [...weekStarts].sort()) {
+    for (const slot of slotsFromShifts(shifts, week, timeZone, local)) {
+      const key = `${slot.membershipId}|${slot.weekday}|${slot.startMinute}|${slot.endMinute}`;
+      const seen = counts.get(key);
+      if (seen) {
+        seen.weeks += 1;
+        if (slot.label) seen.label = slot.label;
+      } else counts.set(key, { ...slot, weeks: 1 });
+    }
+  }
+  const need = historyThreshold(weekStarts.length);
+  const best = new Map<string, HistorySlot>();
+  for (const s of counts.values()) {
+    if (s.weeks < need) continue;
+    const key = `${s.membershipId}|${s.weekday}`;
+    const cur = best.get(key);
+    if (!cur || s.weeks > cur.weeks || (s.weeks === cur.weeks && s.startMinute < cur.startMinute)) best.set(key, s);
+  }
+  return [...best.values()].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute || a.endMinute - b.endMinute);
+}

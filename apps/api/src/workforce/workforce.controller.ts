@@ -15,6 +15,7 @@ import {
   CopyShiftWeekDto,
   ShiftWeekSummaryQueryDto,
   CreateShiftTemplateDto,
+  ShiftTemplateFromHistoryDto,
   ShiftTemplateFromWeekDto,
   ShiftTemplateQueryDto,
   UpdateShiftTemplateDto,
@@ -307,6 +308,14 @@ export class ShiftTemplatesController {
   @Post('from-week')
   fromWeek(@CurrentAccess() access: Access, @Body() dto: ShiftTemplateFromWeekDto) {
     return this.service.fromWeek(access, dto);
+  }
+
+  /** Son N haftanın düzenli planını analiz edip şablon üretir (ya da yalnız önizler). */
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('from-history')
+  @HttpCode(200)
+  fromHistory(@CurrentAccess() access: Access, @Body() dto: ShiftTemplateFromHistoryDto) {
+    return this.service.fromHistory(access, dto);
   }
 
   /** Başka bir haftanın vardiyalarını bu haftaya kopyalamanın önizlemesi; bir şey kaydetmez. */

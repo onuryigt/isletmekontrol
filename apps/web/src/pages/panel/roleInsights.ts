@@ -71,6 +71,48 @@ export function copyPermissions(
   return { perms, dropped, narrowed };
 }
 
+/** Bir izin grubunda kaç izin açık; "tümü" yalnız verilebilen izinlere bakar. */
+export function groupState(
+  defs: PermissionDef[],
+  perms: Record<string, Scope | ''>,
+  optionsOf: (def: PermissionDef) => Scope[],
+): { on: number; total: number; all: boolean; some: boolean; editable: number } {
+  const on = defs.filter((d) => perms[d.key]).length;
+  const editable = defs.filter((d) => optionsOf(d).length > 0);
+  const editableOn = editable.filter((d) => perms[d.key]).length;
+  return { on, total: defs.length, all: editable.length > 0 && editableOn === editable.length, some: on > 0, editable: editable.length };
+}
+
+/**
+ * Gruptaki bütün izinleri açar ya da kapatır. Açarken seçili olmayan izne
+ * verilebilen en geniş kapsam yazılır, seçili kapsamlar korunur. Kapatırken
+ * yalnız verilebilen izinler kaldırılır (kişinin veremediği izne dokunulmaz).
+ */
+export function toggleGroup(
+  defs: PermissionDef[],
+  perms: Record<string, Scope | ''>,
+  optionsOf: (def: PermissionDef) => Scope[],
+  on: boolean,
+): Record<string, Scope | ''> {
+  const next = { ...perms };
+  for (const def of defs) {
+    const options = optionsOf(def);
+    if (!options.length) continue;
+    if (on) {
+      if (!next[def.key]) next[def.key] = options[0];
+    } else next[def.key] = '';
+  }
+  return next;
+}
+
+/** İzin araması: ad, grup ya da anahtar; Türkçe büyük-küçük harf farkı gözetmez. */
+export function matchesPermission(def: PermissionDef, q: string): boolean {
+  const fold = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+  const needle = fold(q.trim());
+  if (!needle) return true;
+  return fold(def.label).includes(needle) || fold(def.group).includes(needle) || fold(def.key).includes(needle);
+}
+
 /** Roldeki etkin kişiler, ada göre. */
 export function membersOfRole(members: Member[], roleId: string): { id: string; name: string }[] {
   return members

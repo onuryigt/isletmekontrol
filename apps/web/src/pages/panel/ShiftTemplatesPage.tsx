@@ -37,6 +37,7 @@ import { SHIFT_TEMPLATE_INVALIDATE, useAccountMutation, useBranches, useBranchSt
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { Meter, StatTile, StatusBadge } from '../../components/ui';
+import { HistoryTemplateDialog } from './ShiftHistoryTemplate';
 import { BranchSelect } from './BranchFilter';
 import { Row as TableRow, SimpleTable } from './SalesInsights';
 import { busiestDay, personLoads, slotHours, templateWarnings, weekLoad, WEEKLY_LIMIT_H } from './templateInsights';
@@ -69,6 +70,7 @@ export function ShiftTemplatesPage() {
   const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [editing, setEditing] = useState<ShiftTemplate | 'new' | null>(null);
   const [deleting, setDeleting] = useState<ShiftTemplate | null>(null);
+  const [fromHistory, setFromHistory] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -85,9 +87,14 @@ export function ShiftTemplatesPage() {
         subtitle="Haftalık düzeni bir kez kurun, istediğiniz haftaya Vardiya planı sayfasından uygulayın."
         action={
           branchId ? (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Şablon ekle
-            </Button>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <Button variant="outlined" onClick={() => setFromHistory(true)}>
+                Geçmişten üret
+              </Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                Şablon ekle
+              </Button>
+            </Stack>
           ) : undefined
         }
       />
@@ -159,6 +166,7 @@ export function ShiftTemplatesPage() {
           ))}
         </Stack>
       )}
+      {fromHistory && branchId && <HistoryTemplateDialog branchId={branchId} onClose={() => setFromHistory(false)} />}
       {editing && <TemplateDialog branchId={branchId} template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!deleting}

@@ -22,7 +22,7 @@ export const REMINDER_SETTINGS_READERS: readonly PermissionKey[] = ['BUSINESS_UP
 // Tipler
 // ---------------------------------------------------------------------------
 
-export type AnnouncementAudience = 'ALL' | 'MEMBERS' | 'ON_SHIFT';
+export type AnnouncementAudience = 'ALL' | 'MEMBERS' | 'ON_SHIFT' | 'CLOCKED_IN';
 export type AnnouncementStatus = 'DRAFT' | 'SCHEDULED' | 'SENT';
 export type AnnouncementBucket = AnnouncementStatus | 'ARCHIVED';
 
@@ -271,12 +271,14 @@ export const AUDIENCE_LABEL: Record<AnnouncementAudience, string> = {
   ALL: 'Herkes',
   MEMBERS: 'Seçili kişiler',
   ON_SHIFT: 'O gün vardiyası olanlar',
+  CLOCKED_IN: 'Şu an mesaide olanlar',
 };
 
 export const AUDIENCE_HELP: Record<AnnouncementAudience, string> = {
   ALL: 'Seçtiğiniz şubelerde çalışan herkes (hesap sahipleri hariç).',
   MEMBERS: 'Yalnızca adını seçtiğiniz kişiler.',
   ON_SHIFT: 'Duyurunun gittiği gün, seçtiğiniz şubelerde vardiyası olanlar. Kişiler gönderim anında belirlenir.',
+  CLOCKED_IN: 'Gönderim anında seçtiğiniz şubelerde mesaiye giriş yapmış, henüz çıkmamış olanlar (molada olanlar dahil).',
 };
 
 export const BUCKET_LABEL: Record<AnnouncementBucket, string> = {

@@ -263,7 +263,7 @@ export function AnnouncementEditor({
           <Box>
             <Typography fontWeight={600}>Kime gidecek?</Typography>
             <RadioGroup value={audience} onChange={(e) => setAudience(e.target.value as AnnouncementAudience)} aria-label="Hedef kitle">
-              {(['ALL', 'MEMBERS', 'ON_SHIFT'] as AnnouncementAudience[]).map((a) => (
+              {(['ALL', 'MEMBERS', 'ON_SHIFT', 'CLOCKED_IN'] as AnnouncementAudience[]).map((a) => (
                 <Box key={a}>
                   <FormControlLabel value={a} control={<Radio />} label={AUDIENCE_LABEL[a]} />
                   <Typography variant="body2" color="text.secondary" sx={{ ml: 4, mt: -0.75 }}>
@@ -313,7 +313,9 @@ export function AnnouncementEditor({
                 : count.count === 0
                   ? audience === 'ON_SHIFT'
                     ? 'Bugün bu şubelerde vardiyası olan kimse yok. Zamanlarsanız gönderim günü yeniden bakılır.'
-                    : 'Bu seçimle duyuru kimseye gitmez.'
+                    : audience === 'CLOCKED_IN'
+                      ? 'Şu an bu şubelerde mesaide kimse yok. Zamanlarsanız gönderim anında yeniden bakılır.'
+                      : 'Bu seçimle duyuru kimseye gitmez.'
                   : `Şu an ${count.count} kişiye gider${count.names.length ? `: ${count.names.join(', ')}${count.count > count.names.length ? ' ve diğerleri' : ''}` : ''}.`}
           </Alert>
 
