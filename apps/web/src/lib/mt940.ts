@@ -9,8 +9,9 @@
  * (MMDD) varsa "Tarih", valör "Valör" sütununa yazılır.
  */
 import type { Table } from './sheet';
+import { t, tx } from '../i18n';
 
-export const MT940_HEADERS = ['Tarih', 'Valör', 'Açıklama', 'Tutar', 'Bakiye', 'Referans', 'Karşı IBAN', 'Karşı taraf'] as const;
+export const MT940_HEADERS = ['Tarih', tx('Valör'), tx('Açıklama'), 'Tutar', 'Bakiye', 'Referans', tx('Karşı IBAN'), tx('Karşı taraf')] as const;
 
 export interface Mt940Line {
   date: string;
@@ -89,7 +90,7 @@ export function parseInfo(v: string): { description: string; iban: string | null
 const LINE61 = /^(\d{2})(\d{2})(\d{2})(\d{2})?(\d{2})?(RC|RD|C|D)([A-Z](?=\d))?(\d+,\d*)([NFS][A-Z0-9]{3})([^\n/]*)(?:\/\/([^\n]*))?/;
 
 export function parseMt940(text: string): Mt940Statement[] {
-  if (!looksLikeMt940(text)) throw new Mt940Error('Dosya MT940 biçiminde değil (:20:, :25: ve :61: etiketleri bulunamadı).');
+  if (!looksLikeMt940(text)) throw new Mt940Error(t('Dosya MT940 biçiminde değil (:20:, :25: ve :61: etiketleri bulunamadı).'));
   const out: Mt940Statement[] = [];
   let cur: Mt940Statement | null = null;
   let last: Mt940Line | null = null;
@@ -122,7 +123,7 @@ export function parseMt940(text: string): Mt940Statement[] {
       }
       case '61': {
         const m = LINE61.exec(f.value.replace(/\n/g, ''));
-        if (!m) throw new Mt940Error(`Hareket satırı okunamadı: :61:${f.value.slice(0, 40)}`);
+        if (!m) throw new Mt940Error(t('Hareket satırı okunamadı: :61:{slice}', { slice: f.value.slice(0, 40) }));
         const [, yy, mm, dd, em, ed, mark, , amt, , ref, bankRef] = m;
         const valueDate = DAY(yy, mm, dd);
         let date = valueDate;
@@ -133,7 +134,7 @@ export function parseMt940(text: string): Mt940Statement[] {
           if (mm === '01' && em === '12') y -= 1;
           date = `${y}-${em}-${ed}`;
         }
-        if (!validDay(valueDate) || !validDay(date)) throw new Mt940Error(`Geçersiz tarih: :61:${f.value.slice(0, 12)}`);
+        if (!validDay(valueDate) || !validDay(date)) throw new Mt940Error(t('Geçersiz tarih: :61:{slice}', { slice: f.value.slice(0, 12) }));
         const out61 = mark === 'D' || mark === 'RC';
         const amount = (out61 ? -1 : 1) * money(amt);
         if (running !== null) running = Math.round((running + amount) * 100) / 100;
@@ -178,6 +179,6 @@ export function mt940ToTable(text: string): Table {
   for (const s of statements)
     for (const l of s.lines)
       rows.push([l.date, l.valueDate, l.description || l.reference || 'MT940 hareketi', l.amount, l.balance, l.reference, l.counterpartyIban, l.counterpartyName]);
-  if (rows.length < 2) throw new Mt940Error('MT940 dosyasında hareket (:61:) yok.');
+  if (rows.length < 2) throw new Mt940Error(t('MT940 dosyasında hareket (:61:) yok.'));
   return rows;
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 /**
  * Hazır notun kapsamı (u-sadakat-qr 9): not yalnız seçilen ürünlerde ya da
  * seçilen kategorilerde (alt kategoriler dahil) çıkar; ikisi de boşsa her
@@ -38,11 +39,11 @@ export function notesForItem<T extends ScopedNote>(notes: T[], item: { id: strin
 
 /** Panelde kapsamın kısa anlatımı. */
 export function scopeText(n: ScopedNote, names: { items: Map<string, string>; categories: Map<string, string> }) {
-  if (!isScoped(n)) return 'Her üründe';
+  if (!isScoped(n)) return t('Her üründe');
   const parts = [
-    ...(n.categoryIds ?? []).map((id) => names.categories.get(id) ?? 'Silinmiş kategori'),
-    ...(n.itemIds ?? []).map((id) => names.items.get(id) ?? 'Silinmiş ürün'),
+    ...(n.categoryIds ?? []).map((id) => names.categories.get(id) ?? t('Silinmiş kategori')),
+    ...(n.itemIds ?? []).map((id) => names.items.get(id) ?? t('Silinmiş ürün')),
   ];
   const head = parts.slice(0, 3).join(', ');
-  return 'Yalnız: ' + head + (parts.length > 3 ? ` +${parts.length - 3}` : '');
+  return t('Yalnız: {liste}', { liste: head + (parts.length > 3 ? ` +${parts.length - 3}` : '') });
 }

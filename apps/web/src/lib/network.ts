@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
+import { t, tx } from '../i18n';
 
 export type BranchStatus = 'PLANNED' | 'OPENING' | 'ACTIVE' | 'RENOVATION' | 'TEMP_CLOSED' | 'CLOSED';
 
@@ -20,12 +21,12 @@ export const STATUS_TONE: Record<BranchStatus, 'info' | 'ontrack' | 'ahead' | 'b
 };
 
 export const STATUS_LABEL: Record<BranchStatus, string> = {
-  PLANNED: 'Planlandı',
-  OPENING: 'Açılış hazırlığında',
-  ACTIVE: 'Açık',
+  PLANNED: tx('Planlandı'),
+  OPENING: tx('Açılış hazırlığında'),
+  ACTIVE: tx('Açık'),
   RENOVATION: 'Tadilatta',
-  TEMP_CLOSED: 'Geçici kapalı',
-  CLOSED: 'Kapandı',
+  TEMP_CLOSED: tx('Geçici kapalı'),
+  CLOSED: tx('Kapandı'),
 };
 
 export interface Compliance {
@@ -190,10 +191,10 @@ export interface BranchDocs {
 }
 
 export const DOC_STATUS: Record<DocStatus, { label: string; tone: 'ahead' | 'behind' | 'critical' | 'ontrack' }> = {
-  EXPIRED: { label: 'Süresi doldu', tone: 'critical' },
-  EXPIRING: { label: 'Süresi yaklaşıyor', tone: 'behind' },
-  VALID: { label: 'Geçerli', tone: 'ahead' },
-  NO_EXPIRY: { label: 'Süresiz', tone: 'ontrack' },
+  EXPIRED: { label: tx('Süresi doldu'), tone: 'critical' },
+  EXPIRING: { label: tx('Süresi yaklaşıyor'), tone: 'behind' },
+  VALID: { label: tx('Geçerli'), tone: 'ahead' },
+  NO_EXPIRY: { label: tx('Süresiz'), tone: 'ontrack' },
 };
 
 export interface LaunchBranch {
@@ -291,7 +292,7 @@ export function groupByRegion<T extends { id: string }>(branches: readonly T[], 
     groups.set(label, [...(groups.get(label) ?? []), b]);
   }
   const out = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'tr')).map(([label, items]) => ({ label, items }));
-  if (none.length) out.push({ label: 'Bölgesiz', items: none });
+  if (none.length) out.push({ label: t('Bölgesiz'), items: none });
   return out;
 }
 

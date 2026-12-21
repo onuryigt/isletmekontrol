@@ -9,6 +9,7 @@ import { financeQs } from './finance';
 import { fmtMoney } from './format';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
+import { numberFormat, tx } from '../i18n';
 
 export type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
@@ -139,17 +140,17 @@ export const LOYALTY_PATHS = {
 
 export const LOYALTY_INVALIDATE = ['loyalty-scope', 'loyalty-program', 'loyalty-members', 'loyalty-member', 'loyalty-transactions', 'loyalty-report', 'loyalty-party'];
 
-export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = { STAMP: 'Damga kartı', POINTS: 'Para puan', DISCOUNT: 'Yüzde indirim' };
+export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = { STAMP: tx('Damga kartı'), POINTS: 'Para puan', DISCOUNT: tx('Yüzde indirim') };
 export const PROGRAM_TYPE_TEXT: Record<ProgramType, string> = {
-  STAMP: 'Her uygun alışverişte bir damga; eşik dolunca bir ödül.',
-  POINTS: 'Harcamanın yüzdesi kadar para puan birikir; sonraki alışverişte indirim olarak kullanılır.',
-  DISCOUNT: 'Üye her alışverişte yüzde indirim alır; en çok tutar ve kullanım sıklığı sınırlanabilir.',
+  STAMP: tx('Her uygun alışverişte bir damga; eşik dolunca bir ödül.'),
+  POINTS: tx('Harcamanın yüzdesi kadar para puan birikir; sonraki alışverişte indirim olarak kullanılır.'),
+  DISCOUNT: tx('Üye her alışverişte yüzde indirim alır; en çok tutar ve kullanım sıklığı sınırlanabilir.'),
 };
-export const FREQUENCY_LABEL: Record<Frequency, string> = { DAILY: 'Günde bir', WEEKLY: 'Haftada bir', MONTHLY: 'Ayda bir', UNLIMITED: 'Sınırsız' };
-export const TX_KIND_LABEL: Record<TxKind, string> = { EARN: 'Kazanım', REDEEM: 'Kullanım', ADJUST: 'Düzeltme', EXPIRE: 'Süre dolumu' };
+export const FREQUENCY_LABEL: Record<Frequency, string> = { DAILY: tx('Günde bir'), WEEKLY: tx('Haftada bir'), MONTHLY: tx('Ayda bir'), UNLIMITED: tx('Sınırsız') };
+export const TX_KIND_LABEL: Record<TxKind, string> = { EARN: tx('Kazanım'), REDEEM: tx('Kullanım'), ADJUST: tx('Düzeltme'), EXPIRE: tx('Süre dolumu') };
 
 /** Binde on → yüzde metni: 500 → "%5", 250 → "%2,5". */
-export const pctOfBp = (bp: number) => `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+export const pctOfBp = (bp: number) => `%${numberFormat({ maximumFractionDigits: 2 }).format(bp / 100)}`;
 
 /** "%5" / "5" / "2,5" → binde on; geçersizse null. */
 export function bpOf(text: string): number | null {
