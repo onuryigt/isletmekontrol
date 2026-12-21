@@ -16,8 +16,13 @@ export interface BulkLine {
   productId: string;
   name: string;
   before: number;
+  /** Yeni miktar, stok birimiyle. */
   quantity: number;
   unit: string;
+  /** Başka birimle (ör. alış birimi) girildiyse girilen miktar ve birim. */
+  entered?: number;
+  enteredUnitId?: string;
+  enteredUnit?: string;
 }
 
 export interface BulkResult {
@@ -71,7 +76,7 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
     if (!reason) return setError('Düzeltme nedenini seçin.');
     if (reason === 'OTHER' && note.trim().length < 3) return setError('Neden "Diğer" ise açıklama yazın.');
     setError(null);
-    save.mutate({ warehouseId, reason, note: note.trim() || undefined, lines: lines.map((l) => ({ productId: l.productId, quantity: l.quantity })) }, { onSuccess: onDone });
+    save.mutate({ warehouseId, reason, note: note.trim() || undefined, lines: lines.map((l) => (l.enteredUnitId ? { productId: l.productId, quantity: l.entered, unitId: l.enteredUnitId } : { productId: l.productId, quantity: l.quantity })) }, { onSuccess: onDone });
   };
 
   return (
@@ -83,6 +88,14 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
             <strong>{warehouseLabel}</strong> deposunda {lines.length} ürünün miktarı yeni sayılan değerle değişecek.
             {units.size === 1 && ` Toplam fark: ${diff > 0 ? '+' : ''}${fmtQty(diff)} ${[...units][0]}.`}
           </Typography>
+          {lines.some((l) => l.enteredUnitId) && (
+            <Typography variant="caption" color="text.secondary">
+              {`Başka birimle girilen: ${lines
+                .filter((l) => l.enteredUnitId)
+                .map((l) => `${l.name} ${fmtQty(l.entered!)} ${l.enteredUnit} = ${fmtQty(l.quantity)} ${l.unit}`)
+                .join('; ')}. Stok birimine çevrilerek yazılır.`}
+            </Typography>
+          )}
           <TextField select size="small" label="Düzeltme nedeni" value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth>
             {(meta.data?.adjustReasons ?? []).map((r) => (
               <MenuItem key={r.key} value={r.key}>

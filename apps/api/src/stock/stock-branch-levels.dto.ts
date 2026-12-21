@@ -41,8 +41,10 @@ export class CriticalQueryDto {
 
 export class BulkAdjustLineDto {
   @IsUUID() productId!: string;
-  /** Yeni sayılan miktar (stok birimiyle). Fark kadar düzeltme hareketi yazılır. */
+  /** Yeni sayılan miktar (`unitId` biriminde; verilmezse stok birimiyle). Fark kadar düzeltme hareketi yazılır. */
   @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
+  /** Girilen birim (ör. alış birimi "koli"); stok birimiyle aynı aileden olmalı. */
+  @IsOptional() @IsUUID() unitId?: string;
 }
 
 export class BulkAdjustDto {
