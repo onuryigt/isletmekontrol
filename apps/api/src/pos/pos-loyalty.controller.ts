@@ -1,7 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Put, Query } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Put, Query, Res } from '@nestjs/common';
+import { type LoyaltyTxKind, Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import type { Response } from 'express';
 import QRCode from 'qrcode';
 
 import { Access } from '../access/access';
@@ -15,6 +16,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { activePaymentMethods } from './payment-methods.service';
 import { joinToken } from './loyalty-join.controller';
 import { productRules } from './loyalty-products';
+import { CARD_SORTS, type CardSort, cardOrder, cardsCsv, hasRange, productTotals, rangeOf } from './loyalty-records';
 
 class ProductDto {
   @IsUUID() itemId!: string;
@@ -43,13 +45,22 @@ class CardDto extends LoyaltyBusinessQueryDto {
 }
 
 class RecordsDto extends LoyaltyBusinessQueryDto {
-  @IsIn(['tickets', 'history', 'cards']) view!: string;
+  @IsIn(['tickets', 'history', 'cards', 'products']) view!: string;
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @IsIn(['PENDING', 'REJECTED', 'SUCCESS', 'REVERSED']) status?: string;
   @IsOptional() @IsIn(['active', 'archived', 'all']) cardState?: string;
   @IsOptional() @IsIn(['yes', 'no']) verified?: string;
   @IsOptional() @IsIn(['yes', 'no']) consent?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1000000) offset?: number;
+  /** Kayıt listelerinde tarih aralığı (ISO anı; kartlarda kayıt tarihi). */
+  @IsOptional() @IsISO8601({ strict: true }) from?: string;
+  @IsOptional() @IsISO8601({ strict: true }) to?: string;
+  /** Hareketlerde tür. */
+  @IsOptional() @IsIn(['EARN', 'REDEEM', 'ADJUST', 'EXPIRE']) kind?: string;
+  @IsOptional() @IsIn(CARD_SORTS) sort?: CardSort;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
+  /** Ürün raporunda menü kategorisi. */
+  @IsOptional() @IsUUID() categoryId?: string;
 }
 
 @Controller('pos-admin/loyalty')
@@ -145,32 +156,73 @@ export class PosLoyaltyController {
     });
   }
 
-  @Get('records')
-  records(@CurrentAccess() access: Access, @Query() dto: RecordsDto) {
-    const { businessId, view, status, consent, verified } = dto;
+  /** Kart listesi ve dışa aktarma aynı süzgeci kullanır. */
+  private cardWhere(dto: RecordsDto): Prisma.LoyaltyMemberWhereInput {
+    const { consent, verified } = dto;
+    const range = rangeOf(dto.from, dto.to);
+    return {
+      ...this.search(dto),
+      ...(dto.cardState === 'all' ? {} : { archivedAt: dto.cardState === 'archived' ? { not: null } : null }),
+      ...(hasRange(range) ? { createdAt: range } : {}),
+      AND: [
+        ...(consent ? [consent === 'yes' ? { posWallet: { consentAt: { not: null } } } : { OR: [{ posWallet: null }, { posWallet: { consentAt: null } }] }] : []),
+        ...(verified ? [verified === 'yes' ? { posWallet: { verifiedAt: { not: null } } } : { OR: [{ posWallet: null }, { posWallet: { verifiedAt: null } }] }] : []),
+      ],
+    };
+  }
+
+  private search(dto: RecordsDto): Prisma.LoyaltyMemberWhereInput {
     const term = dto.q?.trim() ?? '';
     const contains = { contains: term, mode: 'insensitive' as const };
+    return {
+      businessId: dto.businessId, deletedAt: null,
+      ...(term ? { OR: [{ name: contains }, { phone: { contains: term.replace(/\s/g, '') } }, { code: contains }, { posWallet: { email: contains, consentAt: { not: null } } }] } : {}),
+    };
+  }
+
+  @Get('records/export')
+  async exportCards(@CurrentAccess() access: Access, @Query() dto: RecordsDto, @Res({ passthrough: true }) res: Response) {
+    const csv = await this.run(access, dto.businessId, async (tx) => {
+      const rows = await tx.loyaltyMember.findMany({
+        where: this.cardWhere(dto), orderBy: cardOrder(dto.sort, dto.dir), take: 20_000,
+        select: { name: true, phone: true, code: true, balance: true, visitCount: true, earnedTotal: true, redeemedTotal: true, lastVisitAt: true, createdAt: true, archivedAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
+      });
+      await audit(tx, access, { action: 'report.exported', entityType: 'REPORT', entityId: 'loyalty-cards', meta: { businessId: dto.businessId, rows: rows.length } });
+      return cardsCsv(rows);
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="sadakat-kartlari.csv"');
+    res.setHeader('Cache-Control', 'no-store');
+    return csv;
+  }
+
+  @Get('records')
+  records(@CurrentAccess() access: Access, @Query() dto: RecordsDto) {
+    const { businessId, view, status } = dto;
+    const term = dto.q?.trim() ?? '';
     const page = { take: 51, skip: dto.offset ?? 0 };
+    const range = rangeOf(dto.from, dto.to);
+    const when = hasRange(range) ? { createdAt: range } : {};
     return this.run(access, businessId, async (tx) => {
-      const search: Prisma.LoyaltyMemberWhereInput = {
-        businessId, deletedAt: null,
-        ...(term ? { OR: [{ name: contains }, { phone: { contains: term.replace(/\s/g, '') } }, { code: contains }, { posWallet: { email: contains, consentAt: { not: null } } }] } : {}),
-      };
+      const search = this.search(dto);
+      if (view === 'products') {
+        if (dto.categoryId && !await tx.posMenuCategory.findFirst({ where: { id: dto.categoryId, businessId } })) throw new NotFoundException('Kategori bulunamadı.');
+        const categories = await tx.posMenuCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+        return { ...await productTotals(tx, access.accountId, businessId, range, dto.categoryId), categories };
+      }
       if (view === 'cards') {
         const cards = await tx.loyaltyMember.findMany({
-          where: { ...search, ...(dto.cardState === 'all' ? {} : { archivedAt: dto.cardState === 'archived' ? { not: null } : null }), AND: [
-            ...(consent ? [consent === 'yes' ? { posWallet: { consentAt: { not: null } } } : { OR: [{ posWallet: null }, { posWallet: { consentAt: null } }] }] : []),
-            ...(verified ? [verified === 'yes' ? { posWallet: { verifiedAt: { not: null } } } : { OR: [{ posWallet: null }, { posWallet: { verifiedAt: null } }] }] : []),
-          ] },
-          select: { id: true, name: true, code: true, balance: true, archivedAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
-          orderBy: [{ name: 'asc' }, { id: 'asc' }], ...page,
+          where: this.cardWhere(dto),
+          select: { id: true, name: true, code: true, balance: true, visitCount: true, lastVisitAt: true, createdAt: true, archivedAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
+          orderBy: cardOrder(dto.sort, dto.dir), ...page,
         });
         return { items: cards };
       }
       if (view === 'history') {
         if (status === 'REJECTED') {
+          if (dto.kind && dto.kind !== 'REDEEM') return { items: [] };
           const rejected = await tx.posLoyaltyRejection.findMany({
-            where: { member: search }, select: { clientOpId: true, createdAt: true, member: { select: { name: true } } },
+            where: { member: search, ...when }, select: { clientOpId: true, createdAt: true, member: { select: { name: true } } },
             orderBy: [{ createdAt: 'desc' }, { clientOpId: 'desc' }], ...page,
           });
           return { items: rejected.map((r) => ({ id: r.clientOpId, name: r.member.name, createdAt: r.createdAt, status, kind: 'REDEEM', amount: null, points: 0 })) };
@@ -178,7 +230,8 @@ export class PosLoyaltyController {
         const pending = await tx.posTicketPayment.findMany({ where: { kind: 'LOYALTY', status: 'SUCCESS', ticket: { businessId, status: 'OPEN' } }, select: { loyaltyTxId: true } });
         const ids = pending.flatMap((p) => p.loyaltyTxId ? [p.loyaltyTxId] : []);
         const rows = await tx.loyaltyTransaction.findMany({
-          where: { businessId, member: search, ...(status === 'REVERSED' ? { reversedAt: { not: null } } : status === 'PENDING' ? { id: { in: ids } } : status === 'SUCCESS' ? { reversedAt: null, id: { notIn: ids } } : {}) },
+          where: { businessId, member: search, ...when, ...(dto.kind ? { kind: dto.kind as LoyaltyTxKind } : {}),
+            ...(status === 'REVERSED' ? { reversedAt: { not: null } } : status === 'PENDING' ? { id: { in: ids } } : status === 'SUCCESS' ? { reversedAt: null, id: { notIn: ids } } : {}) },
           select: { id: true, member: { select: { name: true } }, kind: true, amount: true, points: true, createdAt: true, reversedAt: true },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page,
         });
@@ -204,6 +257,8 @@ export class PosLoyaltyController {
           AND m.id=COALESCE((t.loyalty_snapshot->>'memberId')::uuid, pay.member_id, e.member_id)
         WHERE t.account_id=${access.accountId}::uuid AND t.business_id=${businessId}::uuid
           AND (t.number=${number} OR strpos(lower(m.name), lower(${term})) > 0)
+          ${range.gte ? Prisma.sql`AND t.opened_at >= ${range.gte}` : Prisma.empty}
+          ${range.lt ? Prisma.sql`AND t.opened_at < ${range.lt}` : Prisma.empty}
         ORDER BY t.opened_at DESC, t.id DESC LIMIT ${page.take} OFFSET ${page.skip}
       `);
       return { items };
