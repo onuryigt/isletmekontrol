@@ -305,7 +305,7 @@ export class MembersService {
     return this.db.run(access, (tx) =>
       tx.invitation.findMany({
         where: { acceptedAt: null, revokedAt: null },
-        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true, sendCount: true, lastSentAt: true },
+        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true, sendCount: true, lastSentAt: true, firstOpenedAt: true, lastOpenedAt: true, openCount: true },
         orderBy: { createdAt: 'desc' },
       }).then((rows) => {
         const now = Date.now();

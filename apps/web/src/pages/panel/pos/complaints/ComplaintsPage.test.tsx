@@ -12,7 +12,8 @@ vi.mock('../KitchenPanel', () => ({
     try { return await action({ post, put, patch, delete: del, upload }); } catch { return undefined; }
   } }),
 }));
-vi.mock('../../../../lib/session', () => ({ useSession: () => ({ api: { download }, accountId: 'h' }) }));
+const access = vi.hoisted(() => ({ current: { permissions: { PERSONNEL_MANAGE: true } } as { permissions: Record<string, boolean> } }));
+vi.mock('../../../../lib/session', () => ({ useSession: () => ({ api: { download }, accountId: 'h' }), useAccess: () => ({ data: access.current }) }));
 vi.mock('../../../../lib/download', () => ({ saveBlob: vi.fn() }));
 const ComplaintsPage = ({ url = '/' }: { url?: string }) => <MemoryRouter initialEntries={[url]}><Page /></MemoryRouter>;
 vi.mock('../../../../lib/posPanel', () => ({ usePosFloorPlan: () => ({ data: { areas: [{ tables: [{ id: 't1', name: 'Bahçe 4' }] }] } }) }));
@@ -207,4 +208,20 @@ it('şablon yoksa boş durumu anlatır', () => {
   render(<ComplaintsPage />);
   fireEvent.click(screen.getByRole('button', { name: 'Yanıt şablonları' }));
   expect(screen.getByText(/Henüz şablon yok/)).toBeVisible();
+});
+
+it('"Eğitim ihtiyacı aç" bağlantısı yalnız personel yönetimi yetkisi olana görünür', () => {
+  serve([row]);
+  const { unmount } = render(<ComplaintsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Şikâyet 7 ayrıntısı' }));
+  expect(within(screen.getByRole('region', { name: 'Şikâyet 7' })).getByRole('link', { name: 'Eğitim ihtiyacı aç' })).toBeVisible();
+  unmount();
+  access.current = { permissions: {} };
+  try {
+    render(<ComplaintsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Şikâyet 7 ayrıntısı' }));
+    expect(within(screen.getByRole('region', { name: 'Şikâyet 7' })).queryByRole('link', { name: 'Eğitim ihtiyacı aç' })).toBeNull();
+  } finally {
+    access.current = { permissions: { PERSONNEL_MANAGE: true } };
+  }
 });

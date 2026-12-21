@@ -28,7 +28,7 @@ import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import type { ApplyCategoryDto, GrantPointsDto, PutStaffItemDto, PutWalletDto, StaffItemsQueryDto, StaffPurchaseDto } from './pos5-extras.dto';
 import { lineShare } from './split';
-import { freeItemsToday, drinkPlan, effectivePoints, staffItems, StaffItem, walletToday } from './staff-points';
+import { freeItemsToday, drinkPlan, effectivePoints, monthlyLimitState, staffItems, StaffItem, staffMonthUsed, walletToday } from './staff-points';
 import { PosTicketsService } from './tickets.service';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
@@ -264,6 +264,7 @@ export class PosStaffPointsService {
       const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: current.id, membershipId: access.membershipId } } });
       const today = dayIn(new Date(), await this.businessTz(tx, current.id));
       const w = walletToday(wallet, today);
+      const month = monthlyLimitState(wallet?.monthlyLimit, wallet?.monthlyLimit != null ? await staffMonthUsed(tx, current.id, access.membershipId, today.slice(0, 7), await this.businessTz(tx, current.id)) : 0);
       const items = await tx.posMenuItem.findMany({
         where: { businessId: current.id, staffAllowed: true, staffPoints: { not: null }, active: true, archivedAt: null },
         select: { id: true, name: true, price: true, staffPoints: true, menuCategory: { select: { name: true } } },
@@ -275,6 +276,7 @@ export class PosStaffPointsService {
         business: current,
         businesses,
         ...w,
+        ...month,
         drinkItemId: wallet?.drinkItemId, ...freeItemsToday(wallet, today),
         items: items.map((i) => ({ menuItemId: i.id, name: i.name, categoryName: i.menuCategory?.name ?? null, price: i.price, points: i.staffPoints as number, affordable: w.available >= (i.staffPoints as number), missing: Math.max(0, (i.staffPoints as number) - w.available) })),
         transactions: txs.map((t) => ({ id: t.id, kind: t.kind, points: t.points, dailyPoints: t.dailyPoints, ticketNumber: t.ticketNumber, items: t.items, amount: t.amount, note: t.note, byName: t.byName, reversed: !!t.reversedAt, createdAt: t.createdAt })),
@@ -474,8 +476,12 @@ export class PosStaffPointsService {
         tx.branch.findMany({ where: { businessId }, select: { id: true, businessId: true } }),
         membersWithAccess(tx, access.accountId),
       ]);
-      const today = dayIn(new Date(), await this.businessTz(tx, businessId));
+      const tz = await this.businessTz(tx, businessId);
+      const today = dayIn(new Date(), tz);
       const walletOf = new Map(wallets.map((w) => [w.membershipId, w]));
+      // u-rapor-isletme: aylık limitli kişilerin bu ay kullandığı tutar.
+      const usedOf = new Map<string, number>();
+      for (const w of wallets) if (w.monthlyLimit !== null) usedOf.set(w.membershipId, await staffMonthUsed(tx, businessId, w.membershipId, today.slice(0, 7), tz));
       const staff = members.filter((m) => walletOf.has(m.membershipId) || branches.some((b) => m.access.coversBranch('POS_SELL', b)));
       return {
         today,
@@ -483,7 +489,7 @@ export class PosStaffPointsService {
           .map((m) => {
             const w = walletOf.get(m.membershipId) ?? null;
             const s = walletToday(w, today);
-            return { drinkItemId: w?.drinkItemId, ...freeItemsToday(w, today), membershipId: m.membershipId, name: m.fullName, balance: s.balance, dailyPoints: s.dailyPoints, usedToday: s.dailyUsed, dailyLeft: s.dailyLeft, available: s.available, updatedByName: w?.updatedByName ?? null, updatedAt: w?.updatedAt ?? null };
+            return { drinkItemId: w?.drinkItemId, ...freeItemsToday(w, today), ...monthlyLimitState(w?.monthlyLimit, usedOf.get(m.membershipId) ?? 0), membershipId: m.membershipId, name: m.fullName, balance: s.balance, dailyPoints: s.dailyPoints, usedToday: s.dailyUsed, dailyLeft: s.dailyLeft, available: s.available, updatedByName: w?.updatedByName ?? null, updatedAt: w?.updatedAt ?? null };
           })
           .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
       };
@@ -507,9 +513,12 @@ export class PosStaffPointsService {
       }
       const w = await tx.posStaffPoints.upsert({
         where: { businessId_membershipId: { businessId: dto.businessId, membershipId } },
-        create: { accountId: access.accountId, businessId: dto.businessId, membershipId, drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, updatedByName: by },
-        update: { drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, updatedByName: by },
+        create: { accountId: access.accountId, businessId: dto.businessId, membershipId, drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, monthlyLimit: dto.monthlyLimit === undefined ? undefined : dto.monthlyLimit === null ? null : Math.round(dto.monthlyLimit * 100), updatedByName: by },
+        update: { drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, monthlyLimit: dto.monthlyLimit === undefined ? undefined : dto.monthlyLimit === null ? null : Math.round(dto.monthlyLimit * 100), updatedByName: by },
       });
+      if (dto.monthlyLimit !== undefined) {
+        await audit(tx, access, { action: 'pos.staff_monthly_limit_set', entityType: 'MEMBERSHIP', entityId: membershipId, meta: { businessId: dto.businessId, monthlyLimit: w.monthlyLimit } });
+      }
       const s = walletToday(w, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };
     });

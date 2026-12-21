@@ -185,3 +185,10 @@ import { CorporatePanelController, CorporateTerminalController } from './corpora
 import { CorporateService } from './corporate/corporate.service';
 (POS_CONTROLLERS as unknown[]).push(CorporatePanelController, CorporateTerminalController);
 (POS_PROVIDERS as unknown[]).push(CorporateService);
+
+// Üstünlük turu (menü): ön izleme, şube fiyat matrisi, versiyon ulaşma durumu, seçenek satışları, zamanlı tükendi açılışı.
+import { PosMenuInsightsController } from './menu-insights.controller';
+import { PosMenuInsightsService } from './menu-insights.service';
+import { PosStockOutReopenScheduler } from './stock-out-reopen.scheduler';
+(POS_CONTROLLERS as unknown[]).push(PosMenuInsightsController);
+(POS_PROVIDERS as unknown[]).push(PosMenuInsightsService, PosStockOutReopenScheduler);

@@ -1,6 +1,6 @@
 /** POS-5: cari hesap, personel puanı ve ödeme raporları uçlarının istek gövdeleri. */
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, NotEquals, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, NotEquals, ValidateIf, ValidateNested } from 'class-validator';
 
 import { COLLECT_METHODS } from './accounts';
 import { MoveLineDto } from './pos.dto';
@@ -91,6 +91,8 @@ export class PutWalletDto {
   @IsOptional() @IsUUID() drinkItemId?: string | null;
   @IsUUID() businessId!: string;
   @IsInt() @Min(0) @Max(1_000_000) dailyPoints!: number;
+  /** u-rapor-isletme: aylık personel indirimi limiti (TL); null: sınır yok; verilmezse değişmez. */
+  @ValidateIf((_, v) => v !== undefined && v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1_000_000) monthlyLimit?: number | null;
 }
 
 export class GrantPointsDto {

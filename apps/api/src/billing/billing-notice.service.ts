@@ -320,7 +320,7 @@ export class BillingNoticeService {
       }
       case 'CARD_EXPIRING': {
         const d = data as CardExpiringData;
-        return (r) => cardExpiringMail({ name: r.name, accountName, label: d.label, expiresAt: new Date(d.expiresAt), link });
+        return (r) => cardExpiringMail({ name: r.name, accountName, label: d.label, expiresAt: new Date(d.expiresAt), link, final: d.final });
       }
       default:
         return null;

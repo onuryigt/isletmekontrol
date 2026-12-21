@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
+import { SalesBudgetsService } from './budgets.service';
 import { SalesTargetsService } from './targets.service';
 
 /**
@@ -15,7 +16,10 @@ export class SalesTargetScheduler implements OnApplicationBootstrap, OnApplicati
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly targets: SalesTargetsService) {}
+  constructor(
+    private readonly targets: SalesTargetsService,
+    private readonly budgets: SalesBudgetsService,
+  ) {}
 
   onApplicationBootstrap() {
     const minutes = Number(process.env.SALES_TARGET_CHECK_INTERVAL_MINUTES ?? 0);
@@ -38,6 +42,9 @@ export class SalesTargetScheduler implements OnApplicationBootstrap, OnApplicati
       if (results.length) this.logger.log(`${results.length} şube-gün kontrol edildi, ${missed} hedef altında.`);
       const alerts = await this.targets.runIntradayChecks();
       if (alerts.length) this.logger.log(`${alerts.length} gün içi uyarı gönderildi.`);
+      // u-rapor-isletme: aylık bütçe sapma uyarısı (şube-ay başına bir kez).
+      const budget = await this.budgets.runBudgetChecks();
+      if (budget.length) this.logger.log(`${budget.length} şubeye bütçe sapma uyarısı gönderildi.`);
     } catch (e) {
       this.logger.error(`Hedef kontrolü çalışmadı: ${(e as Error).message}`);
     } finally {

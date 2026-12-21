@@ -12,7 +12,7 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
-import { Alert, Box, Breadcrumbs, Button, Card, Chip, IconButton, Link, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Breadcrumbs, Button, Card, Chip, IconButton, LinearProgress, Link, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { Navigate, Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
@@ -32,7 +32,8 @@ import {
   useOptionRecipes,
 } from '../../../lib/posOptionPages';
 import { deltaText, GROUP_TAB_LABEL, groupTab, POS_GROUPS_INVALIDATE, POS_PATHS, POS_SLOTS_INVALIDATE, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
+import { OPTION_SALES_DAYS, type OptionSales, shareOf } from '../../../lib/posMenuUstun';
 import { type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
@@ -236,6 +237,7 @@ export function PosOptionGroupPage() {
           )}
         </SectionCard>
 
+        <OptionSalesCard group={group} businessId={businessId!} />
         <OptionsWithRecipes group={group} businessId={businessId!} />
       </Stack>
 
@@ -273,6 +275,57 @@ export function PosOptionGroupPage() {
         onClose={() => setArchiving(false)}
       />
     </>
+  );
+}
+
+/** M16: seçenek başına satış adedi, ciro ve grup içindeki payı (ödenmiş adisyonlar). */
+function OptionSalesCard({ group, businessId }: { group: OptionGroupAdmin; businessId: string }) {
+  const [days, setDays] = useState<number>(30);
+  const q = useAccountQuery<OptionSales>('pos-option-sales', `/pos/options/sales?businessId=${businessId}&days=${days}`, !!businessId, [businessId, days]);
+  const byId = new Map((q.data?.options ?? []).map((o) => [o.optionId, o]));
+  const rows = group.options.map((o) => ({ o, s: byId.get(o.id) })).sort((a, b) => (b.s?.quantity ?? 0) - (a.s?.quantity ?? 0));
+  const total = rows.reduce((n, r) => n + (r.s?.quantity ?? 0), 0);
+  return (
+    <SectionCard
+      title="Seçenek satışları"
+      subtitle="Ödenmiş adisyonlarda her seçeneğin kaç kez seçildiği, getirdiği ek tutar ve grup içindeki payı. İptal edilen satırlar sayılmaz."
+      action={
+        <ToggleButtonGroup size="small" exclusive value={days} onChange={(_, v: number | null) => v && setDays(v)} aria-label="Dönem">
+          {OPTION_SALES_DAYS.map((d) => (
+            <ToggleButton key={d} value={d} sx={{ minHeight: 36, px: 1.25 }}>
+              {d} gün
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      }
+    >
+      {q.isPending ? (
+        <Loading rows={2} />
+      ) : q.isError ? (
+        <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
+      ) : total === 0 ? (
+        <EmptyState title="Bu dönemde satış yok" text={`Son ${days} günde bu gruptaki seçenekler ödenmiş bir adisyonda seçilmedi.`} />
+      ) : (
+        <Box component="ul" aria-label="Seçenek satışları" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 0.75 }}>
+          {rows.map(({ o, s }) => {
+            const share = shareOf(s?.quantity ?? 0, total);
+            return (
+              <Box component="li" key={o.id} aria-label={`${o.name}: ${s?.quantity ?? 0} adet, ${fmtMoney(s?.revenue ?? 0)}, yüzde ${share}`}>
+                <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ fontSize: 14 }}>
+                  <Typography component="span" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                    {o.name}
+                  </Typography>
+                  <Typography component="span" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    {(s?.quantity ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 3 })} adet · {fmtMoney(s?.revenue ?? 0)} · %{share.toLocaleString('tr-TR')}
+                  </Typography>
+                </Stack>
+                <LinearProgress variant="determinate" value={share} aria-hidden sx={{ height: 6, borderRadius: 3, mt: 0.5 }} />
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+    </SectionCard>
   );
 }
 
