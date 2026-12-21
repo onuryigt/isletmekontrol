@@ -30,6 +30,7 @@ import {
   type TextFieldProps,
   Tooltip,
   Typography,
+  ListSubheader,
 } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -38,6 +39,7 @@ import { ColumnMapper, duplicateColumns, mappedRows, missingRequired, remembered
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { dayKey, fmtMoney } from '../../../lib/format';
+import { regionOptions, useRegionMap } from '../../../lib/network';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { useSharedBranch } from '../../../lib/sharedBranch';
@@ -112,6 +114,8 @@ export function branchLabel(b: { name: string; businessName: string }, all: { bu
 }
 
 export function BranchSelect(props: { branches: StockBranch[]; value: string; onChange(id: string): void; allLabel?: string; label?: string; required?: boolean; fullWidth?: boolean; disabled?: boolean }) {
+  // Bölge tanımı varsa şubeler bölge › alan başlıkları altında (k-ag).
+  const regions = useRegionMap(props.branches.length);
   return (
     <TextField
       select
@@ -125,11 +129,11 @@ export function BranchSelect(props: { branches: StockBranch[]; value: string; on
       sx={props.fullWidth ? undefined : { minWidth: 190 }}
     >
       {props.allLabel !== undefined && <MenuItem value="">{props.allLabel}</MenuItem>}
-      {props.branches.map((b) => (
+      {regionOptions(props.branches, regions, (b) => (
         <MenuItem key={b.id} value={b.id}>
           {branchLabel(b, props.branches)}
         </MenuItem>
-      ))}
+      ), (label) => <ListSubheader key={`h:${label}`}>{label}</ListSubheader>)}
     </TextField>
   );
 }

@@ -169,6 +169,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/ayarlar': 'Bütün ayarlar tek merkezde',
   '/panel/isletmeler': 'İşletme adı, adresi ve vergi bilgileri',
   '/panel/subeler': 'Şubeler ve şube ayarları',
+  '/panel/sube-agi': 'Bölgeler, şube durumu, açılışlar, belgeler, lansman, toplu görev',
   '/panel/roller': 'Roller ve hangi rolün neyi yapabileceği',
   [MODULES_PATH]: 'Açık ve kapalı modüller',
   '/panel/abonelik': 'Paketiniz, faturalarınız ve ödeme bilgisi',
