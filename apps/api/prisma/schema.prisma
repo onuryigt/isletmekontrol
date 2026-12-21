@@ -13004,3 +13004,111 @@ model BonusShareLine {
   @@index([accountId, shareId])
   @@map("bonus_share_lines")
 }
+
+// ---------------------------------------------------------------------------
+// k-merkez: merkez ofis muhasebesi ve şube ücret çizelgesi
+// ---------------------------------------------------------------------------
+
+/// Genel merkez ile şube arasındaki cari hareket. Tutar kuruştur; artı şubenin
+/// merkeze borcu (ücret faturası, ortak gider payı), eksi alacağı (ödeme,
+/// başka şubeye verilen mal). Şubeler arası mahsup ve ortak gider dağıtımı
+/// aynı `groupId` ile birden çok satır açar; iptal bütün grubu iptal eder.
+model FranchiseLedgerEntry {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  entryDate     DateTime  @map("entry_date") @db.Date
+  /// CHARGE | PAYMENT | TRANSFER | SHARED_COST | ADJUSTMENT | FEE_BILL
+  kind          String
+  amount        Int
+  description   String
+  reference     String?
+  groupId       String?   @map("group_id") @db.Uuid
+  billId        String?   @map("bill_id") @db.Uuid
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdByName String    @map("created_by_name")
+  voidedAt      DateTime? @map("voided_at")
+  voidedByName  String?   @map("voided_by_name")
+  voidReason    String?   @map("void_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId, branchId, entryDate])
+  @@index([accountId, groupId])
+  @@map("franchise_ledger_entries")
+}
+
+/// Şubenin dönem ekstresine verdiği yanıt: onay ya da itiraz. Kapanış bakiyesi
+/// yanıt anındaki değerdir; sonradan hareket değişirse ekranda "bakiye değişti" görünür.
+model FranchiseStatementAck {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  fromDay        DateTime @map("from_day") @db.Date
+  toDay          DateTime @map("to_day") @db.Date
+  closingBalance Int      @map("closing_balance")
+  /// CONFIRMED | DISPUTED
+  status         String
+  note           String?
+  userId         String   @map("user_id") @db.Uuid
+  userName       String   @map("user_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([branchId, fromDay, toDay])
+  @@index([accountId, branchId])
+  @@map("franchise_statement_acks")
+}
+
+/// Şubeye uygulanan ücret kalemi (royalty, hizmet, pazarlama payı, diğer).
+/// Tarihlidir: geçerlilik aralığı dönemle kısmen örtüşürse gün oranında hesaplanır.
+model FranchiseFeeItem {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  /// ROYALTY | SERVICE | MARKETING | OTHER
+  kind        String
+  name        String
+  /// PERCENT_NET | FIXED
+  basis       String
+  /// Yüzde kalemde onbinde bir (500 = %5). Royalty'de boşsa şubenin royalty oranı kullanılır.
+  rateBp      Int?      @map("rate_bp")
+  /// Sabit kalemde aylık tutar (kuruş).
+  amount      Int?
+  /// Yüzde kalemde aylık asgari tutar (kuruş).
+  minAmount   Int?      @map("min_amount")
+  validFrom   DateTime  @map("valid_from") @db.Date
+  validTo     DateTime? @map("valid_to") @db.Date
+  createdById String    @map("created_by_id") @db.Uuid
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId, branchId])
+  @@map("franchise_fee_items")
+}
+
+/// Dönem ücret faturası: taslak hesaplanır, kesilince şube carisine borç yazılır.
+model FranchiseFeeBill {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  periodStart  DateTime  @map("period_start") @db.Date
+  periodEnd    DateTime  @map("period_end") @db.Date
+  /// DRAFT | ISSUED | VOID
+  status       String    @default("DRAFT")
+  number       String?
+  netRevenue   Int       @map("net_revenue")
+  total        Int
+  lines        Json      @default("[]")
+  source       String    @default("MANUAL")
+  issuedAt     DateTime? @map("issued_at")
+  issuedByName String?   @map("issued_by_name")
+  voidedAt     DateTime? @map("voided_at")
+  voidReason   String?   @map("void_reason")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId, periodStart])
+  @@index([accountId, branchId])
+  @@map("franchise_fee_bills")
+}

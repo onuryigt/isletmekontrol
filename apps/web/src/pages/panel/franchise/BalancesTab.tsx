@@ -1,0 +1,334 @@
+import AddIcon from '@mui/icons-material/Add';
+import CallSplitIcon from '@mui/icons-material/CallSplit';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  Grid,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useState } from 'react';
+
+import { EmptyState, ErrorAlert } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
+import { StatTile } from '../../../components/ui';
+import { parseMoney } from '../../../lib/accounting';
+import { fmtDate, fmtMoney } from '../../../lib/format';
+import { type BalanceRow, MERKEZ_INVALIDATE, monthRange, previousMonth, todayLocal, useBalances } from '../../../lib/franchiseOffice';
+import { useAccountMutation } from '../../../lib/queries';
+
+function AckChip({ row }: { row: BalanceRow }) {
+  if (!row.lastAck) return <Chip size="small" variant="outlined" label="Yanıt yok" />;
+  const label = `${row.lastAck.status === 'CONFIRMED' ? 'Onaylandı' : 'İtiraz'} · ${fmtDate(row.lastAck.toDay)}`;
+  return <Chip size="small" color={row.lastAck.status === 'CONFIRMED' ? 'success' : 'warning'} label={label} />;
+}
+
+export function BalancesTab({ onStatement }: { onStatement(branchId: string): void }) {
+  const q = useBalances();
+  const [dialog, setDialog] = useState<'entry' | 'transfer' | 'shared' | null>(null);
+  const rows = q.data?.rows ?? [];
+  const manageable = rows.filter((r) => r.canManage);
+  return (
+    <Stack spacing={2}>
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Merkezin alacağı" value={fmtMoney(q.data?.totals.receivable ?? 0)} note="Borçlu şubelerin toplamı" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Merkezin borcu" value={fmtMoney(q.data?.totals.payable ?? 0)} note="Alacaklı şubelerin toplamı" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Net bakiye" value={fmtMoney(q.data?.totals.net ?? 0)} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="İtirazlı ekstre" value={String(q.data?.totals.disputed ?? 0)} note="Son yanıtı itiraz olan şube" />
+        </Grid>
+      </Grid>
+      {manageable.length > 0 && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} data-tour="merkez-eylemler">
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog('entry')}>
+            Hareket ekle
+          </Button>
+          <Button variant="outlined" startIcon={<SwapHorizIcon />} disabled={manageable.length < 2} onClick={() => setDialog('transfer')}>
+            Şubeler arası mahsup
+          </Button>
+          <Button variant="outlined" startIcon={<CallSplitIcon />} disabled={manageable.length < 2} onClick={() => setDialog('shared')}>
+            Ortak gideri dağıt
+          </Button>
+        </Stack>
+      )}
+      <ResponsiveTable
+        label="Şube carileri"
+        rows={rows}
+        rowKey={(r) => r.branchId}
+        loading={q.isPending}
+        error={q.error}
+        onRetry={() => void q.refetch()}
+        empty={<EmptyState title="Görebildiğiniz şube yok" text="Merkez ofis carisi şubeli işletmelerde, gider ve kasa görme izniyle açılır." />}
+        card={(r) => ({
+          title: r.branchName,
+          subtitle: r.businessName,
+          amount: fmtMoney(r.balance),
+          amountLabel: 'Bakiye',
+          tone: r.lastAck?.status === 'DISPUTED' ? 'warning' : undefined,
+          fields: [
+            { label: 'Borç', value: fmtMoney(r.debit) },
+            { label: 'Alacak', value: fmtMoney(r.credit) },
+            { label: 'Son hareket', value: r.lastEntryDate ? fmtDate(r.lastEntryDate) : '—' },
+            { label: 'Taslak fatura', value: String(r.draftBills) },
+            { label: 'Ekstre', value: <AckChip row={r} /> },
+          ],
+          actions: (
+            <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={`${r.branchName} ekstresi`}>
+              Ekstre
+            </Button>
+          ),
+        })}
+      >
+        <TableContainer component={Card}>
+          <Table size="small" aria-label="Şube carileri">
+            <TableHead>
+              <TableRow>
+                <TableCell>Şube</TableCell>
+                <TableCell>İşletme</TableCell>
+                <TableCell align="right">Borç</TableCell>
+                <TableCell align="right">Alacak</TableCell>
+                <TableCell align="right">Bakiye</TableCell>
+                <TableCell>Son hareket</TableCell>
+                <TableCell align="right">Taslak fatura</TableCell>
+                <TableCell>Ekstre</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.branchId} hover>
+                  <TableCell>{r.branchName}</TableCell>
+                  <TableCell>{r.businessName}</TableCell>
+                  <TableCell align="right">{fmtMoney(r.debit)}</TableCell>
+                  <TableCell align="right">{fmtMoney(r.credit)}</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 600, color: r.balance < 0 ? 'success.main' : undefined }}>
+                    {fmtMoney(r.balance)}
+                  </TableCell>
+                  <TableCell>{r.lastEntryDate ? fmtDate(r.lastEntryDate) : '—'}</TableCell>
+                  <TableCell align="right">{r.draftBills}</TableCell>
+                  <TableCell>
+                    <AckChip row={r} />
+                  </TableCell>
+                  <TableCell align="right">
+                    <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={`${r.branchName} ekstresi`}>
+                      Ekstre
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </ResponsiveTable>
+      {dialog === 'entry' && <EntryDialog branches={manageable} onClose={() => setDialog(null)} />}
+      {dialog === 'transfer' && <TransferDialog branches={manageable} onClose={() => setDialog(null)} />}
+      {dialog === 'shared' && <SharedCostDialog branches={manageable} onClose={() => setDialog(null)} />}
+    </Stack>
+  );
+}
+
+type Br = Pick<BalanceRow, 'branchId' | 'branchName'>;
+
+function BranchField(props: { label: string; branches: Br[]; value: string; onChange(v: string): void }) {
+  return (
+    <TextField select size="small" label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)} fullWidth required>
+      {props.branches.map((b) => (
+        <MenuItem key={b.branchId} value={b.branchId}>
+          {b.branchName}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+function EntryDialog({ branches, onClose }: { branches: Br[]; onClose(): void }) {
+  const [branchId, setBranchId] = useState(branches[0]?.branchId ?? '');
+  const [kind, setKind] = useState<'CHARGE' | 'PAYMENT' | 'ADJUSTMENT'>('CHARGE');
+  const [side, setSide] = useState<'DEBIT' | 'CREDIT'>('DEBIT');
+  const [date, setDate] = useState(todayLocal());
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [reference, setReference] = useState('');
+  const m = useAccountMutation((api, body: object) => api.post('/franchise-office/entries', body), MERKEZ_INVALIDATE);
+  const kurus = parseMoney(amount);
+  const ok = !!branchId && !!kurus && kurus > 0 && description.trim().length > 0;
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Cari hareket ekle</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <ErrorAlert error={m.error} />
+          <BranchField label="Şube" branches={branches} value={branchId} onChange={setBranchId} />
+          <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} helperText={kind === 'CHARGE' ? 'Şube merkeze borçlanır.' : kind === 'PAYMENT' ? 'Şubenin merkeze yaptığı ödeme: borcu azaltır.' : 'Tarafı seçerek düzeltme yazın.'}>
+            <MenuItem value="CHARGE">Borç (merkezden şubeye)</MenuItem>
+            <MenuItem value="PAYMENT">Ödeme (şubeden merkeze)</MenuItem>
+            <MenuItem value="ADJUSTMENT">Düzeltme</MenuItem>
+          </TextField>
+          {kind === 'ADJUSTMENT' && (
+            <TextField select size="small" label="Taraf" value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
+              <MenuItem value="DEBIT">Borç (bakiye artar)</MenuItem>
+              <MenuItem value="CREDIT">Alacak (bakiye azalır)</MenuItem>
+            </TextField>
+          )}
+          <TextField size="small" type="date" label="Tarih" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" label="Tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && !kurus} helperText="Ör. 1.250,50" />
+          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label="Belge no (isteğe bağlı)" value={reference} onChange={(e) => setReference(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button
+          variant="contained"
+          disabled={!ok || m.isPending}
+          onClick={() => m.mutate({ branchId, kind, side: kind === 'ADJUSTMENT' ? side : undefined, entryDate: date, amount: kurus, description, reference: reference || null }, { onSuccess: onClose })}
+        >
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function TransferDialog({ branches, onClose }: { branches: Br[]; onClose(): void }) {
+  const [from, setFrom] = useState(branches[0]?.branchId ?? '');
+  const [to, setTo] = useState(branches[1]?.branchId ?? '');
+  const [date, setDate] = useState(todayLocal());
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [reference, setReference] = useState('');
+  const m = useAccountMutation((api, body: object) => api.post('/franchise-office/transfers', body), MERKEZ_INVALIDATE);
+  const kurus = parseMoney(amount);
+  const ok = from && to && from !== to && !!kurus && description.trim().length > 0;
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Şubeler arası mahsup fişi</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <ErrorAlert error={m.error} />
+          <Typography variant="body2" color="text.secondary">
+            Veren şube alacaklanır, alan şube borçlanır. İki satır tek fiştir; iptal edilirse ikisi birlikte iptal olur.
+          </Typography>
+          <BranchField label="Veren şube" branches={branches} value={from} onChange={setFrom} />
+          <BranchField label="Alan şube" branches={branches} value={to} onChange={setTo} />
+          {from && from === to && <Alert severity="warning">İki ayrı şube seçin.</Alert>}
+          <TextField size="small" type="date" label="Tarih" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" label="Tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && !kurus} />
+          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ör. 20 kg kahve çekirdeği transferi" slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label="Belge no (isteğe bağlı)" value={reference} onChange={(e) => setReference(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={!ok || m.isPending} onClick={() => m.mutate({ fromBranchId: from, toBranchId: to, entryDate: date, amount: kurus, description, reference: reference || null }, { onSuccess: onClose })}>
+          Fişi kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+interface Plan {
+  rows: { branchId: string; branchName: string; share: number; amount: number }[];
+}
+
+function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): void }) {
+  const last = monthRange(previousMonth(todayLocal()));
+  const [selected, setSelected] = useState<string[]>(branches.map((b) => b.branchId));
+  const [method, setMethod] = useState<'EQUAL' | 'REVENUE'>('REVENUE');
+  const [from, setFrom] = useState(last.from);
+  const [to, setTo] = useState(last.to);
+  const [date, setDate] = useState(todayLocal());
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const preview = useAccountMutation((api, body: object) => api.post<Plan>('/franchise-office/shared-costs/preview', body), []);
+  const save = useAccountMutation((api, body: object) => api.post('/franchise-office/shared-costs', body), MERKEZ_INVALIDATE);
+  const kurus = parseMoney(amount);
+  const body = { branchIds: selected, amount: kurus, method, revenueFrom: method === 'REVENUE' ? from : undefined, revenueTo: method === 'REVENUE' ? to : undefined };
+  const ok = selected.length >= 2 && !!kurus && description.trim().length > 0;
+  const toggle = (id: string) => {
+    setPlan(null);
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Ortak gideri şubelere dağıt</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <ErrorAlert error={preview.error ?? save.error} />
+          <TextField size="small" label="Toplam tutar (TL)" value={amount} onChange={(e) => { setPlan(null); setAmount(e.target.value); }} error={!!amount && !kurus} />
+          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ör. Mart reklam kampanyası" slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" type="date" label="Hareket tarihi" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField select size="small" label="Dağıtım anahtarı" value={method} onChange={(e) => { setPlan(null); setMethod(e.target.value as typeof method); }}>
+            <MenuItem value="REVENUE">Ciro payına göre</MenuItem>
+            <MenuItem value="EQUAL">Eşit</MenuItem>
+          </TextField>
+          {method === 'REVENUE' && (
+            <Stack direction="row" spacing={1}>
+              <TextField size="small" type="date" label="Ciro başlangıcı" value={from} onChange={(e) => { setPlan(null); setFrom(e.target.value); }} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+              <TextField size="small" type="date" label="Ciro bitişi" value={to} onChange={(e) => { setPlan(null); setTo(e.target.value); }} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+            </Stack>
+          )}
+          <Stack aria-label="Şubeler">
+            {branches.map((b) => (
+              <FormControlLabel key={b.branchId} control={<Checkbox size="small" checked={selected.includes(b.branchId)} onChange={() => toggle(b.branchId)} />} label={b.branchName} />
+            ))}
+          </Stack>
+          {plan && (
+            <Table size="small" aria-label="Dağıtım önizlemesi">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Şube</TableCell>
+                  <TableCell align="right">Pay</TableCell>
+                  <TableCell align="right">Tutar</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {plan.rows.map((r) => (
+                  <TableRow key={r.branchId}>
+                    <TableCell>{r.branchName}</TableCell>
+                    <TableCell align="right">%{r.share.toLocaleString('tr-TR')}</TableCell>
+                    <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button disabled={!ok || preview.isPending} onClick={() => preview.mutate(body, { onSuccess: (p) => setPlan(p) })}>
+          Önizle
+        </Button>
+        <Button variant="contained" disabled={!ok || !plan || save.isPending} onClick={() => save.mutate({ ...body, entryDate: date, description }, { onSuccess: onClose })}>
+          Dağıt ve kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

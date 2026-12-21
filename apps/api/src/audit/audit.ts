@@ -777,6 +777,17 @@ export const AUDIT_ACTIONS = {
   'bonus_share.finalized': 'Prim paylaşımı personel ödemelerine aktarıldı',
   'bonus_share.reopened': 'Prim paylaşımının aktarımı geri alındı',
   'bonus_share.archived': 'Prim paylaşımı kaldırıldı',
+  // k-merkez: merkez ofis muhasebesi ve şube ücret çizelgesi
+  'franchise.entry_created': 'Merkez ofis carisine hareket yazıldı',
+  'franchise.transfer_created': 'Şubeler arası mahsup fişi yazıldı',
+  'franchise.shared_cost_created': 'Ortak gider şubelere dağıtıldı',
+  'franchise.entry_voided': 'Merkez ofis cari hareketi iptal edildi',
+  'franchise.statement_answered': 'Şube dönem ekstresini onayladı ya da itiraz etti',
+  'franchise.fee_saved': 'Şube ücret kalemi eklendi ya da değişti',
+  'franchise.fee_archived': 'Şube ücret kalemi arşivlendi',
+  'franchise.bills_generated': 'Dönem ücret faturası taslakları hesaplandı',
+  'franchise.bill_issued': 'Şube ücret faturası kesildi ve cariye yazıldı',
+  'franchise.bill_voided': 'Şube ücret faturası iptal edildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
