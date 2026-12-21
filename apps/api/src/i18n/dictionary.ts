@@ -12,14 +12,12 @@ import { join } from 'node:path';
 
 import { PANEL_LANGUAGES, type PanelLanguage } from '../accounts/languages';
 
+import { PLACEHOLDER, render, type Vars } from './msg';
+export { PLACEHOLDER, render, type Vars } from './msg';
+
 export type Lang = PanelLanguage;
 export type TranslatedLang = Exclude<PanelLanguage, 'tr'>;
 export const TRANSLATED_LANGUAGES = PANEL_LANGUAGES.filter((l): l is TranslatedLang => l !== 'tr');
-
-export type Vars = Record<string, unknown>;
-
-/** `{ad}`, `{tutar}`, `{şube}` gibi yer tutucular. */
-export const PLACEHOLDER = /\{([\p{L}_][\p{L}\p{N}_]*)\}/gu;
 
 export const LOCALES_DIR = join(__dirname, 'locales');
 
@@ -28,18 +26,6 @@ export function placeholders(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(PLACEHOLDER)) if (!out.includes(m[1])) out.push(m[1]);
   return out;
-}
-
-/**
- * Şablonu değerlerle doldurur. Değer `String()` ile yazılır: eski
- * `${x}` şablon dizgisiyle bayt bayt aynı sonuç. Değeri verilmeyen yer
- * tutucu olduğu gibi kalır.
- */
-export function render(template: string, vars?: Vars): string {
-  if (!vars) return template;
-  return template.replace(PLACEHOLDER, (whole, name: string) =>
-    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole,
-  );
 }
 
 export interface Part {

@@ -9,3 +9,7 @@ export const header = (name) => `// Sunucudaki apps/api/src/pos/printing/${name}
 for (const name of FILES) {
   writeFileSync(join(root, 'web/src/lib/printRender', `${name}.ts`), header(name) + readFileSync(join(root, 'api/src/pos/printing', `${name}.ts`), 'utf8'));
 }
+// Fiş doğrulama iletileri de çevrimdışı çalışır. Sunucu sözlüğü ve dosya sistemi bağımlılığı taşımaz.
+writeFileSync(join(root, 'web/src/i18n/msg.ts'),
+  '// apps/api/src/i18n/msg.ts kopyası. Güncellemek için node apps/web/scripts/sync-print-render.mjs çalıştırın.\n' +
+  readFileSync(join(root, 'api/src/i18n/msg.ts'), 'utf8'));

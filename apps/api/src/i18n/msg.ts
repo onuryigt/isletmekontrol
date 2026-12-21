@@ -1,3 +1,20 @@
+export type Vars = Record<string, unknown>;
+
+/** `{ad}`, `{tutar}`, `{şube}` gibi yer tutucular. */
+export const PLACEHOLDER = /\{([\p{L}_][\p{L}\p{N}_]*)\}/gu;
+
+/**
+ * Şablonu değerlerle doldurur. Değer `String()` ile yazılır: eski
+ * `${x}` şablon dizgisiyle bayt bayt aynı sonuç. Değeri verilmeyen yer
+ * tutucu olduğu gibi kalır.
+ */
+export function render(template: string, vars?: Vars): string {
+  if (!vars) return template;
+  return template.replace(PLACEHOLDER, (whole, name: string) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole,
+  );
+}
+
 /**
  * Hata iletisi şablonu. İçine değer gömülen ileti
  *
@@ -13,8 +30,6 @@
  * iletinin `tmsg` ile sarılması gerekmez; yardımcı işlevlerden geçerek atılan
  * sabit iletiler sözlük denetiminin görmesi için `tmsg('…')` ile işaretlenebilir.
  */
-import { render, type Vars } from './dictionary';
-
 export function tmsg(template: string, vars?: Vars): string {
   return render(template, vars);
 }
