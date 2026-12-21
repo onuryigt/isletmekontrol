@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { NotificationCategoryPref, NotificationPreferences } from '../../../api/types';
-import { ErrorAlert, Loading } from '../../../components/common';
+import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { NotificationSettingsDialog } from '../../../components/NotificationSettings';
 import { describeRange } from '../../../components/QuietHours';
 import { SectionCard } from '../../../components/ui';
@@ -19,23 +19,29 @@ const hours = Array.from({ length: 24 }, (_, i) => i);
 const hourLabel = (hour: number) => String(hour).padStart(2, '0') + ':00';
 
 type Schedule = NonNullable<NotificationPreferences['assistantBrief']>;
+type Branch = NonNullable<NotificationPreferences['assistantBriefBranches']>[number];
 type Draft = Omit<Schedule, 'enabled'> & Pick<NotificationCategoryPref, 'email' | 'push'>;
 type Change = { assistantBrief: Schedule; categories?: Pick<NotificationCategoryPref, 'code' | 'inApp' | 'push' | 'email'>[] };
+const branchLabel = (branch: Branch) => branch.businessName + ' · ' + branch.name;
 
-export function AiNotificationsTab() {
+// Sunucunun hesapladığı anı, gece yarısını da kapsayabilen kişisel aralığa çevir.
+function inQuietHours(next: Date, quiet: NotificationPreferences['quietHours']) {
+  try {
+    const format = dateFormat({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23', numberingSystem: 'latn', timeZone: quiet.timeZone });
+    const parts = Object.fromEntries(format.formatToParts(next).map(({ type, value }) => [type, value]));
+    const time = parts.hour + ':' + parts.minute;
+    return quiet.start > quiet.end ? time >= quiet.start || time < quiet.end : time >= quiet.start && time < quiet.end;
+  } catch {
+    return false;
+  }
+}
+
+export function AiNotificationsTab({ openingBranchId }: { openingBranchId?: string }) {
   const { accountId } = useSession();
-  const prefs = useAccountQuery<NotificationPreferences>('notification-prefs', PREFS_PATH);
-  const category = prefs.data?.categories.find((item) => item.code === BRIEF);
   return (
-    <Stack key={accountId} spacing={2.5}>
+    <Stack key={JSON.stringify([accountId, openingBranchId])} spacing={2.5}>
       <SectionCard title={t('Günlük şube özeti')} subtitle={t('Dünkü fiş sayısını ve ortalama hesabı görün, net ciroyu geçen haftanın aynı günüyle karşılaştırın. Özet kredi harcamaz.')}>
-        {prefs.isLoading && <Loading />}
-        <ErrorAlert error={prefs.error} onRetry={() => void prefs.refetch()} />
-        {prefs.data && !prefs.error && (
-          prefs.data.assistantBrief && category
-            ? <BriefForm prefs={prefs.data} schedule={prefs.data.assistantBrief} category={category} />
-            : <Alert severity="info">{t('Bu hesapta asistan özeti kullanılamıyor.')}</Alert>
-        )}
+        <DailyBrief openingBranchId={openingBranchId} />
       </SectionCard>
       <SectionCard title={t('Günlük ve haftalık e-posta raporları')}>
         <SubscriptionsTab />
@@ -44,21 +50,40 @@ export function AiNotificationsTab() {
   );
 }
 
-function BriefForm({ prefs, schedule, category }: {
+// Rapor abonelikleri şube kapsamını ayrıca denetler. Asistanın durumu onları etkilemez.
+function DailyBrief({ openingBranchId }: { openingBranchId?: string }) {
+  const prefs = useAccountQuery<NotificationPreferences>('notification-prefs', PREFS_PATH);
+  if (prefs.isPending || (openingBranchId !== undefined && prefs.isFetching && !prefs.isFetchedAfterMount)) return <Loading />;
+  if (prefs.error) return <ErrorAlert error={prefs.error} onRetry={() => void prefs.refetch()} />;
+  const category = prefs.data?.categories.find((item) => item.code === BRIEF);
+  const opening = prefs.data?.assistantBriefBranches?.find((b) => b.id === openingBranchId);
+  if (openingBranchId !== undefined && (!opening || !category || !prefs.data?.assistantBrief)) {
+    return <Alert severity="warning">{t('Kurulum şubesi doğrulanamadı. Şube ve özet yetkilerinizi kontrol edin.')}</Alert>;
+  }
+  if (!prefs.data?.assistantBrief || !category) return <Alert severity="info">{t('Bu hesapta asistan özeti kullanılamıyor.')}</Alert>;
+  return <BriefForm prefs={prefs.data} schedule={prefs.data.assistantBrief} category={category} opening={opening} />;
+}
+
+function BriefForm({ prefs, schedule, category, opening }: {
   prefs: NotificationPreferences;
   schedule: Schedule;
   category: NotificationCategoryPref;
+  opening?: Branch;
 }) {
   const { api, accountId, user } = useSession();
   const client = useQueryClient();
-  const [settings, setSettings] = useState(false);
-  const [edits, setEdits] = useState<Partial<Draft>>({});
+  const [settings, setSettings] = useState<NotificationCategoryPref | null>(null);
+  const [edits, setEdits] = useState<Partial<Draft>>(() =>
+    opening && !schedule.enabled && !schedule.branchId ? { branchId: opening.id, email: true } : {},
+  );
+  const [confirmation, setConfirmation] = useState<{ from: string; to: string } | null>(null);
   const branches = prefs.assistantBriefBranches ?? [];
   // Yetkisi kalkan bir şubenin yerine sessizce başka bir şube seçmeyin.
-  const branchId = edits.branchId ?? schedule.branchId ?? (branches.length === 1 ? branches[0].id : null);
+  const branchId = edits.branchId ?? schedule.branchId ?? opening?.id ?? (branches.length === 1 ? branches[0].id : null);
   const branch = branches.find((b) => b.id === branchId);
   const cutoff = branch?.cutoffHour ?? 0;
-  const sendHour = Math.max(edits.sendHour ?? schedule.sendHour, cutoff);
+  const requestedHour = edits.sendHour ?? schedule.sendHour;
+  const sendHour = Math.max(requestedHour, cutoff);
   const risksOnly = edits.risksOnly ?? schedule.risksOnly;
   const email = edits.email ?? category.email;
   const push = edits.push ?? category.push;
@@ -66,8 +91,14 @@ function BriefForm({ prefs, schedule, category }: {
   const quiet = prefs.quietHours;
   const savedBranch = branches.find((b) => b.id === schedule.branchId);
   const active = schedule.enabled && category.inApp && !muted && !!savedBranch;
-  const changed = branchId !== schedule.branchId || sendHour !== schedule.sendHour || risksOnly !== schedule.risksOnly ||
-    email !== category.email || push !== category.push;
+  const moving = schedule.enabled && savedBranch && branch && branch.id !== savedBranch.id;
+  const confirmMove = moving && confirmation?.from === savedBranch.id && confirmation.to === branch.id;
+  const channelChange = email !== category.email || push !== category.push;
+  const savedHour = Math.max(schedule.sendHour, savedBranch?.cutoffHour ?? 0);
+  const timeChange = branchId !== schedule.branchId || sendHour !== savedHour;
+  const changed = timeChange || risksOnly !== schedule.risksOnly || channelChange;
+  const next = active && !timeChange && prefs.assistantBriefNextAt && Number.isFinite(Date.parse(prefs.assistantBriefNextAt))
+    ? new Date(prefs.assistantBriefNextAt) : null;
 
   const save = useMutation({
     mutationFn: (body: Change) => api.put<NotificationPreferences>(PREFS_PATH, body),
@@ -85,31 +116,61 @@ function BriefForm({ prefs, schedule, category }: {
   }
 
   function enable() {
-    if (!branch || muted || save.isPending) return;
+    if (!branch || muted || save.isPending || (schedule.enabled && !savedBranch)) return;
+    if (moving && !confirmMove) {
+      setConfirmation({ from: savedBranch.id, to: branch.id });
+      return;
+    }
+    setConfirmation(null);
     save.mutate({
-      assistantBrief: { enabled: true, branchId: branch.id, sendHour, risksOnly },
-      categories: [{ code: BRIEF, inApp: true, email, push }],
+      assistantBrief: { enabled: true, branchId: branch.id, sendHour: timeChange || !schedule.enabled ? sendHour : schedule.sendHour, risksOnly },
+      ...(!category.inApp || channelChange || !schedule.enabled ? { categories: [{ code: BRIEF, inApp: true, email, push }] } : {}),
     });
   }
+
+  function closeSettings() {
+    // Ortak ayarlarda kaydedilen kanal tercihini eski taslakla geri alma.
+    const latest = client.getQueryData<NotificationPreferences>(['notification-prefs', accountId])?.categories.find(c => c.code === BRIEF);
+    if (latest && settings) {
+      setEdits((prev) => ({
+        ...prev,
+        email: latest.email === settings.email ? prev.email : undefined,
+        push: latest.push === settings.push ? prev.push : undefined,
+      }));
+    }
+    setSettings(null);
+  }
+
+  if (schedule.enabled && !savedBranch) return <Alert severity="warning">{t('Özet için aynı şubede asistan ve satış görüntüleme yetkisi gerekir.')}</Alert>;
 
   return (
     <Stack spacing={2}>
       <Stack direction="row" useFlexGap alignItems="center" flexWrap="wrap" spacing={1}>
         <Chip size="small" label={active ? t('Etkin') : schedule.enabled ? t('Duraklatıldı') : t('Kapalı|anahtar')} color={active ? 'success' : 'default'} />
-        {active && savedBranch && changed && (
+        {schedule.enabled && savedBranch && timeChange && (
           <Typography variant="body2" color="text.secondary">
-            {savedBranch.businessName} · {savedBranch.name} · {hourLabel(Math.max(schedule.sendHour, savedBranch.cutoffHour))} · {savedBranch.timezone}
+            {branchLabel(savedBranch)} · {hourLabel(savedHour)} · {savedBranch.timezone}
           </Typography>
         )}
-        {active && !changed && branch && prefs.assistantBriefNextAt && (
+        {next && branch && (
           <Typography variant="body2">
             {t('Sonraki kontrol {tarih}', {
               tarih: dateFormat({ day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: branch.timezone })
-                .format(new Date(prefs.assistantBriefNextAt)),
+                .format(next),
             })} · {branch.timezone}
           </Typography>
         )}
       </Stack>
+      {opening && savedBranch && opening.id !== savedBranch.id && !moving && (
+        <Alert severity="info" sx={{ overflowWrap: 'anywhere' }}>
+          {t('Kayıtlı özetiniz {kayitli} için. Kurulum yaptığınız şube {hedef}.', {
+            kayitli: branchLabel(savedBranch), hedef: branchLabel(opening),
+          })}
+          <Button size="small" disabled={save.isPending} onClick={() => edit({ branchId: opening.id })}>
+            {t('{sube} şubesini seç', { sube: opening.name })}
+          </Button>
+        </Alert>
+      )}
       {(!branches.length || (branchId && !branch)) && (
         <Alert severity="warning">{t('Özet için aynı şubede asistan ve satış görüntüleme yetkisi gerekir.')}</Alert>
       )}
@@ -126,7 +187,9 @@ function BriefForm({ prefs, schedule, category }: {
             <TextField
               select fullWidth label={t('Gönderim saati')} value={sendHour} disabled={!branch || save.isPending}
               onChange={(e) => edit({ sendHour: Number(e.target.value) })}
-              helperText={cutoff > 0 ? t('Satış günü {saat} itibarıyla kapanır.', { saat: hourLabel(cutoff) }) : undefined}
+              helperText={requestedHour < cutoff
+                ? t('Satış günü kapanışı nedeniyle {istenen} yerine {saat} seçildi.', { istenen: hourLabel(requestedHour), saat: hourLabel(cutoff) })
+                : cutoff > 0 ? t('Satış günü {saat} itibarıyla kapanır.', { saat: hourLabel(cutoff) }) : undefined}
             >
               {hours.map((hour) => <MenuItem key={hour} value={hour} disabled={hour < cutoff}>{hourLabel(hour)}</MenuItem>)}
             </TextField>
@@ -166,12 +229,24 @@ function BriefForm({ prefs, schedule, category }: {
           {push && prefs.pushEnabled && prefs.devices === 0 && (
             <Alert severity="info">{t('Telefon bildirimi için mobil uygulamaya giriş yapıp bildirim iznini verin.')}</Alert>
           )}
-          {(email || push) && quiet.enabled && (
-            <Typography variant="body2" color="text.secondary">
-              {t('{describeRange} arasında telefona ve e-postaya bildirim gelmez. Uygulamada yine görünür.', {
-                describeRange: describeRange(quiet.start, quiet.end) + ' (' + quiet.timeZone + ')',
-              })} {quiet.mode === 'DIGEST' ? t('Bitince toplu gönderilsin') : t('Hiç gönderilmesin')}
-            </Typography>
+          {(email || push) && (
+            <Box>
+              {quiet.enabled && (
+                <Typography variant="body2">
+                  {t('Sessiz saatler')} · {describeRange(quiet.start, quiet.end)} ({quiet.timeZone})
+                </Typography>
+              )}
+              {quiet.enabled && next && inQuietHours(next, quiet) && (
+                <Alert severity="warning" sx={{ my: 1 }}>
+                  {quiet.mode === 'SKIP'
+                    ? t('Sonraki kontrol sessiz saatlerinize denk geliyor. Bu kontrolde e-posta ve telefon bildirimleri atlanır.')
+                    : t('Sonraki kontrol sessiz saatlerinize denk geliyor. Bildirimler bu süre bittikten sonra toplu gönderilebilir.')}
+                </Alert>
+              )}
+              <Typography variant="body2" color="text.secondary">
+                {t('Şubenin sessiz saatleri de teslimatı etkileyebilir.')}
+              </Typography>
+            </Box>
           )}
           {muted && <Alert severity="warning">{t('Özet sessizde. Bildirim ayarlarından sessizi kaldırın.')}</Alert>}
         </>
@@ -184,15 +259,27 @@ function BriefForm({ prefs, schedule, category }: {
             {active ? t('Değişiklikleri kaydet') : t('Özeti etkinleştir')}
           </Button>
         )}
-        {schedule.enabled && (
+        {schedule.enabled && !moving && (
           <Button variant="outlined" disabled={save.isPending} onClick={() => save.mutate({ assistantBrief: { ...schedule, enabled: false } })}>
             {t('Özeti durdur')}
           </Button>
         )}
-        <Button disabled={save.isPending} onClick={() => { save.reset(); setSettings(true); }}>{t('Bildirim ayarları')}</Button>
+        <Button disabled={save.isPending} onClick={() => { save.reset(); setSettings(category); }}>{t('Bildirim ayarları')}</Button>
         <Button component={Link} to="/panel/bildirimler">{t('Bildirimlere git')}</Button>
       </Stack>
-      {settings && <NotificationSettingsDialog onClose={() => setSettings(false)} />}
+      {settings && <NotificationSettingsDialog onClose={closeSettings} />}
+      {confirmMove && savedBranch && branch && (
+        <ConfirmDialog
+          open
+          title={t('Özet şubesi değişsin mi?')}
+          text={t('{kayitli} için günlük özet duracak. Yeni özet yalnızca {hedef} için hazırlanacak.', {
+            kayitli: branchLabel(savedBranch), hedef: branchLabel(branch),
+          })}
+          confirmLabel={t('Şubeyi değiştir')}
+          onClose={() => { setConfirmation(null); setEdits((prev) => ({ ...prev, branchId: savedBranch.id })); }}
+          onConfirm={enable}
+        />
+      )}
     </Stack>
   );
 }
