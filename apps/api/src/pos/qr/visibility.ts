@@ -6,6 +6,7 @@
  */
 import type { Tx } from '../../db/prisma.service';
 import { ancestors } from '../menu-tree';
+import { windowOpen, windowText, type TimeWindow } from './menu-rules';
 
 export type MenuChannel = 'QR' | 'KIOSK';
 
@@ -18,6 +19,9 @@ export interface VisibilityCategory {
   archivedAt?: Date | null;
   /** Kategori adının çevirileri (misafir menüsü aramasında). */
   nameI18n?: unknown;
+  /** M10: QR ve kioskta görünme saatleri ("SS:DD"; ikisi de doluysa geçerli). */
+  visibleFrom?: string | null;
+  visibleTo?: string | null;
 }
 
 const shown = (c: VisibilityCategory, channel: MenuChannel) => (channel === 'KIOSK' ? c.showOnKiosk : c.showOnQr);
@@ -52,6 +56,27 @@ export function loadVisibilityCategories(tx: Tx, businessId: string): Promise<Vi
   return tx.posMenuCategory.findMany({
     where: { businessId },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, archivedAt: true },
+    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, archivedAt: true, visibleFrom: true, visibleTo: true },
   });
+}
+
+/** M10: kategorinin (ya da üst kategorilerinden birinin) saat aralığı; kökten yaprağa ilk kapalı aralık. */
+export function categoryWindow(c: Pick<VisibilityCategory, 'visibleFrom' | 'visibleTo'>): TimeWindow | null {
+  return c.visibleFrom && c.visibleTo && c.visibleFrom !== c.visibleTo ? { from: c.visibleFrom, to: c.visibleTo } : null;
+}
+
+/**
+ * M10: ürün kategorisi yüzünden şu an saat dışında mı? Saat dışındaysa
+ * misafire gösterilecek aralık metni ("07:00–11:00"), değilse null. Ürün
+ * listede kalır (ne zaman sipariş edilebileceği yazar) ama sepete girmez.
+ */
+export function categoryClosedText(cats: readonly VisibilityCategory[], categoryId: string | null | undefined, now: Date, timezone: string): string | null {
+  if (!categoryId) return null;
+  const self = cats.find((c) => c.id === categoryId);
+  if (!self) return null;
+  for (const c of [...ancestors(cats, categoryId), self]) {
+    const w = categoryWindow(c);
+    if (w && !windowOpen(w, now, timezone)) return windowText(w);
+  }
+  return null;
 }

@@ -91,6 +91,14 @@ export function usageDay(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+/** İstanbul'da gün bitimine kalan saniye (günlük tavanın Retry-After değeri). */
+export function secondsToIstanbulMidnight(now = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const n = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const elapsed = n('hour') * 3600 + n('minute') * 60 + n('second');
+  return Math.max(1, 86_400 - elapsed);
+}
+
 /** İstek kaydını ve günlük sayacı yazar; yanıt gittikten sonra çalışır. */
 @Injectable()
 export class ApiUsageRecorder {
@@ -181,7 +189,18 @@ export class ApiKeyGuard implements CanActivate {
     const state = await this.db.run({ accountId: row.account_id }, async (tx) => {
       const account = await tx.account.findUnique({ where: { id: row.account_id } });
       if (!account) return null;
-      return { status: effectiveAccountState(account).status, module: await isModuleEnabled(tx, 'API_ACCESS') };
+      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true } });
+      let usedToday = 0;
+      if (key?.dailyLimit) {
+        const u = await tx.apiUsageDaily.findUnique({ where: { keyId_day: { keyId: row.key_id, day: new Date(`${usageDay()}T00:00:00Z`) } } });
+        usedToday = u ? u.requests - u.rejected : 0;
+      }
+      return {
+        status: effectiveAccountState(account).status,
+        module: await isModuleEnabled(tx, 'API_ACCESS'),
+        dailyLimit: key?.dailyLimit ?? null,
+        usedToday,
+      };
     });
     if (!state) throw fail(401, 'KEY_INVALID', 'Geçersiz API anahtarı.');
     if (state.status === 'SUSPENDED') throw fail(403, 'ACCOUNT_SUSPENDED', 'Hesap askıya alınmış; API kapalı.');
@@ -194,6 +213,14 @@ export class ApiKeyGuard implements CanActivate {
         res.setHeader('Retry-After', String(hit.retryAfterSec));
         throw fail(429, 'RATE_LIMIT', `Dakikada en çok ${limit} istek gönderilebilir. ${hit.retryAfterSec} saniye sonra yeniden deneyin.`);
       }
+    }
+
+    // Hesap sahibinin anahtara koyduğu günlük tavan: kabul edilen istek sayısı
+    // (İstanbul günü) tavana ulaşınca gün bitene kadar 429.
+    if (state.dailyLimit !== null && state.usedToday >= state.dailyLimit) {
+      const retry = secondsToIstanbulMidnight();
+      res.setHeader('Retry-After', String(retry));
+      throw fail(429, 'DAILY_LIMIT', `Bu anahtarın günlük ${state.dailyLimit} istek tavanı doldu. Sayaç gece yarısı (İstanbul saati) sıfırlanır.`);
     }
 
     // Anahtarların kapsamı yeni uç eklendiğinde kendiliğinden genişlemez.

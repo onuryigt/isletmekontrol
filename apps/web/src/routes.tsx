@@ -59,6 +59,7 @@ const OpenApiPage = lazy(() => import('./pages/panel/OpenApiPage').then(m => ({ 
 const ModulesPage = lazy(() => import('./pages/panel/ModulesPage').then((m) => ({ default: m.ModulesPage })));
 const OverviewPage = lazy(() => import('./pages/panel/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const PanelLayout = lazy(() => import('./pages/panel/PanelLayout').then((m) => ({ default: m.PanelLayout })));
+const AccessRequestButton = lazy(() => import('./pages/panel/access/NoAccess').then((m) => ({ default: m.AccessRequestButton })));
 const PersonDetailPage = lazy(() => import('./pages/panel/person/PersonDetailPage').then((m) => ({ default: m.PersonDetailPage })));
 const PersonnelDocumentsPage = lazy(() => import('./pages/panel/PersonnelDocumentsPage').then((m) => ({ default: m.PersonnelDocumentsPage })));
 const MyFilePage = lazy(() => import('./pages/staff/MyFilePage').then((m) => ({ default: m.MyFilePage })));
@@ -308,7 +309,8 @@ function Staff({ children }: { children: ReactNode }) {
 function OwnerOnly({ children }: { children: ReactNode }) {
   const access = useAccess();
   if (access.isPending) return <Loading />;
-  if (!access.data || !isOwner(access.data)) return <Navigate to="/panel" replace />;
+  if (!access.data) return <Navigate to="/panel" replace />;
+  if (!isOwner(access.data)) return <Denied need={{ permissions: [], ownerOnly: true }} />;
   return <>{children}</>;
 }
 
@@ -320,8 +322,8 @@ function RequirePermission({ permission, needsModule, children }: { permission: 
   const access = useAccess();
   if (access.isPending) return <Loading />;
   const module = needsModule && !moduleOn(access.data, needsModule) ? needsModule : moduleBlocking(access.data, permission);
-  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} />;
-  if (!can(access.data, permission)) return <Navigate to="/panel" replace />;
+  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} need={{ permissions: [permission], module }} />;
+  if (!can(access.data, permission)) return <Denied need={{ permissions: [permission], module: needsModule ?? null }} />;
   return <>{children}</>;
 }
 
@@ -334,11 +336,22 @@ function RequireAnyPermission({ anyOf, children }: { anyOf: readonly PermissionK
   if (access.isPending) return <Loading />;
   if (canAny(access.data, anyOf)) return <>{children}</>;
   const module = moduleBlocking(access.data, anyOf[0]);
-  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} />;
-  return <Navigate to="/panel" replace />;
+  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} need={{ permissions: [...anyOf], module }} />;
+  return <Denied need={{ permissions: [...anyOf] }} />;
 }
 
-function ModuleOff({ label, canManage }: { label: string; canManage: boolean }) {
+/**
+ * Yetkisiz sayfadan panele dönüş; hangi sayfanın neden açılmadığı adres
+ * durumunda taşınır. Panel bunu "Bu sayfayı neden göremiyorum?" kutusu
+ * olarak gösterir ve hesap sahibinden erişim istemeyi sunar (üstünlük
+ * turu, kabuk 80). Adres yine /panel olur: eski bağlantı davranışı aynı.
+ */
+function Denied({ need }: { need: { permissions: string[]; module?: string | null; ownerOnly?: boolean } }) {
+  const location = useLocation();
+  return <Navigate to="/panel" replace state={{ denied: { from: location.pathname, need } }} />;
+}
+
+function ModuleOff({ label, canManage, need }: { label: string; canManage: boolean; need?: { permissions: string[]; module?: string | null } }) {
   return (
     <Box sx={{ maxWidth: 560 }}>
       <Alert
@@ -347,6 +360,7 @@ function ModuleOff({ label, canManage }: { label: string; canManage: boolean }) 
       >
         {label} modülü bu hesapta kapalı.{' '}
         {canManage ? 'Ayarlar > Modüller sayfasından açabilirsiniz.' : 'Açılması için hesap sahibiyle görüşün.'}
+        {!canManage && need && <Suspense fallback={null}><AccessRequestButton need={need} /></Suspense>}
       </Alert>
     </Box>
   );

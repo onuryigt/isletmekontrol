@@ -214,7 +214,11 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                           API kredisi · {k.remainingRequests === null ? 'Sınırsız' : k.remainingRequests + ' istek kaldı'}
                         </Typography>}
                         {k.today.requests.toLocaleString('tr-TR')}
+                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString('tr-TR')}` : ''}
                         {k.today.rejected ? ` (${k.today.rejected} ret)` : ''}
+                        {k.dailyLimit && dailyCapReached(k) && (
+                          <Typography variant="caption" color="error" display="block">Günlük tavan doldu; gece yarısı açılır</Typography>
+                        )}
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {k.archivedAt ? (
@@ -299,7 +303,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
             </Table>
             </TableContainer>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-              Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve
+              Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, DAILY_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve
               yerel ajan için ayrıntılı kılavuz Kasa bağlantı merkezinin olay günlüğündedir.
             </Typography>
           </SectionCard>
@@ -341,6 +345,39 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
   );
 }
 
+/** Sunucudaki üst sınırla aynı (API_DAILY_LIMIT_MAX). */
+export const DAILY_LIMIT_MAX = 10_000_000;
+
+/** Boş: tavan yok (null); geçersiz: 'invalid'; yoksa sayı. */
+export function parseDailyLimit(raw: string): number | null | 'invalid' {
+  const t = raw.trim().replace(/[.\s]/g, '');
+  if (!t) return null;
+  if (!/^\d+$/.test(t)) return 'invalid';
+  const n = Number(t);
+  return n >= 1 && n <= DAILY_LIMIT_MAX ? n : 'invalid';
+}
+
+/** Bugünkü kabul edilen istek tavana ulaştı mı (sunucu da reddi böyle sayar). */
+export function dailyCapReached(k: Pick<DataApiKey, 'dailyLimit' | 'today'>): boolean {
+  return !!k.dailyLimit && k.today.requests - k.today.rejected >= k.dailyLimit;
+}
+
+function DailyLimitField({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const bad = parseDailyLimit(value) === 'invalid';
+  return (
+    <TextField
+      label="Günlük istek tavanı (isteğe bağlı)"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      inputProps={{ inputMode: 'numeric', maxLength: 12 }}
+      error={bad}
+      helperText={bad
+        ? `1 ile ${DAILY_LIMIT_MAX.toLocaleString('tr-TR')} arasında bir sayı yazın.`
+        : 'Gün içinde (İstanbul saati) bu sayıya ulaşan anahtar gece yarısına kadar 429 DAILY_LIMIT yanıtı alır. Boş bırakılırsa tavan yok.'}
+    />
+  );
+}
+
 function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k: CreatedApiKey): void }) {
   const branches = useBranches();
   const open = (branches.data ?? []).filter((b) => !b.archivedAt);
@@ -351,6 +388,8 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   const allBranches = scope !== 'POS_READ' && all;
   const [picked, setPicked] = useState<string[]>([]);
   const [expires, setExpires] = useState('');
+  const [limit, setLimit] = useState('');
+  const limitValue = parseDailyLimit(limit);
   const create = useAccountMutation<void, CreatedApiKey>(
     (a) =>
       a.post('/api-access/keys', {
@@ -359,10 +398,11 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
         scope,
         branchIds: allBranches ? [] : picked,
         ...(expires ? { expiresAt: dayEdge(expires, 'end') } : {}),
+        ...(typeof limitValue === 'number' ? { dailyLimit: limitValue } : {}),
       }),
     KEY_QUERIES,
   );
-  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0);
+  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid';
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Anahtar oluştur</DialogTitle>
@@ -404,6 +444,7 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
             InputLabelProps={{ shrink: true }}
             helperText="Bu günün sonunda anahtar kendiliğinden çalışmaz olur."
           />
+          <DailyLimitField value={limit} onChange={setLimit} />
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -454,7 +495,17 @@ function CreatedKeyDialog({ created, onClose }: { created: CreatedApiKey; onClos
 function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): void }) {
   const [name, setName] = useState(apiKey.name);
   const [note, setNote] = useState(apiKey.note ?? '');
-  const save = useAccountMutation<void>((a) => a.patch(`/api-access/keys/${apiKey.id}`, { name: name.trim(), note: note.trim() || null }), KEY_QUERIES);
+  const [limit, setLimit] = useState(apiKey.dailyLimit ? String(apiKey.dailyLimit) : '');
+  const limitValue = parseDailyLimit(limit);
+  const save = useAccountMutation<void>(
+    (a) =>
+      a.patch(`/api-access/keys/${apiKey.id}`, {
+        name: name.trim(),
+        note: note.trim() || null,
+        ...(limitValue !== 'invalid' && limitValue !== (apiKey.dailyLimit ?? null) ? { dailyLimit: limitValue } : {}),
+      }),
+    KEY_QUERIES,
+  );
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>Anahtarı düzenle</DialogTitle>
@@ -463,6 +514,7 @@ function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): voi
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
           <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
+          <DailyLimitField value={limit} onChange={setLimit} />
           <Typography variant="body2" color="text.secondary">
             Yetki, şubeler ve son kullanma tarihi sonradan değişmez; gerekirse yeni bir anahtar oluşturup bunu iptal edin.
           </Typography>
@@ -470,7 +522,7 @@ function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): voi
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" disabled={name.trim().length < 2 || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={name.trim().length < 2 || limitValue === 'invalid' || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           Kaydet
         </Button>
       </DialogActions>

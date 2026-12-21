@@ -171,6 +171,10 @@ export class StockOutDto {
 /** P1: panelden tükendi işaretle / kaldır (şube seçilerek). */
 export class PanelStockOutDto extends StockOutDto {
   @IsUUID() branchId!: string;
+  /** M20: işaret bu saatte kendiliğinden kalkar ("SS:DD", şube saatiyle). Boş ya da null: elle açılana dek. */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(5, 5) reopenTime?: string | null;
+  /** M20: true ise saat yarının saatidir; değilse bugünün. */
+  @IsOptional() @IsBoolean() reopenTomorrow?: boolean;
 }
 
 /** P1: tükendi panosu (bütün katalog ve işaretler) ya da işletme özeti. */

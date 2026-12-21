@@ -124,7 +124,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import { activeItem, pushRecent } from '../../lib/navMenu';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
@@ -592,6 +592,9 @@ function ApprovalsBadge() {
   return total > 0 ? <Badge badgeContent={total} color="error" aria-label={t('{n} onay bekliyor', { n: total })} sx={{ mr: 1.5 }} /> : null;
 }
 
+/** "Bu sayfayı neden göremiyorum?" kutusu (üstünlük turu); döngüsel içe aktarmayı önlemek için tembel. */
+const DeniedNotice = lazy(() => import('./access/NoAccess').then((m) => ({ default: m.DeniedNotice })));
+
 export function PanelLayout() {
   const { pathname } = useLocation();
   const pos = pathname.startsWith('/panel/satis-ekrani/') || pathname === '/panel/sadakat/kasa';
@@ -837,6 +840,11 @@ function PanelShell({ pos }: { pos: boolean }) {
           }),
         }}>
           {location.pathname === AI_PATH && can(access, 'AI_USE') && <ConversationEstimate />}
+          {(location.state as { denied?: unknown } | null)?.denied != null && (
+            <Suspense fallback={null}>
+              <DeniedNotice />
+            </Suspense>
+          )}
           <TwoFactorRequiredNotice access={access} pathname={location.pathname} />
           <Suspense fallback={<Loading />}>
             <Outlet />

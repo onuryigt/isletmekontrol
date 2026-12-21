@@ -26,9 +26,9 @@ const item = (over: Partial<NotificationItem>): NotificationItem => ({
 });
 
 const ITEMS = [
-  item({ id: N1, title: 'Görev tamamlandı' }),
-  item({ id: N2, title: 'İzin talebi', kind: 'LEAVE_REQUESTED', read: false }),
-  item({ id: N3, title: 'Yeni kişi katıldı', kind: 'INVITATION_ACCEPTED', read: true }),
+  item({ id: N1, title: 'Görev tamamlandı', mutable: true }),
+  item({ id: N2, title: 'İzin talebi', kind: 'LEAVE_REQUESTED', read: false, mutable: true }),
+  item({ id: N3, title: 'Yeni kişi katıldı', kind: 'INVITATION_ACCEPTED', read: true, mutable: false }),
 ];
 
 function mount(extra: Record<string, Route> = {}) {
@@ -161,6 +161,25 @@ describe('bildirimler sayfası', () => {
     await user.click(bells[0]);
     const link = await screen.findByRole('link', { name: 'Tümünü gör' });
     expect(link).toHaveAttribute('href', '/panel/bildirimler');
+  });
+
+  it('bildirimin türünü süreli sessize alır, geri alınabilir; hesap bildiriminde seçenek yok', async () => {
+    const user = userEvent.setup();
+    const prefs = { categories: [], devices: 0, pushEnabled: false, emailEnabled: false, quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: 'Europe/Istanbul', mode: 'DIGEST' } };
+    const api = mount({
+      'POST /notifications/mute-kind': { ...prefs, mutedKinds: [{ kind: 'TASK_COMPLETED', until: '2026-12-27T09:00:00Z', sample: 'Görev tamamlandı' }] },
+      'POST /notifications/unmute-kind': { ...prefs, mutedKinds: [] },
+    });
+    expect(await screen.findByRole('button', { name: 'Bu türü sessize al: Görev tamamlandı' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bu türü sessize al: Yeni kişi katıldı' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Bu türü sessize al: Görev tamamlandı' }));
+    await user.click(await screen.findByRole('menuitem', { name: '1 hafta sessize al' }));
+    await waitFor(() => expect(api.find('POST', '/notifications/mute-kind')).toHaveLength(1));
+    expect(api.find('POST', '/notifications/mute-kind')[0].body).toEqual({ kind: 'TASK_COMPLETED', days: 7 });
+    expect(await screen.findByText(/1 hafta boyunca gelmeyecek/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(api.find('POST', '/notifications/unmute-kind')[0]?.body).toEqual({ kind: 'TASK_COMPLETED' }));
+    await waitFor(() => expect(screen.queryByText(/1 hafta boyunca gelmeyecek/)).not.toBeInTheDocument());
   });
 
   it('onay metinleri', () => {

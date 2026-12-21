@@ -21,7 +21,7 @@ import {
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
 import { NotificationsService } from './notifications.service';
-import { CATEGORY_CODES } from './preferences';
+import { CATEGORY_CODES, MUTE_DAYS } from './preferences';
 import { QUIET_MODES, QuietModeCode } from './quiet';
 
 export class NotificationQueryDto {
@@ -128,6 +128,51 @@ export class SetPreferencesDto {
   quietHours?: QuietHoursDto;
 }
 
+export class MuteKindDto {
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/, { message: 'Geçersiz bildirim türü.' })
+  kind!: string;
+
+  /** Gün sayısı; verilmezse ya da null ise süresiz. */
+  @IsOptional()
+  @IsIn(MUTE_DAYS)
+  days?: number | null;
+}
+
+export class AccessNeedDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/, { each: true })
+  permissions!: string[];
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/)
+  module?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  ownerOnly?: boolean;
+}
+
+export class AccessRequestDto extends AccessNeedDto {
+  /** Açılmak istenen panel adresi. */
+  @IsString()
+  @MaxLength(200)
+  @Matches(/^\/panel(\/[\w\-./]*)?$/, { message: 'Geçersiz sayfa adresi.' })
+  path!: string;
+
+  @IsString()
+  @MaxLength(120)
+  label!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string | null;
+}
+
 export class BranchQuietHoursDto {
   @IsBoolean()
   enabled!: boolean;
@@ -174,6 +219,37 @@ export class NotificationsController {
   @Put('preferences')
   setPreferences(@CurrentAccess() access: Access, @Body() body: SetPreferencesDto) {
     return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours });
+  }
+
+  /** "Bu sayfayı neden göremiyorum?" (izin gerekmez: kişi kendi eksiğini görür). */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('access-explain')
+  accessExplain(@CurrentAccess() access: Access, @Body() body: AccessNeedDto) {
+    return this.service.explainAccess(access, body);
+  }
+
+  /** Hesap sahibine erişim isteği gönder. */
+  @HttpCode(200)
+  @Post('access-request')
+  accessRequest(@CurrentAccess() access: Access, @Body() body: AccessRequestDto) {
+    return this.service.requestAccess(access, body);
+  }
+
+  /** Bir bildirim türünü sessize al (bildirim satırındaki "Bu türü sessize al"). */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('mute-kind')
+  muteKind(@CurrentAccess() access: Access, @Body() body: MuteKindDto) {
+    return this.service.setKindMute(access, body.kind, { days: body.days ?? null });
+  }
+
+  /** Türün sessizini kaldır. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('unmute-kind')
+  unmuteKind(@CurrentAccess() access: Access, @Body() body: MuteKindDto) {
+    return this.service.setKindMute(access, body.kind, 'unmute');
   }
 
   /** Şubenin sessiz saatleri: bu şubeyle ilgili bildirimler o saatlerde telefona ve e-postaya gitmez. */

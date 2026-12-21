@@ -39,6 +39,7 @@ import { getModule, isModuleKey, MODULES, ModuleKey, normalizeModuleSelection } 
 import { walletLock } from '../ai/ai-ledger';
 import { creditPeriod } from '../ai/credits';
 import { findPack, packTotals } from '../ai/credit-packs';
+import { nextInvoicePreview } from './next-invoice';
 import { addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
 
 const DAY = 86_400_000;
@@ -246,6 +247,22 @@ export class BillingService {
         },
         renewal,
         renewalError,
+        /** Sonraki fatura: yenileme kalemleri, bekleyen değişiklikler, önceki ödemeye göre fark, dönemdeki tek seferlik ödemeler. */
+        nextInvoice:
+          renewal && subscription
+            ? nextInvoicePreview(
+                renewal,
+                {
+                  branchLimit: subscription.branchLimit,
+                  period: subscription.period,
+                  modules: storedModules(subscription.modules),
+                  currentPeriodStart: subscription.currentPeriodStart,
+                  currentPeriodEnd: subscription.currentPeriodEnd,
+                },
+                payments,
+                (key) => getModule(key)?.label ?? key,
+              )
+            : null,
         branches: { active: activeBranches, limit: branchLimit },
         profile,
         payments: payments.map((p) => ({

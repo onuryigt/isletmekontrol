@@ -301,6 +301,29 @@ describe("veri API'si", () => {
     expect(r.rows[0].n).toBe(1);
   });
 
+  it('anahtarın günlük tavanı dolunca 429 DAILY_LIMIT; tavan kaldırılınca açılır, değişiklik denetim kaydına düşer', async () => {
+    const k = await api(A).post('/api-access/keys').send({ name: 'Tavanlı', scope: 'READ', dailyLimit: 2 }).expect(201);
+    await api(A).post('/api-access/keys').send({ name: 'Bozuk', scope: 'READ', dailyLimit: 0 }).expect(400);
+    await v1(k.body.key, 'get', '/me').expect(200);
+    await flush();
+    await v1(k.body.key, 'get', '/me').expect(200);
+    await flush();
+    const res = await v1(k.body.key, 'get', '/me').expect(429);
+    expect(res.body.code).toBe('DAILY_LIMIT');
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    await flush();
+    // Ret tavanı tüketmez: sayaçta 2 kabul, 1 ret.
+    const listed = (await api(A).get('/api-access/keys').expect(200)).body.keys.find((x: any) => x.id === k.body.id);
+    expect(listed).toMatchObject({ dailyLimit: 2, today: { requests: 3, rejected: 1 } });
+    await api(A).patch(`/api-access/keys/${k.body.id}`).send({ dailyLimit: null }).expect(200);
+    await v1(k.body.key, 'get', '/me').expect(200);
+    await api(A).patch(`/api-access/keys/${k.body.id}`).send({ dailyLimit: 10 }).expect(200);
+    const log = await db.query("SELECT meta FROM audit_logs WHERE entity_id = $1 AND action = 'api.key_updated' ORDER BY created_at DESC LIMIT 1", [k.body.id]);
+    expect(log.rows[0].meta.dailyLimit).toEqual({ from: null, to: 10 });
+    // Sonraki testlerin anahtar sayımlarını bozmasın.
+    await db.query('DELETE FROM api_keys WHERE id = $1', [k.body.id]);
+  });
+
   it('süresi dolan ve iptal edilen anahtar reddedilir; iptal edilenler arşivlenir ve geri alınır', async () => {
     const exp = await api(A).post('/api-access/keys').send({ name: 'Geçici', scope: 'READ' }).expect(201);
     await db.query("UPDATE api_keys SET expires_at = now() - interval '1 minute' WHERE id = $1", [exp.body.id]);

@@ -7,6 +7,10 @@
  * "Düzenleme kipi"nde seçili kategorinin kutucukları sürüklenerek ya da
  * klavyeyle (tutamakta Boşluk, oklar, Boşluk) sıralanır; "+ Ürün" ve
  * "+ Alt kategori" kutucukları vardır. Kip tercihi hatırlanır.
+ *
+ * M1 (üstünlük turu): görünüm kipinde sunucunun o şubenin kasasına gönderdiği
+ * paket gösterilir (kanal seçilerek): şube ve kanal fiyatı, yayınlanmış fiyat
+ * versiyonu, tükendi işaretleri, günlük sınır ve set kuralları kasadakiyle aynı.
  */
 import { useArchiveConfirm } from './CatalogSettings';
 import AddIcon from '@mui/icons-material/Add';
@@ -24,7 +28,8 @@ import { readCatalogPref, useCatalogPrefKey, writeCatalogPref } from '../../../l
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { parentChoices } from '../../../lib/posCatalog';
 import { ancestors, categoryPath } from '../../../lib/menuTree';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
+import { PREVIEW_CHANNELS, type PreviewChannel, type PreviewPackage } from '../../../lib/posMenuUstun';
 import { ErrorAlert } from '../../../components/common';
 import { RowMenu, useArchiveUndo } from './CatalogD1b';
 import { ALL, CatalogPane, catalogNav, CategoryRail, filterItems, imageSrc, SubcategoryChips } from '../../pos/CatalogPane';
@@ -110,13 +115,17 @@ export function PosPreviewTab({
   const prefKey = useCatalogPrefKey();
   const [editMode, setEditMode] = useState(() => canEdit && !!readCatalogPref(prefKey).editPreview);
   const searchRef = useRef<HTMLInputElement>(null);
-  const pkg = useMemo(() => previewPackage(menu, branchId || undefined), [menu, branchId]);
+  const [channel, setChannel] = useState<PreviewChannel>('TAKEAWAY');
+  const editing = canEdit && editMode;
+  // M1: görünüm kipinde kasanın gerçek paketi; düzenleme kipinde (sıralama, ekleme) panel kataloğu.
+  const live = useAccountQuery<PreviewPackage>('pos-menu', `/pos/menu/preview?branchId=${encodeURIComponent(branchId)}&channel=${channel}`, !!branchId && !editing, ['preview', branchId, channel]);
+  const local = useMemo(() => previewPackage(menu, branchId || undefined), [menu, branchId]);
+  const pkg = !editing && live.data ? live.data : local;
   const nav = useMemo(() => catalogNav(pkg.categories), [pkg]);
   const names = useMemo(() => new Map(pkg.categories.map((c) => [c.id, c.name])), [pkg]);
   const visible = useMemo(() => filterItems(pkg.items, category, query, { sub, hidden: nav.hidden }), [pkg, category, query, sub, nav]);
   const hiddenCount = nav.hidden.size;
   const selected = menu.categories.find((c) => c.id === (sub ?? category) && !c.archived);
-  const editing = canEdit && editMode;
   const toggleEdit = (v: boolean) => {
     setQuery('');
     setEditMode(v);
@@ -143,8 +152,20 @@ export function PosPreviewTab({
             ))}
           </TextField>
         )}
-        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }}>
-          {pkg.items.length} ürün satışta{hiddenCount ? ` · ${hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)` : ''}
+        {!editing && (
+          <TextField select size="small" label="Kanal" value={channel} onChange={(e) => setChannel(e.target.value as PreviewChannel)} sx={{ minWidth: 160, flex: '0 0 auto' }} helperText="Kanal fiyatı uygulanır">
+            {PREVIEW_CHANNELS.map((c) => (
+              <MenuItem key={c.value} value={c.value}>
+                {c.label}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }} aria-live="polite">
+          {pkg.items.length} ürün satışta
+          {!editing && live.data?.soldOutCount ? ` · ${live.data.soldOutCount} ürün bu şubede tükendi` : ''}
+          {hiddenCount ? ` · ${hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)` : ''}
+          {!editing && live.isFetching ? ' · kasa paketi yükleniyor…' : ''}
         </Typography>
         {canEdit && <FormControlLabel control={<Switch checked={editMode} onChange={(e) => toggleEdit(e.target.checked)} />} label="Düzenleme kipi" />}
       </Stack>
@@ -189,7 +210,8 @@ export function PosPreviewTab({
         </Stack>
       )}
       {confirm.dialog}
-      <ErrorAlert error={move.error ?? copy.error ?? archive.error} />
+      <ErrorAlert error={move.error ?? copy.error ?? archive.error ?? (!editing ? live.error : null)} />
+      {!editing && live.error ? <Alert severity="info" sx={{ mb: 1 }}>Kasa paketi alınamadı; panel kataloğundan hesaplanan görünüm gösteriliyor (tükendi işaretleri ve kanal fiyatı yok).</Alert> : null}
       {pkg.items.length === 0 && !editing ? (
         <Alert severity="info">Bu şubede satışta ürün yok.{canEdit ? ' Düzenleme kipini açıp "+ Ürün" ile ekleyebilirsiniz.' : ''}</Alert>
       ) : (

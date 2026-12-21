@@ -160,6 +160,9 @@ export interface MenuCategory {
   showOnKiosk?: boolean;
   /** Varsayılan servis sırası (marş) 1–9; null: yok (üst kategoriden miras). */
   courseNo?: number | null;
+  /** M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD"). */
+  visibleFrom?: string | null;
+  visibleTo?: string | null;
 }
 
 /** D1b: kategori tipi. */
@@ -211,6 +214,8 @@ export interface PriceImportResult {
     oldTaxRateBp: number | null;
     newTaxRateBp: number | null;
     message: string | null;
+    /** M6: dosyanın şube sütunlarından gelen değişiklikler. */
+    branchChanges?: { branchId: string; branchName: string; oldPrice: number | null; newPrice: number | null; oldAvailable: boolean; newAvailable: boolean }[];
   }[];
   /** dryRun:false: uygulanan satır sayısı. */
   applied?: number;

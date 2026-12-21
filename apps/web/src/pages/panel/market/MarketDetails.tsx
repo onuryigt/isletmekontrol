@@ -6,6 +6,7 @@ import { ApiError } from '../../../api/client';
 import { ConfirmDialog, ErrorAlert } from '../../../components/common';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { MODULES_PATH } from '../../../lib/modules';
+import { pagesOpenedBy } from './modulePages';
 import { can } from '../../../lib/permissions';
 import { useAccess, useSession } from '../../../lib/session';
 import { branchLabel, enabledHere, installPath, labels, newer,
@@ -43,6 +44,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
   const [notice, setNotice] = useState('');
   const [stale, setStale] = useState(false);
   const integration = item.kind === 'integration';
+  const pages = integration ? [] : pagesOpenedBy(item.key, access);
   const module = (key: string) => catalog.modules.find(m => m.key === key);
   const keys = integration ? item.requires : [...item.requires, item.key];
   const missing = [...keys].reverse().find(key => !module(key)?.entitled);
@@ -127,6 +129,12 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
               </Typography>
             </Stack>
           ))}
+        </Box>}
+        {item.kind === 'module' && pages.length > 0 && <Box>
+          <Typography fontWeight={600}>Bu işletmede açtığı sayfalar</Typography>
+          <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+            {pages.map(p => <Typography component="li" variant="body2" key={p.to}>{p.group} › {p.label}</Typography>)}
+          </Box>
         </Box>}
         {item.prerequisites.length > 0 && <Box>
           <Typography fontWeight={600}>Hazırlık</Typography>

@@ -908,6 +908,10 @@ const dict: Dictionary = {
   'Zayi ve fire kayıtları': 'Schwund- und Verlustbuchungen',
   'Zorunlu': 'Pflichtfeld',
   'Zorunlu alan seçilmedi: {alanlar}.': 'Pflichtfeld nicht ausgewählt: {alanlar}.',
+  'Sessize alınan bildirim türleri': 'Stummgeschaltete Benachrichtigungstypen',
+  '{date} tarihine kadar sessiz': 'Stumm bis {date}',
+  'Süresiz sessiz': 'Unbefristet stumm',
+  'Sessizi kaldır': 'Stummschaltung aufheben',
   // u-merkez G10: giriş ikinci adımı
   'İki adımlı doğrulama': 'Zwei-Faktor-Bestätigung',
   'Yedek kodlarınızdan birini girin.': 'Geben Sie einen Ihrer Backup-Codes ein.',

@@ -40,6 +40,7 @@ import { financeQs } from '../../../lib/finance';
 import { fmtMoney } from '../../../lib/format';
 import { type MenuAdmin, type PriceImportResult, taxLabel } from '../../../lib/pos';
 import { categoryTree, localToIso, mappingProblem, mapPriceHeaders, PRICE_COLUMN_LABEL, type PriceColumn, type PriceImportRow, priceImportRows } from '../../../lib/posCatalog';
+import { branchCells, branchChangeText, mapBranchHeaders } from '../../../lib/posMenuUstun';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -82,6 +83,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
   const [applied, setApplied] = useState<number | null>(null);
   const [drafted, setDrafted] = useState<number | null>(null);
   const [mode, setMode] = useState<Mode>('price');
+  const [branchCols, setBranchCols] = useState<{ used: string[]; skipped: string[] }>({ used: [], skipped: [] });
 
   const run = useAccountMutation(
     (a, body: { dryRun: boolean; rows: PriceImportRow[]; priceReason?: string | null; effectiveFrom?: string | null }) => a.post<PriceImportResult>('/pos/menu/price-import', { businessId, ...body }),
@@ -116,9 +118,13 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
       if (table.length < 2) throw new SheetError('Dosyada başlık satırından sonra satır yok.');
       const m = mapPriceHeaders(table[0]);
       setMapping(m);
-      const problem = mappingProblem(m);
+      // M6: dışa aktarılan katalogdaki "<Şube> fiyatı (TL)" ve "<Şube> satışta" sütunları; yalnız yönetilen şubeler.
+      const allCols = mapBranchHeaders(table[0], menu.branches);
+      const cols = allCols.filter((c) => menu.branches.find((b) => b.id === c.branchId)?.editable);
+      setBranchCols({ used: cols.map((c) => c.name), skipped: allCols.filter((c) => !cols.includes(c)).map((c) => c.name) });
+      const problem = mappingProblem(m, cols.length);
       if (problem) throw new SheetError(problem);
-      const r = priceImportRows(table, m);
+      const r = priceImportRows(table, m).map((row) => (cols.length ? { ...row, branches: branchCells(table[row.row - 1], cols) } : row));
       if (!r.length) throw new SheetError('Dosyada dolu satır yok.');
       if (r.length > MAX_ROWS) throw new SheetError(`Dosyada ${r.length} satır var; bir seferde en çok ${MAX_ROWS} satır alınır.`);
       setRows(r);
@@ -182,7 +188,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
           1. Fiyat listesini indirin
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Excel dosyasında Katalog sayfası boş kategorilerle birlikte ağacı gösterir. Fiyatlar sayfasında Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın.
+          Excel dosyasında Katalog sayfası boş kategorilerle birlikte ağacı gösterir. Fiyatlar sayfasında Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın. "Kataloğu dışa aktar" dosyasını da buraya yükleyebilirsiniz: şube fiyatı ve "satışta" (Evet/Hayır) sütunları da okunur; boş şube fiyatı şubeye özel fiyatı kaldırır.
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
           <Autocomplete
@@ -253,6 +259,12 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
           {found.length > 0 && !readProblem && (
             <Typography variant="body2" color="text.secondary">
               Tanınan sütunlar: {found.map((k) => PRICE_COLUMN_LABEL[k]).join(', ')}
+              {branchCols.used.length > 0 && ` · şube sütunları: ${branchCols.used.join(', ')}`}
+            </Typography>
+          )}
+          {branchCols.skipped.length > 0 && !readProblem && (
+            <Typography variant="body2" color="text.secondary">
+              Yönetmediğiniz şubelerin sütunları atlandı: {branchCols.skipped.join(', ')}.
             </Typography>
           )}
           {applied !== null && (
@@ -310,7 +322,14 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                           {taxCell(r.oldTaxRateBp, r.newTaxRateBp)}
                         </TableCell>
-                        <TableCell>{r.message ?? (r.status === 'change' ? '' : STATUS_LABEL[r.status])}</TableCell>
+                        <TableCell>
+                          {r.message ?? (r.status === 'change' || r.branchChanges?.length ? '' : STATUS_LABEL[r.status])}
+                          {r.branchChanges?.map((b) => (
+                            <Typography key={b.branchId} variant="body2" component="div" sx={{ whiteSpace: 'nowrap' }}>
+                              {branchChangeText(b)}
+                            </Typography>
+                          ))}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
