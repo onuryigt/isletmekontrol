@@ -145,6 +145,12 @@ describe('muhasebe kapanışı sayfası', () => {
     expect(screen.getByText('Dengeli')).toBeInTheDocument();
     expect(screen.getByText(/etiketin hesap kodu yok/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'CSV' })).toBeEnabled();
+    // s-finans: program düzeni seçilince "denenmedi" notu korunur; genel düzende yok.
+    expect(screen.queryByTestId('duzen-denenmedi')).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Dosya düzeni' }));
+    await user.click(await screen.findByRole('option', { name: /Luca/ }));
+    expect(await screen.findByTestId('duzen-denenmedi')).toHaveTextContent(/Denenmedi.*Luca/);
   });
 
   it('demirbaş sekmesi boşken yönlendirir ve faturadan açma düğmesini gösterir', async () => {
