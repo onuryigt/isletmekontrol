@@ -902,6 +902,10 @@ const dict: Dictionary = {
   'Eğitim ihtiyaçları': 'احتياجات التدريب',
   'Eğitim ihtiyaçları ve şube özeti': 'احتياجات التدريب وملخص الفروع',
   'Yüz yüze oturum: davet, yoklama, sertifika': 'جلسة حضورية: دعوة، حضور، شهادة',
+  'Sessize alınan bildirim türleri': 'أنواع الإشعارات المكتومة',
+  '{date} tarihine kadar sessiz': 'مكتوم حتى {date}',
+  'Süresiz sessiz': 'مكتوم بلا حد',
+  'Sessizi kaldır': 'إلغاء الكتم',
 };
 
 export default dict;
