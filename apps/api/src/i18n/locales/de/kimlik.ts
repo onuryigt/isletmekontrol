@@ -81,6 +81,7 @@ const sozluk: Record<string, string> = {
   "Bu değişikliği siz yapmadıysanız hemen parolanızı sıfırlayın ve hesap sahibinize ya da destek ekibine haber verin.": "Wenn Sie diese Änderung nicht vorgenommen haben, setzen Sie sofort Ihr Passwort zurück und informieren Sie Ihren Kontoinhaber oder das Supportteam.",
   "Bu dönemde ödenecek prim yok.": "In diesem Zeitraum sind keine Prämien auszuzahlen.",
   "Bu e-posta adresi bu arada başka bir kullanıcıya kaydedildi. Başka bir adres deneyin.": "Diese E-Mail-Adresse wurde inzwischen für einen anderen Benutzer registriert. Versuchen Sie eine andere Adresse.",
+  "Bu e-posta adresi için yanıt bekleyen bir davet var.": "Für diese E-Mail-Adresse gibt es bereits eine Einladung, die noch nicht beantwortet wurde.",
   "Bu e-posta adresiyle kayıtlı başka bir kullanıcı var.": "Es gibt bereits einen anderen Benutzer mit dieser E-Mail-Adresse.",
   "Bu e-posta hesabınızın güvenliği için otomatik gönderildi.": "Diese E-Mail wurde zur Sicherheit Ihres Kontos automatisch gesendet.",
   "Bu e-posta otomatik gönderildi; yanıtlamanıza gerek yok.": "Diese E-Mail wurde automatisch gesendet; Sie müssen nicht darauf antworten.",

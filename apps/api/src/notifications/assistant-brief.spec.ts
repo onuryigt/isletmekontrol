@@ -23,6 +23,33 @@ describe('Kanıtlı günlük şube özeti', () => {
     expect(briefUpdate({ ...input, enabled: false }, [], pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
   });
 
+  it('hiç seçilmemiş özet ile şubesine şu an ulaşılamayan özeti ayırır, şubeyi ele vermez', () => {
+    expect(briefView(null, [branch]).assistantBriefPaused).toBe(false);
+    expect(briefView({ ...pref, assistantBriefBranchId: null }, [branch]).assistantBriefPaused).toBe(false);
+    expect(briefView(pref, [branch])).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: true, branchId: 'b' } });
+    const other = { ...branch, id: 'c', name: 'Başka' };
+    expect(briefView(pref, [other])).toEqual({
+      assistantBriefBranches: [other], assistantBriefPaused: true, assistantBriefNextAt: null,
+      assistantBrief: { enabled: false, branchId: null, sendHour: 9, risksOnly: false },
+    });
+  });
+
+  it('duraklamış seçimi yalnız diğer alanlar kaydedilince korur, açık kapatmada ve yeni seçimde bırakır', () => {
+    const other = { ...branch, id: 'c' };
+    const off = { enabled: false, sendHour: 15, risksOnly: true };
+    const kept = { assistantBriefBranchId: 'b', assistantBriefHour: 15, assistantBriefRisksOnly: true, assistantBriefNextAt: pref.assistantBriefNextAt };
+    for (const input of [off, { ...off, branchId: null }]) {
+      expect(briefUpdate(input, [], pref, today)).toEqual(kept);
+      expect(briefUpdate(input, [other], pref, today)).toEqual(kept);
+      // Şubeye ulaşılıyorsa kapatma eskisi gibi seçimi siler.
+      expect(briefUpdate(input, [branch], pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
+      expect(briefUpdate(input, [], null, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
+    }
+    // Ekran açıkken modül kapandı: kişi etkin gördüğü özeti şubesiyle birlikte kapatır.
+    expect(briefUpdate({ ...off, branchId: 'b' }, [], pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
+    expect(briefUpdate({ ...off, enabled: true, branchId: 'c' }, [other], pref, today)).toMatchObject({ assistantBriefBranchId: 'c' });
+  });
+
   it('asistan ve satış izinlerinin kesişiminde kalan şubeleri döndürür', async () => {
     const access = new Access({
       accountId: 'a', userId: 'u', membershipId: 'm', roleId: 'r', isOwner: false,

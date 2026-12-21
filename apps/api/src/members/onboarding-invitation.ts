@@ -37,12 +37,22 @@ export async function checkOnboardingInvitation(
     where: { businessId: business.id, archivedAt: null }, orderBy: { createdAt: 'asc' }, select: { id: true },
   });
   if (branch?.id !== dto.units[0].branchId) throw new ForbiddenException('Yetkiniz dışındaki bir birime davet gönderemezsiniz.');
+}
 
-  // Birden fazla sekme veya kayıp yanıt aynı kişi için iki davete yol açmasın.
-  // Süresi dolan davet kullanılamaz; yenisini engellemez.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'team-invite:' + access.accountId + ':' + dto.email}, 0))`;
-  const existing = await tx.invitation.findFirst({
-    where: { accountId: access.accountId, email: dto.email, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true },
-  });
-  if (existing) throw new ConflictException({ code: 'INVITATION_PENDING', message: 'Bu kişi zaten hesapta.' });
+/** Aynı adrese giden davetleri sıraya koyar. Birden fazla sekme veya kayıp
+ * yanıt aynı kişi için iki davete yol açmasın. Adres küçük harfle saklanır. */
+export async function lockInvitee(tx: Tx, accountId: string, email: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'team-invite:' + accountId + ':' + email}, 0))`;
+}
+
+/** Süresi dolan, iptal veya kabul edilen davet yenisini engellemez. Önce `lockInvitee` çağrılır. */
+export async function hasPendingInvitation(tx: Tx, accountId: string, email: string, now = new Date()) {
+  return !!(await tx.invitation.findFirst({
+    where: { accountId, email, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } }, select: { id: true },
+  }));
+}
+
+/** Davet eden, bekleyen daveti yönetemiyor olabilir: rolü, birimi veya kimin gönderdiği söylenmez. */
+export function invitationPending() {
+  return new ConflictException({ statusCode: 409, code: 'INVITATION_PENDING', message: 'Bu e-posta adresi için yanıt bekleyen bir davet var.' });
 }

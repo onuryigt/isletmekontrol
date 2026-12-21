@@ -44,6 +44,8 @@ type BriefBranch = Awaited<ReturnType<typeof briefBranches>>[number];
 export function briefView(pref: BriefPref | null, branches: BriefBranch[]) {
   const branchId = branches.find(b => b.id === pref?.assistantBriefBranchId)?.id ?? null;
   return {
+    /** Kayıtlı bir şube var ama şu an ulaşılamıyor (modül, izin, arşiv, asistan ayarı). Hangi şube olduğu dönmez. */
+    assistantBriefPaused: !!pref?.assistantBriefBranchId && !branchId,
     assistantBriefBranches: branches,
     assistantBrief: {
       enabled: !!branchId, branchId,
@@ -54,10 +56,23 @@ export function briefView(pref: BriefPref | null, branches: BriefBranch[]) {
   };
 }
 
-/** İstemci başka bir şube, saat dilimi veya gönderim tarihi belirleyemez. */
+/**
+ * İstemci başka bir şube, saat dilimi veya gönderim tarihi belirleyemez.
+ * Duraklamış seçim istemciye kapalı ve şubesiz görünür; aynı değerlerle gelen
+ * kayıt yalnız saati ve tercihi değiştirir, seçimi silmez. Seçim yeni bir şube
+ * açılınca ya da kapatma isteği şubeyi de taşıyınca bırakılır.
+ */
 export function briefUpdate(input: BriefInput, branches: BriefBranch[], previous: BriefPref | null, now: Date) {
   const selected = input.enabled ? branches.find(b => b.id === input.branchId) : undefined;
   if (input.enabled && !selected) throw new BadRequestException('Asistan özeti için erişebildiğiniz bir şube seçin.');
+  if (previous && !input.enabled && !input.branchId && briefView(previous, branches).assistantBriefPaused) {
+    return {
+      assistantBriefBranchId: previous.assistantBriefBranchId,
+      assistantBriefHour: input.sendHour,
+      assistantBriefRisksOnly: input.risksOnly,
+      assistantBriefNextAt: previous.assistantBriefNextAt,
+    };
+  }
   return {
     assistantBriefBranchId: selected?.id ?? null,
     assistantBriefHour: input.sendHour,
