@@ -34,10 +34,13 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { DUE_BADGE, INVOICE_STATUS_BADGE, type InvoiceDetail, isMoneyKind, LEDGER_INVALIDATE, partyPath, qtyInput, useInvoice, useOpenInvoices } from '../../../lib/ledger';
 import { canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
+import { hasBranches } from '../../../lib/businessModel';
 import { useAccess } from '../../../lib/session';
 import { Documents, MoneyField } from './common';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
-import { type LedgerBranch, NUM, ReasonDialog, TagChips } from './ledgerCommon';
+import { InvoiceDisputePanel } from './PartyDisputesTab';
+import { DocumentPdfButton, type LedgerBranch, MoveBranchDialog, moveTargets, NUM, ReasonDialog, TagChips } from './ledgerCommon';
+import { type Cari2Fields, closingOf, discountOf } from './settlementDiscount';
 
 type Action = 'submit' | 'approve' | 'reject' | 'unapprove' | 'cancel' | 'delete';
 
@@ -48,6 +51,8 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, allocations: { invoiceId: string; amount: number }[]) => api.put(`/finance/invoices/${invoice.id}/allocations`, { allocations }), LEDGER_INVALIDATE);
   const total = Object.values(values).reduce((a, t) => a + (kurusOf(t) ?? 0), 0);
+  // cari2: eşlemenin sınırı, carinin hesabından kapanan tutardır (tutar + iskonto).
+  const closing = closingOf(invoice);
   const submit = () => {
     const allocations = [];
     for (const [invoiceId, text] of Object.entries(values)) {
@@ -56,7 +61,7 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
       if (amount === null) return setError('Tutarlardan biri geçersiz.');
       if (amount > 0) allocations.push({ invoiceId, amount });
     }
-    if (total > invoice.grandTotal) return setError('Ayrılan tutar belge tutarını aşamaz.');
+    if (total > closing) return setError('Ayrılan tutar belgenin kapattığı tutarı aşamaz.');
     setError(null);
     save.mutate(allocations, { onSuccess: onClose });
   };
@@ -79,8 +84,8 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
             <MoneyField label="Ayrılan" value={values[o.id] ?? ''} onChange={(v) => setValues((x) => ({ ...x, [o.id]: v }))} sx={{ width: 150 }} slotProps={{ htmlInput: { 'aria-label': `${o.documentNo} faturasına ayrılan tutar` } }} />
           </Stack>
         ))}
-        <Typography variant="body2" color={total > invoice.grandTotal ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
-          Belge tutarı {fmtMoney(invoice.grandTotal)} · ayrılan {fmtMoney(total)}
+        <Typography variant="body2" color={total > closing ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
+          {closing !== invoice.grandTotal ? `Kapanan tutar ${fmtMoney(closing)} (iskonto dahil)` : `Belge tutarı ${fmtMoney(invoice.grandTotal)}`} · ayrılan {fmtMoney(total)}
         </Typography>
         {error && (
           <Alert severity="error" sx={{ mt: 1 }}>
@@ -115,6 +120,8 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
   const [action, setAction] = useState<Action | null>(null);
   const [editing, setEditing] = useState(false);
   const [allocating, setAllocating] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const move = useAccountMutation((api, v: { branchId: string; reason: string }) => api.post(`/finance/invoices/${id}/move-branch`, v), LEDGER_INVALIDATE);
   const run = useAccountMutation((api, v: { action: Action; reason?: string }) => {
     if (v.action === 'delete') return api.delete(`/finance/invoices/${id}`);
     return api.post(`/finance/invoices/${id}/${v.action}`, v.reason ? { reason: v.reason } : {});
@@ -132,6 +139,11 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
     setAction(null);
   };
   const money = inv ? isMoneyKind(inv.kind) : false;
+  const extra = inv as (InvoiceDetail & Cari2Fields) | undefined;
+  const discount = extra ? discountOf(extra) : 0;
+  // cari2: şubeye taşıma tek şubeli işletmede gizlenir; hedef şube yoksa düğme çıkmaz.
+  const targets = inv && hasBranches(myAccess) ? moveTargets(branches, inv) : [];
+  const canMove = !!extra?.can.moveBranch && targets.length > 0;
   const title = inv ? `${inv.kindLabel} · ${inv.documentNo}` : 'Belge';
 
   return (
@@ -236,9 +248,16 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 {inv.rounding !== 0 && <Row k="Yuvarlama farkı" v={fmtMoney(inv.rounding)} />}
                 <Divider sx={{ my: 0.5 }} />
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography sx={{ fontWeight: 700 }}>{money ? 'Tutar' : 'Genel toplam'}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? 'Tahsil edilen' : 'Ödenen') : 'Genel toplam'}</Typography>
                   <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(inv.grandTotal)}</Typography>
                 </Stack>
+                {money && discount > 0 && (
+                  <>
+                    <Row k={inv.kind === 'COLLECTION' ? 'Verilen iskonto' : 'Alınan iskonto'} v={fmtMoney(discount)} />
+                    <Row k="Hesaptan kapanan" v={<strong>{fmtMoney(inv.grandTotal + discount)}</strong>} />
+                    {inv.kind === 'COLLECTION' && extra?.settlementDiscountCategoryName && <Row k="İskonto gider kategorisi" v={extra.settlementDiscountCategoryName} />}
+                  </>
+                )}
                 {inv.open !== null && (
                   <>
                     <Row k="Kapanan" v={fmtMoney(inv.paid ?? 0)} />
@@ -288,6 +307,8 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 </Box>
               )}
 
+              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && inv.partyId && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} />}
+
               <Documents ownerType="INVOICE" ownerId={inv.id} documents={inv.documents} canManage={inv.can.edit || inv.can.approve || inv.can.unapprove} />
 
               <Typography variant="caption" color="text.secondary">
@@ -315,6 +336,8 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           )}
           {inv?.can.unapprove && <Button onClick={() => setAction('unapprove')}>Onayı kaldır</Button>}
           {inv?.can.allocate && inv.status === 'APPROVED' && <Button onClick={() => setAllocating(true)}>Eşlemeyi düzenle</Button>}
+          {canMove && <Button onClick={() => setMoving(true)}>Şubeye taşı</Button>}
+          {inv && <DocumentPdfButton invoiceId={inv.id} documentNo={inv.documentNo} />}
           <Box sx={{ flex: 1 }} />
           <Button onClick={onClose}>Kapat</Button>
           {inv?.can.edit && <Button onClick={() => setEditing(true)}>Düzenle</Button>}
@@ -386,7 +409,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
             <ReasonDialog
               open
               title="Onay kaldırılsın mı?"
-              text={`Belge taslağa döner ve etkileri geri alınır: cari bakiyeden ${fmtMoney(inv.grandTotal)} düşülür${inv.expense ? ', gider kaydı kaldırılır' : ''}${inv.payments.length ? ', bu faturaya yapılan eşlemeler silinir' : ''}. Düzeltip yeniden onaylayabilirsiniz.`}
+              text={`Belge taslağa döner ve etkileri geri alınır: cari bakiyedeki ${fmtMoney(closingOf(extra ?? inv))} tutarındaki etkisi geri alınır${inv.expense ? ', gider kaydı kaldırılır' : ''}${inv.payments.length ? ', bu faturaya yapılan eşlemeler silinir' : ''}. Düzeltip yeniden onaylayabilirsiniz.`}
               confirmLabel="Onayı kaldır"
               danger
               busy={run.isPending}
@@ -410,6 +433,20 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           )}
           {editing && <InvoiceFormDialog key={inv.updatedAt} invoice={inv} branches={branches} onClose={() => setEditing(false)} />}
           {allocating && <AllocationsDialog invoice={inv} onClose={() => setAllocating(false)} />}
+          {moving && (
+            <MoveBranchDialog
+              branchName={inv.branchName}
+              targets={targets}
+              hasWarehouse={!!inv.stockWarehouseId}
+              busy={move.isPending}
+              error={move.error}
+              onConfirm={(v) => move.mutate(v, { onSuccess: () => setMoving(false) })}
+              onClose={() => {
+                move.reset();
+                setMoving(false);
+              }}
+            />
+          )}
         </>
       )}
     </>

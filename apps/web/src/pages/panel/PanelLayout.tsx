@@ -316,6 +316,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/faturalar', label: 'Faturalar', icon: <RequestQuoteIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/tedarikciler', label: 'Tedarikçiler', icon: <LocalShippingIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/musteri-isletmeler', label: 'Müşteri işletmeler', icon: <BusinessCenterIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/mutabakat', label: 'Cari mutabakat', icon: <FactCheckIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
       { to: EBELGE_PATHS.incoming, label: 'e-Belge', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS },
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
