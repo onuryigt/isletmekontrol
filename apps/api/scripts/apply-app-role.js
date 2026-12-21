@@ -111,6 +111,8 @@ async function applyAppRole(databaseUrl, role) {
       // Doğrudan yetki yazılamaz. Personel değişikliği yalnızca ADMIN denetimli fonksiyondan geçer.
       `GRANT EXECUTE ON FUNCTION platform_staff_list(), platform_staff_save(text, uuid, text, boolean) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION onboarding_ai_prices(), onboarding_ai_config(uuid) TO ${r}`,
+      // k4-sadakat (5): sürücü panelde mühürlü platform anahtarını okur.
+      `GRANT EXECUTE ON FUNCTION platform_ai_key_sealed() TO ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_ai_settings" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
