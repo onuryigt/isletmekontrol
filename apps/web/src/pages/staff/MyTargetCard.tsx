@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import type { MyBonusPlan } from '../../api/types';
 import { fmtMetric, fmtTl } from '../../lib/bonus';
 import { useMyBonus } from '../../lib/queries';
+import { currentLocale } from '../../i18n';
 
 /** Yenileme aralığı (ms). */
 export const LIVE_BONUS_MS = 60_000;
@@ -56,7 +57,7 @@ export function targetProgress(plan: MyBonusPlan): { pct: number; text: string }
   return { pct: Math.round(pct), text };
 }
 
-const clock = (d: Date) => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const clock = (d: Date) => d.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' });
 
 export function MyTargetCard() {
   const navigate = useNavigate();

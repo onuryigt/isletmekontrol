@@ -10,6 +10,7 @@ import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, financeQs } from './finance';
 import { LEDGER_INVALIDATE } from './ledger';
 import { useSession } from './session';
+import { currentLocale } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // İzinler ve yollar
@@ -35,7 +36,7 @@ export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: 'Türk liras�
 
 /** Döviz tutarı metni: 123456, USD → "1.234,56 USD"; TL'de fmtMoney kullanılır. */
 export function fmtFx(minor: number, currency: string): string {
-  return `${(minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  return `${(minor / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
 }
 
 /** Kur yazımı: "32,5" ya da "32.5" → 32.5; geçersizse null. */

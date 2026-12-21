@@ -1,7 +1,7 @@
 /** Belge ve sözleşme onayı (45. aşama): ekranların ortak yardımcıları. */
 import type { AckAudience, AckDocumentStatus, AckPersonState } from '../api/types';
 import type { Status } from '../components/ui';
-import { tx } from '../i18n';
+import { currentLocale, tx } from '../i18n';
 
 export const ACK_PANEL_PATH = '/panel/belge-onaylari';
 export const ACK_STAFF_PATH = '/m/belgelerim';
@@ -74,7 +74,7 @@ export function parseBody(text: string): BodyBlock[] {
 export function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
+  return `${(n / 1024 / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} MB`;
 }
 
 /** İçerik özetinin kısa gösterimi (tamamı kayıt dökümünde yer alır). */

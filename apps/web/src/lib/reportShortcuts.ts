@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { currentLocale } from '../i18n';
 
 export interface ReportShortcut {
   id: string;
@@ -89,7 +90,7 @@ export function freshnessLabel(generatedAt: string | undefined, now = new Date()
   if (!generatedAt) return null;
   const at = new Date(generatedAt);
   if (Number.isNaN(at.getTime())) return null;
-  const time = at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const time = at.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' });
   const sameDay = at.toDateString() === now.toDateString();
   return sameDay ? `Güncel · ${time}` : `Güncel · ${String(at.getDate()).padStart(2, '0')}.${String(at.getMonth() + 1).padStart(2, '0')} ${time}`;
 }

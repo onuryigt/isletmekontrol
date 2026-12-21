@@ -15,6 +15,7 @@ import { StatusBadge } from '../../components/ui';
 import { useAccountQuery } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { StaffShell } from './StaffShell';
+import { currentLocale } from '../../i18n';
 
 export const MY_SURVEY_PATH = '/m/anket';
 
@@ -143,7 +144,7 @@ export function MySurveyPage() {
               <CardContent>
                 <Typography variant="h6">{it.formName}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  {it.businessName} {it.branchName} · {new Date(`${it.day}T12:00:00Z`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}
+                  {it.businessName} {it.branchName} · {new Date(`${it.day}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', weekday: 'long' })}
                   {it.description ? ` · ${it.description}` : ''}
                 </Typography>
                 <SurveyForm item={it} />

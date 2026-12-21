@@ -4,6 +4,7 @@
  */
 import { addDays, dayKey, fmtDuration } from '../../lib/format';
 import { useAccountQuery } from '../../lib/queries';
+import { dateFormat } from '../../i18n';
 
 export interface WeeklySummary {
   weekStart: string;
@@ -43,8 +44,8 @@ export function localDay(day: string): Date {
   return new Date(y, m - 1, d);
 }
 
-const shortFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
-const weekdayFmt = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
+const shortFmt = { format: (d: Date | number) => dateFormat({ day: 'numeric', month: 'short' }).format(d) };
+const weekdayFmt = { format: (d: Date | number) => dateFormat({ weekday: 'short' }).format(d) };
 
 export const shortDay = (day: string) => shortFmt.format(localDay(day));
 export const weekdayOf = (day: string) => weekdayFmt.format(localDay(day));

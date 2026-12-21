@@ -12,8 +12,9 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { dailyLeft, type MyStaffPoints, spendable, STAFF_TX_TEXT, useMyStaffPoints } from '../../lib/posPayments';
 import { StaffShell } from './StaffShell';
+import { currentLocale } from '../../i18n';
 
-const pts = (n: number) => `${n.toLocaleString('tr-TR')} puan`;
+const pts = (n: number) => `${n.toLocaleString(currentLocale())} puan`;
 
 /** Hareket başlığı: alınan ürünler ya da hareket türü. */
 function txTitle(h: MyStaffPoints['transactions'][number]): string {
@@ -62,7 +63,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                 Kalan puan
               </Typography>
               <Typography component="dd" sx={{ m: 0, fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {Math.max(0, data.balance).toLocaleString('tr-TR')}
+                {Math.max(0, data.balance).toLocaleString(currentLocale())}
               </Typography>
             </Box>
             <Box>
@@ -70,10 +71,10 @@ function Body({ data }: { data: MyStaffPoints }) {
                 Bugünkü günlük puan
               </Typography>
               <Typography component="dd" sx={{ m: 0, fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {left.toLocaleString('tr-TR')}
+                {left.toLocaleString(currentLocale())}
                 <Box component="span" sx={{ fontSize: 14, fontWeight: 400, color: 'text.secondary' }}>
                   {' '}
-                  / {data.dailyPoints.toLocaleString('tr-TR')}
+                  / {data.dailyPoints.toLocaleString(currentLocale())}
                 </Box>
               </Typography>
             </Box>
@@ -115,7 +116,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                           {drink && !data.drinkUsed ? (data.freeItemLeft && data.freeItemLeft > 1 ? 'Bugün ' + data.freeItemLeft + ' adet ücretsiz' : 'Bugün bir adet ücretsiz') : pts(i.points)}
                           {drink && data.drinkUsed && ' · Günlük hak kullanıldı'}
                         </Typography>
-                        {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={`${missing.toLocaleString('tr-TR')} puan eksik`} /> : <Chip size="small" color="success" variant="outlined" label="Alabilirsiniz" />}
+                        {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={`${missing.toLocaleString(currentLocale())} puan eksik`} /> : <Chip size="small" color="success" variant="outlined" label="Alabilirsiniz" />}
                       </Stack>
                     </Stack>
                   </CardContent>
@@ -149,7 +150,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                 </Box>
                 <Typography variant="body2" fontWeight={600} color={h.points < 0 ? 'error.main' : 'success.main'} sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
                   {h.points > 0 ? '+' : ''}
-                  {h.points.toLocaleString('tr-TR')}
+                  {h.points.toLocaleString(currentLocale())}
                 </Typography>
               </Stack>
             ))}

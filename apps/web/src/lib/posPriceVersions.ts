@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { financeQs } from './finance';
 import { useSession } from './session';
 import type { Status } from '../components/ui';
+import { currentLocale } from '../i18n';
 
 export type VersionStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'FAILED' | 'DISCARDED';
 
@@ -134,7 +135,7 @@ export function versionTitle(v: Pick<PriceVersion, 'number' | 'name'>): string {
 export function pctText(pct: number | null): string {
   if (pct === null) return 'yeni';
   if (pct === 0) return '%0';
-  const abs = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  const abs = Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 });
   return `${pct > 0 ? '+' : '−'}%${abs}`;
 }
 

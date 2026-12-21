@@ -29,6 +29,7 @@ import { useAccountMutation, useAttendanceMe, useMyCounts } from '../../lib/quer
 import { Meter } from '../../components/ui';
 import { cashOutTotal, countProgress, missingText, recentCounts } from './myCountInsights';
 import { StaffShell } from './StaffShell';
+import { currentLocale } from '../../i18n';
 
 type Branch = MyCounts['branches'][number];
 
@@ -190,7 +191,7 @@ export function MyCountPage() {
                           </Button>
                           {cashOutTotal(d) > 0 && (
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                              Kasadan çıkan toplam: {cashOutTotal(d).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
+                              Kasadan çıkan toplam: {cashOutTotal(d).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
                             </Typography>
                           )}
                         </Box>

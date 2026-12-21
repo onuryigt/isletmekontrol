@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
+import { numberFormat } from '../i18n';
 
 export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 export type RequestFilter = RequestStatus | 'OPEN' | 'ALL';
@@ -367,7 +368,7 @@ export const WEEKDAYS: { n: number; short: string; label: string }[] = [
   { n: 7, short: 'Paz', label: 'Pazar' },
 ];
 
-const pctFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
+const pctFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n) };
 
 /** 0–1 oranı yüzde metni: 0.935 → "%93,5". */
 export const rateText = (r: number | null | undefined) => (r === null || r === undefined ? '–' : `%${pctFmt.format(r * 100)}`);

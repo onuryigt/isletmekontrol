@@ -11,6 +11,7 @@ import { financeQs } from './finance';
 import { fmtMoney } from './format';
 import { bpInput, bpOf, bpText, kurusInput, kurusOf, type OrderType, ORDER_TYPE_TEXT } from './posOps';
 import { useSession } from './session';
+import { dateFormat } from '../i18n';
 
 export const PROMO_KINDS = { CAMPAIGN: 'Kampanya', HAPPY_HOUR: 'Happy Hour', TIMED: 'Süreli indirim' };
 export type PromoKind = keyof typeof PROMO_KINDS;
@@ -611,7 +612,7 @@ const listNames = (ids: string[], names: Map<string, string>, max = 2): string =
   return n.length > max ? `${n.slice(0, max).join(', ')} +${n.length - max}` : n.join(', ');
 };
 
-const dayFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
+const dayFmt = { format: (d: Date | number) => dateFormat({ day: 'numeric', month: 'short' }).format(d) };
 
 /** Koşul satırı: "2 Burger → 1 İçecekler %50". */
 export function conditionText(c: PromoCondition, names: Map<string, string>): string {

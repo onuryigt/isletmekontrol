@@ -12,6 +12,7 @@ import { ApiError } from '../api/client';
 import { fmtMoney } from './format';
 import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
 import type { PosSettingsValues } from './posFloor';
+import { currentLocale } from '../i18n';
 
 // ---- Tipler (GET /pos/terminal/ops) ----
 
@@ -221,7 +222,7 @@ export function ticketDiscountBase(ticket: Pick<Ticket, 'lines' | 'promoTotal'>)
 }
 
 /** "%10", "%12,5" (on binde değerden). */
-export const percentText = (bp: number) => `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+export const percentText = (bp: number) => `%${(bp / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 })}`;
 
 /** İndirim etiketi: "-%10", "-₺15,00". */
 export function discountLabel(d: { type: DiscountType | string; value: number }): string {
@@ -399,7 +400,7 @@ export function opsErrorText(err: unknown): string {
       return typeof d.attemptsLeft === 'number' ? `Onay PIN'i hatalı. ${d.attemptsLeft} deneme hakkı kaldı.` : "Onay PIN'i hatalı.";
     case 'POS_PIN_LOCKED': {
       const until = typeof d.lockedUntil === 'string' ? new Date(d.lockedUntil) : null;
-      const at = until && !Number.isNaN(until.getTime()) ? ` ${until.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'e kadar` : '';
+      const at = until && !Number.isNaN(until.getTime()) ? ` ${until.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' })}'e kadar` : '';
       return `Çok fazla hatalı deneme: bu yöneticinin PIN'i${at} kilitli. Başka bir yönetici seçin.`;
     }
     case 'NOTE_REQUIRED':

@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { currentLocale } from '../i18n';
 
 export const REPORT_DELIVERY_PATH = '/panel/raporlar/dosyalar';
 export const REPORT_FILES_KEY = 'report-files';
@@ -52,8 +53,8 @@ export const FILE_STATUS: Record<ReportFileStatus, { label: string; color: 'defa
 export function fmtBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} KB`;
-  return `${(n / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
+  if (n < 1024 * 1024) return `${(n / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} KB`;
+  return `${(n / 1024 / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} MB`;
 }
 
 /** Dosya listesi; bekleyen ya da hazırlanan dosya varsa birkaç saniyede bir yenilenir. */

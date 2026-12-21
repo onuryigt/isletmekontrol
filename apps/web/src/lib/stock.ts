@@ -6,6 +6,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { numberFormat } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -411,8 +412,8 @@ export interface ImportResult {
 // Hesaplar ve biçimler
 // ---------------------------------------------------------------------------
 
-const qtyFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
-const costFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const qtyFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 4 }).format(n) };
+const costFmt = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n) };
 
 /** Miktar: "1.250,5". */
 export const fmtQty = (n: number) => qtyFmt.format(n);

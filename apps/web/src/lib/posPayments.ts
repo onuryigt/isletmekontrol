@@ -10,6 +10,7 @@ import { financeQs } from './finance';
 import { PAYMENT_KIND_LABEL, TERMINAL_TYPE_INFO } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
+import { currentLocale } from '../i18n';
 
 // ---- Ödeme türleri ve yöntem bayrakları ----
 
@@ -315,7 +316,7 @@ export function changeOutcomeText(p: ChangePreview): { severity: 'success' | 'in
 export function changeStockText(p: ChangePreview): string {
   if (!p.stock.saleDeduction) return 'Satıştan stok düşümü kapalı; stok değişmez.';
   const back = p.stock.fromRecipe ? `${p.from.name} reçetesinin düşümü geri alınır` : `${p.from.name} reçetesiz; geri alınacak düşüm yok`;
-  const out = p.stock.toRecipe ? `${p.to.name} reçetesi ${p.quantity.toLocaleString('tr-TR')} adet için düşülür` : `${p.to.name} reçetesiz; stok düşülmez`;
+  const out = p.stock.toRecipe ? `${p.to.name} reçetesi ${p.quantity.toLocaleString(currentLocale())} adet için düşülür` : `${p.to.name} reçetesiz; stok düşülmez`;
   return `${back}; ${out}. Düşüm fiş başına uzlaştırılır, çift düşüm olmaz.`;
 }
 
@@ -852,7 +853,7 @@ export function useReport(path: string, enabled: boolean) {
 
 /** "₺12,50" (kuruş). */
 export function moneyText(kurus: number): string {
-  return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(kurus / 100);
+  return new Intl.NumberFormat(currentLocale(), { style: 'currency', currency: 'TRY' }).format(kurus / 100);
 }
 
 /** TL girişi → kuruş (> 0); geçersizse null. */

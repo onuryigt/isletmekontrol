@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { fmtMoney } from './format';
 import { useSession } from './session';
+import { currentLocale, numberFormat } from '../i18n';
 
 /** Hesaba bağlı sorgu; süzgeç değişirken eski satırlar yerinde kalır (liste boşalıp dolmaz). */
 function useReportQuery<T>(name: string, path: string, enabled = true, keep = false) {
@@ -146,8 +147,8 @@ export interface DayRule {
 export const REPORTS_PATH = '/panel/satis-raporlari';
 export const SALES_REPORT_INVALIDATE = ['sales-report', 'sales-report-options', 'sales-report-groups', 'sales-day-rules'];
 
-const numFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
-const pctFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const numFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).format(n) };
+const pctFmt = { format: (n: number) => numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n) };
 
 export function fmtMinutes(minutes: number): string {
   const m = Math.round(minutes);
@@ -421,9 +422,9 @@ export function qtyImpactText(row: ReportRow): string | null {
   const before = row.qtyBefore7;
   const after = row.qtyAfter7;
   if (typeof before !== 'number' || typeof after !== 'number') return null;
-  const n = (v: number) => v.toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+  const n = (v: number) => v.toLocaleString(currentLocale(), { maximumFractionDigits: 3 });
   const pct = row.qtyChangePercent;
-  const pctText = typeof pct === 'number' ? ` (${pct >= 0 ? '+' : '−'}%${Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : '';
+  const pctText = typeof pct === 'number' ? ` (${pct >= 0 ? '+' : '−'}%${Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })})` : '';
   return `${n(before)} → ${n(after)} adet${pctText}${row.partial ? ' · sürüyor' : ''}`;
 }
 

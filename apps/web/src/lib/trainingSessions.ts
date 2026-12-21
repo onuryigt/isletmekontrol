@@ -3,6 +3,7 @@
  */
 import { useAccountMutation, useAccountQuery } from './queries';
 import { TRAINING_PATH } from './training';
+import { currentLocale } from '../i18n';
 
 export const SESSIONS_PATH = `${TRAINING_PATH}?sekme=oturumlar`;
 export const NEEDS_PATH = `${TRAINING_PATH}?sekme=ihtiyaclar`;
@@ -167,8 +168,8 @@ export const useSessionMutation = <TVars, TRes = unknown>(fn: Parameters<typeof 
 export function sessionWhen(s: { startsAt: string; endsAt: string }): string {
   const a = new Date(s.startsAt);
   const b = new Date(s.endsAt);
-  const d = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', weekday: 'short' }).format(a);
-  const t = (x: Date) => new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' }).format(x);
+  const d = new Intl.DateTimeFormat(currentLocale(), { day: 'numeric', month: 'long', weekday: 'short' }).format(a);
+  const t = (x: Date) => new Intl.DateTimeFormat(currentLocale(), { hour: '2-digit', minute: '2-digit' }).format(x);
   return `${d} ${t(a)}–${t(b)}`;
 }
 

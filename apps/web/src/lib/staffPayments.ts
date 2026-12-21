@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
 import { useSession } from './session';
+import { dateFormat } from '../i18n';
 
 export type StaffLedgerKind = 'ACCRUAL' | 'PAYMENT';
 export type StaffPaymentCategory = 'SALARY' | 'BONUS' | 'PENSION' | 'OVERTIME' | 'ADVANCE' | 'TRAVEL' | 'OTHER';
@@ -268,5 +269,5 @@ export function shiftMonth(month: string, n: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-const MONTH_FMT = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const MONTH_FMT = { format: (d: Date | number) => dateFormat({ month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d) };
 export const monthLabel = (month: string) => MONTH_FMT.format(new Date(`${month}-01T00:00:00Z`));

@@ -13,8 +13,9 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { MY_STAFF_POINTS_INVALIDATE, useStaffPurchase } from '../../lib/posPayments';
 import { useAccountMutation } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
+import { currentLocale } from '../../i18n';
 
-const pts = (n: number) => `${n.toLocaleString('tr-TR')} puan`;
+const pts = (n: number) => `${n.toLocaleString(currentLocale())} puan`;
 
 export function MyStaffPurchasePage() {
   const { token = '' } = useParams();
@@ -76,7 +77,7 @@ export function MyStaffPurchasePage() {
                   Gerekli puan
                 </Typography>
                 <Typography component="dd" sx={{ m: 0, fontSize: 22, fontWeight: 700 }}>
-                  {d.required.toLocaleString('tr-TR')}
+                  {d.required.toLocaleString(currentLocale())}
                 </Typography>
               </Box>
               <Box>
@@ -84,7 +85,7 @@ export function MyStaffPurchasePage() {
                   Mevcut puanınız
                 </Typography>
                 <Typography component="dd" sx={{ m: 0, fontSize: 22, fontWeight: 700 }}>
-                  {available.toLocaleString('tr-TR')}
+                  {available.toLocaleString(currentLocale())}
                 </Typography>
               </Box>
             </Box>

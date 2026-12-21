@@ -4,6 +4,7 @@
  */
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
+import { currentLocale } from '../i18n';
 
 export type WorkMode = 'FULL_TIME' | 'PART_TIME' | 'ON_CALL';
 export type LimitSource = 'PERSON' | 'ROLE' | 'BUSINESS';
@@ -147,7 +148,7 @@ export const useSuggestionRuns = (branchId: string | undefined, weekStart: strin
 export function fmtHours(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return '-';
   const h = minutes / 60;
-  return `${h.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} sa`;
+  return `${h.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} sa`;
 }
 
 /** Saat metnini (ör. "37,5") dakikaya çevirir; boşsa null, geçersizse NaN. */
@@ -160,7 +161,7 @@ export function hoursToMinutes(text: string): number | null {
 
 export function minutesToHoursText(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return '';
-  return (minutes / 60).toLocaleString('tr-TR', { maximumFractionDigits: 2, useGrouping: false });
+  return (minutes / 60).toLocaleString(currentLocale(), { maximumFractionDigits: 2, useGrouping: false });
 }
 
 /** Kişinin haftalık hedefi/sınırı için ızgaradaki kısa metin. */

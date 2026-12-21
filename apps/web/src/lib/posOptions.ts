@@ -10,6 +10,7 @@
  */
 import { lineTotal } from './pos';
 import type { ComponentPick, OptionPick, SaleItem, SaleOptionGroup, SalePackage, SaleSlot, TicketChildLine, TicketLine, UnitSelection } from './pos';
+import { t } from '../i18n';
 
 /** Seçenek kimliği → adet (tekrar kapalı grupta 1). */
 export type GroupPicks = Record<string, number>;
@@ -231,15 +232,15 @@ export interface GroupState {
 
 export function ruleBadge(min: number, max: number | null): string {
   if (min > 0) {
-    if (max === min) return `Zorunlu · ${min} seçin`;
+    if (max === min) return t('Zorunlu · {min} seçin', { min });
     if (max === null) return `Zorunlu · en az ${min}`;
-    return `Zorunlu · ${min}–${max} seçin`;
+    return t('Zorunlu · {min}–{max} seçin', { min, max });
   }
-  return max === null ? 'İsteğe bağlı' : `İsteğe bağlı · en çok ${max}`;
+  return max === null ? t('İsteğe bağlı') : t('İsteğe bağlı · en çok {max}', { max });
 }
 
 function missingText(name: string, min: number, n: number): string {
-  return min > 1 ? `${name}: ${min - n} seçim daha yapın` : `${name} seçilmeli`;
+  return min > 1 ? t('{name}: {deger} seçim daha yapın', { name, deger: min - n }) : t('{name} seçilmeli', { name });
 }
 
 export function groupState(group: SaleOptionGroup, picks: GroupPicks | undefined): GroupState {
@@ -254,8 +255,8 @@ export function groupState(group: SaleOptionGroup, picks: GroupPicks | undefined
     required: min > 0,
     satisfied,
     full: max !== null && n >= max,
-    badge: group.kind === 'PORTION' ? 'Zorunlu · 1 seçin' : ruleBadge(min, max),
-    message: n < min ? missingText(group.name, min, n) : max !== null && n > max ? `${group.name}: en çok ${max} seçim` : null,
+    badge: group.kind === 'PORTION' ? t('Zorunlu · 1 seçin') : ruleBadge(min, max),
+    message: n < min ? missingText(group.name, min, n) : max !== null && n > max ? t('{name}: en çok {max} seçim', { name: group.name, max }) : null,
   };
 }
 
@@ -277,7 +278,7 @@ export function validateOptions(groups: readonly SaleOptionGroup[], sel: OptionS
     }
     const s = groupState(g, sel[g.id]);
     states[g.id] = s;
-    if (!s.satisfied && !firstMissing) firstMissing = { groupId: g.id, message: s.message ?? `${g.name} seçilmeli` };
+    if (!s.satisfied && !firstMissing) firstMissing = { groupId: g.id, message: s.message ?? t('{name} seçilmeli', { name: g.name }) };
   }
   return { valid: !firstMissing, states, firstMissing };
 }
@@ -502,8 +503,8 @@ export function stepState(step: SetStep, sel: SetSelection, groups: GroupMap): S
   const max = slot.maxSelect;
   let message: string | null = null;
   let optionsMissing = false;
-  if (n < min) message = min > 1 ? `${step.title}: ${min - n} seçim daha yapın` : `${step.title} seçilmeli`;
-  else if (n > max) message = `${slot.name}: en çok ${max} seçim`;
+  if (n < min) message = min > 1 ? t('{title}: {deger} seçim daha yapın', { title: step.title, deger: min - n }) : t('{title} seçilmeli', { title: step.title });
+  else if (n > max) message = t('{name}: en çok {max} seçim', { name: slot.name, max });
   else
     for (const c of choices) {
       const v = validateOptions(componentGroups(slot, c.menuItemId, groups), c.options);
@@ -531,9 +532,9 @@ export function validateSet(item: Pick<SaleItem, 'slots'>, sel: SetSelection, gr
     states[step.key] = s;
     if (!s.satisfied && !firstMissing) firstMissing = { stepKey: step.key, message: s.message! };
   }
-  if (!item.slots.length) firstMissing = { stepKey: '', message: 'Bu menüde bölüm tanımlı değil.' };
+  if (!item.slots.length) firstMissing = { stepKey: '', message: t('Bu menüde bölüm tanımlı değil.') };
   if (!firstMissing && !Object.values(states).some((s) => s.count > 0)) {
-    firstMissing = { stepKey: Object.keys(states)[0], message: 'En az bir menü bileşeni seçin.' };
+    firstMissing = { stepKey: Object.keys(states)[0], message: t('En az bir menü bileşeni seçin.') };
   }
   return { valid: !firstMissing, states, firstMissing };
 }

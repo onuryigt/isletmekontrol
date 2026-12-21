@@ -4,6 +4,7 @@
  * kurallardır; süre sunucu saatine göre (`serverNow` farkı) hesaplanır.
  */
 import { POS_TIMER_COLORS } from '../design/tokens';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- Roller ve ayarlar (sunucu `pos/settings.ts`) ----
 
@@ -11,21 +12,21 @@ export const TERMINAL_ROLES = ['CASHIER', 'ORDER', 'CUSTOMER_DISPLAY', 'KDS', 'K
 export type TerminalRole = (typeof TERMINAL_ROLES)[number];
 
 export const ROLE_LABEL: Record<TerminalRole, string> = {
-  CASHIER: 'Kasa (sipariş ve ödeme)',
-  ORDER: 'Sipariş terminali (ödeme alamaz)',
-  CUSTOMER_DISPLAY: 'Müşteri ekranı',
-  KDS: 'Mutfak ekranı',
+  CASHIER: tx('Kasa (sipariş ve ödeme)'),
+  ORDER: tx('Sipariş terminali (ödeme alamaz)'),
+  CUSTOMER_DISPLAY: tx('Müşteri ekranı'),
+  KDS: tx('Mutfak ekranı'),
   KIOSK: 'Kiosk',
-  PRINT_BRIDGE: 'Yazdırma köprüsü',
+  PRINT_BRIDGE: tx('Yazdırma köprüsü'),
 };
 
 export const ROLE_HINT: Record<TerminalRole, string> = {
-  CASHIER: 'Sipariş alır, ödeme alır, masa ve hızlı satış yapar.',
-  ORDER: 'Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.',
-  CUSTOMER_DISPLAY: 'Müşteriye dönük ekranda canlı adisyon, ödeme ve slaytlar gösterilir.',
-  KDS: 'İstasyonun sipariş kartlarını ve hazırlık sürelerini gösterir.',
-  KIOSK: 'Müşterinin kendi siparişi. Şubede QR ve mobil menü ayarlarından etkinleştirilir.',
-  PRINT_BRIDGE: 'Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).',
+  CASHIER: tx('Sipariş alır, ödeme alır, masa ve hızlı satış yapar.'),
+  ORDER: tx('Garson ya da el terminali: sipariş alır, hesabı ister; ödeme kasada alınır.'),
+  CUSTOMER_DISPLAY: tx('Müşteriye dönük ekranda canlı adisyon, ödeme ve slaytlar gösterilir.'),
+  KDS: tx('İstasyonun sipariş kartlarını ve hazırlık sürelerini gösterir.'),
+  KIOSK: tx('Müşterinin kendi siparişi. Şubede QR ve mobil menü ayarlarından etkinleştirilir.'),
+  PRINT_BRIDGE: tx('Yazıcı ve ÖKC köprüsü olarak çalışan cihaz (POS-6/POS-9).'),
 };
 
 export const canSell = (role: TerminalRole) => role === 'CASHIER' || role === 'ORDER';
@@ -164,82 +165,82 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 
 /** Panelde ayar formu: başlık, açıklama, tür. Sıra ekrandaki sıradır. */
 export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' | 'Ödeme' }[] = [
-  { key: 'languages', label: 'Arayüz dilleri', hint: 'Etkin dilleri ve ilk açılış dilini seçin.', group: 'Akış' },
-  { key: 'selfServiceTable', label: 'Self Servis masası', hint: 'Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.', group: 'Masa' },
-  { key: 'tableSales', label: 'Masalı satış', group: 'Akış' },
-  { key: 'quickSales', label: 'Hızlı (masasız) satış', group: 'Akış' },
-  { key: 'deliveryShortcut', label: 'Paket servisi kasada göster', hint: 'Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.', group: 'Akış' },
-  { key: 'startPage', label: 'PIN sonrası açılış', group: 'Akış' },
-  { key: 'afterOrder', label: 'Masada "Kaydet" sonrası', group: 'Akış' },
-  { key: 'autoLockSec', label: 'Hareketsizlikte PIN ekranına dön', group: 'Akış' },
-  { key: 'askGuestCount', label: 'Masa açılışında kişi sayısı sor', group: 'Masa' },
-  { key: 'guestCountRequired', label: 'Kişi sayısı zorunlu', group: 'Masa' },
-  { key: 'askCustomerName', label: 'Masa açılışında müşteri adı sor', group: 'Masa' },
-  { key: 'multiTicket', label: 'Bir masada birden çok adisyon', group: 'Masa' },
-  { key: 'closeTableOnPay', label: 'Ödeme bitince masa boşalsın', hint: 'Kapalıysa masa "temizlenecek" olur; temizlendi diyene kadar boş görünmez.', group: 'Masa' },
-  { key: 'showOpenTickets', label: 'Açık adisyonlar listesini göster', group: 'Masa' },
-  { key: 'myTablesTab', label: '"Benim masalarım" sekmesi', hint: 'Giriş yapan personelin garsonu olduğu masalar.', group: 'Masa' },
-  { key: 'showWaiterOnCard', label: 'Masa kartında garson adı', group: 'Masa' },
-  { key: 'colorRules', label: 'Renk zamanlayıcısı', hint: 'Masada geçen süreye göre kart rengi (son siparişten ya da açılıştan, aşağıdaki ayar). Bölüm kendi kuralını tanımlayabilir.', group: 'Masa' },
-  { key: 'staleMinutes', label: 'Uzun açık adisyon uyarısı', hint: 'Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).', group: 'Masa' },
-  { key: 'colorBase', label: 'Renk zamanlayıcısı neye göre saysın', hint: 'Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.', group: 'Masa' },
-  { key: 'layout', label: 'Ekran yerleşimi', group: 'Cihaz' },
-  { key: 'showImages', label: 'Ürün görseli göster', hint: 'Satış ekranında ürün kartlarındaki fotoğrafları gösterir.', group: 'Cihaz' },
-  { key: 'marketplaceWatch', label: 'Yemek platformu siparişlerini otomatik eşitle', group: 'Cihaz',
-    hint: 'Bu terminalde satış ekranı açık ve görünürken test köprüsü üzerinden siparişler alınır. Kanalda otomatik kabul açıksa gelen siparişler otomatik kabul edilir.' },
-  { key: 'orderBell', label: 'Yeni siparişte zil', hint: 'Mutfak ve paket siparişleriyle (POS-6/7) çalışır.', group: 'Cihaz' },
-  { key: 'hideSoftKeyboard', label: 'Ekran klavyesini gizle', hint: 'Barkod okuyuculu kasalarda sistem klavyesi açılmaz.', group: 'Cihaz' },
-  { key: 'waiterCalls', label: 'Garson çağrısı bildirimi alır', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
-  { key: 'waiterCallBell', label: 'Garson çağrısında zil', hint: 'QR menüyle (POS-7) çalışır.', group: 'Cihaz' },
+  { key: 'languages', label: tx('Arayüz dilleri'), hint: tx('Etkin dilleri ve ilk açılış dilini seçin.'), group: tx('Akış') },
+  { key: 'selfServiceTable', label: tx('Self Servis masası'), hint: tx('Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.'), group: tx('Masa') },
+  { key: 'tableSales', label: tx('Masalı satış'), group: tx('Akış') },
+  { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
+  { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
+  { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
+  { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
+  { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
+  { key: 'askGuestCount', label: tx('Masa açılışında kişi sayısı sor'), group: tx('Masa') },
+  { key: 'guestCountRequired', label: tx('Kişi sayısı zorunlu'), group: tx('Masa') },
+  { key: 'askCustomerName', label: tx('Masa açılışında müşteri adı sor'), group: tx('Masa') },
+  { key: 'multiTicket', label: tx('Bir masada birden çok adisyon'), group: tx('Masa') },
+  { key: 'closeTableOnPay', label: tx('Ödeme bitince masa boşalsın'), hint: tx('Kapalıysa masa "temizlenecek" olur; temizlendi diyene kadar boş görünmez.'), group: tx('Masa') },
+  { key: 'showOpenTickets', label: tx('Açık adisyonlar listesini göster'), group: tx('Masa') },
+  { key: 'myTablesTab', label: tx('"Benim masalarım" sekmesi'), hint: tx('Giriş yapan personelin garsonu olduğu masalar.'), group: tx('Masa') },
+  { key: 'showWaiterOnCard', label: tx('Masa kartında garson adı'), group: tx('Masa') },
+  { key: 'colorRules', label: tx('Renk zamanlayıcısı'), hint: tx('Masada geçen süreye göre kart rengi (son siparişten ya da açılıştan, aşağıdaki ayar). Bölüm kendi kuralını tanımlayabilir.'), group: tx('Masa') },
+  { key: 'staleMinutes', label: tx('Uzun açık adisyon uyarısı'), hint: tx('Bu süreden uzun açık kalan adisyon masa kartında ve açık adisyonlarda uyarıyla işaretlenir ("Uyarılı" süzgeci).'), group: tx('Masa') },
+  { key: 'colorBase', label: tx('Renk zamanlayıcısı neye göre saysın'), hint: tx('Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.'), group: tx('Masa') },
+  { key: 'layout', label: tx('Ekran yerleşimi'), group: tx('Cihaz') },
+  { key: 'showImages', label: tx('Ürün görseli göster'), hint: tx('Satış ekranında ürün kartlarındaki fotoğrafları gösterir.'), group: tx('Cihaz') },
+  { key: 'marketplaceWatch', label: tx('Yemek platformu siparişlerini otomatik eşitle'), group: 'Cihaz',
+    hint: tx('Bu terminalde satış ekranı açık ve görünürken test köprüsü üzerinden siparişler alınır. Kanalda otomatik kabul açıksa gelen siparişler otomatik kabul edilir.') },
+  { key: 'orderBell', label: tx('Yeni siparişte zil'), hint: tx('Mutfak ve paket siparişleriyle (POS-6/7) çalışır.'), group: tx('Cihaz') },
+  { key: 'hideSoftKeyboard', label: tx('Ekran klavyesini gizle'), hint: tx('Barkod okuyuculu kasalarda sistem klavyesi açılmaz.'), group: tx('Cihaz') },
+  { key: 'waiterCalls', label: tx('Garson çağrısı bildirimi alır'), hint: tx('QR menüyle (POS-7) çalışır.'), group: tx('Cihaz') },
+  { key: 'waiterCallBell', label: tx('Garson çağrısında zil'), hint: tx('QR menüyle (POS-7) çalışır.'), group: tx('Cihaz') },
   // D1a
-  { key: 'afterPayment', label: 'Ödeme bitince', hint: '"Ödeme alındı" ekranından sonra açılacak ekran.', group: 'Akış' },
-  { key: 'onScreenKeyboard', label: 'Uygulamanın ekran klavyesi', hint: 'Kasada arama, müşteri, tutar ve not alanlarında uygulama klavyesini kullanır. Kapalıyken dokunmatik PC’de not klavyesi gerektiğinde açılır. Telefon ve tablette notlar cihaz klavyesiyle başlar.', group: 'Cihaz' },
-  { key: 'keepChoiceOpen', label: 'Seçenek penceresi eklemeden sonra açık kalsın', hint: 'Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.', group: 'Akış' },
-  { key: 'splitOptionsPerUnit', label: 'Seçenekleri adet boyunca dağıt (bütün ürünlerde)', hint: 'Birden çok adet eklenirken her adedin seçimi ayrı sorulur. Kapalıyken ürünün kendi ayarı geçer.', group: 'Akış' },
-  { key: 'noteOnTreat', label: 'İkramda açıklama zorunlu', hint: 'Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.', group: 'İşlemler' },
-  { key: 'noteOnVoid', label: 'İptalde açıklama zorunlu', group: 'İşlemler' },
-  { key: 'noteOnWaste', label: 'Zayide açıklama zorunlu', group: 'İşlemler' },
-  { key: 'noteOnCancel', label: 'Adisyon iptalinde açıklama zorunlu', group: 'İşlemler' },
-  { key: 'noteOnDiscount', label: 'İndirimde açıklama zorunlu', group: 'İşlemler' },
-  { key: 'noteOnPriceChange', label: 'Fiyat değiştirmede açıklama zorunlu', group: 'İşlemler' },
+  { key: 'afterPayment', label: tx('Ödeme bitince'), hint: tx('"Ödeme alındı" ekranından sonra açılacak ekran.'), group: tx('Akış') },
+  { key: 'onScreenKeyboard', label: tx('Uygulamanın ekran klavyesi'), hint: tx('Kasada arama, müşteri, tutar ve not alanlarında uygulama klavyesini kullanır. Kapalıyken dokunmatik PC’de not klavyesi gerektiğinde açılır. Telefon ve tablette notlar cihaz klavyesiyle başlar.'), group: tx('Cihaz') },
+  { key: 'keepChoiceOpen', label: tx('Seçenek penceresi eklemeden sonra açık kalsın'), hint: tx('Bar gibi aynı üründen art arda çeşit girilen terminallerde açın. Kasiyer pencerede değiştirirse o terminalde onun tercihi geçer.'), group: tx('Akış') },
+  { key: 'splitOptionsPerUnit', label: tx('Seçenekleri adet boyunca dağıt (bütün ürünlerde)'), hint: tx('Birden çok adet eklenirken her adedin seçimi ayrı sorulur. Kapalıyken ürünün kendi ayarı geçer.'), group: tx('Akış') },
+  { key: 'noteOnTreat', label: tx('İkramda açıklama zorunlu'), hint: tx('Sebep seçimi her zaman sorulur; bu ayar ek olarak açıklama ister.'), group: tx('İşlemler') },
+  { key: 'noteOnVoid', label: tx('İptalde açıklama zorunlu'), group: tx('İşlemler') },
+  { key: 'noteOnWaste', label: tx('Zayide açıklama zorunlu'), group: tx('İşlemler') },
+  { key: 'noteOnCancel', label: tx('Adisyon iptalinde açıklama zorunlu'), group: tx('İşlemler') },
+  { key: 'noteOnDiscount', label: tx('İndirimde açıklama zorunlu'), group: tx('İşlemler') },
+  { key: 'noteOnPriceChange', label: tx('Fiyat değiştirmede açıklama zorunlu'), group: tx('İşlemler') },
   // POS-5: ödeme
-  { key: 'autoCloseOnPaid', label: 'Ödeme tamamlanınca adisyonu kapat', hint: 'Kapalıysa kalan sıfırlansa da adisyon açık kalır; "Adisyonu kapat" ile kapanır. Kapanış her durumda tutar eşitliği ister.', group: 'Ödeme' },
-  { key: 'confirmPayment', label: 'Ödemeden önce onay sor', hint: 'Ödeme düğmesinden sonra "Emin misiniz?" sorulur.', group: 'Ödeme' },
-  { key: 'fastPayment', label: 'Hızlı ödeme düğmeleri', hint: 'Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.', group: 'Ödeme' },
-  { key: 'defaultPaymentAmount', label: 'Ödeme tutarının başlangıcı', hint: 'Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.', group: 'Ödeme' },
-  { key: 'breakQr', label: 'Satış terminalinde mola QR kodu', hint: 'PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.', group: 'Cihaz' },
-  { key: 'mobileTips', label: 'Mobil menüde bahşiş öner', hint: 'Masada fiyatı görünen sepette hızlı yüzdeleri gösterir. Ödeme kasada yapılır.', group: 'Ödeme' },
-  { key: 'tipsEnabled', label: 'Bahşiş alınır', hint: 'Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.', group: 'Ödeme' },
-  { key: 'tipPresets', label: 'Bahşiş yüzdeleri', hint: 'Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).', group: 'Ödeme' },
-  { key: 'payRequiresSaved', label: 'Ödemeye geçmeden önce kalemler kaydedilmiş olmalı', hint: 'Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.', group: 'Ödeme' },
-  { key: 'averageExcludesAccountAndTreat', label: 'Cari ödemeler ve ikramlar ortalamaya katılmasın', hint: 'Anasayfadaki ortalama sepet hesabında cari hesaba yazılan ve tamamı ikram edilen adisyonlar sayılmaz. Ciro ve adisyon sayısı değişmez.', group: 'Ödeme' },
-  { key: 'singleFiscalReceipt', label: 'Kısmi ödemede tek mali fiş', hint: 'Mali fiş (ÖKC) bağlantısıyla (POS-9) çalışır; ayar şimdiden kaydedilir.', group: 'Ödeme' },
+  { key: 'autoCloseOnPaid', label: tx('Ödeme tamamlanınca adisyonu kapat'), hint: tx('Kapalıysa kalan sıfırlansa da adisyon açık kalır; "Adisyonu kapat" ile kapanır. Kapanış her durumda tutar eşitliği ister.'), group: tx('Ödeme') },
+  { key: 'confirmPayment', label: tx('Ödemeden önce onay sor'), hint: tx('Ödeme düğmesinden sonra "Emin misiniz?" sorulur.'), group: tx('Ödeme') },
+  { key: 'fastPayment', label: tx('Hızlı ödeme düğmeleri'), hint: tx('Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.'), group: tx('Ödeme') },
+  { key: 'defaultPaymentAmount', label: tx('Ödeme tutarının başlangıcı'), hint: tx('Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.'), group: tx('Ödeme') },
+  { key: 'breakQr', label: tx('Satış terminalinde mola QR kodu'), hint: tx('PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.'), group: tx('Cihaz') },
+  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette hızlı yüzdeleri gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
+  { key: 'tipsEnabled', label: tx('Bahşiş alınır'), hint: tx('Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.'), group: tx('Ödeme') },
+  { key: 'tipPresets', label: tx('Bahşiş yüzdeleri'), hint: tx('Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).'), group: tx('Ödeme') },
+  { key: 'payRequiresSaved', label: tx('Ödemeye geçmeden önce kalemler kaydedilmiş olmalı'), hint: tx('Kapalıysa ödemede taslak kalemler kendiliğinden kayda geçer.'), group: tx('Ödeme') },
+  { key: 'averageExcludesAccountAndTreat', label: tx('Cari ödemeler ve ikramlar ortalamaya katılmasın'), hint: tx('Anasayfadaki ortalama sepet hesabında cari hesaba yazılan ve tamamı ikram edilen adisyonlar sayılmaz. Ciro ve adisyon sayısı değişmez.'), group: tx('Ödeme') },
+  { key: 'singleFiscalReceipt', label: tx('Kısmi ödemede tek mali fiş'), hint: tx('Mali fiş (ÖKC) bağlantısıyla (POS-9) çalışır; ayar şimdiden kaydedilir.'), group: tx('Ödeme') },
 ];
 
 /** POS-5: ödeme tutarı başlangıcı. */
-export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: 'Kalan tutar', EMPTY: 'Boş' } as const;
+export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: tx('Kalan tutar'), EMPTY: tx('Boş') } as const;
 /** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */
 export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
 export type ColorBase = (typeof COLOR_BASES)[number];
-export const COLOR_BASE_LABEL: Record<ColorBase, string> = { LAST_ORDER: 'Son siparişten', OPENED: 'Masa açılışından' };
+export const COLOR_BASE_LABEL: Record<ColorBase, string> = { LAST_ORDER: tx('Son siparişten'), OPENED: tx('Masa açılışından') };
 
 // Yazdırma tercihleri işletmenin yazdırma sayfasında yönetilir.
 export const PRINT_LINKS = [
-  { key: 'orderBellNumber', label: 'Sipariş zil numarası tanımla', hint: 'Numara sorulması için zil numarasını Elle olarak seçin.', group: 'Akış' },
-  { key: 'billPrintColor', label: 'Hesap yazdırılınca masa rengi', hint: 'Hesap fişi basılınca masa 5 dakika gri görünür.', group: 'Masa' },
+  { key: 'orderBellNumber', label: tx('Sipariş zil numarası tanımla'), hint: tx('Numara sorulması için zil numarasını Elle olarak seçin.'), group: tx('Akış') },
+  { key: 'billPrintColor', label: tx('Hesap yazdırılınca masa rengi'), hint: tx('Hesap fişi basılınca masa 5 dakika gri görünür.'), group: tx('Masa') },
 ];
 
-export const START_PAGE_LABEL = { TABLES: 'Masa planı', QUICK: 'Hızlı satış' } as const;
-export const AFTER_ORDER_LABEL = { PIN: 'PIN ekranı', TABLES: 'Masa planı', STAY: 'Adisyonda kal' } as const;
-export const AFTER_PAYMENT_LABEL = { AUTO: 'Masadan geldiyse masa planı, değilse yeni satış', TABLES: 'Masa planı', PIN: 'PIN ekranı' } as const;
-export const LAYOUT_LABEL = { AUTO: 'Ekrana göre', DESKTOP: 'Bilgisayar', TABLET: 'Tablet', PHONE: 'Telefon' } as const;
+export const START_PAGE_LABEL = { TABLES: tx('Masa planı'), QUICK: tx('Hızlı satış') } as const;
+export const AFTER_ORDER_LABEL = { PIN: tx('PIN ekranı'), TABLES: tx('Masa planı'), STAY: 'Adisyonda kal' } as const;
+export const AFTER_PAYMENT_LABEL = { AUTO: tx('Masadan geldiyse masa planı, değilse yeni satış'), TABLES: tx('Masa planı'), PIN: tx('PIN ekranı') } as const;
+export const LAYOUT_LABEL = { AUTO: tx('Ekrana göre'), DESKTOP: 'Bilgisayar', TABLET: 'Tablet', PHONE: 'Telefon' } as const;
 /** Kardo'nun 10–180 sn seçenekleri ve POS-1'in 5 dk'sı; 0 = kapalı. */
 export const AUTO_LOCK_CHOICES = [0, 10, 20, 30, 60, 90, 120, 180, 300, 600, 900] as const;
 
 export function autoLockText(sec: number): string {
-  if (!sec) return 'Kapalı';
-  if (sec < 60) return `${sec} sn`;
-  return sec % 60 ? `${Math.floor(sec / 60)} dk ${sec % 60} sn` : `${sec / 60} dk`;
+  if (!sec) return translate('Kapalı');
+  if (sec < 60) return translate('{n} sn', { n: sec });
+  return sec % 60 ? translate('{m} dk {s} sn', { m: Math.floor(sec / 60), s: sec % 60 }) : translate('{n} dk', { n: sec / 60 });
 }
 
 /** GET /pos/terminal/settings (ve /pos/terminal yanıtındaki `settings`). */
@@ -300,22 +301,22 @@ export interface TerminalProfileAdmin {
 export const FIXTURE_KINDS = ['UMBRELLA', 'CASHIER', 'DOOR_OPEN', 'POOL', 'EXTINGUISHER', 'DOOR_CLOSED', 'PALLET', 'DIVIDER_H', 'DIVIDER_V', 'WC', 'BAR', 'KITCHEN', 'PLANT', 'STAIRS', 'WINDOW', 'LABEL'] as const;
 export type FixtureKind = (typeof FIXTURE_KINDS)[number];
 export const FIXTURE_LABEL: Record<FixtureKind, string> = {
-  UMBRELLA: 'Şemsiye',
+  UMBRELLA: tx('Şemsiye'),
   CASHIER: 'Kasa',
-  DOOR_OPEN: 'Kapı (açık)',
+  DOOR_OPEN: tx('Kapı (açık)'),
   POOL: 'Havuz',
-  EXTINGUISHER: 'Yangın söndürücü',
-  DOOR_CLOSED: 'Kapı (kapalı)',
+  EXTINGUISHER: tx('Yangın söndürücü'),
+  DOOR_CLOSED: tx('Kapı (kapalı)'),
   PALLET: 'Palet',
-  DIVIDER_H: 'Bölücü (yatay)',
-  DIVIDER_V: 'Bölücü (dikey)',
+  DIVIDER_H: tx('Bölücü (yatay)'),
+  DIVIDER_V: tx('Bölücü (dikey)'),
   WC: 'Tuvalet',
   BAR: 'Bar',
   KITCHEN: 'Mutfak',
   PLANT: 'Bitki',
   STAIRS: 'Merdiven',
   WINDOW: 'Pencere',
-  LABEL: 'Yazı',
+  LABEL: tx('Yazı'),
 };
 /** Kardo'daki ızgara seçenekleri (satır × sütun); bizde 3–30 arası serbest. */
 export const GRID_PRESETS: { rows: number; cols: number }[] = [
@@ -396,18 +397,18 @@ export function layoutProblem(grid: { cols: number; rows: number }, tables: { na
   const boxes: { name: string; f: Box }[] = [];
   for (const t of tables) {
     const key = t.name.trim().toLocaleLowerCase('tr');
-    if (!key) return 'Masa adı boş olamaz.';
-    if (names.has(key)) return `"${t.name}" adı iki masada kullanılmış.`;
+    if (!key) return translate('Masa adı boş olamaz.');
+    if (names.has(key)) return translate('"{name}" adı iki masada kullanılmış.', { name: t.name });
     names.add(key);
     const f = footprint(t);
-    if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return `"${t.name}" ızgaranın dışına taşıyor.`;
+    if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return translate('"{name}" ızgaranın dışına taşıyor.', { name: t.name });
     const hit = boxes.find((b) => overlaps(b.f, f));
-    if (hit) return `"${t.name}" ile "${hit.name}" üst üste geliyor.`;
+    if (hit) return translate('"{name}" ile "{name2}" üst üste geliyor.', { name: t.name, name2: hit.name });
     boxes.push({ name: t.name, f });
   }
   for (const x of fixtures) {
     const f = footprint(x);
-    if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return 'Bir aksesuar ızgaranın dışına taşıyor.';
+    if (f.x < 0 || f.y < 0 || f.x + f.w > grid.cols || f.y + f.h > grid.rows) return translate('Bir aksesuar ızgaranın dışına taşıyor.');
   }
   return null;
 }
@@ -420,7 +421,7 @@ export function fixtureClash(tables: { name: string; x: number; y: number; w: nu
   for (const x of fixtures) {
     const f = footprint(x);
     const hit = tables.find((t) => overlaps(footprint(t), f));
-    if (hit) return `"${fixtureName(x)}" aksesuarı "${hit.name}" masasının üstüne biniyor.`;
+    if (hit) return translate('"{fixtureName}" aksesuarı "{name}" masasının üstüne biniyor.', { fixtureName: fixtureName(x), name: hit.name });
   }
   return null;
 }
@@ -436,12 +437,12 @@ export function freeSpot(grid: { cols: number; rows: number }, taken: Box[], w =
 export const TABLE_STATES = ['EMPTY', 'DIRTY', 'WAITING', 'OPEN', 'BILL', 'PAYING'] as const;
 export type TableState = (typeof TABLE_STATES)[number];
 export const TABLE_STATE_LABEL: Record<TableState, string> = {
-  EMPTY: 'Boş',
+  EMPTY: tx('Boş'),
   DIRTY: 'Temizlenecek',
-  WAITING: 'Sipariş bekliyor',
-  OPEN: 'Açık',
+  WAITING: tx('Sipariş bekliyor'),
+  OPEN: tx('Açık'),
   BILL: 'Hesap istendi',
-  PAYING: 'Ödeme alınıyor',
+  PAYING: tx('Ödeme alınıyor'),
 };
 
 export interface TicketLock {
@@ -574,8 +575,8 @@ export function openMinutes(tickets: { openedAt: string }[], now: number): numbe
 /** "45 dk", "2 sa 5 dk". */
 export function durationText(min: number | null): string {
   if (min === null) return '';
-  if (min < 60) return `${min} dk`;
-  return min % 60 ? `${Math.floor(min / 60)} sa ${min % 60} dk` : `${min / 60} sa`;
+  if (min < 60) return translate('{n} dk', { n: min });
+  return min % 60 ? translate('{h} sa {m} dk', { h: Math.floor(min / 60), m: min % 60 }) : translate('{h} sa', { h: min / 60 });
 }
 
 /** Etkin kira mı (süresi sunucu saatine göre dolmamış). */
@@ -603,16 +604,16 @@ export const STALE_MINUTES = 12 * 60;
 
 export type TicketWarning = 'STALE' | 'NEGATIVE' | 'ZERO';
 export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
-  STALE: '12 saatten uzun açık',
+  STALE: tx('12 saatten uzun açık'),
   NEGATIVE: 'Toplam eksi',
-  ZERO: 'Kalemli ama toplam sıfır',
+  ZERO: tx('Kalemli ama toplam sıfır'),
 };
 
 /** C·P3-17: eşik seçenekleri (dk) ve etiket. */
 export const STALE_CHOICES = [120, 240, 360, 480, 720, 960, 1440, 2880] as const;
-export const staleText = (min: number) => (min % 60 ? durationText(min) : `${min / 60} saat`);
+export const staleText = (min: number) => (min % 60 ? durationText(min) : translate('{n} saat', { n: min / 60 }));
 /** Uyarı metni; uzun açık eşiği ayardan. */
-export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? TICKET_WARNING_LABEL[w] : staleMin % 60 ? `${durationText(staleMin)} üstü açık` : `${staleMin / 60} saatten uzun açık`);
+export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? TICKET_WARNING_LABEL[w] : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));
 
 /** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam. */
 export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
@@ -626,15 +627,15 @@ export function ticketWarnings(t: { openedAt: string; total: number; itemCount: 
 export const TABLE_SORTS = ['DEFAULT', 'STATE', 'LAST_ORDER', 'OPEN_LONGEST', 'TOTAL'] as const;
 export type TableSort = (typeof TABLE_SORTS)[number];
 export const TABLE_SORT_LABEL: Record<TableSort, string> = {
-  DEFAULT: 'Yerleşim sırası',
-  STATE: 'Durum (dolu önce)',
-  LAST_ORDER: 'Son sipariş',
-  OPEN_LONGEST: 'En uzun açık',
+  DEFAULT: tx('Yerleşim sırası'),
+  STATE: tx('Durum (dolu önce)'),
+  LAST_ORDER: tx('Son sipariş'),
+  OPEN_LONGEST: tx('En uzun açık'),
   TOTAL: 'Tutar',
 };
 export const TABLE_FILTERS = ['ALL', 'OPEN', 'EMPTY', 'BILL', 'ALERT'] as const;
 export type TableFilter = (typeof TABLE_FILTERS)[number];
-export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: 'Tümü', OPEN: 'Dolu', EMPTY: 'Boş', BILL: 'Hesap istendi', ALERT: 'Uyarılı' };
+export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: tx('Tümü'), OPEN: 'Dolu', EMPTY: tx('Boş'), BILL: 'Hesap istendi', ALERT: tx('Uyarılı') };
 
 const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
 
@@ -667,8 +668,8 @@ export const tableLabel = (tableName: string | null | undefined, areaName: strin
 /** İşaretin günü ve saati terminalin ya da paneli açan cihazın değil, şubenin saat dilimindedir. */
 export function stockOutWhen(iso: string, timeZone: string, now = Date.now(), short = false): string {
   const date = new Date(iso);
-  const time = date.toLocaleTimeString('tr-TR', { timeZone, hour: '2-digit', minute: '2-digit' });
-  const day = (d: Date) => d.toLocaleDateString('tr-TR', { timeZone });
-  if (day(date) === day(new Date(now))) return `${short ? 'bugün' : 'Bugün'} ${time}`;
-  return `${date.toLocaleDateString('tr-TR', { timeZone, day: 'numeric', month: short ? 'short' : 'long' })} ${time}`;
+  const time = date.toLocaleTimeString(currentLocale(), { timeZone, hour: '2-digit', minute: '2-digit' });
+  const day = (d: Date) => d.toLocaleDateString(currentLocale(), { timeZone });
+  if (day(date) === day(new Date(now))) return `${short ? translate('bugün') : translate('Bugün')} ${time}`;
+  return `${date.toLocaleDateString(currentLocale(), { timeZone, day: 'numeric', month: short ? 'short' : 'long' })} ${time}`;
 }

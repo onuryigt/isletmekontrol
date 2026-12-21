@@ -8,6 +8,7 @@ import type { SaleAlertRules, SaleReviewStatus, SaleStatus, SaleType, SalesSourc
 import type { Status } from '../components/ui';
 import { parseAmount } from './bonus';
 import { addDays, dayKey } from './format';
+import { currentLocale } from '../i18n';
 
 export type ReceiptTab = 'fisler' | 'supheli' | 'indirim';
 export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED' | 'OPEN';
@@ -316,7 +317,7 @@ export const SOURCE_KIND_LABEL: Record<SalesSourceKind, string> = {
 /** KDV oranı baz puandan: 1000 → "%10". */
 export function fmtTaxRate(bp: number | null | undefined, label?: string | null): string {
   if (bp === null || bp === undefined) return label || '–';
-  return `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+  return `%${(bp / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 })}`;
 }
 
 // ---- Şube kuralları formu ----

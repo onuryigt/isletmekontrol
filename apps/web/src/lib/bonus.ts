@@ -4,10 +4,10 @@
  */
 import type { BonusMetric, BonusPlan, BonusPlanKind, BonusPeriod, BonusAttribution, BonusTargetScope, BonusTier } from '../api/types';
 import { splitMatch } from './counts';
-import { t as translate, tx } from '../i18n';
+import { numberFormat, t as translate, tx } from '../i18n';
 
-const tl = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const num = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
+const tl = { format: (n: number) => numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
+const num = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).format(n) };
 
 /** "1.250,00 TL". */
 export const fmtTl = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${tl.format(v)} TL`);

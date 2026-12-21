@@ -6,6 +6,7 @@ import type { MenuItem } from './pos';
 import { POS_MENU_INVALIDATE } from './posPanel';
 import { useAccountMutation, useAccountQuery } from './queries';
 import { type ReportGroup, SALES_REPORT_INVALIDATE } from './salesReports';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- Toplu işlemler ----
 
@@ -35,7 +36,7 @@ export const useBulkUnarchive = () =>
   useAccountMutation((api, v: { businessId: string; ids: string[] }) => api.post<BulkRestoreResult>('/pos/menu/items/bulk-unarchive', v), POS_MENU_INVALIDATE);
 
 /** "3 ürün seçildi" */
-export const selectedText = (n: number) => `${n.toLocaleString('tr-TR')} ürün seçildi`;
+export const selectedText = (n: number) => translate('{n} ürün seçildi', { n: n.toLocaleString(currentLocale()) });
 
 /** Görünen satırlardaki seçim: süzgeç değişince görünmeyenler sayılmaz. */
 export function visibleSelection(selected: ReadonlySet<string>, items: Pick<MenuItem, 'id'>[]) {
@@ -62,14 +63,14 @@ export function toggleOne(selected: ReadonlySet<string>, id: string): Set<string
 
 /** Arşivden çıkarma sonucu, tek cümle. */
 export function restoreText(r: BulkRestoreResult) {
-  if (!r.skipped.length) return `${r.restored} ürün arşivden çıkarıldı.`;
-  return `${r.restored} ürün arşivden çıkarıldı, ${r.skipped.length} ürün atlandı.`;
+  if (!r.skipped.length) return translate('{restored} ürün arşivden çıkarıldı.', { restored: r.restored });
+  return translate('{restored} ürün arşivden çıkarıldı, {n} ürün atlandı.', { restored: r.restored, n: r.skipped.length });
 }
 
 // ---- Günlük satış sınırı ----
 
-export const WEEK_DAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'] as const;
-export const WEEK_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as const;
+export const WEEK_DAYS = ['Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'] as const;
+export const WEEK_SHORT = ['Pzt', 'Sal', tx('Çar'), 'Per', 'Cum', 'Cmt', 'Paz'] as const;
 
 export interface BranchDailyLimit {
   branchId: string;
@@ -88,9 +89,9 @@ export const useSaveDailyLimit = (itemId: string) =>
 
 /** "Sınır yok", "Her gün 20", ya da "Pzt 20 · Cum 40" (sınırsız günler yazılmaz). */
 export function limitSummary(limits: number[]) {
-  if (!limits.some(Boolean)) return 'Sınır yok';
-  if (limits.every((l) => l === limits[0])) return `Her gün ${limits[0].toLocaleString('tr-TR')}`;
-  return limits.map((l, i) => (l ? `${WEEK_SHORT[i]} ${l.toLocaleString('tr-TR')}` : null)).filter(Boolean).join(' · ');
+  if (!limits.some(Boolean)) return translate('Sınır yok');
+  if (limits.every((l) => l === limits[0])) return translate('Her gün {n}', { n: limits[0].toLocaleString(currentLocale()) });
+  return limits.map((l, i) => (l ? `${WEEK_SHORT[i]} ${l.toLocaleString(currentLocale())}` : null)).filter(Boolean).join(' · ');
 }
 
 /** Form alanı → sayı; boş 0 (sınırsız), geçersiz null. */

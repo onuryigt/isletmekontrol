@@ -5,6 +5,7 @@
  * durum göstergesi (D1-15).
  */
 import type { PaymentKind } from './pos';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- D1-2: önceki adisyonlar ----
 
@@ -87,7 +88,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Fiş, olay günlüğü ve başlık aynı şube saatini kullanır. */
 export function branchTime(iso: string | Date, timeZone?: string): string {
-  return new Date(iso).toLocaleTimeString('tr-TR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return new Date(iso).toLocaleTimeString(currentLocale(), { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 /** Bugün YYYY-AA-GG (verilirse şubenin saat diliminde, yoksa cihazın). */
@@ -175,7 +176,7 @@ export function itemsText(items: { name: string; quantity: number }[], max = 3):
 /** Ödeme ≠ tutar rozeti metni (fazla / eksik). */
 export function diffBadge(diff: number): { kind: 'over' | 'under'; label: string } | null {
   if (!diff) return null;
-  return diff > 0 ? { kind: 'over', label: 'Fazla ödeme' } : { kind: 'under', label: 'Eksik ödeme' };
+  return diff > 0 ? { kind: 'over', label: translate('Fazla ödeme') } : { kind: 'under', label: translate('Eksik ödeme') };
 }
 
 // ---- D1-10: kısayol tuşları ve hızlı ödeme ----
@@ -323,19 +324,19 @@ export interface StatusSummary {
   parts: { key: StatusPart; label: string; state: InternetState | DeviceState; text: string }[];
 }
 
-const DEVICE_TEXT: Record<DeviceState, string> = { ok: 'bağlı', down: 'bağlantı yok', none: 'tanımlı değil', unknown: 'izlenmiyor' };
+const DEVICE_TEXT: Record<DeviceState, string> = { ok: tx('bağlı'), down: tx('bağlantı yok'), none: tx('tanımlı değil'), unknown: 'izlenmiyor' };
 
 export function statusSummary(s: StatusParts, names: { bridge?: string | null } = {}): StatusSummary {
   const parts: StatusSummary['parts'] = [
-    { key: 'internet', label: 'İnternet', state: s.internet, text: (s.internet === 'ok' ? 'bağlı, canlı' : s.internet === 'degraded' ? 'bağlı; canlı akış koptu, 5 sn\'de bir yenileniyor' : 'bağlantı yok') + (s.queued ? ` · kuyrukta ${s.queued} işlem` : '') },
+    { key: 'internet', label: translate('İnternet'), state: s.internet, text: (s.internet === 'ok' ? translate('bağlı, canlı') : s.internet === 'degraded' ? translate('bağlı; canlı akış koptu, 5 sn\'de bir yenileniyor') : translate('bağlantı yok')) + (s.queued ? translate(' · kuyrukta {queued} işlem', { queued: s.queued }) : '') },
     // Köprü yeteneğini bildirmedikçe (POS-6 Y-1) "köprü yok" sayılır.
-    { key: 'bridge', label: 'Yazıcı köprüsü', state: s.bridge, text: s.bridge === 'ok' || s.bridge === 'down' ? `${names.bridge ? `${names.bridge}: ` : ''}${DEVICE_TEXT[s.bridge]}` : `köprü yok${names.bridge ? ` (${names.bridge} yetenek bildirmedi)` : ''}` },
-    { key: 'device', label: 'Ödeme cihazı / ÖKC', state: s.device, text: s.device === 'none' ? 'tanımlı değil (POS-9)' : DEVICE_TEXT[s.device] },
+    { key: 'bridge', label: translate('Yazıcı köprüsü'), state: s.bridge, text: s.bridge === 'ok' || s.bridge === 'down' ? `${names.bridge ? `${names.bridge}: ` : ''}${DEVICE_TEXT[s.bridge]}` : translate('köprü yok{deger}', { deger: names.bridge ? ` (${names.bridge} yetenek bildirmedi)` : '' }) },
+    { key: 'device', label: translate('Ödeme cihazı / ÖKC'), state: s.device, text: s.device === 'none' ? translate('tanımlı değil (POS-9)') : DEVICE_TEXT[s.device] },
   ];
   let alert: StatusSummary['alert'] = null;
-  if (s.internet === 'offline') alert = { part: 'internet', severity: 'error', text: s.queued ? `Çevrimdışı · kuyrukta ${s.queued} işlem` : 'Çevrimdışı' };
-  else if (s.internet === 'degraded') alert = { part: 'internet', severity: 'warning', text: 'Yeniden bağlanıyor' };
-  else if (s.bridge === 'down') alert = { part: 'bridge', severity: 'warning', text: 'Yazıcı köprüsü yok' };
-  else if (s.device === 'down') alert = { part: 'device', severity: 'warning', text: 'Ödeme cihazı yok' };
+  if (s.internet === 'offline') alert = { part: 'internet', severity: 'error', text: s.queued ? translate('Çevrimdışı · kuyrukta {queued} işlem', { queued: s.queued }) : translate('Çevrimdışı') };
+  else if (s.internet === 'degraded') alert = { part: 'internet', severity: 'warning', text: translate('Yeniden bağlanıyor') };
+  else if (s.bridge === 'down') alert = { part: 'bridge', severity: 'warning', text: translate('Yazıcı köprüsü yok') };
+  else if (s.device === 'down') alert = { part: 'device', severity: 'warning', text: translate('Ödeme cihazı yok') };
   return { alert, parts };
 }
