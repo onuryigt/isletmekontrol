@@ -8,6 +8,7 @@ import CameraAltOutlinedIcon from '@mui/icons-material/CameraAltOutlined';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   Alert,
+  Box,
   Button,
   Card,
   Chip,
@@ -38,6 +39,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -471,90 +473,145 @@ export function StockProductsPage() {
               />
             )
           ) : (
-            <TableContainer component={Card}>
-              <Table data-tour="stok-urun-tablo" size="small" aria-label="Ürün kartları">
-                <TableHead>
-                  <TableRow>
-                    <SortCell id="code" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Stok kodu
-                    </SortCell>
-                    <SortCell id="name" sort={sort} onSort={toggleSort}>
-                      Ürün
-                    </SortCell>
-                    <SortCell id="category" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      Kategori
-                    </SortCell>
-                    <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Tip</TableCell>
-                    <SortCell id="quantity" sort={sort} onSort={toggleSort} align="right">
-                      Miktar
-                    </SortCell>
-                    <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      Kritik seviye
-                    </TableCell>
-                    <SortCell id="lastCost" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      Son alış
-                    </SortCell>
-                    <SortCell id="stockValue" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Stok değeri
-                    </SortCell>
-                    <TableCell>Durum</TableCell>
-                    {data.canManage && <TableCell align="right">İşlemler</TableCell>}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {rows.map((p) => (
-                    <TableRow key={p.id} hover sx={{ cursor: 'pointer' }} onClick={() => navigate(productPath(p.id))}>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{p.code}</TableCell>
-                      <TableCell>
-                        <Typography variant="body2" component="a" href={productPath(p.id)} onClick={(e) => e.preventDefault()} sx={{ color: 'inherit', textDecoration: 'none', fontWeight: 500 }}>
-                          {p.name}
-                        </Typography>
-                        {p.brand && (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {p.brand}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{p.category.name}</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{p.typeLabel}</TableCell>
-                      <TableCell align="right" sx={numCell}>
-                        {showQty(p.quantity, p.unit, p.displayUnit)}
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
-                        {p.criticalLevel === null ? '–' : showQty(p.criticalLevel, p.unit, p.displayUnit)}
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
-                        {p.lastCost === null ? '–' : `${fmtUnitCost(p.lastCost)} / ${p.unit.abbreviation}`}
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                        <Money v={p.stockValue} />
-                      </TableCell>
-                      <TableCell>
-                        {p.archived ? <StatusBadge status="locked" label="Arşivli" /> : p.critical ? <StatusBadge status="critical" label="Kritik" /> : p.quantity < 0 ? <StatusBadge status="behind" label="Eksi bakiye" /> : <StatusBadge status="ontrack" label="Yeterli" />}
-                      </TableCell>
-                      {data.canManage && (
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
-                          {p.archived ? (
-                            <Button size="small" onClick={() => setConfirm({ p, action: 'restore' })}>
-                              Geri al
-                            </Button>
-                          ) : (
-                            <>
-                              <Button size="small" onClick={() => setEditing(p)}>
-                                Düzenle
-                              </Button>
-                              <Button size="small" color="error" onClick={() => setConfirm({ p, action: 'archive' })}>
-                                Arşivle
-                              </Button>
-                            </>
-                          )}
+            <Box data-tour="stok-urun-tablo">
+              <ResponsiveTable
+                label="Ürün kartları"
+                rows={rows}
+                rowKey={(p) => p.id}
+                toolbar={
+                  <CardSortControl
+                    options={[
+                      { key: 'name', label: 'Ürün' },
+                      { key: 'code', label: 'Stok kodu' },
+                      { key: 'category', label: 'Kategori' },
+                      { key: 'quantity', label: 'Miktar' },
+                      { key: 'lastCost', label: 'Son alış' },
+                      { key: 'stockValue', label: 'Stok değeri' },
+                    ]}
+                    value={sort.key}
+                    dir={sort.dir}
+                    onSort={toggleSort}
+                  />
+                }
+                card={(p) => ({
+                  label: p.name,
+                  title: p.name,
+                  subtitle: [p.code, p.brand, p.category.name].filter(Boolean).join(' · '),
+                  amount: showQty(p.quantity, p.unit, p.displayUnit),
+                  amountLabel: 'Miktar',
+                  tone: !p.archived && (p.critical || p.quantity < 0) ? 'error' : undefined,
+                  badge: p.archived ? <StatusBadge status="locked" label="Arşivli" /> : p.critical ? <StatusBadge status="critical" label="Kritik" /> : p.quantity < 0 ? <StatusBadge status="behind" label="Eksi bakiye" /> : <StatusBadge status="ontrack" label="Yeterli" />,
+                  fields: [
+                    { label: 'Tip', value: p.typeLabel },
+                    { label: 'Kritik seviye', value: p.criticalLevel === null ? '–' : showQty(p.criticalLevel, p.unit, p.displayUnit) },
+                    { label: 'Son alış', value: p.lastCost === null ? '–' : `${fmtUnitCost(p.lastCost)} / ${p.unit.abbreviation}` },
+                    { label: 'Stok değeri', value: <Money v={p.stockValue} /> },
+                  ],
+                  onOpen: () => navigate(productPath(p.id)),
+                  actions: data.canManage ? (
+                    p.archived ? (
+                      <Button size="small" onClick={() => setConfirm({ p, action: 'restore' })} aria-label={`${p.name}: arşivden geri al`}>
+                        Geri al
+                      </Button>
+                    ) : (
+                      <>
+                        <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.name}: düzenle`}>
+                          Düzenle
+                        </Button>
+                        <Button size="small" color="error" onClick={() => setConfirm({ p, action: 'archive' })} aria-label={`${p.name}: arşivle`}>
+                          Arşivle
+                        </Button>
+                      </>
+                    )
+                  ) : undefined,
+                })}
+              >
+                <TableContainer component={Card}>
+                  <Table size="small" aria-label="Ürün kartları">
+                    <TableHead>
+                      <TableRow>
+                        <SortCell id="code" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                          Stok kodu
+                        </SortCell>
+                        <SortCell id="name" sort={sort} onSort={toggleSort}>
+                          Ürün
+                        </SortCell>
+                        <SortCell id="category" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          Kategori
+                        </SortCell>
+                        <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Tip</TableCell>
+                        <SortCell id="quantity" sort={sort} onSort={toggleSort} align="right">
+                          Miktar
+                        </SortCell>
+                        <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          Kritik seviye
                         </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                        <SortCell id="lastCost" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          Son alış
+                        </SortCell>
+                        <SortCell id="stockValue" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                          Stok değeri
+                        </SortCell>
+                        <TableCell>Durum</TableCell>
+                        {data.canManage && <TableCell align="right">İşlemler</TableCell>}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {rows.map((p) => (
+                        <TableRow key={p.id} hover sx={{ cursor: 'pointer' }} onClick={() => navigate(productPath(p.id))}>
+                          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{p.code}</TableCell>
+                          <TableCell>
+                            <Typography variant="body2" component="a" href={productPath(p.id)} onClick={(e) => e.preventDefault()} sx={{ color: 'inherit', textDecoration: 'none', fontWeight: 500 }}>
+                              {p.name}
+                            </Typography>
+                            {p.brand && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {p.brand}
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{p.category.name}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{p.typeLabel}</TableCell>
+                          <TableCell align="right" sx={numCell}>
+                            {showQty(p.quantity, p.unit, p.displayUnit)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
+                            {p.criticalLevel === null ? '–' : showQty(p.criticalLevel, p.unit, p.displayUnit)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' } }}>
+                            {p.lastCost === null ? '–' : `${fmtUnitCost(p.lastCost)} / ${p.unit.abbreviation}`}
+                          </TableCell>
+                          <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
+                            <Money v={p.stockValue} />
+                          </TableCell>
+                          <TableCell>
+                            {p.archived ? <StatusBadge status="locked" label="Arşivli" /> : p.critical ? <StatusBadge status="critical" label="Kritik" /> : p.quantity < 0 ? <StatusBadge status="behind" label="Eksi bakiye" /> : <StatusBadge status="ontrack" label="Yeterli" />}
+                          </TableCell>
+                          {data.canManage && (
+                            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                              {p.archived ? (
+                                <Button size="small" onClick={() => setConfirm({ p, action: 'restore' })}>
+                                  Geri al
+                                </Button>
+                              ) : (
+                                <>
+                                  <Button size="small" onClick={() => setEditing(p)}>
+                                    Düzenle
+                                  </Button>
+                                  <Button size="small" color="error" onClick={() => setConfirm({ p, action: 'archive' })}>
+                                    Arşivle
+                                  </Button>
+                                </>
+                              )}
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </ResponsiveTable>
+            </Box>
           )}
         </>
       )}

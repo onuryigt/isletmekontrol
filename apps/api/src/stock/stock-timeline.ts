@@ -21,8 +21,8 @@ export const MAX_PERIODS = 400;
 /** Tarih verilmezse gösterilen gün sayısı (bitiş günü dahil). */
 export const DEFAULT_DAYS: Record<Granularity, number> = { day: 30, week: 84, month: 365 };
 
-export const IN_KEYS = ['purchase', 'transfer', 'countSurplus', 'initial', 'adjustment'] as const;
-export const OUT_KEYS = ['sale', 'waste', 'countLoss', 'transfer', 'adjustment'] as const;
+export const IN_KEYS = ['purchase', 'transfer', 'production', 'countSurplus', 'initial', 'adjustment'] as const;
+export const OUT_KEYS = ['sale', 'waste', 'production', 'countLoss', 'transfer', 'adjustment'] as const;
 export type InKey = (typeof IN_KEYS)[number];
 export type OutKey = (typeof OUT_KEYS)[number];
 
@@ -30,6 +30,7 @@ export type OutKey = (typeof OUT_KEYS)[number];
 export const IN_LABELS: Record<InKey, string> = {
   purchase: 'Alış girişi',
   transfer: 'Transfer girişi',
+  production: 'Üretim girişi',
   countSurplus: 'Sayım fazlası',
   initial: 'Açılış miktarı',
   adjustment: 'Düzeltme (artı)',
@@ -37,6 +38,7 @@ export const IN_LABELS: Record<InKey, string> = {
 export const OUT_LABELS: Record<OutKey, string> = {
   sale: 'Satış tüketimi',
   waste: 'Zayi',
+  production: 'Üretimde kullanılan',
   countLoss: 'Sayım eksiği',
   transfer: 'Transfer çıkışı',
   adjustment: 'Düzeltme (eksi)',
@@ -74,6 +76,13 @@ export function bucketOf(type: MovementType, quantity: number): { side: 'in'; ke
     case 'WASTE':
     case 'WASTE_REVERSAL':
       return out('waste');
+    case 'PRODUCTION_OUTPUT':
+      return inn('production');
+    case 'PRODUCTION_CONSUME':
+      return out('production');
+    // Üretim geri alma: geri dönen malzeme (artı) çıkışı, geri alınan mamul (eksi) girişi azaltır.
+    case 'PRODUCTION_REVERSAL':
+      return quantity >= 0 ? out('production') : inn('production');
     case 'COUNT_CORRECTION':
       return quantity >= 0 ? inn('countSurplus') : out('countLoss');
     case 'ADJUSTMENT':

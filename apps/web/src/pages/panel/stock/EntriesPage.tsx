@@ -31,6 +31,7 @@ import {
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -457,66 +458,91 @@ export function StockEntriesPage() {
             />
           ) : (
             <>
-              <TableContainer component={Card}>
-                <Table data-tour="stok-giris-tablo" size="small" aria-label="Stok girişleri">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Gün</TableCell>
-                      <TableCell>Ürün</TableCell>
-                      <TableCell align="right">Miktar</TableCell>
-                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        Birim fiyat
-                      </TableCell>
-                      <TableCell align="right">Tutar</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Tedarikçi</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Fatura no</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Kaydeden</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {data.items.map((e) => (
-                      <TableRow key={e.id} hover sx={{ cursor: 'pointer', ...(e.status === 'CANCELLED' ? { opacity: 0.55 } : {}) }} onClick={() => setOpen(e.entryId)}>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          {fmtDate(e.entryDate)}
-                          {e.status === 'CANCELLED' && (
-                            <Typography variant="caption" color="error" display="block">
-                              İptal edildi
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {e.productName}
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {e.productCode}
-                            {e.brand ? ` · ${e.brand}` : ''}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right" sx={numCell}>
-                          {fmtQty(e.quantity)} {e.unit}
-                        </TableCell>
-                        <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                          <Money v={e.unitPrice} />
-                        </TableCell>
-                        <TableCell align="right" sx={numCell}>
-                          <Money v={e.lineTotal} />
-                        </TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {e.warehouseName}
-                          {scope.branches.length > 1 && (
-                            <Typography variant="caption" color="text.secondary" display="block">
-                              {e.branchName}
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{e.supplierName ?? '–'}</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{e.invoiceNo ?? '–'}</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{e.createdByName}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+              <Box data-tour="stok-giris-tablo">
+                <ResponsiveTable
+                  label="Stok girişleri"
+                  rows={data.items}
+                  rowKey={(e) => e.id}
+                  card={(e) => ({
+                    label: `${e.productName} · ${fmtDate(e.entryDate)}`,
+                    title: e.productName,
+                    subtitle: [fmtDate(e.entryDate), e.productCode, e.brand].filter(Boolean).join(' · '),
+                    amount: <Money v={e.lineTotal} />,
+                    amountLabel: 'Tutar',
+                    badge: e.status === 'CANCELLED' ? <StatusBadge status="critical" label="İptal edildi" /> : undefined,
+                    fields: [
+                      { label: 'Miktar', value: `${fmtQty(e.quantity)} ${e.unit}` },
+                      { label: 'Birim fiyat', value: <Money v={e.unitPrice} /> },
+                      { label: 'Depo', value: scope.branches.length > 1 ? `${e.warehouseName} · ${e.branchName}` : e.warehouseName },
+                      { label: 'Tedarikçi', value: e.supplierName ?? '–' },
+                      !!e.invoiceNo && { label: 'Fatura no', value: e.invoiceNo },
+                      { label: 'Kaydeden', value: e.createdByName },
+                    ],
+                    onOpen: () => setOpen(e.entryId),
+                  })}
+                >
+                  <TableContainer component={Card}>
+                    <Table size="small" aria-label="Stok girişleri">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Gün</TableCell>
+                          <TableCell>Ürün</TableCell>
+                          <TableCell align="right">Miktar</TableCell>
+                          <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                            Birim fiyat
+                          </TableCell>
+                          <TableCell align="right">Tutar</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Tedarikçi</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Fatura no</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Kaydeden</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {data.items.map((e) => (
+                          <TableRow key={e.id} hover sx={{ cursor: 'pointer', ...(e.status === 'CANCELLED' ? { opacity: 0.55 } : {}) }} onClick={() => setOpen(e.entryId)}>
+                            <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                              {fmtDate(e.entryDate)}
+                              {e.status === 'CANCELLED' && (
+                                <Typography variant="caption" color="error" display="block">
+                                  İptal edildi
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {e.productName}
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {e.productCode}
+                                {e.brand ? ` · ${e.brand}` : ''}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="right" sx={numCell}>
+                              {fmtQty(e.quantity)} {e.unit}
+                            </TableCell>
+                            <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
+                              <Money v={e.unitPrice} />
+                            </TableCell>
+                            <TableCell align="right" sx={numCell}>
+                              <Money v={e.lineTotal} />
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                              {e.warehouseName}
+                              {scope.branches.length > 1 && (
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  {e.branchName}
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{e.supplierName ?? '–'}</TableCell>
+                            <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{e.invoiceNo ?? '–'}</TableCell>
+                            <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{e.createdByName}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </ResponsiveTable>
+              </Box>
               <Pager page={data.page} pageSize={data.pageSize} count={data.count} onPage={setPage} />
             </>
           )}

@@ -10,19 +10,25 @@
  *  - pending: şubede asılı bekleyen (terminal yanıtı beklenen) ödemeler;
  *  - mismatch-count: kapanmış adisyonda başarılı ödeme toplamı ≠ adisyon
  *    toplamı olanların sayısı ("POS fişleri: 0 hatalı").
+ *    adisyon2: satıra "incelendi / uzlaştırıldı" işareti ve notu; işaret
+ *    anındaki toplam ve ödenen saklanır, tutar sonradan değişirse işaret
+ *    geçersiz sayılır ve adisyon yeniden "bekleyen" olur (`review` süzgeci).
  *  - cash-diffs (POS-10b): çevrimdışı alınıp adisyona işlenemeyen nakit
  *    (kasa farkı: müşteriye iade / kasada fazla).
  * POS-10b: ödemelerde "Çevrimdışı" işareti ve süzgeci (`offline`), kart
  * "sonra eşle" durumu ve süzgeci (`match`).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { tableFile } from '../finance/ledger-common';
 import { CsvColumn } from '../reports/csv';
+import { actorName } from '../stock/stock-common';
+import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { PAID_STATUSES } from './payments';
 import { priceOf } from './pricing';
@@ -47,6 +53,17 @@ export const PAYMENT_REPORTS: PaymentReport[] = ['tips', 'refunds', 'payments', 
 /** Satılan ürünler: kalemin durumu. */
 export const LINE_STATE_LABEL: Record<string, string> = { SOLD: 'Satıldı', TREAT: 'İkram', VOID: 'İptal edildi', WASTE: 'Atık' };
 /** Tutar hatalı: ödenen > toplam fazla, ödenen < toplam eksik ödenmiş. */
+/** Tutar hatalı: inceleme işareti. */
+export const REVIEW_STATUSES = ['REVIEWED', 'RECONCILED'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+export const REVIEW_LABEL: Record<string, string> = { REVIEWED: 'İncelendi', RECONCILED: 'Uzlaştırıldı' };
+/**
+ * İşaretlemek için gereken izinlerden biri (şube kapsamında): uzlaştırma
+ * muhasebe işidir (FINANCE_MANAGE); yalnız satış ekranı kullanan işletmede
+ * satış ekranı onay yetkisi (POS_APPROVE) de yeter. Yalnız görme yetkisi yetmez.
+ */
+const REVIEW_PERMS = ['FINANCE_MANAGE', 'POS_APPROVE'] as const;
+const canReviewBranch = (access: Access, b: { id: string; businessId: string }) => REVIEW_PERMS.some((p) => access.coversBranch(p, b));
 export const MISMATCH_SIDE_LABEL: Record<string, string> = { OVER: 'Fazla ödenmiş', UNDER: 'Eksik ödenmiş' };
 /** POS-10b: kart "sonra eşle" durumları. */
 export const MATCH_LABEL: Record<string, string> = { UNMATCHED: 'Eşlenecek', MATCHED: 'Eşlendi', NOT_FOUND: 'Cihazda bulunamadı' };
@@ -81,6 +98,8 @@ export interface PaymentReportQuery {
   side?: 'over' | 'under';
   /** mismatch-count: bu kuruşa kadarki fark yok sayılır (varsayılan 0: her kuruş). */
   tolerance?: number;
+  /** mismatch-count: open (işaretsiz ya da işareti geçersizleşmiş), marked (geçerli işaretli), all (varsayılan). */
+  review?: 'open' | 'marked' | 'all';
   /** sold-lines: evet/hayır süzgeçleri. */
   treat?: 'yes' | 'no';
   voided?: 'yes' | 'no';
@@ -191,6 +210,15 @@ export class PosPaymentReportsService {
     const columns = out.report === 'daily-methods' ? dailyColumns((out.methods ?? []) as DailyMethod[]) : CSV_COLUMNS[out.report];
     const range = out.range ? `-${out.range.fromDay}_${out.range.toDay}` : '';
     return tableFile(format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
+  }
+
+  /** Günlük hesap tablosunun PDF'i (yalnız daily-methods). */
+  async exportPdf(access: Access, report: string, q: PaymentReportQuery) {
+    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu için hazırlanır.');
+    const out = await this.run(access, report, q, true);
+    const scopeLabel = String(out.scopeLabel ?? '');
+    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now() });
+    return { body, filename: dailyMethodsPdfName(out, scopeLabel), meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length } };
   }
 
   private ticketDays(s: Scope): Prisma.PosTicketWhereInput {
@@ -587,15 +615,23 @@ export class PosPaymentReportsService {
     const base = Prisma.sql`
       FROM pos_tickets t
       LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::int AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
+      LEFT JOIN pos_ticket_reviews r ON r.ticket_id = t.id
       WHERE t.status = 'PAID' AND t.branch_id = ANY(${s.branchIds}::uuid[])
         AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const bad = Prisma.sql`abs(x.paid - t.total) > ${tol}`;
+    // İşaret yalnız işaretlendiği andaki tutarlar hâlâ aynıysa geçerlidir.
+    const marked = Prisma.sql`(r.id IS NOT NULL AND r.total_at = t.total AND r.paid_at = x.paid)`;
+    const review = q.review === 'open' ? Prisma.sql` AND NOT ${marked}` : q.review === 'marked' ? Prisma.sql` AND ${marked}` : Prisma.empty;
     const side = q.side === 'over' ? Prisma.sql` AND x.paid > t.total` : q.side === 'under' ? Prisma.sql` AND x.paid < t.total` : Prisma.empty;
     const { skip, take } = this.page(q, exporting);
     const [agg, raw] = await Promise.all([
-      tx.$queryRaw<{ checked: number; bad: number; over: number; over_amount: number; under: number; under_amount: number }[]>(Prisma.sql`
+      tx.$queryRaw<{ checked: number; bad: number; over: number; over_amount: number; under: number; under_amount: number; marked: number; reviewed: number; reconciled: number; stale: number }[]>(Prisma.sql`
         SELECT count(*)::int AS checked,
           (count(*) FILTER (WHERE ${bad}))::int AS bad,
+          (count(*) FILTER (WHERE ${bad} AND ${marked}))::int AS marked,
+          (count(*) FILTER (WHERE ${bad} AND ${marked} AND r.status = 'REVIEWED'))::int AS reviewed,
+          (count(*) FILTER (WHERE ${bad} AND ${marked} AND r.status = 'RECONCILED'))::int AS reconciled,
+          (count(*) FILTER (WHERE ${bad} AND r.id IS NOT NULL AND NOT ${marked}))::int AS stale,
           (count(*) FILTER (WHERE ${bad} AND x.paid > t.total))::int AS over,
           COALESCE(SUM(x.paid - t.total) FILTER (WHERE ${bad} AND x.paid > t.total), 0)::int AS over_amount,
           (count(*) FILTER (WHERE ${bad} AND x.paid < t.total))::int AS under,
@@ -603,7 +639,7 @@ export class PosPaymentReportsService {
         ${base}`),
       tx.$queryRaw<{ id: string; paid: number }[]>(Prisma.sql`
         SELECT t.id, x.paid
-        ${base} AND ${bad}${side}
+        ${base} AND ${bad}${side}${review}
         ORDER BY t.closed_at DESC NULLS LAST, t.id
         LIMIT ${take} OFFSET ${skip}`),
     ]);
@@ -614,6 +650,7 @@ export class PosPaymentReportsService {
           select: {
             id: true, number: true, saleId: true, branchId: true, businessDate: true, closedAt: true, closedByName: true, openedByName: true, total: true,
             discountTotal: true, serviceChargeTotal: true, table: { select: { name: true } },
+            review: { select: { status: true, note: true, totalAt: true, paidAt: true, reviewedByName: true, reviewedAt: true } },
             payments: { select: { name: true, kind: true, amount: true, status: true, takenByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
           },
         })
@@ -621,7 +658,12 @@ export class PosPaymentReportsService {
     const byId = new Map(tickets.map((t) => [t.id, t]));
     const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
     const a = agg[0];
-    const count = q.side === 'over' ? (a?.over ?? 0) : q.side === 'under' ? (a?.under ?? 0) : (a?.bad ?? 0);
+    // Sayı, listedeki süzgeçlerle (yön + işaret) aynı kümeyi sayar.
+    let count = q.side === 'over' ? (a?.over ?? 0) : q.side === 'under' ? (a?.under ?? 0) : (a?.bad ?? 0);
+    if (q.review === 'open' || q.review === 'marked') {
+      const c = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`SELECT count(*)::int AS n ${base} AND ${bad}${side}${review}`);
+      count = c[0]?.n ?? 0;
+    }
     return {
       report: 'mismatch-count',
       range: { fromDay: s.fromDay, toDay: s.toDay },
@@ -630,6 +672,9 @@ export class PosPaymentReportsService {
       checked: a?.checked ?? 0,
       tolerance: tol,
       totals: { over: { count: a?.over ?? 0, amount: a?.over_amount ?? 0 }, under: { count: a?.under ?? 0, amount: a?.under_amount ?? 0 } },
+      /** İşaret özeti: geçerli işaretli (incelendi / uzlaştırıldı), işaretten sonra tutarı değişen. */
+      reviews: { marked: a?.marked ?? 0, reviewed: a?.reviewed ?? 0, reconciled: a?.reconciled ?? 0, stale: a?.stale ?? 0, open: (a?.bad ?? 0) - (a?.marked ?? 0) },
+      canReview: s.branches.some((b) => canReviewBranch(access, b)),
       rows: raw.flatMap((r) => {
         const t = byId.get(r.id);
         if (!t) return [];
@@ -654,10 +699,78 @@ export class PosPaymentReportsService {
           serviceCharge: t.serviceChargeTotal,
           side: sideKey,
           sideLabel: MISMATCH_SIDE_LABEL[sideKey],
+          review: t.review
+            ? {
+                status: t.review.status,
+                statusLabel: REVIEW_LABEL[t.review.status] ?? t.review.status,
+                note: t.review.note,
+                byName: t.review.reviewedByName,
+                at: t.review.reviewedAt,
+                /** İşaretten sonra toplam ya da ödenen değişti: işaret artık geçerli değil. */
+                stale: t.review.totalAt !== t.total || t.review.paidAt !== Number(r.paid),
+              }
+            : null,
           payments: t.payments.map((p) => ({ name: p.name, kind: p.kind, amount: p.amount, status: p.status, statusLabel: STATUS_LABEL[p.status] ?? p.status, takenByName: p.takenByName })),
         }];
       }),
     };
+  }
+
+  /**
+   * Tutar hatalı adisyonu "incelendi" ya da "uzlaştırıldı" olarak işaretler
+   * (varsa işareti günceller). Yalnız kapanmış ve şu an tutarı tutmayan adisyon
+   * işaretlenir; işaret anındaki toplam ve ödenen saklanır. Uzlaştırmada not
+   * zorunludur (ne yapıldığı yazılmalı). İşlem kaydı tutulur.
+   */
+  async markMismatch(access: Access, ticketId: string, dto: { status: ReviewStatus; note?: string | null }) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    if (!(REVIEW_STATUSES as readonly string[]).includes(dto.status)) throw new BadRequestException('İşaret geçersiz.');
+    const note = dto.note?.trim() || null;
+    if (dto.status === 'RECONCILED' && !note) throw new BadRequestException('Uzlaştırmada ne yapıldığını not olarak yazın.');
+    return this.db.run({ accountId: access.accountId }, async (tx) => {
+      const t = await this.reviewTarget(tx, access, ticketId);
+      if (t.paid === t.total) throw new ConflictException('Bu adisyonun tutarı artık tutuyor; işarete gerek yok.');
+      const byName = (await actorName(tx, access)) || 'Panel';
+      const data = { status: dto.status, note, totalAt: t.total, paidAt: t.paid, reviewedById: access.userId ?? null, reviewedByName: byName, reviewedAt: this.now() };
+      const prev = await tx.posTicketReview.findUnique({ where: { accountId_ticketId: { accountId: access.accountId, ticketId } } });
+      const saved = prev
+        ? await tx.posTicketReview.update({ where: { id: prev.id }, data })
+        : await tx.posTicketReview.create({ data: { accountId: access.accountId, ticketId, branchId: t.branchId, ...data } });
+      await audit(tx, access, {
+        action: 'pos.mismatch_reviewed',
+        entityType: 'PosTicket',
+        entityId: ticketId,
+        meta: { ticketNumber: t.number, branchId: t.branchId, status: dto.status, note, total: t.total, paid: t.paid, diff: t.paid - t.total, previous: prev ? { status: prev.status, note: prev.note } : null },
+      });
+      return { ticketId, status: saved.status, statusLabel: REVIEW_LABEL[saved.status], note: saved.note, byName: saved.reviewedByName, at: saved.reviewedAt, stale: false };
+    });
+  }
+
+  /** İşareti kaldırır (adisyon yeniden "bekleyen" olur); işlem kaydı tutulur. */
+  async clearMismatchMark(access: Access, ticketId: string) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    return this.db.run({ accountId: access.accountId }, async (tx) => {
+      const t = await this.reviewTarget(tx, access, ticketId);
+      const prev = await tx.posTicketReview.findUnique({ where: { accountId_ticketId: { accountId: access.accountId, ticketId } } });
+      if (!prev) throw new NotFoundException('Bu adisyonda işaret yok.');
+      await tx.posTicketReview.delete({ where: { id: prev.id } });
+      await audit(tx, access, {
+        action: 'pos.mismatch_review_cleared',
+        entityType: 'PosTicket',
+        entityId: ticketId,
+        meta: { ticketNumber: t.number, branchId: t.branchId, status: prev.status, note: prev.note, reviewedByName: prev.reviewedByName },
+      });
+      return { ticketId, cleared: true };
+    });
+  }
+
+  private async reviewTarget(tx: Tx, access: Access, ticketId: string) {
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, number: true, status: true, total: true, branchId: true, businessId: true } });
+    if (!t || !access.coversBranch(PERM, { id: t.branchId, businessId: t.businessId })) throw new NotFoundException('Adisyon bulunamadı.');
+    if (!canReviewBranch(access, { id: t.branchId, businessId: t.businessId })) throw new ForbiddenException('Tutar hatalı adisyonu işaretleme yetkiniz yok.');
+    if (t.status !== 'PAID') throw new ConflictException('Yalnız kapanmış adisyon işaretlenebilir.');
+    const agg = await tx.posTicketPayment.aggregate({ where: { ticketId, status: { in: [...PAID_STATUSES] } }, _sum: { amount: true } });
+    return { ...t, paid: agg._sum.amount ?? 0 };
   }
 
   // ---- satılan ürünler ----
@@ -861,6 +974,9 @@ export class PosPaymentReportsService {
       totals: Object.fromEntries(['ticketCount', 'sales', 'collected', 'unpaid', 'tax', 'net', 'discount', 'treat', 'serviceCharge', 'refunded', 'voided', 'waste'].map((k) => [k, sum(k)])),
       /** Şu an açık (kapanmamış) adisyon sayısı: iş gününe henüz yazılmadılar. */
       openTickets: open,
+      /** PDF başlığı için: tek şubeyse adı, değilse şube sayısı. */
+      scopeLabel: s.branches.length === 1 ? s.branches[0].name : `${s.branches.length} şube`,
+      timeZone: s.branches[0]?.timezone ?? 'Europe/Istanbul',
     };
   }
 }
@@ -1020,6 +1136,9 @@ export const CSV_COLUMNS: Record<Exclude<PaymentReport, 'daily-methods'>, CsvCol
     { header: 'Ödenen (TL)', value: money('paid') },
     { header: 'Fark (TL)', value: money('diff') },
     { header: 'Tür', value: str('sideLabel') },
+    { header: 'İşaret', value: (r) => { const v = r.review as { statusLabel: string; stale: boolean } | null; return v ? (v.stale ? `${v.statusLabel} (tutar değişti)` : v.statusLabel) : ''; } },
+    { header: 'İşaret notu', value: (r) => ((r.review as { note: string | null } | null)?.note ?? '') },
+    { header: 'İşaretleyen', value: (r) => ((r.review as { byName: string } | null)?.byName ?? '') },
     { header: 'Ödemeler', value: (r) => ((r.payments as { name: string; amount: number; statusLabel: string }[]) ?? []).map((p) => `${p.name} ${(p.amount / 100).toFixed(2).replace('.', ',')} (${p.statusLabel})`).join(', ') },
   ],
 };

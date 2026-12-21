@@ -249,8 +249,74 @@ export interface AdminPanelState {
   editable: boolean;
   /** Geri alınabilir kalem kimlikleri. */
   restorable: string[];
-  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean };
+  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean; changeProduct?: boolean };
   printable?: boolean;
+}
+
+// ---- Satılmış kalemin ürününü değiştirme ----
+
+/** GET /pos-admin/tickets/:id/lines/:lineId/products */
+export interface ChangeCandidate {
+  menuItemId: string;
+  name: string;
+  code?: string | null;
+  categoryName?: string | null;
+  /** Şube ve kanal fiyatıyla bir adedin tutarı (kuruş). */
+  unitPrice: number;
+  /** Boy ya da menü bileşeni seçimi istiyor: panelden seçilemez. */
+  needsSelection: boolean;
+}
+export interface ChangeCandidates {
+  items: ChangeCandidate[];
+  current: { unitPrice: number; quantity: number };
+}
+
+export type ChangeOutcome = 'OPEN' | 'STAYS_CLOSED' | 'REOPENS' | 'BLOCKED';
+
+/** POST .../change-product/preview */
+export interface ChangePreview {
+  lineId: string;
+  quantity: number;
+  keepPrice: boolean;
+  from: { menuItemId: string | null; name: string; unitPrice: number; amount: number };
+  to: { menuItemId: string; name: string; unitPrice: number; listUnitPrice: number; amount: number };
+  lineDiff: number;
+  ticket: { status: AdminTicketStatus; totalBefore: number; totalAfter: number; diff: number; paid: number; pending: number; balanceAfter: number; outcome: ChangeOutcome };
+  stock: { saleDeduction: boolean; fromRecipe: boolean; toRecipe: boolean };
+  needsIncrease: boolean;
+  /** Kullanıcı bu değişimi yapabilir mi (fiyat artışı yetkisi). */
+  allowed: boolean;
+}
+
+export const CHANGE_REASONS = ['Hatalı giriş', 'Yanlış ürün verildi', 'Müşteri değiştirdi', 'Diğer'];
+
+/** "Ürünü değiştir" neden pasif; yapılabiliyorsa null. */
+export function lineChangeBlocker(l: AdminTicketLine, status: AdminTicketStatus, panel: AdminPanelState | undefined): string | null {
+  if (!panel) return 'Sunucu düzeltme durumunu bildirmedi.';
+  if (!panel.can.changeProduct) return 'Ürün değiştirmek için kalem iptali ve fiyat değiştirme yetkisi gerekir.';
+  if (panel.closingLocked) return 'Günün kasa kapanışı onaylı.';
+  if (!panel.editable) return `Kapanıştan sonra ${panel.editWindowDays} gün geçti; kalem değiştirilemez.`;
+  if (status !== 'OPEN' && status !== 'PAID') return 'Adisyon iptal edilmiş ya da birleştirilmiş.';
+  if ((l.paidQuantity ?? 0) > 0) return 'Kaleme ürün bazlı ödeme alınmış; önce ödemeyi silin.';
+  if ((l.refundedQuantity ?? 0) > 0) return 'Kalemde iade var; ürünü değiştirilemez.';
+  return null;
+}
+
+/** Önizlemenin ödeme sonucu cümlesi ve uyarı düzeyi. */
+export function changeOutcomeText(p: ChangePreview): { severity: 'success' | 'info' | 'warning' | 'error'; text: string } {
+  const t = p.ticket;
+  if (t.outcome === 'BLOCKED') return { severity: 'error', text: `Yeni toplam (${moneyText(t.totalAfter)}) alınan ödemenin (${moneyText(t.paid + t.pending)}) altına düşer. "Tutarı koru"yu seçin ya da önce iade yapın.` };
+  if (t.outcome === 'STAYS_CLOSED') return { severity: 'success', text: 'Adisyon toplamı ödemeyle tutuyor; adisyon kapalı kalır.' };
+  if (t.outcome === 'REOPENS') return { severity: 'warning', text: `Adisyon ${moneyText(t.balanceAfter)} kalanla açık kalır; kalan ödenince kapatın.` };
+  return t.balanceAfter > 0 ? { severity: 'info', text: `Açık adisyon; değişimden sonra kalan ${moneyText(t.balanceAfter)}.` } : { severity: 'success', text: 'Açık adisyon; ödemeler yeni toplamı tutuyor.' };
+}
+
+/** Stok etkisinin açıklaması. */
+export function changeStockText(p: ChangePreview): string {
+  if (!p.stock.saleDeduction) return 'Satıştan stok düşümü kapalı; stok değişmez.';
+  const back = p.stock.fromRecipe ? `${p.from.name} reçetesinin düşümü geri alınır` : `${p.from.name} reçetesiz; geri alınacak düşüm yok`;
+  const out = p.stock.toRecipe ? `${p.to.name} reçetesi ${p.quantity.toLocaleString('tr-TR')} adet için düşülür` : `${p.to.name} reçetesiz; stok düşülmez`;
+  return `${back}; ${out}. Düşüm fiş başına uzlaştırılır, çift düşüm olmaz.`;
 }
 
 /** GET /pos-admin/tickets/by-sale/:saleId */
@@ -535,6 +601,8 @@ export interface ReportFilters {
   side: string;
   /** Tutar hatalı: yok sayılan fark (kuruş, metin). */
   tolerance: string;
+  /** Tutar hatalı: işaret süzgeci ('' bekleyenler — işaretliler gizli, 'marked' işaretliler, 'all' hepsi). */
+  review: string;
   /** Satılan ürünler: evet/hayır süzgeçleri ('yes' | 'no' | ''). */
   treat: string;
   voided: string;
@@ -612,6 +680,7 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     match: pick('esleme', ['UNMATCHED', 'MATCHED', 'NOT_FOUND']),
     side: pick('taraf', ['over', 'under']),
     tolerance: pick('tolerans', MISMATCH_TOLERANCES.map((t) => t.value)),
+    review: pick('isaret', ['marked', 'all']),
     treat: pick('ikram', ['yes', 'no']),
     voided: pick('iptal', ['yes', 'no']),
     waste: pick('atik', ['yes', 'no']),
@@ -639,6 +708,7 @@ const PARAM_OF: Record<Exclude<keyof ReportFilters, 'tab' | 'page' | 'overdue'>,
   match: 'esleme',
   side: 'taraf',
   tolerance: 'tolerans',
+  review: 'isaret',
   treat: 'ikram',
   voided: 'iptal',
   waste: 'atik',
@@ -682,7 +752,7 @@ export function reportPath(f: ReportFilters, businessId: string | undefined, ext
               : f.tab === 'sold-lines'
                 ? { q: f.q, treat: f.treat, voided: f.voided, waste: f.waste, discounted: f.discounted, staff: f.staff, removedBy: f.removedBy }
                 : f.tab === 'mismatch-count'
-                  ? { side: f.side, tolerance: f.tolerance }
+                  ? { side: f.side, tolerance: f.tolerance, review: f.review || 'open' }
                   : {};
   const dated = f.tab !== 'loyalty-cards' && f.tab !== 'pending' && f.tab !== 'accounts';
   return `/pos-admin/reports/${f.tab}${financeQs({
@@ -735,6 +805,9 @@ export interface ReportPage {
   /** Tutar hatalı: denetlenen kapanmış adisyon ve yok sayılan fark. */
   checked?: number;
   tolerance?: number;
+  /** Tutar hatalı: işaret özeti ve kullanıcının işaretleyip işaretleyemeyeceği. */
+  reviews?: MismatchReviewSummary;
+  canReview?: boolean;
   /** Bahşiş: kişi toplamları ve dağıtım kuralı. */
   byStaff?: { staffName: string; tip: number; cashPayout: number }[];
   rules?: { businessId: string; rule: string; label: string }[];
@@ -844,3 +917,31 @@ export const ACCOUNT_ENTRY_TEXT: Record<string, string> = {
 };
 
 export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: 'Nakit', CARD: 'Kart', EFT: 'Havale/EFT', PAID_TO_ACCOUNT: 'Hesaba ödendi', OTHER: 'Diğer' };
+
+/** Tutar hatalı adisyon: inceleme işareti. */
+export type MismatchReviewStatus = 'REVIEWED' | 'RECONCILED';
+export const MISMATCH_REVIEW_TEXT: Record<MismatchReviewStatus, { label: string; hint: string }> = {
+  REVIEWED: { label: 'İncelendi', hint: 'Fark görüldü; açıklaması biliniyor ya da takipte.' },
+  RECONCILED: { label: 'Uzlaştırıldı', hint: 'Fark kapatıldı ya da kayıt altına alındı (not zorunlu).' },
+};
+export interface MismatchReview {
+  status: MismatchReviewStatus;
+  statusLabel: string;
+  note: string | null;
+  byName: string;
+  at: string;
+  /** İşaretten sonra toplam ya da ödenen değişti: işaret geçerli değil. */
+  stale: boolean;
+}
+export interface MismatchReviewSummary {
+  marked: number;
+  reviewed: number;
+  reconciled: number;
+  stale: number;
+  open: number;
+}
+export const mismatchReviewPath = (ticketId: string) => `/pos-admin/reports/mismatch-count/${ticketId}/review`;
+/** Günlük hesap PDF'inin adresi (süzgeçler aynı). */
+export function reportPdfPath(f: ReportFilters, businessId: string | undefined): string {
+  return reportPath(f, businessId, { format: 'pdf' }, false);
+}

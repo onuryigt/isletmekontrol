@@ -231,6 +231,7 @@ model Account {
   stockRecallDocuments    StockRecallDocument[]
   stockRecallCounts       StockRecallCount[]
   stockBranchLevels       StockBranchLevel[]
+  posTicketReviews        PosTicketReview[]
   stockTransferLines      StockTransferLine[]
   einvoiceSettings        EInvoiceSettings[]
   incomingEInvoices       IncomingEInvoice[]
@@ -7827,6 +7828,7 @@ model PosTicket {
   payments PosTicketPayment[]
   events   PosTicketEvent[]
   refunds  PosRefund[]
+  review   PosTicketReview?
 
   @@unique([accountId, id])
   @@unique([branchId, number])
@@ -11638,4 +11640,29 @@ model TaxCalendarEntry {
   @@index([accountId])
   @@index([businessId, dueDate])
   @@map("tax_calendar_entries")
+}
+
+/// Tutar hatalı adisyonun "incelendi / uzlaştırıldı" işareti (adisyon başına bir).
+/// İşaret anındaki toplam ve ödenen saklanır; tutar değişirse işaret geçersiz olur.
+model PosTicketReview {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  ticketId       String   @map("ticket_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  /// REVIEWED (incelendi) | RECONCILED (uzlaştırıldı)
+  status         String
+  note           String?
+  totalAt        Int      @map("total_at")
+  paidAt         Int      @map("paid_at")
+  reviewedById   String?  @map("reviewed_by_id") @db.Uuid
+  reviewedByName String   @map("reviewed_by_name")
+  reviewedAt     DateTime @default(now()) @map("reviewed_at")
+
+  account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([accountId, ticketId])
+  @@index([accountId])
+  @@map("pos_ticket_reviews")
 }

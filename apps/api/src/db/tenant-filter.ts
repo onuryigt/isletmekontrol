@@ -261,6 +261,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosTicketLine: 'accountId',
   PosTicketPayment: 'accountId',
   PosTicketEvent: 'accountId',
+  PosTicketReview: 'accountId',
   // POS-2: seçenek, porsiyon, set menü, hazır not (docs/pos-2.md).
   PosOptionGroup: 'accountId',
   PosOption: 'accountId',

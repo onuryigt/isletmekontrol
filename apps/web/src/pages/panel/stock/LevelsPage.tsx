@@ -9,6 +9,7 @@
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   Alert,
+  Box,
   Button,
   Card,
   Chip,
@@ -37,6 +38,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { hasBranches } from '../../../lib/businessModel';
 import { fmtMoney } from '../../../lib/format';
@@ -224,6 +226,13 @@ type SortKey = (typeof SORT_KEYS)[number];
 const MAX_WAREHOUSE_COLUMNS = 6;
 const VIEWS = ['', 'matris', 'kritik'] as const;
 type View = (typeof VIEWS)[number];
+
+function levelBadge(r: LevelRow) {
+  if (r.critical) return <StatusBadge status="critical" label="Kritik" />;
+  if (r.quantity < 0) return <StatusBadge status="behind" label="Eksi bakiye" />;
+  if (!r.hasLevel) return <StatusBadge status="locked" label="Hareket yok" />;
+  return <StatusBadge status="ontrack" label="Yeterli" />;
+}
 
 export function StockLevelsPage() {
   const scope = useStockScope();
@@ -419,61 +428,43 @@ export function StockLevelsPage() {
               />
             )
           ) : (
-            <TableContainer component={Card}>
-              <Table size="small" aria-label="Stok durumu">
-                <TableHead>
-                  <TableRow>
-                    <SortCell id="name" sort={sort} onSort={toggleSort}>
-                      Ürün
-                    </SortCell>
-                    <SortCell id="category" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      Kategori
-                    </SortCell>
-                    {columns.map((w) => (
-                      <TableCell key={w.id} align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        {manyBranches ? `${w.branchName} · ${w.name}` : w.name}
-                      </TableCell>
-                    ))}
-                    <SortCell id="quantity" sort={sort} onSort={toggleSort} align="right">
-                      {editing ? `Yeni miktar (${editWarehouse!.name})` : columns.length ? 'Toplam' : 'Miktar'}
-                    </SortCell>
-                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Kritik seviye
-                    </TableCell>
-                    <TableCell align="right" sx={{ display: { xs: 'none', lg: 'table-cell' } }}>
-                      Son alış
-                    </TableCell>
-                    <SortCell id="stockValue" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Değer
-                    </SortCell>
-                    <TableCell>Durum</TableCell>
-                    {adjustable.length > 0 && <TableCell align="right">İşlem</TableCell>}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {rows.map((r) => {
-                    const st = editing ? draftState(r) : null;
-                    return (
-                    <TableRow key={r.productId} hover selected={!!st?.changed} sx={st?.changed ? { '& > td': { bgcolor: 'warning.light' } } : undefined}>
-                      <TableCell>
-                        <Link component={RouterLink} to={productPath(r.productId)} underline="hover" color="inherit" sx={{ fontWeight: 500 }}>
-                          {r.name}
-                        </Link>
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          {r.code}
-                        </Typography>
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.category.name}</TableCell>
-                      {columns.map((w) => {
-                        const qty = r.byWarehouse.find((x) => x.warehouseId === w.id)?.quantity;
-                        return (
-                          <TableCell key={w.id} align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' }, color: qty !== undefined && qty < 0 ? 'error.main' : undefined }}>
-                            {qty === undefined ? '–' : showQty(qty, r.unit, r.displayUnit)}
-                          </TableCell>
-                        );
-                      })}
-                      {editing ? (
-                        <TableCell align="right" sx={{ minWidth: 130 }}>
+            <ResponsiveTable
+              label="Stok durumu"
+              rows={rows}
+              rowKey={(r) => r.productId}
+              toolbar={
+                <CardSortControl
+                  options={[
+                    { key: 'name', label: 'Ürün' },
+                    { key: 'category', label: 'Kategori' },
+                    { key: 'quantity', label: 'Miktar' },
+                    { key: 'stockValue', label: 'Değer' },
+                  ]}
+                  value={sort.key}
+                  dir={sort.dir}
+                  onSort={toggleSort}
+                />
+              }
+              card={(r) => {
+                const st = editing ? draftState(r) : null;
+                const branchOverride = (r as LevelRow & { branchOverride?: boolean }).branchOverride;
+                return {
+                  label: r.name,
+                  title: (
+                    <Link component={RouterLink} to={productPath(r.productId)} underline="hover" color="inherit">
+                      {r.name}
+                    </Link>
+                  ),
+                  subtitle: [r.code, r.category.name].filter(Boolean).join(' · '),
+                  amount: editing ? undefined : <Box component="span" sx={{ color: r.quantity < 0 ? 'error.main' : undefined }}>{showQty(r.quantity, r.unit, r.displayUnit)}</Box>,
+                  amountLabel: columns.length ? 'Toplam' : 'Miktar',
+                  tone: st?.changed ? 'warning' : r.critical || r.quantity < 0 ? 'error' : undefined,
+                  badge: levelBadge(r),
+                  fields: [
+                    editing && {
+                      label: `Yeni miktar (${editWarehouse!.name})`,
+                      value: (
+                        <>
                           <QtyField
                             value={drafts[r.productId] ?? qtyText(currentOf(r))}
                             onChange={(v) => setDrafts((d) => ({ ...d, [r.productId]: v }))}
@@ -487,50 +478,132 @@ export function StockLevelsPage() {
                               önce {fmtQty(currentOf(r))} {r.unit.abbreviation}
                             </Typography>
                           )}
+                        </>
+                      ),
+                    },
+                    ...columns.map((w) => {
+                      const qty = r.byWarehouse.find((x) => x.warehouseId === w.id)?.quantity;
+                      return { label: manyBranches ? `${w.branchName} · ${w.name}` : w.name, value: qty === undefined ? '–' : showQty(qty, r.unit, r.displayUnit) };
+                    }),
+                    {
+                      label: 'Kritik seviye',
+                      value: `${r.criticalLevel === null ? '–' : showQty(r.criticalLevel, r.unit, r.displayUnit)}${branchOverride ? ' (şubeye özel)' : ''}`,
+                    },
+                    { label: 'Son alış', value: r.lastCost === null ? '–' : `${fmtUnitCost(r.lastCost)} / ${r.unit.abbreviation}` },
+                    { label: 'Değer', value: <Money v={r.stockValue} /> },
+                  ],
+                  actions:
+                    adjustable.length > 0 ? (
+                      <Button size="small" onClick={() => setAdjusting(r)} disabled={editing} aria-label={`${r.name}: miktarı düzelt`}>
+                        Düzelt
+                      </Button>
+                    ) : undefined,
+                };
+              }}
+            >
+              <TableContainer component={Card}>
+                <Table size="small" aria-label="Stok durumu">
+                  <TableHead>
+                    <TableRow>
+                      <SortCell id="name" sort={sort} onSort={toggleSort}>
+                        Ürün
+                      </SortCell>
+                      <SortCell id="category" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        Kategori
+                      </SortCell>
+                      {columns.map((w) => (
+                        <TableCell key={w.id} align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          {manyBranches ? `${w.branchName} · ${w.name}` : w.name}
                         </TableCell>
-                      ) : (
-                        <TableCell align="right" sx={{ ...numCell, fontWeight: 500, color: r.quantity < 0 ? 'error.main' : undefined }}>
-                          {showQty(r.quantity, r.unit, r.displayUnit)}
-                        </TableCell>
-                      )}
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                        {r.criticalLevel === null ? '–' : showQty(r.criticalLevel, r.unit, r.displayUnit)}
-                        {(r as LevelRow & { branchOverride?: boolean }).branchOverride && (
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            şubeye özel
-                          </Typography>
-                        )}
+                      ))}
+                      <SortCell id="quantity" sort={sort} onSort={toggleSort} align="right">
+                        {editing ? `Yeni miktar (${editWarehouse!.name})` : columns.length ? 'Toplam' : 'Miktar'}
+                      </SortCell>
+                      <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        Kritik seviye
                       </TableCell>
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', lg: 'table-cell' } }}>
-                        {r.lastCost === null ? '–' : `${fmtUnitCost(r.lastCost)} / ${r.unit.abbreviation}`}
+                      <TableCell align="right" sx={{ display: { xs: 'none', lg: 'table-cell' } }}>
+                        Son alış
                       </TableCell>
-                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                        <Money v={r.stockValue} />
-                      </TableCell>
-                      <TableCell>
-                        {r.critical ? (
-                          <StatusBadge status="critical" label="Kritik" />
-                        ) : r.quantity < 0 ? (
-                          <StatusBadge status="behind" label="Eksi bakiye" />
-                        ) : !r.hasLevel ? (
-                          <StatusBadge status="locked" label="Hareket yok" />
-                        ) : (
-                          <StatusBadge status="ontrack" label="Yeterli" />
-                        )}
-                      </TableCell>
-                      {adjustable.length > 0 && (
-                        <TableCell align="right">
-                          <Button size="small" onClick={() => setAdjusting(r)} disabled={editing} aria-label={`${r.name}: miktarı düzelt`}>
-                            Düzelt
-                          </Button>
-                        </TableCell>
-                      )}
+                      <SortCell id="stockValue" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                        Değer
+                      </SortCell>
+                      <TableCell>Durum</TableCell>
+                      {adjustable.length > 0 && <TableCell align="right">İşlem</TableCell>}
                     </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {rows.map((r) => {
+                      const st = editing ? draftState(r) : null;
+                      return (
+                        <TableRow key={r.productId} hover selected={!!st?.changed} sx={st?.changed ? { '& > td': { bgcolor: 'warning.light' } } : undefined}>
+                          <TableCell>
+                            <Link component={RouterLink} to={productPath(r.productId)} underline="hover" color="inherit" sx={{ fontWeight: 500 }}>
+                              {r.name}
+                            </Link>
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {r.code}
+                            </Typography>
+                          </TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.category.name}</TableCell>
+                          {columns.map((w) => {
+                            const qty = r.byWarehouse.find((x) => x.warehouseId === w.id)?.quantity;
+                            return (
+                              <TableCell key={w.id} align="right" sx={{ ...numCell, display: { xs: 'none', md: 'table-cell' }, color: qty !== undefined && qty < 0 ? 'error.main' : undefined }}>
+                                {qty === undefined ? '–' : showQty(qty, r.unit, r.displayUnit)}
+                              </TableCell>
+                            );
+                          })}
+                          {editing ? (
+                            <TableCell align="right" sx={{ minWidth: 130 }}>
+                              <QtyField
+                                value={drafts[r.productId] ?? qtyText(currentOf(r))}
+                                onChange={(v) => setDrafts((d) => ({ ...d, [r.productId]: v }))}
+                                unit={r.unit.abbreviation}
+                                error={!!st?.invalid}
+                                slotProps={{ htmlInput: { 'aria-label': `${r.name}: ${editWarehouse!.name} yeni miktar`, style: { textAlign: 'right' } } }}
+                                sx={{ maxWidth: 160 }}
+                              />
+                              {st?.changed && (
+                                <Typography variant="caption" display="block" color="text.secondary">
+                                  önce {fmtQty(currentOf(r))} {r.unit.abbreviation}
+                                </Typography>
+                              )}
+                            </TableCell>
+                          ) : (
+                            <TableCell align="right" sx={{ ...numCell, fontWeight: 500, color: r.quantity < 0 ? 'error.main' : undefined }}>
+                              {showQty(r.quantity, r.unit, r.displayUnit)}
+                            </TableCell>
+                          )}
+                          <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
+                            {r.criticalLevel === null ? '–' : showQty(r.criticalLevel, r.unit, r.displayUnit)}
+                            {(r as LevelRow & { branchOverride?: boolean }).branchOverride && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                şubeye özel
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', lg: 'table-cell' } }}>
+                            {r.lastCost === null ? '–' : `${fmtUnitCost(r.lastCost)} / ${r.unit.abbreviation}`}
+                          </TableCell>
+                          <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
+                            <Money v={r.stockValue} />
+                          </TableCell>
+                          <TableCell>{levelBadge(r)}</TableCell>
+                          {adjustable.length > 0 && (
+                            <TableCell align="right">
+                              <Button size="small" onClick={() => setAdjusting(r)} disabled={editing} aria-label={`${r.name}: miktarı düzelt`}>
+                                Düzelt
+                              </Button>
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </ResponsiveTable>
           )}
           {editing && <BulkSaveBar count={changedRows.length} invalid={invalidCount} onSave={openBulk} onCancel={stopEditing} />}
         </>

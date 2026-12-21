@@ -15,7 +15,6 @@ import AccountBalanceIcon from '@mui/icons-material/AccountBalanceOutlined';
 import RunningLateIcon from '@mui/icons-material/RunCircleOutlined';
 import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import EventNoteIcon from '@mui/icons-material/EventNote';
-import AccountBalanceIcon from '@mui/icons-material/AccountBalanceOutlined';
 import ChequeIcon from '@mui/icons-material/LocalAtmOutlined';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import LeaderboardIcon from '@mui/icons-material/LeaderboardOutlined';

@@ -10,8 +10,8 @@ import { todayKey } from './common';
 
 const OTHER_BRANCH = '66666666-6666-4666-8666-666666666666';
 
-const zeroIn = { purchase: 0, transfer: 0, countSurplus: 0, initial: 0, adjustment: 0 };
-const zeroOut = { sale: 0, waste: 0, countLoss: 0, transfer: 0, adjustment: 0 };
+const zeroIn = { purchase: 0, transfer: 0, production: 0, countSurplus: 0, initial: 0, adjustment: 0 };
+const zeroOut = { sale: 0, waste: 0, production: 0, countLoss: 0, transfer: 0, adjustment: 0 };
 
 const period = (key: string, to: string, over: Partial<TimelinePeriod> = {}): TimelinePeriod => ({
   key,

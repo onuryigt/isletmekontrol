@@ -25,16 +25,14 @@ import { StockTimelineController } from './stock-timeline.controller';
 import { StockTimelineService } from './stock-timeline.service';
 import { StockRecallDocsStorage } from './stock-recall-docs-storage';
 
-/** Stok (49. aşama; 50. aşamada reçete, maliyet, satıştan düşüm, sayım, transfer): app.module.ts bunları tek satırla ekler. */
-export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, StockShippingController];
-export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, StockBranchLevelsController, StockTimelineController];
 // Satın alma (ikinci tur): stok girişi servisini kullandığı için stokla birlikte kaydedilir.
 import { PurchasingInsightsService } from '../purchasing/purchasing-insights.service';
 import { PurchasingController } from '../purchasing/purchasing.controller';
 import { PurchasingService } from '../purchasing/purchasing.service';
 
 /** Stok (49. aşama; 50. aşamada reçete, maliyet, satıştan düşüm, sayım, transfer): app.module.ts bunları tek satırla ekler. */
-export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, PurchasingController];
+export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, StockShippingController, StockBranchLevelsController, StockTimelineController, PurchasingController];
+
 export const STOCK_PROVIDERS = [
   StockLedger,
   StockPhotoStorage,

@@ -15,8 +15,15 @@
  *    sonra 14 gün içinde (409 POS_EDIT_WINDOW);
  *  - kapanmış adisyonda kalem kaldırma: REOPEN → VOID_LINE → CLOSE zinciri,
  *    olaylar "panel düzeltmesi" olarak işaretlenir.
+ *  - satılmış kalemin ürününü değiştirme (Kardo `receipt_items[change_product]`):
+ *    adet korunur, yeni ürün şube ve kanal fiyatıyla (ya da "fiyatı koru"
+ *    seçilirse eski tutarla) yazılır; önizleme eski/yeni tutarı, adisyon
+ *    toplamını ve ödeme farkını gösterir. Stok, satış kaydı yeniden
+ *    yazıldığında fiş başına uzlaştırmayla düzelir (eski reçete geri alınır,
+ *    yenisi düşülür; çift düşüm olmaz). Zorunlu gerekçe, olay günlüğü ve
+ *    işlem kaydı (`pos.line_product_changed`).
  */
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -25,10 +32,17 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { actorName } from '../stock/stock-common';
+import { effectivePrice } from './catalog.service';
+import { applyChannel } from './delivery/channels';
+import { lineTotal } from './money';
+import { loadMenuDefs } from './option-defs';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
+import { applyDuePrices } from './price-schedule';
+import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { reasonOptions } from './ticket-ops';
 import { pricingOf, PosTicketsService } from './tickets.service';
+import { treatCostOf } from './treat-cost';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
@@ -84,6 +98,7 @@ export const EVENT_LABEL: Record<string, string> = {
   // POS-10b
   PAYMENT_MATCH: 'Kart ödemesi eşlendi (sonra eşle)',
   PAYMENT_CANCEL: 'Terminal isteği iptal edildi',
+  CHANGE_PRODUCT: 'Kalemin ürünü değişti',
 };
 
 /** Yetkiyi yalnız bu istekte genişletir (panel düzeltme zincirinin iç adımları için). */
@@ -121,6 +136,40 @@ export interface ReasonBody {
 export interface RemoveBody extends ReasonBody {
   quantity?: number;
 }
+/** Satılmış kalemin ürününü değiştirme. */
+export interface ChangeProductPick {
+  menuItemId: string;
+  /** Kalemin eski tutarını koru (yeni ürünün liste fiyatı kayda "liste fiyatı" olarak geçer). */
+  keepPrice?: boolean;
+}
+export interface ChangeProductBody extends ChangeProductPick, ReasonBody {}
+
+const roundQty = (q: number) => Math.round(q * 1000) / 1000;
+type LineRow = Prisma.PosTicketLineGetPayload<object>;
+type TicketFull = Prisma.PosTicketGetPayload<object>;
+
+/** Değişimin hesabı (önizleme ve uygulama aynı hesabı kullanır). */
+interface ChangePlan {
+  line: LineRow;
+  /** Kalemin değişmeden önceki canlı alt satırları. */
+  oldChildren: LineRow[];
+  item: { id: string; name: string; code: string | null; productKey: string; taxRateBp: number; kind: string; categoryName: string | null };
+  name: string;
+  unitPrice: number;
+  listUnitPrice: number;
+  configKey: string | null;
+  children: ResolvedChild[];
+  quantity: number;
+  keepPrice: boolean;
+  from: { menuItemId: string | null; name: string; unitPrice: number; amount: number };
+  to: { menuItemId: string; name: string; unitPrice: number; listUnitPrice: number; amount: number };
+  totalBefore: number;
+  totalAfter: number;
+  diff: number;
+  paid: number;
+  pending: number;
+}
+
 /** POS-10b: "sonra eşle" kart ödemesinin sonucu. */
 export interface MatchBody {
   result: 'MATCHED' | 'NOT_FOUND';
@@ -296,7 +345,7 @@ export class PosPanelTicketsService {
     });
     const has = (p: string) => access.coversBranch(p, { id: head.branchId, businessId: head.businessId });
     // Kalem geri almada toplamları yeniden hesaplatan iç komut zaman çizelgesinde gösterilmez.
-    const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
+    const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE' || e.type === 'CHANGE_PRODUCT').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
     return {
       ticket,
       events: events.filter((e) => !e.clientOpId || !hidden.has(e.clientOpId)).map((e) => {
@@ -350,6 +399,8 @@ export class PosPanelTicketsService {
           voidPayment: has('POS_PAYMENT_VOID'),
           /** POS-10b: "sonra eşle" kart ödemesini eşleme. */
           matchPayment: has('POS_PAYMENT_EDIT'),
+          /** Satılmış kalemin ürününü değiştir: iptal + fiyat değiştirme yetkisi birlikte. */
+          changeProduct: has('POS_VOID') && has('POS_PRICE_OVERRIDE'),
         },
         /** POS-6: fiş yazdırma. */
         printable: false,
@@ -522,11 +573,12 @@ export class PosPanelTicketsService {
     ctx: StaffCtx,
     id: string,
     version: number,
-    what: { kind: 'REMOVE_LINE' | 'RESTORE_LINE'; lineId: string; name: string; quantity: number; reason?: string },
+    what: { kind: 'REMOVE_LINE' | 'RESTORE_LINE' | 'CHANGE_PRODUCT'; lineId: string; name: string; quantity: number; reason?: string; toName?: string },
     step: (version: number) => Promise<{ clientOpId: string; version: number; type: string }>,
   ) {
     const inner: StaffCtx = { ...ctx, access: elevated(access, ['POS_REOPEN', 'POS_APPROVE', 'POS_TAKE_PAYMENT']) };
-    const label = what.kind === 'REMOVE_LINE' ? `kalem kaldırma: ${what.name}` : `kalem geri alma: ${what.name}`;
+    const label =
+      what.kind === 'REMOVE_LINE' ? `kalem kaldırma: ${what.name}` : what.kind === 'CHANGE_PRODUCT' ? `ürün değişimi: ${what.name} → ${what.toName ?? ''}` : `kalem geri alma: ${what.name}`;
     const ops: string[] = [];
     const chain: string[] = [];
     const originalClosedAt = (await this.db.run({ accountId: ctx.accountId }, (tx) => this.head(tx, id))).closedAt;
@@ -636,5 +688,379 @@ export class PosPanelTicketsService {
       }
     }
     return this.correctClosed(access, ctx, id, t.version, { kind: 'RESTORE_LINE', lineId, name: info.name, quantity: info.quantity }, step);
+  }
+
+  // ---- ürün değiştirme ----
+
+  /** Ürün değiştirmenin ortak kapısı: modül, şube kapsamı (iptal + fiyat), kasa kilidi, durum ve 14 gün. */
+  private async prepareChange(access: Access, id: string) {
+    const prep = await this.prepare(access, id, 'POS_VOID', { money: true });
+    this.assertScope(access, 'POS_PRICE_OVERRIDE', prep.t);
+    const t = prep.t;
+    if (t.status !== 'OPEN' && t.status !== 'PAID') throw conflict('TICKET_CLOSED', 'Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.');
+    if (t.status === 'PAID' && (!t.closedAt || t.closedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS < this.now().getTime())) {
+      throw conflict('POS_EDIT_WINDOW', `Kapanmış adisyon kapanıştan sonra ${PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.`);
+    }
+    return prep;
+  }
+
+  /**
+   * Değişimin hesabı. Kalem üst satır olmalı, ödenmiş ya da iade edilmiş adedi
+   * olmamalı; yeni ürün aynı işletmede, şubede satışa açık, açık fiyatsız,
+   * aynı satış birimiyle ve seçimsiz (varsayılan seçimlerle) satılabilir olmalı.
+   */
+  private async plan(tx: Tx, ctx: StaffCtx, ticketId: string, lineId: string, pick: ChangeProductPick): Promise<ChangePlan> {
+    const ticket: TicketFull = await tx.posTicket.findUniqueOrThrow({ where: { id: ticketId } });
+    const lines = await tx.posTicketLine.findMany({ where: { ticketId }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+    const line = lines.find((l) => l.id === lineId);
+    if (!line || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
+    if (line.menuItemId === pick.menuItemId) throw new BadRequestException({ statusCode: 400, code: 'POS_SAME_PRODUCT', message: 'Kalem zaten bu ürün; başka bir ürün seçin.' });
+    if (Number(line.paidQuantity) > 0) throw conflict('LINE_PAID', `${line.name} kalemine ürün bazlı ödeme alındı; önce ödemeyi silin.`, { lineId });
+    if (Number(line.refundedQuantity) > 0) throw conflict('LINE_REFUNDED', `${line.name} kaleminde iade var; ürünü değiştirilemez.`, { lineId });
+
+    const item = await tx.posMenuItem.findFirst({
+      where: { id: pick.menuItemId, businessId: ctx.businessId },
+      select: { id: true, name: true, code: true, productKey: true, taxRateBp: true, kind: true, saleUnit: true, openPrice: true, menuCategory: { select: { name: true } } },
+    });
+    if (!item) throw new NotFoundException({ statusCode: 404, code: 'POS_ITEM_NOT_FOUND', message: 'Ürün bulunamadı.' });
+    if (item.openPrice) throw new BadRequestException({ statusCode: 400, code: 'POS_OPEN_PRICE', message: `${item.name} açık fiyatlı; satış ekranından fiyat girilerek satılır.` });
+    if (line.menuItemId) {
+      const old = await tx.posMenuItem.findUnique({ where: { id: line.menuItemId }, select: { saleUnit: true } });
+      if (old && old.saleUnit !== item.saleUnit) throw new BadRequestException({ statusCode: 400, code: 'POS_UNIT_MISMATCH', message: 'Satış birimi farklı ürüne (adet ↔ kilogram) değiştirilemez.' });
+    }
+    // Fiyat: satıştaki kuralın aynısı (zamanı gelen ileri tarihli fiyat, şube fiyatı, kanal fiyatı).
+    await applyDuePrices(tx, ctx.accountId, ctx.businessId);
+    const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [item.id]);
+    await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
+    const def = defs.items.get(item.id);
+    const row = defs.rows.get(item.id);
+    if (!def || !row || !effectivePrice(row, row.prices[0]).available) throw conflict('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
+    let r: ReturnType<typeof resolveSelection>;
+    try {
+      r = resolveSelection(def, {});
+    } catch (e) {
+      if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: 'POS_SELECTION_REQUIRED', message: `${item.name} seçim istiyor (boy ya da menü bileşeni); bu ürüne satış ekranından geçin.` });
+      throw e;
+    }
+
+    const qty = Number(line.quantity);
+    const live = lines.filter((l) => !l.removedAt);
+    const subtreeIds = new Set([line.id]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const l of live) {
+        if (l.parentLineId && subtreeIds.has(l.parentLineId) && !subtreeIds.has(l.id)) {
+          subtreeIds.add(l.id);
+          grew = true;
+        }
+      }
+    }
+    const oldChildren = live.filter((l) => l.id !== line.id && subtreeIds.has(l.id));
+    const oldAmount = line.total + oldChildren.reduce((a, c) => a + c.total, 0);
+
+    // Yeni alt satırlar (bellekte; yazım `writeChildren` ile aynı kuralla).
+    const fakeChildren: LineRow[] = [];
+    const flatten = (list: ResolvedChild[], parentId: string, parentQty: number) => {
+      for (const c of list) {
+        const q = roundQty(parentQty * c.unitQuantity);
+        const fid = randomUUID();
+        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), total: lineTotal(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
+        flatten(c.children, fid, q);
+      }
+    };
+    flatten(r.children, line.id, qty);
+    const childAmount = fakeChildren.reduce((a, c) => a + c.total, 0);
+    const listUnitPrice = r.unitPrice;
+    let unitPrice = r.unitPrice;
+    const keepPrice = !!pick.keepPrice;
+    if (keepPrice) {
+      unitPrice = Math.round((oldAmount - childAmount) / qty);
+      if (unitPrice < 0) throw new BadRequestException({ statusCode: 400, code: 'POS_KEEP_PRICE_IMPOSSIBLE', message: 'Yeni ürünün seçim tutarı eski kalem tutarını aşıyor; fiyat korunamaz.' });
+    }
+    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: lineTotal(unitPrice, qty), taxRateBp: item.taxRateBp, promoDiscount: 0 };
+    const before = pricingOf({ ...ticket, lines });
+    const after = pricingOf({ ...ticket, lines: [...lines.filter((l) => !subtreeIds.has(l.id)), newTop, ...fakeChildren] });
+    const payments = await tx.posTicketPayment.findMany({ where: { ticketId }, select: { amount: true, status: true } });
+    const paid = payments.filter((p) => p.status === 'SUCCESS').reduce((a, p) => a + p.amount, 0);
+    const pending = payments.filter((p) => p.status === 'PENDING').reduce((a, p) => a + p.amount, 0);
+    const newAmount = newTop.total + childAmount;
+    return {
+      line,
+      oldChildren,
+      item: { id: item.id, name: item.name, code: item.code, productKey: item.productKey, taxRateBp: item.taxRateBp, kind: item.kind, categoryName: item.menuCategory?.name ?? null },
+      name: r.name,
+      unitPrice,
+      listUnitPrice,
+      configKey: r.configKey,
+      children: r.children,
+      quantity: qty,
+      keepPrice,
+      from: { menuItemId: line.menuItemId, name: line.name, unitPrice: line.unitPrice, amount: oldAmount },
+      to: { menuItemId: item.id, name: r.name, unitPrice, listUnitPrice, amount: newAmount },
+      totalBefore: before.total,
+      totalAfter: after.total,
+      diff: after.total - before.total,
+      paid,
+      pending,
+    };
+  }
+
+  /** Önizlemenin ödeme ve stok özeti. */
+  private async describe(tx: Tx, ctx: StaffCtx, status: string, p: ChangePlan) {
+    const covered = p.paid + p.pending;
+    const outcome = p.totalAfter < covered ? 'BLOCKED' : status === 'PAID' ? (p.totalAfter === covered ? 'STAYS_CLOSED' : 'REOPENS') : 'OPEN';
+    const keys = [p.line.productKey, p.item.productKey];
+    const [setting, recipes] = await Promise.all([
+      tx.stockSettings.findUnique({ where: { businessId: ctx.businessId }, select: { saleDeduction: true } }),
+      tx.stockRecipe.findMany({ where: { businessId: ctx.businessId, kind: 'MENU', archivedAt: null, ignored: false, productKey: { in: keys } }, select: { productKey: true } }),
+    ]);
+    const has = new Set(recipes.map((x) => x.productKey));
+    return {
+      lineId: p.line.id,
+      quantity: p.quantity,
+      keepPrice: p.keepPrice,
+      from: p.from,
+      to: p.to,
+      lineDiff: p.to.amount - p.from.amount,
+      ticket: {
+        status,
+        totalBefore: p.totalBefore,
+        totalAfter: p.totalAfter,
+        diff: p.diff,
+        paid: p.paid,
+        pending: p.pending,
+        /** Değişimden sonra ödenmesi gereken (artı) ya da fazla ödenmiş (eksi) tutar. */
+        balanceAfter: p.totalAfter - covered,
+        /** OPEN: açık adisyon; STAYS_CLOSED: kapalı kalır; REOPENS: kalan için açık kalır; BLOCKED: toplam ödenenin altına düşer. */
+        outcome,
+      },
+      stock: {
+        saleDeduction: !!setting?.saleDeduction,
+        fromRecipe: has.has(p.line.productKey),
+        toRecipe: has.has(p.item.productKey),
+      },
+      /** Bu değişim için gereken ek yetki (fiyat artışı). */
+      needsIncrease: p.diff > 0,
+    };
+  }
+
+  /** Kalemin yerine geçebilecek ürünler: şubede satışta, açık fiyatsız, aynı satış birimi; şube/kanal fiyatıyla. */
+  async productCandidates(access: Access, id: string, lineId: string, q?: string) {
+    const { ctx } = await this.prepareChange(access, id);
+    return this.db.run({ accountId: access.accountId }, async (tx) => {
+      const line = await tx.posTicketLine.findUnique({ where: { id: lineId }, select: { ticketId: true, parentLineId: true, removedAt: true, menuItemId: true, quantity: true, unitPrice: true, total: true } });
+      if (!line || line.ticketId !== id || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
+      const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { orderType: true } });
+      const unit = line.menuItemId ? (await tx.posMenuItem.findUnique({ where: { id: line.menuItemId }, select: { saleUnit: true } }))?.saleUnit : null;
+      const needle = (q ?? '').trim().toLocaleLowerCase('tr');
+      const rows = await tx.posMenuItem.findMany({
+        where: { businessId: ctx.businessId, archivedAt: null, active: true, openPrice: false, ...(unit ? { saleUnit: unit } : {}), ...(line.menuItemId ? { id: { not: line.menuItemId } } : {}) },
+        select: { id: true, name: true, code: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      });
+      const hits = rows.filter((x) => !needle || x.name.toLocaleLowerCase('tr').includes(needle) || (x.code ?? '').toLocaleLowerCase('tr').includes(needle)).slice(0, 40);
+      if (!hits.length) return { items: [], current: { unitPrice: line.unitPrice, quantity: Number(line.quantity) } };
+      const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, hits.map((h) => h.id));
+      await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
+      const items = hits.flatMap((h) => {
+        const def = defs.items.get(h.id);
+        const row = defs.rows.get(h.id);
+        if (!def || !row || !effectivePrice(row, row.prices[0]).available) return [];
+        try {
+          const r = resolveSelection(def, {});
+          return [{ menuItemId: h.id, name: h.name, code: h.code, categoryName: row.menuCategory?.name ?? null, unitPrice: r.unitTotal, needsSelection: false }];
+        } catch (e) {
+          if (e instanceof SelectionError) return [{ menuItemId: h.id, name: h.name, code: h.code, categoryName: row.menuCategory?.name ?? null, unitPrice: def.price, needsSelection: true }];
+          throw e;
+        }
+      });
+      return { items, current: { unitPrice: line.unitPrice, quantity: Number(line.quantity) } };
+    });
+  }
+
+  /** Değişimi uygulamadan hesaplar: eski/yeni tutar, adisyon toplamı, ödeme farkı ve stok etkisi. */
+  async previewChangeProduct(access: Access, id: string, lineId: string, pick: ChangeProductPick) {
+    const { t, ctx } = await this.prepareChange(access, id);
+    return this.db.run({ accountId: access.accountId }, async (tx) => {
+      const p = await this.plan(tx, ctx, id, lineId, pick);
+      const d = await this.describe(tx, ctx, t.status, p);
+      return { ...d, allowed: !(d.needsIncrease && !access.coversBranch('POS_PRICE_INCREASE', { id: t.branchId, businessId: t.businessId })) };
+    });
+  }
+
+  /** Alt satırları yazar (satış motorundaki `createChildren` kuralıyla). */
+  private async writeChildren(tx: Tx, ctx: StaffCtx, ticketId: string, parentId: string, categoryName: string | null, children: ResolvedChild[], parentQty: number, order: number, treat: boolean): Promise<number> {
+    let n = order;
+    for (const c of children) {
+      const qty = roundQty(parentQty * c.unitQuantity);
+      const row = await tx.posTicketLine.create({
+        data: {
+          accountId: ctx.accountId,
+          ticketId,
+          parentLineId: parentId,
+          menuItemId: c.menuItemId ?? null,
+          kind: c.kind,
+          name: c.name,
+          code: c.code,
+          productKey: c.productKey,
+          categoryName: c.categoryName ?? categoryName,
+          taxRateBp: c.taxRateBp,
+          unitPrice: c.unitPrice,
+          priceDelta: c.priceDelta,
+          quantity: new Prisma.Decimal(qty),
+          unitQuantity: new Prisma.Decimal(c.unitQuantity),
+          total: lineTotal(c.unitPrice, qty),
+          optionGroupId: c.groupId ?? null,
+          groupName: c.groupName ?? null,
+          optionId: c.optionId ?? null,
+          slotId: c.slotId ?? null,
+          slotName: c.slotName ?? null,
+          asSaleLine: c.asSaleLine,
+          addedByMembershipId: ctx.membershipId,
+          addedByName: ctx.staffName,
+          sortOrder: n++,
+          treat,
+          sentAt: new Date(),
+        },
+      });
+      if (c.children.length) n = await this.writeChildren(tx, ctx, ticketId, row.id, c.categoryName ?? categoryName, c.children, qty, n, treat);
+    }
+    return n;
+  }
+
+  /**
+   * Satılmış kalemin ürününü değiştir. Açık adisyonda doğrudan; kapanmış
+   * adisyonda 14 gün içinde REOPEN → değişim → (kalan 0 ise) CLOSE. Toplam
+   * ödenenin altına düşerse 409 TICKET_OVERPAID (önce iade ya da "fiyatı koru").
+   * Toplam artarsa `POS_PRICE_INCREASE` de gerekir; kapanmış adisyon kalan
+   * ödenene kadar açık kalır.
+   */
+  async changeProduct(access: Access, id: string, lineId: string, body: ChangeProductBody) {
+    const { t, ctx } = await this.prepareChange(access, id);
+    const first = await this.db.run({ accountId: access.accountId }, async (tx) => {
+      const p = await this.plan(tx, ctx, id, lineId, body);
+      return { p, d: await this.describe(tx, ctx, t.status, p) };
+    });
+    if (first.d.needsIncrease) this.assertScope(access, 'POS_PRICE_INCREASE', t);
+    if (first.d.ticket.outcome === 'BLOCKED') {
+      throw conflict('TICKET_OVERPAID', 'Ürün değişince adisyon toplamı ödenenin altına düşer; "fiyatı koru"yu seçin ya da önce iade yapın.', { total: first.p.totalAfter, paid: first.p.paid });
+    }
+    const reason = body.reason.trim();
+    const reasonNote = body.reasonNote?.trim() || null;
+    let applied: ChangePlan | null = null;
+
+    const step = async (version: number) => {
+      // Adisyon yeniden açılmış olabilir: hesap güncel satırlarla yeniden yapılır.
+      const written = await this.db.run({ accountId: access.accountId }, async (tx) => {
+        const p = await this.plan(tx, ctx, id, lineId, body);
+        const now = this.now();
+        const oldIds = p.oldChildren.map((c) => c.id);
+        if (oldIds.length) await tx.posTicketLine.updateMany({ where: { id: { in: oldIds } }, data: { removedAt: now, removedByName: ctx.staffName, removedByMembershipId: ctx.membershipId, removeKind: 'REPLACED', removeReason: reason, removeNote: reasonNote } });
+        const maxOrder = await tx.posTicketLine.aggregate({ where: { ticketId: id }, _max: { sortOrder: true } });
+        const created: string[] = [];
+        const before = new Set((await tx.posTicketLine.findMany({ where: { ticketId: id }, select: { id: true } })).map((x) => x.id));
+        await this.writeChildren(tx, ctx, id, p.line.id, p.item.categoryName, p.children, p.quantity, (maxOrder._max.sortOrder ?? 0) + 1, p.line.treat);
+        for (const x of await tx.posTicketLine.findMany({ where: { ticketId: id }, select: { id: true } })) if (!before.has(x.id)) created.push(x.id);
+        let treatCost: number | null = p.line.treatCost;
+        if (p.line.treat) {
+          const kids = await tx.posTicketLine.findMany({ where: { id: { in: created } }, select: { productKey: true, quantity: true } });
+          treatCost = await treatCostOf(tx, ctx.businessId, [{ productKey: p.item.productKey, quantity: p.quantity }, ...kids]);
+        }
+        await tx.posTicketLine.update({
+          where: { id: p.line.id },
+          data: {
+            menuItemId: p.item.id,
+            kind: p.item.kind === 'SET' ? 'SET' : 'ITEM',
+            name: p.name,
+            code: p.item.code,
+            productKey: p.item.productKey,
+            categoryName: p.item.categoryName,
+            taxRateBp: p.item.taxRateBp,
+            unitPrice: p.unitPrice,
+            total: lineTotal(p.unitPrice, p.quantity),
+            configKey: p.configKey,
+            listUnitPrice: p.keepPrice && p.listUnitPrice !== p.unitPrice ? p.listUnitPrice : null,
+            priceReason: p.keepPrice && p.listUnitPrice !== p.unitPrice ? 'Ürün değişimi (tutar korundu)' : null,
+            treatCost,
+            promoDiscount: 0,
+            promoId: null,
+            promoName: null,
+          },
+        });
+        return { p, created };
+      });
+      const revert = () =>
+        this.db.run({ accountId: access.accountId }, async (tx) => {
+          const o = written.p.line;
+          await tx.posTicketLine.deleteMany({ where: { id: { in: written.created } } });
+          if (written.p.oldChildren.length) {
+            for (const c of written.p.oldChildren) {
+              await tx.posTicketLine.update({ where: { id: c.id }, data: { removedAt: null, removedByName: null, removedByMembershipId: null, removeKind: null, removeReason: null, removeNote: null } });
+            }
+          }
+          await tx.posTicketLine.update({
+            where: { id: o.id },
+            data: { menuItemId: o.menuItemId, kind: o.kind, name: o.name, code: o.code, productKey: o.productKey, categoryName: o.categoryName, taxRateBp: o.taxRateBp, unitPrice: o.unitPrice, total: o.total, configKey: o.configKey, listUnitPrice: o.listUnitPrice, priceReason: o.priceReason, treatCost: o.treatCost, promoDiscount: o.promoDiscount, promoId: o.promoId, promoName: o.promoName },
+          });
+        });
+      try {
+        // Toplamlar, satış kaydı ve stok uzlaştırması motorun kaydıyla (değişmeyen adisyon notu komutu).
+        const cur = await this.db.run({ accountId: access.accountId }, (tx) => this.head(tx, id));
+        const res = await this.run(ctx, id, version, { type: 'SET_TICKET_NOTE', ticketNote: cur.ticketNote } as TicketCommandDto);
+        const p = written.p;
+        await this.logEvent(
+          ctx,
+          id,
+          'CHANGE_PRODUCT',
+          { lineId, name: p.from.name, quantity: p.quantity, from: p.from, to: p.to, keepPrice: p.keepPrice, totalBefore: p.totalBefore, totalAfter: p.totalAfter, reason, reasonNote, recalcOpId: res.clientOpId },
+          p.diff,
+        );
+        applied = p;
+        return { clientOpId: res.clientOpId, version: res.ticket.version, type: 'CHANGE_PRODUCT' };
+      } catch (e) {
+        await revert();
+        throw e;
+      }
+    };
+
+    const result =
+      t.status === 'OPEN'
+        ? await (async () => {
+            try {
+              await step(t.version);
+              return { ticket: await this.fresh(ctx, id), chain: ['CHANGE_PRODUCT'] };
+            } finally {
+              await this.release(ctx, id);
+            }
+          })()
+        : await this.correctClosed(access, ctx, id, t.version, { kind: 'CHANGE_PRODUCT', lineId, name: first.p.from.name, toName: first.p.to.name, quantity: first.p.quantity, reason }, step);
+
+    const p = applied as ChangePlan | null;
+    if (p) {
+      await this.db.run({ accountId: access.accountId }, async (tx) => {
+        const head = await this.head(tx, id);
+        await audit(tx, access, {
+          action: 'pos.line_product_changed',
+          entityType: 'PosTicketLine',
+          entityId: lineId,
+          meta: {
+            ticketId: id,
+            ticketNumber: head.number,
+            branchId: head.branchId,
+            quantity: p.quantity,
+            from: { menuItemId: p.from.menuItemId, name: p.from.name, amount: p.from.amount },
+            to: { menuItemId: p.to.menuItemId, name: p.to.name, amount: p.to.amount, listUnitPrice: p.to.listUnitPrice },
+            keepPrice: p.keepPrice,
+            totalBefore: p.totalBefore,
+            totalAfter: p.totalAfter,
+            diff: p.diff,
+            statusAfter: head.status,
+            reason,
+            ...(reasonNote ? { reasonNote } : {}),
+          },
+        });
+      });
+    }
+    return { ...result, change: p ? { from: p.from, to: p.to, diff: p.diff, totalBefore: p.totalBefore, totalAfter: p.totalAfter } : null };
   }
 }

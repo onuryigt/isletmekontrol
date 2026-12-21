@@ -620,6 +620,11 @@ export const AUDIT_ACTIONS = {
   'pos.offline_sync': 'Satış terminali çevrimdışı kuyruğu eşitledi',
   'pos.offline_cash_diff': 'Çevrimdışı alınan nakit adisyona işlenemedi: kasa farkı yazıldı',
   'pos.offline_card_matched': 'Çevrimdışı alınan kart ödemesi eşlendi',
+  // Adisyon düzeltme: satılmış kalemin ürünü
+  'pos.line_product_changed': 'Adisyonda satılmış kalemin ürünü değiştirildi',
+  // Tutar hatalı adisyon: inceleme / uzlaştırma işareti
+  'pos.mismatch_reviewed': 'Tutar hatalı adisyon işaretlendi (incelendi / uzlaştırıldı)',
+  'pos.mismatch_review_cleared': 'Tutar hatalı adisyonun işareti kaldırıldı',
   // Yerel merkez (docs/pos-cevrimdisi.md §23)
   'pos.hub_set': 'Şubenin ana kasası değiştirildi',
   'pos.hub_rotated': 'Şube sırrı yenilendi',

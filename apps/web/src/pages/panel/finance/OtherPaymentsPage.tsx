@@ -6,6 +6,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
+  Box,
   Button,
   Card,
   Dialog,
@@ -28,6 +29,7 @@ import {
 import { useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { FINANCE_INVALIDATE, financeQs, kurusOf, OTHER_PAYMENT_BADGE, type OtherPayment, type PaymentMethodKey, tlInput, useFinanceMeta, useOtherPayments } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
@@ -153,6 +155,45 @@ export function OtherPaymentsPage() {
   const data = list.data;
   const current = editing && editing !== 'new' ? (data?.items.find((p) => p.id === editing.id) ?? editing) : null;
 
+  const rowActions = (p: OtherPayment) => (
+    <>
+      {p.canApprove && p.status === 'PENDING' && (
+        <>
+          <Button size="small" variant="outlined" onClick={() => decide.mutate({ id: p.id, action: 'approve' })} disabled={decide.isPending} aria-label={`${p.description}: onayla`}>
+            Onayla
+          </Button>
+          <Button
+            size="small"
+            onClick={() => {
+              setReason('');
+              setRejecting(p);
+            }}
+            aria-label={`${p.description}: reddet`}
+          >
+            Reddet
+          </Button>
+        </>
+      )}
+      {p.canApprove && p.status !== 'PENDING' && (
+        <Button size="small" onClick={() => decide.mutate({ id: p.id, action: 'reset' })} disabled={decide.isPending} aria-label={`${p.description}: kararı geri al`}>
+          Kararı geri al
+        </Button>
+      )}
+      {p.canManage && (
+        <>
+          {p.status !== 'APPROVED' && (
+            <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.description}: düzenle`}>
+              Düzenle
+            </Button>
+          )}
+          <Button size="small" color="error" onClick={() => setDeleting(p)} aria-label={`${p.description}: sil`}>
+            Sil
+          </Button>
+        </>
+      )}
+    </>
+  );
+
   return (
     <>
       <PageHeader
@@ -206,87 +247,78 @@ export function OtherPaymentsPage() {
           {data.items.length === 0 ? (
             <EmptyState title="Bu aralıkta kayıt yok" text="Gider dışındaki ödeme ve tahsilatları buraya ekleyin." />
           ) : (
-            <TableContainer component={Card}>
-              <Table data-tour="muh-diger-tablo" size="small" aria-label="Diğer ödemeler ve tahsilatlar">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
-                    <TableCell>Açıklama</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.items.map((p) => (
-                    <TableRow key={p.id} hover>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(p.businessDate)}</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{p.branchName}</TableCell>
-                      <TableCell>
-                        {p.description}
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {[p.directionLabel, p.counterparty, p.paymentMethodLabel, p.documents.length ? `${p.documents.length} belge` : null].filter(Boolean).join(' · ')}
-                        </Typography>
-                        {p.status === 'REJECTED' && p.rejectReason && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            Ret gerekçesi: {p.rejectReason}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                        {p.direction === 'COLLECTION' ? '+' : '−'}
-                        {fmtMoney(p.amount)}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={OTHER_PAYMENT_BADGE[p.status]} label={p.statusLabel} />
-                        {p.decidedByName && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {p.decidedByName}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {p.canApprove && p.status === 'PENDING' && (
-                          <>
-                            <Button size="small" variant="outlined" onClick={() => decide.mutate({ id: p.id, action: 'approve' })} disabled={decide.isPending} aria-label={`${p.description}: onayla`}>
-                              Onayla
-                            </Button>
-                            <Button
-                              size="small"
-                              onClick={() => {
-                                setReason('');
-                                setRejecting(p);
-                              }}
-                              aria-label={`${p.description}: reddet`}
-                            >
-                              Reddet
-                            </Button>
-                          </>
-                        )}
-                        {p.canApprove && p.status !== 'PENDING' && (
-                          <Button size="small" onClick={() => decide.mutate({ id: p.id, action: 'reset' })} disabled={decide.isPending} aria-label={`${p.description}: kararı geri al`}>
-                            Kararı geri al
-                          </Button>
-                        )}
-                        {p.canManage && (
-                          <>
-                            {p.status !== 'APPROVED' && (
-                              <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.description}: düzenle`}>
-                                Düzenle
-                              </Button>
+            <Box data-tour="muh-diger-tablo">
+              <ResponsiveTable
+                label="Diğer ödemeler ve tahsilatlar"
+                rows={data.items}
+                rowKey={(p) => p.id}
+                card={(p) => ({
+                  label: p.description,
+                  title: p.description,
+                  subtitle: [fmtDate(p.businessDate), p.branchName].filter(Boolean).join(' · '),
+                  amount: `${p.direction === 'COLLECTION' ? '+' : '−'}${fmtMoney(p.amount)}`,
+                  amountLabel: p.directionLabel,
+                  badge: <StatusBadge status={OTHER_PAYMENT_BADGE[p.status]} label={p.statusLabel} />,
+                  fields: [
+                    !!p.counterparty && { label: 'Karşı taraf', value: p.counterparty },
+                    { label: 'Ödeme şekli', value: p.paymentMethodLabel },
+                    p.documents.length > 0 && { label: 'Belge', value: `${p.documents.length} belge` },
+                    !!p.decidedByName && { label: 'Karar veren', value: p.decidedByName },
+                    p.status === 'REJECTED' && !!p.rejectReason && { label: 'Ret gerekçesi', value: p.rejectReason },
+                  ],
+                  actions: rowActions(p),
+                })}
+              >
+                <TableContainer component={Card}>
+                  <Table size="small" aria-label="Diğer ödemeler ve tahsilatlar">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Gün</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
+                        <TableCell>Açıklama</TableCell>
+                        <TableCell align="right">Tutar</TableCell>
+                        <TableCell>Durum</TableCell>
+                        <TableCell />
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {data.items.map((p) => (
+                        <TableRow key={p.id} hover>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(p.businessDate)}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{p.branchName}</TableCell>
+                          <TableCell>
+                            {p.description}
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {[p.directionLabel, p.counterparty, p.paymentMethodLabel, p.documents.length ? `${p.documents.length} belge` : null].filter(Boolean).join(' · ')}
+                            </Typography>
+                            {p.status === 'REJECTED' && p.rejectReason && (
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                Ret gerekçesi: {p.rejectReason}
+                              </Typography>
                             )}
-                            <Button size="small" color="error" onClick={() => setDeleting(p)} aria-label={`${p.description}: sil`}>
-                              Sil
-                            </Button>
-                          </>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            {p.direction === 'COLLECTION' ? '+' : '−'}
+                            {fmtMoney(p.amount)}
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status={OTHER_PAYMENT_BADGE[p.status]} label={p.statusLabel} />
+                            {p.decidedByName && (
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                {p.decidedByName}
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                            {rowActions(p)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </ResponsiveTable>
+            </Box>
           )}
         </>
       )}

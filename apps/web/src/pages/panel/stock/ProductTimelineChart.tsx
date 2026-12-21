@@ -19,8 +19,8 @@ import { ExportButtons, Filters, numCell, RangeFields, shiftDayKey, todayKey } f
 
 export type Granularity = 'day' | 'week' | 'month';
 
-type InKey = 'purchase' | 'transfer' | 'countSurplus' | 'initial' | 'adjustment';
-type OutKey = 'sale' | 'waste' | 'countLoss' | 'transfer' | 'adjustment';
+type InKey = 'purchase' | 'transfer' | 'production' | 'countSurplus' | 'initial' | 'adjustment';
+type OutKey = 'sale' | 'waste' | 'production' | 'countLoss' | 'transfer' | 'adjustment';
 interface Money {
   purchase: number;
   consumption: number;
@@ -64,7 +64,7 @@ const DEFAULT_DAYS: Record<Granularity, number> = { day: 30, week: 84, month: 36
 const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
 /** Grafikte "diğer çıkış": sayım eksiği, transfer çıkışı ve eksi düzeltme. */
-export const otherOut = (p: Pick<TimelinePeriod, 'out'>) => p.out.countLoss + p.out.transfer + p.out.adjustment;
+export const otherOut = (p: Pick<TimelinePeriod, 'out'>) => p.out.production + p.out.countLoss + p.out.transfer + p.out.adjustment;
 
 /** Dönemin eksendeki kısa adı: gün "14", hafta "14 Ara", ay "Ara 26". */
 export function periodLabel(p: Pick<TimelinePeriod, 'key' | 'from' | 'to'>, g: Granularity): string {
