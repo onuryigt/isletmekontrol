@@ -9,6 +9,7 @@ import { activeBranches, WorkBranch, workplacesOf } from '../workforce/workplace
 import { ANY } from './inspection-common';
 import { daysBetween, matchAnswers, MAX_SUMMARY_DAYS, summarize, SurveyAnswer, withWeights } from './daily-survey';
 import { SubmitSurveyDto, SurveySummaryQueryDto } from './daily-survey.dto';
+import { tmsg } from '../i18n/msg';
 
 /**
  * Günlük anket (üstünlük turu, u-personel). Denetim altyapısının soru bankası
@@ -118,7 +119,7 @@ export class DailySurveyService {
     if (!ANY.some((p) => access.has(p))) throw new ForbiddenException('Anket sonuçlarını görme yetkiniz yok.');
     const days = daysBetween(q.from, q.to);
     if (!days.length) throw new BadRequestException('Bitiş başlangıçtan önce olamaz.');
-    if (days.length > MAX_SUMMARY_DAYS) throw new BadRequestException(`En fazla ${MAX_SUMMARY_DAYS} günlük özet alınabilir.`);
+    if (days.length > MAX_SUMMARY_DAYS) throw new BadRequestException(tmsg('En fazla {sayi} günlük özet alınabilir.', { sayi: MAX_SUMMARY_DAYS }));
     return this.db.run(access, async (tx) => {
       const form = await tx.inspectionForm.findUnique({ where: { id: q.formId }, select: { id: true, name: true, dailySurvey: true } });
       if (!form) throw new NotFoundException('Anket bulunamadı.');

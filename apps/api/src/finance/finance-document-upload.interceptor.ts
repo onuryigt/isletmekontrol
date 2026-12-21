@@ -3,6 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Observable } from 'rxjs';
 
 import { maxDocumentBytes } from './finance-document-storage';
+import { tmsg } from '../i18n/msg';
 
 /**
  * Gider belgesi yükleme (`multipart/form-data`, alan adı `file`). Dosya
@@ -23,7 +24,7 @@ export class FinanceDocumentUploadInterceptor implements NestInterceptor {
     } catch (e) {
       if (e instanceof PayloadTooLargeException) {
         const mb = Math.round(maxDocumentBytes() / 1024 / 1024);
-        throw new PayloadTooLargeException({ statusCode: 413, code: 'DOCUMENT_TOO_LARGE', message: `Belge en fazla ${mb} MB olabilir.` });
+        throw new PayloadTooLargeException({ statusCode: 413, code: 'DOCUMENT_TOO_LARGE', message: tmsg('Belge en fazla {mb} MB olabilir.', { mb }) });
       }
       throw e;
     }

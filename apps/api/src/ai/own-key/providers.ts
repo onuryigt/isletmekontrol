@@ -14,6 +14,7 @@
  */
 import type { AiCompletion, AiCompletionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
 import { thinkingFor } from './effort';
+import { tmsg } from '../../i18n/msg';
 
 export const OWN_KEY_PROVIDERS = ['claude', 'openai', 'xai', 'gemini'] as const;
 export type OwnKeyProvider = (typeof OWN_KEY_PROVIDERS)[number];
@@ -22,14 +23,14 @@ export type OwnKeyErrorCode = 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED'
 export type OwnKeyStatus = 'UNTESTED' | 'OK' | 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'UNREACHABLE';
 
 export const ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
-  INVALID_KEY: 'Sağlayıcı anahtarı reddetti. Anahtarı yenileyin ya da kaldırın.',
-  MODEL_NOT_FOUND: 'Seçilen model bu anahtarla kullanılamıyor. Başka bir model seçin.',
-  RATE_LIMITED: 'Sağlayıcı istek ya da harcama sınırına ulaşıldı. Sağlayıcı hesabınızın kotasını kontrol edin.',
-  PROVIDER_ERROR: 'Sağlayıcı şu an yanıt veremiyor. Biraz sonra yeniden deneyin.',
-  UNREACHABLE: 'Sağlayıcıya bağlanılamadı. Biraz sonra yeniden deneyin.',
-  REFUSED: 'Model bu isteği yanıtlamayı reddetti.',
-  EMPTY_RESPONSE: 'Sağlayıcı boş ya da okunamayan bir yanıt döndürdü.',
-  UNSUPPORTED_DOCUMENT: 'Bu sağlayıcı bu belge türünü okuyamıyor. Fotoğraf (JPEG/PNG) yükleyin ya da başka sağlayıcı seçin.',
+  INVALID_KEY: tmsg('Sağlayıcı anahtarı reddetti. Anahtarı yenileyin ya da kaldırın.'),
+  MODEL_NOT_FOUND: tmsg('Seçilen model bu anahtarla kullanılamıyor. Başka bir model seçin.'),
+  RATE_LIMITED: tmsg('Sağlayıcı istek ya da harcama sınırına ulaşıldı. Sağlayıcı hesabınızın kotasını kontrol edin.'),
+  PROVIDER_ERROR: tmsg('Sağlayıcı şu an yanıt veremiyor. Biraz sonra yeniden deneyin.'),
+  UNREACHABLE: tmsg('Sağlayıcıya bağlanılamadı. Biraz sonra yeniden deneyin.'),
+  REFUSED: tmsg('Model bu isteği yanıtlamayı reddetti.'),
+  EMPTY_RESPONSE: tmsg('Sağlayıcı boş ya da okunamayan bir yanıt döndürdü.'),
+  UNSUPPORTED_DOCUMENT: tmsg('Bu sağlayıcı bu belge türünü okuyamıyor. Fotoğraf (JPEG/PNG) yükleyin ya da başka sağlayıcı seçin.'),
 };
 
 export class OwnKeyError extends Error {

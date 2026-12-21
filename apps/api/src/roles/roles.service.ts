@@ -5,6 +5,7 @@ import { getPermission, isScopeAllowed, PERMISSIONS } from '../access/permission
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { CreateRoleDto, RolePermissionDto, UpdateRoleDto } from './dto';
+import { tmsg } from '../i18n/msg';
 
 @Injectable()
 export class RolesService {
@@ -27,12 +28,12 @@ export class RolesService {
     const seen = new Set<string>();
     for (const p of perms) {
       if (!getPermission(p.permission)) {
-        throw new BadRequestException(`Tanımsız izin: ${p.permission}`);
+        throw new BadRequestException(tmsg('Tanımsız izin: {izin}', { izin: p.permission }));
       }
       if (!isScopeAllowed(p.permission, p.scope)) {
-        throw new BadRequestException(`${p.permission} izni ${p.scope} kapsamıyla verilemez.`);
+        throw new BadRequestException(tmsg('{izin} izni {kapsam} kapsamıyla verilemez.', { izin: p.permission, kapsam: p.scope }));
       }
-      if (seen.has(p.permission)) throw new BadRequestException(`Tekrarlanan izin: ${p.permission}`);
+      if (seen.has(p.permission)) throw new BadRequestException(tmsg('Tekrarlanan izin: {izin}', { izin: p.permission }));
       seen.add(p.permission);
     }
   }

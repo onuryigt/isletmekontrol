@@ -30,6 +30,7 @@ import type { ApplyCategoryDto, GrantPointsDto, PutStaffItemDto, PutWalletDto, S
 import { lineShare } from './split';
 import { freeItemsToday, drinkPlan, effectivePoints, monthlyLimitState, staffItems, StaffItem, staffMonthUsed, walletToday } from './staff-points';
 import { PosTicketsService } from './tickets.service';
+import { tmsg } from '../i18n/msg';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -125,7 +126,7 @@ export class PosStaffPointsService {
       if (!l) throw new BadRequestException({ statusCode: 400, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
       const unpaidQty = roundQty(Number(l.quantity) - Number(l.paidQuantity));
       const qty = r.quantity ?? unpaidQty;
-      if (qty <= 0 || qty > unpaidQty + 0.0005) throw new BadRequestException({ statusCode: 400, code: 'POS_ITEMS_INVALID', message: `"${l.name}" için en çok ${unpaidQty} adet seçilebilir.` });
+      if (qty <= 0 || qty > unpaidQty + 0.0005) throw new BadRequestException({ statusCode: 400, code: 'POS_ITEMS_INVALID', message: tmsg('"{name}" için en çok {unpaidQty} adet seçilebilir.', { name: l.name, unpaidQty }) });
       const unpaidNet = Math.max(0, (pricing.tops.get(l.id)?.net ?? 0) - l.paidAmount);
       return { lineId: l.id, quantity: qty, amount: unpaidShare(unpaidNet, unpaidQty, qty) };
     });
@@ -443,7 +444,7 @@ export class PosStaffPointsService {
         .map((i) => ({ i, toAllowed: dto.staffAllowed ?? i.staffAllowed, toPoints: dto.staffPoints !== undefined ? dto.staffPoints : i.staffPoints }))
         .filter((c) => c.toAllowed !== c.i.staffAllowed || c.toPoints !== c.i.staffPoints);
       const bad = changes.filter((c) => c.toAllowed && c.toPoints === null);
-      if (bad.length) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_REQUIRED', message: `Puanı olmayan ${bad.length} ürün personel alabilir yapılamaz; puan da girin.` });
+      if (bad.length) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_REQUIRED', message: tmsg('Puanı olmayan {length} ürün personel alabilir yapılamaz; puan da girin.', { length: bad.length }) });
       const list = changes.map((c) => ({ id: c.i.id, name: c.i.name, fromAllowed: c.i.staffAllowed, toAllowed: c.toAllowed, fromPoints: c.i.staffPoints, toPoints: c.toPoints }));
       if (dto.preview) return { categoryName: cat.name, count: list.length, total: items.length, items: list };
       const by = await actorName(tx, access);
@@ -533,7 +534,7 @@ export class PosStaffPointsService {
       await tx.posStaffPoints.upsert({ where: { businessId_membershipId: { businessId: dto.businessId, membershipId } }, create: { accountId: access.accountId, businessId: dto.businessId, membershipId, updatedByName: by }, update: {} });
       await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE business_id = $1::uuid AND membership_id = $2::uuid FOR UPDATE', dto.businessId, membershipId);
       const w = (await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: dto.businessId, membershipId } } }))!;
-      if (w.balance + dto.points < 0) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_NEGATIVE', message: `Bakiye eksiye düşemez (mevcut ${w.balance}).` });
+      if (w.balance + dto.points < 0) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_NEGATIVE', message: tmsg('Bakiye eksiye düşemez (mevcut {balance}).', { balance: w.balance }) });
       const updated = await tx.posStaffPoints.update({ where: { id: w.id }, data: { balance: { increment: dto.points }, updatedByName: by } });
       await tx.posStaffPointTx.create({ data: { accountId: access.accountId, businessId: dto.businessId, membershipId, staffName: m.fullName, kind: dto.points > 0 ? 'GRANT' : 'ADJUST', points: dto.points, note: dto.note, byName: by } });
       const s = walletToday(updated, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));

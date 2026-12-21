@@ -9,6 +9,8 @@
  * saat diliminde yorumlanır.
  */
 import { addDays, formatHm, localClock, zonedInstant } from '../common/clock';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 
 export interface ReminderPolicyValue {
   shiftEveningEnabled: boolean;
@@ -77,22 +79,26 @@ export function reminderPolicyView(row: Partial<ReminderPolicyValue> | null | un
 export function reminderPolicyProblem(v: ReminderPolicyValue): string | null {
   for (const [key, [min, max]] of Object.entries(REMINDER_LIMITS) as [keyof ReminderPolicyValue, [number, number]][]) {
     const n = v[key] as number;
-    if (!Number.isInteger(n) || n < min || n > max) return `${FIELD_LABELS[key] ?? key} ${min} ile ${max} arasında olmalı.`;
+    if (!Number.isInteger(n) || n < min || n > max) {
+      const range = FIELD_RANGE[key];
+      return range ? tmsg(range, { min, max }) : tmsg('{alan} {min} ile {max} arasında olmalı.', { alan: key, min, max });
+    }
   }
-  if (v.clockOutEscalateMinutes <= v.clockOutMinutes) return 'Yöneticiye bildirim, çalışana hatırlatmadan sonra gitmeli (dakikası daha büyük olmalı).';
+  if (v.clockOutEscalateMinutes <= v.clockOutMinutes) return tmsg('Yöneticiye bildirim, çalışana hatırlatmadan sonra gitmeli (dakikası daha büyük olmalı).');
   return null;
 }
 
-const FIELD_LABELS: Partial<Record<keyof ReminderPolicyValue, string>> = {
-  shiftEveningMinute: 'Akşam hatırlatma saati',
-  shiftBeforeMinutes: 'Vardiyadan önce hatırlatma süresi',
-  lateToleranceMinutes: 'Geç sayılma eşiği',
-  notStartedMinutes: 'Giriş yapılmadı bildirimi süresi',
-  lateArrivalMinutes: 'Geç giriş bildirimi eşiği',
-  clockOutMinutes: 'Çıkış hatırlatma süresi',
-  clockOutEscalateMinutes: 'Çıkış için yöneticiye bildirim süresi',
-  taskDueMinutes: 'Görev hatırlatma süresi',
-  taskDigestMinute: 'Görev özeti saati',
+/** Aralık dışı ayar iletisi (alan adı iletinin içinde: her dilde ayrı çevrilir). */
+const FIELD_RANGE: Partial<Record<keyof ReminderPolicyValue, string>> = {
+  shiftEveningMinute: tmsg('Akşam hatırlatma saati {min} ile {max} arasında olmalı.'),
+  shiftBeforeMinutes: tmsg('Vardiyadan önce hatırlatma süresi {min} ile {max} arasında olmalı.'),
+  lateToleranceMinutes: tmsg('Geç sayılma eşiği {min} ile {max} arasında olmalı.'),
+  notStartedMinutes: tmsg('Giriş yapılmadı bildirimi süresi {min} ile {max} arasında olmalı.'),
+  lateArrivalMinutes: tmsg('Geç giriş bildirimi eşiği {min} ile {max} arasında olmalı.'),
+  clockOutMinutes: tmsg('Çıkış hatırlatma süresi {min} ile {max} arasında olmalı.'),
+  clockOutEscalateMinutes: tmsg('Çıkış için yöneticiye bildirim süresi {min} ile {max} arasında olmalı.'),
+  taskDueMinutes: tmsg('Görev hatırlatma süresi {min} ile {max} arasında olmalı.'),
+  taskDigestMinute: tmsg('Görev özeti saati {min} ile {max} arasında olmalı.'),
 };
 
 const MIN = 60_000;
@@ -279,10 +285,10 @@ export function summarizeLate(rows: { status: LateStatus; lateMinutes: number }[
 export const hmIn = (instant: Date, timeZone: string) => formatHm(localClock(instant, timeZone).minute);
 
 /** "45 dk" / "1 sa 20 dk" */
-export function durationText(minutes: number): string {
+export function durationText(minutes: number, lang: Lang = 'tr'): string {
   const m = Math.max(0, Math.round(minutes));
-  if (m < 60) return `${m} dk`;
+  if (m < 60) return t(lang, '{dk} dk', { dk: m });
   const h = Math.floor(m / 60);
   const r = m % 60;
-  return r ? `${h} sa ${r} dk` : `${h} sa`;
+  return r ? t(lang, '{sa} sa {dk} dk', { sa: h, dk: r }) : t(lang, '{sa} sa', { sa: h });
 }

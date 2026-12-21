@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -110,7 +112,7 @@ export class OpenShiftsService {
     const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
     const now = Date.now();
     if (start.getTime() <= now) throw new BadRequestException('Açık vardiya ileri bir saat için yayınlanabilir.');
-    if (start.getTime() > now + MAX_AHEAD_DAYS * DAY) throw new BadRequestException(`En fazla ${MAX_AHEAD_DAYS} gün sonrası için yayınlanabilir.`);
+    if (start.getTime() > now + MAX_AHEAD_DAYS * DAY) throw new BadRequestException(tmsg('En fazla {gun} gün sonrası için yayınlanabilir.', { gun: MAX_AHEAD_DAYS }));
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       if (!access.coversBranch('SHIFT_MANAGE', branch)) throw new ForbiddenException('Bu şubenin vardiyasını planlama yetkiniz yok.');
@@ -126,9 +128,9 @@ export class OpenShiftsService {
         include: OPEN_SHIFT_INCLUDE,
       });
       const staff = await this.staffOf(tx, access.accountId, branch.id);
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_POSTED',
-        title: 'Açık vardiya: başvurabilirsiniz',
+        title: (lang) => t(lang, 'Açık vardiya: başvurabilirsiniz'),
         body: `${formatShiftRange(start, end, branchTimeZone(branch))} · ${branch.name}`,
         entityType: 'OPEN_SHIFT',
         entityId: row.id,
@@ -182,7 +184,7 @@ export class OpenShiftsService {
       const member = await loadActiveMember(tx, app.membershipId).catch(() => {
         throw new ConflictException('Bu kişi artık hesapta etkin değil.');
       });
-      if (!member.shiftEnabled) throw new ConflictException(`${member.user.fullName} için mesai kapalı; vardiyaya yazılamaz.`);
+      if (!member.shiftEnabled) throw new ConflictException(tmsg('{ad} için mesai kapalı; vardiyaya yazılamaz.', { ad: member.user.fullName }));
       if (!worksAt(await workplacesOf(tx, app.membershipId), r.branchId)) throw new ConflictException('Bu kişi artık bu şubede çalışmıyor.');
       const tz = branchTimeZone(r.branch);
       const conflict = await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName);
@@ -214,9 +216,9 @@ export class OpenShiftsService {
         await tx.openShiftApplication.updateMany({ where: { id: { in: others.map((o) => o.id) } }, data: { status: 'NOT_SELECTED', decidedAt } });
       }
       const range = `${formatShiftRange(r.startsAt, r.endsAt, tz)} · ${r.branch.name}`;
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_SELECTED',
-        title: 'Açık vardiya size verildi',
+        title: (lang) => t(lang, 'Açık vardiya size verildi'),
         body: range,
         entityType: 'SHIFT',
         entityId: shift.id,
@@ -225,9 +227,9 @@ export class OpenShiftsService {
         exclude: access.membershipId,
       });
       if (others.length) {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_OPEN_NOT_SELECTED',
-          title: 'Açık vardiya başka birine verildi',
+          title: (lang) => t(lang, 'Açık vardiya başka birine verildi'),
           body: range,
           entityType: 'OPEN_SHIFT',
           entityId: r.id,
@@ -257,9 +259,9 @@ export class OpenShiftsService {
       if (waiting.length) {
         await tx.openShiftApplication.updateMany({ where: { id: { in: waiting.map((a) => a.id) } }, data: { status: 'NOT_SELECTED', decidedAt } });
         if (r.startsAt.getTime() > Date.now()) {
-          await this.notifications.notify(tx, access.accountId, {
+          await this.notifications.notifyLocalized(tx, access.accountId, {
             kind: 'SHIFT_OPEN_CANCELLED',
-            title: 'Başvurduğunuz açık vardiya kaldırıldı',
+            title: (lang) => t(lang, 'Başvurduğunuz açık vardiya kaldırıldı'),
             body: `${formatShiftRange(r.startsAt, r.endsAt, branchTimeZone(r.branch))} · ${r.branch.name}`,
             entityType: 'OPEN_SHIFT',
             entityId: r.id,
@@ -346,9 +348,9 @@ export class OpenShiftsService {
       }
       const me = await tx.membership.findUniqueOrThrow({ where: { id: access.membershipId }, include: { user: { select: { fullName: true } } } });
       const managers = await membersCoveringBranch(tx, access.accountId, 'SHIFT_MANAGE', r.branch);
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_APPLIED',
-        title: `${me.user.fullName} açık vardiyaya başvurdu`,
+        title: (lang) => t(lang, '{ad} açık vardiyaya başvurdu', { ad: me.user.fullName }),
         body: `${formatShiftRange(r.startsAt, r.endsAt, branchTimeZone(r.branch))} · ${r.branch.name}`,
         entityType: 'OPEN_SHIFT',
         entityId: r.id,

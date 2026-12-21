@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { requestLanguage } from '../i18n/language';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -793,7 +794,7 @@ export class TaskReportsController {
   @RequirePermission('TASK_MANAGE')
   @Get('general/export')
   async generalExport(@CurrentAccess() access: Access, @Query() q: TaskStatsQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'tasks-general', this.service.generalExport(await this.service.general(access, q), q));
+    await this.send(access, res, 'tasks-general', this.service.generalExport(await this.service.general(access, q), q, await requestLanguage()));
   }
 
   @RequirePermission('TASK_MANAGE')
@@ -805,7 +806,7 @@ export class TaskReportsController {
   @RequirePermission('TASK_MANAGE')
   @Get('single/export')
   async singleExport(@CurrentAccess() access: Access, @Query() q: SingleTaskStatsQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'tasks-single', this.service.singleExport(await this.service.single(access, q), q));
+    await this.send(access, res, 'tasks-single', this.service.singleExport(await this.service.single(access, q), q, await requestLanguage()));
   }
 }
 

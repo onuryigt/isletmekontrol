@@ -8,6 +8,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { PosEventsService } from './events.service';
 import { QTY_SCALE, toMilli } from './money';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
+import { tmsg } from '../i18n/msg';
 
 /** Satış raporlarındaki öncelik sırası: şube kesim saati, gece kapanışı, gece yarısı. */
 export function limitDay(timeZone: string, now: Date, cutoffHour: number | null = null, hours: OpenHours | null = null) {
@@ -70,7 +71,7 @@ export async function checkDailyLimit(tx: Tx, ctx: StaffCtx, itemId: string, nam
   }
   if (rule.remaining !== null && toMilli(delta) > toMilli(rule.remaining)) {
     throw new BadRequestException({ statusCode: 400, code: 'POS_ITEM_UNAVAILABLE', menuItemId: itemId,
-      remaining: rule.remaining, soldOut: !rule.remaining, message: `${name} için günlük sınır aşılamaz. Bugün kalan ${rule.remaining.toLocaleString('tr-TR')}.` });
+      remaining: rule.remaining, soldOut: !rule.remaining, message: tmsg('{name} için günlük sınır aşılamaz. Bugün kalan {remaining}.', { name, remaining: rule.remaining.toLocaleString('tr-TR') }) });
   }
   return rule.start;
 }

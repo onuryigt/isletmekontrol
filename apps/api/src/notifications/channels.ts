@@ -23,6 +23,7 @@
  */
 import { Logger } from '@nestjs/common';
 
+import { t, type Lang } from '../i18n/dictionary';
 import type { MailSender } from '../mail/mail';
 import { digestMail, notificationMail } from '../mail/templates';
 import { PushSender, pushSenderFromEnv } from './push';
@@ -41,6 +42,8 @@ export interface OutgoingNotification {
   recipient: { fullName: string; email: string; phone: string | null; emailVerifiedAt?: Date | null };
   /** Kişinin bu hesapta kayıtlı telefonları (push adresleri). */
   devices: { token: string; platform: string }[];
+  /** Alıcının dili (kanalın kendi sabit metinleri ve e-posta şablonu için). Yoksa Türkçe. */
+  language?: Lang;
 }
 
 export interface DigestItem {
@@ -60,6 +63,8 @@ export interface OutgoingDigest {
   devices: OutgoingNotification['devices'];
   /** Saatleri yazarken kullanılan saat dilimi (kişinin sessiz saat dilimi). */
   timeZone: string;
+  /** Alıcının dili. Yoksa Türkçe. */
+  language?: Lang;
 }
 
 export interface NotificationChannel {
@@ -70,15 +75,15 @@ export interface NotificationChannel {
 }
 
 /** Özetin kısa başlığı: "Sessiz saatlerde 3 bildirim". */
-export function digestTitle(count: number): string {
-  return `Sessiz saatlerde ${count} bildirim`;
+export function digestTitle(count: number, lang: Lang = 'tr'): string {
+  return t(lang, 'Sessiz saatlerde {sayi} bildirim', { sayi: count });
 }
 
 /** Özetin kısa metni: ilk birkaç başlık. */
-export function digestBody(items: DigestItem[], max = 3): string {
+export function digestBody(items: DigestItem[], max = 3, lang: Lang = 'tr'): string {
   const titles = items.slice(-max).reverse().map((i) => i.title);
   const rest = items.length - titles.length;
-  return rest > 0 ? `${titles.join(' · ')} ve ${rest} bildirim daha` : titles.join(' · ');
+  return rest > 0 ? t(lang, '{basliklar} ve {kalan} bildirim daha', { basliklar: titles.join(' · '), kalan: rest }) : titles.join(' · ');
 }
 
 export const NOTIFICATION_CHANNELS = Symbol('NOTIFICATION_CHANNELS');
@@ -89,13 +94,13 @@ export class EmailChannel implements NotificationChannel {
 
   async deliver(n: OutgoingNotification) {
     if (n.recipient.emailVerifiedAt === null) return;
-    const m = notificationMail({ name: n.recipient.fullName, item: { title: n.title, body: n.body, link: n.link } });
+    const m = notificationMail({ name: n.recipient.fullName, item: { title: n.title, body: n.body, link: n.link } }, n.language);
     await this.mail.send({ to: n.recipient.email, ...m });
   }
 
   async deliverDigest(d: OutgoingDigest) {
     if (d.recipient.emailVerifiedAt === null) return;
-    const m = digestMail({ name: d.recipient.fullName, items: d.items, timeZone: d.timeZone });
+    const m = digestMail({ name: d.recipient.fullName, items: d.items, timeZone: d.timeZone }, d.language);
     await this.mail.send({ to: d.recipient.email, ...m });
   }
 }
@@ -149,8 +154,8 @@ export class PushChannel implements NotificationChannel {
   async deliverDigest(d: OutgoingDigest) {
     if (!d.devices.length) return;
     const data: Record<string, string> = { kind: 'DIGEST', accountId: d.accountId };
-    const title = digestTitle(d.items.length);
-    const body = digestBody(d.items);
+    const title = digestTitle(d.items.length, d.language);
+    const body = digestBody(d.items, 3, d.language);
     const result = await this.sender.send(d.devices.map((x) => ({ token: x.token, title, body, data })));
     if (result.invalidTokens.length && this.onInvalidTokens) await this.onInvalidTokens(d.accountId, result.invalidTokens);
   }

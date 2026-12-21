@@ -13,6 +13,9 @@ import type { CorporateCompany, CorporateEmployee, Prisma } from '@prisma/client
 import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { t } from '../../i18n/dictionary';
+import type { Lang } from '../../i18n/language';
+import { tmsg } from '../../i18n/msg';
 import { actorName, requireAny } from '../../finance/finance-common';
 import { coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS } from '../../finance/ledger-common';
 import { fileSlug, PDF_MIME, pdfDate, pdfMoney, PdfReport } from '../../pdf/pdf';
@@ -340,7 +343,7 @@ export class CorporateService {
       const c = await this.loadCompany(tx, access, companyId);
       await this.mustManage(tx, access, c.businessId);
       const code = await this.uniqueCode(tx, c.businessId, dto.code);
-      if ((await tx.corporateEmployee.count({ where: { companyId } })) >= MAX_EMPLOYEES) throw new ConflictException(`Bir şirkette en çok ${MAX_EMPLOYEES} çalışan olabilir.`);
+      if ((await tx.corporateEmployee.count({ where: { companyId } })) >= MAX_EMPLOYEES) throw new ConflictException(tmsg('Bir şirkette en çok {sayi} çalışan olabilir.', { sayi: MAX_EMPLOYEES }));
       const row = await tx.corporateEmployee.create({
         data: { accountId: access.accountId, businessId: c.businessId, companyId, fullName: dto.fullName.replace(/\s+/g, ' '), code, monthlyLimit: dto.monthlyLimit ?? null, active: dto.active ?? true },
       });
@@ -415,7 +418,7 @@ export class CorporateService {
       code: empOf.get(r.employeeId)?.code ?? '',
       amount: r.amount,
       effective: r.effective,
-      status: r.reversed ? 'Geri alındı' : r.effective < r.amount ? 'Kısmi iade' : '',
+      status: r.reversed ? tmsg('Geri alındı') : r.effective < r.amount ? tmsg('Kısmi iade') : '',
     }));
     const perEmployee = employees
       .map((e) => {
@@ -430,84 +433,86 @@ export class CorporateService {
   }
 
   /** Ay sonu ekstresi: XLSX (özet + satırlar), CSV (satırlar) ya da PDF. */
-  async statement(access: Access, id: string, q: StatementQueryDto): Promise<LedgerFile> {
+  async statement(access: Access, id: string, q: StatementQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
+    const T = (key: string, vars?: Record<string, string | number>) => t(lang, key, vars);
     requireAny(access, LEDGER_READERS);
     const s = await this.db.run(access, (tx) => this.statementData(tx, access, id, q.month));
     const base = `kurumsal-ekstre-${fileSlug(s.company.title) || 'sirket'}-${s.month}`;
     const meta = { companyId: id, month: s.month, rows: s.lines.length, format: q.format ?? 'xlsx' };
     if (q.format === 'pdf') {
       const pdf = new PdfReport({
-        title: `Kurumsal yemek ekstresi: ${s.company.title}`,
-        subtitle: `${pdfDate(s.bounds.from)} – ${pdfDate(s.bounds.to)}`,
+        title: T('Kurumsal yemek ekstresi: {sirket}', { sirket: s.company.title }),
+        subtitle: `${pdfDate(s.bounds.from, true, lang)} – ${pdfDate(s.bounds.to, true, lang)}`,
         meta: [
-          ['İşletme', s.business],
-          ...(s.company.taxId ? ([['Vergi no', s.company.taxId]] as [string, string][]) : []),
+          [T('İşletme'), s.business],
+          ...(s.company.taxId ? ([[T('Vergi no'), s.company.taxId]] as [string, string][]) : []),
         ],
         generatedAt: new Date(),
         timeZone: s.tz,
+        lang,
       });
       pdf.stats(
         [
-          { label: 'Toplam', value: pdfMoney(s.total) },
-          { label: 'Aylık limit', value: s.company.monthlyLimit ? pdfMoney(s.company.monthlyLimit) : 'Sınırsız', note: s.fill !== null ? `%${s.fill} dolu` : undefined },
-          { label: 'Çalışan', value: String(s.perEmployee.length) },
-          { label: 'Harcama', value: String(s.lines.filter((l) => l.effective > 0).length) },
+          { label: T('Toplam'), value: pdfMoney(s.total) },
+          { label: T('Aylık limit'), value: s.company.monthlyLimit ? pdfMoney(s.company.monthlyLimit) : T('Sınırsız'), note: s.fill !== null ? T('%{oran} dolu', { oran: s.fill }) : undefined },
+          { label: T('Çalışan'), value: String(s.perEmployee.length) },
+          { label: T('Harcama'), value: String(s.lines.filter((l) => l.effective > 0).length) },
         ],
         4,
       );
-      pdf.heading('Çalışan bazında');
+      pdf.heading(T('Çalışan bazında'));
       type E = (typeof s.perEmployee)[number];
       pdf.table<E>(
         [
-          { header: 'Çalışan', width: 140, value: (x) => x.name },
-          { header: 'Kod', width: 70, value: (x) => x.code },
-          { header: 'Öğün', width: 40, align: 'right', value: (x) => String(x.meals) },
-          { header: 'Tutar', width: 70, align: 'right', value: (x) => pdfMoney(x.used) },
-          { header: 'Limit', width: 70, align: 'right', value: (x) => (x.limit ? pdfMoney(x.limit) : '–') },
-          { header: 'Doluluk', width: 50, align: 'right', value: (x) => (x.fill !== null ? `%${x.fill}` : '') },
+          { header: T('Çalışan'), width: 140, value: (x) => x.name },
+          { header: T('Kod'), width: 70, value: (x) => x.code },
+          { header: T('Öğün'), width: 40, align: 'right', value: (x) => String(x.meals) },
+          { header: T('Tutar'), width: 70, align: 'right', value: (x) => pdfMoney(x.used) },
+          { header: T('Limit'), width: 70, align: 'right', value: (x) => (x.limit ? pdfMoney(x.limit) : '–') },
+          { header: T('Doluluk'), width: 50, align: 'right', value: (x) => (x.fill !== null ? `%${x.fill}` : '') },
         ],
         s.perEmployee,
-        { empty: 'Bu ay harcama yok.', totals: ['Toplam', '', String(s.perEmployee.reduce((a, e) => a + e.meals, 0)), pdfMoney(s.total), '', ''] },
+        { empty: T('Bu ay harcama yok.'), totals: [T('Toplam'), '', String(s.perEmployee.reduce((a, e) => a + e.meals, 0)), pdfMoney(s.total), '', ''] },
       );
-      pdf.heading('Harcamalar');
+      pdf.heading(T('Harcamalar'));
       type L = (typeof s.lines)[number];
       pdf.table<L>(
         [
-          { header: 'Tarih', width: 60, value: (x) => pdfDate(x.date) },
-          { header: 'Adisyon', width: 50, align: 'right', value: (x) => (x.ticketNumber ? String(x.ticketNumber) : '') },
-          { header: 'Şube', width: 90, value: (x) => x.branch },
-          { header: 'Çalışan', width: 120, value: (x) => x.employee },
-          { header: 'Tutar', width: 70, align: 'right', value: (x) => pdfMoney(x.effective) },
-          { header: 'Not', width: 70, value: (x) => x.status },
+          { header: T('Tarih'), width: 60, value: (x) => pdfDate(x.date, true, lang) },
+          { header: T('Adisyon'), width: 50, align: 'right', value: (x) => (x.ticketNumber ? String(x.ticketNumber) : '') },
+          { header: T('Şube'), width: 90, value: (x) => x.branch },
+          { header: T('Çalışan'), width: 120, value: (x) => x.employee },
+          { header: T('Tutar'), width: 70, align: 'right', value: (x) => pdfMoney(x.effective) },
+          { header: T('Not'), width: 70, value: (x) => (x.status ? T(x.status) : x.status) },
         ],
         s.lines,
-        { empty: 'Bu ay harcama yok.' },
+        { empty: T('Bu ay harcama yok.') },
       );
       return { filename: `${base}.pdf`, mime: PDF_MIME, body: await pdf.toBuffer(), meta };
     }
-    const header = ['Tarih', 'Adisyon', 'Şube', 'Çalışan', 'Kod', 'Yazılan (TL)', 'Etkin (TL)', 'Not'];
-    const detail: XlsxCell[][] = s.lines.map((l) => [l.date, l.ticketNumber, l.branch, l.employee, l.code, tlNum(l.amount), tlNum(l.effective), l.status]);
+    const header = [T('Tarih'), T('Adisyon'), T('Şube'), T('Çalışan'), T('Kod'), T('Yazılan (TL)'), T('Etkin (TL)'), T('Not')];
+    const detail: XlsxCell[][] = s.lines.map((l) => [l.date, l.ticketNumber, l.branch, l.employee, l.code, tlNum(l.amount), tlNum(l.effective), l.status ? T(l.status) : l.status]);
     if (q.format === 'csv') {
-      const csv = [header, ...detail, ['', '', '', 'Toplam', '', '', tlNum(s.total), '']].map((r) => r.map((v) => csvCell(v as string | number | null)).join(';')).join('\r\n') + '\r\n';
+      const csv = [header, ...detail, ['', '', '', T('Toplam'), '', '', tlNum(s.total), '']].map((r) => r.map((v) => csvCell(v as string | number | null)).join(';')).join('\r\n') + '\r\n';
       return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: '\uFEFF' + csv, meta };
     }
     const summary: XlsxCell[][] = [
-      ['Şirket', s.company.title],
-      ['Vergi no', s.company.taxId ?? ''],
-      ['Dönem', `${s.bounds.from} – ${s.bounds.to}`],
-      ['Toplam (TL)', tlNum(s.total)],
-      ['Aylık limit (TL)', s.company.monthlyLimit ? tlNum(s.company.monthlyLimit) : 'Sınırsız'],
-      ['Doluluk (%)', s.fill ?? ''],
+      [T('Şirket'), s.company.title],
+      [T('Vergi no'), s.company.taxId ?? ''],
+      [T('Dönem'), `${s.bounds.from} – ${s.bounds.to}`],
+      [T('Toplam (TL)'), tlNum(s.total)],
+      [T('Aylık limit (TL)'), s.company.monthlyLimit ? tlNum(s.company.monthlyLimit) : T('Sınırsız')],
+      [T('Doluluk (%)'), s.fill ?? ''],
       [],
-      ['Çalışan', 'Kod', 'Öğün', 'Tutar (TL)', 'Limit (TL)', 'Doluluk (%)'],
+      [T('Çalışan'), T('Kod'), T('Öğün'), T('Tutar (TL)'), T('Limit (TL)'), T('Doluluk (%)')],
       ...s.perEmployee.map((e) => [e.name, e.code, e.meals, tlNum(e.used), e.limit ? tlNum(e.limit) : '', e.fill ?? ''] as XlsxCell[]),
     ];
     return {
       filename: `${base}.xlsx`,
       mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       body: buildXlsx([
-        { name: 'Özet', rows: summary, widths: [28, 18, 10, 14, 14, 12] },
-        { name: 'Harcamalar', rows: [header, ...detail, ['', '', '', 'Toplam', '', '', tlNum(s.total), '']], widths: [12, 10, 18, 26, 14, 14, 14, 14] },
+        { name: T('Özet'), rows: summary, widths: [28, 18, 10, 14, 14, 12] },
+        { name: T('Harcamalar'), rows: [header, ...detail, ['', '', '', T('Toplam'), '', '', tlNum(s.total), '']], widths: [12, 10, 18, 26, 14, 14, 14, 14] },
       ]),
       meta,
     };

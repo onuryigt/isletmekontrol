@@ -22,9 +22,12 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
 import { localParts } from '../mobile-app/mobile-extras.service';
-import { asciiOnly } from '../phone/phone-code';
+import { asciiOnly, unicodeSms } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
 import { applyTx, requireLoyalty } from './loyalty.service';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
 const DAY = 86_400_000;
@@ -32,7 +35,9 @@ const DAY = 86_400_000;
 export const BIRTHDAY_SEND_FROM_HOUR = 10;
 export const BIRTHDAY_SEND_UNTIL_HOUR = 21;
 const SMS_MAX = 160;
-export const DEFAULT_BIRTHDAY_MESSAGE = 'Iyi ki dogdun {ad}! {isletme} olarak dogum gununu kutlariz.';
+/** Rusça/Arapça (Unicode) SMS'in tek parça sınırı. */
+const SMS_MAX_UNICODE = 70;
+export const DEFAULT_BIRTHDAY_MESSAGE = tmsg('Iyi ki dogdun {ad}! {isletme} olarak dogum gununu kutlariz.');
 
 /** Üyenin bugün kutlanmamasının nedeni (ekranda gösterilir). */
 export type BirthdayBlock = 'NO_CONSENT' | 'NO_PHONE' | 'OPTED_OUT' | 'ARCHIVED' | 'FROZEN';
@@ -52,15 +57,31 @@ function birthdayWhere(t: { year: number; month: number; day: number }): Prisma.
   return t.month === 2 && t.day === 28 && !leap(t.year) ? { OR: [exact, { birthMonth: 2, birthDay: 29 }] } : exact;
 }
 
-/** SMS metni: Türkçe karaktersiz, 160 karakteri aşmaz; kod/puan eki kesilmez. */
-export function birthdayText(template: string | null | undefined, v: { name: string; business: string; bonus: number; bonusUnit: string; giftName?: string | null; giftCode?: string | null }) {
+/**
+ * SMS metni: Türkçe karaktersiz, 160 karakteri aşmaz; kod/puan eki kesilmez.
+ * `lang` üyenin dilidir (işletmenin varsayılan dili): sabit metinler o dilde;
+ * Rusça ve Arapçada metin Unicode gider ve sınır 70 karakterdir.
+ */
+export function birthdayText(
+  template: string | null | undefined,
+  v: { name: string; business: string; bonus: number; bonusUnit: string; giftName?: string | null; giftCode?: string | null },
+  lang: Lang = 'tr',
+) {
+  const plain = (s: string) => (unicodeSms(lang) ? s : asciiOnly(s));
   const first = v.name.trim().split(/\s+/)[0] ?? '';
+  const unit = v.bonusUnit === 'damga' ? t(lang, 'damga') : v.bonusUnit === 'puan' ? t(lang, 'puan') : v.bonusUnit;
   const parts: string[] = [];
-  if (v.bonus > 0) parts.push(`Kartina ${v.bonus} ${v.bonusUnit} ekledik.`);
-  if (v.giftCode) parts.push(`Hediye${v.giftName ? ` (${v.giftName})` : ''} kodun: ${v.giftCode}, kasada soyle.`);
-  const suffix = asciiOnly(parts.join(' ')).trim();
-  const body = asciiOnly((template?.trim() || DEFAULT_BIRTHDAY_MESSAGE).replaceAll('{ad}', first).replaceAll('{isletme}', v.business.trim())).replace(/\s+/g, ' ').trim();
-  const room = SMS_MAX - (suffix ? suffix.length + 1 : 0);
+  if (v.bonus > 0) parts.push(t(lang, 'Kartina {sayi} {birim} ekledik.', { sayi: v.bonus, birim: unit }));
+  if (v.giftCode) {
+    parts.push(
+      v.giftName
+        ? t(lang, 'Hediye ({hediye}) kodun: {kod}, kasada soyle.', { hediye: v.giftName, kod: v.giftCode })
+        : t(lang, 'Hediye kodun: {kod}, kasada soyle.', { kod: v.giftCode }),
+    );
+  }
+  const suffix = plain(parts.join(' ')).trim();
+  const body = plain((template?.trim() || t(lang, DEFAULT_BIRTHDAY_MESSAGE)).replaceAll('{ad}', first).replaceAll('{isletme}', v.business.trim())).replace(/\s+/g, ' ').trim();
+  const room = (unicodeSms(lang) ? SMS_MAX_UNICODE : SMS_MAX) - (suffix ? suffix.length + 1 : 0);
   const head = body.length > room ? body.slice(0, Math.max(0, room - 1)).trimEnd() + '.' : body;
   return suffix ? `${head} ${suffix}`.trim() : head;
 }
@@ -320,7 +341,10 @@ export class LoyaltyBirthdayService {
     let status: 'SENT' | 'FAILED' = 'SENT';
     let error: string | null = null;
     try {
-      await this.sms.send({ to: to.phone, text: birthdayText(to.template, { name: to.name, business: to.business, bonus: row.bonusPoints, bonusUnit: to.unit, giftName: row.giftName, giftCode: row.giftCode }) });
+      // Üyeye giden ileti: işletmenin varsayılan dili.
+      const lang = await this.db.run({ accountId }, (tx) => accountLanguage(tx, accountId)).catch((): Lang => 'tr');
+      const text = birthdayText(to.template, { name: to.name, business: to.business, bonus: row.bonusPoints, bonusUnit: to.unit, giftName: row.giftName, giftCode: row.giftCode }, lang);
+      await this.sms.send({ to: to.phone, text });
     } catch (e) {
       status = 'FAILED';
       error = e instanceof SmsSendError ? e.message.slice(0, 200) : 'SMS gönderilemedi.';
@@ -410,9 +434,9 @@ export class LoyaltyBirthdayService {
 }
 
 const BLOCK_MESSAGE: Record<BirthdayBlock, string> = {
-  NO_CONSENT: 'Üyenin iletişim izni yok.',
-  NO_PHONE: 'Üyenin telefonu kayıtlı değil.',
-  OPTED_OUT: 'Üye otomatik bildirimleri kapatmış.',
-  ARCHIVED: 'Üye arşivde.',
-  FROZEN: 'Üyenin hesabı donduruldu.',
+  NO_CONSENT: tmsg('Üyenin iletişim izni yok.'),
+  NO_PHONE: tmsg('Üyenin telefonu kayıtlı değil.'),
+  OPTED_OUT: tmsg('Üye otomatik bildirimleri kapatmış.'),
+  ARCHIVED: tmsg('Üye arşivde.'),
+  FROZEN: tmsg('Üyenin hesabı donduruldu.'),
 };

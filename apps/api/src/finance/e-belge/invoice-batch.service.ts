@@ -33,6 +33,7 @@ import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.servi
 import { PartiesService } from '../parties.service';
 import { EInvoiceService, EINVOICE_READERS } from './einvoice.service';
 import type { InvoiceDraft } from './ubl';
+import { tmsg } from '../../i18n/msg';
 
 const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
 export const MAX_BATCH_FILES = 20;
@@ -147,7 +148,7 @@ export class InvoiceBatchService {
     requireAny(access, CONVERTERS);
     const list = (files ?? []).filter((f) => f?.buffer?.length);
     if (!list.length) throw new BadRequestException('Dosya seçilmedi.');
-    if (list.length > MAX_BATCH_FILES) throw new BadRequestException(`Bir partide en çok ${MAX_BATCH_FILES} belge okunur.`);
+    if (list.length > MAX_BATCH_FILES) throw new BadRequestException(tmsg('Bir partide en çok {max} belge okunur.', { max: MAX_BATCH_FILES }));
     const prepared = list.map((f, i) => {
       const fileName = (f.originalname ?? `belge-${i + 1}`).slice(0, 160);
       if (isXml(f.buffer)) {
@@ -469,7 +470,7 @@ export class InvoiceBatchService {
     if (!warehouseId) return null;
     const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true, name: true } });
     if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
-    if (w.archivedAt) throw new BadRequestException(`${w.name} deposu arşivde.`);
+    if (w.archivedAt) throw new BadRequestException(tmsg('{name} deposu arşivde.', { name: w.name }));
     return w.name;
   }
 
@@ -534,9 +535,9 @@ export class InvoiceBatchService {
         partyId = dto.partyId;
       } else if (i.supplierTaxId) {
         const p = await tx.ledgerParty.findFirst({ where: { businessId: i.businessId, taxId: i.supplierTaxId }, select: { id: true, isSupplier: true, archivedAt: true, name: true } });
-        if (p && (!p.isSupplier || p.archivedAt)) throw new ConflictException(`${i.supplierTaxId} vergi numaralı ${p.name} kartı ${p.archivedAt ? 'arşivde' : 'tedarikçi olarak işaretli değil'}; kartı düzeltin ya da başka bir tedarikçi seçin.`);
+        if (p && (!p.isSupplier || p.archivedAt)) throw new ConflictException((p.archivedAt ? tmsg('{taxId} vergi numaralı {name} kartı arşivde; kartı düzeltin ya da başka bir tedarikçi seçin.', { taxId: i.supplierTaxId, name: p.name }) : tmsg('{taxId} vergi numaralı {name} kartı tedarikçi olarak işaretli değil; kartı düzeltin ya da başka bir tedarikçi seçin.', { taxId: i.supplierTaxId, name: p.name })));
         if (p) partyId = p.id;
-        else if (!dto.createParty) throw new ConflictException({ statusCode: 409, code: 'SUPPLIER_NOT_FOUND', message: `${i.supplierTaxId} vergi numaralı tedarikçi kartı yok. Kartı açarak aktarın ya da bir tedarikçi seçin.` });
+        else if (!dto.createParty) throw new ConflictException({ statusCode: 409, code: 'SUPPLIER_NOT_FOUND', message: tmsg('{taxId} vergi numaralı tedarikçi kartı yok. Kartı açarak aktarın ya da bir tedarikçi seçin.', { taxId: i.supplierTaxId }) });
       } else if (!dto.createParty || !i.supplierName) {
         throw new ConflictException({ statusCode: 409, code: 'SUPPLIER_REQUIRED', message: 'Belgede tedarikçinin vergi numarası okunamadı; bir tedarikçi seçin.' });
       }

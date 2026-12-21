@@ -10,6 +10,8 @@
  *  - HIGH_DISCOUNT: indirim, indirimsiz tutarın belirli bir yüzdesini aşıyor.
  * Tutarlar kuruştur.
  */
+import { t } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 import { formatTl } from './targets';
 
 export const SUSPICIOUS_KINDS = ['CANCELLED_AFTER_CLOSE', 'CANCELLED', 'RETURN', 'HIGH_DISCOUNT'] as const;
@@ -88,33 +90,50 @@ export interface AlertEvent {
   staffName: string | null;
 }
 
-const SINGLE_TITLE: Record<SuspiciousKind, string> = {
-  CANCELLED_AFTER_CLOSE: 'kapanmış fiş sonradan iptal edildi',
-  CANCELLED: 'fiş iptal edildi',
-  RETURN: 'iade yapıldı',
-  HIGH_DISCOUNT: 'yüksek indirim yapıldı',
-};
+/** Tek işlem bildiriminin başlığı ("Şube: fiş iptal edildi"). */
+function singleTitle(lang: Lang, kind: SuspiciousKind, sube: string): string {
+  switch (kind) {
+    case 'CANCELLED_AFTER_CLOSE':
+      return t(lang, '{sube}: kapanmış fiş sonradan iptal edildi', { sube });
+    case 'CANCELLED':
+      return t(lang, '{sube}: fiş iptal edildi', { sube });
+    case 'RETURN':
+      return t(lang, '{sube}: iade yapıldı', { sube });
+    case 'HIGH_DISCOUNT':
+      return t(lang, '{sube}: yüksek indirim yapıldı', { sube });
+  }
+}
 
-const COUNT_WORD: Record<SuspiciousKind, string> = {
-  CANCELLED_AFTER_CLOSE: 'kapandıktan sonra iptal',
-  CANCELLED: 'iptal',
-  RETURN: 'iade',
-  HIGH_DISCOUNT: 'yüksek indirim',
-};
+/** Toplu bildirimde tür başına adet ("2 iptal"). */
+function countText(lang: Lang, kind: SuspiciousKind, sayi: number): string {
+  switch (kind) {
+    case 'CANCELLED_AFTER_CLOSE':
+      return t(lang, '{sayi} kapandıktan sonra iptal', { sayi });
+    case 'CANCELLED':
+      return t(lang, '{sayi} iptal', { sayi });
+    case 'RETURN':
+      return t(lang, '{sayi} iade', { sayi });
+    case 'HIGH_DISCOUNT':
+      return t(lang, '{sayi} yüksek indirim', { sayi });
+  }
+}
 
-/** Bir şubenin aynı anda gelen şüpheli işlemleri için tek bildirim metni. */
-export function alertMessage(branchName: string, events: AlertEvent[]): { title: string; body: string } {
+/**
+ * Bir şubenin aynı anda gelen şüpheli işlemleri için tek bildirim metni,
+ * alıcının dilinde (varsayılan Türkçe; Türkçe metin eskisiyle aynı).
+ */
+export function alertMessage(branchName: string, events: AlertEvent[], lang: Lang = 'tr'): { title: string; body: string } {
   if (events.length === 1) {
     const e = events[0];
-    const parts = [`Fiş ${e.receipt}`, formatTl(e.total)];
-    if (e.kind === 'HIGH_DISCOUNT') parts.push(`indirim ${formatTl(e.discountTotal)} (%${discountPct(e.total, e.discountTotal).toLocaleString('tr-TR')})`);
+    const parts = [t(lang, 'Fiş {no}', { no: e.receipt }), formatTl(e.total)];
+    if (e.kind === 'HIGH_DISCOUNT') parts.push(t(lang, 'indirim {tutar} (%{oran})', { tutar: formatTl(e.discountTotal), oran: discountPct(e.total, e.discountTotal).toLocaleString('tr-TR') }));
     if (e.staffName) parts.push(e.staffName);
-    return { title: `${branchName}: ${SINGLE_TITLE[e.kind]}`, body: parts.join(' · ') };
+    return { title: singleTitle(lang, e.kind, branchName), body: parts.join(' · ') };
   }
   const counts = SUSPICIOUS_KINDS.map((k) => ({ k, n: events.filter((e) => e.kind === k).length })).filter((c) => c.n > 0);
   const sum = events.reduce((a, e) => a + (e.kind === 'HIGH_DISCOUNT' ? e.discountTotal : e.total), 0);
   return {
-    title: `${branchName}: ${events.length} şüpheli işlem`,
-    body: `${counts.map((c) => `${c.n} ${COUNT_WORD[c.k]}`).join(', ')} · toplam ${formatTl(sum)}`,
+    title: t(lang, '{sube}: {sayi} şüpheli işlem', { sube: branchName, sayi: events.length }),
+    body: t(lang, '{liste} · toplam {tutar}', { liste: counts.map((c) => countText(lang, c.k, c.n)).join(', '), tutar: formatTl(sum) }),
   };
 }

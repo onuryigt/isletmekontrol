@@ -7,6 +7,7 @@ import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { productKeyOf } from '../../sales/normalized';
 import { normKey } from '../../sales/parse';
 import { actorName } from '../../stock/stock-common';
@@ -72,14 +73,14 @@ export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: A
     const name = row.name.trim().normalize('NFC');
     const productKey = productKeyOf(name, null);
     if (used.has(productKey)) {
-      throw new ConflictException(`${idx + 1}. satırdaki ürün dosyada, katalogda veya arşivde zaten var. Hiçbir ürün eklenmedi.`);
+      throw new ConflictException(tmsg('{satir}. satırdaki ürün dosyada, katalogda veya arşivde zaten var. Hiçbir ürün eklenmedi.', { satir: idx + 1 }));
     }
     used.add(productKey);
     const categoryName = row.category.trim().normalize('NFC');
     const k = key(categoryName);
     let category = available.get(k);
     if (category === null) {
-      throw new ConflictException(`${idx + 1}. satırdaki kategori belirsiz veya satışa uygun değil. Farklı bir kategori seçin.`);
+      throw new ConflictException(tmsg('{satir}. satırdaki kategori belirsiz veya satışa uygun değil. Farklı bir kategori seçin.', { satir: idx + 1 }));
     }
     if (!category) {
       category = { id: randomUUID(), name: categoryName, productCategoryId: null };

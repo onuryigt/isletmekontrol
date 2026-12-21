@@ -21,6 +21,9 @@ import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQu
 import { SalesReportsService, SalesScope } from './sales-reports.service';
 import type { SaleWatch } from './sales-writer';
 import { AlertEvent, alertMessage, AlertRules, DEFAULT_RULES, discountPct, flagsOf, SUSPICIOUS_LABEL, SuspiciousKind } from './suspicious';
+import { recipientsByLanguage } from './notify-language';
+import { t } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
@@ -150,20 +153,23 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
   for (const b of branches) {
     const { businessId, events } = perBranch.get(b.id)!;
     for (const e of events) e.staffName = (e.staffMembershipId && names.get(e.staffMembershipId)) || e.staffName;
-    const msg = alertMessage(b.name, events);
     const single = events.length === 1 ? events[0] : null;
     const recipients = await membersCoveringBranch(tx, accountId, VIEW, { id: b.id, businessId });
-    sent += await notifications.notify(tx, accountId, {
-      kind: 'SALES_SUSPICIOUS',
-      title: msg.title,
-      body: msg.body,
-      entityType: single ? 'SALE' : 'BRANCH',
-      entityId: single ? single.saleId : b.id,
-      branchId: b.id,
-      link: `/panel/fisler?sekme=supheli&sube=${b.id}${single ? `&fis=${single.saleId}` : ''}`,
-      recipients,
-      exclude: single?.staffMembershipId ?? null,
-    });
+    // Her alıcı kendi dilinde: dil başına bir bildirim.
+    for (const [lang, group] of await recipientsByLanguage(tx, accountId, recipients)) {
+      const msg = alertMessage(b.name, events, lang);
+      sent += await notifications.notify(tx, accountId, {
+        kind: 'SALES_SUSPICIOUS',
+        title: msg.title,
+        body: msg.body,
+        entityType: single ? 'SALE' : 'BRANCH',
+        entityId: single ? single.saleId : b.id,
+        branchId: b.id,
+        link: `/panel/fisler?sekme=supheli&sube=${b.id}${single ? `&fis=${single.saleId}` : ''}`,
+        recipients: group,
+        exclude: single?.staffMembershipId ?? null,
+      });
+    }
   }
   return sent;
 }
@@ -409,29 +415,29 @@ export class SaleAlertsService {
   }
 
   /** Şüpheli işlem listesi ya da indirim raporu tabloları, CSV. */
-  exportCsv(access: Access, q: SaleAlertsQueryDto & { table: SaleAlertExport }, now = new Date()) {
+  exportCsv(access: Access, q: SaleAlertsQueryDto & { table: SaleAlertExport }, now = new Date(), lang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
       const filename = `fisler-${q.table}-${scope.period.fromDay}_${scope.period.toDay}.csv`;
       const stamp = new Intl.DateTimeFormat('sv-SE', { timeZone: scope.period.timeZone, dateStyle: 'short', timeStyle: 'short' });
       if (q.table === 'suspicious') {
         const rows = await this.rows(tx, scope, q, 10_000, 0);
-        const REVIEW = { OK: 'Sorun yok', ISSUE: 'Sorunlu' } as const;
+        const REVIEW = { OK: t(lang, 'Sorun yok'), ISSUE: t(lang, 'Sorunlu') } as const;
         return {
           filename,
           csv: toCsv(
             [
-              { header: 'Tarih', value: (r) => stamp.format(r.soldAt) },
-              { header: 'Şube', value: (r) => r.branchName },
-              { header: 'Fiş', value: (r) => r.receiptNo || r.externalId },
-              { header: 'Tür', value: (r) => r.kindLabel },
-              { header: 'Tutar (TL)', value: (r) => tl(r.total) },
-              { header: 'İndirim (TL)', value: (r) => tl(r.discountTotal) },
-              { header: 'İndirim (%)', value: (r) => r.discountPct },
-              { header: 'Personel', value: (r) => r.staffName },
-              { header: 'İnceleme', value: (r) => (r.review ? REVIEW[r.review.status] : 'Bekliyor') },
-              { header: 'İnceleyen', value: (r) => r.review?.reviewerName ?? null },
-              { header: 'Not', value: (r) => r.review?.note ?? null },
+              { header: t(lang, 'Tarih'), value: (r) => stamp.format(r.soldAt) },
+              { header: t(lang, 'Şube'), value: (r) => r.branchName },
+              { header: t(lang, 'Fiş'), value: (r) => r.receiptNo || r.externalId },
+              { header: t(lang, 'Tür'), value: (r) => r.kindLabel },
+              { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.total) },
+              { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) },
+              { header: t(lang, 'İndirim (%)'), value: (r) => r.discountPct },
+              { header: t(lang, 'Personel'), value: (r) => r.staffName },
+              { header: t(lang, 'İnceleme'), value: (r) => (r.review ? REVIEW[r.review.status] : t(lang, 'Bekliyor')) },
+              { header: t(lang, 'İnceleyen'), value: (r) => r.review?.reviewerName ?? null },
+              { header: t(lang, 'Not'), value: (r) => r.review?.note ?? null },
             ],
             rows,
           ),
@@ -443,11 +449,11 @@ export class SaleAlertsService {
           filename,
           csv: toCsv(
             [
-              { header: 'Personel', value: (r) => r.name ?? 'Belirtilmemiş' },
-              { header: 'İndirimli fiş', value: (r) => r.receipts },
-              { header: 'İndirim (TL)', value: (r) => tl(r.discountTotal) },
-              { header: 'Ortalama indirim (%)', value: (r) => r.avgPct },
-              { header: 'Pay (%)', value: (r) => r.share },
+              { header: t(lang, 'Personel'), value: (r) => r.name ?? t(lang, 'Belirtilmemiş') },
+              { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts },
+              { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) },
+              { header: t(lang, 'Ortalama indirim (%)'), value: (r) => r.avgPct },
+              { header: t(lang, 'Pay (%)'), value: (r) => r.share },
             ],
             d.staff,
           ),
@@ -455,7 +461,7 @@ export class SaleAlertsService {
       }
       return {
         filename,
-        csv: toCsv([{ header: 'Gün', value: (r) => r.day }, { header: 'İndirimli fiş', value: (r) => r.receipts }, { header: 'İndirim (TL)', value: (r) => tl(r.discountTotal) }], d.days),
+        csv: toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts }, { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) }], d.days),
       };
     });
   }

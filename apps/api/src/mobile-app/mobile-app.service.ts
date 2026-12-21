@@ -20,13 +20,16 @@ import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
 import { newMemberCode } from '../loyalty/loyalty';
 import { loadModuleState } from '../modules/module-state';
-import { asciiOnly, codeHash, codeMatches, newPhoneCode } from '../phone/phone-code';
+import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { MOBILE_PAY_PROVIDER, MobilePayProvider } from './mobile-pay';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 const SESSION_MS = 90 * 86_400_000;
 const CODE_TTL_MS = 5 * 60_000;
@@ -255,17 +258,18 @@ export class MobileAppService {
       if (!member) return null;
       const recent = await tx.mobileLoginCode.findMany({ where: { memberId: member.id, createdAt: { gte: new Date(Date.now() - 3_600_000) } }, orderBy: { createdAt: 'desc' } });
       const wait = recent[0] ? recent[0].createdAt.getTime() + CODE_COOLDOWN_MS - Date.now() : 0;
-      if (wait > 0) throw new HttpException({ statusCode: 429, code: 'CODE_COOLDOWN', message: `Yeni kod için ${Math.ceil(wait / 1000)} saniye bekleyin.` }, HttpStatus.TOO_MANY_REQUESTS);
+      if (wait > 0) throw new HttpException({ statusCode: 429, code: 'CODE_COOLDOWN', message: tmsg('Yeni kod için {saniye} saniye bekleyin.', { saniye: Math.ceil(wait / 1000) }) }, HttpStatus.TOO_MANY_REQUESTS);
       if (recent.length >= CODES_PER_HOUR) throw new HttpException({ statusCode: 429, code: 'CODE_LIMIT', message: 'Bir saatte en fazla 5 kod gönderilir.' }, HttpStatus.TOO_MANY_REQUESTS);
       const row = await tx.mobileLoginCode.create({ data: { accountId: scope.accountId, businessId: scope.businessId, memberId: member.id, codeHash: 'pending', expiresAt: new Date(Date.now() + CODE_TTL_MS) } });
       const code = newPhoneCode();
       await tx.mobileLoginCode.update({ where: { id: row.id }, data: { codeHash: codeHash(row.id, code) } });
-      return { code, id: row.id, business: business.name };
+      return { code, id: row.id, business: business.name, lang: await accountLanguage(tx, scope.accountId) };
     });
     if (prepared) {
       try {
         const name = asciiOnly(prepared.business).trim().slice(0, 40) || 'Uygulama';
-        await this.sms.send({ to: phone, text: `${name} giris kodunuz: ${prepared.code}. Kod 5 dakika gecerlidir.` });
+        const text = t(prepared.lang, '{isletme} giris kodunuz: {kod}. Kod 5 dakika gecerlidir.', { isletme: name, kod: prepared.code });
+        await this.sms.send({ to: phone, text: smsText(text, prepared.lang) });
       } catch {
         await this.db.run({ accountId: scope.accountId }, (tx) => tx.mobileLoginCode.update({ where: { id: prepared.id }, data: { usedAt: new Date() } }));
         throw new ConflictException({ statusCode: 409, code: 'SMS_FAILED', message: 'SMS gönderilemedi. Biraz sonra yeniden deneyin.' });
@@ -352,7 +356,7 @@ export class MobileAppService {
       if (to.frozenAt) throw new BadRequestException('Alıcının kartı şu anda hediye alamıyor.');
       const since = new Date(Date.now() - 86_400_000);
       const today = await tx.mobilePointGift.count({ where: { fromMemberId: member.id, createdAt: { gte: since } } });
-      if (today >= GIFTS_PER_DAY) throw new HttpException({ statusCode: 429, code: 'GIFT_LIMIT', message: `Günde en çok ${GIFTS_PER_DAY} hediye gönderebilirsiniz.` }, HttpStatus.TOO_MANY_REQUESTS);
+      if (today >= GIFTS_PER_DAY) throw new HttpException({ statusCode: 429, code: 'GIFT_LIMIT', message: tmsg('Günde en çok {sayi} hediye gönderebilirsiniz.', { sayi: GIFTS_PER_DAY }) }, HttpStatus.TOO_MANY_REQUESTS);
       if (member.balance < dto.points) throw new BadRequestException('Bakiyeniz yetmiyor.');
       const note = dto.note?.trim().slice(0, 140) || null;
       const gift = await tx.mobilePointGift.create({ data: { accountId: member.accountId, businessId: member.businessId, fromMemberId: member.id, toMemberId: to.id, points: dto.points, note } });
@@ -362,10 +366,13 @@ export class MobileAppService {
       const after = await tx.loyaltyMember.findUnique({ where: { id: member.id }, select: { balance: true } });
       // Bakiye aynı anda başka işlemle düşmüş olabilir: eksiye inerse işlem geri alınır.
       if (!after || after.balance < 0) throw new BadRequestException('Bakiyeniz yetmiyor.');
-      const unit = program.type === 'STAMP' ? `${dto.points} damga` : `${(dto.points / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL puan`;
-      return { gift, to, from: member, unit, balance: after.balance };
+      // Alıcıya giden ileti: işletmenin varsayılan dili.
+      const lang = await accountLanguage(tx, member.accountId);
+      const v = { ad: member.name.split(' ')[0], sayi: dto.points, tutar: (dto.points / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) };
+      const body = program.type === 'STAMP' ? t(lang, '{ad} size {sayi} damga gönderdi.', v) : t(lang, '{ad} size {tutar} TL puan gönderdi.', v);
+      return { gift, to, from: member, title: t(lang, 'Hediye puan geldi'), body, balance: after.balance };
     });
-    await this.notifyMembers(prepared.from.accountId, prepared.from.businessId, [prepared.to.id], { title: 'Hediye puan geldi', body: `${prepared.from.name.split(' ')[0]} size ${prepared.unit} gönderdi.`, url: '/uye' }, { kind: 'GIFT' });
+    await this.notifyMembers(prepared.from.accountId, prepared.from.businessId, [prepared.to.id], { title: prepared.title, body: prepared.body, url: '/uye' }, { kind: 'GIFT' });
     return { id: prepared.gift.id, balance: prepared.balance };
   }
 
@@ -408,7 +415,7 @@ export class MobileAppService {
     const row = await this.db.run({ accountId: ctx.accountId }, (tx) =>
       tx.mobilePayment.create({ data: { accountId: ctx.accountId, businessId: ctx.businessId, memberId: ctx.id, amount: dto.amount, note: dto.note?.trim().slice(0, 140) || null, provider: this.pay.driver, providerRef: result.reference ?? null, status: result.ok ? 'PAID' : 'FAILED' } }),
     );
-    if (!result.ok) throw new ConflictException({ statusCode: 409, code: 'PAYMENT_FAILED', message: result.error ?? 'Ödeme alınamadı.' });
+    if (!result.ok) throw new ConflictException({ statusCode: 409, code: 'PAYMENT_FAILED', message: result.error ?? tmsg('Ödeme alınamadı.') });
     return { id: row.id, status: row.status, provider: row.provider };
   }
 
@@ -671,7 +678,7 @@ export class MobileAppService {
     });
     // k4-sadakat 6: daha önce kısmen iade edildiyse yalnız kalan iade edilir.
     const r = await this.pay.refund({ reference: row.providerRef ?? row.id, amount: row.amount - row.refundedAmount });
-    if (!r.ok) throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? 'İade yapılamadı.' });
+    if (!r.ok) throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? tmsg('İade yapılamadı.') });
     return this.db.run(access, async (tx) => {
       const name = await actorName(tx, access);
       const u = await tx.mobilePayment.updateMany({ where: { id, status: 'PAID', refundedAmount: row.refundedAmount }, data: { refundedAmount: row.amount, status: action === 'REFUND' ? 'REFUNDED' : 'CANCELLED', closedAt: new Date(), closedByName: name, closeReason: reason.trim().slice(0, 200) } });

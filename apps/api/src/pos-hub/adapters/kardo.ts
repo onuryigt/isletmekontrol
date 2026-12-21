@@ -19,6 +19,7 @@ import type { NormalizedItem, NormalizedPayment, NormalizedRemovedItem, Normaliz
 import { orderTypeOf, paymentMethodOf } from '../../sales/normalized';
 import { secretHint } from '../secret';
 import { AdapterError, Json, PullAdapter, PullContext, PullResult } from './types';
+import { tmsg } from '../../i18n/msg';
 
 export interface KardoConfig {
   baseUrl: string;
@@ -57,22 +58,22 @@ export function parseKardoConfig(input: unknown): KardoConfig {
   try {
     url = new URL(baseUrl);
   } catch {
-    fail('Kardo API adresi geçersiz.');
+    fail(tmsg('Kardo API adresi geçersiz.'));
   }
   if (url.protocol !== 'https:' || !ALLOWED_HOST.test(url.hostname) || url.username || url.password || url.port) {
-    fail('Kardo API adresi https ile başlamalı ve kardoapp.com ya da kardopos.com alan adında olmalı.');
+    fail(tmsg('Kardo API adresi https ile başlamalı ve kardoapp.com ya da kardopos.com alan adında olmalı.'));
   }
   baseUrl = url.origin;
   const restaurantId = str(o.restaurantId) || null;
-  if (restaurantId && !/^[A-Za-z0-9_-]{1,64}$/.test(restaurantId)) fail('Kardo şube kimliği geçersiz.');
+  if (restaurantId && !/^[A-Za-z0-9_-]{1,64}$/.test(restaurantId)) fail(tmsg('Kardo şube kimliği geçersiz.'));
   let startFrom: string | null = null;
   if (o.startFrom !== undefined && o.startFrom !== null && o.startFrom !== '') {
     const d = new Date(String(o.startFrom));
-    if (Number.isNaN(d.getTime())) fail('Başlangıç tarihi geçersiz.');
+    if (Number.isNaN(d.getTime())) fail(tmsg('Başlangıç tarihi geçersiz.'));
     startFrom = d.toISOString();
   }
   const max = o.maxDetailsPerRun === undefined ? 150 : Number(o.maxDetailsPerRun);
-  if (!Number.isInteger(max) || max < 10 || max > 1000) fail('Bir çalışmada okunacak adisyon sayısı 10 ile 1000 arasında olmalı.');
+  if (!Number.isInteger(max) || max < 10 || max > 1000) fail(tmsg('Bir çalışmada okunacak adisyon sayısı 10 ile 1000 arasında olmalı.'));
   return { baseUrl, restaurantId, startFrom, maxDetailsPerRun: max };
 }
 
@@ -82,17 +83,17 @@ export function parseKardoSecret(input: unknown, previous?: KardoSecret | null):
   const clientId = str(o.clientId);
   const clientSecret = str(o.clientSecret);
   if (apiKey) {
-    if (apiKey.length < 16 || apiKey.length > 300 || /\s/.test(apiKey)) fail('Kardo API anahtarı geçersiz görünüyor.');
+    if (apiKey.length < 16 || apiKey.length > 300 || /\s/.test(apiKey)) fail(tmsg('Kardo API anahtarı geçersiz görünüyor.'));
     return { mode: 'KEY', apiKey };
   }
   if (clientId || clientSecret) {
-    if (!clientId || clientId.length > 200) fail('İstemci kimliği gerekli.');
+    if (!clientId || clientId.length > 200) fail(tmsg('İstemci kimliği gerekli.'));
     // Sır boş bırakılırsa (yalnızca kimlik değişti) eskisi korunur.
     const secret = clientSecret || (previous?.mode === 'CLIENT' ? previous.clientSecret : '');
-    if (!secret || secret.length > 300) fail('İstemci sırrı gerekli.');
+    if (!secret || secret.length > 300) fail(tmsg('İstemci sırrı gerekli.'));
     return { mode: 'CLIENT', clientId, clientSecret: secret };
   }
-  fail('Kardo API anahtarı ya da istemci kimliği ve sırrı gerekli.');
+  fail(tmsg('Kardo API anahtarı ya da istemci kimliği ve sırrı gerekli.'));
 }
 
 /** Kardo'daki çok dilli ad: Türkçesi, yoksa ilk değer. */
@@ -325,7 +326,7 @@ class KardoClient {
     const res = await this.raw('POST', '/oauth/token', null, { grant_type: 'client_credentials', client_id: s.clientId, client_secret: s.clientSecret });
     const body = res as Json;
     const token = str(body.access_token);
-    if (!token) throw new AdapterError('Kardo erişim jetonu alınamadı.', 'BAD_RESPONSE');
+    if (!token) throw new AdapterError(tmsg('Kardo erişim jetonu alınamadı.'), 'BAD_RESPONSE');
     const expiresIn = Number(body.expires_in) > 0 ? Number(body.expires_in) : 3600;
     this.secret = { ...s, token, tokenExpiresAt: new Date(this.ctx.now.getTime() + expiresIn * 1000).toISOString() };
     return token;
@@ -347,7 +348,7 @@ class KardoClient {
         redirect: 'error',
       });
     } catch (e) {
-      throw new AdapterError(`Kardo'ya ulaşılamadı (${(e as Error).name === 'AbortError' ? 'zaman aşımı' : 'bağlantı hatası'}).`, 'NETWORK');
+      throw new AdapterError((e as Error).name === 'AbortError' ? tmsg("Kardo'ya ulaşılamadı (zaman aşımı).") : tmsg("Kardo'ya ulaşılamadı (bağlantı hatası)."), 'NETWORK');
     } finally {
       clearTimeout(timer);
     }
@@ -359,20 +360,20 @@ class KardoClient {
       json = null;
     }
     if (res.ok) {
-      if (json === null || typeof json !== 'object') throw new AdapterError('Kardo beklenmeyen bir yanıt verdi.', 'BAD_RESPONSE');
+      if (json === null || typeof json !== 'object') throw new AdapterError(tmsg('Kardo beklenmeyen bir yanıt verdi.'), 'BAD_RESPONSE');
       return json;
     }
     const code = str(((json as Json | null)?.error as Json | undefined)?.code ?? (json as Json | null)?.code);
-    if (res.status === 401) throw new AdapterError('Kardo anahtarı kabul edilmedi (geçersiz ya da iptal edilmiş).', 'AUTH');
-    if (res.status === 402) throw new AdapterError('Kardo API kredisi bitti. Kardo panelinden kredi yüklenince çekme kendiliğinden sürer.', 'CREDITS');
-    if (res.status === 403 && code === 'api_package_inactive') throw new AdapterError('Kardo hesabında API paketi etkin değil.', 'PACKAGE');
-    if (res.status === 403) throw new AdapterError('Kardo anahtarının bu bilgiyi okuma izni yok (gerekli izinler: receipts:read, products:read, categories:read).', 'AUTH');
+    if (res.status === 401) throw new AdapterError(tmsg('Kardo anahtarı kabul edilmedi (geçersiz ya da iptal edilmiş).'), 'AUTH');
+    if (res.status === 402) throw new AdapterError(tmsg('Kardo API kredisi bitti. Kardo panelinden kredi yüklenince çekme kendiliğinden sürer.'), 'CREDITS');
+    if (res.status === 403 && code === 'api_package_inactive') throw new AdapterError(tmsg('Kardo hesabında API paketi etkin değil.'), 'PACKAGE');
+    if (res.status === 403) throw new AdapterError(tmsg('Kardo anahtarının bu bilgiyi okuma izni yok (gerekli izinler: receipts:read, products:read, categories:read).'), 'AUTH');
     if (res.status === 429) {
       const retry = Number(res.headers.get('retry-after'));
-      throw new AdapterError('Kardo istek sınırına ulaşıldı; biraz sonra tekrar denenecek.', 'RATE_LIMIT', Number.isFinite(retry) && retry > 0 ? Math.min(retry, 3600) : 60);
+      throw new AdapterError(tmsg('Kardo istek sınırına ulaşıldı; biraz sonra tekrar denenecek.'), 'RATE_LIMIT', Number.isFinite(retry) && retry > 0 ? Math.min(retry, 3600) : 60);
     }
-    if (res.status >= 500) throw new AdapterError(`Kardo şu an yanıt vermiyor (HTTP ${res.status}).`, 'NETWORK');
-    throw new AdapterError(`Kardo isteği reddetti (HTTP ${res.status}).`, 'BAD_RESPONSE');
+    if (res.status >= 500) throw new AdapterError(tmsg('Kardo şu an yanıt vermiyor (HTTP {durum}).', { durum: res.status }), 'NETWORK');
+    throw new AdapterError(tmsg('Kardo isteği reddetti (HTTP {durum}).', { durum: res.status }), 'BAD_RESPONSE');
   }
 
   async get(path: string, query: Record<string, string> = {}): Promise<Json> {

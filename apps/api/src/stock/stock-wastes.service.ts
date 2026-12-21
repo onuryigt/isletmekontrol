@@ -14,6 +14,8 @@ import { StockLedger } from './stock-ledger';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -62,14 +64,14 @@ export class StockWastesService {
       const batchId = dto.lines.length > 1 ? randomUUID() : null;
       const prepared = dto.lines.map((l, i) => {
         const p = cardOf.get(l.productId);
-        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-        if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; zayi girilemez.`);
+        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+        if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; zayi girilemez.', { ad: p.name }));
         const reason = reasonOf.get(l.reasonId);
-        if (!reason || reason.businessId !== warehouse.businessId) throw new BadRequestException(`${p.name}: zayi nedeni bulunamadı.`);
-        if (reason.archivedAt) throw new BadRequestException(`"${reason.name}" nedeni arşivde; başka bir neden seçin.`);
+        if (!reason || reason.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{ad}: zayi nedeni bulunamadı.', { ad: p.name }));
+        if (reason.archivedAt) throw new BadRequestException(tmsg('"{ad}" nedeni arşivde; başka bir neden seçin.', { ad: reason.name }));
         const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
         const base = convertQuantity(l.quantity, from, to);
-        if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+        if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
         return { id: randomUUID(), line: l, product: p, reason, base };
       });
       const name = await actorName(tx, access);
@@ -252,7 +254,7 @@ export class StockWastesService {
       .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
   }
 
-  async export(access: Access, q: WasteQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: WasteQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, WASTE_READERS);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const { where, branches, range } = await this.where(tx, access, q);
@@ -263,20 +265,20 @@ export class StockWastesService {
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (r) => r.wasteDate },
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Depo', value: (r) => r.warehouseName },
-      { header: 'Stok kodu', value: (r) => r.productCode },
-      { header: 'Ürün adı', value: (r) => r.productName },
-      { header: 'Miktar', value: (r) => r.quantity },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Neden', value: (r) => r.reasonName },
-      { header: 'Tutar (TL)', value: (r) => tl(r.costAmount) },
-      { header: 'Not', value: (r) => r.note ?? '' },
-      { header: 'Durum', value: (r) => (r.status === 'CANCELLED' ? 'İptal' : 'Geçerli') },
-      { header: 'Kaydeden', value: (r) => r.createdByName },
+      { header: t(lang, 'Tarih'), value: (r) => r.wasteDate },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Depo'), value: (r) => r.warehouseName },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
+      { header: t(lang, 'Ürün adı'), value: (r) => r.productName },
+      { header: t(lang, 'Miktar'), value: (r) => r.quantity },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Neden'), value: (r) => r.reasonName },
+      { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.costAmount) },
+      { header: t(lang, 'Not'), value: (r) => r.note ?? '' },
+      { header: t(lang, 'Durum'), value: (r) => (r.status === 'CANCELLED' ? t(lang, 'İptal') : t(lang, 'Geçerli')) },
+      { header: t(lang, 'Kaydeden'), value: (r) => r.createdByName },
     ];
-    return exportFile(`zayi-kayitlari-${range.fromDay}_${range.toDay}`, 'Zayi kayıtları', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+    return exportFile(`zayi-kayitlari-${range.fromDay}_${range.toDay}`, 'Zayi kayıtları', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
   }
 
   /** Zayi kaydını iptal eder: miktar ters hareketle stoka geri yazılır. */
@@ -286,7 +288,7 @@ export class StockWastesService {
       if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
       const { warehouse, branch } = await coveredWarehouse(tx, access, w.warehouseId, ['STOCK_WASTE']);
       if (w.status !== 'ACTIVE') throw new ConflictException('Bu kayıt zaten iptal edilmiş.');
-      if (w.posTicketId) throw new ConflictException(`Satış ekranı zayisi stoktan iptal edilmez; adisyondan${w.posTicketNumber ? ` (#${w.posTicketNumber})` : ''} geri alınır.`);
+      if (w.posTicketId) throw new ConflictException(tmsg('Satış ekranı zayisi stoktan iptal edilmez; adisyondan{deger} geri alınır.', { deger: w.posTicketNumber ? ` (#${w.posTicketNumber})` : '' }));
       const name = await actorName(tx, access);
       await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, [
         {
@@ -315,7 +317,7 @@ export class StockWastesService {
   async setPhoto(access: Access, id: string, file: UploadedPhoto | undefined) {
     requireAny(access, ['STOCK_WASTE']);
     if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
-    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb: Math.round(maxPhotoBytes() / 1024 / 1024) }));
     const kind = detectImage(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.' });
     const key = StockPhotoStorage.keyFor(access.accountId, id, randomUUID(), kind.ext);

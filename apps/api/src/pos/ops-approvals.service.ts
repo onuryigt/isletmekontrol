@@ -12,6 +12,7 @@ import type { RemotePolicyDto } from './remote-policy';
 import { membersWithAccess } from './members';
 import { OPS_EVENT_TYPES, SUSPICIOUS_LABEL } from './ops-admin.service';
 import { ApprovalsQueryDto, PreviewRulesDto } from './ops.dto';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const DAY = 86_400_000;
@@ -102,7 +103,7 @@ export class PosApprovalsService {
       const { tz, all, visible } = await this.scope(tx, access, q.businessId, q.branchId);
       const to = q.to ? new Date(q.to) : new Date();
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 30 * DAY);
-      if (to.getTime() - from.getTime() > 93 * DAY) throw bad('POS_RANGE_TOO_LONG', 'En çok 93 günlük aralık seçin.');
+      if (to.getTime() - from.getTime() > 93 * DAY) throw bad('POS_RANGE_TOO_LONG', tmsg('En çok 93 günlük aralık seçin.'));
       const limit = q.limit ?? 50;
       const where: Prisma.PosApprovalWhereInput = {
         businessId: q.businessId,
@@ -116,7 +117,7 @@ export class PosApprovalsService {
       let cursorWhere: Prisma.PosApprovalWhereInput = {};
       if (q.cursor) {
         const c = decodeCursor(q.cursor);
-        if (!c) throw bad('POS_CURSOR_INVALID', 'Sayfa imleci geçersiz.');
+        if (!c) throw bad('POS_CURSOR_INVALID', tmsg('Sayfa imleci geçersiz.'));
         cursorWhere = { OR: [{ createdAt: { lt: c.at } }, { createdAt: c.at, id: { lt: c.id } }] };
       }
       const [all2, page] = await Promise.all([

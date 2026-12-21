@@ -3,6 +3,7 @@
  * tamamlama koşulları ve değerlendirme. Veritabanı istemez, birim
  * testleriyle denenir.
  */
+import { tmsg } from '../i18n/msg';
 import { randomUUID } from 'node:crypto';
 
 export type TargetKind = 'TEAM' | 'PERSON' | 'ROLE';
@@ -127,7 +128,7 @@ export type CompletionBlock = { code: 'PHOTO_REQUIRED' | 'ITEM_PHOTO_REQUIRED' |
 /** Görev tamamlanabilir mi? Engel varsa kullanıcıya gösterilecek metinle döner. */
 export function completionBlock(c: CompletionCheck): CompletionBlock | null {
   if (c.photoRequired && c.photos.length === 0) {
-    return { code: 'PHOTO_REQUIRED', message: 'Bu görev fotoğraf istiyor. Tamamlamadan önce fotoğraf ekleyin.' };
+    return { code: 'PHOTO_REQUIRED', message: tmsg('Bu görev fotoğraf istiyor. Tamamlamadan önce fotoğraf ekleyin.') };
   }
   const missing = c.checklist.filter((i) => i.photoRequired && !c.photos.some((p) => p.itemId === i.id));
   if (missing.length) {
@@ -135,12 +136,12 @@ export function completionBlock(c: CompletionCheck): CompletionBlock | null {
       code: 'ITEM_PHOTO_REQUIRED',
       message:
         missing.length === 1
-          ? `"${missing[0].text}" maddesi fotoğraf istiyor. Tamamlamadan önce bu maddeye fotoğraf ekleyin.`
-          : `${missing.length} madde fotoğraf istiyor. Tamamlamadan önce bu maddelere fotoğraf ekleyin.`,
+          ? tmsg('"{madde}" maddesi fotoğraf istiyor. Tamamlamadan önce bu maddeye fotoğraf ekleyin.', { madde: missing[0].text })
+          : tmsg('{adet} madde fotoğraf istiyor. Tamamlamadan önce bu maddelere fotoğraf ekleyin.', { adet: missing.length }),
     };
   }
   if (c.noteRequired && !(c.note ?? '').trim()) {
-    return { code: 'NOTE_REQUIRED', message: 'Bu görev açıklama istiyor. Tamamlarken ne yaptığınızı kısaca yazın.' };
+    return { code: 'NOTE_REQUIRED', message: tmsg('Bu görev açıklama istiyor. Tamamlarken ne yaptığınızı kısaca yazın.') };
   }
   return null;
 }

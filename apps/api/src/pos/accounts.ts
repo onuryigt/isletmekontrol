@@ -16,6 +16,7 @@ import type { Tx } from '../db/prisma.service';
 import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
 import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
+import { tmsg } from '../i18n/msg';
 
 /** Tahsilat yöntemleri (Kardo AddBalance: K kod/B:170). */
 export const COLLECT_METHODS = ['CASH', 'CARD', 'EFT', 'PAID_TO_ACCOUNT', 'OTHER'] as const;
@@ -143,8 +144,8 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
         statusCode: 422,
         code: 'ACCOUNT_LIMIT',
         message: party.allowNegative
-          ? `${party.name} carisinin limiti yetmiyor: kalan limit ${tl(check.remaining ?? 0)}, ödeme ${tl(i.amount)}. Cari yetkilisinin onayıyla aşılabilir.`
-          : `${party.name} carisi eksi bakiyeye izin vermiyor: bakiye ${tl(balance)}, ödeme ${tl(i.amount)}. Cari yetkilisinin onayıyla aşılabilir.`,
+          ? tmsg('{name} carisinin limiti yetmiyor: kalan limit {remaining}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.', { name: party.name, remaining: tl(check.remaining ?? 0), amount: tl(i.amount) })
+          : tmsg('{name} carisi eksi bakiyeye izin vermiyor: bakiye {balance}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.', { name: party.name, balance: tl(balance), amount: tl(i.amount) }),
         partyId: party.id,
         partyName: party.name,
         balance,
@@ -157,7 +158,7 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       });
     }
     if (!a.access.coversBranch('POS_ACCOUNT_MANAGE', branch)) {
-      throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: `${a.fullName} cari limitini onaylayamaz (cari yönetme yetkisi yok).` });
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: tmsg('{fullName} cari limitini onaylayamaz (cari yönetme yetkisi yok).', { fullName: a.fullName }) });
     }
     approvalId = await recordApproval(tx, ctx, ticket, {
       action: 'ACCOUNT_LIMIT',

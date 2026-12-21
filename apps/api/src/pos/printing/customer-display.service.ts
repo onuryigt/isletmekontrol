@@ -20,6 +20,7 @@ import { audit } from '../../audit/audit';
 import { DEFAULT_DESIGN, parseDesign } from './customer-display-design';
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { QR_TIMEOUT_MS } from '../card-terminal';
 import { paymentSums } from '../payments';
@@ -39,7 +40,7 @@ export type DisplayMode = (typeof DISPLAY_MODES)[number];
 export const PAYMENT_QR_TTL_MS = QR_TIMEOUT_MS;
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 const roleError = (role: TerminalRole, what: string) =>
-  new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: `Bu terminal "${ROLE_LABEL[role]}" olarak ayarlı; ${what}.` });
+  new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: tmsg('Bu terminal "{rol}" olarak ayarlı; {neden}.', { rol: ROLE_LABEL[role], neden: what }) });
 
 export const SETUP_STEPS = [
   'Panelde Satış ekranı › Terminaller sayfasında bu cihaza "Müşteri ekranı" rolü olan bir profil verin.',
@@ -65,7 +66,7 @@ export class PosCustomerDisplayService {
   /** Cihaz anahtarı çözülmüş terminalin müşteri ekranı olduğunu denetler. */
   async assertDisplay(ctx: TerminalCtx) {
     const role = await this.db.run({ accountId: ctx.accountId }, async (tx) => (await terminalSettings(tx, ctx.terminalId)).role);
-    if (role !== 'CUSTOMER_DISPLAY') throw roleError(role, 'müşteri ekranı olarak kullanılamaz');
+    if (role !== 'CUSTOMER_DISPLAY') throw roleError(role, tmsg('müşteri ekranı olarak kullanılamaz'));
   }
 
   local(ctx: StaffCtx) {
@@ -188,12 +189,12 @@ export class PosCustomerDisplayService {
   async push(ctx: StaffCtx, dto: PushInput) {
     const res = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const role = (await terminalSettings(tx, ctx.terminalId)).role;
-      if (!canSell(role)) throw roleError(role, 'müşteri ekranına adisyon gönderemez');
+      if (!canSell(role)) throw roleError(role, tmsg('müşteri ekranına adisyon gönderemez'));
       if (dto.ticketId) {
         const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { branchId: true } });
         if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       }
-      if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', 'Adisyon gösterilecekse adisyon seçin.');
+      if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', tmsg('Adisyon gösterilecekse adisyon seçin.'));
       const data: Record<string, unknown> = {};
       if (dto.mode === 'PAYING' && dto.qr) data.qr = { value: dto.qr, expiresAt: new Date(Date.now() + PAYMENT_QR_TTL_MS).toISOString() };
       const source = { accountId: ctx.accountId, branchId: ctx.branchId, sourceTerminalId: ctx.terminalId };
@@ -253,7 +254,7 @@ export class PosCustomerDisplayService {
   async saveDesign(access: Access, businessId: string, input: unknown) {
     this.assert(access, businessId);
     const design = parseDesign(input);
-    if (!design) throw bad('POS_DISPLAY_DESIGN_INVALID', 'Görünüm, renk, logo ve karşılama metnini kontrol edin.');
+    if (!design) throw bad('POS_DISPLAY_DESIGN_INVALID', tmsg('Görünüm, renk, logo ve karşılama metnini kontrol edin.'));
     const targets = await this.db.run(access, async tx => {
       const business = await tx.business.findUnique({ where: { id: businessId }, select: { archivedAt: true } });
       if (!business || business.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
@@ -280,12 +281,12 @@ export class PosCustomerDisplayService {
       const t = await tx.posTerminal.findUnique({ where: { id: dto.terminalId }, select: { id: true, branchId: true, revokedAt: true, branch: { select: { businessId: true } } } });
       if (!t || t.revokedAt) throw new NotFoundException('Terminal bulunamadı.');
       this.assert(access, t.branch.businessId);
-      if ((await terminalSettings(tx, t.id)).role !== 'CUSTOMER_DISPLAY') throw bad('POS_DISPLAY_ROLE', 'Bu terminalin rolü "Müşteri ekranı" değil; önce profilini değiştirin.');
+      if ((await terminalSettings(tx, t.id)).role !== 'CUSTOMER_DISPLAY') throw bad('POS_DISPLAY_ROLE', tmsg('Bu terminalin rolü "Müşteri ekranı" değil; önce profilini değiştirin.'));
       if (dto.sourceTerminalId) {
-        if (dto.sourceTerminalId === t.id) throw bad('POS_DISPLAY_INVALID', 'Ekran kendisine bağlanamaz.');
+        if (dto.sourceTerminalId === t.id) throw bad('POS_DISPLAY_INVALID', tmsg('Ekran kendisine bağlanamaz.'));
         const s = await tx.posTerminal.findUnique({ where: { id: dto.sourceTerminalId }, select: { branchId: true, revokedAt: true } });
-        if (!s || s.revokedAt || s.branchId !== t.branchId) throw bad('POS_DISPLAY_INVALID', 'Satış terminali aynı şubede olmalı.');
-        if (!canSell((await terminalSettings(tx, dto.sourceTerminalId)).role)) throw bad('POS_DISPLAY_INVALID', 'Seçilen terminal satış yapmıyor.');
+        if (!s || s.revokedAt || s.branchId !== t.branchId) throw bad('POS_DISPLAY_INVALID', tmsg('Satış terminali aynı şubede olmalı.'));
+        if (!canSell((await terminalSettings(tx, dto.sourceTerminalId)).role)) throw bad('POS_DISPLAY_INVALID', tmsg('Seçilen terminal satış yapmıyor.'));
       }
       await tx.posCustomerDisplay.upsert({
         where: { terminalId: t.id },

@@ -7,6 +7,7 @@ import { PrismaService } from '../db/prisma.service';
 import { dayStartIn } from '../reports/period';
 import { canSeeActivity, categoryOfAction, prefixesOf, scopeIdsOf, subjectOf, visibleCategories } from './activity';
 import { addDays, daysBetween, fromDay, MAX_PERIOD_DAYS } from './period-range';
+import { tmsg } from '../i18n/msg';
 
 export interface ActivityQuery {
   category?: string;
@@ -38,7 +39,7 @@ export class ActivityService {
     const cats = visibleCategories(access);
     if (q.category && !cats.some((c) => c.key === q.category)) throw new BadRequestException('Bu türü görme yetkiniz yok.');
     if (q.from && q.to && (q.from > q.to || daysBetween(q.from, q.to) > MAX_PERIOD_DAYS)) {
-      throw new BadRequestException(`Tarih aralığı geçersiz ya da ${MAX_PERIOD_DAYS} günden uzun.`);
+      throw new BadRequestException(tmsg('Tarih aralığı geçersiz ya da {gun} günden uzun.', { gun: MAX_PERIOD_DAYS }));
     }
     return this.db.run(access, async (tx) => {
       const tzRow = await tx.business.findFirst({ where: { archivedAt: null }, select: { timezone: true }, orderBy: { createdAt: 'asc' } });

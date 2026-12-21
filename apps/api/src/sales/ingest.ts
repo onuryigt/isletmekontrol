@@ -42,6 +42,7 @@ import { NormalizedItem, NormalizedRemovedItem, NormalizedSale, orderTypeOf, pay
 import { notifySuspicious } from './sale-alerts.service';
 import { existingIds, insertPriceChanges, upsert } from './sales-writer';
 import { API_KEY_PREFIX, hashApiKey } from './sources.service';
+import { tmsg } from '../i18n/msg';
 
 interface ResolvedKey {
   key_id: string;
@@ -171,9 +172,23 @@ function bearer(req: Request): string | null {
   return m ? m[1] : null;
 }
 
-const PAUSED_MESSAGE = 'Bu satış kaynağı panelden duraklatıldı; gönderim kabul edilmiyor. Veriyi saklayın, kaynak yeniden açılınca gönderin.';
+const PAUSED_MESSAGE = tmsg('Bu satış kaynağı panelden duraklatıldı; gönderim kabul edilmiyor. Veriyi saklayın, kaynak yeniden açılınca gönderin.');
 
-const MARKET_PAUSE = 'Bu şubede yerel kasa ajanı Market üzerinden duraklatıldı. Kayıtları kuyrukta saklayın.';
+const MARKET_PAUSE = tmsg('Bu şubede yerel kasa ajanı Market üzerinden duraklatıldı. Kayıtları kuyrukta saklayın.');
+
+/** Yazma engeli iletileri: neyin kabul edilmediği iletinin içinde (çeviri bütün cümleyle yapılır). */
+const READ_ONLY_MESSAGE = {
+  'satış': tmsg('Hesap salt okunur; satış kabul edilmiyor.'),
+  'kayıt': tmsg('Hesap salt okunur; kayıt kabul edilmiyor.'),
+  'rapor': tmsg('Hesap salt okunur; rapor kabul edilmiyor.'),
+  'ajan bildirimi': tmsg('Hesap salt okunur; ajan bildirimi kabul edilmiyor.'),
+} as const;
+const BRANCH_CLOSED_MESSAGE: Record<keyof typeof READ_ONLY_MESSAGE, string> = {
+  'satış': tmsg('Şube kapatılmış; satış kabul edilmiyor.'),
+  'kayıt': tmsg('Şube kapatılmış; kayıt kabul edilmiyor.'),
+  'rapor': tmsg('Şube kapatılmış; rapor kabul edilmiyor.'),
+  'ajan bildirimi': tmsg('Şube kapatılmış; ajan bildirimi kabul edilmiyor.'),
+};
 
 // An agent may share its source with independent API keys. For a paused branch
 // match only keys issued by agent setup (including before the first heartbeat)
@@ -228,7 +243,7 @@ export class SalesIngestService {
     if (code) {
       const message = code === 'KEY_REVOKED' ? 'Bu kasa anahtarı iptal edilmiş.' : 'Anahtarın bağlı olduğu satış kaynağı kapatılmış.';
       if (kind) await this.reject(key, { kind, rows, pausable: false }, code, message, 401, Date.now());
-      throw new UnauthorizedException({ statusCode: 401, code, message: `Geçersiz ya da iptal edilmiş kasa anahtarı. ${message}` });
+      throw new UnauthorizedException({ statusCode: 401, code, message: code === 'KEY_REVOKED' ? 'Geçersiz ya da iptal edilmiş kasa anahtarı. Bu kasa anahtarı iptal edilmiş.' : 'Geçersiz ya da iptal edilmiş kasa anahtarı. Anahtarın bağlı olduğu satış kaynağı kapatılmış.' });
     }
     return key;
   }
@@ -273,12 +288,12 @@ export class SalesIngestService {
   }
 
   /** Yazmadan önceki ortak denetimler: hesap yazılabilir, modüller açık, şube açık. */
-  private async assertWritable(tx: Tx, key: ResolvedKey, modules: ModuleKey[], what: string, write?: SalesSourceEventKind) {
+  private async assertWritable(tx: Tx, key: ResolvedKey, modules: ModuleKey[], what: keyof typeof READ_ONLY_MESSAGE, write?: SalesSourceEventKind) {
     const account = await tx.account.findUnique({ where: { id: key.account_id } });
     if (!account) throw new UnauthorizedException('Geçersiz kasa anahtarı.');
     const state = effectiveAccountState(account);
     if (state.status !== 'TRIAL' && state.status !== 'ACTIVE') {
-      throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_READ_ONLY', message: `Hesap salt okunur; ${what} kabul edilmiyor.` });
+      throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_READ_ONLY', message: READ_ONLY_MESSAGE[what] });
     }
     for (const m of modules) if (!(await isModuleEnabled(tx, m))) throw moduleDisabled(m);
     // Şube istisnası hem POS_HUB hem de bağımlılığı SALES kapatıldığında geçerli.
@@ -291,7 +306,7 @@ export class SalesIngestService {
       where: { id: key.branch_id },
       select: { businessId: true, archivedAt: true, timezone: true, business: { select: { currency: true, timezone: true } } },
     });
-    if (!branch || branch.archivedAt) throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_ARCHIVED', message: `Şube kapatılmış; ${what} kabul edilmiyor.` });
+    if (!branch || branch.archivedAt) throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_ARCHIVED', message: BRANCH_CLOSED_MESSAGE[what] });
     return branch;
   }
 
@@ -432,7 +447,7 @@ export class SalesIngestService {
         for (const z of dto.zReports) {
           const d = new Date(`${z.businessDate}T00:00:00.000Z`);
           if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== z.businessDate || z.businessDate > addDays(today, 1)) {
-            throw new BadRequestException({ statusCode: 400, code: 'BAD_DATE', message: `Geçersiz gün: ${z.businessDate}` });
+            throw new BadRequestException({ statusCode: 400, code: 'BAD_DATE', message: tmsg('Geçersiz gün: {gun}', { gun: z.businessDate }) });
           }
         }
         if (dryRun) {

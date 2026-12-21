@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { t, type Lang } from '../i18n/dictionary';
 
 /**
  * Yüz yüze eğitim oturumu ve eğitim ihtiyacı için saf kurallar
@@ -187,10 +188,11 @@ function fold(line: string): string[] {
  */
 export function sessionIcs(
   s: { id: string; title: string; description: string | null; location: string; trainerName: string; startsAt: Date; endsAt: Date; status: string; updatedAt: Date },
-  extra: { branchName?: string | null; now: Date },
+  extra: { branchName?: string | null; now: Date; lang?: Lang },
 ): { filename: string; body: string } {
   const cancelled = s.status === 'CANCELLED';
-  const desc = [s.description ?? '', `Eğitmen: ${s.trainerName}`, extra.branchName ? `Şube: ${extra.branchName}` : ''].filter(Boolean).join('\n');
+  const lang = extra.lang ?? 'tr';
+  const desc = [s.description ?? '', t(lang, 'Eğitmen: {egitmen}', { egitmen: s.trainerName }), extra.branchName ? t(lang, 'Şube: {sube}', { sube: extra.branchName }) : ''].filter(Boolean).join('\n');
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -204,7 +206,7 @@ export function sessionIcs(
     `SEQUENCE:${Math.floor(s.updatedAt.getTime() / 1000) % 2_000_000_000}`,
     `DTSTART:${icsTime(s.startsAt)}`,
     `DTEND:${icsTime(s.endsAt)}`,
-    `SUMMARY:${icsEsc(`Eğitim: ${s.title}`)}`,
+    `SUMMARY:${icsEsc(t(lang, 'Eğitim: {egitim}', { egitim: s.title }))}`,
     `LOCATION:${icsEsc(s.location)}`,
     `DESCRIPTION:${icsEsc(desc)}`,
     `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,

@@ -21,6 +21,8 @@ import { buildInvitationToken, newInvitationSecret, parseInvitationToken, secret
 import { emailChangeConfirmMail, emailChangeNoticeMail, passwordChangedMail } from './account-mail';
 import { recordSecurityEvent, SECURITY_EVENT_LABEL, SessionsService } from './sessions.service';
 import { describeDevice } from './device';
+import { tmsg } from '../i18n/msg';
+import { requestLanguage } from '../i18n/language';
 
 export const EMAIL_CHANGE_TTL_HOURS = 24;
 const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
@@ -34,7 +36,7 @@ export const REAUTH_MAX_FAILURES = 5;
 const REAUTH_WINDOW_MS = 15 * 60_000;
 const REAUTH_FAILED_KINDS = ['PASSWORD_CHANGE_FAILED', 'EMAIL_CHANGE_FAILED'];
 
-const INVALID_LINK = 'Bağlantı geçersiz ya da süresi dolmuş. Hesabım sayfasından yeniden isteyin.';
+const INVALID_LINK = tmsg('Bağlantı geçersiz ya da süresi dolmuş. Hesabım sayfasından yeniden isteyin.');
 
 @Injectable()
 export class AccountService {
@@ -126,6 +128,7 @@ export class AccountService {
     await this.reauthenticate(userId, user.passwordHash, current, 'PASSWORD_CHANGE_FAILED');
     if (current === next) throw new BadRequestException('Yeni parola eskisiyle aynı olamaz.');
     const passwordHash = await hashPassword(next);
+    const lang = await requestLanguage();
     // Saniye sınırı: jetonların `iat` değeri saniyedir. Değişiklik anı bir
     // önceki tam saniyeye çekilir ki hemen ardından verilen yeni jeton geçerli olsun.
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
@@ -133,7 +136,7 @@ export class AccountService {
       await tx.user.update({ where: { id: userId }, data: { passwordHash, passwordChangedAt: now } });
       const r = await this.sessions.revokeOthersInTx(tx, userId, undefined, 'PASSWORD', now);
       await recordSecurityEvent(tx, userId, 'PASSWORD_CHANGED', { closedSessions: r.count });
-      onCommit(() => this.send(user.email, passwordChangedMail({ name: user.fullName, when: formatDate(now) })));
+      onCommit(() => this.send(user.email, passwordChangedMail({ name: user.fullName, when: formatDate(now, undefined, lang) }, lang)));
       return r.count;
     });
     const fresh = await this.sessions.issue(userId, { event: false });
@@ -164,8 +167,9 @@ export class AccountService {
       return { row, token: buildInvitationToken(userId, row.id, secret) };
     });
     const link = `${appUrl()}/eposta-degistir#${issued.token}`;
-    await this.send(newEmail, emailChangeConfirmMail({ name: user.fullName, newEmail, link, hours: EMAIL_CHANGE_TTL_HOURS }));
-    await this.send(user.email, emailChangeNoticeMail({ name: user.fullName, newEmail, stage: 'requested' }));
+    const lang = await requestLanguage();
+    await this.send(newEmail, emailChangeConfirmMail({ name: user.fullName, newEmail, link, hours: EMAIL_CHANGE_TTL_HOURS }, lang));
+    await this.send(user.email, emailChangeNoticeMail({ name: user.fullName, newEmail, stage: 'requested' }, lang));
     return { pendingEmailChange: { newEmail, requestedAt: issued.row.createdAt, expiresAt: issued.row.expiresAt } };
   }
 
@@ -207,7 +211,7 @@ export class AccountService {
         throw e;
       });
     if (!result) throw new BadRequestException(INVALID_LINK);
-    await this.send(result.oldEmail, emailChangeNoticeMail({ name: result.name, newEmail: result.newEmail, stage: 'changed' }));
+    await this.send(result.oldEmail, emailChangeNoticeMail({ name: result.name, newEmail: result.newEmail, stage: 'changed' }, await requestLanguage()));
     return { email: result.newEmail };
   }
 

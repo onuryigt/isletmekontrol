@@ -11,6 +11,7 @@ import { validate, ValidationError } from 'class-validator';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
 
 export interface SourceEventInput {
   accountId: string;
@@ -103,7 +104,7 @@ function flatten(errors: ValidationError[], parent = ''): string[] {
  */
 export async function validateBody<T extends object>(cls: new () => T, body: unknown): Promise<T> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: ['Gövde bir JSON nesnesi olmalı.'], error: 'Bad Request' });
+    throw new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: [tmsg('Gövde bir JSON nesnesi olmalı.')], error: 'Bad Request' });
   }
   const instance = plainToInstance(cls, body);
   const errors = await validate(instance, { whitelist: true, forbidNonWhitelisted: true });

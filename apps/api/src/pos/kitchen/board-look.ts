@@ -5,6 +5,7 @@
  * görünüm alır.
  */
 import { BadRequestException } from '@nestjs/common';
+import { tmsg } from '../../i18n/msg';
 
 /**
  * "Hazır" sesleri. Ses dosyası yoktur: TV tarayıcısı her sesi Web Audio ile
@@ -61,37 +62,37 @@ export function contrast(a: string, b: string): number {
  */
 export function parseColors(input: unknown): BoardColors | null {
   if (input === null || input === undefined) return null;
-  if (!isObj(input)) throw bad('Renkler geçersiz.');
+  if (!isObj(input)) throw bad(tmsg('Renkler geçersiz.'));
   const out = {} as BoardColors;
   for (const k of ['bg', 'ink', 'ready'] as const) {
     const v = input[k];
-    if (typeof v !== 'string' || !HEX.test(v)) throw bad('Renkler #RRGGBB biçiminde olmalı.');
+    if (typeof v !== 'string' || !HEX.test(v)) throw bad(tmsg('Renkler #RRGGBB biçiminde olmalı.'));
     out[k] = v.toUpperCase();
   }
-  if (contrast(out.bg, out.ink) < 3) throw bad('Yazı rengi zemin üzerinde okunmuyor; daha koyu ya da daha açık bir renk seçin.');
-  if (contrast(out.bg, out.ready) < 3) throw bad('"Hazır" rengi zemin üzerinde okunmuyor; daha koyu ya da daha açık bir renk seçin.');
+  if (contrast(out.bg, out.ink) < 3) throw bad(tmsg('Yazı rengi zemin üzerinde okunmuyor; daha koyu ya da daha açık bir renk seçin.'));
+  if (contrast(out.bg, out.ready) < 3) throw bad(tmsg('"Hazır" rengi zemin üzerinde okunmuyor; daha koyu ya da daha açık bir renk seçin.'));
   return out;
 }
 
 /** Rozetler: eksik kanal varsayılanla dolar; etiket boşsa varsayılan ad kullanılır. */
 export function parseBadges(input: unknown): BoardBadges | null {
   if (input === null || input === undefined) return null;
-  if (!isObj(input)) throw bad('Rozet ayarları geçersiz.');
+  if (!isObj(input)) throw bad(tmsg('Rozet ayarları geçersiz.'));
   const placement = input.placement ?? DEFAULT_BADGES.placement;
-  if (!BADGE_PLACEMENTS.includes(placement as BadgePlacement)) throw bad('Rozet konumu geçersiz.');
+  if (!BADGE_PLACEMENTS.includes(placement as BadgePlacement)) throw bad(tmsg('Rozet konumu geçersiz.'));
   const items = isObj(input.items) ? input.items : {};
   for (const k of Object.keys(items)) if (!BADGE_CHANNELS.includes(k as BadgeChannel)) throw bad('Bilinmeyen sipariş türü: ' + k.slice(0, 20));
   const out = { placement: placement as BadgePlacement, items: {} as BoardBadges['items'] };
   for (const ch of BADGE_CHANNELS) {
     const d = DEFAULT_BADGES.items[ch];
     const v = items[ch];
-    if (v !== undefined && !isObj(v)) throw bad('Rozet ayarları geçersiz.');
+    if (v !== undefined && !isObj(v)) throw bad(tmsg('Rozet ayarları geçersiz.'));
     const enabled = v?.enabled ?? d.enabled;
     const label = v?.label ?? d.label;
     const color = v?.color ?? d.color;
-    if (typeof enabled !== 'boolean') throw bad('Rozet açık/kapalı değeri geçersiz.');
-    if (typeof label !== 'string' || label.trim().length > 20) throw bad('Rozet etiketi en çok 20 karakter olabilir.');
-    if (typeof color !== 'string' || !HEX.test(color)) throw bad('Rozet rengi #RRGGBB biçiminde olmalı.');
+    if (typeof enabled !== 'boolean') throw bad(tmsg('Rozet açık/kapalı değeri geçersiz.'));
+    if (typeof label !== 'string' || label.trim().length > 20) throw bad(tmsg('Rozet etiketi en çok 20 karakter olabilir.'));
+    if (typeof color !== 'string' || !HEX.test(color)) throw bad(tmsg('Rozet rengi #RRGGBB biçiminde olmalı.'));
     out.items[ch] = { enabled, label: label.trim() || d.label, color: color.toUpperCase() };
   }
   return out;

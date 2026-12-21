@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { requestLanguage } from '../../i18n/language';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
@@ -44,10 +45,11 @@ export class DeliveryAdminController {
   }
   @Get('orders/export')
   async exportOrders(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
+    const lang = await requestLanguage();
     const result = await this.run(a, id, async (tx, s) => {
       const data = await board(tx, s, this.drivers, 'ALL', 0, undefined, false, from, to);
       const range = 'reportRange' in data && data.reportRange ? data.reportRange : { from: from ?? '', to: to ?? '' };
-      return deliveryChannelCsv('channels' in data ? data.channels ?? [] : [], range.from, range.to);
+      return deliveryChannelCsv('channels' in data ? data.channels ?? [] : [], range.from, range.to, lang);
     });
     return new StreamableFile(Buffer.from(result.body, 'utf8'), { type: 'text/csv; charset=utf-8', disposition: `attachment; filename="${result.filename}"` });
   }
@@ -55,7 +57,8 @@ export class DeliveryAdminController {
   orderHistory(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: Record<string, unknown>) { return this.run(a, id, (tx, s) => orderHistory(tx, s, a, q)); }
   @Get('history/export')
   async historyExport(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: Record<string, unknown>) {
-    const r = await this.run(a, id, (tx, s) => historyXlsx(tx, s, q));
+    const lang = await requestLanguage();
+    const r = await this.run(a, id, (tx, s) => historyXlsx(tx, s, q, lang));
     return new StreamableFile(r.file, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', disposition: `attachment; filename="${r.filename}"` });
   }
   @Get('history/:id')
@@ -152,7 +155,8 @@ export class DeliveryAdminController {
   remove(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => removeAddress(tx, s, id)); }
   @Get('export')
   async export(@CurrentAccess() a: Access, @Id('branchId') id: string) {
-    return new StreamableFile(await this.run(a, id, exportAddresses), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', disposition: 'attachment; filename="adresler.xlsx"' });
+    const lang = await requestLanguage();
+    return new StreamableFile(await this.run(a, id, (tx, s) => exportAddresses(tx, s, lang)), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', disposition: 'attachment; filename="adresler.xlsx"' });
   }
 }
 

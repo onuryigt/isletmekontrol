@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t, type Lang } from '../i18n/dictionary';
 import { Access } from '../access/access';
+import { tmsg } from '../i18n/msg';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { membersCoveringPerson } from '../notifications/recipients';
@@ -16,11 +18,42 @@ const MIN = 60_000;
 
 /** Talep türleri: ad, yanıt süresi ve istenen bilgiler. */
 export const OPERATIONAL_KIND: Record<OperationalKind, { label: string; ttlMinutes: number; minutes: 'required' | 'optional'; maxMinutes: number; noteRequired: boolean; needsOpenRecord: boolean }> = {
-  BREAK_EXTENSION: { label: 'Mola uzatma', ttlMinutes: 15, minutes: 'required', maxMinutes: 120, noteRequired: false, needsOpenRecord: true },
-  EXTRA_BREAK: { label: 'Ek mola', ttlMinutes: 30, minutes: 'required', maxMinutes: 120, noteRequired: false, needsOpenRecord: true },
-  EARLY_LEAVE: { label: 'Erken çıkış izni', ttlMinutes: 180, minutes: 'optional', maxMinutes: 480, noteRequired: true, needsOpenRecord: true },
-  LATE_EXCUSE: { label: 'Gecikme mazereti', ttlMinutes: 240, minutes: 'optional', maxMinutes: 480, noteRequired: true, needsOpenRecord: false },
+  BREAK_EXTENSION: { label: tmsg('Mola uzatma'), ttlMinutes: 15, minutes: 'required', maxMinutes: 120, noteRequired: false, needsOpenRecord: true },
+  EXTRA_BREAK: { label: tmsg('Ek mola'), ttlMinutes: 30, minutes: 'required', maxMinutes: 120, noteRequired: false, needsOpenRecord: true },
+  EARLY_LEAVE: { label: tmsg('Erken çıkış izni'), ttlMinutes: 180, minutes: 'optional', maxMinutes: 480, noteRequired: true, needsOpenRecord: true },
+  LATE_EXCUSE: { label: tmsg('Gecikme mazereti'), ttlMinutes: 240, minutes: 'optional', maxMinutes: 480, noteRequired: true, needsOpenRecord: false },
 };
+/** Türe göre hata iletileri (`{dk}`: türün en fazla dakikası). */
+const KIND_ERROR: Record<OperationalKind, { maxAsk: string; maxGrant: string; needsIn: string; pending: string }> = {
+  BREAK_EXTENSION: {
+    maxAsk: tmsg('Mola uzatma için en fazla {dk} dk istenebilir.'),
+    maxGrant: tmsg('Mola uzatma için en fazla {dk} dk onaylanabilir.'),
+    needsIn: tmsg('Mola uzatma için önce giriş yapmış olmalısınız.'),
+    pending: tmsg('Yanıt bekleyen bir mola uzatma talebiniz var.'),
+  },
+  EXTRA_BREAK: {
+    maxAsk: tmsg('Ek mola için en fazla {dk} dk istenebilir.'),
+    maxGrant: tmsg('Ek mola için en fazla {dk} dk onaylanabilir.'),
+    needsIn: tmsg('Ek mola için önce giriş yapmış olmalısınız.'),
+    pending: tmsg('Yanıt bekleyen bir ek mola talebiniz var.'),
+  },
+  EARLY_LEAVE: {
+    maxAsk: tmsg('Erken çıkış izni için en fazla {dk} dk istenebilir.'),
+    maxGrant: tmsg('Erken çıkış izni için en fazla {dk} dk onaylanabilir.'),
+    needsIn: tmsg('Erken çıkış izni için önce giriş yapmış olmalısınız.'),
+    pending: tmsg('Yanıt bekleyen bir erken çıkış izni talebiniz var.'),
+  },
+  LATE_EXCUSE: {
+    maxAsk: tmsg('Gecikme mazereti için en fazla {dk} dk istenebilir.'),
+    maxGrant: tmsg('Gecikme mazereti için en fazla {dk} dk onaylanabilir.'),
+    needsIn: tmsg('Gecikme mazereti için önce giriş yapmış olmalısınız.'),
+    pending: tmsg('Yanıt bekleyen bir gecikme mazereti talebiniz var.'),
+  },
+};
+/** Bildirimde türün adı: Türkçede cümle içinde küçük harfle (eskisi gibi), diğer dillerde sözlükteki adıyla. */
+const kindName = (lang: Lang, kind: OperationalKind) =>
+  lang === 'tr' ? OPERATIONAL_KIND[kind].label.toLocaleLowerCase('tr') : t(lang, OPERATIONAL_KIND[kind].label);
+
 export const OPERATIONAL_STATUS_LABEL: Record<string, string> = {
   PENDING: 'Yanıt bekliyor',
   APPROVED: 'Onaylandı',
@@ -108,7 +141,7 @@ export class OperationalRequestsService {
   async create(access: Access, dto: CreateOperationalRequestDto) {
     const def = OPERATIONAL_KIND[dto.kind];
     if (def.minutes === 'required' && !dto.minutes) throw new BadRequestException('Kaç dakika istediğinizi yazın.');
-    if (dto.minutes && dto.minutes > def.maxMinutes) throw new BadRequestException(`${def.label} için en fazla ${def.maxMinutes} dk istenebilir.`);
+    if (dto.minutes && dto.minutes > def.maxMinutes) throw new BadRequestException(tmsg(KIND_ERROR[dto.kind].maxAsk, { dk: def.maxMinutes }));
     if (def.noteRequired && (dto.note?.length ?? 0) < 3) throw new BadRequestException('Nedenini kısaca yazın.');
     const now = new Date();
     return this.db.run(access, async (tx) => {
@@ -116,7 +149,7 @@ export class OperationalRequestsService {
       const wp = await workplacesOf(tx, access.membershipId);
       const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null } });
       const live = open && !isForgottenOpen(open, now) ? open : null;
-      if (def.needsOpenRecord && !live) throw new ConflictException(`${def.label} için önce giriş yapmış olmalısınız.`);
+      if (def.needsOpenRecord && !live) throw new ConflictException(KIND_ERROR[dto.kind].needsIn);
       const branch = live ? wp.branches.find((b) => b.id === live.branchId) : dto.branchId ? wp.branches.find((b) => b.id === dto.branchId) : wp.branches.length === 1 ? wp.branches[0] : null;
       if (!branch) throw new BadRequestException(dto.branchId ? 'Bu şubede çalışmıyorsunuz.' : 'Hangi şube için istediğinizi seçin.');
       if (dto.kind === 'BREAK_EXTENSION') {
@@ -124,7 +157,7 @@ export class OperationalRequestsService {
         if (!running) throw new ConflictException('Mola uzatma yalnızca moladayken istenir. Yeni mola için ek mola isteyin.');
       }
       const pending = await tx.operationalRequest.findFirst({ where: { membershipId: access.membershipId, kind: dto.kind, status: 'PENDING' } });
-      if (pending) throw new ConflictException(`Yanıt bekleyen bir ${def.label.toLocaleLowerCase('tr')} talebiniz var.`);
+      if (pending) throw new ConflictException(KIND_ERROR[dto.kind].pending);
       const row = (await tx.operationalRequest.create({
         data: {
           accountId: access.accountId,
@@ -140,10 +173,16 @@ export class OperationalRequestsService {
       })) as Row;
       await audit(tx, access, { action: 'operational_request.created', entityType: 'OperationalRequest', entityId: row.id, meta: { kind: dto.kind, minutes: dto.minutes ?? null } });
       const person = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'OPREQ_CREATED',
-        title: `${person?.user.fullName ?? 'Bir çalışan'}: ${def.label.toLocaleLowerCase('tr')} talebi${dto.minutes ? ` (${minutesText(dto.minutes)})` : ''}`,
-        body: [dto.note ? `Not: ${dto.note}` : null, `${def.ttlMinutes} dk içinde yanıtlanmazsa süresi dolar.`].filter(Boolean).join(' '),
+        title: (lang) =>
+          t(lang, '{ad}: {tur} talebi{sure}', {
+            ad: person?.user.fullName ?? t(lang, 'Bir çalışan'),
+            tur: kindName(lang, dto.kind),
+            sure: dto.minutes ? ` (${minutesText(dto.minutes)})` : '',
+          }),
+        body: (lang) =>
+          [dto.note ? t(lang, 'Not: {not}', { not: dto.note }) : null, t(lang, '{dk} dk içinde yanıtlanmazsa süresi dolar.', { dk: def.ttlMinutes })].filter(Boolean).join(' '),
         link: '/panel/onaylar?sekme=gun-ici',
         branchId: branch.id,
         entityType: 'OPERATIONAL_REQUEST',
@@ -196,7 +235,7 @@ export class OperationalRequestsService {
     if (current.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlandı.');
     const def = OPERATIONAL_KIND[current.kind];
     const granted = dto.decision === 'APPROVED' ? (dto.grantedMinutes ?? current.minutes) : null;
-    if (granted !== null && granted > def.maxMinutes) throw new BadRequestException(`${def.label} için en fazla ${def.maxMinutes} dk onaylanabilir.`);
+    if (granted !== null && granted > def.maxMinutes) throw new BadRequestException(tmsg(KIND_ERROR[current.kind].maxGrant, { dk: def.maxMinutes }));
     if (dto.decision === 'APPROVED' && def.minutes === 'required' && !granted) throw new BadRequestException('Onaylanan dakikayı yazın.');
     const note = dto.note?.trim() || null;
     const row = (await tx.operationalRequest.update({
@@ -204,11 +243,19 @@ export class OperationalRequestsService {
       data: { status: dto.decision, grantedMinutes: granted, decisionNote: note, decidedById: access.userId, decidedAt: new Date() },
     })) as Row;
     await audit(tx, access, { action: 'operational_request.decided', entityType: 'OperationalRequest', entityId: id, meta: { kind: row.kind, decision: dto.decision, minutes: current.minutes, grantedMinutes: granted, membershipId: row.membershipId, note } });
-    const label = def.label.toLocaleLowerCase('tr');
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'OPREQ_DECIDED',
-      title: dto.decision === 'APPROVED' ? `${def.label} talebiniz onaylandı${granted ? ` (${minutesText(granted)})` : ''}` : `${def.label} talebiniz reddedildi`,
-      body: [granted !== null && current.minutes !== null && granted !== current.minutes ? `İstediğiniz süre ${minutesText(current.minutes)}.` : null, note ? `Not: ${note}` : null].filter(Boolean).join(' ') || `Yöneticiniz ${label} talebinizi yanıtladı.`,
+      title: (lang) =>
+        dto.decision === 'APPROVED'
+          ? t(lang, '{tur} talebiniz onaylandı{sure}', { tur: t(lang, def.label), sure: granted ? ` (${minutesText(granted)})` : '' })
+          : t(lang, '{tur} talebiniz reddedildi', { tur: t(lang, def.label) }),
+      body: (lang) =>
+        [
+          granted !== null && current.minutes !== null && granted !== current.minutes ? t(lang, 'İstediğiniz süre {sure}.', { sure: minutesText(current.minutes) }) : null,
+          note ? t(lang, 'Not: {not}', { not: note }) : null,
+        ]
+          .filter(Boolean)
+          .join(' ') || t(lang, 'Yöneticiniz {tur} talebinizi yanıtladı.', { tur: kindName(lang, current.kind) }),
       link: '/m/giris-cikis',
       entityType: 'OPERATIONAL_REQUEST',
       entityId: id,

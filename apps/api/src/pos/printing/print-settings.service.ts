@@ -39,6 +39,7 @@ import {
   type PrintSettingsValues,
 } from './print-settings';
 import { KIND_LABEL } from './receipt-blocks';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -129,7 +130,7 @@ export class PosPrintSettingsService {
         throw e;
       }
       const reset = Object.entries(dto.values ?? {}).filter(([, v]) => v === null).map(([k]) => k);
-      for (const k of reset) if (!(k in DEFAULT_PRINT_SETTINGS)) throw bad('POS_PRINT_SETTINGS_INVALID', `Bilinmeyen ayar: ${k}.`);
+      for (const k of reset) if (!(k in DEFAULT_PRINT_SETTINGS)) throw bad('POS_PRINT_SETTINGS_INVALID', tmsg('Bilinmeyen ayar: {ayar}.', { ayar: k }));
       let values: PrintSettingsValues = { ...before, ...patch };
       for (const k of reset) (values as unknown as Record<string, unknown>)[k] = DEFAULT_PRINT_SETTINGS[k as keyof PrintSettingsValues];
 
@@ -173,7 +174,7 @@ export class PosPrintSettingsService {
     const ids = [...new Set(rules.map((r) => r.printerId).filter((x): x is string => !!x))];
     if (!ids.length) return;
     const n = await tx.posPrinter.count({ where: { id: { in: ids }, businessId, archivedAt: null } });
-    if (n !== ids.length) throw bad('POS_PRINT_RULES_INVALID', 'Kuraldaki yazıcı bu işletmenin değil ya da arşivde.');
+    if (n !== ids.length) throw bad('POS_PRINT_RULES_INVALID', tmsg('Kuraldaki yazıcı bu işletmenin değil ya da arşivde.'));
   }
 
   /** Hazır set: anahtarlar setin değerleriyle, kural tablosu ayarlardan türetilene döner. */
@@ -196,7 +197,7 @@ export class PosPrintSettingsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, dto.businessId);
       const br = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { id: true, businessId: true, name: true } });
-      if (!br || br.businessId !== dto.businessId) throw bad('POS_BRANCH_INVALID', 'Şube bu işletmenin değil.');
+      if (!br || br.businessId !== dto.businessId) throw bad('POS_BRANCH_INVALID', tmsg('Şube bu işletmenin değil.'));
       const row = await tx.posPrintSettings.findUnique({ where: { businessId: dto.businessId } });
       const values = effectivePrintSettings(row?.settings);
       let rules: PrintRule[];

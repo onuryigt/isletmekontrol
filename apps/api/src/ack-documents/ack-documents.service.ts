@@ -61,6 +61,9 @@ import {
   UpdateAckDocumentDto,
 } from './ack-documents.dto';
 import { AckFileStorage, detectDocumentFile, maxDocumentFileBytes } from './ack-file-storage';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const MANAGE = 'DOC_ACK_MANAGE';
 const VIEW = 'DOC_ACK_VIEW';
@@ -175,9 +178,25 @@ const fileView = (v: Pick<VersionMeta, 'fileKey' | 'fileName' | 'fileMime' | 'fi
   v.fileKey ? { name: v.fileName!, mime: v.fileMime!, size: v.fileSize! } : null;
 
 /** "2027-02-10" → "10 Şubat 2027". */
-function fmtDayTr(day: string): string {
-  return new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00.000Z`));
+function fmtDayTr(day: string, lang: Lang = 'tr'): string {
+  return new Intl.DateTimeFormat(DATE_LOCALE[lang], { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00.000Z`));
 }
+
+/** Dışa aktarımdaki onay durumu istek dilinde (Türkçesi STATE_LABEL ile aynı). */
+function ackStateText(l: Lang, state: PersonState | 'FORMER'): string {
+  switch (state) {
+    case 'FORMER': return t(l, 'Onayladı (artık hedef kitlede değil)');
+    case 'INFO': return t(l, 'Onay istenmiyor');
+    case 'CONFIRMED': return t(l, 'Onayladı');
+    case 'REJECTED': return t(l, 'İtiraz etti');
+    case 'OVERDUE': return t(l, 'Süresi geçti');
+    case 'PENDING': return t(l, 'Bekliyor');
+    default: return STATE_LABEL[state];
+  }
+}
+
+/** Bildirimdeki tarih biçimi alıcının dilinde. */
+const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn' };
 
 /** Zamanı hesabın saat diliminde "13.12.2026 14:05" biçiminde yazar (CSV için). */
 function fmtInstant(d: Date | null | undefined, tz: string): string {
@@ -504,7 +523,7 @@ export class AckDocumentsService {
       if (existing.some((t) => t.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'))) {
         throw new ConflictException('Bu adla bir belge türü zaten var.');
       }
-      if (existing.filter((t) => !t.builtIn).length >= MAX_TYPES) throw new BadRequestException(`En fazla ${MAX_TYPES} belge türü eklenebilir.`);
+      if (existing.filter((t) => !t.builtIn).length >= MAX_TYPES) throw new BadRequestException(tmsg('En fazla {sayi} belge türü eklenebilir.', { sayi: MAX_TYPES }));
       const row = await tx.ackDocumentType.create({ data: { accountId: access.accountId, name } });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'ack_document_type.created', entityType: 'ACK_DOCUMENT_TYPE', entityId: row.id, meta: { name } });
       return { id: row.id, name: row.name, builtIn: false };
@@ -741,7 +760,7 @@ export class AckDocumentsService {
       if (title.length < 3) throw new BadRequestException('Başlık en az 3 karakter olmalı.');
       const audience = dto.audience ? audienceFromDto(dto.audience) : emptyAudience();
       if (!audienceIsEmpty(audience)) await this.assertAudience(tx, access, audience, ctx);
-      if ((await tx.ackDocument.count()) >= MAX_DOCUMENTS) throw new BadRequestException(`En fazla ${MAX_DOCUMENTS} belge tutulabilir. Kullanılmayan taslakları silin.`);
+      if ((await tx.ackDocument.count()) >= MAX_DOCUMENTS) throw new BadRequestException(tmsg('En fazla {sayi} belge tutulabilir. Kullanılmayan taslakları silin.', { sayi: MAX_DOCUMENTS }));
       const type = (await this.resolveType(tx, dto.type)) ?? { typeCode: null, typeId: null };
       const doc = await tx.ackDocument.create({
         data: {
@@ -870,7 +889,7 @@ export class AckDocumentsService {
   async attachFile(access: Access, id: string, file: UploadedDocumentFile | undefined) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Dosya seçin.');
     const maxMb = Math.round(maxDocumentFileBytes() / 1024 / 1024);
-    if (file.size > maxDocumentFileBytes()) throw new BadRequestException(`Dosya en fazla ${maxMb} MB olabilir.`);
+    if (file.size > maxDocumentFileBytes()) throw new BadRequestException(tmsg('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
     const kind = detectDocumentFile(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'FILE_TYPE', message: 'Yalnızca PDF, JPEG, PNG ya da WebP dosyası yüklenebilir.' });
     const key = AckFileStorage.keyFor(access.accountId, id, randomUUID(), kind.ext);
@@ -1035,19 +1054,21 @@ export class AckDocumentsService {
       skipDuplicates: true,
     });
     const due = dayStr(doc.dueDate);
-    const title = !doc.requiresConfirmation
-      ? `Yeni belge: ${doc.title}`
-      : base.number > 1
-        ? `Belge güncellendi, yeniden onayınız bekleniyor: ${doc.title}`
-        : `Onayınızı bekleyen yeni belge: ${doc.title}`;
-    await this.notifications.notify(tx, accountId, {
+    const title = (l: Lang) =>
+      !doc.requiresConfirmation
+        ? t(l, 'Yeni belge: {belge}', { belge: doc.title })
+        : base.number > 1
+          ? t(l, 'Belge güncellendi, yeniden onayınız bekleniyor: {belge}', { belge: doc.title })
+          : t(l, 'Onayınızı bekleyen yeni belge: {belge}', { belge: doc.title });
+    await notifyLocalized(this.notifications, tx, accountId, {
       kind: doc.requiresConfirmation ? 'DOCACK_NEW' : 'DOCACK_INFO',
       title,
-      body: !doc.requiresConfirmation
-        ? 'Belgelerim ekranından okuyabilirsiniz.'
-        : due
-          ? `Belgeyi okuyup onaylayın. Son gün: ${fmtDayTr(due)}.`
-          : 'Belgelerim ekranından okuyup onaylayabilirsiniz.',
+      body: (l) =>
+        !doc.requiresConfirmation
+          ? t(l, 'Belgelerim ekranından okuyabilirsiniz.')
+          : due
+            ? t(l, 'Belgeyi okuyup onaylayın. Son gün: {tarih}.', { tarih: fmtDayTr(due, l) })
+            : t(l, 'Belgelerim ekranından okuyup onaylayabilirsiniz.'),
       entityType: 'ACK_DOCUMENT',
       entityId: doc.id,
       recipients: targets.map((p) => p.membershipId),
@@ -1065,7 +1086,7 @@ export class AckDocumentsService {
       const wait = reminderWait(doc.lastReminderAt, ctx.now);
       if (wait > 0) {
         throw new HttpException(
-          { statusCode: 429, code: 'REMINDER_TOO_SOON', message: `Bu belge için kısa süre önce hatırlatma gönderildi. ${wait} dakika sonra yeniden gönderebilirsiniz.`, retryAfterMinutes: wait },
+          { statusCode: 429, code: 'REMINDER_TOO_SOON', message: tmsg('Bu belge için kısa süre önce hatırlatma gönderildi. {dakika} dakika sonra yeniden gönderebilirsiniz.', { dakika: wait }), retryAfterMinutes: wait },
           429,
         );
       }
@@ -1076,10 +1097,10 @@ export class AckDocumentsService {
       if (targets.length === 0) throw new BadRequestException('Hatırlatılacak kimse yok: kapsamınızdaki herkes onaylamış ya da itiraz etmiş.');
       const overdue = targets.filter((t) => t.state === 'OVERDUE').length;
       const due = dayStr(doc.dueDate);
-      await this.notifications.notify(tx, access.accountId, {
+      await notifyLocalized(this.notifications, tx, access.accountId, {
         kind: 'DOCACK_REMINDER',
-        title: `Hatırlatma: ${doc.title} belgesini onaylamanız bekleniyor`,
-        body: due ? `Son gün: ${fmtDayTr(due)}. Belgelerim ekranından okuyup onaylayabilirsiniz.` : 'Belgelerim ekranından okuyup onaylayabilirsiniz.',
+        title: (l) => t(l, 'Hatırlatma: {belge} belgesini onaylamanız bekleniyor', { belge: doc.title }),
+        body: (l) => (due ? t(l, 'Son gün: {tarih}. Belgelerim ekranından okuyup onaylayabilirsiniz.', { tarih: fmtDayTr(due, l) }) : t(l, 'Belgelerim ekranından okuyup onaylayabilirsiniz.')),
         entityType: 'ACK_DOCUMENT',
         entityId: id,
         recipients: targets.map((t) => t.person.membershipId),
@@ -1120,10 +1141,10 @@ export class AckDocumentsService {
           data: fresh.map((s) => ({ accountId, documentId: doc.id, versionId: base.id, membershipId: s.person.membershipId, kind: 'OVERDUE' as const })),
           skipDuplicates: true,
         });
-        await this.notifications.notify(tx, accountId, {
+        await notifyLocalized(this.notifications, tx, accountId, {
           kind: 'DOCACK_OVERDUE',
-          title: `Onay süresi geçti: ${doc.title}`,
-          body: 'Belgeyi Belgelerim ekranından okuyup onaylamanız bekleniyor.',
+          title: (l) => t(l, 'Onay süresi geçti: {belge}', { belge: doc.title }),
+          body: (l) => t(l, 'Belgeyi Belgelerim ekranından okuyup onaylamanız bekleniyor.'),
           entityType: 'ACK_DOCUMENT',
           entityId: doc.id,
           recipients: fresh.map((s) => s.person.membershipId),
@@ -1139,13 +1160,17 @@ export class AckDocumentsService {
             data: [{ accountId, documentId: doc.id, versionId: base.id, membershipId: m.membershipId, kind: 'OVERDUE_SUMMARY' as const }],
             skipDuplicates: true,
           });
-          await this.notifications.notify(tx, accountId, {
+          const names = mine
+            .slice(0, 3)
+            .map((s) => s.person.name)
+            .join(', ');
+          await notifyLocalized(this.notifications, tx, accountId, {
             kind: 'DOCACK_OVERDUE_SUMMARY',
-            title: `${doc.title}: ${mine.length} kişi süresinde onaylamadı`,
-            body: `${mine
-              .slice(0, 3)
-              .map((s) => s.person.name)
-              .join(', ')}${mine.length > 3 ? ` ve ${mine.length - 3} kişi daha` : ''}. Belge onayları sayfasından hatırlatma gönderebilirsiniz.`,
+            title: (l) => t(l, '{belge}: {sayi} kişi süresinde onaylamadı', { belge: doc.title, sayi: mine.length }),
+            body: (l) =>
+              mine.length > 3
+                ? t(l, '{kisiler} ve {sayi} kişi daha. Belge onayları sayfasından hatırlatma gönderebilirsiniz.', { kisiler: names, sayi: mine.length - 3 })
+                : t(l, '{kisiler}. Belge onayları sayfasından hatırlatma gönderebilirsiniz.', { kisiler: names }),
             entityType: 'ACK_DOCUMENT',
             entityId: doc.id,
             recipients: [m.membershipId],
@@ -1287,28 +1312,36 @@ export class AckDocumentsService {
   }
 
   /** Onay kayıtları CSV olarak. İndirme işlem kaydına yazılır. */
-  async recordsCsv(access: Access, id: string, q: AckRecordsQueryDto): Promise<{ csv: string; filename: string }> {
+  async recordsCsv(access: Access, id: string, q: AckRecordsQueryDto, lang: Lang = 'tr'): Promise<{ csv: string; filename: string }> {
     return this.db.run(access, async (tx) => {
       const { doc, ctx } = await this.recordsContext(tx, access, id);
       const { rows } = await this.recordRows(tx, access, doc, ctx, q);
       type Row = (typeof rows)[number];
       const csv = toCsv<Row>(
         [
-          { header: 'Belge', value: () => doc.title },
-          { header: 'Ad soyad', value: (r) => r.name },
-          { header: 'Rol', value: (r) => r.roleName },
-          { header: 'Şube', value: (r) => r.branchNames.join(', ') },
-          { header: 'Durum', value: (r) => r.stateLabel },
-          { header: 'Son onay günü', value: (r) => r.dueDate ?? '' },
-          { header: 'İlk açılış', value: (r) => fmtInstant(r.openedAt, ctx.tz) },
-          { header: 'Onay zamanı', value: (r) => fmtInstant(r.confirmation?.confirmedAt, ctx.tz) },
-          { header: 'Onaylanan sürüm', value: (r) => r.confirmation?.versionNumber ?? '' },
-          { header: 'Kayıt no', value: (r) => r.confirmation?.recordNo ?? '' },
-          { header: 'IP adresi', value: (r) => r.confirmation?.ip ?? '' },
-          { header: 'Tarayıcı', value: (r) => r.confirmation?.userAgent ?? '' },
-          { header: 'İçerik özeti (SHA-256)', value: (r) => r.confirmation?.contentHash ?? '' },
-          { header: 'Kimlik doğrulama', value: (r) => (r.confirmation ? 'Parola yeniden girildi' : '') },
-          { header: 'Son soru ya da itiraz', value: (r) => (r.lastResponse ? `${r.lastResponse.kind === 'REJECTION' ? 'İtiraz' : 'Soru'}: ${r.lastResponse.note}` : '') },
+          { header: t(lang, 'Belge'), value: () => doc.title },
+          { header: t(lang, 'Ad soyad'), value: (r) => r.name },
+          { header: t(lang, 'Rol'), value: (r) => r.roleName },
+          { header: t(lang, 'Şube'), value: (r) => r.branchNames.map((n) => (n === 'Bütün şubeler' ? t(lang, 'Bütün şubeler') : n)).join(', ') },
+          { header: t(lang, 'Durum'), value: (r) => (lang === 'tr' ? r.stateLabel : ackStateText(lang, r.inAudience ? r.state : 'FORMER')) },
+          { header: t(lang, 'Son onay günü'), value: (r) => r.dueDate ?? '' },
+          { header: t(lang, 'İlk açılış'), value: (r) => fmtInstant(r.openedAt, ctx.tz) },
+          { header: t(lang, 'Onay zamanı'), value: (r) => fmtInstant(r.confirmation?.confirmedAt, ctx.tz) },
+          { header: t(lang, 'Onaylanan sürüm'), value: (r) => r.confirmation?.versionNumber ?? '' },
+          { header: t(lang, 'Kayıt no'), value: (r) => r.confirmation?.recordNo ?? '' },
+          { header: t(lang, 'IP adresi'), value: (r) => r.confirmation?.ip ?? '' },
+          { header: t(lang, 'Tarayıcı'), value: (r) => r.confirmation?.userAgent ?? '' },
+          { header: t(lang, 'İçerik özeti (SHA-256)'), value: (r) => r.confirmation?.contentHash ?? '' },
+          { header: t(lang, 'Kimlik doğrulama'), value: (r) => (r.confirmation ? t(lang, 'Parola yeniden girildi') : '') },
+          {
+            header: t(lang, 'Son soru ya da itiraz'),
+            value: (r) =>
+              r.lastResponse
+                ? r.lastResponse.kind === 'REJECTION'
+                  ? t(lang, 'İtiraz: {not}', { not: r.lastResponse.note })
+                  : t(lang, 'Soru: {not}', { not: r.lastResponse.note })
+                : '',
+          },
         ],
         rows,
       );
@@ -1394,9 +1427,9 @@ export class AckDocumentsService {
         where: { id: r.id },
         data: { answer, answeredAt: ctx.now, answeredById: access.userId, answeredByName: await this.actorName(tx, access) },
       });
-      await this.notifications.notify(tx, access.accountId, {
+      await notifyLocalized(this.notifications, tx, access.accountId, {
         kind: 'DOCACK_ANSWERED',
-        title: r.kind === 'REJECTION' ? `İtirazınız yanıtlandı: ${doc.title}` : `Sorunuz yanıtlandı: ${doc.title}`,
+        title: (l) => (r.kind === 'REJECTION' ? t(l, 'İtirazınız yanıtlandı: {belge}', { belge: doc.title }) : t(l, 'Sorunuz yanıtlandı: {belge}', { belge: doc.title })),
         body: answer,
         entityType: 'ACK_DOCUMENT',
         entityId: id,
@@ -1650,9 +1683,12 @@ export class AckDocumentsService {
         data: { accountId: access.accountId, documentId: id, versionId: current.id, versionNumber: current.number, membershipId: me.membershipId, personName: me.name, kind: dto.kind, note },
       });
       const managers = (await memberAccesses(tx, access.accountId)).filter((a) => this.covers(a, MANAGE, me)).map((a) => a.membershipId);
-      await this.notifications.notify(tx, access.accountId, {
+      await notifyLocalized(this.notifications, tx, access.accountId, {
         kind: dto.kind === 'REJECTION' ? 'DOCACK_REJECTED' : 'DOCACK_QUESTION',
-        title: dto.kind === 'REJECTION' ? `${me.name} belgeye itiraz etti: ${doc.title}` : `${me.name} belge hakkında soru sordu: ${doc.title}`,
+        title: (l) =>
+          dto.kind === 'REJECTION'
+            ? t(l, '{kisi} belgeye itiraz etti: {belge}', { kisi: me.name, belge: doc.title })
+            : t(l, '{kisi} belge hakkında soru sordu: {belge}', { kisi: me.name, belge: doc.title }),
         body: note,
         entityType: 'ACK_DOCUMENT',
         entityId: id,

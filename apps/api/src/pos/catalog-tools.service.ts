@@ -28,6 +28,7 @@ import { draftPrice, priceVersioningOn } from './price-versions.service';
 import { applyBranchPrice } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -104,16 +105,16 @@ export class PosCatalogToolsService {
   private future(at: string | null | undefined, now: Date): Date | null {
     if (!at) return null;
     const d = new Date(at);
-    if (Number.isNaN(d.getTime())) throw bad('POS_SCHEDULE_PAST', 'Geçerli bir tarih ve saat girin.');
-    if (d.getTime() <= now.getTime()) throw bad('POS_SCHEDULE_PAST', 'İleri tarihli fiyatın zamanı gelecekte olmalı.');
-    if (d.getTime() > now.getTime() + 366 * 24 * 3600_000) throw bad('POS_SCHEDULE_PAST', 'İleri tarihli fiyat en çok bir yıl sonrası için girilir.');
+    if (Number.isNaN(d.getTime())) throw bad('POS_SCHEDULE_PAST', tmsg('Geçerli bir tarih ve saat girin.'));
+    if (d.getTime() <= now.getTime()) throw bad('POS_SCHEDULE_PAST', tmsg('İleri tarihli fiyatın zamanı gelecekte olmalı.'));
+    if (d.getTime() > now.getTime() + 366 * 24 * 3600_000) throw bad('POS_SCHEDULE_PAST', tmsg('İleri tarihli fiyat en çok bir yıl sonrası için girilir.'));
     return d;
   }
 
   /** Fiyat versiyonu açık mı; açıkken ileri tarih versiyonda seçilir. */
   private async versioning(tx: Tx, businessId: string, at: Date | null, pricesChange: boolean) {
     const on = await priceVersioningOn(tx, businessId);
-    if (on && at && pricesChange) throw bad('POS_VERSION_DATE', 'Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.');
+    if (on && at && pricesChange) throw bad('POS_VERSION_DATE', tmsg('Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.'));
     return on;
   }
 
@@ -122,7 +123,7 @@ export class PosCatalogToolsService {
   schedulePrice(access: Access, itemId: string, dto: SchedulePriceDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const item = await this.item(tx, itemId);
-      if (item.archivedAt) throw bad('POS_ITEM_ARCHIVED', 'Arşivdeki ürüne fiyat girilmez.');
+      if (item.archivedAt) throw bad('POS_ITEM_ARCHIVED', tmsg('Arşivdeki ürüne fiyat girilmez.'));
       if (dto.branchId) {
         const branch = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { id: true, businessId: true, archivedAt: true } });
         if (!branch || branch.businessId !== item.businessId || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
@@ -130,7 +131,7 @@ export class PosCatalogToolsService {
       } else this.assertBusiness(access, item.businessId);
       const at = this.future(dto.effectiveFrom, now)!;
       const clash = await tx.posMenuPriceSchedule.findFirst({ where: { itemId, branchId: dto.branchId ?? null, channel: null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, select: { id: true } });
-      if (clash) throw bad('POS_SCHEDULE_DUPLICATE', 'Bu ürüne aynı an için bekleyen bir fiyat zaten var; önce onu iptal edin.');
+      if (clash) throw bad('POS_SCHEDULE_DUPLICATE', tmsg('Bu ürüne aynı an için bekleyen bir fiyat zaten var; önce onu iptal edin.'));
       const a = await this.actor(tx, access, item.businessId);
       const row = await tx.posMenuPriceSchedule.create({
         data: { accountId: access.accountId, businessId: item.businessId, itemId, branchId: dto.branchId ?? null, price: dto.price, effectiveFrom: at, reason: dto.reason?.trim() || null, createdById: a.changedById, createdByName: a.changedByName },
@@ -148,7 +149,7 @@ export class PosCatalogToolsService {
         const branch = await tx.branch.findUnique({ where: { id: s.branchId }, select: { id: true, businessId: true } });
         if (!branch || !access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
       } else this.assertBusiness(access, s.businessId);
-      if (s.appliedAt) throw bad('POS_SCHEDULE_APPLIED', 'Bu fiyat uygulandı; yeni bir fiyat girin.');
+      if (s.appliedAt) throw bad('POS_SCHEDULE_APPLIED', tmsg('Bu fiyat uygulandı; yeni bir fiyat girin.'));
       if (!s.cancelledAt) {
         await tx.posMenuPriceSchedule.update({ where: { id }, data: { cancelledAt: new Date() } });
         await audit(tx, access, { action: 'pos.price_schedule_cancelled', entityType: 'PosMenuItem', entityId: s.itemId, meta: { name: s.item.name, price: s.price, effectiveFrom: s.effectiveFrom } });
@@ -167,9 +168,9 @@ export class PosCatalogToolsService {
       await lockPriceBatches(tx, dto.businessId);
       await applyDuePrices(tx, access.accountId, dto.businessId, now);
       const ids = [...new Set(dto.items.map((i) => i.id))];
-      if (ids.length !== dto.items.length) throw bad('POS_BULK_INVALID', 'Bir ürün listede iki kez geçiyor.');
+      if (ids.length !== dto.items.length) throw bad('POS_BULK_INVALID', tmsg('Bir ürün listede iki kez geçiyor.'));
       const items = await tx.posMenuItem.findMany({ where: { id: { in: ids }, businessId: dto.businessId }, include: { prices: true } });
-      if (items.length !== ids.length) throw bad('POS_BULK_INVALID', 'Listede bu işletmeye ait olmayan ürün var.');
+      if (items.length !== ids.length) throw bad('POS_BULK_INVALID', tmsg('Listede bu işletmeye ait olmayan ürün var.'));
       const byId = new Map(items.map((i) => [i.id, i]));
       const a = await this.actor(tx, access, dto.businessId);
       const draft = await this.versioning(tx, dto.businessId, at, dto.items.some((x) => x.price !== undefined && x.price !== byId.get(x.id)!.price));
@@ -491,7 +492,7 @@ export class PosCatalogToolsService {
       throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Ürün görseli en fazla 2 MB olabilir.' });
     }
     const image = detectImage(file.buffer);
-    if (!image) throw bad('PHOTO_TYPE', 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.');
+    if (!image) throw bad('PHOTO_TYPE', tmsg('Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.'));
     const key = imageKeyFor(access.accountId, randomUUID(), image.ext);
     // Önce yetki ve ürün denetlenir, dosya sonra yazılır.
     const before = await this.db.run(access, async (tx) => {

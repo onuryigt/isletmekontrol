@@ -8,6 +8,8 @@
  * yalnızca istenirse gider (varsayılan: sessiz, taslak gibi). Geri alma o
  * kayıttaki vardiyalardan henüz başlamamış ve değişmemiş olanları siler.
  */
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -171,7 +173,7 @@ export class ShiftSuggestService {
   async apply(access: Access, dto: SuggestApplyDto) {
     this.assertWeek(dto.weekStart);
     if (!dto.items.length) throw new BadRequestException('Uygulanacak öneri seçilmedi.');
-    if (dto.items.length > MAX_APPLY) throw new BadRequestException(`Bir seferde en çok ${MAX_APPLY} vardiya uygulanabilir.`);
+    if (dto.items.length > MAX_APPLY) throw new BadRequestException(tmsg('Bir seferde en çok {adet} vardiya uygulanabilir.', { adet: MAX_APPLY }));
     if (dto.target === 'draft') return this.applyToDraft(access, dto);
     const now = this.now();
     return this.db.run(access, async (tx) => {
@@ -198,7 +200,7 @@ export class ShiftSuggestService {
         const issues = (await loadShiftIssues(tx, [{ membershipId: item.membershipId, name }], startsAt, endsAt, branch)).get(item.membershipId)!.issues;
         const blocks = blockingIssues(issues);
         if (blocks.length) {
-          throw new ConflictException({ statusCode: 409, code: 'SUGGESTION_CONFLICT', message: `Öneri uygulanamadı: ${blocks[0].message} Önizlemeyi yenileyin.`, issues: blocks });
+          throw new ConflictException({ statusCode: 409, code: 'SUGGESTION_CONFLICT', message: tmsg('Öneri uygulanamadı: {neden} Önizlemeyi yenileyin.', { neden: blocks[0].message }), issues: blocks });
         }
         for (const w of warningIssues(issues)) warnings.push({ membershipId: item.membershipId, personName: name, message: w.message });
         const shift = await tx.shift.create({
@@ -237,9 +239,9 @@ export class ShiftSuggestService {
         const byPerson = new Map<string, StoredItem[]>();
         for (const s of stored) byPerson.set(s.membershipId, [...(byPerson.get(s.membershipId) ?? []), s]);
         for (const [membershipId, list] of byPerson) {
-          await this.notifications.notify(tx, access.accountId, {
+          await this.notifications.notifyLocalized(tx, access.accountId, {
             kind: 'SHIFT_ASSIGNED',
-            title: list.length === 1 ? 'Yeni vardiya' : `${list.length} yeni vardiya`,
+            title: (lang) => list.length === 1 ? t(lang, 'Yeni vardiya') : t(lang, '{adet} yeni vardiya', { adet: list.length }),
             body: `${list.map((i) => formatShiftRange(new Date(i.startsAt), new Date(i.endsAt), tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
             entityType: 'SHIFT',
             entityId: null,
@@ -407,9 +409,9 @@ export class ShiftSuggestService {
         const byPerson = new Map<string, StoredItem[]>();
         for (const s of removable) byPerson.set(s.membershipId, [...(byPerson.get(s.membershipId) ?? []), s]);
         for (const [membershipId, list] of byPerson) {
-          await this.notifications.notify(tx, access.accountId, {
+          await this.notifications.notifyLocalized(tx, access.accountId, {
             kind: 'SHIFT_CANCELLED',
-            title: list.length === 1 ? 'Vardiyanız kaldırıldı' : `${list.length} vardiyanız kaldırıldı`,
+            title: (lang) => list.length === 1 ? t(lang, 'Vardiyanız kaldırıldı') : t(lang, '{adet} vardiyanız kaldırıldı', { adet: list.length }),
             body: `${list.map((e) => formatShiftRange(new Date(e.startsAt), new Date(e.endsAt), tz)).slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''} · ${branch.name}`,
             entityType: 'SHIFT',
             entityId: null,

@@ -7,6 +7,7 @@
  * gönderim) yüzünden e-postadakinden sıkıdır.
  */
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { t, type Lang } from '../i18n/dictionary';
 
 /** Kod bu kadar geçerli. */
 export const CODE_TTL_MINUTES = 5;
@@ -99,8 +100,24 @@ export function asciiOnly(text: string): string {
     .replace(/[^\x20-\x7E]/g, '');
 }
 
+/**
+ * SMS metni alıcının dilinde: Türkçe olduğu gibi (zaten Türkçe karaktersiz);
+ * Latin alfabeli dillerde aksanlı harfler atılır (OTP hatları kabul etmez);
+ * Rusça ve Arapçada metin olduğu gibi (Unicode SMS).
+ */
+export function smsText(text: string, lang: Lang = 'tr'): string {
+  if (lang === 'tr' || unicodeSms(lang)) return text;
+  return asciiOnly(text);
+}
+
+/** Bu dilde SMS Unicode gider (Latin dışı alfabe). */
+export const unicodeSms = (lang: Lang) => lang === 'ru' || lang === 'ar';
+
 /** Kod SMS'inin metni (160 karakterin altında, Türkçe karaktersiz). */
-export function codeMessage(code: string, product: string): string {
+export function codeMessage(code: string, product: string, lang: Lang = 'tr'): string {
   const name = asciiOnly(product).trim().slice(0, 40) || 'Isletme Paneli';
-  return `${name} dogrulama kodunuz: ${code}. Kod ${CODE_TTL_MINUTES} dakika gecerlidir, kimseyle paylasmayin.`;
+  return smsText(
+    t(lang, '{urun} dogrulama kodunuz: {kod}. Kod {dakika} dakika gecerlidir, kimseyle paylasmayin.', { urun: name, kod: code, dakika: CODE_TTL_MINUTES }),
+    lang,
+  );
 }

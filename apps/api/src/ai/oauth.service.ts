@@ -18,6 +18,7 @@ import { PrismaService } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { hashMcpToken, MAX_ACTIVE_CONNECTIONS, MAX_CONNECTION_DAYS, newMcpToken } from './connections.service';
 import { cleanClientName, isChallenge, issueClientId, issueCode, MAX_REDIRECT_URIS, OAUTH_CODE_TTL_MS, oauthKey, pkceMatches, readClientId, readCode, redirectUriError, withParams } from './oauth';
+import { tmsg } from '../i18n/msg';
 
 const DAY = 86_400_000;
 export const OAUTH_CATEGORIES = ['SALES', 'FINANCE', 'STAFF', 'OPERATIONS'] as const;
@@ -93,8 +94,8 @@ export class AiOAuthService {
   /** İstemci ve dönüş adresini doğrular; dönüş adresine yönlendirmek güvenli hale gelir. */
   client(clientId: unknown, redirectUri: unknown) {
     const c = readClientId(this.key(), clientId);
-    if (!c) throw new OAuthError('invalid_client', 'İstemci kimliği geçersiz.');
-    if (typeof redirectUri !== 'string' || !c.redirectUris.includes(redirectUri)) throw new OAuthError('invalid_request', 'Dönüş adresi bu istemci için kayıtlı değil.');
+    if (!c) throw new OAuthError('invalid_client', tmsg('İstemci kimliği geçersiz.'));
+    if (typeof redirectUri !== 'string' || !c.redirectUris.includes(redirectUri)) throw new OAuthError('invalid_request', tmsg('Dönüş adresi bu istemci için kayıtlı değil.'));
     return c;
   }
 
@@ -145,7 +146,7 @@ export class AiOAuthService {
     }
     if (!isChallenge(input.codeChallenge)) throw new BadRequestException('code_challenge geçersiz.');
     const days = input.days ?? 30;
-    if (!Number.isInteger(days) || days < 1 || days > MAX_CONNECTION_DAYS) throw new BadRequestException(`Süre 1 ile ${MAX_CONNECTION_DAYS} gün arasında olmalı.`);
+    if (!Number.isInteger(days) || days < 1 || days > MAX_CONNECTION_DAYS) throw new BadRequestException(tmsg('Süre 1 ile {gun} gün arasında olmalı.', { gun: MAX_CONNECTION_DAYS }));
     const categories = [...new Set(input.categories ?? [])];
     if (categories.some((x) => !(OAUTH_CATEGORIES as readonly string[]).includes(x))) throw new BadRequestException('Bilinmeyen veri grubu.');
     const now = this.now();
@@ -154,7 +155,7 @@ export class AiOAuthService {
       if (!settings.connectionsEnabled) throw new ForbiddenException({ statusCode: 403, code: 'AI_FEATURE_OFF', message: 'Dış asistan bağlantıları yapay zekâ ayarlarında kapalı.' });
       const active = await tx.aiConnection.count({ where: { membershipId: access.membershipId, revokedAt: null, expiresAt: { gt: now } } });
       if (active >= MAX_ACTIVE_CONNECTIONS) {
-        throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_LIMIT', message: `En çok ${MAX_ACTIVE_CONNECTIONS} etkin bağlantınız olabilir. Kullanmadığınız bir bağlantıyı iptal edin.` });
+        throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_LIMIT', message: tmsg('En çok {sayi} etkin bağlantınız olabilir. Kullanmadığınız bir bağlantıyı iptal edin.', { sayi: MAX_ACTIVE_CONNECTIONS }) });
       }
       // Jeton, kod karşılığında verilir; o ana kadar hiçbir jetonla eşleşmeyen bir yer tutucu durur.
       const placeholder = createHash('sha256').update(`pending:${randomBytes(32).toString('hex')}`).digest('hex');

@@ -20,6 +20,8 @@ import { DEFAULT_HR_WEIGHTS, HR_METRIC_LABELS, HR_METRICS, HrInputs, HrMetric, n
 import { reportPeriod } from './period';
 import { parseDay } from '../workforce/dates';
 import { evaluateShift } from './punctuality';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 
 const localDay = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
@@ -269,7 +271,7 @@ export class HrScoreService {
   async updateSettings(access: Access, dto: HrScoreSettingsDto) {
     if (dto.weights) {
       for (const [k, v] of Object.entries(dto.weights)) {
-        if (!(HR_METRICS as readonly string[]).includes(k)) throw new BadRequestException(`Bilinmeyen ölçüt: ${k}`);
+        if (!(HR_METRICS as readonly string[]).includes(k)) throw new BadRequestException(tmsg('Bilinmeyen ölçüt: {k}', { k }));
         if (!Number.isInteger(v) || v < 0 || v > 100) throw new BadRequestException('Ağırlıklar 0 ile 100 arasında tam sayı olmalı.');
       }
       if (!Object.values({ ...DEFAULT_HR_WEIGHTS, ...dto.weights }).some((v) => v > 0)) throw new BadRequestException('En az bir ölçütün ağırlığı sıfırdan büyük olmalı.');
@@ -308,8 +310,9 @@ export function hrScoreFilename(r: Pick<Report, 'business' | 'from' | 'to'>, ext
   return `ik-karnesi_${fileSlug(r.business.name)}_${r.from}_${r.to}.${ext}`;
 }
 
-export function hrScoreXlsx(r: Report): Buffer {
-  const header = ['Kişi', 'Genel puan', ...HR_METRICS.map((k) => HR_METRIC_LABELS[k]), 'Vardiya', 'Geç', 'Gelmedi', 'Mola aşımı', 'Görev (zamanında / toplam)'];
+export function hrScoreXlsx(r: Report, lang: Lang = 'tr'): Buffer {
+  const label = (k: HrMetric) => t(lang, HR_METRIC_LABELS[k]);
+  const header = [t(lang, 'Kişi'), t(lang, 'Genel puan'), ...HR_METRICS.map(label), t(lang, 'Vardiya'), t(lang, 'Geç'), t(lang, 'Gelmedi'), t(lang, 'Mola aşımı'), t(lang, 'Görev (zamanında / toplam)')];
   const rows: XlsxCell[][] = r.rows.map((x) => [
     x.personName,
     x.score,
@@ -320,46 +323,48 @@ export function hrScoreXlsx(r: Report): Buffer {
     x.facts.overrunBreaks,
     `${x.facts.tasksOnTime} / ${x.facts.tasksDue}`,
   ]);
-  const weights: XlsxCell[][] = HR_METRICS.map((k) => [HR_METRIC_LABELS[k], r.settings.weights[k]]);
+  const weights: XlsxCell[][] = HR_METRICS.map((k) => [label(k), r.settings.weights[k]]);
   return buildXlsx([
-    { name: 'İK karnesi', rows: [header, ...rows], widths: [26, 10, 10, 12, 10, 12, 12, 10, 12, 9, 7, 9, 10, 16] },
-    { name: 'Ağırlıklar', rows: [['Ölçüt', 'Ağırlık'], ...weights, [], ['Geç kalma toleransı (dk)', r.settings.graceMinutes]], widths: [28, 10] },
+    { name: t(lang, 'İK karnesi'), rows: [header, ...rows], widths: [26, 10, 10, 12, 10, 12, 12, 10, 12, 9, 7, 9, 10, 16] },
+    { name: t(lang, 'Ağırlıklar'), rows: [[t(lang, 'Ölçüt'), t(lang, 'Ağırlık')], ...weights, [], [t(lang, 'Geç kalma toleransı (dk)'), r.settings.graceMinutes]], widths: [28, 10] },
   ]);
 }
 
-export async function hrScorePdf(r: Report, now: Date): Promise<Buffer> {
+export async function hrScorePdf(r: Report, now: Date, lang: Lang = 'tr'): Promise<Buffer> {
+  const label = (k: HrMetric) => t(lang, HR_METRIC_LABELS[k]);
   const pdf = new PdfReport({
-    title: 'İK karnesi',
-    subtitle: `${pdfDate(r.from)} – ${pdfDate(r.to)}`,
+    title: t(lang, 'İK karnesi'),
+    subtitle: `${pdfDate(r.from, true, lang)} – ${pdfDate(r.to, true, lang)}`,
     meta: [
-      ['İşletme', r.business.name],
-      ['Şubeler', r.branches.map((b) => b.name).join(', ') || '–'],
+      [t(lang, 'İşletme'), r.business.name],
+      [t(lang, 'Şubeler'), r.branches.map((b) => b.name).join(', ') || '–'],
     ],
     landscape: true,
-    footerNote: 'Puanlar 0-5 arasıdır; verisi olmayan ölçüt genel puana girmez.',
+    footerNote: t(lang, 'Puanlar 0-5 arasıdır; verisi olmayan ölçüt genel puana girmez.'),
     generatedAt: now,
     timeZone: r.timeZone,
+    lang,
   });
   const scored = r.rows.filter((x) => x.score !== null);
   pdf.stats(
     [
-      { label: 'Kişi', value: String(r.rows.length) },
-      { label: 'Ortalama', value: scored.length ? fmt(scored.reduce((s, x) => s + x.score!, 0) / scored.length) : '–' },
-      { label: 'Dönemin en iyisi', value: r.best ? r.best.personName : '–', note: r.best ? `${fmt(r.best.score)} puan` : undefined },
+      { label: t(lang, 'Kişi'), value: String(r.rows.length) },
+      { label: t(lang, 'Ortalama'), value: scored.length ? fmt(scored.reduce((s, x) => s + x.score!, 0) / scored.length) : '–' },
+      { label: t(lang, 'Dönemin en iyisi'), value: r.best ? r.best.personName : '–', note: r.best ? t(lang, '{score} puan', { score: fmt(r.best.score) }) : undefined },
     ],
     3,
   );
   type Row = Report['rows'][number];
   pdf.table<Row>(
     [
-      { header: 'Kişi', width: 120, value: (x) => x.personName },
-      { header: 'Genel', width: 40, align: 'right', value: (x) => fmt(x.score) },
-      ...HR_METRICS.map((k) => ({ header: HR_METRIC_LABELS[k], width: 48, align: 'right' as const, value: (x: Row) => fmt(x.metrics[k]) })),
+      { header: t(lang, 'Kişi'), width: 120, value: (x) => x.personName },
+      { header: t(lang, 'Genel'), width: 40, align: 'right', value: (x) => fmt(x.score) },
+      ...HR_METRICS.map((k) => ({ header: label(k), width: 48, align: 'right' as const, value: (x: Row) => fmt(x.metrics[k]) })),
     ],
     r.rows,
-    { fontSize: 8, cellTone: (x, i) => (i === 1 && x.score !== null ? (x.score >= 4 ? 'good' : x.score < 2.5 ? 'crit' : null) : null), empty: 'Bu dönemde karneye giren kişi yok.' },
+    { fontSize: 8, cellTone: (x, i) => (i === 1 && x.score !== null ? (x.score >= 4 ? 'good' : x.score < 2.5 ? 'crit' : null) : null), empty: t(lang, 'Bu dönemde karneye giren kişi yok.') },
   );
-  pdf.heading('Ağırlıklar');
-  pdf.keyValues([...HR_METRICS.map((k) => [HR_METRIC_LABELS[k], String(r.settings.weights[k])] as [string, string]), ['Geç kalma toleransı', `${r.settings.graceMinutes} dk`]]);
+  pdf.heading(t(lang, 'Ağırlıklar'));
+  pdf.keyValues([...HR_METRICS.map((k) => [label(k), String(r.settings.weights[k])] as [string, string]), [t(lang, 'Geç kalma toleransı'), t(lang, '{minutes} dk', { minutes: r.settings.graceMinutes })]]);
   return pdf.toBuffer();
 }

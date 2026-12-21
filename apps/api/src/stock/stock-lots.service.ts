@@ -25,6 +25,7 @@ import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
 import { estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
 import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
+import { tmsg } from '../i18n/msg';
 
 /** Yüklenen belge (çok parçalı istekten). */
 export interface UploadedDoc {
@@ -320,11 +321,11 @@ export class StockLotsService {
       const roots = await tx.stockLot.count({ where: { businessId: dto.businessId, productId: product.id, lotNo, parentLotId: null } });
       if (!roots) {
         const copies = await tx.stockLot.count({ where: { businessId: dto.businessId, productId: product.id, lotNo } });
-        if (copies) throw new BadRequestException(`${lotNo} partisi bu işletmeye transferle geldi; geri çağırmayı partiyi alan işletme başlatır.`);
-        throw new BadRequestException(`${product.name} için ${lotNo} partisi bulunamadı.`);
+        if (copies) throw new BadRequestException(tmsg('{lotNo} partisi bu işletmeye transferle geldi; geri çağırmayı partiyi alan işletme başlatır.', { lotNo }));
+        throw new BadRequestException(tmsg('{ad} için {lotNo} partisi bulunamadı.', { ad: product.name, lotNo }));
       }
       const existing = await tx.stockRecall.findFirst({ where: { businessId: dto.businessId, productId: product.id, lotNo, status: 'OPEN' }, select: { id: true } });
-      if (existing) throw new ConflictException({ statusCode: 409, code: 'RECALL_EXISTS', message: `${lotNo} partisi için süren bir geri çağırma var.`, recallId: existing.id });
+      if (existing) throw new ConflictException({ statusCode: 409, code: 'RECALL_EXISTS', message: tmsg('{lotNo} partisi için süren bir geri çağırma var.', { lotNo }), recallId: existing.id });
       const name = await actorName(tx, access);
       const recall = await tx.stockRecall.create({
         data: {
@@ -603,7 +604,7 @@ export class StockLotsService {
         const lot = await tx.stockLot.findUnique({ where: { id }, select: { id: true, lotNo: true, branchId: true, quarantinedAt: true, remaining: true, warehouse: { select: { name: true } }, product: { select: { name: true } } } });
         if (!lot) throw new NotFoundException('Parti bulunamadı.');
         await this.lotBranch(tx, access, lot.branchId);
-        if (lot.quarantinedAt) throw new ConflictException({ statusCode: 409, code: 'LOT_QUARANTINED', message: `${lot.lotNo} partisi zaten karantinada.` });
+        if (lot.quarantinedAt) throw new ConflictException({ statusCode: 409, code: 'LOT_QUARANTINED', message: tmsg('{lotNo} partisi zaten karantinada.', { lotNo: lot.lotNo }) });
         const name = await actorName(tx, access);
         const reason = dto.reason.trim();
         if (reason.length < 3) throw new BadRequestException('Karantina gerekçesi en az 3 karakter olmalı.');
@@ -627,7 +628,7 @@ export class StockLotsService {
         const lot = await tx.stockLot.findUnique({ where: { id }, select: { id: true, lotNo: true, branchId: true, quarantinedAt: true, quarantineReason: true, quarantinedByName: true, product: { select: { name: true } } } });
         if (!lot) throw new NotFoundException('Parti bulunamadı.');
         await this.lotBranch(tx, access, lot.branchId);
-        if (!lot.quarantinedAt) throw new ConflictException({ statusCode: 409, code: 'LOT_NOT_QUARANTINED', message: `${lot.lotNo} partisi karantinada değil.` });
+        if (!lot.quarantinedAt) throw new ConflictException({ statusCode: 409, code: 'LOT_NOT_QUARANTINED', message: tmsg('{lotNo} partisi karantinada değil.', { lotNo: lot.lotNo }) });
         await tx.stockLot.update({ where: { id }, data: { quarantinedAt: null, quarantineReason: null, quarantinedById: null, quarantinedByName: null } });
         await audit(tx, access, {
           action: 'stock.lot_released',
@@ -685,7 +686,7 @@ export class StockLotsService {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${id}::uuid FOR UPDATE`);
         const r = await this.recallFor(tx, access, id, true);
         const count = await tx.stockRecallDocument.count({ where: { recallId: id } });
-        if (count >= MAX_RECALL_DOCS) throw new ConflictException(`Bir geri çağırmaya en çok ${MAX_RECALL_DOCS} belge eklenebilir.`);
+        if (count >= MAX_RECALL_DOCS) throw new ConflictException(tmsg('Bir geri çağırmaya en çok {sayi} belge eklenebilir.', { sayi: MAX_RECALL_DOCS }));
         const name = await actorName(tx, access);
         await tx.stockRecallDocument.create({ data: { id: docId, accountId: access.accountId, recallId: id, fileKey: key, fileName, mimeType: kind.mime, size: file.size, uploadedById: access.userId, uploadedByName: name } });
         await audit(tx, access, { action: 'stock.recall_document_added', entityType: 'STOCK_RECALL', entityId: id, meta: { product: r.product.name, lotNo: r.lotNo, fileName, size: file.size, mimeType: kind.mime } });

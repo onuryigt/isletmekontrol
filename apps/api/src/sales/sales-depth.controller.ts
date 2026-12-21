@@ -7,6 +7,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { DepthExportQueryDto, DepthQueryDto, SaveReportGroupDto, SetDayRuleDto } from './dto';
 import { SalesDepthAdminService } from './sales-depth-admin.service';
 import { SalesDepthService } from './sales-depth.service';
+import { requestLanguage } from '../i18n/language';
 
 /** Derin satış raporları (38. aşama). Hepsi Satış modülündedir. */
 @Controller('sales-reports')
@@ -43,7 +44,7 @@ export class SalesDepthController {
   @Get(':slug/export')
   async export(@CurrentAccess() access: Access, @Param('slug') slug: string, @Query() q: DepthExportQueryDto, @Res() res: Response) {
     const { format, ...rest } = q;
-    const file = await this.depth.export(access, slug, rest, format ?? 'csv');
+    const file = await this.depth.export(access, slug, rest, format ?? 'csv', await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `sales-${slug}`, meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

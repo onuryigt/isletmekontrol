@@ -6,6 +6,7 @@
  * düz alanlarla aynı nesnede dolaşmaz, işlem kaydına yalnızca adları yazılır.
  * Sağlık verisi (kan grubu, engel durumu, sağlık notu) bilerek yoktur.
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
@@ -71,29 +72,29 @@ export const SENSITIVE_COLUMN: Record<SensitiveField, 'nationalIdEnc' | 'ibanEnc
 };
 
 export const FIELD_LABELS: Record<PlainField | SensitiveField, string> = {
-  birthDate: 'Doğum tarihi',
-  nationality: 'Uyruk',
-  gender: 'Cinsiyet',
-  maritalStatus: 'Medeni durum',
-  childCount: 'Çocuk sayısı',
-  educationStatus: 'Eğitim durumu',
-  educationLevel: 'Tamamlanan en yüksek eğitim',
-  lastSchool: 'Son tamamlanan eğitim kurumu',
-  addressLine: 'Adres',
-  country: 'Ülke',
-  city: 'Şehir',
-  district: 'İlçe',
-  postalCode: 'Posta kodu',
-  homePhone: 'Ev telefonu',
-  salaryDay: 'Maaş ödeme günü',
-  bankName: 'Banka adı',
-  bankAccountType: 'Hesap türü',
-  emergencyName: 'Acil durumda aranacak kişi',
-  emergencyPhone: 'Acil durum telefonu',
-  emergencyRelation: 'Yakınlık derecesi',
-  nationalId: 'Kimlik numarası',
+  birthDate: tmsg('Doğum tarihi'),
+  nationality: tmsg('Uyruk'),
+  gender: tmsg('Cinsiyet'),
+  maritalStatus: tmsg('Medeni durum'),
+  childCount: tmsg('Çocuk sayısı'),
+  educationStatus: tmsg('Eğitim durumu'),
+  educationLevel: tmsg('Tamamlanan en yüksek eğitim'),
+  lastSchool: tmsg('Son tamamlanan eğitim kurumu'),
+  addressLine: tmsg('Adres'),
+  country: tmsg('Ülke'),
+  city: tmsg('Şehir'),
+  district: tmsg('İlçe'),
+  postalCode: tmsg('Posta kodu'),
+  homePhone: tmsg('Ev telefonu'),
+  salaryDay: tmsg('Maaş ödeme günü'),
+  bankName: tmsg('Banka adı'),
+  bankAccountType: tmsg('Hesap türü'),
+  emergencyName: tmsg('Acil durumda aranacak kişi'),
+  emergencyPhone: tmsg('Acil durum telefonu'),
+  emergencyRelation: tmsg('Yakınlık derecesi'),
+  nationalId: tmsg('Kimlik numarası'),
   iban: 'IBAN',
-  accountNumber: 'Hesap numarası',
+  accountNumber: tmsg('Hesap numarası'),
 };
 
 /**
@@ -153,7 +154,7 @@ export function parseProfileInput(dto: ProfileInputDto, today: string, currentNa
   if (typeof plain.birthDate === 'string') {
     if (!isRealDay(plain.birthDate) || plain.birthDate < '1900-01-01') throw new BadRequestException('Doğum tarihi geçersiz.');
     const limit = `${Number(today.slice(0, 4)) - MIN_WORKING_AGE}${today.slice(4)}`;
-    if (plain.birthDate > limit) throw new BadRequestException(`Doğum tarihi en az ${MIN_WORKING_AGE} yaşı gösterecek kadar eski olmalı.`);
+    if (plain.birthDate > limit) throw new BadRequestException(tmsg('Doğum tarihi en az {yas} yaşı gösterecek kadar eski olmalı.', { yas: MIN_WORKING_AGE }));
   }
   const sensitive: SensitiveValues = {};
   if (dto.nationalId !== undefined) {

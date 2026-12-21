@@ -31,6 +31,7 @@ import { hashPassword, verifyPassword } from './password';
 import { EmailVerificationService, markEmailVerified } from './email-verification.service';
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
+import { t } from '../i18n/dictionary';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
@@ -421,9 +422,9 @@ export class AuthService {
           await this.profileChanges.createFromInvitation(tx, accountId, membership.id, joined?.fullName ?? inv.email, dto.profile);
         }
         const inviter = await tx.membership.findFirst({ where: { userId: inv.invitedById, status: 'ACTIVE' }, select: { id: true } });
-        await this.notifications.notify(tx, accountId, {
+        await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'INVITATION_ACCEPTED',
-          title: `${joined?.fullName ?? inv.email} davetinizi kabul etti`,
+          title: (lang) => t(lang, '{ad} davetinizi kabul etti', { ad: joined?.fullName ?? inv.email }),
           body: inv.email,
           entityType: 'MEMBER',
           entityId: membership.id,

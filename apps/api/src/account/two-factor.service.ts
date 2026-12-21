@@ -40,6 +40,7 @@ import {
   newDeviceToken,
   TRUSTED_DEVICE_DAYS,
 } from './two-factor';
+import { tmsg } from '../i18n/msg';
 
 type TotpUser = { id: string; totpSecret: string | null; totpEnabledAt: Date | null; totpLastStep: bigint | null; totpBackupCodes: Prisma.JsonValue };
 
@@ -221,7 +222,7 @@ export class TwoFactorService {
     const since = new Date(this.now().getTime() - FAILED_WINDOW_MINUTES * 60_000);
     const failed = await this.db.run({ userId }, (tx) => tx.userSecurityEvent.count({ where: { userId, kind: 'TWO_FACTOR_FAILED', createdAt: { gte: since } } }));
     if (failed >= MAX_FAILED_CODES) {
-      throw new HttpException({ statusCode: 429, code: 'TWO_FACTOR_LOCKED', message: `Çok fazla hatalı kod. ${FAILED_WINDOW_MINUTES} dakika sonra yeniden deneyin.` }, HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException({ statusCode: 429, code: 'TWO_FACTOR_LOCKED', message: tmsg('Çok fazla hatalı kod. {dakika} dakika sonra yeniden deneyin.', { dakika: FAILED_WINDOW_MINUTES }) }, HttpStatus.TOO_MANY_REQUESTS);
     }
   }
 

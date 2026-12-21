@@ -50,6 +50,9 @@ import {
   WEEKDAY_LABELS,
 } from './digest';
 import { SaveReportSubscriptionDto } from './report-delivery.dto';
+import { accountLanguage, recipientLanguage, requestLanguage } from '../i18n/language';
+import type { Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const MAX_RECIPIENTS = 30;
@@ -210,7 +213,7 @@ export class ReportSubscriptionsService {
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
-        if (!ok) throw new BadRequestException(`${m.user.fullName} bu kapsamdaki şubelerin satışlarını göremiyor; alıcı olarak eklenemez.`);
+        if (!ok) throw new BadRequestException(tmsg('{name} bu kapsamdaki şubelerin satışlarını göremiyor; alıcı olarak eklenemez.', { name: m.user.fullName }));
         memberEmails.add(m.user.email.toLowerCase());
       }
     }
@@ -219,7 +222,7 @@ export class ReportSubscriptionsService {
       throw new ForbiddenException('Hesap dışı e-posta adresine rapor göndermek için hesap sahibi ya da satış yönetim izni gerekir. İşletme kullanıcılarını seçin.');
     }
     if (memberIds.length + emails.length === 0) throw new BadRequestException('En az bir alıcı seçin.');
-    if (memberIds.length + emails.length > MAX_RECIPIENTS) throw new BadRequestException(`En çok ${MAX_RECIPIENTS} alıcı eklenebilir.`);
+    if (memberIds.length + emails.length > MAX_RECIPIENTS) throw new BadRequestException(tmsg('En çok {max} alıcı eklenebilir.', { max: MAX_RECIPIENTS }));
     return { name, sections, frequency: dto.frequency, weekday, sendHour: dto.sendHour, timeZone, businessId, branchId, memberIds, emails, active: dto.active ?? true, scopeLabel, attachXlsx: dto.attachXlsx ?? true };
   }
 
@@ -459,25 +462,26 @@ export class ReportSubscriptionsService {
     return `${data.branches.length} şube`;
   }
 
-  private render(name: string, sections: string[], s: { businessId: string | null; branchId: string | null }, data: DigestData, test = false) {
+  private render(name: string, sections: string[], s: { businessId: string | null; branchId: string | null }, data: DigestData, test = false, lang: Lang = 'tr') {
     return renderDigest(
       { name, sections: sections.filter((k): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k)), scopeLabel: this.scopeLabelOf(s, data), appName: appName(), link: `${appUrl()}/panel/satis-raporlari`, test },
       data,
+      lang,
     );
   }
 
   /** u-rapor-satis (28): "Satış grafiği" bölümü seçiliyse net ciro grafiği SVG eki. */
-  private chartFile(s: { name: string; sections: string[] }, data: DigestData): MailAttachment | null {
+  private chartFile(s: { name: string; sections: string[] }, data: DigestData, lang: Lang = 'tr'): MailAttachment | null {
     if (!s.sections.includes('chart')) return null;
-    const content = Buffer.from(salesChartSvg(s.name, data), 'utf8');
+    const content = Buffer.from(salesChartSvg(s.name, data, lang), 'utf8');
     if (content.length > MAX_ATTACHMENT_BYTES) return null;
     return { filename: chartAttachmentName(s.name, data.period), contentType: 'image/svg+xml', content };
   }
 
   /** Özetin XLSX eki; sınırı aşarsa ek gönderilmez (e-posta yine gider). */
-  private attachment(s: { name: string; sections: string[]; businessId: string | null; branchId: string | null }, data: DigestData): MailAttachment | null {
+  private attachment(s: { name: string; sections: string[]; businessId: string | null; branchId: string | null }, data: DigestData, lang: Lang = 'tr'): MailAttachment | null {
     const sections = s.sections.filter((k): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k));
-    const content = buildXlsx(digestSheets({ name: s.name, sections, scopeLabel: this.scopeLabelOf(s, data) }, data));
+    const content = buildXlsx(digestSheets({ name: s.name, sections, scopeLabel: this.scopeLabelOf(s, data) }, data, lang));
     if (content.length > MAX_ATTACHMENT_BYTES) return null;
     return { filename: attachmentName(s.name, data.period), contentType: XLSX_TYPE, content };
   }
@@ -487,9 +491,10 @@ export class ReportSubscriptionsService {
     const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] });
     const period = periodFor(n, nextRunAt(n, now));
     const data = await this.digestData(access, n, period);
-    const file = n.attachXlsx ? this.attachment(n, data) : null;
-    const chart = this.chartFile(n, data);
-    return { ...this.render(n.name, n.sections, n, data), period, recipients: n.memberIds.length + n.emails.length, attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null };
+    const lang = await requestLanguage();
+    const file = n.attachXlsx ? this.attachment(n, data, lang) : null;
+    const chart = this.chartFile(n, data, lang);
+    return { ...this.render(n.name, n.sections, n, data, false, lang), period, recipients: n.memberIds.length + n.emails.length, attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null };
   }
 
   private async ownerAccess(s: ReportSubscription): Promise<Access> {
@@ -506,9 +511,10 @@ export class ReportSubscriptionsService {
     const at = s.active && s.nextRunAt > now ? s.nextRunAt : nextRunAt(this.schedule(s), now);
     const period = periodFor(this.schedule(s), at);
     const data = await this.digestData(owner, s, period);
-    const file = s.attachXlsx ? this.attachment(s, data) : null;
-    const chart = this.chartFile(s, data);
-    return { ...this.render(s.name, s.sections, s, data), period, sendAt: at.toISOString(), attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null, recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
+    const lang = await requestLanguage();
+    const file = s.attachXlsx ? this.attachment(s, data, lang) : null;
+    const chart = this.chartFile(s, data, lang);
+    return { ...this.render(s.name, s.sections, s, data, false, lang), period, sendAt: at.toISOString(), attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null, recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
   }
 
   private schedule(s: ReportSubscription) {
@@ -549,15 +555,33 @@ export class ReportSubscriptionsService {
 
   private async deliver(s: ReportSubscription, owner: Access, period: { from: string; to: string; key: string }, test: boolean) {
     const data = await this.digestData(owner, s, period);
-    const mail = this.render(s.name, s.sections, s, data, test);
     const list = await this.recipients(s, owner, data);
-    const file = s.attachXlsx ? this.attachment(s, data) : null;
-    const files = [file, this.chartFile(s, data)].filter((f): f is MailAttachment => !!f);
+    // Alıcının dili: üyeyse üyeliğindeki dil, hesap dışı adreste hesabın varsayılan dili.
+    const langs = await this.db.run({ accountId: s.accountId }, async (tx) => {
+      const out = new Map<string, Lang>();
+      for (const r of list) {
+        if (r.skip) continue;
+        out.set(r.email, r.memberId ? await recipientLanguage(tx, { accountId: s.accountId, membershipId: r.memberId }) : await accountLanguage(tx, s.accountId));
+      }
+      return out;
+    });
+    // Aynı dildeki alıcılar için e-posta ve ekler bir kez hazırlanır.
+    const rendered = new Map<Lang, { mail: ReturnType<ReportSubscriptionsService['render']>; files: MailAttachment[] }>();
+    const forLang = (lang: Lang) => {
+      let hit = rendered.get(lang);
+      if (!hit) {
+        const file = s.attachXlsx ? this.attachment(s, data, lang) : null;
+        hit = { mail: this.render(s.name, s.sections, s, data, test, lang), files: [file, this.chartFile(s, data, lang)].filter((f): f is MailAttachment => !!f) };
+        rendered.set(lang, hit);
+      }
+      return hit;
+    };
     const runKey = test ? `T:${new Date().toISOString()}` : period.key;
     const results: { recipient: string; status: 'SENT' | 'FAILED' | 'SKIPPED'; error: string | null }[] = [];
     for (const r of list) {
       let status: 'SENT' | 'FAILED' | 'SKIPPED' = 'SENT';
       let error: string | null = r.skip;
+      const { mail, files } = forLang(langs.get(r.email) ?? 'tr');
       if (r.skip) status = 'SKIPPED';
       else {
         try {
@@ -593,7 +617,7 @@ export class ReportSubscriptionsService {
     }
     const sent = results.filter((r) => r.status === 'SENT').length;
     const lastStatus = results.length === 0 ? 'NO_RECIPIENT' : sent === results.length ? 'SENT' : sent === 0 ? 'FAILED' : 'PARTIAL';
-    return { results, sent, lastStatus, subject: mail.subject };
+    return { results, sent, lastStatus, subject: forLang(await requestLanguage()).mail.subject };
   }
 
   /** "Şimdi gönder (deneme)": bütün alıcılara, konusu [Deneme] ile; zamanlamayı değiştirmez. */

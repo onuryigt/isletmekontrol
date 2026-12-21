@@ -43,6 +43,7 @@ import { type ResolvedChild, resolveSelection, SelectionError } from './selectio
 import { reasonOptions } from './ticket-ops';
 import { pricingOf, PosTicketsService } from './tickets.service';
 import { treatCostOf } from './treat-cost';
+import { tmsg } from '../i18n/msg';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
@@ -242,7 +243,7 @@ export class PosPanelTicketsService {
   private async assertNotLocked(tx: Tx, t: Head) {
     const locked = await this.closingLocked(tx, t);
     if (locked) {
-      throw conflict('CLOSING_LOCKED', `${locked.businessDate} gününün kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz. Önce kapanışın onayı geri alınmalı.`, { businessDate: locked.businessDate });
+      throw conflict('CLOSING_LOCKED', tmsg('{businessDate} gününün kasa kapanışı onaylandı; bu adisyonda parasal düzeltme yapılamaz. Önce kapanışın onayı geri alınmalı.', { businessDate: locked.businessDate }), { businessDate: locked.businessDate });
     }
   }
 
@@ -449,7 +450,7 @@ export class PosPanelTicketsService {
       const ctx = await this.ctxFor(tx, access, head);
       const p = await tx.posTicketPayment.findUnique({ where: { id: paymentId }, select: { ticketId: true, matchStatus: true, name: true, amount: true } });
       if (!p || p.ticketId !== id) throw new NotFoundException({ statusCode: 404, code: 'POS_PAYMENT_NOT_FOUND', message: 'Ödeme bulunamadı.' });
-      if (!p.matchStatus) throw conflict('POS_PAYMENT_NOT_MATCHABLE', 'Bu ödeme "sonra eşle" ile alınmadı; eşlenecek bir şey yok.');
+      if (!p.matchStatus) throw conflict('POS_PAYMENT_NOT_MATCHABLE', tmsg('Bu ödeme "sonra eşle" ile alınmadı; eşlenecek bir şey yok.'));
       const at = this.now();
       await tx.posTicketPayment.update({
         where: { id: paymentId },
@@ -516,7 +517,7 @@ export class PosPanelTicketsService {
       const qty = body.quantity !== undefined && body.quantity < full ? body.quantity : full;
       const unpaid = full - Number(line.paidQuantity);
       if (Number(line.paidQuantity) > 0 && qty > unpaid + 1e-9) {
-        throw conflict('LINE_PAID', `${line.name} kaleminin ${Number(line.paidQuantity)} adedi ödendi; önce ödemeyi silin.`, { lineId });
+        throw conflict('LINE_PAID', tmsg('{name} kaleminin {paidQuantity} adedi ödendi; önce ödemeyi silin.', { name: line.name, paidQuantity: Number(line.paidQuantity) }), { lineId });
       }
       if (t.status === 'PAID') {
         // Kalem çıkınca toplam ödenenin altına düşüyorsa (önce iade/ödeme silme).
@@ -538,7 +539,7 @@ export class PosPanelTicketsService {
           .filter((l) => !l.removedAt && (ratio > 0 || !subtree.has(l.id)))
           .map((l) => (subtree.has(l.id) ? { ...l, quantity: new Prisma.Decimal(Number(l.quantity) * ratio) } : l));
         const total = pricingOf({ ...ticket, lines: after }).total;
-        if (total < paid) throw conflict('TICKET_OVERPAID', 'Kalem çıkarılınca adisyon toplamı ödenenin altına düşer; önce iade yapın ya da ödemeyi silin.', { total, paid });
+        if (total < paid) throw conflict('TICKET_OVERPAID', tmsg('Kalem çıkarılınca adisyon toplamı ödenenin altına düşer; önce iade yapın ya da ödemeyi silin.'), { total, paid });
       }
       return { name: line.name, quantity: qty };
     });
@@ -552,9 +553,9 @@ export class PosPanelTicketsService {
         await this.release(ctx, id);
       }
     }
-    if (t.status !== 'PAID') throw conflict('TICKET_CLOSED', 'Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.');
+    if (t.status !== 'PAID') throw conflict('TICKET_CLOSED', tmsg('Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.'));
     if (!t.closedAt || t.closedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS < this.now().getTime()) {
-      throw conflict('POS_EDIT_WINDOW', `Kapanmış adisyon kapanıştan sonra ${PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.`);
+      throw conflict('POS_EDIT_WINDOW', tmsg('Kapanmış adisyon kapanıştan sonra {PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.', { PANEL_EDIT_WINDOW_DAYS }));
     }
     return this.correctClosed(access, ctx, id, t.version, { kind: 'REMOVE_LINE', lineId, name: check.name, quantity: check.quantity, reason: body.reason }, async (version) => {
       const res = await this.run(ctx, id, version, { type: 'VOID_LINE', lineId, quantity: check.quantity, ...reason } as TicketCommandDto);
@@ -629,15 +630,15 @@ export class PosPanelTicketsService {
     const info = await this.db.run({ accountId: access.accountId }, async (tx) => {
       const line = await tx.posTicketLine.findUnique({ where: { id: lineId } });
       if (!line || line.ticketId !== id || line.parentLineId) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
-      if (!line.removedAt || line.removeKind !== 'VOID') throw conflict('POS_RESTORE_INVALID', 'Yalnız iptal edilmiş kalem geri alınabilir.');
+      if (!line.removedAt || line.removeKind !== 'VOID') throw conflict('POS_RESTORE_INVALID', tmsg('Yalnız iptal edilmiş kalem geri alınabilir.'));
       if (line.removedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS < this.now().getTime()) {
-        throw conflict('POS_EDIT_WINDOW', `İptal edilen kalem ${PANEL_EDIT_WINDOW_DAYS} gün içinde geri alınabilir.`);
+        throw conflict('POS_EDIT_WINDOW', tmsg('İptal edilen kalem {PANEL_EDIT_WINDOW_DAYS} gün içinde geri alınabilir.', { PANEL_EDIT_WINDOW_DAYS }));
       }
       return { name: line.name, quantity: Number(line.quantity), removedAt: line.removedAt };
     });
-    if (t.status !== 'OPEN' && t.status !== 'PAID') throw conflict('TICKET_CLOSED', 'Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.');
+    if (t.status !== 'OPEN' && t.status !== 'PAID') throw conflict('TICKET_CLOSED', tmsg('Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.'));
     if (t.status === 'PAID' && (!t.closedAt || t.closedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS < this.now().getTime())) {
-      throw conflict('POS_EDIT_WINDOW', `Kapanmış adisyon kapanıştan sonra ${PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.`);
+      throw conflict('POS_EDIT_WINDOW', tmsg('Kapanmış adisyon kapanıştan sonra {PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.', { PANEL_EDIT_WINDOW_DAYS }));
     }
 
     const step = async (version: number) => {
@@ -697,9 +698,9 @@ export class PosPanelTicketsService {
     const prep = await this.prepare(access, id, 'POS_VOID', { money: true });
     this.assertScope(access, 'POS_PRICE_OVERRIDE', prep.t);
     const t = prep.t;
-    if (t.status !== 'OPEN' && t.status !== 'PAID') throw conflict('TICKET_CLOSED', 'Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.');
+    if (t.status !== 'OPEN' && t.status !== 'PAID') throw conflict('TICKET_CLOSED', tmsg('Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.'));
     if (t.status === 'PAID' && (!t.closedAt || t.closedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS < this.now().getTime())) {
-      throw conflict('POS_EDIT_WINDOW', `Kapanmış adisyon kapanıştan sonra ${PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.`);
+      throw conflict('POS_EDIT_WINDOW', tmsg('Kapanmış adisyon kapanıştan sonra {PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.', { PANEL_EDIT_WINDOW_DAYS }));
     }
     return prep;
   }
@@ -715,15 +716,15 @@ export class PosPanelTicketsService {
     const line = lines.find((l) => l.id === lineId);
     if (!line || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
     if (line.menuItemId === pick.menuItemId) throw new BadRequestException({ statusCode: 400, code: 'POS_SAME_PRODUCT', message: 'Kalem zaten bu ürün; başka bir ürün seçin.' });
-    if (Number(line.paidQuantity) > 0) throw conflict('LINE_PAID', `${line.name} kalemine ürün bazlı ödeme alındı; önce ödemeyi silin.`, { lineId });
-    if (Number(line.refundedQuantity) > 0) throw conflict('LINE_REFUNDED', `${line.name} kaleminde iade var; ürünü değiştirilemez.`, { lineId });
+    if (Number(line.paidQuantity) > 0) throw conflict('LINE_PAID', tmsg('{name} kalemine ürün bazlı ödeme alındı; önce ödemeyi silin.', { name: line.name }), { lineId });
+    if (Number(line.refundedQuantity) > 0) throw conflict('LINE_REFUNDED', tmsg('{name} kaleminde iade var; ürünü değiştirilemez.', { name: line.name }), { lineId });
 
     const item = await tx.posMenuItem.findFirst({
       where: { id: pick.menuItemId, businessId: ctx.businessId },
       select: { id: true, name: true, code: true, productKey: true, taxRateBp: true, kind: true, saleUnit: true, openPrice: true, menuCategory: { select: { name: true } } },
     });
     if (!item) throw new NotFoundException({ statusCode: 404, code: 'POS_ITEM_NOT_FOUND', message: 'Ürün bulunamadı.' });
-    if (item.openPrice) throw new BadRequestException({ statusCode: 400, code: 'POS_OPEN_PRICE', message: `${item.name} açık fiyatlı; satış ekranından fiyat girilerek satılır.` });
+    if (item.openPrice) throw new BadRequestException({ statusCode: 400, code: 'POS_OPEN_PRICE', message: tmsg('{name} açık fiyatlı; satış ekranından fiyat girilerek satılır.', { name: item.name }) });
     if (line.menuItemId) {
       const old = await tx.posMenuItem.findUnique({ where: { id: line.menuItemId }, select: { saleUnit: true } });
       if (old && old.saleUnit !== item.saleUnit) throw new BadRequestException({ statusCode: 400, code: 'POS_UNIT_MISMATCH', message: 'Satış birimi farklı ürüne (adet ↔ kilogram) değiştirilemez.' });
@@ -734,12 +735,12 @@ export class PosPanelTicketsService {
     await applyChannel(tx, ctx.branchId, ticket.orderType, defs);
     const def = defs.items.get(item.id);
     const row = defs.rows.get(item.id);
-    if (!def || !row || !effectivePrice(row, row.prices[0]).available) throw conflict('POS_ITEM_UNAVAILABLE', `${item.name} bu şubede satışa kapalı.`);
+    if (!def || !row || !effectivePrice(row, row.prices[0]).available) throw conflict('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
     let r: ReturnType<typeof resolveSelection>;
     try {
       r = resolveSelection(def, {});
     } catch (e) {
-      if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: 'POS_SELECTION_REQUIRED', message: `${item.name} seçim istiyor (boy ya da menü bileşeni); bu ürüne satış ekranından geçin.` });
+      if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: 'POS_SELECTION_REQUIRED', message: tmsg('{name} seçim istiyor (boy ya da menü bileşeni); bu ürüne satış ekranından geçin.', { name: item.name }) });
       throw e;
     }
 
@@ -943,7 +944,7 @@ export class PosPanelTicketsService {
     });
     if (first.d.needsIncrease) this.assertScope(access, 'POS_PRICE_INCREASE', t);
     if (first.d.ticket.outcome === 'BLOCKED') {
-      throw conflict('TICKET_OVERPAID', 'Ürün değişince adisyon toplamı ödenenin altına düşer; "fiyatı koru"yu seçin ya da önce iade yapın.', { total: first.p.totalAfter, paid: first.p.paid });
+      throw conflict('TICKET_OVERPAID', tmsg('Ürün değişince adisyon toplamı ödenenin altına düşer; "fiyatı koru"yu seçin ya da önce iade yapın.'), { total: first.p.totalAfter, paid: first.p.paid });
     }
     const reason = body.reason.trim();
     const reasonNote = body.reasonNote?.trim() || null;

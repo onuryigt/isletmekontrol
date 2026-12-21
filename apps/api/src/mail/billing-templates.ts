@@ -2,16 +2,20 @@
  * Abonelik e-postaları (saf mantık): makbuz, ödeme alınamadı, deneme
  * bitiyor, hesap salt okunur oldu, kartın süresi doluyor. Hepsi düz metin
  * ve HTML. Bunlar işlem e-postasıdır: bildirim ayarlarından kapatılamaz.
+ * Metinler sözlükten (`t`) gelir; son parametre alıcının dilidir (varsayılan
+ * Türkçe: çıktı eskisiyle bayt bayt aynı).
  */
 import { accessEndedReason, AccessEndedData, monthYear } from '../billing/notices';
+import { t, type Lang } from '../i18n/dictionary';
 import { appName } from './mail';
-import { button, escapeHtml, formatDate, layout, para, RenderedMail } from './templates';
+import { button, escapeHtml, formatDate, hello, layout, MAIL_LOCALE, para, RenderedMail } from './templates';
 
-const BILLING_FOOTER = 'Bu e-postayı hesabınızın aboneliğiyle ilgili olduğu için alıyorsunuz. Sorularınız için bu e-postayı yanıtlayabilirsiniz.';
+const billingFooter = (lang: Lang) =>
+  t(lang, 'Bu e-postayı hesabınızın aboneliğiyle ilgili olduğu için alıyorsunuz. Sorularınız için bu e-postayı yanıtlayabilirsiniz.');
 
-/** 118800 → "1.188,00 TL". */
-export function formatTl(kurus: number): string {
-  return `${new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(kurus / 100)} TL`;
+/** 118800 → "1.188,00 TL" (Türkçe); başka dilde o dilin sayı biçimi. */
+export function formatTl(kurus: number, lang: Lang = 'tr'): string {
+  return `${new Intl.NumberFormat(MAIL_LOCALE[lang] ?? 'tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(kurus / 100)} TL`;
 }
 
 function rowsHtml(rows: [string, string][]): string {
@@ -52,134 +56,182 @@ export interface ReceiptInput {
   link: string;
 }
 
-function invoiceLine(i: ReceiptInvoice): string {
+function invoiceLine(i: ReceiptInvoice, lang: Lang): string {
   if (i.status === 'ISSUED') {
-    const type = i.documentType === 'E_FATURA' ? 'e-Fatura' : 'e-Arşiv fatura';
     return i.documentType === 'E_FATURA'
-      ? `${type} kesildi: ${i.number}. Fatura GİB üzerinden şirketinizin e-Fatura kutusuna gönderildi.`
-      : `${type} kesildi: ${i.number}. Faturanın kendisi fatura e-posta adresinize ayrıca gönderilir.`;
+      ? t(lang, 'e-Fatura kesildi: {numara}. Fatura GİB üzerinden şirketinizin e-Fatura kutusuna gönderildi.', { numara: i.number })
+      : t(lang, 'e-Arşiv fatura kesildi: {numara}. Faturanın kendisi fatura e-posta adresinize ayrıca gönderilir.', { numara: i.number });
   }
-  return 'Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.';
+  return t(lang, 'Faturanız hazırlanıyor; kesilince fatura e-posta adresinize gönderilecek.');
 }
 
-export function receiptMail(p: ReceiptInput): RenderedMail {
-  const subject = `${p.testMode ? '[TEST] ' : ''}Ödemeniz alındı: ${formatTl(p.totalKurus)}`;
+export function receiptMail(p: ReceiptInput, lang: Lang = 'tr'): RenderedMail {
+  const total = formatTl(p.totalKurus, lang);
+  const subject = `${p.testMode ? '[TEST] ' : ''}${t(lang, 'Ödemeniz alındı: {tutar}', { tutar: total })}`;
+  const date = (d: Date) => formatDate(d, undefined, lang);
   const rows: [string, string][] = [
-    ['Hesap', p.accountName],
-    ['Açıklama', p.description],
-    ['Hizmet dönemi', `${formatDate(p.periodStart)} – ${formatDate(p.periodEnd)}`],
-    ['Ödeme tarihi', formatDate(p.paidAt)],
-    ...(p.methodLabel ? ([['Ödeme yöntemi', p.methodLabel]] as [string, string][]) : []),
-    ['Tutar (KDV hariç)', formatTl(p.netKurus)],
-    [`KDV (%${p.vatPercent})`, formatTl(p.taxKurus)],
-    ['Toplam', formatTl(p.totalKurus)],
+    [t(lang, 'Hesap'), p.accountName],
+    [t(lang, 'Açıklama'), p.description],
+    [t(lang, 'Hizmet dönemi'), `${date(p.periodStart)} – ${date(p.periodEnd)}`],
+    [t(lang, 'Ödeme tarihi'), date(p.paidAt)],
+    ...(p.methodLabel ? ([[t(lang, 'Ödeme yöntemi'), p.methodLabel]] as [string, string][]) : []),
+    [t(lang, 'Tutar (KDV hariç)'), formatTl(p.netKurus, lang)],
+    [t(lang, 'KDV (%{oran})', { oran: p.vatPercent }), formatTl(p.taxKurus, lang)],
+    [t(lang, 'Toplam'), total],
   ];
-  const test = p.testMode ? 'Bu bir test ödemesidir; kartınızdan para çekilmedi.' : null;
+  const test = p.testMode ? t(lang, 'Bu bir test ödemesidir; kartınızdan para çekilmedi.') : null;
+  const thanks = t(lang, '{uygulama} aboneliğiniz için ödemeniz alındı. Teşekkür ederiz.', { uygulama: appName() });
+  const notInvoice = t(lang, 'Bu e-posta ödeme bilgilendirmesidir, fatura yerine geçmez.');
   const text = [
-    `Merhaba ${p.name},`,
+    hello(lang, p.name),
     '',
-    `${appName()} aboneliğiniz için ödemeniz alındı. Teşekkür ederiz.`,
+    thanks,
     ...(test ? ['', test] : []),
     '',
     rowsText(rows),
     '',
-    invoiceLine(p.invoice),
+    invoiceLine(p.invoice, lang),
     '',
-    `Ödeme geçmişi ve abonelik: ${p.link}`,
+    t(lang, 'Ödeme geçmişi ve abonelik: {link}', { link: p.link }),
     '',
-    'Bu e-posta ödeme bilgilendirmesidir, fatura yerine geçmez.',
+    notInvoice,
   ].join('\n');
   const html = layout({
-    heading: 'Ödemeniz alındı',
-    preheader: `${formatTl(p.totalKurus)} ödemeniz alındı.`,
+    heading: t(lang, 'Ödemeniz alındı'),
+    preheader: t(lang, '{tutar} ödemeniz alındı.', { tutar: total }),
     body:
-      para(`Merhaba ${p.name},`) +
-      para(`${appName()} aboneliğiniz için ödemeniz alındı. Teşekkür ederiz.`) +
+      para(hello(lang, p.name)) +
+      para(thanks) +
       (test ? para(test) : '') +
       rowsHtml(rows) +
-      para(invoiceLine(p.invoice)) +
-      button(p.link, 'Aboneliği görüntüle') +
-      para('Bu e-posta ödeme bilgilendirmesidir, fatura yerine geçmez.'),
-    footer: BILLING_FOOTER,
+      para(invoiceLine(p.invoice, lang)) +
+      button(p.link, t(lang, 'Aboneliği görüntüle')) +
+      para(notInvoice),
+    footer: billingFooter(lang),
+    lang,
   });
   return { subject, text, html };
 }
 
-export function paymentFailedMail(p: {
-  name: string;
-  accountName: string;
-  reason: string;
-  totalKurus: number;
-  accessEndsAt: Date | null;
-  retryHours: number;
-  link: string;
-}): RenderedMail {
-  const subject = 'Abonelik ödemesi alınamadı';
+export function paymentFailedMail(
+  p: {
+    name: string;
+    accountName: string;
+    reason: string;
+    totalKurus: number;
+    accessEndsAt: Date | null;
+    retryHours: number;
+    link: string;
+  },
+  lang: Lang = 'tr',
+): RenderedMail {
+  const subject = t(lang, 'Abonelik ödemesi alınamadı');
   const until = p.accessEndsAt
-    ? `${formatDate(p.accessEndsAt)} tarihine kadar ödeme alınamazsa hesap salt okunur olur: veriler görünür, değişiklik yapılamaz.`
-    : 'Ödeme alınamazsa hesap salt okunur olur: veriler görünür, değişiklik yapılamaz.';
+    ? t(lang, '{tarih} tarihine kadar ödeme alınamazsa hesap salt okunur olur: veriler görünür, değişiklik yapılamaz.', {
+        tarih: formatDate(p.accessEndsAt, undefined, lang),
+      })
+    : t(lang, 'Ödeme alınamazsa hesap salt okunur olur: veriler görünür, değişiklik yapılamaz.');
   const lines = [
-    `${p.accountName} hesabının ${formatTl(p.totalKurus)} tutarındaki yenileme ödemesi kayıtlı karttan alınamadı.`,
-    `Ödeme sağlayıcısının yanıtı: ${p.reason}`,
-    `Ödemeyi her ${p.retryHours} saatte bir tekrar deneyeceğiz. ${until}`,
-    'Abonelik sayfasından kartı değiştirebilir ya da ödemeyi hemen tekrar deneyebilirsiniz.',
+    t(lang, '{hesap} hesabının {tutar} tutarındaki yenileme ödemesi kayıtlı karttan alınamadı.', {
+      hesap: p.accountName,
+      tutar: formatTl(p.totalKurus, lang),
+    }),
+    t(lang, 'Ödeme sağlayıcısının yanıtı: {yanit}', { yanit: p.reason }),
+    `${t(lang, 'Ödemeyi her {saat} saatte bir tekrar deneyeceğiz.', { saat: p.retryHours })} ${until}`,
+    t(lang, 'Abonelik sayfasından kartı değiştirebilir ya da ödemeyi hemen tekrar deneyebilirsiniz.'),
   ];
-  const text = [`Merhaba ${p.name},`, ...lines, `Abonelik sayfası: ${p.link}`].join('\n\n');
+  const text = [hello(lang, p.name), ...lines, t(lang, 'Abonelik sayfası: {link}', { link: p.link })].join('\n\n');
   const html = layout({
     heading: subject,
-    preheader: 'Kartı değiştirmek ya da tekrar denemek için abonelik sayfasını açın.',
-    body: para(`Merhaba ${p.name},`) + lines.map(para).join('') + button(p.link, 'Ödemeyi düzelt'),
-    footer: BILLING_FOOTER,
+    preheader: t(lang, 'Kartı değiştirmek ya da tekrar denemek için abonelik sayfasını açın.'),
+    body: para(hello(lang, p.name)) + lines.map(para).join('') + button(p.link, t(lang, 'Ödemeyi düzelt')),
+    footer: billingFooter(lang),
+    lang,
   });
   return { subject, text, html };
 }
 
-export function trialEndingMail(p: { name: string; accountName: string; trialEndsAt: Date; daysLeft: number; link: string }): RenderedMail {
-  const subject = p.daysLeft <= 1 ? 'Deneme süreniz yarın bitiyor' : `Deneme süreniz ${p.daysLeft} gün içinde bitiyor`;
+export function trialEndingMail(
+  p: { name: string; accountName: string; trialEndsAt: Date; daysLeft: number; link: string },
+  lang: Lang = 'tr',
+): RenderedMail {
+  const subject = p.daysLeft <= 1 ? t(lang, 'Deneme süreniz yarın bitiyor') : t(lang, 'Deneme süreniz {gun} gün içinde bitiyor', { gun: p.daysLeft });
+  const date = formatDate(p.trialEndsAt, undefined, lang);
   const lines = [
-    `${p.accountName} hesabının deneme süresi ${formatDate(p.trialEndsAt)} tarihinde bitiyor.`,
-    'Deneme bitince hesap salt okunur olur: verileriniz silinmez, ama yeni kayıt ve değişiklik yapılamaz.',
-    'Şimdi abone olursanız ücretli dönem deneme bitince başlar; kalan deneme günlerini kaybetmezsiniz.',
+    t(lang, '{hesap} hesabının deneme süresi {tarih} tarihinde bitiyor.', { hesap: p.accountName, tarih: date }),
+    t(lang, 'Deneme bitince hesap salt okunur olur: verileriniz silinmez, ama yeni kayıt ve değişiklik yapılamaz.'),
+    t(lang, 'Şimdi abone olursanız ücretli dönem deneme bitince başlar; kalan deneme günlerini kaybetmezsiniz.'),
   ];
-  const text = [`Merhaba ${p.name},`, ...lines, `Abone olmak için: ${p.link}`].join('\n\n');
+  const text = [hello(lang, p.name), ...lines, t(lang, 'Abone olmak için: {link}', { link: p.link })].join('\n\n');
   const html = layout({
     heading: subject,
-    preheader: `Deneme ${formatDate(p.trialEndsAt)} tarihinde bitiyor.`,
-    body: para(`Merhaba ${p.name},`) + lines.map(para).join('') + button(p.link, 'Abone ol'),
-    footer: BILLING_FOOTER,
+    preheader: t(lang, 'Deneme {tarih} tarihinde bitiyor.', { tarih: date }),
+    body: para(hello(lang, p.name)) + lines.map(para).join('') + button(p.link, t(lang, 'Abone ol')),
+    footer: billingFooter(lang),
+    lang,
   });
   return { subject, text, html };
 }
 
-export function accessEndedMail(p: { name: string; accountName: string; reason: AccessEndedData['reason']; link: string }): RenderedMail {
-  const subject = 'Hesabınız salt okunur oldu';
+/** `accessEndedReason`'ın metni alıcının dilinde (Türkçede kendisi). */
+function endedReason(reason: AccessEndedData['reason'], lang: Lang): string {
+  if (lang === 'tr') return accessEndedReason(reason);
+  switch (reason) {
+    case 'TRIAL_ENDED':
+      return t(lang, 'Deneme süreniz bitti.');
+    case 'CANCELED':
+      return t(lang, 'İptal ettiğiniz aboneliğin dönemi bitti.');
+    case 'PAYMENT_FAILED':
+      return t(lang, 'Abonelik ödemesi alınamadı ve ek süre bitti.');
+    default:
+      return t(lang, 'Abonelik süreniz bitti.');
+  }
+}
+
+export function accessEndedMail(
+  p: { name: string; accountName: string; reason: AccessEndedData['reason']; link: string },
+  lang: Lang = 'tr',
+): RenderedMail {
+  const subject = t(lang, 'Hesabınız salt okunur oldu');
   const lines = [
-    `${accessEndedReason(p.reason)} ${p.accountName} hesabı artık salt okunur: verileri görebilirsiniz, ama yeni kayıt ve değişiklik yapılamaz.`,
-    'Verileriniz silinmedi. Abone olduğunuzda hesap kaldığı yerden açılır.',
+    `${endedReason(p.reason, lang)} ${t(lang, '{hesap} hesabı artık salt okunur: verileri görebilirsiniz, ama yeni kayıt ve değişiklik yapılamaz.', { hesap: p.accountName })}`,
+    t(lang, 'Verileriniz silinmedi. Abone olduğunuzda hesap kaldığı yerden açılır.'),
   ];
-  const text = [`Merhaba ${p.name},`, ...lines, `Abonelik sayfası: ${p.link}`].join('\n\n');
+  const text = [hello(lang, p.name), ...lines, t(lang, 'Abonelik sayfası: {link}', { link: p.link })].join('\n\n');
   const html = layout({
     heading: subject,
-    preheader: 'Verileriniz duruyor; abone olunca hesap yeniden açılır.',
-    body: para(`Merhaba ${p.name},`) + lines.map(para).join('') + button(p.link, p.reason === 'PAYMENT_FAILED' ? 'Ödemeyi düzelt' : 'Abone ol'),
-    footer: BILLING_FOOTER,
+    preheader: t(lang, 'Verileriniz duruyor; abone olunca hesap yeniden açılır.'),
+    body:
+      para(hello(lang, p.name)) +
+      lines.map(para).join('') +
+      button(p.link, p.reason === 'PAYMENT_FAILED' ? t(lang, 'Ödemeyi düzelt') : t(lang, 'Abone ol')),
+    footer: billingFooter(lang),
+    lang,
   });
   return { subject, text, html };
 }
 
-export function cardExpiringMail(p: { name: string; accountName: string; label: string | null; expiresAt: Date; link: string; final?: boolean }): RenderedMail {
-  const subject = p.final ? 'Son hatırlatma: kayıtlı kartınızın süresi bu hafta doluyor' : 'Kayıtlı kartınızın süresi doluyor';
-  const card = p.label ? `(${p.label}) ` : '';
+export function cardExpiringMail(
+  p: { name: string; accountName: string; label: string | null; expiresAt: Date; link: string; final?: boolean },
+  lang: Lang = 'tr',
+): RenderedMail {
+  const subject = p.final
+    ? t(lang, 'Son hatırlatma: kayıtlı kartınızın süresi bu hafta doluyor')
+    : t(lang, 'Kayıtlı kartınızın süresi doluyor');
+  const v = { hesap: p.accountName, kart: p.label ?? '', tarih: monthYear(p.expiresAt.toISOString()) };
   const lines = [
-    `${p.accountName} aboneliği için kayıtlı kartınızın ${card}son kullanma tarihi ${monthYear(p.expiresAt.toISOString())}.`,
-    'Süresi dolan karttan yenileme ödemesi alınamaz. Aksamaması için abonelik sayfasından kartı değiştirebilirsiniz.',
+    p.label
+      ? t(lang, '{hesap} aboneliği için kayıtlı kartınızın ({kart}) son kullanma tarihi {tarih}.', v)
+      : t(lang, '{hesap} aboneliği için kayıtlı kartınızın son kullanma tarihi {tarih}.', v),
+    t(lang, 'Süresi dolan karttan yenileme ödemesi alınamaz. Aksamaması için abonelik sayfasından kartı değiştirebilirsiniz.'),
   ];
-  const text = [`Merhaba ${p.name},`, ...lines, `Kartı değiştirmek için: ${p.link}`].join('\n\n');
+  const text = [hello(lang, p.name), ...lines, t(lang, 'Kartı değiştirmek için: {link}', { link: p.link })].join('\n\n');
   const html = layout({
     heading: subject,
-    preheader: 'Yenilemenin aksamaması için kartı değiştirebilirsiniz.',
-    body: para(`Merhaba ${p.name},`) + lines.map(para).join('') + button(p.link, 'Kartı değiştir'),
-    footer: BILLING_FOOTER,
+    preheader: t(lang, 'Yenilemenin aksamaması için kartı değiştirebilirsiniz.'),
+    body: para(hello(lang, p.name)) + lines.map(para).join('') + button(p.link, t(lang, 'Kartı değiştir')),
+    footer: billingFooter(lang),
+    lang,
   });
   return { subject, text, html };
 }

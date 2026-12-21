@@ -26,6 +26,7 @@ import {
   UpdateInspectionDto,
 } from './inspections.dto';
 import { InspectionsService, UploadedPhoto } from './inspections.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -219,7 +220,7 @@ export class InspectionsController {
 
   @Get('report/export')
   async reportExport(@CurrentAccess() access: Access, @Query() q: ReportQueryDto, @Res() res: Response) {
-    send(res, await this.reports.export(access, q));
+    send(res, await this.reports.export(access, q, undefined, await requestLanguage()));
   }
 
   // --- Denetimler ---

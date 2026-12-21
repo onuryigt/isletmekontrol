@@ -31,6 +31,8 @@ import {
 } from './notices';
 import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider';
 import { PricingConfig } from './pricing';
+import { type Lang } from '../i18n/dictionary';
+import { accountLanguage, recipientLanguages } from '../i18n/language';
 
 /** Gönderilemeyen e-posta bu kadar sonra tekrar denenir. */
 const RETRY_MS = 30 * 60_000;
@@ -43,6 +45,8 @@ export const BILLING_PAGE_LINK = '/panel/abonelik';
 interface Recipient {
   email: string;
   name: string;
+  /** Alıcının dili: sahip için üyelikte seçtiği, fatura adresi için hesabın varsayılanı. */
+  lang: Lang;
 }
 
 /**
@@ -95,13 +99,12 @@ export class BillingNoticeService {
     });
     if (r.count === 0) return false;
     const kind = IN_APP_KIND[spec.kind];
-    const text = inAppText(spec);
-    if (kind && text) {
+    if (kind && inAppText(spec)) {
       const owners = await tx.membership.findMany({ where: { status: 'ACTIVE', role: { isOwner: true } }, select: { id: true } });
-      await this.notifications.notify(tx, accountId, {
+      await this.notifications.notifyLocalized(tx, accountId, {
         kind,
-        title: text.title,
-        body: text.body,
+        title: (lang) => inAppText(spec, lang)!.title,
+        body: (lang) => inAppText(spec, lang)!.body,
         link: BILLING_PAGE_LINK,
         entityType: 'ACCOUNT',
         entityId: accountId,
@@ -146,27 +149,32 @@ export class BillingNoticeService {
    */
   async sendPending(accountId: string, now = this.now()) {
     const result = { sent: 0, deferred: 0, failed: 0 };
-    const ctx = await this.db.run({ accountId }, async (tx) => ({
-      due: await tx.billingNotice.findMany({
-        where: { sentAt: null, releaseAt: { lte: now } },
-        orderBy: { createdAt: 'asc' },
-        take: BATCH,
-      }),
-      account: await tx.account.findUnique({ where: { id: accountId }, select: { name: true } }),
-      owners: await tx.membership.findMany({
+    const ctx = await this.db.run({ accountId }, async (tx) => {
+      const owners = await tx.membership.findMany({
         where: { status: 'ACTIVE', role: { isOwner: true } },
-        select: { user: { select: { fullName: true, email: true, emailVerifiedAt: true } }, notificationPref: true },
-      }),
-      profile: await tx.billingProfile.findUnique({ where: { accountId }, select: { name: true, email: true } }),
-    }));
+        select: { userId: true, user: { select: { fullName: true, email: true, emailVerifiedAt: true } }, notificationPref: true },
+      });
+      return {
+        due: await tx.billingNotice.findMany({
+          where: { sentAt: null, releaseAt: { lte: now } },
+          orderBy: { createdAt: 'asc' },
+          take: BATCH,
+        }),
+        account: await tx.account.findUnique({ where: { id: accountId }, select: { name: true } }),
+        owners,
+        profile: await tx.billingProfile.findUnique({ where: { accountId }, select: { name: true, email: true } }),
+        ownerLangs: await recipientLanguages(tx, accountId, owners.map((o) => o.userId)),
+        accountLang: await accountLanguage(tx, accountId),
+      };
+    });
     if (!ctx.due.length || !ctx.account) return result;
 
     const recipients = new Map<string, Recipient>();
     for (const o of ctx.owners) {
-      if (o.user.emailVerifiedAt && o.user.email) recipients.set(o.user.email.toLowerCase(), { email: o.user.email, name: o.user.fullName });
+      if (o.user.emailVerifiedAt && o.user.email) recipients.set(o.user.email.toLowerCase(), { email: o.user.email, name: o.user.fullName, lang: ctx.ownerLangs.get(o.userId) ?? 'tr' });
     }
     if (ctx.profile?.email && !recipients.has(ctx.profile.email.toLowerCase())) {
-      recipients.set(ctx.profile.email.toLowerCase(), { email: ctx.profile.email, name: ctx.profile.name });
+      recipients.set(ctx.profile.email.toLowerCase(), { email: ctx.profile.email, name: ctx.profile.name, lang: ctx.accountLang });
     }
     const quiet = quietDecision(
       now,
@@ -295,7 +303,7 @@ export class BillingNoticeService {
             invoice,
             testMode: p.provider === this.payments.key ? this.payments.testMode : p.provider === 'fake',
             link,
-          });
+          }, r.lang);
       }
       case 'PAYMENT_FAILED': {
         const d = data as PaymentFailedData;
@@ -308,19 +316,19 @@ export class BillingNoticeService {
             accessEndsAt: d.accessEndsAt ? new Date(d.accessEndsAt) : null,
             retryHours: d.retryHours,
             link,
-          });
+          }, r.lang);
       }
       case 'TRIAL_ENDING': {
         const d = data as TrialEndingData;
-        return (r) => trialEndingMail({ name: r.name, accountName, trialEndsAt: new Date(d.trialEndsAt), daysLeft: d.daysLeft, link });
+        return (r) => trialEndingMail({ name: r.name, accountName, trialEndsAt: new Date(d.trialEndsAt), daysLeft: d.daysLeft, link }, r.lang);
       }
       case 'ACCESS_ENDED': {
         const d = data as AccessEndedData;
-        return (r) => accessEndedMail({ name: r.name, accountName, reason: d.reason, link });
+        return (r) => accessEndedMail({ name: r.name, accountName, reason: d.reason, link }, r.lang);
       }
       case 'CARD_EXPIRING': {
         const d = data as CardExpiringData;
-        return (r) => cardExpiringMail({ name: r.name, accountName, label: d.label, expiresAt: new Date(d.expiresAt), link, final: d.final });
+        return (r) => cardExpiringMail({ name: r.name, accountName, label: d.label, expiresAt: new Date(d.expiresAt), link, final: d.final }, r.lang);
       }
       default:
         return null;

@@ -15,6 +15,8 @@ import { getPermission } from '../access/permissions';
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import { getModule, isModuleKey, ModuleKey, moduleOfPermission } from '../modules/modules';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 export const ACCESS_REQUEST_KIND = 'ACCESS_REQUEST';
 /** Aynı kişi aynı sayfa için bu süre içinde ikinci istek gönderemez. */
@@ -40,17 +42,20 @@ export interface AccessExplanation {
 
 function validNeed(need: AccessNeed): { permissions: string[]; module: ModuleKey | null } {
   const permissions = [...new Set(need.permissions)];
-  for (const p of permissions) if (!getPermission(p)) throw new BadRequestException(`Bilinmeyen izin: ${p}`);
-  if (need.module && !isModuleKey(need.module)) throw new BadRequestException(`Bilinmeyen modül: ${need.module}`);
+  for (const p of permissions) if (!getPermission(p)) throw new BadRequestException(tmsg('Bilinmeyen izin: {izin}', { izin: p }));
+  if (need.module && !isModuleKey(need.module)) throw new BadRequestException(tmsg('Bilinmeyen modül: {modul}', { modul: need.module }));
   return { permissions, module: (need.module as ModuleKey | null | undefined) ?? null };
 }
 
-/** Kişinin bu sayfayı neden açamadığını sunucudaki gerçek yetkisine göre anlatır. */
-export function explainAccess(access: Access, roleName: string, need: AccessNeed): AccessExplanation {
+/**
+ * Kişinin bu sayfayı neden açamadığını sunucudaki gerçek yetkisine göre anlatır.
+ * `lang`: neden metinlerinin dili (varsayılan Türkçe).
+ */
+export function explainAccess(access: Access, roleName: string, need: AccessNeed, lang: Lang = 'tr'): AccessExplanation {
   const { permissions, module } = validNeed(need);
   const reasons: AccessExplanation['reasons'] = [];
   if (need.ownerOnly) {
-    if (!access.isOwner) reasons.push({ code: 'OWNER_ONLY', text: 'Bu sayfayı yalnız hesap sahibi açabilir; abonelik ve ödeme bilgilerini içerir.' });
+    if (!access.isOwner) reasons.push({ code: 'OWNER_ONLY', text: t(lang, 'Bu sayfayı yalnız hesap sahibi açabilir; abonelik ve ödeme bilgilerini içerir.') });
     return { roleName, reasons, canRequest: false, blockedBy: access.isOwner ? 'IS_OWNER' : 'OWNER_ONLY' };
   }
   // İzinler kapalı bir modüle bağlıysa modül de nedendir (ör. Satış ve kasa kapalı).
@@ -62,12 +67,12 @@ export function explainAccess(access: Access, roleName: string, need: AccessNeed
   }
   const offModules = [...modules].filter((m) => !access.moduleEnabled(m));
   for (const m of offModules) {
-    reasons.push({ code: 'MODULE', text: `"${getModule(m)?.label ?? m}" modülü bu hesapta kapalı. Açmak hesap sahibinin işidir.` });
+    reasons.push({ code: 'MODULE', text: t(lang, '"{modul}" modülü bu hesapta kapalı. Açmak hesap sahibinin işidir.', { modul: getModule(m)?.label ?? m }) });
   }
   const hasPermission = permissions.length === 0 || permissions.some((p) => access.has(p));
   if (!hasPermission) {
-    const labels = permissions.map((p) => `"${getPermission(p)?.label ?? p}"`).join(' ya da ');
-    reasons.push({ code: 'PERMISSION', text: `Rolünüz (${roleName}) bu sayfa için gereken ${labels} iznini içermiyor.` });
+    const labels = permissions.map((p) => `"${getPermission(p)?.label ?? p}"`).join(` ${t(lang, 'ya da')} `);
+    reasons.push({ code: 'PERMISSION', text: t(lang, 'Rolünüz ({rol}) bu sayfa için gereken {izinler} iznini içermiyor.', { rol: roleName, izinler: labels }) });
   }
   if (access.isOwner) return { roleName, reasons, canRequest: false, blockedBy: 'IS_OWNER' };
   if (!reasons.length) return { roleName, reasons, canRequest: false, blockedBy: 'ALREADY_HAS' };

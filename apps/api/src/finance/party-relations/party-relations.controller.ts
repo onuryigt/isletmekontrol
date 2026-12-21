@@ -22,6 +22,7 @@ import {
   UpdateInstallmentsDto,
 } from './party-relations.dto';
 import { PartyRelationsService } from './party-relations.service';
+import { requestLanguage } from '../../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -120,7 +121,7 @@ export class PartyRelationsController {
 
   @Get('statement-rounds/:id/export')
   async exportRound(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ExportQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'ledger-statement-round', await this.svc.roundExport(access, id, q.format));
+    await this.send(access, res, 'ledger-statement-round', await this.svc.roundExport(access, id, q.format, await requestLanguage()));
   }
 
   @Post('statement-rounds/:id/close')

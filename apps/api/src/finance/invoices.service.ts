@@ -70,10 +70,13 @@ import {
   SummaryQueryDto,
   UpdateInvoiceDto,
 } from './ledger.dto';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
+import { invoiceKindL } from './finance-i18n';
 
 /** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
-const TRANSFER_LOCKED = 'Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.';
-const FEE_LOCKED = 'Bu belge merkez ofis ücret faturasından oluştu; iptal etmek için ücret faturasını iptal edin.';
+const TRANSFER_LOCKED = tmsg('Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.');
+const FEE_LOCKED = tmsg('Bu belge merkez ofis ücret faturasından oluştu; iptal etmek için ücret faturasını iptal edin.');
 
 /** 50. aşama: kalemin stok kartı işletmeye ait olmalı; birim kartın birimiyle aynı aileden olmalı. */
 async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto[]) {
@@ -87,11 +90,11 @@ async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto
   const unitOf = new Map(units.map((u) => [u.id, u]));
   for (const l of linked) {
     const card = cardOf.get(l.stockProductId as string);
-    if (!card) throw new BadRequestException(`${l.productName}: stok kartı bu işletmeye ait değil.`);
+    if (!card) throw new BadRequestException(tmsg('{product}: stok kartı bu işletmeye ait değil.', { product: l.productName }));
     if (l.stockUnitId) {
       const unit = unitOf.get(l.stockUnitId);
-      if (!unit) throw new BadRequestException(`${l.productName}: stok birimi bulunamadı.`);
-      if (unit.family !== card.unit.family) throw new BadRequestException(`${l.productName}: ${unit.name} birimi ${card.name} kartının birimine çevrilemez.`);
+      if (!unit) throw new BadRequestException(tmsg('{product}: stok birimi bulunamadı.', { product: l.productName }));
+      if (unit.family !== card.unit.family) throw new BadRequestException(tmsg('{product}: {unit} birimi {card} kartının birimine çevrilemez.', { product: l.productName, unit: unit.name, card: card.name }));
     }
   }
 }
@@ -354,30 +357,30 @@ export class InvoicesService {
     });
   }
 
-  async export(access: Access, q: InvoiceListQueryDto): Promise<LedgerFile> {
+  async export(access: Access, q: InvoiceListQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
     const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q, EXPORT_LIMIT));
     type Row = (typeof items)[number];
     return tableFile<Row>(
       q.format,
       `faturalar${q.from ? `-${q.from}` : ''}${q.to ? `_${q.to}` : ''}`,
-      'Faturalar',
+      t(lang, 'Faturalar'),
       [
-        { header: 'Tarih', value: (r) => r.documentDate, width: 12 },
-        { header: 'Tür', value: (r) => r.kindLabel, width: 18 },
-        { header: 'Belge no', value: (r) => r.documentNo, width: 18 },
-        { header: 'Cari', value: (r) => r.partyName, width: 30 },
-        { header: 'Şube', value: (r) => r.branchName, width: 18 },
-        { header: 'Durum', value: (r) => r.statusLabel, width: 16 },
-        { header: 'Vade', value: (r) => r.dueDate, width: 12 },
-        { header: 'KDV hariç (TL)', value: (r) => tl(r.grandTotal - r.vatTotal), width: 16 },
-        { header: 'KDV (TL)', value: (r) => tl(r.vatTotal), width: 14 },
-        { header: 'Toplam (TL)', value: (r) => tl(r.grandTotal), width: 16 },
-        { header: 'Kapanan (TL)', value: (r) => (r.paid === null ? null : tl(r.paid)), width: 16 },
-        { header: 'Açık (TL)', value: (r) => (r.open === null ? null : tl(r.open)), width: 16 },
-        { header: 'Etiketler', value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
-        { header: 'Açıklama', value: (r) => r.description, width: 30 },
-        { header: 'Giren', value: (r) => r.createdByName, width: 20 },
+        { header: t(lang, 'Tarih'), value: (r) => r.documentDate, width: 12 },
+        { header: t(lang, 'Tür'), value: (r) => r.kindLabel, width: 18 },
+        { header: t(lang, 'Belge no'), value: (r) => r.documentNo, width: 18 },
+        { header: t(lang, 'Cari'), value: (r) => r.partyName, width: 30 },
+        { header: t(lang, 'Şube'), value: (r) => r.branchName, width: 18 },
+        { header: t(lang, 'Durum'), value: (r) => r.statusLabel, width: 16 },
+        { header: t(lang, 'Vade'), value: (r) => r.dueDate, width: 12 },
+        { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal), width: 16 },
+        { header: t(lang, 'KDV (TL)'), value: (r) => tl(r.vatTotal), width: 14 },
+        { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.grandTotal), width: 16 },
+        { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid)), width: 16 },
+        { header: t(lang, 'Açık (TL)'), value: (r) => (r.open === null ? null : tl(r.open)), width: 16 },
+        { header: t(lang, 'Etiketler'), value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
+        { header: t(lang, 'Açıklama'), value: (r) => r.description, width: 30 },
+        { header: t(lang, 'Giren'), value: (r) => r.createdByName, width: 20 },
       ],
       items,
       { from: q.from ?? null, to: q.to ?? null, kind: q.kind ?? null, status: q.status ?? null, partyId: q.partyId ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: items.length },
@@ -629,9 +632,9 @@ export class InvoicesService {
     const tags = await tx.ledgerTag.findMany({ where: { id: { in: fresh }, businessId } });
     if (tags.length !== fresh.length) throw new BadRequestException('Etiket bu işletmeye ait değil.');
     const archived = tags.find((t) => t.archivedAt);
-    if (archived) throw new BadRequestException(`"${archived.name}" etiketi arşivde; kullanmak için geri alın.`);
+    if (archived) throw new BadRequestException(tmsg('"{tag}" etiketi arşivde; kullanmak için geri alın.', { tag: archived.name }));
     const wrong = tags.find((t) => !tagFits(t.direction, kind));
-    if (wrong) throw new BadRequestException(`"${wrong.name}" etiketi bu belge türünde kullanılamaz (yönü uymuyor).`);
+    if (wrong) throw new BadRequestException(tmsg('"{tag}" etiketi bu belge türünde kullanılamaz (yönü uymuyor).', { tag: wrong.name }));
   }
 
   /** Kalemleri baştan yazar (etiketleriyle). */
@@ -690,7 +693,7 @@ export class InvoicesService {
       throw new ConflictException({
         statusCode: 409,
         code: 'DOCUMENT_NO_IN_USE',
-        message: `Bu cariye ${o.documentNo} numarasıyla kayıtlı bir belge var (${dayOf(same.documentDate)}, ${INVOICE_STATUS_LABEL[same.status as InvoiceStatus].toLocaleLowerCase('tr-TR')}).`,
+        message: tmsg('Bu cariye {documentNo} numarasıyla kayıtlı bir belge var ({date}, {status}).', { documentNo: o.documentNo, date: dayOf(same.documentDate), status: INVOICE_STATUS_LABEL[same.status as InvoiceStatus].toLocaleLowerCase('tr-TR') }),
         invoiceId: same.id,
       });
     }
@@ -702,7 +705,7 @@ export class InvoicesService {
    */
   private async header(tx: Tx, branch: FinBranch, kind: InvoiceKind, dto: CreateInvoiceDto | UpdateInvoiceDto, current: InvoiceRow | null) {
     const partyType = (dto.partyType ?? current?.partyType) as PartyType;
-    if (!PARTY_TYPES_OF[kind].includes(partyType)) throw new BadRequestException(`${INVOICE_KIND_LABEL[kind]} için karşı taraf "${PARTY_TYPE_LABEL[partyType]}" olamaz.`);
+    if (!PARTY_TYPES_OF[kind].includes(partyType)) throw new BadRequestException(tmsg('{kind} için karşı taraf "{partyType}" olamaz.', { kind: INVOICE_KIND_LABEL[kind], partyType: PARTY_TYPE_LABEL[partyType] }));
     let partyId: string | null = null;
     let counterBranchId: string | null = null;
     let partyName: string | null = null;
@@ -718,9 +721,9 @@ export class InvoicesService {
       if (!partyId) throw new BadRequestException(partyType === 'SUPPLIER' ? 'Tedarikçiyi seçin.' : 'Müşteri işletmeyi seçin.');
       const party = await tx.ledgerParty.findFirst({ where: { id: partyId, businessId: branch.businessId } });
       if (!party) throw new BadRequestException('Cari kart bu işletmeye ait değil.');
-      if (partyType === 'SUPPLIER' && !party.isSupplier) throw new BadRequestException(`${party.name} tedarikçi olarak işaretli değil.`);
-      if (partyType === 'CUSTOMER' && !party.isCustomer) throw new BadRequestException(`${party.name} müşteri olarak işaretli değil.`);
-      if (party.archivedAt && partyId !== current?.partyId) throw new BadRequestException(`${party.name} arşivde; belge girmek için kartı geri alın.`);
+      if (partyType === 'SUPPLIER' && !party.isSupplier) throw new BadRequestException(tmsg('{name} tedarikçi olarak işaretli değil.', { name: party.name }));
+      if (partyType === 'CUSTOMER' && !party.isCustomer) throw new BadRequestException(tmsg('{name} müşteri olarak işaretli değil.', { name: party.name }));
+      if (party.archivedAt && partyId !== current?.partyId) throw new BadRequestException(tmsg('{name} arşivde; belge girmek için kartı geri alın.', { name: party.name }));
       partyName = party.name;
     }
 
@@ -765,7 +768,7 @@ export class InvoicesService {
   /** Tutarları hesaplar. Kalemli belgede kalemlerden, ödeme ve tahsilatta tutardan. */
   private totals(kind: InvoiceKind, dto: CreateInvoiceDto | UpdateInvoiceDto, current: InvoiceRow | null, lines: LineInput[] | null) {
     if (isMoneyDoc(kind)) {
-      if (dto.lines?.length) throw new BadRequestException(`${INVOICE_KIND_LABEL[kind]} belgesinde kalem olmaz; yalnızca tutar yazılır.`);
+      if (dto.lines?.length) throw new BadRequestException(tmsg('{kind} belgesinde kalem olmaz; yalnızca tutar yazılır.', { kind: INVOICE_KIND_LABEL[kind] }));
       const amount = dto.amount ?? current?.grandTotal;
       if (!amount) throw new BadRequestException('Tutarı yazın.');
       const settlementDiscount = dto.settlementDiscount ?? current?.settlementDiscount ?? 0;
@@ -787,7 +790,7 @@ export class InvoicesService {
     };
     const calc = computeInvoice(lines, header);
     if (header.discount > calc.subtotal) throw new BadRequestException('Fatura iskontosu kalemlerin toplamını aşamaz.');
-    if (calc.lines.some((l) => l.gross > MAX_DOC_AMOUNT) || calc.grandTotal > MAX_DOC_AMOUNT) throw new BadRequestException(`Belge tutarı ${money(MAX_DOC_AMOUNT)} sınırını aşıyor.`);
+    if (calc.lines.some((l) => l.gross > MAX_DOC_AMOUNT) || calc.grandTotal > MAX_DOC_AMOUNT) throw new BadRequestException(tmsg('Belge tutarı {amount} sınırını aşıyor.', { amount: money(MAX_DOC_AMOUNT) }));
     if (calc.grandTotal < 0) throw new BadRequestException('Belge toplamı eksi olamaz.');
     if (kind !== 'DISPATCH' && calc.grandTotal === 0) throw new BadRequestException('Belge toplamı sıfır olamaz. Fiyatsız sevkiyat için irsaliye girin.');
     return {
@@ -811,8 +814,8 @@ export class InvoicesService {
 
   private assertLines(lines: InvoiceLineDto[]) {
     lines.forEach((l, i) => {
-      if (!clean(l.productName)) throw new BadRequestException(`${i + 1}. kalemin ürün adı boş.`);
-      if (!clean(l.unit)) throw new BadRequestException(`${i + 1}. kalemin birimi boş.`);
+      if (!clean(l.productName)) throw new BadRequestException(tmsg('{n}. kalemin ürün adı boş.', { n: i + 1 }));
+      if (!clean(l.unit)) throw new BadRequestException(tmsg('{n}. kalemin birimi boş.', { n: i + 1 }));
     });
   }
 
@@ -1038,11 +1041,11 @@ export class InvoicesService {
       for (const w of wanted) {
         const t = byId.get(w.invoiceId);
         if (!t) throw new BadRequestException('Eşlenen fatura bu cariye ait onaylı bir fatura olmalı.');
-        if (w.amount > t.open) throw new BadRequestException(`${t.documentNo} numaralı faturanın açık tutarı ${money(t.open)}; daha fazlası eşlenemez.`);
+        if (w.amount > t.open) throw new BadRequestException(tmsg('{documentNo} numaralı faturanın açık tutarı {amount}; daha fazlası eşlenemez.', { documentNo: t.documentNo, amount: money(t.open) }));
       }
       plan = wanted.map((w) => ({ invoiceId: w.invoiceId, amount: w.amount }));
       const sum = plan.reduce((a, p) => a + p.amount, 0);
-      if (sum > closing) throw new BadRequestException(`Eşlenen tutar (${money(sum)}) belgenin kapattığı tutarı (${money(closing)}) aşamaz.`);
+      if (sum > closing) throw new BadRequestException(tmsg('Eşlenen tutar ({sum}) belgenin kapattığı tutarı ({closing}) aşamaz.', { sum: money(sum), closing: money(closing) }));
       if (wanted.length && (payment.settlementDiscount ?? 0) > 0) {
         const selectedOpen = wanted.reduce((a, w) => a + (byId.get(w.invoiceId)?.open ?? 0), 0);
         const error = settlementDiscountError({ amount: payment.grandTotal, discount: payment.settlementDiscount ?? 0, selectedOpen });
@@ -1119,8 +1122,8 @@ export class InvoicesService {
     };
   }
 
-  private async notifyCreator(tx: Tx, access: Access, row: InvoiceRow, kind: string, title: string, body: string) {
-    await this.notifications.notify(tx, access.accountId, {
+  private async notifyCreator(tx: Tx, access: Access, row: InvoiceRow, kind: string, title: (lang: Lang) => string, body: (lang: Lang) => string) {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind,
       title,
       body,
@@ -1133,8 +1136,8 @@ export class InvoicesService {
     });
   }
 
-  private label(row: InvoiceRow) {
-    return `${INVOICE_KIND_LABEL[row.kind as InvoiceKind]} ${row.documentNo}`;
+  private label(row: InvoiceRow, lang: Lang = 'tr') {
+    return `${lang === 'tr' ? INVOICE_KIND_LABEL[row.kind as InvoiceKind] : invoiceKindL(lang, row.kind as InvoiceKind)} ${row.documentNo}`;
   }
 
   private async doSubmit(tx: Tx, access: Access, row: InvoiceRow, branch: FinBranch, actor: string) {
@@ -1149,10 +1152,11 @@ export class InvoicesService {
       meta: { kind: row.kind, documentNo: row.documentNo, partyName: partyNameOf(row), branchName: branch.name, grandTotal: row.grandTotal },
     });
     const approvers = await membersCoveringBranch(tx, access.accountId, 'INVOICE_APPROVE', branch);
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'FINANCE_INVOICE_SUBMITTED',
-      title: `Onay bekleyen belge: ${this.label(row)}`,
-      body: `${actor}, ${partyNameOf(row) ?? branch.name} için ${money(row.grandTotal)} tutarında belge gönderdi (${branch.name}).`,
+      title: (lang) => t(lang, 'Onay bekleyen belge: {label}', { label: this.label(row, lang) }),
+      body: (lang) =>
+        t(lang, '{actor}, {party} için {amount} tutarında belge gönderdi ({branch}).', { actor, party: partyNameOf(row) ?? branch.name, amount: money(row.grandTotal), branch: branch.name }),
       entityType: 'INVOICE',
       entityId: row.id,
       link: invoiceLink(row.id),
@@ -1184,7 +1188,7 @@ export class InvoicesService {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.status !== 'DRAFT' && row.status !== 'PENDING') throw new ConflictException(row.status === 'APPROVED' ? 'Belge zaten onaylı.' : 'Bu belge onaylanamaz; önce düzeltilip yeniden gönderilmeli.');
-      if (row.party?.archivedAt) throw new ConflictException(`${row.party.name} arşivde; onaylamak için kartı geri alın.`);
+      if (row.party?.archivedAt) throw new ConflictException(tmsg('{name} arşivde; onaylamak için kartı geri alın.', { name: row.party.name }));
       await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       const kind = row.kind as InvoiceKind;
       // u-muhasebe B5 ve A8: KDV beyanname kilidi ve son alış fiyatından sapma.
@@ -1194,7 +1198,7 @@ export class InvoicesService {
         throw new ConflictException({
           statusCode: 409,
           code: 'PRICE_DEVIATION',
-          message: `${deviations.items.length} kalemin fiyatı son alıştan %${deviations.threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.`,
+          message: tmsg('{count} kalemin fiyatı son alıştan %{threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length, threshold: deviations.threshold }),
           deviations: deviations.items,
         });
       }
@@ -1211,7 +1215,7 @@ export class InvoicesService {
           for (const a of own) {
             const t = byId.get(a.invoiceId);
             if (!t) throw new ConflictException('Eşlenen faturalardan biri artık onaylı değil. Eşlemeleri güncelleyip yeniden deneyin.');
-            if (a.amount > t.open) throw new ConflictException(`${t.documentNo} numaralı faturanın açık tutarı ${money(t.open)} oldu. Eşlemeleri güncelleyip yeniden deneyin.`);
+            if (a.amount > t.open) throw new ConflictException(tmsg('{documentNo} numaralı faturanın açık tutarı {amount} oldu. Eşlemeleri güncelleyip yeniden deneyin.', { documentNo: t.documentNo, amount: money(t.open) }));
           }
         }
       }
@@ -1236,7 +1240,10 @@ export class InvoicesService {
           effects: applied.map((e) => e.text),
         },
       });
-      await this.notifyCreator(tx, access, row, 'FINANCE_INVOICE_APPROVED', `Belge onaylandı: ${this.label(row)}`, `${actor}, ${money(row.grandTotal)} tutarındaki belgeyi onayladı.`);
+      await this.notifyCreator(tx, access, row, 'FINANCE_INVOICE_APPROVED',
+        (lang) => t(lang, 'Belge onaylandı: {label}', { label: this.label(row, lang) }),
+        (lang) => t(lang, '{actor}, {amount} tutarındaki belgeyi onayladı.', { actor, amount: money(row.grandTotal) }),
+      );
       return this.detailOf(tx, access, await this.load(tx, id), applied);
     });
   }
@@ -1257,7 +1264,10 @@ export class InvoicesService {
         entityId: id,
         meta: { kind: row.kind, documentNo: row.documentNo, partyName: partyNameOf(row), branchName: branch.name, grandTotal: row.grandTotal, reason },
       });
-      await this.notifyCreator(tx, access, row, 'FINANCE_INVOICE_REJECTED', `Belge reddedildi: ${this.label(row)}`, `${actor} reddetti: ${reason}`);
+      await this.notifyCreator(tx, access, row, 'FINANCE_INVOICE_REJECTED',
+        (lang) => t(lang, 'Belge reddedildi: {label}', { label: this.label(row, lang) }),
+        (lang) => t(lang, '{actor} reddetti: {reason}', { actor, reason }),
+      );
       return this.detailOf(tx, access, await this.load(tx, id));
     });
   }
@@ -1310,8 +1320,8 @@ export class InvoicesService {
         access,
         row,
         'FINANCE_INVOICE_REVERTED',
-        cancel ? `Belge iptal edildi: ${this.label(row)}` : `Belgenin onayı kaldırıldı: ${this.label(row)}`,
-        `${actor}: ${reason}`,
+        (lang) => (cancel ? t(lang, 'Belge iptal edildi: {label}', { label: this.label(row, lang) }) : t(lang, 'Belgenin onayı kaldırıldı: {label}', { label: this.label(row, lang) })),
+        () => `${actor}: ${reason}`,
       );
       return { ...(await this.detailOf(tx, access, await this.load(tx, id), reverted)), allocationsRemoved: dropped.count };
     });
@@ -1395,7 +1405,7 @@ export class InvoicesService {
   }
 
   /** Belge PDF'i: irsaliyede fiyatsız sevk belgesi, diğerlerinde tutarlı belge. */
-  async pdf(access: Access, id: string): Promise<{ filename: string; body: Buffer; meta: Record<string, unknown> }> {
+  async pdf(access: Access, id: string, lang: Lang = 'tr'): Promise<{ filename: string; body: Buffer; meta: Record<string, unknown> }> {
     requireAny(access, LEDGER_READERS);
     const data = await this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
@@ -1455,7 +1465,7 @@ export class InvoicesService {
         timeZone: branch.tz,
       };
     });
-    const body = await buildInvoicePdf(data);
+    const body = await buildInvoicePdf(data, lang);
     return { filename: invoicePdfFilename(data), body, meta: { invoiceId: id, kind: data.kind, documentNo: data.documentNo, branchName: data.branchName } };
   }
 }

@@ -9,6 +9,7 @@ import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { avg1, bucketOf, grainFor, NO_SECTION, pct1, previousRange } from './inspection';
 import { dayOf, MANAGE, seesResults, VIEW } from './inspection-common';
 import { ReportQueryDto } from './inspections.dto';
+import { t, type Lang } from '../i18n/dictionary';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_RANGE_DAYS = 731;
@@ -288,7 +289,7 @@ export class InspectionReportsService {
     };
   }
 
-  async export(access: Access, q: ReportQueryDto, now = new Date()) {
+  async export(access: Access, q: ReportQueryDto, now = new Date(), lang: Lang = 'tr') {
     this.requireView(access);
     return this.db.run(access, async (tx) => {
       const r = await this.build(tx, access, q, now);
@@ -297,61 +298,61 @@ export class InspectionReportsService {
         if (table === 'questions') {
           type Row = (typeof r.questions)[number];
           const cols: CsvColumn<Row>[] = [
-            { header: 'Soru', value: (x) => x.text },
-            { header: 'Bölüm', value: (x) => x.sectionName },
-            { header: 'Kritik', value: (x) => (x.critical ? 'Evet' : 'Hayır') },
-            { header: 'Yanıt', value: (x) => x.answered },
-            { header: 'Uygunsuz', value: (x) => x.failed },
-            { header: 'Uygunsuzluk oranı (%)', value: (x) => x.failRate },
-            { header: 'Puan (%)', value: (x) => x.pct },
-            { header: 'Uygulanmaz', value: (x) => x.na },
-            { header: 'Şube', value: (x) => x.branchCount },
-            { header: 'Uygunsuz çıkan şube', value: (x) => x.failBranchCount },
-            { header: 'Son uygunsuzluk', value: (x) => x.lastFailedDay },
+            { header: t(lang, 'Soru'), value: (x) => x.text },
+            { header: t(lang, 'Bölüm'), value: (x) => x.sectionName },
+            { header: t(lang, 'Kritik'), value: (x) => (x.critical ? t(lang, 'Evet') : t(lang, 'Hayır')) },
+            { header: t(lang, 'Yanıt'), value: (x) => x.answered },
+            { header: t(lang, 'Uygunsuz'), value: (x) => x.failed },
+            { header: t(lang, 'Uygunsuzluk oranı (%)'), value: (x) => x.failRate },
+            { header: t(lang, 'Puan (%)'), value: (x) => x.pct },
+            { header: t(lang, 'Uygulanmaz'), value: (x) => x.na },
+            { header: t(lang, 'Şube'), value: (x) => x.branchCount },
+            { header: t(lang, 'Uygunsuz çıkan şube'), value: (x) => x.failBranchCount },
+            { header: t(lang, 'Son uygunsuzluk'), value: (x) => x.lastFailedDay },
           ];
-          return { name: 'Sorular', cols, rows: r.questions } as const;
+          return { name: t(lang, 'Sorular'), cols, rows: r.questions } as const;
         }
         if (table === 'trend') {
           type Row = (typeof r.trend)[number];
           const cols: CsvColumn<Row>[] = [
-            { header: r.range.grain === 'week' ? 'Hafta' : 'Ay', value: (x) => x.bucket },
-            { header: 'Denetim', value: (x) => x.count },
-            { header: 'Ortalama puan (%)', value: (x) => x.avgPct },
-            { header: 'Geçme oranı (%)', value: (x) => x.passRate },
-            { header: 'Kritik uygunsuzluklu denetim', value: (x) => x.criticalFails },
+            { header: r.range.grain === 'week' ? t(lang, 'Hafta') : t(lang, 'Ay'), value: (x) => x.bucket },
+            { header: t(lang, 'Denetim'), value: (x) => x.count },
+            { header: t(lang, 'Ortalama puan (%)'), value: (x) => x.avgPct },
+            { header: t(lang, 'Geçme oranı (%)'), value: (x) => x.passRate },
+            { header: t(lang, 'Kritik uygunsuzluklu denetim'), value: (x) => x.criticalFails },
             ...r.series.map((s): CsvColumn<Row> => ({ header: `${s.branchName} (%)`, value: (x) => s.points[r.trend.indexOf(x)] ?? null })),
           ];
-          return { name: 'Eğilim', cols, rows: r.trend } as const;
+          return { name: t(lang, 'Eğilim'), cols, rows: r.trend } as const;
         }
         if (table === 'sections') {
           type Row = (typeof r.sections)[number];
           const cols: CsvColumn<Row>[] = [
-            { header: 'Bölüm', value: (x) => x.name },
-            { header: 'Puan (%)', value: (x) => x.pct },
+            { header: t(lang, 'Bölüm'), value: (x) => x.name },
+            { header: t(lang, 'Puan (%)'), value: (x) => x.pct },
             ...r.branches.filter((b) => b.count > 0).map((b) => ({ header: b.branchName, value: (x: Row) => x.byBranch[b.branchId] ?? null })),
           ];
-          return { name: 'Bölümler', cols, rows: r.sections } as const;
+          return { name: t(lang, 'Bölümler'), cols, rows: r.sections } as const;
         }
         type Row = (typeof r.branches)[number];
         const cols: CsvColumn<Row>[] = [
-          { header: 'Sıra', value: (x) => x.rank || null },
-          { header: 'İşletme', value: (x) => x.businessName },
-          { header: 'Şube', value: (x) => x.branchName },
-          { header: 'Denetim', value: (x) => x.count },
-          { header: 'Ortalama puan (%)', value: (x) => x.avgPct },
-          { header: 'Önceki dönem (%)', value: (x) => x.prevAvgPct },
-          { header: 'Değişim (puan)', value: (x) => x.delta },
-          { header: 'En düşük (%)', value: (x) => x.minPct },
-          { header: 'En yüksek (%)', value: (x) => x.maxPct },
-          { header: 'Geçme oranı (%)', value: (x) => x.passRate },
-          { header: 'Kritik uygunsuzluklu denetim', value: (x) => x.criticalFails },
-          { header: 'Uygunsuz madde', value: (x) => x.failedItems },
-          { header: 'Düzeltici görev', value: (x) => x.tasks },
-          { header: 'Açık görev', value: (x) => x.openTasks },
-          { header: 'Son denetim', value: (x) => x.lastDay },
-          { header: 'Son puan (%)', value: (x) => x.lastPct },
+          { header: t(lang, 'Sıra'), value: (x) => x.rank || null },
+          { header: t(lang, 'İşletme'), value: (x) => x.businessName },
+          { header: t(lang, 'Şube'), value: (x) => x.branchName },
+          { header: t(lang, 'Denetim'), value: (x) => x.count },
+          { header: t(lang, 'Ortalama puan (%)'), value: (x) => x.avgPct },
+          { header: t(lang, 'Önceki dönem (%)'), value: (x) => x.prevAvgPct },
+          { header: t(lang, 'Değişim (puan)'), value: (x) => x.delta },
+          { header: t(lang, 'En düşük (%)'), value: (x) => x.minPct },
+          { header: t(lang, 'En yüksek (%)'), value: (x) => x.maxPct },
+          { header: t(lang, 'Geçme oranı (%)'), value: (x) => x.passRate },
+          { header: t(lang, 'Kritik uygunsuzluklu denetim'), value: (x) => x.criticalFails },
+          { header: t(lang, 'Uygunsuz madde'), value: (x) => x.failedItems },
+          { header: t(lang, 'Düzeltici görev'), value: (x) => x.tasks },
+          { header: t(lang, 'Açık görev'), value: (x) => x.openTasks },
+          { header: t(lang, 'Son denetim'), value: (x) => x.lastDay },
+          { header: t(lang, 'Son puan (%)'), value: (x) => x.lastPct },
         ];
-        return { name: 'Şubeler', cols, rows: r.branches } as const;
+        return { name: t(lang, 'Şubeler'), cols, rows: r.branches } as const;
       })();
       await audit(tx, access, { action: 'inspection.exported', entityType: 'Inspection', meta: { table, format: q.format ?? 'csv', from: r.range.from, to: r.range.to } });
       const base = `denetim-raporu-${table}-${r.range.from}-${r.range.to}`;

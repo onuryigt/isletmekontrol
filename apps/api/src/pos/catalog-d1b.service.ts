@@ -29,6 +29,7 @@ import type { ImageUpload } from './catalog-tools.service';
 import { CopyCategoryDto } from './d1b.dto';
 import { membersWithAccess } from './members';
 import { applyDefaultPrice, applyDuePrices } from './price-schedule';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -101,7 +102,7 @@ export class PosCatalogD1bService {
       const src = await tx.posMenuItem.findUnique({ where: { id }, select: { id: true, businessId: true, archivedAt: true, menuCategoryId: true } });
       if (!src) throw new NotFoundException('Ürün bulunamadı.');
       this.assertBusiness(access, src.businessId);
-      if (src.archivedAt) throw bad('POS_ITEM_ARCHIVED', 'Arşivdeki ürün kopyalanmaz; önce arşivden geri alın.');
+      if (src.archivedAt) throw bad('POS_ITEM_ARCHIVED', tmsg('Arşivdeki ürün kopyalanmaz; önce arşivden geri alın.'));
       const copy = await this.copyItemIn(tx, access, id, src.menuCategoryId, await actorName(tx, access));
       await audit(tx, access, { action: 'pos.item_copied', entityType: 'PosMenuItem', entityId: copy.id, meta: { from: id, name: copy.name } });
       return copy;
@@ -113,7 +114,7 @@ export class PosCatalogD1bService {
       const c = await tx.posMenuCategory.findUnique({ where: { id } });
       if (!c) throw new NotFoundException('Kategori bulunamadı.');
       this.assertBusiness(access, c.businessId);
-      if (c.archivedAt) throw bad('POS_CATEGORY_INVALID', 'Arşivdeki kategori kopyalanmaz; önce arşivden geri alın.');
+      if (c.archivedAt) throw bad('POS_CATEGORY_INVALID', tmsg('Arşivdeki kategori kopyalanmaz; önce arşivden geri alın.'));
       const names = new Set((await tx.posMenuCategory.findMany({ where: { businessId: c.businessId }, select: { name: true } })).map((x) => x.name.toLocaleLowerCase('tr')));
       let n = 1;
       while (names.has(copyName(c.name, n, 60).toLocaleLowerCase('tr'))) n += 1;
@@ -282,7 +283,7 @@ export class PosCatalogD1bService {
       throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Kategori görseli en fazla 2 MB olabilir.' });
     }
     const image = detectImage(file.buffer);
-    if (!image) throw bad('PHOTO_TYPE', 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.');
+    if (!image) throw bad('PHOTO_TYPE', tmsg('Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.'));
     const key = imageKeyFor(access.accountId, randomUUID(), image.ext);
     const before = await this.db.run(access, async (tx) => {
       const c = await tx.posMenuCategory.findUnique({ where: { id }, select: { id: true, name: true, businessId: true } });
@@ -329,7 +330,7 @@ export class PosCatalogD1bService {
       throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Kiosk görseli en fazla 2 MB olabilir.' });
     }
     const image = detectImage(file.buffer);
-    if (!image) throw bad('PHOTO_TYPE', 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.');
+    if (!image) throw bad('PHOTO_TYPE', tmsg('Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.'));
     const key = imageKeyFor(access.accountId, randomUUID(), image.ext);
     const before = await this.db.run(access, async (tx) => {
       const i = await tx.posMenuItem.findUnique({ where: { id }, select: { id: true, name: true, businessId: true } });
@@ -437,9 +438,9 @@ export class PosCatalogD1bService {
       this.assertBusiness(access, b.businessId);
       await lockPriceBatches(tx, b.businessId);
       const claimed = await tx.posPriceBatch.updateMany({ where: { id, undoneAt: null }, data: { undoneAt: now } });
-      if (!claimed.count) throw bad('POS_BATCH_UNDONE', 'Bu toplu değişiklik zaten geri alındı.');
+      if (!claimed.count) throw bad('POS_BATCH_UNDONE', tmsg('Bu toplu değişiklik zaten geri alındı.'));
       const latest = await tx.posPriceBatch.findFirst({ where: { businessId: b.businessId }, orderBy: { createdAt: 'desc' }, select: { id: true } });
-      if (latest?.id !== b.id) throw bad('POS_BATCH_NOT_LATEST', 'Yalnız en son toplu değişiklik geri alınır.');
+      if (latest?.id !== b.id) throw bad('POS_BATCH_NOT_LATEST', tmsg('Yalnız en son toplu değişiklik geri alınır.'));
       // Zamanı gelmiş ileri tarihli fiyatlar önce uygulanır; geri alma onları da kapsar.
       await applyDuePrices(tx, access.accountId, b.businessId, now);
       const who = await actorName(tx, access);

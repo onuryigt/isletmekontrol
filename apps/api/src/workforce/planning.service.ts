@@ -7,6 +7,7 @@
  * değiştirir (kural değerleri için işletme ayarı yetkisi gerekir). Kadro
  * kuralları şubeye bağlıdır: o şubenin vardiyasını planlayan görür ve değiştirir.
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -88,8 +89,9 @@ export class PlanningService {
     return !!visible && (visible === 'ALL' || visible.includes(businessId));
   }
 
-  private assertPlanner(access: Access, businessId: string, what: string) {
-    if (!access.coversBusiness('SHIFT_MANAGE', businessId)) throw new ForbiddenException(`Bu işletmenin ${what} düzenleme yetkiniz yok.`);
+  /** `message`: yetki yoksa verilecek ileti. */
+  private assertPlanner(access: Access, businessId: string, message: string) {
+    if (!access.coversBusiness('SHIFT_MANAGE', businessId)) throw new ForbiddenException(message);
   }
 
   private async loadBusiness(tx: Tx, businessId: string) {
@@ -123,7 +125,7 @@ export class PlanningService {
   async createStation(access: Access, dto: CreateStationDto) {
     return this.db.run(access, async (tx) => {
       await this.loadBusiness(tx, dto.businessId);
-      this.assertPlanner(access, dto.businessId, 'istasyonlarını');
+      this.assertPlanner(access, dto.businessId, tmsg('Bu işletmenin istasyonlarını düzenleme yetkiniz yok.'));
       await this.assertUniqueName(tx, 'station', dto.businessId, dto.name);
       const count = await tx.station.count({ where: { businessId: dto.businessId } });
       const row = await tx.station.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, color: dto.color ?? null, sortOrder: count } });
@@ -136,7 +138,7 @@ export class PlanningService {
     return this.db.run(access, async (tx) => {
       const current = await tx.station.findUnique({ where: { id } });
       if (!current || current.archivedAt) throw new NotFoundException('İstasyon bulunamadı.');
-      this.assertPlanner(access, current.businessId, 'istasyonlarını');
+      this.assertPlanner(access, current.businessId, tmsg('Bu işletmenin istasyonlarını düzenleme yetkiniz yok.'));
       if (dto.name !== undefined && dto.name !== current.name) await this.assertUniqueName(tx, 'station', current.businessId, dto.name, id);
       const row = await tx.station.update({
         where: { id },
@@ -151,7 +153,7 @@ export class PlanningService {
     return this.db.run(access, async (tx) => {
       const current = await tx.station.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('İstasyon bulunamadı.');
-      this.assertPlanner(access, current.businessId, 'istasyonlarını');
+      this.assertPlanner(access, current.businessId, tmsg('Bu işletmenin istasyonlarını düzenleme yetkiniz yok.'));
       if (!archive) await this.assertUniqueName(tx, 'station', current.businessId, current.name, id);
       const row = await tx.station.update({ where: { id }, data: { archivedAt: archive ? (current.archivedAt ?? new Date()) : null } });
       await audit(tx, access, { action: archive ? 'station.archived' : 'station.restored', entityType: 'STATION', entityId: id, meta: { name: row.name } });
@@ -185,7 +187,7 @@ export class PlanningService {
     if (dto.startMinute === dto.endMinute) throw new BadRequestException('Başlangıç ve bitiş aynı olamaz.');
     return this.db.run(access, async (tx) => {
       await this.loadBusiness(tx, dto.businessId);
-      this.assertPlanner(access, dto.businessId, 'hazır vardiyalarını');
+      this.assertPlanner(access, dto.businessId, tmsg('Bu işletmenin hazır vardiyalarını düzenleme yetkiniz yok.'));
       await this.assertUniqueName(tx, 'quickShift', dto.businessId, dto.name);
       await this.assertStation(tx, dto.businessId, dto.stationId);
       const count = await tx.quickShift.count({ where: { businessId: dto.businessId } });
@@ -201,7 +203,7 @@ export class PlanningService {
     return this.db.run(access, async (tx) => {
       const current = await tx.quickShift.findUnique({ where: { id } });
       if (!current || current.archivedAt) throw new NotFoundException('Hazır vardiya bulunamadı.');
-      this.assertPlanner(access, current.businessId, 'hazır vardiyalarını');
+      this.assertPlanner(access, current.businessId, tmsg('Bu işletmenin hazır vardiyalarını düzenleme yetkiniz yok.'));
       const next = { startMinute: dto.startMinute ?? current.startMinute, endMinute: dto.endMinute ?? current.endMinute };
       if (next.startMinute === next.endMinute) throw new BadRequestException('Başlangıç ve bitiş aynı olamaz.');
       if (dto.name !== undefined && dto.name !== current.name) await this.assertUniqueName(tx, 'quickShift', current.businessId, dto.name, id);
@@ -229,7 +231,7 @@ export class PlanningService {
     return this.db.run(access, async (tx) => {
       const current = await tx.quickShift.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Hazır vardiya bulunamadı.');
-      this.assertPlanner(access, current.businessId, 'hazır vardiyalarını');
+      this.assertPlanner(access, current.businessId, tmsg('Bu işletmenin hazır vardiyalarını düzenleme yetkiniz yok.'));
       if (!archive) await this.assertUniqueName(tx, 'quickShift', current.businessId, current.name, id);
       const row = await tx.quickShift.update({ where: { id }, data: { archivedAt: archive ? (current.archivedAt ?? new Date()) : null } });
       await audit(tx, access, { action: archive ? 'quick_shift.archived' : 'quick_shift.restored', entityType: 'QUICK_SHIFT', entityId: id, meta: { name: row.name } });

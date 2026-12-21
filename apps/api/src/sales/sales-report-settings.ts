@@ -24,6 +24,7 @@ import { audit } from '../audit/audit';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { labelKeyOf } from './normalized';
+import { tmsg } from '../i18n/msg';
 
 export interface PaymentFee {
   label: string;
@@ -207,7 +208,7 @@ export class SalesReportSettingsService {
       const label = f.label.trim();
       const key = feeKey(label);
       if (!label || !key) throw new BadRequestException('Ödeme yöntemi adını yazın.');
-      if (seen.has(key)) throw new BadRequestException(`"${label}" iki kez yazılmış.`);
+      if (seen.has(key)) throw new BadRequestException(tmsg('"{ad}" iki kez yazılmış.', { ad: label }));
       seen.add(key);
       fees.push({ label, rateBp: toBp(f.percent) });
     }

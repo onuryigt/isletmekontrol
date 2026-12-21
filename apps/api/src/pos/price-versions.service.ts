@@ -39,6 +39,7 @@ import { applyBranchPrice, applyChannelPrice, applyDefaultPrice, applyDuePrices,
 import { LABELS } from './delivery/workflow';
 import { COUNTABLE_CHANNELS, versionImpact } from './price-version-impact';
 import { CreatePriceVersionDto, PriceVersionItemDto, PublishPriceVersionDto, UpdatePriceVersionDto, VersionStatus } from './price-versions.dto';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 /** İleri tarihli yayın en çok bu kadar gün sonrası için. */
@@ -182,9 +183,9 @@ export class PosPriceVersionsService {
   private future(at: string | null | undefined, now: Date): Date | null {
     if (!at) return null;
     const d = new Date(at);
-    if (Number.isNaN(d.getTime())) throw bad('POS_VERSION_DATE', 'Geçerli bir tarih ve saat girin.');
-    if (d.getTime() <= now.getTime()) throw bad('POS_VERSION_DATE', 'Yayın zamanı gelecekte olmalı.');
-    if (d.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * 86_400_000) throw bad('POS_VERSION_DATE', `Yayın en çok ${MAX_SCHEDULE_DAYS} gün sonrası için zamanlanır.`);
+    if (Number.isNaN(d.getTime())) throw bad('POS_VERSION_DATE', tmsg('Geçerli bir tarih ve saat girin.'));
+    if (d.getTime() <= now.getTime()) throw bad('POS_VERSION_DATE', tmsg('Yayın zamanı gelecekte olmalı.'));
+    if (d.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * 86_400_000) throw bad('POS_VERSION_DATE', tmsg('Yayın en çok {MAX_SCHEDULE_DAYS} gün sonrası için zamanlanır.', { MAX_SCHEDULE_DAYS }));
     return d;
   }
 
@@ -245,7 +246,7 @@ export class PosPriceVersionsService {
   rename(access: Access, id: string, dto: UpdatePriceVersionDto) {
     return this.db.run(access, async (tx) => {
       const v = await this.version(tx, access, id);
-      if (v.status !== 'DRAFT' && v.status !== 'SCHEDULED') throw bad('POS_VERSION_LOCKED', 'Yayınlanmış ya da atılmış versiyon değiştirilemez.');
+      if (v.status !== 'DRAFT' && v.status !== 'SCHEDULED') throw bad('POS_VERSION_LOCKED', tmsg('Yayınlanmış ya da atılmış versiyon değiştirilemez.'));
       const row = await tx.posPriceVersion.update({ where: { id }, data: { name: dto.name || null } });
       return this.view(row, await tx.posPriceVersionItem.count({ where: { versionId: id } }));
     });
@@ -313,12 +314,12 @@ export class PosPriceVersionsService {
       const v = await this.version(tx, access, id);
       await lockVersions(tx, v.businessId);
       const fresh = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
-      if (fresh.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', 'Yalnız taslağa kalem eklenir; zamanlanmışsa önce zamanlamayı kaldırın.');
+      if (fresh.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', tmsg('Yalnız taslağa kalem eklenir; zamanlanmışsa önce zamanlamayı kaldırın.'));
       const item = await tx.posMenuItem.findFirst({ where: { id: dto.itemId, businessId: v.businessId }, include: { prices: true } });
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
-      if (item.archivedAt) throw bad('POS_ITEM_ARCHIVED', 'Arşivdeki ürüne fiyat girilmez.');
+      if (item.archivedAt) throw bad('POS_ITEM_ARCHIVED', tmsg('Arşivdeki ürüne fiyat girilmez.'));
       const channel = dto.channel ?? null;
-      if (channel && !dto.branchId) throw bad('POS_VERSION_CHANNEL_BRANCH', 'Kanal fiyatı şubeye göredir; önce şube seçin.');
+      if (channel && !dto.branchId) throw bad('POS_VERSION_CHANNEL_BRANCH', tmsg('Kanal fiyatı şubeye göredir; önce şube seçin.'));
       let current = item.price;
       if (dto.branchId) {
         const branch = await tx.branch.findFirst({ where: { id: dto.branchId, businessId: v.businessId, archivedAt: null }, select: { id: true } });
@@ -336,7 +337,7 @@ export class PosPriceVersionsService {
       const v = await this.version(tx, access, id);
       await lockVersions(tx, v.businessId);
       const fresh = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
-      if (fresh.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', 'Yalnız taslaktan kalem silinir; zamanlanmışsa önce zamanlamayı kaldırın.');
+      if (fresh.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', tmsg('Yalnız taslaktan kalem silinir; zamanlanmışsa önce zamanlamayı kaldırın.'));
       const n = await tx.posPriceVersionItem.deleteMany({ where: { id: lineId, versionId: id } });
       if (!n.count) throw new NotFoundException('Kalem bulunamadı.');
       return { ok: true };
@@ -352,21 +353,21 @@ export class PosPriceVersionsService {
       await lockPriceBatches(tx, v0.businessId);
       await lockVersions(tx, v0.businessId);
       const v = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
-      if (v.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', 'Yalnız taslak yayınlanır.');
+      if (v.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', tmsg('Yalnız taslak yayınlanır.'));
       const scope = { accountId: access.accountId, businessId: v.businessId };
       await applyDuePrices(tx, scope.accountId, scope.businessId, now);
       // Şube kalemleri önce: merkez fiyatı o şubeye ayrıca yazılmaz.
       const lines = (await tx.posPriceVersionItem.findMany({ where: { versionId: id }, orderBy: { createdAt: 'asc' } })).sort((a, b) => (a.branchId ? 0 : 1) - (b.branchId ? 0 : 1));
-      if (!lines.length) throw bad('POS_VERSION_EMPTY', 'Versiyonda kalem yok; önce fiyat ekleyin.');
-      if (lines.some((l) => l.channel && !l.branchId)) throw bad('POS_VERSION_CHANNEL_BRANCH', 'Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.');
+      if (!lines.length) throw bad('POS_VERSION_EMPTY', tmsg('Versiyonda kalem yok; önce fiyat ekleyin.'));
+      if (lines.some((l) => l.channel && !l.branchId)) throw bad('POS_VERSION_CHANNEL_BRANCH', tmsg('Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.'));
       const items = await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.itemId))] }, businessId: v.businessId }, select: { id: true, name: true, archivedAt: true } });
       const archived = items.filter((i) => i.archivedAt).map((i) => i.name);
       if (archived.length || items.length !== new Set(lines.map((l) => l.itemId)).size) {
-        throw bad('POS_VERSION_ARCHIVED', `Arşivdeki ya da silinmiş ürün kalemleri var${archived.length ? `: ${archived.slice(0, 5).join(', ')}` : ''}. Bu kalemleri silip yeniden deneyin.`);
+        throw bad('POS_VERSION_ARCHIVED', archived.length ? tmsg('Arşivdeki ya da silinmiş ürün kalemleri var: {items}. Bu kalemleri silip yeniden deneyin.', { items: archived.slice(0, 5).join(', ') }) : tmsg('Arşivdeki ya da silinmiş ürün kalemleri var. Bu kalemleri silip yeniden deneyin.'));
       }
       const branchIds = [...new Set(lines.map((l) => l.branchId).filter((b): b is string => !!b))];
       if (branchIds.length && (await tx.branch.count({ where: { id: { in: branchIds }, businessId: v.businessId, archivedAt: null } })) !== branchIds.length) {
-        throw bad('POS_VERSION_BRANCH', 'Kapatılmış şubeye ait kalem var; bu kalemleri silip yeniden deneyin.');
+        throw bad('POS_VERSION_BRANCH', tmsg('Kapatılmış şubeye ait kalem var; bu kalemleri silip yeniden deneyin.'));
       }
       const who = await actorName(tx, access);
       const a: PriceActor = { ...scope, changedById: access.membershipId, changedByName: who };
@@ -409,9 +410,9 @@ export class PosPriceVersionsService {
       await lockVersions(tx, v0.businessId);
       await settle(tx, { accountId: access.accountId, businessId: v0.businessId }, now);
       const v = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
-      if (v.status !== 'SCHEDULED') throw bad('POS_VERSION_LOCKED', v.status === 'PUBLISHED' || v.status === 'FAILED' ? 'Bu versiyonun zamanı geldi ve uygulandı.' : 'Bu versiyon zamanlanmış değil.');
+      if (v.status !== 'SCHEDULED') throw bad('POS_VERSION_LOCKED', v.status === 'PUBLISHED' || v.status === 'FAILED' ? tmsg('Bu versiyonun zamanı geldi ve uygulandı.') : tmsg('Bu versiyon zamanlanmış değil.'));
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId: v.businessId, status: 'DRAFT' }, select: { number: true } });
-      if (draft) throw bad('POS_VERSION_DRAFT_OPEN', `Açık bir taslak var (#${draft.number}). Önce onu yayınlayın ya da atın.`);
+      if (draft) throw bad('POS_VERSION_DRAFT_OPEN', tmsg('Açık bir taslak var (#{number}). Önce onu yayınlayın ya da atın.', { number: draft.number }));
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, select: { scheduleId: true } });
       const ids = lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
       const cancelled = await tx.posMenuPriceSchedule.updateMany({ where: { id: { in: ids }, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
@@ -428,7 +429,7 @@ export class PosPriceVersionsService {
       const v0 = await this.version(tx, access, id);
       await lockVersions(tx, v0.businessId);
       const v = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
-      if (v.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', v.status === 'SCHEDULED' ? 'Zamanlanmış versiyon atılamaz; önce zamanlamayı kaldırın.' : 'Yalnız taslak atılır.');
+      if (v.status !== 'DRAFT') throw bad('POS_VERSION_LOCKED', v.status === 'SCHEDULED' ? tmsg('Zamanlanmış versiyon atılamaz; önce zamanlamayı kaldırın.') : tmsg('Yalnız taslak atılır.'));
       const row = await tx.posPriceVersion.update({ where: { id }, data: { status: 'DISCARDED' } });
       await audit(tx, access, { action: 'pos.price_version_discarded', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number } });
       return this.view(row, await tx.posPriceVersionItem.count({ where: { versionId: id } }));

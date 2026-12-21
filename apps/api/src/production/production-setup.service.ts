@@ -28,6 +28,7 @@ import { COST_NOTE_PCT, costPreview, MAX_VERSION_LINES, normalizeSteps, RouteSte
 import { recipeCost } from '../stock/stock-calc';
 import type { RecipeData } from '../stock/stock-recipe-data';
 import { ArchiveDto, BusinessQueryDto, CategoryDto, DecideVersionDto, FromMenuDto, LineDto, LineQueryDto, ProposeVersionDto, RecipeSettingsDto, RecipeStepDto, RecipeStepsDto, RejectVersionDto, UpdateCategoryDto, UpdateLineDto } from './production.dto';
+import { tmsg } from '../i18n/msg';
 
 export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
 export const PRODUCTION_WRITERS = ['PRODUCTION_MANAGE', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -326,17 +327,17 @@ export class ProductionSetupService {
     const cardOf = new Map(cards.map((c) => [c.id, c]));
     return lines.map((l, i) => {
       const p = cardOf.get(l.productId);
-      if (!p || p.businessId !== businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
-      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; reçeteye eklenemez.`);
+      if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; reçeteye eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base: Dec;
       try {
         base = convertQuantity(l.quantity, from, to);
       } catch (e) {
-        if (e instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+        if (e instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: birim çevrilemedi.', { ad: p.name }));
         throw e;
       }
-      if (base.isZero()) throw new BadRequestException(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
       return { productId: p.id, quantity: dec(l.quantity).toString(), unitId: l.unitId, baseQuantity: base.toString() };
     });
   }
@@ -355,8 +356,8 @@ export class ProductionSetupService {
     for (const st of steps) {
       if (!st.lineId) continue;
       const l = lOf.get(st.lineId);
-      if (!l || l.businessId !== businessId) throw new BadRequestException(`${st.stepNo}. adım: hat bulunamadı.`);
-      if (l.archivedAt) throw new BadRequestException(`${st.stepNo}. adım: ${l.name} hattı arşivde.`);
+      if (!l || l.businessId !== businessId) throw new BadRequestException(tmsg('{stepNo}. adım: hat bulunamadı.', { stepNo: st.stepNo }));
+      if (l.archivedAt) throw new BadRequestException(tmsg('{stepNo}. adım: {ad} hattı arşivde.', { stepNo: st.stepNo, ad: l.name }));
     }
     return steps;
   }
@@ -444,15 +445,15 @@ export class ProductionSetupService {
       if (!menu || menu.kind !== 'MENU') throw new BadRequestException('Menü reçetesi bulunamadı.');
       await this.writeBusiness(tx, access, menu.businessId);
       if (menu.archivedAt) throw new BadRequestException('Menü reçetesi arşivde.');
-      if (!menu.lines.length) throw new BadRequestException(`${menu.name} reçetesinde malzeme yok.`);
+      if (!menu.lines.length) throw new BadRequestException(tmsg('{ad} reçetesinde malzeme yok.', { ad: menu.name }));
       if (dto.linkMenu && !access.coversBusiness('STOCK_MANAGE', menu.businessId)) throw new ForbiddenException('Menü reçetesini değiştirmek için işletmenin tamamını kapsayan stok yönetimi yetkisi gerekir.');
       const card = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, type: true, unitId: true, archivedAt: true } });
       if (!card || card.businessId !== menu.businessId) throw new BadRequestException('Yarı mamul kartı bulunamadı.');
-      if (card.type !== 'SEMI') throw new BadRequestException(`${card.name} yarı mamul türünde değil; önce kartın türünü değiştirin.`);
-      if (card.archivedAt) throw new BadRequestException(`${card.name} kartı arşivde.`);
-      if (menu.lines.some((l) => l.productId === card.id)) throw new BadRequestException(`${card.name} zaten bu menü reçetesinde; kendi reçetesine giremez.`);
+      if (card.type !== 'SEMI') throw new BadRequestException(tmsg('{ad} yarı mamul türünde değil; önce kartın türünü değiştirin.', { ad: card.name }));
+      if (card.archivedAt) throw new BadRequestException(tmsg('{ad} kartı arşivde.', { ad: card.name }));
+      if (menu.lines.some((l) => l.productId === card.id)) throw new BadRequestException(tmsg('{ad} zaten bu menü reçetesinde; kendi reçetesine giremez.', { ad: card.name }));
       const existing = await tx.stockRecipe.findFirst({ where: { stockProductId: card.id }, select: { id: true } });
-      if (existing) throw new ConflictException(`${card.name} kartının reçetesi zaten var.`);
+      if (existing) throw new ConflictException(tmsg('{ad} kartının reçetesi zaten var.', { ad: card.name }));
       const data0 = await loadRecipeData(tx, menu.businessId);
       if (createsCycle(card.id, menu.lines.map((l) => l.productId), data0.semiByProduct)) throw new BadRequestException('Bu dönüşüm reçetede döngü oluşturur.');
       const name = await actorName(tx, access);
@@ -503,7 +504,7 @@ export class ProductionSetupService {
       await this.writeBusiness(tx, access, r.businessId);
       if (r.archivedAt) throw new BadRequestException('Arşivdeki reçeteye sürüm önerilemez.');
       const pending = await tx.stockRecipeVersion.findFirst({ where: { recipeId, status: 'PENDING' }, select: { versionNo: true } });
-      if (pending) throw new ConflictException({ statusCode: 409, code: 'VERSION_PENDING', message: `${pending.versionNo}. sürüm onay bekliyor; önce onaylanmalı ya da reddedilmeli.` });
+      if (pending) throw new ConflictException({ statusCode: 409, code: 'VERSION_PENDING', message: tmsg('{versionNo}. sürüm onay bekliyor; önce onaylanmalı ya da reddedilmeli.', { versionNo: pending.versionNo }) });
       const lines = await this.prepareLines(tx, r.businessId, dto.lines);
       const steps = dto.steps ? await this.prepareSteps(tx, r.businessId, dto.steps) : null;
       const data = await loadRecipeData(tx, r.businessId);
@@ -578,12 +579,12 @@ export class ProductionSetupService {
       // Öneriden sonra ürün arşivlenmiş ya da döngü oluşmuş olabilir: yeniden denetle.
       const cards = await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, name: true, archivedAt: true } });
       const gone = cards.filter((c) => c.archivedAt).map((c) => c.name);
-      if (cards.length !== new Set(lines.map((l) => l.productId)).size || gone.length) throw new BadRequestException(`Sürümdeki ürün arşivlenmiş ya da silinmiş${gone.length ? `: ${gone.join(', ')}` : ''}. Sürümü reddedip yenisini önerin.`);
+      if (cards.length !== new Set(lines.map((l) => l.productId)).size || gone.length) throw new BadRequestException(tmsg('Sürümdeki ürün arşivlenmiş ya da silinmiş{liste}. Sürümü reddedip yenisini önerin.', { liste: gone.length ? `: ${gone.join(', ')}` : '' }));
       const data0 = await loadRecipeData(tx, r.businessId);
       // Maliyeti belirgin artıran sürüm gerekçesiz onaylanmaz.
       const preview = this.versionCost(data0, r.stockProductId!, { yieldQuantity: v.yieldQuantity, lines });
       if (preview.noteRequired && !clean(dto.note)) {
-        throw new BadRequestException({ statusCode: 400, code: 'COST_NOTE_REQUIRED', message: `Bu sürüm birim maliyeti %${preview.pct} artırıyor (eşik %${COST_NOTE_PCT}); onaylamak için karar notu yazın.`, cost: preview });
+        throw new BadRequestException({ statusCode: 400, code: 'COST_NOTE_REQUIRED', message: tmsg('Bu sürüm birim maliyeti %{pct} artırıyor (eşik %{sayi}); onaylamak için karar notu yazın.', { pct: preview.pct, sayi: COST_NOTE_PCT }), cost: preview });
       }
       data0.semiByProduct.delete(r.stockProductId!);
       if (createsCycle(r.stockProductId!, lines.map((l) => l.productId), data0.semiByProduct)) throw new BadRequestException('Bu sürüm onaylanırsa reçetede döngü oluşur; reddedin.');
@@ -736,7 +737,7 @@ export class ProductionSetupService {
       await coveredBranch(tx, access, row.branchId, ['PRODUCTION_MANAGE']);
       if (dto.archived) {
         const open = await tx.productionWorkOrder.count({ where: { lineId: id, status: { in: ['PLANNED', 'IN_PROGRESS', 'PAUSED'] } } });
-        if (open) throw new ConflictException(`Bu hatta ${open} açık iş emri var; önce tamamlayın ya da iptal edin.`);
+        if (open) throw new ConflictException(tmsg('Bu hatta {open} açık iş emri var; önce tamamlayın ya da iptal edin.', { open }));
       }
       if (!!row.archivedAt !== dto.archived) {
         await tx.productionLine.update({ where: { id }, data: { archivedAt: dto.archived ? new Date() : null } });

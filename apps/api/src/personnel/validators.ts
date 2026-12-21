@@ -1,6 +1,7 @@
 /**
  * Özlük alanlarının doğrulanması ve türetilen değerler (saf mantık).
  */
+import { tmsg } from '../i18n/msg';
 
 /** T.C. kimlik numarası: 11 hane, ilk hane 0 olamaz, son iki hane denetim hanesi. */
 export function isValidTckn(value: string): boolean {
@@ -41,9 +42,9 @@ export function isValidIban(value: string): boolean {
 export function nationalIdError(value: string, nationality?: string | null): string | null {
   const v = value.trim();
   if (!nationality || nationality === 'TR') {
-    if (/^\d{11}$/.test(v) || nationality === 'TR') return isValidTckn(v) ? null : 'T.C. kimlik numarası geçersiz.';
+    if (/^\d{11}$/.test(v) || nationality === 'TR') return isValidTckn(v) ? null : tmsg('T.C. kimlik numarası geçersiz.');
   }
-  return /^[A-Za-z0-9]{5,20}$/.test(v) ? null : 'Kimlik numarası 5-20 karakter harf ve rakamdan oluşmalı.';
+  return /^[A-Za-z0-9]{5,20}$/.test(v) ? null : tmsg('Kimlik numarası 5-20 karakter harf ve rakamdan oluşmalı.');
 }
 
 export const isoDay = (d: Date) => d.toISOString().slice(0, 10);

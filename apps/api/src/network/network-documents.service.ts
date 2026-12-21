@@ -23,6 +23,9 @@ import { detectDocumentFile, maxPersonnelFileBytes, UploadedFile } from '../pers
 import { uploadRoot } from '../workforce/task-photo-storage';
 import { BranchDocumentDto, DocumentQueryDto, UpdateBranchDocumentDto } from './network.dto';
 import { compliance, dayDate, documentStatus, DOCUMENT_KINDS, isoDay, isRealDay, kindOf, todayIn } from './network.logic';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const VIEW = 'BRANCH_VIEW';
 const EDIT = 'BRANCH_UPDATE';
@@ -223,7 +226,7 @@ export class NetworkDocumentsService {
 
   async setFile(access: Access, id: string, file: UploadedFile | undefined, now = new Date()) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Dosya seçin.');
-    if (file.size > maxPersonnelFileBytes()) throw new BadRequestException(`Dosya en fazla ${Math.round(maxPersonnelFileBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPersonnelFileBytes()) throw new BadRequestException(tmsg('Dosya en fazla {mb} MB olabilir.', { mb: Math.round(maxPersonnelFileBytes() / 1024 / 1024) }));
     const kind = detectDocumentFile(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'FILE_TYPE', message: 'Yalnızca PDF ya da JPEG, PNG, WebP görsel yüklenebilir.' });
     let key: string | null = null;
@@ -292,11 +295,17 @@ export class NetworkDocumentsService {
           if (already && isoDay(already) === expiresOn) continue;
           accesses ??= await memberAccesses(tx, accountId);
           const recipients = accesses.filter((a) => a.coversBranch(EDIT, b)).map((a) => a.membershipId);
-          const when = stage === 'EXPIRED' ? 'süresi doldu' : st.daysLeft === 0 ? 'süresi bugün doluyor' : `süresi ${st.daysLeft} gün sonra doluyor`;
-          sent += await this.notifications.notify(tx, accountId, {
+          const vars = { sube: b.name, belge: d.title };
+          const daysLeft = st.daysLeft;
+          sent += await notifyLocalized(this.notifications, tx, accountId, {
             kind: stage === 'EXPIRED' ? 'BRANCH_DOCUMENT_EXPIRED' : 'BRANCH_DOCUMENT_EXPIRING',
-            title: `${b.name}: ${d.title} belgesinin ${when}`,
-            body: `Bitiş tarihi: ${expiresOn.split('-').reverse().join('.')}`,
+            title: (l) =>
+              stage === 'EXPIRED'
+                ? t(l, '{sube}: {belge} belgesinin süresi doldu', vars)
+                : daysLeft === 0
+                  ? t(l, '{sube}: {belge} belgesinin süresi bugün doluyor', vars)
+                  : t(l, '{sube}: {belge} belgesinin süresi {gun} gün sonra doluyor', { ...vars, gun: daysLeft }),
+            body: (l) => t(l, 'Bitiş tarihi: {tarih}', { tarih: expiresOn.split('-').reverse().join('.') }),
             entityType: 'BRANCH',
             entityId: b.id,
             branchId: b.id,

@@ -23,6 +23,8 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
 import type { DifferenceQueryDto } from './stock-shipping.dto';
 import type { UploadedPhoto } from './stock-wastes.service';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const MAX_PHOTOS = 20;
@@ -42,7 +44,7 @@ export class StockShippingService {
   async addPhoto(access: Access, transferId: string, lineId: string | undefined, file: UploadedPhoto | undefined) {
     requireAny(access, ['STOCK_TRANSFER']);
     if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
-    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb: Math.round(maxPhotoBytes() / 1024 / 1024) }));
     const kind = detectImage(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.' });
     const photoId = randomUUID();
@@ -55,7 +57,7 @@ export class StockShippingService {
         await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
         if (t.status !== 'RECEIVED') throw new ConflictException('Fark fotoğrafı yalnız teslim alınmış transfere eklenir.');
         if (lineId && !(await tx.stockTransferLine.findFirst({ where: { id: lineId, transferId }, select: { id: true } }))) throw new BadRequestException('Satır bu transfere ait değil.');
-        if ((await tx.stockTransferPhoto.count({ where: { transferId } })) >= MAX_PHOTOS) throw new ConflictException(`Bir transfere en çok ${MAX_PHOTOS} fotoğraf eklenir.`);
+        if ((await tx.stockTransferPhoto.count({ where: { transferId } })) >= MAX_PHOTOS) throw new ConflictException(tmsg('Bir transfere en çok {sayi} fotoğraf eklenir.', { sayi: MAX_PHOTOS }));
         const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
         const row = await tx.stockTransferPhoto.create({
           data: { id: photoId, accountId: access.accountId, transferId, lineId: lineId ?? null, photoKey: key, photoMime: kind.mime, photoSize: file.size, createdById: access.userId, createdByName: me?.user.fullName ?? '' },
@@ -196,29 +198,29 @@ export class StockShippingService {
     });
   }
 
-  async exportDifferences(access: Access, q: DifferenceQueryDto): Promise<ExportFile> {
+  async exportDifferences(access: Access, q: DifferenceQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, READERS);
     const { items, range } = await this.db.run(access, (tx) => this.rows(tx, access, q, 5000));
     type Row = (typeof items)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (r) => r.transferDate },
-      { header: 'Belge no', value: (r) => r.documentNo },
-      { header: 'Kaynak', value: (r) => r.source },
-      { header: 'Hedef', value: (r) => r.target },
-      { header: 'Stok kodu', value: (r) => r.productCode },
-      { header: 'Ürün', value: (r) => r.productName },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Gönderilen', value: (r) => r.sent },
-      { header: 'Sayılan', value: (r) => r.received },
-      { header: 'Hasarlı', value: (r) => r.damaged },
-      { header: 'Fark', value: (r) => r.difference },
-      { header: 'Neden', value: (r) => r.reasonLabel },
-      { header: 'Açıklama', value: (r) => r.note ?? '' },
-      { header: 'Eksiğin akıbeti', value: (r) => r.shortageActionLabel },
-      { header: 'Kayıp değeri (TL)', value: (r) => tl(r.lossAmount) },
-      { header: 'Fotoğraf', value: (r) => r.photoCount },
-      { header: 'Teslim alan', value: (r) => r.receivedByName ?? '' },
+      { header: t(lang, 'Tarih'), value: (r) => r.transferDate },
+      { header: t(lang, 'Belge no'), value: (r) => r.documentNo },
+      { header: t(lang, 'Kaynak'), value: (r) => r.source },
+      { header: t(lang, 'Hedef'), value: (r) => r.target },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
+      { header: t(lang, 'Ürün'), value: (r) => r.productName },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Gönderilen'), value: (r) => r.sent },
+      { header: t(lang, 'Sayılan'), value: (r) => r.received },
+      { header: t(lang, 'Hasarlı'), value: (r) => r.damaged },
+      { header: t(lang, 'Fark'), value: (r) => r.difference },
+      { header: t(lang, 'Neden'), value: (r) => (r.reasonLabel ? t(lang, r.reasonLabel) : r.reasonLabel) },
+      { header: t(lang, 'Açıklama'), value: (r) => r.note ?? '' },
+      { header: t(lang, 'Eksiğin akıbeti'), value: (r) => (r.shortageActionLabel ? t(lang, r.shortageActionLabel) : r.shortageActionLabel) },
+      { header: t(lang, 'Kayıp değeri (TL)'), value: (r) => tl(r.lossAmount) },
+      { header: t(lang, 'Fotoğraf'), value: (r) => r.photoCount },
+      { header: t(lang, 'Teslim alan'), value: (r) => r.receivedByName ?? '' },
     ];
-    return exportFile(`transfer-farklari-${range.fromDay}_${range.toDay}`, 'Transfer farkları', q.format, columns, items, { from: range.fromDay, to: range.toDay });
+    return exportFile(`transfer-farklari-${range.fromDay}_${range.toDay}`, 'Transfer farkları', q.format, columns, items, { from: range.fromDay, to: range.toDay }, lang);
   }
 }

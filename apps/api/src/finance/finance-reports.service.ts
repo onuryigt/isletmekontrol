@@ -35,6 +35,7 @@ import {
 import { businessToday, coveredBranch, dayKey, dbDate, expenseDays, FinBranch, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
+import { t, type Lang } from '../i18n/dictionary';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const CLOSING_STATUS_LABEL: Record<string, string> = { NOT_ENTERED: 'Girilmedi', DRAFT: 'Taslak', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı', REOPENED: 'Yeniden açıldı' };
@@ -237,7 +238,7 @@ export class FinanceReportsService {
     });
   }
 
-  async dailyExport(access: Access, q: RangeQueryDto): Promise<ExportFile> {
+  async dailyExport(access: Access, q: RangeQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['FINANCE_VIEW']);
     const { rows, range, wasteEnabled } = await this.db.run(access, async (tx) => {
       const { branches, range, cell, wasteEnabled } = await this.dailyData(tx, access, q);
@@ -246,23 +247,23 @@ export class FinanceReportsService {
     });
     type R = (typeof rows)[number];
     const columns: CsvColumn<R>[] = [
-      { header: 'Tarih', value: (r) => r.date },
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Ciro (TL)', value: (r) => (r.revenue === null ? null : r.revenue / 100) },
-      { header: 'Ciro kaynağı', value: (r) => REVENUE_SOURCE_LABEL[r.revenueSource] },
-      { header: 'Gider (TL)', value: (r) => r.expenses / 100 },
-      { header: 'Kasadan ödenen gider (TL)', value: (r) => r.cashExpenses / 100 },
-      { header: 'Ciro - gider (TL)', value: (r) => r.net / 100 },
-      { header: 'Kasa kapanışı', value: (r) => CLOSING_STATUS_LABEL[r.closingStatus] },
-      { header: 'Kasa farkı (TL)', value: (r) => (r.diff === null ? null : r.diff / 100) },
+      { header: t(lang, 'Tarih'), value: (r) => r.date },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Ciro (TL)'), value: (r) => (r.revenue === null ? null : r.revenue / 100) },
+      { header: t(lang, 'Ciro kaynağı'), value: (r) => REVENUE_SOURCE_LABEL[r.revenueSource] },
+      { header: t(lang, 'Gider (TL)'), value: (r) => r.expenses / 100 },
+      { header: t(lang, 'Kasadan ödenen gider (TL)'), value: (r) => r.cashExpenses / 100 },
+      { header: t(lang, 'Ciro - gider (TL)'), value: (r) => r.net / 100 },
+      { header: t(lang, 'Kasa kapanışı'), value: (r) => CLOSING_STATUS_LABEL[r.closingStatus] },
+      { header: t(lang, 'Kasa farkı (TL)'), value: (r) => (r.diff === null ? null : r.diff / 100) },
       ...(wasteEnabled
         ? ([
-            { header: 'Fire maliyeti (TL)', value: (r) => (r.wasteCost ?? 0) / 100 },
-            { header: 'Zayi kaydı', value: (r) => r.wasteCount },
+            { header: t(lang, 'Fire maliyeti (TL)'), value: (r) => (r.wasteCost ?? 0) / 100 },
+            { header: t(lang, 'Zayi kaydı'), value: (r) => r.wasteCount },
           ] as CsvColumn<R>[])
         : []),
     ];
-    return exportFile(q.format, `gunluk-ozet-${range.from}_${range.to}`, 'Günlük özet', columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
+    return exportFile(q.format, `gunluk-ozet-${range.from}_${range.to}`, t(lang, 'Günlük özet'), columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
   }
 
   /** Bir şube-günün dökümü: ciro (kalem kalem), giderler, diğer ödemeler, kapanış. */
@@ -636,23 +637,23 @@ export class FinanceReportsService {
     });
   }
 
-  async closingExpensesExport(access: Access, q: RangeQueryDto): Promise<ExportFile> {
+  async closingExpensesExport(access: Access, q: RangeQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['FINANCE_VIEW']);
     const { range, items } = await this.db.run(access, (tx) => this.closingExpenseRows(tx, access, q));
     type R = (typeof items)[number];
     const columns: CsvColumn<R>[] = [
-      { header: 'Tarih', value: (r) => r.businessDate },
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Kategori', value: (r) => r.categoryName },
-      { header: 'Açıklama', value: (r) => r.description },
-      { header: 'Tedarikçi', value: (r) => r.supplierName },
-      { header: 'Tutar (TL)', value: (r) => r.amount / 100 },
-      { header: 'Giren', value: (r) => r.createdByName },
-      { header: 'Kasa kapanışı', value: (r) => r.closingStatusLabel },
-      { header: 'Günün kasa farkı (TL)', value: (r) => (r.dayDiff === null ? '' : r.dayDiff / 100) },
+      { header: t(lang, 'Tarih'), value: (r) => r.businessDate },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Kategori'), value: (r) => r.categoryName },
+      { header: t(lang, 'Açıklama'), value: (r) => r.description },
+      { header: t(lang, 'Tedarikçi'), value: (r) => r.supplierName },
+      { header: t(lang, 'Tutar (TL)'), value: (r) => r.amount / 100 },
+      { header: t(lang, 'Giren'), value: (r) => r.createdByName },
+      { header: t(lang, 'Kasa kapanışı'), value: (r) => r.closingStatusLabel },
+      { header: t(lang, 'Günün kasa farkı (TL)'), value: (r) => (r.dayDiff === null ? '' : r.dayDiff / 100) },
     ];
     const rows = [...items].reverse();
-    return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, 'Kasa giderleri', columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
+    return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, t(lang, 'Kasa giderleri'), columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
   }
 
   // -------------------------------------------------------------------------
@@ -801,20 +802,20 @@ export class FinanceReportsService {
     return this.profitData(access, q);
   }
 
-  async profitExport(access: Access, q: ReportQueryDto): Promise<ExportFile> {
+  async profitExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const r = await this.profitData(access, q);
     type R = (typeof r.rows)[number];
     const columns: CsvColumn<R>[] = [
-      { header: 'Dönem', value: (x) => x.label },
-      { header: 'Ciro (TL)', value: (x) => x.revenue / 100 },
-      { header: 'Giderler (TL)', value: (x) => x.expenses / 100 },
-      { header: 'Sabit maliyetler (TL)', value: (x) => x.fixedCosts / 100 },
-      { header: 'Personel maliyeti (TL)', value: (x) => (x.staffCost === null ? null : x.staffCost / 100) },
-      { header: 'Diğer ödemeler (TL)', value: (x) => x.otherPayments / 100 },
-      { header: 'Diğer tahsilatlar (TL)', value: (x) => x.otherCollections / 100 },
-      { header: 'Tahmini kâr (TL)', value: (x) => x.profit / 100 },
-      { header: 'Kâr oranı (%)', value: (x) => x.marginPct },
+      { header: t(lang, 'Dönem'), value: (x) => x.label },
+      { header: t(lang, 'Ciro (TL)'), value: (x) => x.revenue / 100 },
+      { header: t(lang, 'Giderler (TL)'), value: (x) => x.expenses / 100 },
+      { header: t(lang, 'Sabit maliyetler (TL)'), value: (x) => x.fixedCosts / 100 },
+      { header: t(lang, 'Personel maliyeti (TL)'), value: (x) => (x.staffCost === null ? null : x.staffCost / 100) },
+      { header: t(lang, 'Diğer ödemeler (TL)'), value: (x) => x.otherPayments / 100 },
+      { header: t(lang, 'Diğer tahsilatlar (TL)'), value: (x) => x.otherCollections / 100 },
+      { header: t(lang, 'Tahmini kâr (TL)'), value: (x) => x.profit / 100 },
+      { header: t(lang, 'Kâr oranı (%)'), value: (x) => x.marginPct },
     ];
-    return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, 'Tahmini kâr', columns, r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
+    return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), columns, r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 }

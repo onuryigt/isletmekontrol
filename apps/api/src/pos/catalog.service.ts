@@ -40,6 +40,7 @@ import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 
@@ -56,7 +57,6 @@ export function marginBp(price: number, taxRateBp: number, cost: number | null):
   return Math.round(((net - cost) / net) * 10_000);
 }
 
-const dupMessage = (field: string) => `Bu ${field} katalogda başka bir üründe kullanılıyor.`;
 
 const badCategory = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_CATEGORY_INVALID', message });
 
@@ -107,8 +107,8 @@ function categoryWindowInput(from: string | null | undefined, to: string | null 
   if (from === undefined && to === undefined) return {};
   const f = from === undefined ? (current?.visibleFrom ?? null) : from;
   const t = to === undefined ? (current?.visibleTo ?? null) : to;
-  if (!f !== !t) throw badCategory('Görünme saatinin başlangıcını ve bitişini birlikte girin.');
-  if (f && f === t) throw badCategory('Görünme saatinin başlangıcı ve bitişi aynı olamaz.');
+  if (!f !== !t) throw badCategory(tmsg('Görünme saatinin başlangıcını ve bitişini birlikte girin.'));
+  if (f && f === t) throw badCategory(tmsg('Görünme saatinin başlangıcı ve bitişi aynı olamaz.'));
   return { visibleFrom: f, visibleTo: t };
 }
 const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit'];
@@ -378,7 +378,7 @@ export class PosCatalogService {
     const not = exceptId ? { id: { not: exceptId } } : {};
     if (f.code) {
       const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, code: { equals: f.code, mode: 'insensitive' }, ...not }, select: { name: true } });
-      if (hit) throw new BadRequestException(`${dupMessage('kod')} (${hit.name})`);
+      if (hit) throw new BadRequestException(tmsg('Bu kod katalogda başka bir üründe kullanılıyor. ({name})', { name: hit.name }));
     }
     // POS-1b: asıl ve ek barkodlar, porsiyon barkodlarıyla birlikte işletmede tekil (409 BARCODE_TAKEN).
     const codes = [...(f.barcode ? [f.barcode] : []), ...(f.barcodes ?? [])];
@@ -393,9 +393,9 @@ export class PosCatalogService {
    */
   private async checkParent(tx: Tx, businessId: string, selfId: string | null, parentId: string | null | undefined) {
     if (!parentId) return;
-    if (parentId === selfId) throw badCategory('Kategori kendisinin alt kategorisi olamaz.');
+    if (parentId === selfId) throw badCategory(tmsg('Kategori kendisinin alt kategorisi olamaz.'));
     const p = await tx.posMenuCategory.findUnique({ where: { id: parentId }, select: { businessId: true, archivedAt: true } });
-    if (!p || p.businessId !== businessId || p.archivedAt) throw badCategory('Üst kategori bulunamadı.');
+    if (!p || p.businessId !== businessId || p.archivedAt) throw badCategory(tmsg('Üst kategori bulunamadı.'));
     const all = await tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, parentId: true, name: true } });
     const err = moveError(all, selfId, parentId);
     if (err) throw badCategory(err);
@@ -453,11 +453,11 @@ export class PosCatalogService {
       if (dto.parentId !== undefined) await this.checkParent(tx, c.businessId, id, dto.parentId);
       if (dto.archived === true && !c.archivedAt) {
         const kids = await tx.posMenuCategory.count({ where: { parentId: id, archivedAt: null } });
-        if (kids) throw badCategory('Bu kategorinin açık alt kategorileri var; önce onları taşıyın ya da arşivleyin.');
+        if (kids) throw badCategory(tmsg('Bu kategorinin açık alt kategorileri var; önce onları taşıyın ya da arşivleyin.'));
       }
       if (dto.archived === false && c.archivedAt && c.parentId) {
         const p = await tx.posMenuCategory.findUnique({ where: { id: c.parentId }, select: { archivedAt: true } });
-        if (p?.archivedAt) throw badCategory('Üst kategorisi arşivde; önce üst kategoriyi geri alın.');
+        if (p?.archivedAt) throw badCategory(tmsg('Üst kategorisi arşivde; önce üst kategoriyi geri alın.'));
       }
       const row = await tx.posMenuCategory.update({
         where: { id },
@@ -525,7 +525,7 @@ export class PosCatalogService {
       await this.business(tx, access, dto.businessId);
       await this.checkRefs(tx, dto.businessId, dto);
       await checkTaxGroup(tx, { accountId: access.accountId, businessId: dto.businessId }, dto.fiscalTaxGroupId);
-      if (dto.menuCategoryId === null) throw badCategory('Ürün kategorisini seçin.');
+      if (dto.menuCategoryId === null) throw badCategory(tmsg('Ürün kategorisini seçin.'));
       const extraCodes = cleanBarcodes(dto.barcodes);
       await this.checkUnique(tx, dto.businessId, null, { ...dto, barcodes: extraCodes });
       if (dto.kind === 'SET' && dto.saleUnit === 'LODGING') throw new BadRequestException('Menü ürünü konaklama olamaz.');
@@ -540,7 +540,7 @@ export class PosCatalogService {
           statusCode: 400,
           code: clash.archivedAt ? 'POS_ITEM_ARCHIVED_EXISTS' : 'POS_ITEM_EXISTS',
           itemId: clash.id,
-          message: clash.archivedAt ? `"${clash.name}" arşivde duruyor. Yeni ürün açmak yerine arşivden geri alın (satış geçmişi korunur).` : `"${clash.name}" zaten katalogda. Ad ya da kodu değiştirin.`,
+          message: clash.archivedAt ? tmsg('"{name}" arşivde duruyor. Yeni ürün açmak yerine arşivden geri alın (satış geçmişi korunur).', { name: clash.name }) : tmsg('"{name}" zaten katalogda. Ad ya da kodu değiştirin.', { name: clash.name }),
         });
       }
       let productCategoryId = dto.productCategoryId ?? null;
@@ -599,7 +599,7 @@ export class PosCatalogService {
       if (item.fiscalTaxGroupId && dto.fiscalTaxGroupId === undefined && dto.taxRateBp !== undefined && dto.taxRateBp !== item.taxRateBp) {
         throw new BadRequestException('Önce KDV grubu bağlantısını kaldırın.');
       }
-      if (dto.menuCategoryId === null && item.menuCategoryId) throw badCategory('Ürün kategorisini seçin.');
+      if (dto.menuCategoryId === null && item.menuCategoryId) throw badCategory(tmsg('Ürün kategorisini seçin.'));
       const restoring = dto.archived === false && !!item.archivedAt;
       const extraCodes = dto.barcodes !== undefined ? cleanBarcodes(dto.barcodes) : restoring || dto.barcode !== undefined ? (await tx.posMenuItemBarcode.findMany({ where: { itemId: id }, select: { barcode: true } })).map((b) => b.barcode) : undefined;
       await this.checkUnique(tx, item.businessId, id, {
@@ -614,7 +614,7 @@ export class PosCatalogService {
       if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       if (dto.productKey && dto.productKey !== item.productKey) {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
-        if (clash) throw new BadRequestException(`Bu ürün anahtarı "${clash.name}" ürününde kullanılıyor.`);
+        if (clash) throw new BadRequestException(tmsg('Bu ürün anahtarı "{name}" ürününde kullanılıyor.', { name: clash.name }));
       }
       if (dto.kind && dto.kind !== item.kind) await this.changeKind(tx, item.id, dto.kind);
       const name = await actorName(tx, access);
@@ -704,7 +704,7 @@ export class PosCatalogService {
   private async changeKind(tx: Tx, itemId: string, kind: 'ITEM' | 'SET') {
     if (kind === 'SET') {
       const used = await tx.posSetMenuSlotItem.findFirst({ where: { menuItemId: itemId }, select: { slot: { select: { name: true } } } });
-      if (used) throw new BadRequestException(`Bu ürün "${used.slot.name}" menü bölümünde bileşen; menünün içine menü konamaz. Önce bölümden çıkarın.`);
+      if (used) throw new BadRequestException(tmsg('Bu ürün "{name}" menü bölümünde bileşen; menünün içine menü konamaz. Önce bölümden çıkarın.', { name: used.slot.name }));
       await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
     } else {
       await tx.posSetMenuItemSlot.deleteMany({ where: { setItemId: itemId } });

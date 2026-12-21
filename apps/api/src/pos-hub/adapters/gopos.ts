@@ -9,6 +9,7 @@ import { normalizeMobile } from '../../sales/customer-ref';
 import { NormalizedSale, orderTypeOf, paymentMethodOf } from '../../sales/normalized';
 import { secretHint } from '../secret';
 import { AdapterError, Json, PullAdapter, PullContext } from './types';
+import { tmsg } from '../../i18n/msg';
 
 interface Config { startDate: string; endDate: string; storeGoId: string }
 interface Secret { apiKey: string }
@@ -19,7 +20,7 @@ const paymentTypes = 'paymenttype.getall';
 const taxes = 'tax.get-all';
 const required = [orders, paymentTypes, taxes];
 
-function invalid(message = 'GoPOS satış alanları doğrulanamadı. Anonim bir örnekle alan eşlemesini kontrol edin.'): never {
+function invalid(message = tmsg('GoPOS satış alanları doğrulanamadı. Anonim bir örnekle alan eşlemesini kontrol edin.')): never {
   throw new AdapterError(message, 'BAD_RESPONSE');
 }
 
@@ -46,7 +47,7 @@ function id(v: unknown) {
 function day(v: unknown) {
   const value = text(v);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || addDays(value, 0) !== value)
-    throw new AdapterError('GoPOS tarihi YYYY-AA-GG biçiminde olmalı.', 'CONFIG');
+    throw new AdapterError(tmsg('GoPOS tarihi YYYY-AA-GG biçiminde olmalı.'), 'CONFIG');
   return value;
 }
 
@@ -77,7 +78,7 @@ function children(input: unknown, key: string, order: string, store: string) {
     const ref = child[key] ?? child.id;
     if (ref == null) continue;
     const value = id(ref);
-    if (seen.has(value)) invalid('GoPOS aynı satır veya ödeme kimliğini yineledi. Gün aktarılmadı.');
+    if (seen.has(value)) invalid(tmsg('GoPOS aynı satır veya ödeme kimliğini yineledi. Gün aktarılmadı.'));
     seen.add(value);
   }
   return result;
@@ -86,7 +87,7 @@ function children(input: unknown, key: string, order: string, store: string) {
 function checkComplete(data: Json) {
   if (data.hasMore === true || data.truncated === true || data.partial === true ||
       (data.nextCursor != null && data.nextCursor !== '')) {
-    invalid('GoPOS eksik veya sayfalanmış sonuç döndürdü. Gün aktarılmadı.');
+    invalid(tmsg('GoPOS eksik veya sayfalanmış sonuç döndürdü. Gün aktarılmadı.'));
   }
 }
 
@@ -99,17 +100,17 @@ async function read(ctx: Context, body: unknown[]): Promise<Json> {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new AdapterError('GoPOS Veri API bağlantısı kurulamadı.', 'NETWORK');
+    throw new AdapterError(tmsg('GoPOS Veri API bağlantısı kurulamadı.'), 'NETWORK');
   }
-  if ([401, 403].includes(res.status)) throw new AdapterError('GoPOS şube anahtarını kontrol edin.', 'AUTH');
-  if (res.status === 402) throw new AdapterError('GoPOS API Entegrasyon modülü etkin değil.', 'PACKAGE');
-  if (res.status === 429) throw new AdapterError('GoPOS istek sınırına ulaşıldı.', 'RATE_LIMIT', 60);
-  if (!res.ok) throw new AdapterError('GoPOS Veri API isteği başarısız.', res.status >= 500 ? 'NETWORK' : 'BAD_RESPONSE');
-  if (res.status === 206) invalid('GoPOS kısmi yanıt döndürdü. Gün aktarılmadı.');
+  if ([401, 403].includes(res.status)) throw new AdapterError(tmsg('GoPOS şube anahtarını kontrol edin.'), 'AUTH');
+  if (res.status === 402) throw new AdapterError(tmsg('GoPOS API Entegrasyon modülü etkin değil.'), 'PACKAGE');
+  if (res.status === 429) throw new AdapterError(tmsg('GoPOS istek sınırına ulaşıldı.'), 'RATE_LIMIT', 60);
+  if (!res.ok) throw new AdapterError(tmsg('GoPOS Veri API isteği başarısız.'), res.status >= 500 ? 'NETWORK' : 'BAD_RESPONSE');
+  if (res.status === 206) invalid(tmsg('GoPOS kısmi yanıt döndürdü. Gün aktarılmadı.'));
   const data = object(await res.json().catch(() => invalid()));
   checkComplete(data);
   if (data.success !== true || (data.errors != null && Object.keys(object(data.errors)).length))
-    invalid('GoPOS eksik sonuç döndürdü. Satış, ödeme ve vergi izinlerini kontrol edin.');
+    invalid(tmsg('GoPOS eksik sonuç döndürdü. Satış, ödeme ve vergi izinlerini kontrol edin.'));
   return data;
 }
 
@@ -139,7 +140,7 @@ function sale(row: Json, branchId: string, store: string, methods: Map<string, J
   const total = amount(row);
   const discountTotal = money(row.discountTotal ?? 0);
   const serviceCharge = money(row.serviceCharge ?? 0);
-  if (row.items != null && row.orderItems != null) invalid('GoPOS iki ürün listesi döndürdü. Alan eşlemesini kontrol edin.');
+  if (row.items != null && row.orderItems != null) invalid(tmsg('GoPOS iki ürün listesi döndürdü. Alan eşlemesini kontrol edin.'));
   const items = children(row.items ?? row.orderItems, 'orderItemId', order, store).map(item => {
     const name = text(item.productName ?? item.name);
     const raw = typeof item.quantity === 'number' ? String(item.quantity) : text(item.quantity);
@@ -159,7 +160,7 @@ function sale(row: Json, branchId: string, store: string, methods: Map<string, J
     const milli = BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0'));
     const gross = (BigInt(unitPrice) * milli + 500n) / 1000n;
     if (!cancelled && (gross > 2_147_483_647n || gross !== BigInt(line + discount)))
-      invalid('GoPOS ürün miktarı, birim fiyatı ve satır indirimi toplamla uyuşmuyor. Gün aktarılmadı.');
+      invalid(tmsg('GoPOS ürün miktarı, birim fiyatı ve satır indirimi toplamla uyuşmuyor. Gün aktarılmadı.'));
     return {
       name, quantity, unitPrice, total: line,
       ...(discount ? { discountTotal: discount, grossTotal: line + discount } : {}),
@@ -176,7 +177,7 @@ function sale(row: Json, branchId: string, store: string, methods: Map<string, J
   if (!cancelled && (!items.length ||
     items.reduce((sum, item) => sum + item.total, 0) + serviceCharge - discountTotal !== total ||
     payments.reduce((sum, p) => sum + p.amount, 0) !== total))
-    invalid('GoPOS satırları, indirimler ve tahsilatlar uyuşmuyor. Gün aktarılmadı.');
+    invalid(tmsg('GoPOS satırları, indirimler ve tahsilatlar uyuşmuyor. Gün aktarılmadı.'));
   return {
     branchId, externalId: 'gopos:' + store + ':' + order,
     receiptNo: Number.isSafeInteger(row.receiptNo) ? String(row.receiptNo) : text(row.receiptNo) || null,
@@ -199,13 +200,13 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     const startDate = day(c.startDate);
     const endDate = day(c.endDate);
     const storeGoId = text(c.storeGoId);
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(storeGoId)) throw new AdapterError('GoPOS şube kimliği gerekli.', 'CONFIG');
-    if (endDate && endDate < startDate) throw new AdapterError('Bitiş tarihi başlangıçtan önce olamaz.', 'CONFIG');
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(storeGoId)) throw new AdapterError(tmsg('GoPOS şube kimliği gerekli.'), 'CONFIG');
+    if (endDate && endDate < startDate) throw new AdapterError(tmsg('Bitiş tarihi başlangıçtan önce olamaz.'), 'CONFIG');
     return { startDate, endDate, storeGoId };
   },
   parseSecret(input) {
     const apiKey = text((input as Json | null)?.apiKey);
-    if (!/^[!-~]{16,4096}$/.test(apiKey)) throw new AdapterError('Geçerli bir GoPOS şube anahtarı gerekli.', 'CONFIG');
+    if (!/^[!-~]{16,4096}$/.test(apiKey)) throw new AdapterError(tmsg('Geçerli bir GoPOS şube anahtarı gerekli.'), 'CONFIG');
     return { apiKey };
   },
   secretHint: secret => secretHint(secret.apiKey),
@@ -213,7 +214,7 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
   async test(ctx) {
     const names = rows((await read(ctx, [])).catalog).map(entry => text(entry.name));
     const missing = required.filter(key => !names.includes(key));
-    if (missing.length) throw new AdapterError('GoPOS kataloğunda eksik izinler var — ' + missing.join(', '), 'PACKAGE');
+    if (missing.length) throw new AdapterError(tmsg('GoPOS kataloğunda eksik izinler var — {izinler}', { izinler: missing.join(', ') }), 'PACKAGE');
     const sample = await goposAdapter.pull({ ...ctx, state: null });
     const completed = sample.sales.filter(s => s.status !== 'CANCELLED');
     const returns = completed.filter(s => s.type === 'RETURN');
@@ -238,17 +239,17 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     // Older cursors were written with local midnight boundaries. Do not silently
     // resume at a different hour: that would duplicate or skip overnight receipts.
     if (ctx.state && ((ctx.state.dayShift ?? 0) !== dayShift || (ctx.state.timeZone ?? timeZone) !== timeZone))
-      throw new AdapterError('Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.', 'CONFIG');
+      throw new AdapterError(tmsg('Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.'), 'CONFIG');
     if (zonedInstant(addDays(endDate, 1), dayShift, timeZone) > ctx.now)
-      throw new AdapterError('Yalnızca kapanmış iş günlerini seçin.', 'CONFIG');
+      throw new AdapterError(tmsg('Yalnızca kapanmış iş günlerini seçin.'), 'CONFIG');
     if (ctx.state?.storeGoId && ctx.state.storeGoId !== ctx.config.storeGoId)
-      throw new AdapterError('Kayıtlı GoPOS şubesi değiştirilemez.', 'CONFIG');
+      throw new AdapterError(tmsg('Kayıtlı GoPOS şubesi değiştirilemez.'), 'CONFIG');
     const resuming = ctx.state && ['startDate', 'endDate', 'nextDay', 'complete'].some(key => key in ctx.state!);
     const cursor = resuming ? day(ctx.state?.nextDay) : startDate;
     if (resuming && (ctx.state?.startDate !== startDate || ctx.state.endDate !== endDate ||
         ctx.state.storeGoId !== ctx.config.storeGoId || cursor < startDate || cursor > addDays(endDate, 1) ||
         ctx.state.complete !== (cursor > endDate)))
-      throw new AdapterError('GoPOS aktarım günü ile kayıtlı tarih aralığı uyuşmuyor.', 'CONFIG');
+      throw new AdapterError(tmsg('GoPOS aktarım günü ile kayıtlı tarih aralığı uyuşmuyor.'), 'CONFIG');
     if (cursor > endDate)
       return { sales: [], dayCloses: [], state: { ...ctx.state, complete: true }, requests: 0, done: true };
     const next = addDays(cursor, 1);
@@ -260,7 +261,7 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     ]);
     const storeGoId = id(data.storeGoId);
     if (ctx.config.storeGoId !== storeGoId)
-      throw new AdapterError('GoPOS anahtarı başka şubeye ait. Aktarım durduruldu.', 'CONFIG');
+      throw new AdapterError(tmsg('GoPOS anahtarı başka şubeye ait. Aktarım durduruldu.'), 'CONFIG');
     const results = object(data.results);
     checkComplete(results);
     const methods = catalog(results[paymentTypes]);
@@ -281,12 +282,12 @@ export const goposAdapter: PullAdapter<Config, Secret> = {
     const digest = (ids: string[]) => createHash('sha256').update(JSON.stringify(ids.sort())).digest('hex');
     if (ctx.state?.boundaryHash != null &&
         digest(sales.filter(s => +s.soldAt === +start).map(s => s.externalId)) !== ctx.state.boundaryHash)
-      invalid('GoPOS iş günü sınırındaki adisyonlar ertesi günle uyuşmuyor. Gün aktarılmadı.');
+      invalid(tmsg('GoPOS iş günü sınırındaki adisyonlar ertesi günle uyuşmuyor. Gün aktarılmadı.'));
     // Geçmiş aktarımı her günü tek seferde kaydeder. Aynı kaynağın önceki bir
     // günündeki fişi güncellemek eski günün raporundan sessizce düşürürdü.
     for (let i = 0; i < sales.length; i += 1000) {
       if ((await ctx.known(sales.slice(i, i + 1000).map(s => s.externalId))).size)
-        invalid('GoPOS daha önce aktarılan bir adisyon kimliği döndürdü. Önceki kayıt korunuyor.');
+        invalid(tmsg('GoPOS daha önce aktarılan bir adisyon kimliği döndürdü. Önceki kayıt korunuyor.'));
     }
     const complete = cursor === endDate;
     const state = { startDate, endDate, nextDay: next, storeGoId, complete, dayShift, timeZone,

@@ -6,6 +6,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Qu
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
+import { requestLanguage } from '../i18n/language';
 
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
@@ -212,7 +213,7 @@ export class PosPanelTicketsController {
   async report(@CurrentAccess() access: Access, @Param('report') report: string, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
     const { format, ...rest } = q;
     if (format === 'pdf') {
-      const pdf = await this.reports.exportPdf(access, report, rest);
+      const pdf = await this.reports.exportPdf(access, report, rest, await requestLanguage());
       await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: pdf.meta });
       res.setHeader('Content-Type', PDF_MIME);
       res.setHeader('Content-Disposition', `attachment; filename="${pdf.filename}"`);
@@ -221,7 +222,7 @@ export class PosPanelTicketsController {
     }
     if (format !== 'csv' && format !== 'xlsx') return this.reports.run(access, report, rest);
     if (!(PAYMENT_REPORTS as string[]).includes(report)) return this.reports.run(access, report, rest);
-    const file = await this.reports.exportCsv(access, report, rest, format);
+    const file = await this.reports.exportCsv(access, report, rest, format, await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

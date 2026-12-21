@@ -5,6 +5,7 @@
  * (başarısız ödeme ekranını sınamak için).
  */
 import { randomUUID } from 'node:crypto';
+import { tmsg } from '../i18n/msg';
 
 export const MOBILE_PAY_PROVIDER = Symbol('MOBILE_PAY_PROVIDER');
 
@@ -17,7 +18,7 @@ export interface MobilePayProvider {
 export class FakeMobilePayProvider implements MobilePayProvider {
   readonly driver = 'FAKE';
   async charge(input: { amount: number }) {
-    if (input.amount % 100 === 13) return { ok: false, error: 'Deneme sağlayıcısı ödemeyi reddetti.' };
+    if (input.amount % 100 === 13) return { ok: false, error: tmsg('Deneme sağlayıcısı ödemeyi reddetti.') };
     return { ok: true, reference: 'fake_' + randomUUID() };
   }
   async refund() {

@@ -18,9 +18,11 @@ import {
   resendWait,
   VERIFICATION_TTL_MINUTES,
 } from './email-verification';
+import { tmsg } from '../i18n/msg';
+import { requestLanguage } from '../i18n/language';
 
-const INVALID_CODE = 'Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.';
-const INVALID_LINK = 'Bağlantı geçersiz veya süresi dolmuş. Uygulamaya girip yeni kod isteyin.';
+const INVALID_CODE = tmsg('Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.');
+const INVALID_LINK = tmsg('Bağlantı geçersiz veya süresi dolmuş. Uygulamaya girip yeni kod isteyin.');
 
 /** Kişinin e-postasını doğrulanmış işaretler (davet ve parola sıfırlama da e-postanın sahibi olduğunu gösterir). */
 export async function markEmailVerified(tx: Tx, userId: string, now = new Date()) {
@@ -68,6 +70,7 @@ export class EmailVerificationService {
    */
   async send(userId: string, opts: { quiet?: boolean; now?: Date } = {}) {
     const now = opts.now ?? new Date();
+    const lang = await requestLanguage();
     const result = await this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, fullName: true, emailVerifiedAt: true } });
       if (user.emailVerifiedAt) return { alreadyVerified: true as const };
@@ -91,7 +94,7 @@ export class EmailVerificationService {
         },
       });
       const link = `${appUrl()}/eposta-dogrula#${buildVerificationToken(row.id, secret)}`;
-      const mail = emailVerificationMail({ name: user.fullName, code, link, minutes: VERIFICATION_TTL_MINUTES });
+      const mail = emailVerificationMail({ name: user.fullName, code, link, minutes: VERIFICATION_TTL_MINUTES }, lang);
       onCommit(() =>
         this.mail.send({ to: user.email, ...mail }).catch((e) => this.logger.error(`Doğrulama e-postası gönderilemedi: ${String(e)}`)),
       );
@@ -107,8 +110,8 @@ export class EmailVerificationService {
           code: 'VERIFICATION_RESEND_LIMIT',
           retryAfterSec: result.wait,
           message: result.wait! <= RESEND_COOLDOWN_SECONDS
-            ? `Yeni kodu ${result.wait} saniye sonra isteyebilirsiniz.`
-            : `Çok fazla kod istendi. ${minutes} dakika sonra yeniden deneyin.`,
+            ? tmsg('Yeni kodu {saniye} saniye sonra isteyebilirsiniz.', { saniye: result.wait })
+            : tmsg('Çok fazla kod istendi. {dakika} dakika sonra yeniden deneyin.', { dakika: minutes }),
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
@@ -150,7 +153,7 @@ export class EmailVerificationService {
         statusCode: 400,
         code: 'VERIFICATION_CODE_INVALID',
         attemptsLeft: outcome.attemptsLeft,
-        message: outcome.attemptsLeft > 0 ? `Kod hatalı. ${outcome.attemptsLeft} deneme hakkınız kaldı.` : INVALID_CODE,
+        message: outcome.attemptsLeft > 0 ? tmsg('Kod hatalı. {kalan} deneme hakkınız kaldı.', { kalan: outcome.attemptsLeft }) : INVALID_CODE,
       });
     }
     return { verified: true };

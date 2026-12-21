@@ -7,6 +7,8 @@
  * gider. Olaya bağlı olanlar (makbuz, ödeme alınamadı) burada değil,
  * olayın olduğu yerde kuyruğa yazılır.
  */
+import { t, type Lang } from '../i18n/dictionary';
+import { MAIL_LOCALE } from '../mail/templates';
 import { effectiveAccountState } from './account-state';
 
 const DAY = 86_400_000;
@@ -141,57 +143,63 @@ export const IN_APP_KIND: Partial<Record<BillingNoticeKindKey, string>> = {
   CARD_EXPIRING: 'BILLING_CARD_EXPIRING',
 };
 
-const dateFmt = (iso: string) =>
-  new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
+const dateFmt = (iso: string, lang: Lang = 'tr') =>
+  new Intl.DateTimeFormat(MAIL_LOCALE[lang] ?? 'tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
 
 /** Zildeki kısa başlık ve metin. */
-export function inAppText(spec: NoticeSpec): { title: string; body: string } | null {
+export function inAppText(spec: NoticeSpec, lang: Lang = 'tr'): { title: string; body: string } | null {
   switch (spec.kind) {
     case 'PAYMENT_FAILED': {
       const d = spec.data as PaymentFailedData;
       return {
-        title: 'Abonelik ödemesi alınamadı',
+        title: t(lang, 'Abonelik ödemesi alınamadı'),
         body: d.accessEndsAt
-          ? `${dateFmt(d.accessEndsAt)} tarihine kadar ödeme alınamazsa hesap salt okunur olur. Kartı değiştirebilir ya da tekrar deneyebilirsiniz.`
-          : 'Kartı değiştirebilir ya da tekrar deneyebilirsiniz.',
+          ? t(lang, '{date} tarihine kadar ödeme alınamazsa hesap salt okunur olur. Kartı değiştirebilir ya da tekrar deneyebilirsiniz.', { date: dateFmt(d.accessEndsAt, lang) })
+          : t(lang, 'Kartı değiştirebilir ya da tekrar deneyebilirsiniz.'),
       };
     }
     case 'TRIAL_ENDING': {
       const d = spec.data as TrialEndingData;
       return {
-        title: `Deneme süreniz ${d.daysLeft} gün içinde bitiyor`,
-        body: `Deneme ${dateFmt(d.trialEndsAt)} tarihinde bitiyor. Kesintisiz kullanmak için abone olabilirsiniz.`,
+        title: t(lang, 'Deneme süreniz {gun} gün içinde bitiyor', { gun: d.daysLeft }),
+        body: t(lang, 'Deneme {date} tarihinde bitiyor. Kesintisiz kullanmak için abone olabilirsiniz.', { date: dateFmt(d.trialEndsAt, lang) }),
       };
     }
     case 'ACCESS_ENDED': {
       const d = spec.data as AccessEndedData;
-      return { title: 'Hesap salt okunur oldu', body: `${accessEndedReason(d.reason)} Verileriniz duruyor; abone olunca hesap yeniden açılır.` };
+      return {
+        title: t(lang, 'Hesap salt okunur oldu'),
+        body: `${accessEndedReason(d.reason, lang)} ${t(lang, 'Verileriniz duruyor; abone olunca hesap yeniden açılır.')}`,
+      };
     }
     case 'CARD_EXPIRING': {
       const d = spec.data as CardExpiringData;
       if (d.final) {
         return {
-          title: 'Kayıtlı kartınızın süresi bu hafta doluyor',
-          body: `Kart ${monthYear(d.expiresAt)} sonunda geçersiz olacak ve henüz değiştirilmedi. Yenileme ödemesi alınamazsa hesap salt okunur olabilir.`,
+          title: t(lang, 'Kayıtlı kartınızın süresi bu hafta doluyor'),
+          body: t(lang, 'Kart {date} sonunda geçersiz olacak ve henüz değiştirilmedi. Yenileme ödemesi alınamazsa hesap salt okunur olabilir.', { date: monthYear(d.expiresAt) }),
         };
       }
-      return { title: 'Kayıtlı kartınızın süresi doluyor', body: `Kartın son kullanma tarihi ${monthYear(d.expiresAt)}. Yenilemenin aksamaması için kartı değiştirebilirsiniz.` };
+      return {
+        title: t(lang, 'Kayıtlı kartınızın süresi doluyor'),
+        body: t(lang, 'Kartın son kullanma tarihi {date}. Yenilemenin aksamaması için kartı değiştirebilirsiniz.', { date: monthYear(d.expiresAt) }),
+      };
     }
     default:
       return null;
   }
 }
 
-export function accessEndedReason(reason: AccessEndedData['reason']): string {
+export function accessEndedReason(reason: AccessEndedData['reason'], lang: Lang = 'tr'): string {
   switch (reason) {
     case 'TRIAL_ENDED':
-      return 'Deneme süreniz bitti.';
+      return t(lang, 'Deneme süreniz bitti.');
     case 'CANCELED':
-      return 'İptal ettiğiniz aboneliğin dönemi bitti.';
+      return t(lang, 'İptal ettiğiniz aboneliğin dönemi bitti.');
     case 'PAYMENT_FAILED':
-      return 'Abonelik ödemesi alınamadı ve ek süre bitti.';
+      return t(lang, 'Abonelik ödemesi alınamadı ve ek süre bitti.');
     default:
-      return 'Abonelik süreniz bitti.';
+      return t(lang, 'Abonelik süreniz bitti.');
   }
 }
 

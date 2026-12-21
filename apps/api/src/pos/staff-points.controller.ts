@@ -11,6 +11,7 @@ import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { PosAccountsService } from './accounts.service';
 import { PosAuthService } from './pos-auth.service';
 import { PosStaffAccountReportsService, reportFile, StaffAccountReport } from './pos5-reports.service';
+import { requestLanguage } from '../i18n/language';
 import { AuditService } from '../audit/audit.service';
 import {
   ApplyCategoryDto,
@@ -206,7 +207,7 @@ export class PosStaffAccountReportsController {
 
   private async out(access: Access, report: StaffAccountReport, q: PaymentReportQueryDto, res: Response, data: unknown) {
     if (!q.format) return data;
-    const file = reportFile(report, data, q.format, { businessId: q.businessId, from: q.from ?? null, to: q.to ?? null });
+    const file = reportFile(report, data, q.format, { businessId: q.businessId, from: q.from ?? null, to: q.to ?? null }, await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

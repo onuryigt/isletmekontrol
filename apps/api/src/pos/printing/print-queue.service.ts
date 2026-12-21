@@ -41,6 +41,7 @@ import { errorText, isReprint, maxWaitMs, type FailContext, type JobState, type 
 import { DEFAULT_PRINT_SETTINGS } from './print-settings';
 import type { EnqueueInput, PrintDocument, PrintJobStatus } from './print-types';
 import { PosReceiptsService } from './receipts.service';
+import { tmsg } from '../../i18n/msg';
 
 export interface TicketPrintSummary {
   pending: number;
@@ -965,7 +966,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
       else ev = { type: 'CANCEL', at: now };
       const t = transition(toState(job), ev);
       if (!t.changed) {
-        const msg = job.status === 'PRINTED' ? 'İş zaten basıldı.' : job.status === 'CANCELLED' ? 'İş iptal edilmiş.' : 'İş şu an gönderiliyor; onayı bekleyin.';
+        const msg = job.status === 'PRINTED' ? tmsg('İş zaten basıldı.') : job.status === 'CANCELLED' ? tmsg('İş iptal edilmiş.') : tmsg('İş şu an gönderiliyor; onayı bekleyin.');
         throw new BadRequestException({
           statusCode: 400,
           code: 'POS_PRINT_JOB_STATE',

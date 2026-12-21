@@ -9,6 +9,8 @@
  * - Mola bitince ve zamanlayıcı her çalıştığında günlük toplam hesaplanır;
  *   aşımda çalışana ve onu kapsayan yöneticilere kademeli bildirim gider.
  */
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -120,8 +122,9 @@ export class BreakPolicyService {
     return !!visible && (visible === 'ALL' || visible.includes(businessId));
   }
 
-  private assertBusinessManager(access: Access, businessId: string, what: string) {
-    if (!access.coversBusiness('BUSINESS_UPDATE', businessId)) throw new ForbiddenException(`Bu işletmenin ${what} düzenleme yetkiniz yok.`);
+  /** `message`: yetki yoksa verilecek ileti. */
+  private assertBusinessManager(access: Access, businessId: string, message: string) {
+    if (!access.coversBusiness('BUSINESS_UPDATE', businessId)) throw new ForbiddenException(message);
   }
 
   private async loadBusiness(tx: Tx, businessId: string) {
@@ -154,20 +157,20 @@ export class BreakPolicyService {
       throw new ConflictException({
         statusCode: 409,
         code: 'BREAK_RULE_OVERLAP',
-        message: `Bu aralık başka bir kuralla çakışıyor (${ruleView(hit).rangeLabel}). Aralıklar üst üste binemez.`,
+        message: tmsg('Bu aralık başka bir kuralla çakışıyor ({aralik}). Aralıklar üst üste binemez.', { aralik: ruleView(hit).rangeLabel }),
       });
     }
     return others.length;
   }
 
   async createRule(access: Access, dto: RuleInput) {
-    this.assertBusinessManager(access, dto.businessId, 'mola kurallarını');
+    this.assertBusinessManager(access, dto.businessId, tmsg('Bu işletmenin mola kurallarını düzenleme yetkiniz yok.'));
     this.validateRule(dto);
     return this.db.run(access, async (tx) => {
       await this.loadBusiness(tx, dto.businessId);
       const range = { minShiftMinutes: dto.minShiftMinutes, maxShiftMinutes: dto.maxShiftMinutes ?? null };
       const count = await this.assertNoRuleOverlap(tx, dto.businessId, range);
-      if (count >= MAX_ENTITLEMENT_RULES) throw new BadRequestException(`Bir işletmede en fazla ${MAX_ENTITLEMENT_RULES} mola kuralı olabilir.`);
+      if (count >= MAX_ENTITLEMENT_RULES) throw new BadRequestException(tmsg('Bir işletmede en fazla {adet} mola kuralı olabilir.', { adet: MAX_ENTITLEMENT_RULES }));
       const row = await tx.breakEntitlementRule.create({
         data: { accountId: access.accountId, businessId: dto.businessId, ...range, breakMinutes: dto.breakMinutes, maxBreaks: dto.maxBreaks ?? null },
       });
@@ -180,7 +183,7 @@ export class BreakPolicyService {
     return this.db.run(access, async (tx) => {
       const current = await tx.breakEntitlementRule.findUnique({ where: { id } });
       if (!current || current.archivedAt) throw new NotFoundException('Mola kuralı bulunamadı.');
-      this.assertBusinessManager(access, current.businessId, 'mola kurallarını');
+      this.assertBusinessManager(access, current.businessId, tmsg('Bu işletmenin mola kurallarını düzenleme yetkiniz yok.'));
       const range = {
         minShiftMinutes: dto.minShiftMinutes ?? current.minShiftMinutes,
         maxShiftMinutes: dto.maxShiftMinutes === undefined ? current.maxShiftMinutes : dto.maxShiftMinutes,
@@ -209,7 +212,7 @@ export class BreakPolicyService {
     return this.db.run(access, async (tx) => {
       const current = await tx.breakEntitlementRule.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Mola kuralı bulunamadı.');
-      this.assertBusinessManager(access, current.businessId, 'mola kurallarını');
+      this.assertBusinessManager(access, current.businessId, tmsg('Bu işletmenin mola kurallarını düzenleme yetkiniz yok.'));
       if (archive === (current.archivedAt !== null)) return ruleView(current);
       if (!archive) await this.assertNoRuleOverlap(tx, current.businessId, current, id);
       const row = await tx.breakEntitlementRule.update({ where: { id }, data: { archivedAt: archive ? new Date() : null } });
@@ -356,7 +359,7 @@ export class BreakPolicyService {
   }
 
   async updatePolicy(access: Access, businessId: string, dto: Partial<AttendancePolicyValue>) {
-    this.assertBusinessManager(access, businessId, 'giriş-çıkış kurallarını');
+    this.assertBusinessManager(access, businessId, tmsg('Bu işletmenin giriş-çıkış kurallarını düzenleme yetkiniz yok.'));
     return this.db.run(access, async (tx) => {
       await this.loadBusiness(tx, businessId);
       const current = await tx.attendancePolicy.findFirst({ where: { businessId } });
@@ -450,24 +453,26 @@ export class BreakPolicyService {
     if (level <= brk.alertLevel) return 0;
     await tx.attendanceBreak.update({ where: { id: brk.id }, data: { alertLevel: level } });
     const person = await tx.membership.findUnique({ where: { id: brk.membershipId }, select: { user: { select: { fullName: true } } } });
-    const name = person?.user.fullName ?? 'Bir çalışan';
+    const name = (lang: Lang) => person?.user.fullName ?? t(lang, 'Bir çalışan');
     const limit = daily ? usage.dailyMinutes! + usage.extraMinutes : brk.limitMinutes;
-    const what = daily ? `günlük mola hakkını (${limit} dk)` : `mola süresini (${limit} dk)`;
-    const still = brk.endedAt === null ? ' Mola hâlâ sürüyor.' : '';
+    const still = (lang: Lang) => (brk.endedAt === null ? ` ${t(lang, 'Mola hâlâ sürüyor.')}` : '');
     const managers = await membersCoveringPerson(tx, accountId, 'ATTENDANCE_MANAGE', brk.membershipId);
-    let sent = await this.notifications.notify(tx, accountId, {
+    let sent = await this.notifications.notifyLocalized(tx, accountId, {
       kind: 'ATTENDANCE_BREAK_EXCEEDED',
-      title: daily ? `Günlük mola hakkınızı ${over} dk aştınız` : `Mola süreniz ${over} dk aşıldı`,
-      body: `Bugün toplam ${usage.usedMinutes} dk mola kullandınız; hakkınız ${limit} dk.${still}`,
+      title: (lang) => daily ? t(lang, 'Günlük mola hakkınızı {over} dk aştınız', { over }) : t(lang, 'Mola süreniz {over} dk aşıldı', { over }),
+      body: (lang) => t(lang, 'Bugün toplam {kullanilan} dk mola kullandınız; hakkınız {limit} dk.', { kullanilan: usage.usedMinutes, limit }) + still(lang),
       link: '/m/giris-cikis',
       entityType: 'ATTENDANCE_BREAK',
       entityId: brk.id,
       recipients: [brk.membershipId],
     });
-    sent += await this.notifications.notify(tx, accountId, {
+    sent += await this.notifications.notifyLocalized(tx, accountId, {
       kind: 'ATTENDANCE_BREAK_EXCEEDED_TEAM',
-      title: `${name} ${what} ${over} dk aştı`,
-      body: `Bugün toplam ${usage.usedMinutes} dk mola.${still}`,
+      title: (lang) =>
+        daily
+          ? t(lang, '{ad} günlük mola hakkını ({limit} dk) {over} dk aştı', { ad: name(lang), limit, over })
+          : t(lang, '{ad} mola süresini ({limit} dk) {over} dk aştı', { ad: name(lang), limit, over }),
+      body: (lang) => t(lang, 'Bugün toplam {kullanilan} dk mola.', { kullanilan: usage.usedMinutes }) + still(lang),
       link: '/panel/giris-cikis?bolum=molalar',
       branchId: brk.record.branchId,
       entityType: 'ATTENDANCE_BREAK',
@@ -507,19 +512,19 @@ export class BreakPolicyService {
         const minutes = breakMinutes(b, now);
         if (!policy.breakNotifyEnabled || minutes < policy.forgottenBreakMinutes) continue;
         await tx.attendanceBreak.update({ where: { id: b.id }, data: { forgottenAlertedAt: now } });
-        sent += await this.notifications.notify(tx, accountId, {
+        sent += await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'ATTENDANCE_BREAK_FORGOTTEN',
-          title: 'Molanız açık kalmış olabilir',
-          body: `${hoursText(minutes)} önce başlattığınız mola hâlâ sürüyor. Döndüyseniz molayı bitirin.`,
+          title: (lang) => t(lang, 'Molanız açık kalmış olabilir'),
+          body: (lang) => t(lang, '{sure} önce başlattığınız mola hâlâ sürüyor. Döndüyseniz molayı bitirin.', { sure: hoursText(minutes) }),
           link: '/m/giris-cikis',
           entityType: 'ATTENDANCE_BREAK',
           entityId: b.id,
           recipients: [b.membershipId],
         });
-        sent += await this.notifications.notify(tx, accountId, {
+        sent += await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'ATTENDANCE_BREAK_FORGOTTEN_TEAM',
-          title: `${b.membership.user.fullName}: mola ${hoursText(minutes)} süredir açık`,
-          body: 'Mola unutulmuş olabilir. Kayıttan molayı düzeltebilirsiniz.',
+          title: (lang) => t(lang, '{ad}: mola {sure} süredir açık', { ad: b.membership.user.fullName, sure: hoursText(minutes) }),
+          body: (lang) => t(lang, 'Mola unutulmuş olabilir. Kayıttan molayı düzeltebilirsiniz.'),
           link: '/panel/giris-cikis?bolum=molalar',
           branchId: b.record.branchId,
           entityType: 'ATTENDANCE_BREAK',

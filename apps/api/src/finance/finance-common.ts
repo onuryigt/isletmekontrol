@@ -28,6 +28,7 @@ import {
   resolveRevenue,
   TillDay,
 } from './finance';
+import { tmsg } from '../i18n/msg';
 
 export const FINANCE_PERMISSIONS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'FINANCE_APPROVE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'CASH_CLOSE_DELETE'] as const;
 export type FinancePermission = (typeof FINANCE_PERMISSIONS)[number];
@@ -151,8 +152,22 @@ export async function actorName(tx: Tx, access: Access): Promise<string> {
 
 export const dbDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
+// Çağıranların verdiği etiketler; tam ileti sözlükte birebir aranır.
+const INVALID_DAY: Record<string, string> = {
+  Tarih: tmsg('Tarih geçersiz.'),
+  'Alış tarihi': tmsg('Alış tarihi geçersiz.'),
+  'Belge tarihi': tmsg('Belge tarihi geçersiz.'),
+  'Bitiş tarihi': tmsg('Bitiş tarihi geçersiz.'),
+  'Başlangıç tarihi': tmsg('Başlangıç tarihi geçersiz.'),
+  'Çıkış tarihi': tmsg('Çıkış tarihi geçersiz.'),
+  'İade tarihi': tmsg('İade tarihi geçersiz.'),
+  'Ödeme tarihi': tmsg('Ödeme tarihi geçersiz.'),
+  'Vade tarihi': tmsg('Vade tarihi geçersiz.'),
+  'Zimmet tarihi': tmsg('Zimmet tarihi geçersiz.'),
+};
+
 export function mustDay(value: string, label = 'Tarih'): string {
-  if (!parseDay(value)) throw new BadRequestException(`${label} geçersiz.`);
+  if (!parseDay(value)) throw new BadRequestException(INVALID_DAY[label] ?? tmsg('{label} geçersiz.', { label }));
   return value;
 }
 
@@ -170,7 +185,7 @@ export function resolveRange(from: string | undefined, to: string | undefined, t
   const t = to ? mustDay(to, 'Bitiş tarihi') : from ? plusDays(mustDay(from, 'Başlangıç tarihi'), defaultDays - 1) : today;
   const f = from ? mustDay(from, 'Başlangıç tarihi') : plusDays(t, -(defaultDays - 1));
   if (t < f) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
-  if (eachDayCount(f, t) > maxDays) throw new BadRequestException(`Tarih aralığı en fazla ${maxDays} gün olabilir.`);
+  if (eachDayCount(f, t) > maxDays) throw new BadRequestException(tmsg('Tarih aralığı en fazla {days} gün olabilir.', { days: maxDays }));
   return { from: f, to: t };
 }
 

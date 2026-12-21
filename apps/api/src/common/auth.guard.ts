@@ -28,6 +28,7 @@ import { PlatformViewService } from '../platform/view.service';
 import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY, VERIFIED_EMAIL_KEY } from './decorators';
 import { TokenVerifier } from './token-verifier';
 import { ALLOW_WITHOUT_2FA_KEY } from '../account/two-factor.decorator';
+import { tmsg } from '../i18n/msg';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -139,28 +140,28 @@ export class AuthGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     const deny = (message: string) => new ForbiddenException({ statusCode: 403, code: 'PLATFORM_VIEW_READ_ONLY', message });
     if (this.reflector.getAllAndOverride<PlatformRule | undefined>(PLATFORM_KEY, targets)) {
-      throw deny('Görüntüleme sırasında yönetici uçları kullanılamaz.');
+      throw deny(tmsg('Görüntüleme sırasında yönetici uçları kullanılamaz.'));
     }
     // İşlem kaydına yalnızca sunucudaki yol kalıbı girer, müşteri verisi girmez.
     const path = req.route?.path;
-    if (typeof path !== 'string' || !path) throw deny('Görüntüleme şu an kullanılamıyor.');
+    if (typeof path !== 'string' || !path) throw deny(tmsg('Görüntüleme şu an kullanılamıyor.'));
     if (this.reflector.getAllAndOverride<boolean>(VIEW_END_KEY, targets)) {
       // Görüntülemeyi bitirme: yalnızca oturumu kapatır, hesaba yazmaz.
       req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
       return true;
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw deny('Salt okunur görüntüleme: değişiklik yapılamaz.');
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw deny(tmsg('Salt okunur görüntüleme: değişiklik yapılamaz.'));
     if (viewDownload(context, path, req.query?.format)) {
-      throw deny('Salt okunur görüntüleme: dışa aktarma ve indirme kapalı.');
+      throw deny(tmsg('Salt okunur görüntüleme: dışa aktarma ve indirme kapalı.'));
     }
     const userOnly = !!this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets);
     if (userOnly && !this.reflector.getAllAndOverride<boolean>(ALLOW_IN_VIEW_KEY, targets)) {
-      throw deny('Bu sayfa görüntüleme sırasında açılmaz.');
+      throw deny(tmsg('Bu sayfa görüntüleme sırasında açılmaz.'));
     }
 
     const meta = requestMetaStorage.getStore();
     // İstek bağlamı yoksa salt okunur işlem garanti edilemez: reddet.
-    if (!meta) throw deny('Görüntüleme şu an kullanılamıyor.');
+    if (!meta) throw deny(tmsg('Görüntüleme şu an kullanılamıyor.'));
     req.platformView = await this.platformViews.validate(claims, req.headers['x-account-id'], { method: req.method, path });
     req.userId = claims.sub;
     req.emailVerified = true;
@@ -185,8 +186,8 @@ function denied(access: Access, permission: string) {
 }
 
 function readOnlyMessage(reason?: string) {
-  if (reason === 'TRIAL_ENDED') return 'Deneme süresi bitti; hesap salt okunur. Hesap sahibi abonelik başlatınca devam edebilirsiniz.';
-  if (reason === 'CLOSING') return 'Hesap kapatılıyor; silinene kadar salt okunur. Hesap sahibi kapatma talebini geri alabilir.';
-  if (reason === 'SUBSCRIPTION_ENDED') return 'Abonelik sona erdi; hesap salt okunur. Hesap sahibi aboneliği yenileyince devam edebilirsiniz.';
-  return 'Hesap salt okunur durumda.';
+  if (reason === 'TRIAL_ENDED') return tmsg('Deneme süresi bitti; hesap salt okunur. Hesap sahibi abonelik başlatınca devam edebilirsiniz.');
+  if (reason === 'CLOSING') return tmsg('Hesap kapatılıyor; silinene kadar salt okunur. Hesap sahibi kapatma talebini geri alabilir.');
+  if (reason === 'SUBSCRIPTION_ENDED') return tmsg('Abonelik sona erdi; hesap salt okunur. Hesap sahibi aboneliği yenileyince devam edebilirsiniz.');
+  return tmsg('Hesap salt okunur durumda.');
 }

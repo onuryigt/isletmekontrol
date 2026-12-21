@@ -18,6 +18,7 @@ import { lineTotal } from './money';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
 import { PIN_LOCK_MS, PIN_MAX_FAILS } from './pin';
 import type { StaffCtx } from './pos-auth.service';
+import { tmsg } from '../i18n/msg';
 
 /** Ürünün bu şubedeki personel puanı; personel alamıyorsa null. */
 export function effectivePoints(item: { staffAllowed: boolean; staffPoints: number | null }, branchPoints: number | null | undefined, branchStaffPoints: boolean): number | null {
@@ -95,7 +96,7 @@ export async function staffItems(tx: Tx, businessId: string, branchId: string, r
     const item = line.menuItemId ? itemOf.get(line.menuItemId) : undefined;
     const pts = item ? effectivePoints(item, branchPts.get(item.id), !!policy?.branchStaffPoints) : null;
     if (!item || pts === null) {
-      throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', message: `"${line.name}" personel puanıyla alınamaz.`, lineId: line.id });
+      throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', message: tmsg('"{name}" personel puanıyla alınamaz.', { name: line.name }), lineId: line.id });
     }
     const qty = r.quantity ?? Number(line.quantity) - Number(line.paidQuantity);
     if (policy?.staffNoFreeExtras && r.amount > lineTotal(line.unitPrice, qty)) throw extrasError(line.name);
@@ -106,7 +107,7 @@ export async function staffItems(tx: Tx, businessId: string, branchId: string, r
 }
 
 const extrasError = (name: string) =>
-  new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', reason: 'EXTRAS', message: `"${name}" kalemindeki ek ücretli seçenekler personel puanıyla alınamaz (işletme ayarı).` });
+  new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', reason: 'EXTRAS', message: tmsg('"{name}" kalemindeki ek ücretli seçenekler personel puanıyla alınamaz (işletme ayarı).', { name }) });
 
 /** Personel PIN'i (personel alımı). 5 hatalı denemede PIN 15 dk kilitlenir. */
 async function staffByPin(tx: Tx, membershipId: string, pin: string, now = Date.now()): Promise<{ membershipId: string; name: string }> {
@@ -114,7 +115,7 @@ async function staffByPin(tx: Tx, membershipId: string, pin: string, now = Date.
   const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true, status: true, user: { select: { fullName: true } } } });
   if (!p || !m || m.status !== 'ACTIVE') throw new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', message: 'Personel bulunamadı ya da PIN tanımlı değil.' });
   if (p.lockedUntil && p.lockedUntil.getTime() > now) {
-    throw new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: `${m.user.fullName} için PIN kilitli: çok fazla hatalı deneme.` }, HttpStatus.LOCKED);
+    throw new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: tmsg('{fullName} için PIN kilitli: çok fazla hatalı deneme.', { fullName: m.user.fullName }) }, HttpStatus.LOCKED);
   }
   if (!(await verifyPassword(pin, p.pinHash))) {
     const fails = p.failedAttempts + 1;
@@ -227,7 +228,7 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
   }
   const split = splitSpend(wallet, today, need);
   if (split.short || (!wallet && need > 0)) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: `Yetersiz puan: gerekli ${need}, mevcut ${split.available}.`, required: need, available: split.available, staffName: staff.name });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_POINTS_SHORT', message: tmsg('Yetersiz puan: gerekli {need}, mevcut {available}.', { need, available: split.available }), required: need, available: split.available, staffName: staff.name });
   }
   // u-rapor-isletme: kişi başı aylık limit sunucuda zorlanır.
   if (wallet && wallet.monthlyLimit !== null && wallet.monthlyLimit !== undefined && i.amount > 0) {
@@ -237,7 +238,7 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: 'STAFF_MONTHLY_LIMIT',
-        message: `${staff.name || 'Personel'} bu ayki personel indirimi limitini aşıyor: limit ${tl(wallet.monthlyLimit)}, kullanılan ${tl(used)}, kalan ${tl(left)}.`,
+        message: tmsg('{name} bu ayki personel indirimi limitini aşıyor: limit {monthlyLimit}, kullanılan {used}, kalan {left}.', { name: staff.name || 'Personel', monthlyLimit: tl(wallet.monthlyLimit), used: tl(used), left: tl(left) }),
         limit: wallet.monthlyLimit,
         used,
         left,

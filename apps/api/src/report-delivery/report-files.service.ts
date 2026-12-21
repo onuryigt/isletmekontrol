@@ -20,6 +20,7 @@ import { DepthQueryDto } from '../sales/dto';
 import { DEPTH_CATALOG, SalesDepthService } from '../sales/sales-depth.service';
 import { CreateReportFileDto, ReportFileListQueryDto } from './report-delivery.dto';
 import { ReportFileStorage } from './report-file-storage';
+import { tmsg } from '../i18n/msg';
 
 /** Hazır dosya kaç gün saklanır. */
 export const REPORT_FILE_TTL_DAYS = 7;
@@ -81,21 +82,21 @@ export class ReportFilesService {
     const params: Record<string, string> = {};
     for (const [k, v] of Object.entries(dto.params ?? {})) {
       if (k === 'format' || k === 'limit' || k === 'offset') continue;
-      if (typeof v !== 'string' || v.length > 6000) throw new BadRequestException(`Süzgeç değeri geçersiz: ${k}`);
+      if (typeof v !== 'string' || v.length > 6000) throw new BadRequestException(tmsg('Süzgeç değeri geçersiz: {k}', { k }));
       params[k] = v;
     }
     const q = plainToInstance(DepthQueryDto, params);
     const errors = await validate(q, { whitelist: true, forbidNonWhitelisted: true });
     if (errors.length) {
       const first = errors[0];
-      const msg = first.constraints ? Object.values(first.constraints)[0] : `Süzgeç geçersiz: ${first.property}`;
-      throw new BadRequestException(msg.includes('should not exist') ? `Bilinmeyen süzgeç: ${first.property}` : msg);
+      const msg = first.constraints ? Object.values(first.constraints)[0] : tmsg('Süzgeç geçersiz: {property}', { property: first.property });
+      throw new BadRequestException(msg.includes('should not exist') ? tmsg('Bilinmeyen süzgeç: {property}', { property: first.property }) : msg);
     }
     const now = new Date();
     const row = await this.db.run(access, async (tx) => {
       const pending = await tx.reportFile.count({ where: { createdById: access.userId, status: { in: ['PENDING', 'RUNNING'] } } });
       if (pending >= MAX_PENDING_PER_USER) {
-        throw new ConflictException(`Sırada en çok ${MAX_PENDING_PER_USER} dosyanız olabilir. Önceki dosyalar hazır olunca yeniden deneyin.`);
+        throw new ConflictException(tmsg('Sırada en çok {max} dosyanız olabilir. Önceki dosyalar hazır olunca yeniden deneyin.', { max: MAX_PENDING_PER_USER }));
       }
       const me = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
       const created = await tx.reportFile.create({

@@ -53,6 +53,9 @@ import {
   summarizeLate,
   taskDueSoon,
 } from './reminders';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
+import { notifyLocalized } from './localized-notify';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -244,10 +247,10 @@ export class RemindersService {
         now,
         { kind: 'SHIFT_EVENING', key, membershipId: g.membershipId, branchId: first.branchId, entityType: 'SHIFT', entityId: first.id, summary: text },
         () =>
-          this.notifications.notify(tx, accountId, {
+          notifyLocalized(this.notifications, tx, accountId, {
             kind: 'REMIND_SHIFT_TOMORROW',
-            title: g.shifts.length > 1 ? `Yarın ${g.shifts.length} vardiyanız var` : 'Yarın vardiyanız var',
-            body: unconfirmed ? `${text}. Vardiyayı gördüğünüzü uygulamadan onaylayın.` : text,
+            title: (l) => (g.shifts.length > 1 ? t(l, 'Yarın {sayi} vardiyanız var', { sayi: g.shifts.length }) : t(l, 'Yarın vardiyanız var')),
+            body: unconfirmed ? (l) => t(l, '{vardiyalar}. Vardiyayı gördüğünüzü uygulamadan onaylayın.', { vardiyalar: text }) : text,
             link: '/m/vardiya',
             entityType: 'SHIFT',
             entityId: first.id,
@@ -272,9 +275,9 @@ export class RemindersService {
       const left = Math.max(1, Math.ceil((s.startsAt.getTime() - now.getTime()) / MIN));
       const body = `${shiftSpan(s, tz)} · ${ctx.branchById.get(s.branchId)!.name}`;
       const ok = await this.once(tx, accountId, now, { kind: 'SHIFT_SOON', key, membershipId: s.membershipId, branchId: s.branchId, entityType: 'SHIFT', entityId: s.id, summary: body }, () =>
-        this.notifications.notify(tx, accountId, {
+        notifyLocalized(this.notifications, tx, accountId, {
           kind: 'REMIND_SHIFT_SOON',
-          title: `Vardiyanız ${durationText(left)} sonra başlıyor`,
+          title: (l) => t(l, 'Vardiyanız {sure} sonra başlıyor', { sure: durationText(left, l) }),
           body,
           link: '/m/giris-cikis',
           entityType: 'SHIFT',
@@ -306,10 +309,11 @@ export class RemindersService {
         now,
         { kind: 'NOT_STARTED', key, membershipId: s.membershipId, branchId: s.branchId, entityType: 'SHIFT', entityId: s.id, summary: `${person.name} · ${branchName} · ${hmIn(s.startsAt, tz)} vardiyası, ${durationText(late)} geçti` },
         async () => {
-          let n = await this.notifications.notify(tx, accountId, {
+          let n = await notifyLocalized(this.notifications, tx, accountId, {
             kind: 'REMIND_NOT_STARTED',
-            title: `Vardiyanız ${durationText(late)} önce başladı`,
-            body: `${shiftSpan(s, tz)} · ${branchName}. Giriş yapmadınız; işteyseniz şimdi giriş yapın, gelemiyorsanız yöneticinize haber verin.`,
+            title: (l) => t(l, 'Vardiyanız {sure} önce başladı', { sure: durationText(late, l) }),
+            body: (l) =>
+              t(l, '{vardiya} · {sube}. Giriş yapmadınız; işteyseniz şimdi giriş yapın, gelemiyorsanız yöneticinize haber verin.', { vardiya: shiftSpan(s, tz), sube: branchName }),
             link: '/m/giris-cikis',
             entityType: 'SHIFT',
             entityId: s.id,
@@ -317,10 +321,10 @@ export class RemindersService {
             recipients: [s.membershipId],
             staleAt: s.endsAt,
           });
-          n += await this.notifications.notify(tx, accountId, {
+          n += await notifyLocalized(this.notifications, tx, accountId, {
             kind: 'ATTENDANCE_NOT_STARTED_TEAM',
-            title: `${person.name} henüz giriş yapmadı`,
-            body: `${branchName} · vardiya ${hmIn(s.startsAt, tz)}'de başladı, ${durationText(late)} geçti.`,
+            title: (l) => t(l, '{ad} henüz giriş yapmadı', { ad: person.name }),
+            body: (l) => t(l, "{sube} · vardiya {saat}'de başladı, {sure} geçti.", { sube: branchName, saat: hmIn(s.startsAt, tz), sure: durationText(late, l) }),
             link: '/panel/gec-kalanlar',
             entityType: 'ATTENDANCE',
             entityId: s.id,
@@ -358,10 +362,10 @@ export class RemindersService {
         now,
         { kind: 'LATE_ARRIVAL', key, membershipId: s.membershipId, branchId: s.branchId, entityType: 'SHIFT', entityId: s.id, summary: `${person.name} · ${branchName} · ${durationText(late)} geç` },
         async () =>
-          this.notifications.notify(tx, accountId, {
+          notifyLocalized(this.notifications, tx, accountId, {
             kind: 'ATTENDANCE_LATE_ARRIVAL_TEAM',
-            title: `${person.name} ${durationText(late)} geç giriş yaptı`,
-            body: `${branchName} · vardiya ${hmIn(s.startsAt, tz)}, giriş ${hmIn(rec!.clockInAt, tz)}.`,
+            title: (l) => t(l, '{ad} {sure} geç giriş yaptı', { ad: person.name, sure: durationText(late, l) }),
+            body: (l) => t(l, '{sube} · vardiya {vardiya}, giriş {giris}.', { sube: branchName, vardiya: hmIn(s.startsAt, tz), giris: hmIn(rec!.clockInAt, tz) }),
             link: '/panel/gec-kalanlar',
             entityType: 'ATTENDANCE',
             entityId: s.id,
@@ -408,10 +412,11 @@ export class RemindersService {
           now,
           { kind: 'CLOCK_OUT', key: k1, membershipId: r.membershipId, branchId: r.branchId, entityType: 'ATTENDANCE_RECORD', entityId: r.id, summary: `${person.name} · ${branchName} · giriş ${hmIn(r.clockInAt, tz)}` },
           () =>
-            this.notifications.notify(tx, accountId, {
+            notifyLocalized(this.notifications, tx, accountId, {
               kind: 'REMIND_CLOCK_OUT',
-              title: 'Çıkış yapmayı unuttunuz mu?',
-              body: `${branchName} · ${hmIn(r.clockInAt, tz)}'de giriş yaptınız; vardiyanız ${hmIn(end, tz)}'de bitti. İşten çıktıysanız çıkışınızı yapın.`,
+              title: (l) => t(l, 'Çıkış yapmayı unuttunuz mu?'),
+              body: (l) =>
+                t(l, "{sube} · {giris}'de giriş yaptınız; vardiyanız {bitis}'de bitti. İşten çıktıysanız çıkışınızı yapın.", { sube: branchName, giris: hmIn(r.clockInAt, tz), bitis: hmIn(end, tz) }),
               link: '/m/giris-cikis',
               branchId: r.branchId,
               recipients: [r.membershipId],
@@ -427,10 +432,11 @@ export class RemindersService {
           now,
           { kind: 'CLOCK_OUT_TEAM', key: k2, membershipId: r.membershipId, branchId: r.branchId, entityType: 'ATTENDANCE_RECORD', entityId: r.id, summary: `${person.name} · ${branchName} · ${durationText(over)} açık` },
           async () =>
-            this.notifications.notify(tx, accountId, {
+            notifyLocalized(this.notifications, tx, accountId, {
               kind: 'ATTENDANCE_CLOCKOUT_FORGOTTEN_TEAM',
-              title: `${person.name} çıkış yapmamış`,
-              body: `${branchName} · ${hmIn(r.clockInAt, tz)} girişi hâlâ açık, beklenen bitişin üzerinden ${durationText(over)} geçti. Kaydı düzeltebilirsiniz.`,
+              title: (l) => t(l, '{ad} çıkış yapmamış', { ad: person.name }),
+              body: (l) =>
+                t(l, '{sube} · {giris} girişi hâlâ açık, beklenen bitişin üzerinden {sure} geçti. Kaydı düzeltebilirsiniz.', { sube: branchName, giris: hmIn(r.clockInAt, tz), sure: durationText(over, l) }),
               link: '/panel/giris-cikis',
               branchId: r.branchId,
               recipients: await membersCoveringPerson(tx, accountId, 'ATTENDANCE_MANAGE', r.membershipId),
@@ -458,54 +464,54 @@ export class RemindersService {
       (t) => ctx.policyOf(ctx.branchById.get(t.branchId)!.businessId).taskOverdueEnabled && t.dueAt! <= now && !(t.lastRemindedAt && t.lastRemindedAt >= t.dueAt!),
     );
     const fresh = await this.fresh(tx, [...dueSoon.map((t) => noticeKey('TASK_DUE', t.id, t.dueAt!)), ...overdue.map((t) => noticeKey('TASK_OVERDUE', t.id, t.dueAt!))]);
-    for (const t of dueSoon) {
-      const key = noticeKey('TASK_DUE', t.id, t.dueAt!);
+    for (const task of dueSoon) {
+      const key = noticeKey('TASK_DUE', task.id, task.dueAt!);
       if (!fresh.has(key)) continue;
-      const b = ctx.branchById.get(t.branchId)!;
-      const ok = await this.once(tx, accountId, now, { kind: 'TASK_DUE', key, branchId: t.branchId, entityType: 'TASK', entityId: t.id, summary: `${t.title} · ${b.name}` }, () =>
-        this.notifications.notify(tx, accountId, {
+      const b = ctx.branchById.get(task.branchId)!;
+      const ok = await this.once(tx, accountId, now, { kind: 'TASK_DUE', key, branchId: task.branchId, entityType: 'TASK', entityId: task.id, summary: `${task.title} · ${b.name}` }, () =>
+        notifyLocalized(this.notifications, tx, accountId, {
           kind: 'REMIND_TASK_DUE',
-          title: `Son zamanı yaklaşıyor: ${t.title}`,
-          body: `${b.name} · son zaman ${hmIn(t.dueAt!, b.timezone)}`,
+          title: (l) => t(l, 'Son zamanı yaklaşıyor: {gorev}', { gorev: task.title }),
+          body: (l) => t(l, '{sube} · son zaman {saat}', { sube: b.name, saat: hmIn(task.dueAt!, b.timezone) }),
           link: '/m/gorevler',
           entityType: 'TASK',
-          entityId: t.id,
-          branchId: t.branchId,
-          recipients: recipientsOf(t),
-          staleAt: t.dueAt,
+          entityId: task.id,
+          branchId: task.branchId,
+          recipients: recipientsOf(task),
+          staleAt: task.dueAt,
         }),
       );
       if (ok) result.TASK_DUE += 1;
     }
-    for (const t of overdue) {
-      const key = noticeKey('TASK_OVERDUE', t.id, t.dueAt!);
+    for (const task of overdue) {
+      const key = noticeKey('TASK_OVERDUE', task.id, task.dueAt!);
       if (!fresh.has(key)) continue;
-      const b = ctx.branchById.get(t.branchId)!;
-      const ok = await this.once(tx, accountId, now, { kind: 'TASK_OVERDUE', key, branchId: t.branchId, entityType: 'TASK', entityId: t.id, summary: `${t.title} · ${b.name}` }, async () => {
-        let n = await this.notifications.notify(tx, accountId, {
+      const b = ctx.branchById.get(task.branchId)!;
+      const ok = await this.once(tx, accountId, now, { kind: 'TASK_OVERDUE', key, branchId: task.branchId, entityType: 'TASK', entityId: task.id, summary: `${task.title} · ${b.name}` }, async () => {
+        let n = await notifyLocalized(this.notifications, tx, accountId, {
           kind: 'REMIND_TASK_OVERDUE',
-          title: `Süresi geçti: ${t.title}`,
-          body: `${b.name} · son zaman ${hmIn(t.dueAt!, b.timezone)} idi. Tamamladıysanız işaretleyin.`,
+          title: (l) => t(l, 'Süresi geçti: {gorev}', { gorev: task.title }),
+          body: (l) => t(l, '{sube} · son zaman {saat} idi. Tamamladıysanız işaretleyin.', { sube: b.name, saat: hmIn(task.dueAt!, b.timezone) }),
           link: '/m/gorevler',
           entityType: 'TASK',
-          entityId: t.id,
-          branchId: t.branchId,
-          recipients: recipientsOf(t),
+          entityId: task.id,
+          branchId: task.branchId,
+          recipients: recipientsOf(task),
         });
-        if (t.urgent) {
+        if (task.urgent) {
           const managers = (await memberAccesses(tx, accountId)).filter((a) => a.coversBranch('TASK_MANAGE', b)).map((a) => a.membershipId);
-          n += await this.notifications.notify(tx, accountId, {
+          n += await notifyLocalized(this.notifications, tx, accountId, {
             kind: 'TASK_OVERDUE_TEAM',
-            title: `Acil görev gecikti: ${t.title}`,
-            body: `${b.name} · son zaman ${hmIn(t.dueAt!, b.timezone)} idi ve henüz tamamlanmadı.`,
+            title: (l) => t(l, 'Acil görev gecikti: {gorev}', { gorev: task.title }),
+            body: (l) => t(l, '{sube} · son zaman {saat} idi ve henüz tamamlanmadı.', { sube: b.name, saat: hmIn(task.dueAt!, b.timezone) }),
             link: '/panel/gorevler',
             entityType: 'TASK',
-            entityId: t.id,
-            branchId: t.branchId,
+            entityId: task.id,
+            branchId: task.branchId,
             recipients: managers,
           });
         }
-        await tx.task.update({ where: { id: t.id }, data: { lastRemindedAt: now } });
+        await tx.task.update({ where: { id: task.id }, data: { lastRemindedAt: now } });
         return n;
       });
       if (ok) result.TASK_OVERDUE += 1;
@@ -546,12 +552,15 @@ export class RemindersService {
         const w = waiting.filter((t) => ids.has(t.branchId) && t.completedById !== a.userId).length;
         const d = doneToday.filter((t) => ids.has(t.branchId)).length;
         if (o === 0 && w === 0) continue;
-        const parts = [o ? `${o} geciken görev` : null, w ? `${w} görev değerlendirme bekliyor` : null].filter(Boolean).join(', ');
+        const digestParts = (l: Lang) =>
+          [o ? t(l, '{sayi} geciken görev', { sayi: o }) : null, w ? t(l, '{sayi} görev değerlendirme bekliyor', { sayi: w }) : null].filter(Boolean).join(', ');
+        const parts = digestParts('tr');
         const ok = await this.once(tx, accountId, now, { kind: 'TASK_DIGEST', key, membershipId: a.membershipId, summary: `${branches[0].businessName}: ${parts}` }, () =>
-          this.notifications.notify(tx, accountId, {
+          notifyLocalized(this.notifications, tx, accountId, {
             kind: 'TASK_DIGEST',
-            title: `Görev özeti: ${parts}`,
-            body: `${branches[0].businessName} · son 24 saatte ${d} görev tamamlandı. Geciken ve bekleyen görevler görevler sayfasında.`,
+            title: (l) => t(l, 'Görev özeti: {ozet}', { ozet: digestParts(l) }),
+            body: (l) =>
+              t(l, '{isletme} · son 24 saatte {sayi} görev tamamlandı. Geciken ve bekleyen görevler görevler sayfasında.', { isletme: branches[0].businessName, sayi: d }),
             link: '/panel/gorevler',
             recipients: [a.membershipId],
           }),
@@ -680,7 +689,7 @@ export class RemindersService {
       const last = await tx.scheduledNoticeLog.findFirst({ where: { entityId: s.id, kind: 'NOT_STARTED_MANUAL' }, orderBy: { createdAt: 'desc' } });
       if (last && now.getTime() - last.createdAt.getTime() < MANUAL_REMIND_COOLDOWN_MINUTES * MIN) {
         const wait = MANUAL_REMIND_COOLDOWN_MINUTES - minutesSince(last.createdAt, now);
-        throw new HttpException({ statusCode: 429, code: 'REMIND_TOO_SOON', message: `Bu kişiye az önce hatırlatma gönderildi. ${wait} dakika sonra yeniden gönderebilirsiniz.` }, HttpStatus.TOO_MANY_REQUESTS);
+        throw new HttpException({ statusCode: 429, code: 'REMIND_TOO_SOON', message: tmsg('Bu kişiye az önce hatırlatma gönderildi. {dakika} dakika sonra yeniden gönderebilirsiniz.', { dakika: wait }) }, HttpStatus.TOO_MANY_REQUESTS);
       }
       const tz = s.branch.timezone ?? s.branch.business.timezone;
       const late = minutesSince(s.startsAt, now);
@@ -700,10 +709,10 @@ export class RemindersService {
           summary: `${s.membership.user.fullName} · ${s.branch.name} · ${durationText(late)} geçti`,
         },
         async () => {
-          sent = await this.notifications.notify(tx, access.accountId, {
+          sent = await notifyLocalized(this.notifications, tx, access.accountId, {
             kind: 'REMIND_NOT_STARTED',
-            title: `Vardiyanız ${durationText(late)} önce başladı`,
-            body: `${shiftSpan(s, tz)} · ${s.branch.name}. Yöneticiniz giriş yapmadığınızı hatırlatıyor.`,
+            title: (l) => t(l, 'Vardiyanız {sure} önce başladı', { sure: durationText(late, l) }),
+            body: (l) => t(l, '{vardiya} · {sube}. Yöneticiniz giriş yapmadığınızı hatırlatıyor.', { vardiya: shiftSpan(s, tz), sube: s.branch.name }),
             link: '/m/giris-cikis',
             entityType: 'SHIFT',
             entityId: s.id,

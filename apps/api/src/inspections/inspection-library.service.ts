@@ -10,6 +10,7 @@ import { ANSWER_TYPE_LABEL, ANSWER_TYPES, describeSchedule, isScorable, MAX_QUES
 import { canEditLibrary, canManageBranch, canStartAt, hasAny, MANAGE, memberNames, PERFORM, requireAny, requireLibrary, scopedBranches, seesResults } from './inspection-common';
 import { BulkQuestionsDto, QuestionQueryDto, ReorderDto, SaveFormDto, SaveQuestionDto, SaveScheduleDto, SaveSectionDto, ScheduleQueryDto } from './inspections.dto';
 import { InspectionsService } from './inspections.service';
+import { tmsg } from '../i18n/msg';
 
 const MAX_SECTIONS = 60;
 const MAX_QUESTIONS = 2000;
@@ -114,7 +115,7 @@ export class InspectionLibraryService {
       const name = dto.name.trim();
       if (!name) throw new BadRequestException('Bölüm adını yazın.');
       const active = await tx.inspectionSection.findMany({ where: { archivedAt: null }, select: { name: true, sortOrder: true } });
-      if (active.length >= MAX_SECTIONS) throw new BadRequestException(`En fazla ${MAX_SECTIONS} bölüm olabilir.`);
+      if (active.length >= MAX_SECTIONS) throw new BadRequestException(tmsg('En fazla {sayi} bölüm olabilir.', { sayi: MAX_SECTIONS }));
       if (active.some((s) => s.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'))) throw new ConflictException('Bu adda bir bölüm zaten var.');
       const row = await tx.inspectionSection.create({ data: { accountId: access.accountId, name, sortOrder: Math.max(0, ...active.map((s) => s.sortOrder)) + 1 } });
       await audit(tx, access, { action: 'inspection.section_saved', entityType: 'InspectionSection', entityId: row.id, meta: { name } });
@@ -143,7 +144,7 @@ export class InspectionLibraryService {
       if (!row) throw new NotFoundException('Bölüm bulunamadı.');
       if (archived) {
         const active = await tx.inspectionQuestion.count({ where: { sectionId: id, archivedAt: null } });
-        if (active > 0) throw new ConflictException({ statusCode: 409, code: 'SECTION_IN_USE', message: `Bu bölümde ${active} etkin soru var. Önce soruları başka bölüme taşıyın ya da arşivleyin.` });
+        if (active > 0) throw new ConflictException({ statusCode: 409, code: 'SECTION_IN_USE', message: tmsg('Bu bölümde {active} etkin soru var. Önce soruları başka bölüme taşıyın ya da arşivleyin.', { active }) });
       }
       await tx.inspectionSection.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
       await audit(tx, access, { action: 'inspection.section_archived', entityType: 'InspectionSection', entityId: id, meta: { name: row.name, archived } });
@@ -243,7 +244,7 @@ export class InspectionLibraryService {
   async createQuestion(access: Access, dto: SaveQuestionDto) {
     requireLibrary(access);
     return this.db.run(access, async (tx) => {
-      if ((await tx.inspectionQuestion.count({ where: { archivedAt: null } })) >= MAX_QUESTIONS) throw new BadRequestException(`Soru bankasında en fazla ${MAX_QUESTIONS} etkin soru olabilir.`);
+      if ((await tx.inspectionQuestion.count({ where: { archivedAt: null } })) >= MAX_QUESTIONS) throw new BadRequestException(tmsg('Soru bankasında en fazla {sayi} etkin soru olabilir.', { sayi: MAX_QUESTIONS }));
       const data = await this.checkQuestion(tx, dto);
       const last = await tx.inspectionQuestion.aggregate({ _max: { sortOrder: true } });
       const row = await tx.inspectionQuestion.create({
@@ -274,7 +275,7 @@ export class InspectionLibraryService {
         seen.add(key);
         fresh.push(text);
       }
-      if (existing.length + fresh.length > MAX_QUESTIONS) throw new BadRequestException(`Soru bankasında en fazla ${MAX_QUESTIONS} etkin soru olabilir.`);
+      if (existing.length + fresh.length > MAX_QUESTIONS) throw new BadRequestException(tmsg('Soru bankasında en fazla {sayi} etkin soru olabilir.', { sayi: MAX_QUESTIONS }));
       if (dto.sectionId) await this.checkQuestion(tx, { text: 'xxx', sectionId: dto.sectionId });
       const last = await tx.inspectionQuestion.aggregate({ _max: { sortOrder: true } });
       let order = last._max.sortOrder ?? 0;
@@ -393,7 +394,7 @@ export class InspectionLibraryService {
   async createForm(access: Access, dto: SaveFormDto) {
     requireLibrary(access);
     return this.db.run(access, async (tx) => {
-      if ((await tx.inspectionForm.count({ where: { archivedAt: null } })) >= MAX_FORMS) throw new BadRequestException(`En fazla ${MAX_FORMS} etkin form olabilir.`);
+      if ((await tx.inspectionForm.count({ where: { archivedAt: null } })) >= MAX_FORMS) throw new BadRequestException(tmsg('En fazla {sayi} etkin form olabilir.', { sayi: MAX_FORMS }));
       const data = await this.checkFormLoose(tx, dto, []);
       const clash = await tx.inspectionForm.findFirst({ where: { archivedAt: null, name: { equals: data.name, mode: 'insensitive' } } });
       if (clash) throw new ConflictException('Bu adda bir form zaten var.');
@@ -422,7 +423,7 @@ export class InspectionLibraryService {
   /** Güncellemede: formda önceden olan (sonradan arşivlenmiş) sorular kalabilir. */
   private async checkFormLoose(tx: Tx, dto: SaveFormDto, kept: string[], keptDaily = false) {
     const ids = [...new Set(dto.questionIds)];
-    if (ids.length > MAX_QUESTIONS_PER_FORM) throw new BadRequestException(`Bir formda en fazla ${MAX_QUESTIONS_PER_FORM} soru olabilir.`);
+    if (ids.length > MAX_QUESTIONS_PER_FORM) throw new BadRequestException(tmsg('Bir formda en fazla {sayi} soru olabilir.', { sayi: MAX_QUESTIONS_PER_FORM }));
     const qs = await tx.inspectionQuestion.findMany({ where: { id: { in: ids } }, select: { id: true, archivedAt: true, answerType: true } });
     const dailySurvey = dto.dailySurvey ?? keptDaily;
     // Günlük anket kısa ve tek dokunuşluk: yalnız evet/hayır soruları.
@@ -561,7 +562,7 @@ export class InspectionLibraryService {
   async createSchedule(access: Access, dto: SaveScheduleDto, now = new Date()) {
     if (!access.has(MANAGE)) throw new ForbiddenException('Denetim planlama yetkiniz yok.');
     return this.db.run(access, async (tx) => {
-      if ((await tx.inspectionSchedule.count({ where: { archivedAt: null } })) >= MAX_SCHEDULES) throw new BadRequestException(`En fazla ${MAX_SCHEDULES} etkin zamanlama olabilir.`);
+      if ((await tx.inspectionSchedule.count({ where: { archivedAt: null } })) >= MAX_SCHEDULES) throw new BadRequestException(tmsg('En fazla {sayi} etkin zamanlama olabilir.', { sayi: MAX_SCHEDULES }));
       const { data } = await this.checkSchedule(tx, access, dto);
       const row = await tx.inspectionSchedule.create({ data: { ...data, accountId: access.accountId, createdById: access.userId } });
       await audit(tx, access, { action: 'inspection.schedule_saved', entityType: 'InspectionSchedule', entityId: row.id, meta: { formId: row.formId, branchId: row.branchId, frequency: row.frequency } });

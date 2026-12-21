@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client';
 
 import { Dec, dec, ZERO } from './stock';
 import type { DifferenceReason, ReceiveTransferDto } from './stock-shipping.dto';
+import { tmsg } from '../i18n/msg';
 
 export const REASON_LABEL: Record<DifferenceReason, string> = {
   SHORT: 'Eksik geldi',
@@ -63,7 +64,7 @@ export function countReceipt(lines: readonly SentLine[], dto: ReceiveTransferDto
     const sent = l.quantity;
     const received = g ? dec(g.receivedQuantity) : sent;
     const damaged = g?.damagedQuantity ? dec(g.damagedQuantity) : ZERO;
-    if (damaged.gt(received)) throw new BadRequestException(`${l.product.name}: hasarlı miktar gelen miktardan çok olamaz.`);
+    if (damaged.gt(received)) throw new BadRequestException(tmsg('{ad}: hasarlı miktar gelen miktardan çok olamaz.', { ad: l.product.name }));
     const accepted = received.minus(damaged);
     const short = Prisma.Decimal.max(sent.minus(received), ZERO);
     const over = Prisma.Decimal.max(received.minus(sent), ZERO);

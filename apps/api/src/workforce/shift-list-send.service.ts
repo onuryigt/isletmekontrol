@@ -1,5 +1,8 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 
+import { t } from '../i18n/dictionary';
+import { recipientLanguages } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
@@ -42,16 +45,24 @@ export class ShiftListSendService {
     // Yalnız şubenin vardiyasını planlayabilen gönderir.
     await this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiya listesini gönderme yetkiniz yok.');
+      assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiya listesini gönderme yetkiniz yok.'));
     });
     const list = await this.hours.shiftList(access, { from: dto.from, to: dto.to, branchId: dto.branchId, roleId: dto.roleId });
     const only = dto.membershipIds?.length ? new Set(dto.membershipIds) : null;
     const rows = list.rows.filter((r) => !only || only.has(r.membershipId));
     if (!rows.length) throw new BadRequestException('Bu dönemde gönderilecek vardiya yok.');
 
-    const emails = await this.db.run(access, async (tx) => {
-      const ms = await tx.membership.findMany({ where: { id: { in: rows.map((r) => r.membershipId) }, status: 'ACTIVE' }, select: { id: true, user: { select: { email: true } } } });
-      return new Map(ms.map((m) => [m.id, m.user.email]));
+    const { emails, langs } = await this.db.run(access, async (tx) => {
+      const ms = await tx.membership.findMany({
+        where: { id: { in: rows.map((r) => r.membershipId) }, status: 'ACTIVE' },
+        select: { id: true, userId: true, user: { select: { email: true } } },
+      });
+      // E-posta kişinin dilinde gider.
+      const byUser = await recipientLanguages(tx, access.accountId, ms.map((m) => m.userId));
+      return {
+        emails: new Map(ms.map((m) => [m.id, m.user.email])),
+        langs: new Map(ms.map((m) => [m.id, byUser.get(m.userId) ?? ('tr' as const)])),
+      };
     });
     const period = periodText(list);
     const note = dto.note?.trim() || null;
@@ -68,7 +79,11 @@ export class ShiftListSendService {
       try {
         const own = personalList(list, row);
         const body = await shiftListPdf(own, { now, weekly: dto.weekly, signatures: false });
-        const m = shiftListMail({ name: row.personName.split(/\s+/)[0] || row.personName, title: list.title, period, summary: summaryText(row), days: workDays(list, row), note });
+        const lang = langs.get(row.membershipId) ?? 'tr';
+        const m = shiftListMail(
+          { name: row.personName.split(/\s+/)[0] || row.personName, title: list.title, period, summary: summaryText(row, lang), days: workDays(list, row, lang), note },
+          lang,
+        );
         await this.mail.send({
           to: email,
           ...m,
@@ -84,11 +99,11 @@ export class ShiftListSendService {
     await this.db.run(access, async (tx) => {
       for (const row of active) {
         // E-postayla ek giden kişiye ikinci e-posta gitmesin: yalnız uygulama içi kayıt.
-        result.notified += await this.notifications.notify(tx, access.accountId, {
+        result.notified += await this.notifications.notifyLocalized(tx, access.accountId, {
           inAppOnly: mailed.has(row.membershipId),
           kind: 'SHIFT_LIST_SENT',
-          title: `Vardiya listeniz: ${period}`,
-          body: `${summaryText(row)}${mailed.has(row.membershipId) ? ' · PDF e-postanızda' : ''}${note ? ` · ${note}` : ''}`,
+          title: (lang) => t(lang, 'Vardiya listeniz: {donem}', { donem: period }),
+          body: (lang) => `${summaryText(row, lang)}${mailed.has(row.membershipId) ? ` · ${t(lang, 'PDF e-postanızda')}` : ''}${note ? ` · ${note}` : ''}`,
           entityType: 'SHIFT',
           entityId: null,
           link: '/m/vardiya',

@@ -39,6 +39,8 @@ import {
   writeTool,
   WriteToolDef,
 } from './write-tools';
+import { t } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 
 export interface WriteToolOutput {
   text: string;
@@ -388,20 +390,20 @@ export class AiWriteActionsService {
     });
   }
 
-  async export(access: Access, q: WriteListQuery & { format?: 'csv' | 'xlsx' }): Promise<ExportFile> {
+  async export(access: Access, q: WriteListQuery & { format?: 'csv' | 'xlsx' }, lang: Lang = 'tr'): Promise<ExportFile> {
     const items = await this.db.run(access, async (tx) => this.view(tx, await tx.aiWriteAction.findMany({ where: this.where(access, q), orderBy: { createdAt: 'desc' }, take: 5000 })));
     type V = (typeof items)[number];
     const columns: CsvColumn<V>[] = [
-      { header: 'Tarih', value: (r) => r.createdAt.toISOString() },
-      { header: 'Kaynak', value: (r) => r.connectionName },
-      { header: 'Kişi', value: (r) => r.personName },
-      { header: 'İşlem', value: (r) => r.kindLabel },
-      { header: 'Durum', value: (r) => r.statusLabel },
-      { header: 'Özet', value: (r) => r.summary },
-      { header: 'Karar veren', value: (r) => r.decidedBy ?? r.undoneBy ?? '' },
-      { header: 'Hata', value: (r) => r.error ?? '' },
+      { header: t(lang, 'Tarih'), value: (r) => r.createdAt.toISOString() },
+      { header: t(lang, 'Kaynak'), value: (r) => r.connectionName },
+      { header: t(lang, 'Kişi'), value: (r) => r.personName },
+      { header: t(lang, 'İşlem'), value: (r) => r.kindLabel },
+      { header: t(lang, 'Durum'), value: (r) => r.statusLabel },
+      { header: t(lang, 'Özet'), value: (r) => r.summary },
+      { header: t(lang, 'Karar veren'), value: (r) => r.decidedBy ?? r.undoneBy ?? '' },
+      { header: t(lang, 'Hata'), value: (r) => r.error ?? '' },
     ];
-    return exportFile('yapay-zeka-yazma-islemleri', 'Yazma işlemleri', q.format, columns, items);
+    return exportFile('yapay-zeka-yazma-islemleri', t(lang, 'Yazma işlemleri'), q.format, columns, items);
   }
 
   private async load(access: Access, id: string): Promise<ActionRow> {

@@ -45,10 +45,37 @@ import {
   UpdateSessionDto,
 } from './training-sessions.dto';
 import { PersonRow, TrainingCtx, TrainingService } from './training.service';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const MANAGE = 'PERSONNEL_MANAGE';
 const VIEW = 'PERSONNEL_VIEW';
 const MAX_SESSION_MS = 24 * 60 * 60_000;
+
+/** Bildirimdeki tarih biçimi alıcının dilinde. */
+const DATE_LOCALE: Record<Lang, string> = { tr: 'tr-TR', en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', ru: 'ru-RU', ar: 'ar-u-nu-latn' };
+
+/** İhtiyaç durumu etiketi alıcının dilinde (Türkçesi NEED_STATUS_LABEL ile aynı). */
+function needStatusLabel(l: Lang, status: string): string {
+  switch (status) {
+    case 'OPEN': return t(l, 'Açık');
+    case 'PLANNED': return t(l, 'Planlandı');
+    case 'DONE': return t(l, 'Karşılandı');
+    case 'REJECTED': return t(l, 'Reddedildi');
+    default: return NEED_STATUS_LABEL[status as keyof typeof NEED_STATUS_LABEL] ?? status;
+  }
+}
+
+/** İhtiyaç önceliği etiketi alıcının dilinde (Türkçesi NEED_PRIORITY_LABEL ile aynı). */
+function needPriorityLabel(l: Lang, priority: string): string {
+  switch (priority) {
+    case 'LOW': return t(l, 'Düşük');
+    case 'MEDIUM': return t(l, 'Orta');
+    case 'HIGH': return t(l, 'Yüksek');
+    default: return NEED_PRIORITY_LABEL[priority as keyof typeof NEED_PRIORITY_LABEL];
+  }
+}
 
 type SessionRow = Awaited<ReturnType<Tx['trainingSession']['findUnique']>> & object;
 type AttendeeRow = Awaited<ReturnType<Tx['trainingSessionAttendee']['findUnique']>> & object;
@@ -325,9 +352,9 @@ export class TrainingSessionService {
         await tx.trainingNeed.update({ where: { id: need.id }, data: { sessionId: s.id, courseId: need.courseId ?? s.courseId, status } });
         await audit(tx, access, { action: 'training.need_updated', entityType: 'TRAINING_NEED', entityId: need.id, meta: { subject: need.subject, status, changed: ['sessionId'] } });
         if (status !== need.status && need.requestedById && need.requestedById !== access.membershipId) {
-          await this.notifications.notify(tx, access.accountId, {
+          await notifyLocalized(this.notifications, tx, access.accountId, {
             kind: 'TRAINING_NEED',
-            title: `Eğitim ihtiyacınız: ${NEED_STATUS_LABEL[status as keyof typeof NEED_STATUS_LABEL] ?? status}`,
+            title: (l) => t(l, 'Eğitim ihtiyacınız: {durum}', { durum: needStatusLabel(l, status) }),
             body: need.subject,
             link: '/m/egitim',
             recipients: [need.requestedById],
@@ -346,7 +373,7 @@ export class TrainingSessionService {
       const when = dto.startsAt || dto.endsAt ? this.range(dto.startsAt ?? s.startsAt.toISOString(), dto.endsAt ?? s.endsAt.toISOString()) : {};
       const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: id } });
       if (dto.capacity != null && dto.capacity < rows.filter(holdsSeat).length) {
-        throw new ConflictException(`Kontenjan katılacağını bildiren ${rows.filter(holdsSeat).length} kişiden az olamaz.`);
+        throw new ConflictException(tmsg('Kontenjan katılacağını bildiren {sayi} kişiden az olamaz.', { sayi: rows.filter(holdsSeat).length }));
       }
       const updated = await tx.trainingSession.update({
         where: { id },
@@ -372,10 +399,10 @@ export class TrainingSessionService {
       if (timeChanged) {
         const notify = rows.filter((r) => r.rsvp === 'ACCEPTED' || r.rsvp === 'INVITED' || r.rsvp === 'WAITLIST').map((r) => r.membershipId);
         if (notify.length) {
-          await this.notifications.notify(tx, access.accountId, {
+          await notifyLocalized(this.notifications, tx, access.accountId, {
             kind: 'TRAINING_SESSION',
-            title: `Oturum değişti: ${updated.title}`,
-            body: `${this.whenText(updated, ctx)} · ${updated.location}`,
+            title: (l) => t(l, 'Oturum değişti: {oturum}', { oturum: updated.title }),
+            body: (l) => `${this.whenText(updated, ctx, l)} · ${updated.location}`,
             link: '/m/egitim',
             recipients: notify,
             exclude: access.membershipId,
@@ -386,9 +413,10 @@ export class TrainingSessionService {
     });
   }
 
-  private whenText(s: { startsAt: Date; endsAt: Date }, ctx: TrainingCtx): string {
-    const d = new Intl.DateTimeFormat('tr-TR', { timeZone: ctx.tz, day: 'numeric', month: 'long', weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(s.startsAt);
-    const e = new Intl.DateTimeFormat('tr-TR', { timeZone: ctx.tz, hour: '2-digit', minute: '2-digit' }).format(s.endsAt);
+  private whenText(s: { startsAt: Date; endsAt: Date }, ctx: TrainingCtx, lang: Lang = 'tr'): string {
+    const locale = DATE_LOCALE[lang];
+    const d = new Intl.DateTimeFormat(locale, { timeZone: ctx.tz, day: 'numeric', month: 'long', weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(s.startsAt);
+    const e = new Intl.DateTimeFormat(locale, { timeZone: ctx.tz, hour: '2-digit', minute: '2-digit' }).format(s.endsAt);
     return `${d}–${e}`;
   }
 
@@ -413,10 +441,10 @@ export class TrainingSessionService {
     if (!fresh.length) return 0;
     await tx.trainingSessionAttendee.createMany({ data: fresh.map((p) => ({ accountId: access.accountId, sessionId: s.id, membershipId: p.membershipId, personName: p.name })) });
     await audit(tx, access, { action: 'training.session_invited', entityType: 'TRAINING_SESSION', entityId: s.id, meta: { title: s.title, count: fresh.length } });
-    await this.notifications.notify(tx, access.accountId, {
+    await notifyLocalized(this.notifications, tx, access.accountId, {
       kind: 'TRAINING_SESSION',
-      title: `Eğitim daveti: ${s.title}`,
-      body: `${this.whenText(s, ctx)} · ${s.location}. Katılıp katılmayacağınızı Eğitimlerim ekranından bildirin.`,
+      title: (l) => t(l, 'Eğitim daveti: {oturum}', { oturum: s.title }),
+      body: (l) => t(l, '{zaman} · {yer}. Katılıp katılmayacağınızı Eğitimlerim ekranından bildirin.', { zaman: this.whenText(s, ctx, l), yer: s.location }),
       link: '/m/egitim',
       recipients: fresh.map((p) => p.membershipId),
       exclude: access.membershipId,
@@ -446,10 +474,10 @@ export class TrainingSessionService {
     if (!ids.length) return;
     const now = new Date();
     await tx.trainingSessionAttendee.updateMany({ where: { sessionId: s.id, membershipId: { in: ids } }, data: { rsvp: 'ACCEPTED', respondedAt: now } });
-    await this.notifications.notify(tx, access.accountId, {
+    await notifyLocalized(this.notifications, tx, access.accountId, {
       kind: 'TRAINING_SESSION',
-      title: `Yer açıldı: ${s.title}`,
-      body: 'Bekleme listesindeydiniz; oturuma katılımınız onaylandı. Gelemeyecekseniz Eğitimlerim ekranından bildirin.',
+      title: (l) => t(l, 'Yer açıldı: {oturum}', { oturum: s.title }),
+      body: (l) => t(l, 'Bekleme listesindeydiniz; oturuma katılımınız onaylandı. Gelemeyecekseniz Eğitimlerim ekranından bildirin.'),
       link: '/m/egitim',
       recipients: ids,
     });
@@ -522,10 +550,10 @@ export class TrainingSessionService {
       const met = await tx.trainingNeed.updateMany({ where: { sessionId: id, status: { in: ['OPEN', 'PLANNED'] } }, data: { status: 'DONE', closedAt: ctx.now } });
       await audit(tx, access, { action: 'training.session_closed', entityType: 'TRAINING_SESSION', entityId: id, meta: { title: s.title, attended: present.length, invited: rows.length, certificates, needsMet: met.count } });
       if (present.length) {
-        await this.notifications.notify(tx, access.accountId, {
+        await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TRAINING_SESSION',
-          title: `Katıldığınız eğitim: ${s.title}`,
-          body: s.certificate ? 'Sertifikanız hazır. Oturumu kısaca değerlendirir misiniz?' : 'Oturumu kısaca değerlendirir misiniz?',
+          title: (l) => t(l, 'Katıldığınız eğitim: {oturum}', { oturum: s.title }),
+          body: (l) => (s.certificate ? t(l, 'Sertifikanız hazır. Oturumu kısaca değerlendirir misiniz?') : t(l, 'Oturumu kısaca değerlendirir misiniz?')),
           link: '/m/egitim',
           recipients: present.map((r) => r.membershipId),
           exclude: access.membershipId,
@@ -548,9 +576,9 @@ export class TrainingSessionService {
       await audit(tx, access, { action: 'training.session_cancelled', entityType: 'TRAINING_SESSION', entityId: id, meta: { title: s.title, reason } });
       const notify = rows.filter((r) => r.rsvp !== 'DECLINED').map((r) => r.membershipId);
       if (notify.length) {
-        await this.notifications.notify(tx, access.accountId, {
+        await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TRAINING_SESSION',
-          title: `Oturum iptal edildi: ${s.title}`,
+          title: (l) => t(l, 'Oturum iptal edildi: {oturum}', { oturum: s.title }),
           body: reason,
           link: '/m/egitim',
           recipients: notify,
@@ -617,23 +645,23 @@ export class TrainingSessionService {
   // ---------------------------------------------------------------------------
 
   /** Personel: davet edildiği oturumun takvim dosyası. */
-  async myIcs(access: Access, id: string) {
+  async myIcs(access: Access, id: string, lang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const { s } = await this.myRow(tx, access, id);
       const ctx = await this.training.context(tx);
-      return sessionIcs(s, { branchName: s.branchId ? (ctx.branchById.get(s.branchId)?.name ?? null) : null, now: ctx.now });
+      return sessionIcs(s, { branchName: s.branchId ? (ctx.branchById.get(s.branchId)?.name ?? null) : null, now: ctx.now, lang });
     });
   }
 
   /** Yönetici: oturumun takvim dosyası (görebildiği oturum). */
-  async ics(access: Access, id: string) {
+  async ics(access: Access, id: string, lang: Lang = 'tr') {
     this.requireRead(access);
     return this.db.run(access, async (tx) => {
       const ctx = await this.training.context(tx);
       const s = await this.loadSession(tx, id);
       const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: id } });
       if (!this.canSeeSession(access, s, rows, ctx)) throw new NotFoundException('Oturum bulunamadı.');
-      return sessionIcs(s, { branchName: s.branchId ? (ctx.branchById.get(s.branchId)?.name ?? null) : null, now: ctx.now });
+      return sessionIcs(s, { branchName: s.branchId ? (ctx.branchById.get(s.branchId)?.name ?? null) : null, now: ctx.now, lang });
     });
   }
 
@@ -674,10 +702,11 @@ export class TrainingSessionService {
       const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: s.id, rsvp: { in: [...REMINDER_RSVPS] } }, select: { membershipId: true } });
       if (!rows.length) continue;
       ctx ??= await this.training.context(tx);
-      await this.notifications.notify(tx, accountId, {
+      const sctx = ctx;
+      await notifyLocalized(this.notifications, tx, accountId, {
         kind: 'TRAINING_SESSION',
-        title: `Yarın eğitim: ${s.title}`,
-        body: `${this.whenText(s, ctx)} · ${s.location}. Takviminize eklemek ve katılımınızı bildirmek için Eğitimlerim ekranını açın.`,
+        title: (l) => t(l, 'Yarın eğitim: {oturum}', { oturum: s.title }),
+        body: (l) => t(l, '{zaman} · {yer}. Takviminize eklemek ve katılımınızı bildirmek için Eğitimlerim ekranını açın.', { zaman: this.whenText(s, sctx, l), yer: s.location }),
         link: '/m/egitim',
         branchId: s.branchId,
         recipients: rows.map((r) => r.membershipId),
@@ -917,9 +946,9 @@ export class TrainingSessionService {
       const changed = Object.keys(dto).filter((k) => (dto as Record<string, unknown>)[k] !== undefined);
       await audit(tx, access, { action: 'training.need_updated', entityType: 'TRAINING_NEED', entityId: id, meta: { subject: n.subject, status, changed } });
       if (status !== n.status && n.requestedById && n.requestedById !== access.membershipId) {
-        await this.notifications.notify(tx, access.accountId, {
+        await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TRAINING_NEED',
-          title: `Eğitim ihtiyacınız: ${NEED_STATUS_LABEL[status as keyof typeof NEED_STATUS_LABEL] ?? status}`,
+          title: (l) => t(l, 'Eğitim ihtiyacınız: {durum}', { durum: needStatusLabel(l, status) }),
           body: n.subject,
           link: '/m/egitim',
           recipients: [n.requestedById],
@@ -962,10 +991,10 @@ export class TrainingSessionService {
       // Kişiyi kapsayan yöneticilere haber ver.
       const managers = (await memberAccesses(tx, access.accountId, true)).filter((a) => a.membershipId !== me.membershipId && a.has(MANAGE) && coversPerson(a, MANAGE, { all: me.all, branches: me.branches }));
       if (managers.length) {
-        await this.notifications.notify(tx, access.accountId, {
+        await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TRAINING_NEED',
-          title: `Yeni eğitim ihtiyacı: ${n.subject}`,
-          body: `${me.name} · ${NEED_PRIORITY_LABEL[n.priority as keyof typeof NEED_PRIORITY_LABEL]}`,
+          title: (l) => t(l, 'Yeni eğitim ihtiyacı: {konu}', { konu: n.subject }),
+          body: (l) => `${me.name} · ${needPriorityLabel(l, n.priority)}`,
           link: '/panel/egitim?sekme=ihtiyaclar',
           recipients: managers.map((a) => a.membershipId),
         });

@@ -7,6 +7,7 @@
  * numarası bekleyen istekte de şifreli durur; karar verilince istekten
  * silinir.
  */
+import { t, type Lang } from '../i18n/dictionary';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -198,10 +199,10 @@ export class ProfileChangesService {
   private async notifySubmitted(tx: Tx, accountId: string, membershipId: string, name: string, source: 'SELF' | 'INVITATION', count: number) {
     const managers = (await membersCoveringPerson(tx, accountId, 'PERSONNEL_MANAGE', membershipId)).filter((id) => id !== membershipId);
     if (!managers.length) return;
-    await this.notifications.notify(tx, accountId, {
+    await this.notifications.notifyLocalized(tx, accountId, {
       kind: 'PERSONNEL_CHANGE_SUBMITTED',
-      title: source === 'INVITATION' ? `${name} özlük bilgilerini doldurdu` : `${name} özlük bilgilerinde düzeltme istedi`,
-      body: `${count} alan onayınızı bekliyor.`,
+      title: (lang) => source === 'INVITATION' ? t(lang, '{ad} özlük bilgilerini doldurdu', { ad: name }) : t(lang, '{ad} özlük bilgilerinde düzeltme istedi', { ad: name }),
+      body: (lang) => t(lang, '{adet} alan onayınızı bekliyor.', { adet: count }),
       entityType: 'MEMBER',
       entityId: membershipId,
       link: `/panel/kisiler/${membershipId}?sekme=ozluk`,
@@ -470,14 +471,14 @@ export class ProfileChangesService {
         meta: { email: ctx.member.user.email, fields: applied, changeId: id },
       });
       if (!ctx.self) {
-        const label = (f: string) => FIELD_LABELS[f as PlainField | SensitiveField] ?? f;
-        await this.notifications.notify(tx, access.accountId, {
+        const label = (lang: Lang) => (f: string) => (FIELD_LABELS[f as PlainField | SensitiveField] ? t(lang, FIELD_LABELS[f as PlainField | SensitiveField]) : f);
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'PERSONNEL_CHANGE_APPROVED',
-          title: 'Özlük bilgileriniz güncellendi',
-          body:
-            `Onaylanan: ${applied.map(label).join(', ')}.` +
-            (declined.length ? ` İşlenmeyen: ${declined.map(label).join(', ')}.` : '') +
-            (carried.length ? ` Onay bekleyen: ${carried.map(label).join(', ')}.` : ''),
+          title: (lang) => t(lang, 'Özlük bilgileriniz güncellendi'),
+          body: (lang) =>
+            t(lang, 'Onaylanan: {alanlar}.', { alanlar: applied.map(label(lang)).join(', ') }) +
+            (declined.length ? ` ${t(lang, 'İşlenmeyen: {alanlar}.', { alanlar: declined.map(label(lang)).join(', ') })}` : '') +
+            (carried.length ? ` ${t(lang, 'Onay bekleyen: {alanlar}.', { alanlar: carried.map(label(lang)).join(', ') })}` : ''),
           entityType: 'MEMBER',
           entityId: change.membershipId,
           link: '/m/dosyam',
@@ -518,10 +519,10 @@ export class ProfileChangesService {
         meta: { email: ctx.member.user.email, decision: 'REJECTED', fields: change.fields },
       });
       if (!ctx.self) {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'PERSONNEL_CHANGE_REJECTED',
-          title: 'Özlük düzeltme isteğiniz kabul edilmedi',
-          body: `Neden: ${note}`,
+          title: (lang) => t(lang, 'Özlük düzeltme isteğiniz kabul edilmedi'),
+          body: (lang) => t(lang, 'Neden: {neden}', { neden: note }),
           entityType: 'MEMBER',
           entityId: change.membershipId,
           link: '/m/dosyam',

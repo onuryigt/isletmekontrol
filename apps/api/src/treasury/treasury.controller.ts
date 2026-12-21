@@ -33,6 +33,7 @@ import {
   UpdateTaxDto,
 } from './treasury.dto';
 import { TreasuryService } from './treasury.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -104,7 +105,7 @@ export class TreasuryController {
 
   @Get('bank-lines/export')
   async exportLines(@CurrentAccess() a: Access, @Query() q: BankLineQueryDto, @Res() res: Response) {
-    await this.send(a, res, 'bank-lines', await this.bank.exportLines(a, q));
+    await this.send(a, res, 'bank-lines', await this.bank.exportLines(a, q, await requestLanguage()));
   }
 
   @Post('bank-lines/confirm')
@@ -162,7 +163,7 @@ export class TreasuryController {
 
   @Get('cheques/export')
   async exportCheques(@CurrentAccess() a: Access, @Query() q: ChequeQueryDto, @Res() res: Response) {
-    await this.send(a, res, 'cheques', await this.cheques.export(a, q));
+    await this.send(a, res, 'cheques', await this.cheques.export(a, q, await requestLanguage()));
   }
 
   @Get('cheques/:id')
@@ -189,7 +190,7 @@ export class TreasuryController {
 
   @Get('treasury/export')
   async exportTreasury(@CurrentAccess() a: Access, @Query() q: TreasuryQueryDto, @Res() res: Response) {
-    await this.send(a, res, 'treasury', await this.treasury.export(a, q));
+    await this.send(a, res, 'treasury', await this.treasury.export(a, q, await requestLanguage()));
   }
 
   // Vergi takvimi
@@ -200,7 +201,7 @@ export class TreasuryController {
 
   @Get('tax-calendar/ics')
   async ics(@CurrentAccess() a: Access, @Query() q: TaxQueryDto, @Res() res: Response) {
-    const f = await this.taxes.ics(a, q);
+    const f = await this.taxes.ics(a, q, await requestLanguage());
     await this.send(a, res, 'tax-calendar', { filename: f.filename, mime: 'text/calendar; charset=utf-8', body: f.body, meta: { entries: f.count, businessId: q.businessId ?? null } });
   }
 

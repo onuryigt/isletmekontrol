@@ -6,6 +6,7 @@
  * iner. İşlem tek adımda ve hesap satırı kilitlenerek yapılır: hesap hiçbir
  * an sahipsiz kalmaz. İşlem kaydına yazılır, iki tarafa bildirim gider.
  */
+import { t } from '../i18n/dictionary';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -94,19 +95,19 @@ export class OwnershipService {
           unitsAssigned,
         },
       });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'OWNERSHIP_TRANSFERRED',
-        title: `${account.name} hesabının sahibi oldunuz`,
-        body: `${me.user.fullName} hesap sahipliğini size devretti. Abonelik, roller ve hesap ayarları artık sizin yetkinizde.`,
+        title: (lang) => t(lang, '{hesap} hesabının sahibi oldunuz', { hesap: account.name }),
+        body: (lang) => t(lang, '{ad} hesap sahipliğini size devretti. Abonelik, roller ve hesap ayarları artık sizin yetkinizde.', { ad: me.user.fullName }),
         entityType: 'ACCOUNT',
         entityId: access.accountId,
         link: '/panel',
         recipients: [target.id],
       });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'OWNERSHIP_TRANSFERRED',
-        title: 'Hesap sahipliğini devrettiniz',
-        body: `${account.name} hesabının yeni sahibi ${target.user.fullName}. Yeni rolünüz: ${newRole.name}.`,
+        title: (lang) => t(lang, 'Hesap sahipliğini devrettiniz'),
+        body: (lang) => t(lang, '{hesap} hesabının yeni sahibi {ad}. Yeni rolünüz: {rol}.', { hesap: account.name, ad: target.user.fullName, rol: newRole.name }),
         entityType: 'ACCOUNT',
         entityId: access.accountId,
         link: '/panel',

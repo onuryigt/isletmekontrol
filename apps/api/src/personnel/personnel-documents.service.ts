@@ -7,6 +7,8 @@
  * sertifika, sözleşme). İşletmenin personele okutup onaylattığı belgeler
  * ayrı bir özelliktir (45. aşama).
  */
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -176,7 +178,7 @@ export class PersonnelDocumentsService {
     for (const d of [issuedOn, expiresOn]) if (d && (!isRealDay(d) || d < '1950-01-01' || d > '2100-12-31')) throw new BadRequestException('Belge tarihi geçersiz.');
     if (issuedOn && issuedOn > todayDay()) throw new BadRequestException('Veriliş tarihi bugünden ileri olamaz.');
     if (issuedOn && expiresOn && expiresOn < issuedOn) throw new BadRequestException('Bitiş tarihi veriliş tarihinden önce olamaz.');
-    if (type.hasExpiry && !expiresOn) throw new BadRequestException(`${type.name} için bitiş tarihi gerekli.`);
+    if (type.hasExpiry && !expiresOn) throw new BadRequestException(tmsg('{ad} için bitiş tarihi gerekli.', { ad: type.name }));
   }
 
   async list(access: Access, membershipId: string) {
@@ -293,7 +295,7 @@ export class PersonnelDocumentsService {
   /** Belgenin dosyasını yükler ya da değiştirir (JPEG, PNG, WebP ya da PDF). */
   async setFile(access: Access, documentId: string, file: UploadedFile | undefined) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Dosya seçin.');
-    if (file.size > maxPersonnelFileBytes()) throw new BadRequestException(`Dosya en fazla ${Math.round(maxPersonnelFileBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPersonnelFileBytes()) throw new BadRequestException(tmsg('Dosya en fazla {mb} MB olabilir.', { mb: Math.round(maxPersonnelFileBytes() / 1024 / 1024) }));
     const kind = detectDocumentFile(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'FILE_TYPE', message: 'Yalnızca PDF ya da JPEG, PNG, WebP görsel yüklenebilir.' });
     const today = todayDay();
@@ -504,26 +506,34 @@ export class PersonnelDocumentsService {
         const wp = expandUnits(d.membership.units, branches);
         const managers = accesses.filter((a) => a.membershipId !== d.membershipId && coversPerson(a, 'PERSONNEL_VIEW', wp)).map((a) => a.membershipId);
         const name = d.membership.user.fullName;
-        const when =
+        const daysLeft = st.daysLeft;
+        // Yöneticiye ve kişiye giden başlık; belge türü adı kullanıcı verisidir.
+        const managerTitle = (lang: Lang) =>
           stage === 'EXPIRED'
-            ? 'süresi doldu'
-            : st.daysLeft === 0
-              ? 'süresi bugün doluyor'
-              : `süresi ${st.daysLeft} gün sonra doluyor`;
+            ? t(lang, '{ad}: {belge} belgesinin süresi doldu', { ad: name, belge: d.type.name })
+            : daysLeft === 0
+              ? t(lang, '{ad}: {belge} belgesinin süresi bugün doluyor', { ad: name, belge: d.type.name })
+              : t(lang, '{ad}: {belge} belgesinin süresi {gun} gün sonra doluyor', { ad: name, belge: d.type.name, gun: daysLeft });
+        const ownTitle = (lang: Lang) =>
+          stage === 'EXPIRED'
+            ? t(lang, '{belge} belgenizin süresi doldu', { belge: d.type.name })
+            : daysLeft === 0
+              ? t(lang, '{belge} belgenizin süresi bugün doluyor', { belge: d.type.name })
+              : t(lang, '{belge} belgenizin süresi {gun} gün sonra doluyor', { belge: d.type.name, gun: daysLeft });
         const kind = stage === 'EXPIRED' ? 'PERSONNEL_DOCUMENT_EXPIRED' : 'PERSONNEL_DOCUMENT_EXPIRING';
-        const body = `Bitiş tarihi: ${expiresOn.split('-').reverse().join('.')}`;
-        sent += await this.notifications.notify(tx, accountId, {
+        const body = (lang: Lang) => t(lang, 'Bitiş tarihi: {tarih}', { tarih: expiresOn.split('-').reverse().join('.') });
+        sent += await this.notifications.notifyLocalized(tx, accountId, {
           kind,
-          title: `${name}: ${d.type.name} belgesinin ${when}`,
+          title: managerTitle,
           body,
           entityType: 'MEMBER',
           entityId: d.membershipId,
           link: `/panel/kisiler/${d.membershipId}?sekme=belgeler`,
           recipients: managers,
         });
-        sent += await this.notifications.notify(tx, accountId, {
+        sent += await this.notifications.notifyLocalized(tx, accountId, {
           kind,
-          title: `${d.type.name} belgenizin ${when}`,
+          title: ownTitle,
           body,
           entityType: 'MEMBER',
           entityId: d.membershipId,

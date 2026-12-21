@@ -8,6 +8,7 @@ import { CreateKeyDto, CreateSourceDto, FileRowsDto, SalesExportQueryDto, SalesL
 import { FIELD_LABEL, MAPPING_FIELDS } from './mapping';
 import { SalesReportsService } from './sales-reports.service';
 import { SalesSourcesService } from './sources.service';
+import { requestLanguage } from '../i18n/language';
 
 /** Satış kaynakları, kasa anahtarları ve dosya içe aktarma. */
 @Controller('sales-sources')
@@ -102,7 +103,7 @@ export class SalesController {
 
   @Get('export')
   async export(@CurrentAccess() access: Access, @Query() q: SalesExportQueryDto, @Res({ passthrough: true }) res: Response) {
-    const out = await this.reports.exportCsv(access, q);
+    const out = await this.reports.exportCsv(access, q, undefined, await requestLanguage());
     await this.audit.record(
       { accountId: access.accountId, userId: access.userId },
       { action: 'report.exported', entityType: 'REPORT', entityId: `sales-${q.table}`, meta: { from: q.from ?? null, to: q.to ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null } },
@@ -117,7 +118,7 @@ export class SalesController {
   @Get('receipts/export')
   async listExport(@CurrentAccess() access: Access, @Query() q: SalesListExportQueryDto, @Res() res: Response) {
     const { format, ...rest } = q;
-    const file = await this.reports.listExport(access, rest, format ?? 'csv');
+    const file = await this.reports.listExport(access, rest, format ?? 'csv', undefined, await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'sales-receipts', meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -171,7 +173,7 @@ export class TaskRecurrencesService {
   async create(access: Access, dto: CreateTaskRecurrenceDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'TASK_MANAGE', branch, 'Bu şubeye görev verme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', branch, tmsg('Bu şubeye görev verme yetkiniz yok.'));
       const target = await resolveTarget(tx, branch.id, dto);
       const template = dto.templateId ? await tx.taskTemplate.findUnique({ where: { id: dto.templateId } }) : null;
       if (dto.templateId && !template) throw new BadRequestException('Şablon bulunamadı.');
@@ -436,12 +438,13 @@ export class TaskRecurrencesService {
     exclude?: string,
   ) {
     if (!r.urgent && kind === 'TEAM') return;
-    const when = times.length > 1 ? `${times.length} kez: ${times.join(', ')}` : times.length === 1 ? `Son: ${times[0]}` : null;
+    const when = (lang: Lang) =>
+      times.length > 1 ? t(lang, '{adet} kez: {saatler}', { adet: times.length, saatler: times.join(', ') }) : times.length === 1 ? t(lang, 'Son: {saat}', { saat: times[0] }) : null;
     const send = (recipients: string[], entityId: string) =>
-      this.notifications.notify(tx, accountId, {
+      this.notifications.notifyLocalized(tx, accountId, {
         kind: r.urgent ? 'TASK_URGENT' : 'TASK_ASSIGNED',
-        title: r.urgent ? `Acil görev: ${r.title}` : `Bugünkü göreviniz: ${r.title}`,
-        body: [r.branch.name, when].filter(Boolean).join(' · '),
+        title: (lang) => r.urgent ? t(lang, 'Acil görev: {baslik}', { baslik: r.title }) : t(lang, 'Bugünkü göreviniz: {baslik}', { baslik: r.title }),
+        body: (lang) => [r.branch.name, when(lang)].filter(Boolean).join(' · '),
         entityType: 'TASK',
         entityId,
         branchId: r.branchId,

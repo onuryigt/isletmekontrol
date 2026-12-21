@@ -20,6 +20,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
 import { CreateStationDto, PutRoutesDto, SeedStationsDto, StationQueryDto, UpdateStationDto } from './kitchen.dto';
 import { STATION_PRESETS, suggestStation } from './kitchen-routing';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -62,7 +63,7 @@ export class PosStationsService {
   private async branchOf(tx: Tx, businessId: string, branchId: string | null | undefined) {
     if (!branchId) return null;
     const b = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true } });
-    if (!b || b.businessId !== businessId || b.archivedAt) throw bad('POS_BRANCH_INVALID', 'Şube bu işletmede değil.');
+    if (!b || b.businessId !== businessId || b.archivedAt) throw bad('POS_BRANCH_INVALID', tmsg('Şube bu işletmede değil.'));
     return b.id;
   }
 
@@ -75,11 +76,11 @@ export class PosStationsService {
 
   private async uniqueName(tx: Tx, businessId: string, name: string, exceptId?: string) {
     const hit = await tx.posStation.findFirst({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
-    if (hit) throw conflict('POS_STATION_NAME_TAKEN', `"${name}" adlı bir istasyon zaten var.`);
+    if (hit) throw conflict('POS_STATION_NAME_TAKEN', tmsg('"{ad}" adlı bir istasyon zaten var.', { ad: name }));
   }
 
   private checkMinutes(target: number, warn: number) {
-    if (warn > target) throw bad('POS_STATION_MINUTES', 'Uyarı eşiği hedef süreden büyük olamaz.');
+    if (warn > target) throw bad('POS_STATION_MINUTES', tmsg('Uyarı eşiği hedef süreden büyük olamaz.'));
   }
 
   list(access: Access, q: StationQueryDto) {
@@ -146,7 +147,7 @@ export class PosStationsService {
         data.archivedAt = null;
       }
       if (dto.isDefault === true) {
-        if (data.archivedAt || (s.archivedAt && dto.archived !== false)) throw bad('POS_STATION_ARCHIVED', 'Arşivdeki istasyon varsayılan olamaz.');
+        if (data.archivedAt || (s.archivedAt && dto.archived !== false)) throw bad('POS_STATION_ARCHIVED', tmsg('Arşivdeki istasyon varsayılan olamaz.'));
         await tx.posStation.updateMany({ where: { businessId: s.businessId, isDefault: true, id: { not: s.id } }, data: { isDefault: false } });
         data.isDefault = true;
       } else if (dto.isDefault === false) data.isDefault = false;
@@ -223,7 +224,7 @@ export class PosStationsService {
       const businessId = dto.businessId;
       await this.business(tx, access, businessId);
       const entries = [...(dto.items ?? []).map((e) => ({ ...e, kind: 'item' as const, id: e.menuItemId })), ...(dto.categories ?? []).map((e) => ({ ...e, kind: 'category' as const, id: e.menuCategoryId }))];
-      if (!entries.length) throw bad('POS_COMMAND_INVALID', 'Yönlendirilecek ürün ya da kategori yok.');
+      if (!entries.length) throw bad('POS_COMMAND_INVALID', tmsg('Yönlendirilecek ürün ya da kategori yok.'));
       const stationIds = [...new Set(entries.flatMap((e) => e.stationIds ?? []))];
       const printerIds = [...new Set(entries.flatMap((e) => e.printerIds ?? []))];
       const itemIds = entries.filter((e) => e.kind === 'item').map((e) => e.id);
@@ -234,10 +235,10 @@ export class PosStationsService {
         tx.posMenuItem.findMany({ where: { id: { in: itemIds }, businessId }, select: { id: true } }),
         tx.posMenuCategory.findMany({ where: { id: { in: catIds }, businessId }, select: { id: true } }),
       ]);
-      if (stations.length !== stationIds.length) throw bad('POS_STATION_NOT_FOUND', 'İstasyon bulunamadı (arşivde ya da başka işletmede).');
-      if (printers.length !== printerIds.length) throw bad('POS_PRINTER_NOT_FOUND', 'Yazıcı bulunamadı (arşivde ya da başka işletmede).');
-      if (items.length !== new Set(itemIds).size) throw bad('POS_ITEM_NOT_FOUND', 'Ürün bulunamadı.');
-      if (cats.length !== new Set(catIds).size) throw bad('POS_CATEGORY_NOT_FOUND', 'Kategori bulunamadı.');
+      if (stations.length !== stationIds.length) throw bad('POS_STATION_NOT_FOUND', tmsg('İstasyon bulunamadı (arşivde ya da başka işletmede).'));
+      if (printers.length !== printerIds.length) throw bad('POS_PRINTER_NOT_FOUND', tmsg('Yazıcı bulunamadı (arşivde ya da başka işletmede).'));
+      if (items.length !== new Set(itemIds).size) throw bad('POS_ITEM_NOT_FOUND', tmsg('Ürün bulunamadı.'));
+      if (cats.length !== new Set(catIds).size) throw bad('POS_CATEGORY_NOT_FOUND', tmsg('Kategori bulunamadı.'));
       if (itemIds.length) await tx.posStationRoute.deleteMany({ where: { businessId, menuItemId: { in: itemIds } } });
       if (catIds.length) await tx.posStationRoute.deleteMany({ where: { businessId, menuCategoryId: { in: catIds } } });
       const data: Prisma.PosStationRouteCreateManyInput[] = [];

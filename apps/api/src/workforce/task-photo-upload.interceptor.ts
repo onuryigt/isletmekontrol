@@ -1,4 +1,5 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor, PayloadTooLargeException, Type } from '@nestjs/common';
+import { tmsg } from '../i18n/msg';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Observable } from 'rxjs';
 
@@ -24,7 +25,7 @@ export class TaskPhotoUploadInterceptor implements NestInterceptor {
     } catch (e) {
       if (e instanceof PayloadTooLargeException) {
         const mb = Math.round(maxPhotoBytes() / 1024 / 1024);
-        throw new PayloadTooLargeException({ statusCode: 413, code: 'PHOTO_TOO_LARGE', message: `Fotoğraf en fazla ${mb} MB olabilir.` });
+        throw new PayloadTooLargeException({ statusCode: 413, code: 'PHOTO_TOO_LARGE', message: tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb }) });
       }
       throw e;
     }

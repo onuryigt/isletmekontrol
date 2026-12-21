@@ -19,6 +19,7 @@ import type { PrintDocument } from './print-types';
 import { activeTemplate, parseWifi, PosReceiptsService } from './receipts.service';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
+import { tmsg } from '../../i18n/msg';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
@@ -154,13 +155,13 @@ export class PosPrintTerminalService {
   private async printer(tx: Tx, ctx: StaffCtx, id: string | undefined, opts: { required: string }) {
     if (!id) throw bad('POS_PRINTER_REQUIRED', opts.required);
     const p = await tx.posPrinter.findUnique({ where: { id } });
-    if (!p || p.branchId !== ctx.branchId || p.archivedAt) throw bad('POS_PRINTER_INVALID', 'Yazıcı bulunamadı ya da bu şubenin değil.');
-    if (p.kind === 'KDS') throw bad('POS_PRINTER_IS_KDS', 'Mutfak ekranına (KDS) fiş gönderilemez.');
+    if (!p || p.branchId !== ctx.branchId || p.archivedAt) throw bad('POS_PRINTER_INVALID', tmsg('Yazıcı bulunamadı ya da bu şubenin değil.'));
+    if (p.kind === 'KDS') throw bad('POS_PRINTER_IS_KDS', tmsg('Mutfak ekranına (KDS) fiş gönderilemez.'));
     return p;
   }
 
   private async ticket(tx: Tx, ctx: StaffCtx, id: string | undefined) {
-    if (!id) throw bad('POS_TICKET_REQUIRED', 'Adisyon seçilmedi.');
+    if (!id) throw bad('POS_TICKET_REQUIRED', tmsg('Adisyon seçilmedi.'));
     const t = await tx.posTicket.findUnique({
       where: { id },
       select: { id: true, branchId: true, orderType: true, tableId: true },
@@ -262,21 +263,21 @@ export class PosPrintTerminalService {
           break;
         }
         case 'MESSAGE': {
-          if (!(await this.printerMessagesEnabled(tx, ctx.businessId))) throw bad('POS_MESSAGE_DISABLED', 'Yazıcıya mesaj gönderme ayarı kapalı.');
+          if (!(await this.printerMessagesEnabled(tx, ctx.businessId))) throw bad('POS_MESSAGE_DISABLED', tmsg('Yazıcıya mesaj gönderme ayarı kapalı.'));
           const message = (dto.message ?? '').trim();
-          if (!message) throw bad('POS_MESSAGE_EMPTY', 'Mesaj boş olamaz.');
-          if ([...message].length > PRINTER_MESSAGE_MAX) throw bad('POS_MESSAGE_TOO_LONG', `Mesaj en çok ${PRINTER_MESSAGE_MAX} karakter olabilir.`);
+          if (!message) throw bad('POS_MESSAGE_EMPTY', tmsg('Mesaj boş olamaz.'));
+          if ([...message].length > PRINTER_MESSAGE_MAX) throw bad('POS_MESSAGE_TOO_LONG', tmsg('Mesaj en çok {sayi} karakter olabilir.', { sayi: PRINTER_MESSAGE_MAX }));
           const p = await this.printer(tx, ctx, dto.printerId, {
             required: 'Mesajın gideceği yazıcıyı seçin.',
           });
-          if (p.deviceType === 'LABEL') throw bad('POS_MESSAGE_LABEL_PRINTER', 'Etiket yazıcısına mesaj gönderilemez.');
+          if (p.deviceType === 'LABEL') throw bad('POS_MESSAGE_LABEL_PRINTER', tmsg('Etiket yazıcısına mesaj gönderilemez.'));
           let tableName: string | null = null;
           if (dto.tableId) {
             const t = await tx.posTable.findUnique({
               where: { id: dto.tableId },
               select: { name: true, branchId: true },
             });
-            if (!t || t.branchId !== ctx.branchId) throw bad('POS_TABLE_INVALID', 'Masa bulunamadı.');
+            if (!t || t.branchId !== ctx.branchId) throw bad('POS_TABLE_INVALID', tmsg('Masa bulunamadı.'));
             tableName = t.name;
           }
           const doc = messageDocument({
@@ -311,7 +312,7 @@ export class PosPrintTerminalService {
           const rule = targetsFor(settings.rules, 'BILL', channelOf(t.orderType, !!t.tableId))[0];
           const id = dto.printerId ?? rule?.printerId;
           const p = id ? await this.printer(tx, ctx, id, { required: '' }) : await this.defaultPrinter(tx, ctx);
-          if (p.deviceType === 'LABEL') throw bad('POS_PRINTER_INVALID', 'Etiket yazıcısına hesap fişi gönderilemez.');
+          if (p.deviceType === 'LABEL') throw bad('POS_PRINTER_INVALID', tmsg('Etiket yazıcısına hesap fişi gönderilemez.'));
           const scope = {
             accountId: ctx.accountId,
             businessId: ctx.businessId,
@@ -364,7 +365,7 @@ export class PosPrintTerminalService {
             orderBy: { createdAt: 'asc' },
           });
           const jobs = rows.filter(j => !isReprint(j.kind, j.dedupeKey));
-          if (!jobs.length) throw bad('POS_NOTHING_TO_REPRINT', 'Bu adisyonun mutfak fişi yok.');
+          if (!jobs.length) throw bad('POS_NOTHING_TO_REPRINT', tmsg('Bu adisyonun mutfak fişi yok.'));
           let n = 0;
           for (const j of jobs) {
             const doc = j.document as unknown as PrintDocument;
@@ -396,7 +397,7 @@ export class PosPrintTerminalService {
 
   private async defaultPrinter(tx: Tx, ctx: StaffCtx): Promise<PosPrinter> {
     const p = await billPrinter(tx, ctx);
-    if (!p) throw bad('POS_NO_BILL_PRINTER', 'Şubede varsayılan (adisyon) yazıcısı yok. Panelden bir yazıcıyı varsayılan yapın.');
+    if (!p) throw bad('POS_NO_BILL_PRINTER', tmsg('Şubede varsayılan (adisyon) yazıcısı yok. Panelden bir yazıcıyı varsayılan yapın.'));
     return p;
   }
 

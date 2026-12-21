@@ -12,6 +12,7 @@
  * yanıtlandıysa denetim, yüzde ne olursa olsun başarısız sayılır.
  */
 import { isoWeekday, lastDayOfMonth, WEEKDAY_NAMES } from '../workforce/task-recurrence';
+import { tmsg } from '../i18n/msg';
 
 export type AnswerType = 'YES_NO' | 'SCALE' | 'NUMBER' | 'TEXT';
 export type PhotoRule = 'NONE' | 'ALWAYS' | 'ON_FAIL';
@@ -109,11 +110,11 @@ export function scoreAnswer(q: QuestionDef, a: AnswerValue): Scored {
  * ya da null döner.
  */
 export function answerError(q: QuestionDef, a: AnswerValue): string | null {
-  if (a.na) return q.allowNa ? null : 'Bu soru için "Uygulanmaz" seçilemez.';
-  if (q.answerType === 'YES_NO' && a.yes === null) return 'Evet ya da Hayır seçin.';
-  if (q.answerType === 'SCALE' && (a.scale === null || !Number.isInteger(a.scale) || a.scale < 1 || a.scale > 5)) return '1 ile 5 arasında bir puan seçin.';
-  if (q.answerType === 'NUMBER' && (a.number === null || !Number.isFinite(a.number))) return 'Ölçülen değeri sayı olarak girin.';
-  if (q.answerType === 'TEXT' && !a.textValue?.trim()) return 'Yanıtı yazın.';
+  if (a.na) return q.allowNa ? null : tmsg('Bu soru için "Uygulanmaz" seçilemez.');
+  if (q.answerType === 'YES_NO' && a.yes === null) return tmsg('Evet ya da Hayır seçin.');
+  if (q.answerType === 'SCALE' && (a.scale === null || !Number.isInteger(a.scale) || a.scale < 1 || a.scale > 5)) return tmsg('1 ile 5 arasında bir puan seçin.');
+  if (q.answerType === 'NUMBER' && (a.number === null || !Number.isFinite(a.number))) return tmsg('Ölçülen değeri sayı olarak girin.');
+  if (q.answerType === 'TEXT' && !a.textValue?.trim()) return tmsg('Yanıtı yazın.');
   return null;
 }
 
@@ -238,13 +239,13 @@ export function normalizeSchedule(input: { frequency: Frequency; weekdays?: numb
   const uniq = (xs: number[] | undefined) => [...new Set((xs ?? []).filter((n) => Number.isInteger(n)))].sort((a, b) => a - b);
   if (input.frequency === 'WEEKLY') {
     const weekdays = uniq(input.weekdays);
-    if (weekdays.length === 0) return 'Haftanın en az bir gününü seçin.';
-    if (weekdays.some((d) => d < 1 || d > 7)) return 'Hafta günü 1 (pazartesi) ile 7 (pazar) arasında olmalı.';
+    if (weekdays.length === 0) return tmsg('Haftanın en az bir gününü seçin.');
+    if (weekdays.some((d) => d < 1 || d > 7)) return tmsg('Hafta günü 1 (pazartesi) ile 7 (pazar) arasında olmalı.');
     return { frequency: 'WEEKLY', weekdays, monthDays: [] };
   }
   const monthDays = uniq(input.monthDays);
-  if (monthDays.length === 0) return 'Ayın en az bir gününü seçin.';
-  if (monthDays.some((d) => d < 1 || d > 31)) return 'Ayın günü 1 ile 31 arasında olmalı.';
+  if (monthDays.length === 0) return tmsg('Ayın en az bir gününü seçin.');
+  if (monthDays.some((d) => d < 1 || d > 31)) return tmsg('Ayın günü 1 ile 31 arasında olmalı.');
   return { frequency: 'MONTHLY', weekdays: [], monthDays };
 }
 

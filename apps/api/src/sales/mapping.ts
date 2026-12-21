@@ -10,6 +10,7 @@
  */
 import { isBlank, cellText, Cell, DateOrder, DecimalSeparator, normKey, parseAmount, parseDateTime, parseQuantity, parseTime, wallToUtc } from './parse';
 import { isCancelledText, isOpenText, isReturnText, isYesText, NormalizedItem, NormalizedRemovedItem, NormalizedSale, orderTypeOf, paymentMethodOf } from './normalized';
+import { tmsg } from '../i18n/msg';
 
 export const MAPPING_FIELDS = [
   'externalId',
@@ -136,18 +137,18 @@ const MAX_ERRORS = 200;
 export function mappingProblems(m: SalesMapping, headers: string[] | null, fixedBranch: boolean): string[] {
   const p: string[] = [];
   const c = m.columns;
-  if (!c.externalId) p.push(`"${FIELD_LABEL.externalId}" sütunu seçilmeli.`);
-  if (!c.date) p.push(`"${FIELD_LABEL.date}" sütunu seçilmeli.`);
-  if (!fixedBranch && !c.branch) p.push(`Kaynağın sabit şubesi yok: "${FIELD_LABEL.branch}" sütunu seçilmeli.`);
-  if (m.rowMode === 'RECEIPT' && !c.total) p.push(`"${FIELD_LABEL.total}" sütunu seçilmeli.`);
+  if (!c.externalId) p.push(tmsg('"{alan}" sütunu seçilmeli.', { alan: FIELD_LABEL.externalId }));
+  if (!c.date) p.push(tmsg('"{alan}" sütunu seçilmeli.', { alan: FIELD_LABEL.date }));
+  if (!fixedBranch && !c.branch) p.push(tmsg('Kaynağın sabit şubesi yok: "{alan}" sütunu seçilmeli.', { alan: FIELD_LABEL.branch }));
+  if (m.rowMode === 'RECEIPT' && !c.total) p.push(tmsg('"{alan}" sütunu seçilmeli.', { alan: FIELD_LABEL.total }));
   if (m.rowMode === 'ITEM') {
-    if (!c.itemName) p.push(`Ürün satırlı dosyada "${FIELD_LABEL.itemName}" sütunu seçilmeli.`);
-    if (!c.lineTotal && !c.unitPrice) p.push(`Ürün satırlı dosyada "${FIELD_LABEL.lineTotal}" ya da "${FIELD_LABEL.unitPrice}" seçilmeli.`);
+    if (!c.itemName) p.push(tmsg('Ürün satırlı dosyada "{alan}" sütunu seçilmeli.', { alan: FIELD_LABEL.itemName }));
+    if (!c.lineTotal && !c.unitPrice) p.push(tmsg('Ürün satırlı dosyada "{alan1}" ya da "{alan2}" seçilmeli.', { alan1: FIELD_LABEL.lineTotal, alan2: FIELD_LABEL.unitPrice }));
   }
   if (headers) {
     const keys = new Set(headers.map(normKey));
     for (const [field, header] of Object.entries(c)) {
-      if (header && !keys.has(normKey(header))) p.push(`"${header}" sütunu dosyada yok (${FIELD_LABEL[field as MappingField]}).`);
+      if (header && !keys.has(normKey(header))) p.push(tmsg('"{sutun}" sütunu dosyada yok ({alan}).', { sutun: header, alan: FIELD_LABEL[field as MappingField] }));
     }
   }
   return p;
@@ -460,15 +461,15 @@ export function parseMapping(raw: unknown): SalesMapping | null {
 
 /** İstekteki tabloyu doğrular: dizi dizisi, hücreler metin/sayı/boş. Sorun yoksa null. */
 export function tableProblem(rows: unknown): string | null {
-  if (!Array.isArray(rows) || rows.length < 2) return 'Dosyada başlık satırı ve en az bir veri satırı olmalı.';
-  if (rows.length - 1 > MAX_ROWS) return `Bir dosyada en fazla ${MAX_ROWS.toLocaleString('tr-TR')} satır olabilir; dosyayı bölerek yükleyin.`;
+  if (!Array.isArray(rows) || rows.length < 2) return tmsg('Dosyada başlık satırı ve en az bir veri satırı olmalı.');
+  if (rows.length - 1 > MAX_ROWS) return tmsg('Bir dosyada en fazla {sayi} satır olabilir; dosyayı bölerek yükleyin.', { sayi: MAX_ROWS.toLocaleString('tr-TR') });
   for (const r of rows) {
-    if (!Array.isArray(r) || r.length > MAX_COLUMNS) return `Satırlar en fazla ${MAX_COLUMNS} sütun olabilir.`;
+    if (!Array.isArray(r) || r.length > MAX_COLUMNS) return tmsg('Satırlar en fazla {sayi} sütun olabilir.', { sayi: MAX_COLUMNS });
     for (const c of r) {
       if (c === null || c === undefined) continue;
       if (typeof c === 'number' && Number.isFinite(c)) continue;
       if (typeof c === 'string' && c.length <= MAX_CELL) continue;
-      return 'Dosyada okunamayan ya da çok uzun bir hücre var.';
+      return tmsg('Dosyada okunamayan ya da çok uzun bir hücre var.');
     }
   }
   return null;

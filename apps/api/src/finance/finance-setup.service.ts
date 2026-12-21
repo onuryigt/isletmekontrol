@@ -7,6 +7,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { DENOMINATIONS, LINE_KIND_LABEL, LineKind, MAX_CATEGORIES, MAX_PAYMENT_LINES, normalizeLabels, PAYMENT_METHOD_LABEL } from './finance';
 import { assertSeesBusiness, coveredBranch, coveredBusiness, ensureCategories, ensurePaymentLines, FINANCE_PERMISSIONS, requireAny, visibleBranches } from './finance-common';
 import { BranchSettingsDto, BusinessQueryDto, CreateCategoryDto, CreatePaymentLineDto, UpdateCategoryDto, UpdatePaymentLineDto } from './finance.dto';
+import { tmsg } from '../i18n/msg';
 
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
@@ -63,7 +64,7 @@ export class FinanceSetupService {
       await ensureCategories(tx, access.accountId, dto.businessId);
       const name = cleanName(dto.name);
       const existing = await tx.expenseCategory.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
-      if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(`Bir işletmede en fazla ${MAX_CATEGORIES} gider kategorisi olabilir.`);
+      if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(tmsg('Bir işletmede en fazla {max} gider kategorisi olabilir.', { max: MAX_CATEGORIES }));
       assertUniqueName(existing, name, 'kategori');
       const row = await tx.expenseCategory.create({
         data: { accountId: access.accountId, businessId: dto.businessId, name, sortOrder: Math.max(-1, ...existing.map((c) => c.sortOrder)) + 1 },
@@ -102,7 +103,7 @@ export class FinanceSetupService {
         const active = await tx.expenseCategory.count({ where: { businessId: row.businessId, archivedAt: null, id: { not: id } } });
         if (!active) throw new BadRequestException('En az bir gider kategorisi açık kalmalı.');
         const used = await tx.recurringCost.count({ where: { categoryId: id, archivedAt: null } });
-        if (used) throw new ConflictException(`Bu kategoriyi kullanan ${used} sabit maliyet var. Önce onların kategorisini değiştirin.`);
+        if (used) throw new ConflictException(tmsg('Bu kategoriyi kullanan {count} sabit maliyet var. Önce onların kategorisini değiştirin.', { count: used }));
       } else {
         const others = await tx.expenseCategory.findMany({ where: { businessId: row.businessId, id: { not: id } }, select: { name: true, archivedAt: true } });
         assertUniqueName(others, row.name, 'kategori');
@@ -134,7 +135,7 @@ export class FinanceSetupService {
       await ensurePaymentLines(tx, access.accountId, dto.businessId);
       const name = cleanName(dto.name);
       const existing = await tx.closingPaymentLine.findMany({ where: { businessId: dto.businessId } });
-      if (existing.filter((l) => !l.archivedAt).length >= MAX_PAYMENT_LINES) throw new BadRequestException(`Bir işletmede en fazla ${MAX_PAYMENT_LINES} ödeme kalemi olabilir.`);
+      if (existing.filter((l) => !l.archivedAt).length >= MAX_PAYMENT_LINES) throw new BadRequestException(tmsg('Bir işletmede en fazla {max} ödeme kalemi olabilir.', { max: MAX_PAYMENT_LINES }));
       assertUniqueName(existing, name, 'ödeme kalemi');
       const labelMatch = normalizeLabels(dto.labelMatch);
       assertLabelsFree(existing.filter((l) => !l.archivedAt), labelMatch);
@@ -235,18 +236,24 @@ const cleanName = (s: string) => {
   return t;
 };
 
+// [zaten var, arşivde var]; tam ileti sözlükte birebir aranır.
+const NAME_TAKEN: Record<string, [string, string]> = {
+  kategori: [tmsg('Bu adla bir kategori zaten var.'), tmsg('Bu adla arşivlenmiş bir kategori var. Onu geri alabilirsiniz.')],
+  'ödeme kalemi': [tmsg('Bu adla bir ödeme kalemi zaten var.'), tmsg('Bu adla arşivlenmiş bir ödeme kalemi var. Onu geri alabilirsiniz.')],
+};
+
 function assertUniqueName(existing: { name: string; archivedAt: Date | null }[], name: string, what: string) {
   const key = name.toLocaleLowerCase('tr');
   const hit = existing.find((c) => c.name.toLocaleLowerCase('tr') === key);
   if (!hit) return;
-  throw new ConflictException(hit.archivedAt ? `Bu adla arşivlenmiş bir ${what} var. Onu geri alabilirsiniz.` : `Bu adla bir ${what} zaten var.`);
+  throw new ConflictException(NAME_TAKEN[what]?.[hit.archivedAt ? 1 : 0] ?? (hit.archivedAt ? tmsg('Bu adla arşivlenmiş bir {what} var. Onu geri alabilirsiniz.', { what }) : tmsg('Bu adla bir {what} zaten var.', { what })));
 }
 
 function assertLabelsFree(others: { name: string; labelMatch: string[] }[], labels: string[]) {
   for (const label of labels) {
     const key = label.toLocaleLowerCase('tr');
     const hit = others.find((o) => o.labelMatch.some((m) => m.toLocaleLowerCase('tr') === key));
-    if (hit) throw new ConflictException(`"${label}" ödeme adı "${hit.name}" kalemine bağlı. Bir ödeme adı tek kaleme bağlanabilir.`);
+    if (hit) throw new ConflictException(tmsg('"{label}" ödeme adı "{line}" kalemine bağlı. Bir ödeme adı tek kaleme bağlanabilir.', { label, line: hit.name }));
   }
 }
 

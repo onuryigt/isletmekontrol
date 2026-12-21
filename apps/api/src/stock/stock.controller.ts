@@ -38,6 +38,7 @@ import {
   WarehouseQueryDto,
   WasteQueryDto,
 } from './stock.dto';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -228,7 +229,7 @@ export class StockController {
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('products/export')
   async listProductsExport(@CurrentAccess() access: Access, @Query() q: ProductListQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-products', await this.products.export(access, q));
+    await this.send(access, res, 'stock-products', await this.products.export(access, q, await requestLanguage()));
   }
 
   /** Ürün seçiciler (giriş, zayi, düzeltme) için hafif liste: ad, kod, barkod, birim. */
@@ -285,7 +286,7 @@ export class StockController {
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('levels/export')
   async statusExport(@CurrentAccess() access: Access, @Query() q: LevelQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-levels', await this.levels.statusExport(access, q));
+    await this.send(access, res, 'stock-levels', await this.levels.statusExport(access, q, await requestLanguage()));
   }
 
   /** Elle düzeltme: yeni toplam verilir, fark gerekçesiyle ayrı bir hareket olarak yazılır. */
@@ -307,7 +308,7 @@ export class StockController {
   @Get('opening/template')
   @RequirePermission('STOCK_ADJUST')
   async openingTemplate(@CurrentAccess() access: Access, @Query() q: OpeningTemplateQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-opening-template', await this.levels.openingTemplate(access, q.warehouseId, q.format));
+    await this.send(access, res, 'stock-opening-template', await this.levels.openingTemplate(access, q.warehouseId, q.format, await requestLanguage()));
   }
 
   @Post('opening/import')
@@ -327,7 +328,7 @@ export class StockController {
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('movements/export')
   async movementsExport(@CurrentAccess() access: Access, @Query() q: MovementQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-movements', await this.levels.movementsExport(access, q));
+    await this.send(access, res, 'stock-movements', await this.levels.movementsExport(access, q, await requestLanguage()));
   }
 
   // --- Stok girişi ---
@@ -340,7 +341,7 @@ export class StockController {
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('entries/export')
   async listEntriesExport(@CurrentAccess() access: Access, @Query() q: EntryQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-entries', await this.entries.export(access, q));
+    await this.send(access, res, 'stock-entries', await this.entries.export(access, q, await requestLanguage()));
   }
 
   @Get('entries/:id')
@@ -371,7 +372,7 @@ export class StockController {
   /** Aynı süzgeçlerle dosya (`format=csv|xlsx`). */
   @Get('wastes/export')
   async listWastesExport(@CurrentAccess() access: Access, @Query() q: WasteQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-wastes', await this.wastes.export(access, q));
+    await this.send(access, res, 'stock-wastes', await this.wastes.export(access, q, await requestLanguage()));
   }
 
   @Post('wastes')

@@ -11,6 +11,7 @@ import { toKurus } from './bonus';
 import { distribute, HOURS_SOURCE_LABEL, HoursSource, METHOD_LABEL, ShareInput, ShareMethod, workedMinutes } from './bonus-share';
 import { BonusShareLinesDto, CreateBonusShareDto, PlanPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
 import { BonusService } from './bonus.service';
+import { tmsg } from '../i18n/msg';
 
 const MANAGE = 'BONUS_MANAGE';
 const DAY_MS = 86_400_000;
@@ -86,7 +87,7 @@ export class BonusShareService {
     const e = parseDay(end);
     if (!s || !e) throw new BadRequestException('Tarih biçimi geçersiz.');
     if (e < s) throw new BadRequestException('Bitiş başlangıçtan önce olamaz.');
-    if ((e.getTime() - s.getTime()) / DAY_MS + 1 > MAX_DAYS) throw new BadRequestException(`Dönem en çok ${MAX_DAYS} gün olabilir.`);
+    if ((e.getTime() - s.getTime()) / DAY_MS + 1 > MAX_DAYS) throw new BadRequestException(tmsg('Dönem en çok {gun} gün olabilir.', { gun: MAX_DAYS }));
   }
 
   /** Paya girebilecek kişiler ve dönemdeki çalışma süreleri. */
@@ -370,7 +371,7 @@ export class BonusShareService {
       await this.recalc(tx, s);
       const lines = await tx.bonusShareLine.findMany({ where: { shareId: id } });
       const v = this.view(s, lines);
-      if (v.totals.percentTotal !== null && v.totals.percentTotal !== 100) throw new BadRequestException(`Elle yüzdelerin toplamı %${v.totals.percentTotal}; %100 olmalı.`);
+      if (v.totals.percentTotal !== null && v.totals.percentTotal !== 100) throw new BadRequestException(tmsg('Elle yüzdelerin toplamı %{toplam}; %100 olmalı.', { toplam: v.totals.percentTotal }));
       if (v.totals.distributed !== s.poolAmount) throw new BadRequestException('Havuz dağıtılamadı: paya giren kimse yok.');
       const me = await this.actorName(tx, access);
       const biz = await tx.business.findUnique({ where: { id: s.businessId }, select: { timezone: true } });

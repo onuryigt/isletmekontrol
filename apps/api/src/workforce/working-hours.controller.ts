@@ -1,4 +1,5 @@
 /** 41. aşama uçları: çalışma saatleri raporu ve vardiya listesi (indirilebilir). */
+import { requestLanguage } from '../i18n/language';
 import { Body, Controller, Get, HttpCode, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 
@@ -37,7 +38,7 @@ export class WorkingHoursController {
       { accountId: access.accountId, userId: access.userId },
       { action: 'report.exported', entityType: 'REPORT', entityId: `working-hours:${q.format}`, meta: { from: r.from, to: r.to, branchId: q.branchId ?? null, roleId: q.roleId ?? null, membershipId: q.membershipId ?? null } },
     );
-    return send(res, this.service.reportFile(r, q.format));
+    return send(res, this.service.reportFile(r, q.format, await requestLanguage()));
   }
 }
 
@@ -71,7 +72,7 @@ export class ShiftListController {
       const body = await shiftListPdf(r, { now: new Date(), weekly: q.weekly === undefined ? undefined : q.weekly === 'true', signatures: q.signatures === 'true' });
       return send(res, { filename: shiftListPdfName(r), contentType: 'application/pdf', body });
     }
-    return send(res, this.service.shiftListFile(r, q.format));
+    return send(res, this.service.shiftListFile(r, q.format, await requestLanguage()));
   }
 }
 

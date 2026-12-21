@@ -6,6 +6,7 @@
  * ve gün için tek yanıt. Yönetici tarih başına "evet" yüzdesini, soru başına
  * en çok "hayır" alanı ve yanıt vermeyeni görür.
  */
+import { tmsg } from '../i18n/msg';
 
 export interface SurveyAnswer {
   questionId: string;
@@ -54,11 +55,11 @@ export function pct(yes: number, total: number): number | null {
  */
 export function matchAnswers(questions: { id: string; text: string; weight?: number }[], answers: { questionId: string; yes: boolean }[]): SurveyAnswer[] | string {
   const byId = new Map(answers.map((a) => [a.questionId, a]));
-  if (byId.size !== answers.length) return 'Aynı soru iki kez yanıtlanmış.';
+  if (byId.size !== answers.length) return tmsg('Aynı soru iki kez yanıtlanmış.');
   const known = new Set(questions.map((q) => q.id));
-  if (answers.some((a) => !known.has(a.questionId))) return 'Ankette olmayan bir soru yanıtlanmış.';
+  if (answers.some((a) => !known.has(a.questionId))) return tmsg('Ankette olmayan bir soru yanıtlanmış.');
   const missing = questions.filter((q) => !byId.has(q.id));
-  if (missing.length) return `Bütün soruları yanıtlayın (${missing.length} soru boş).`;
+  if (missing.length) return tmsg('Bütün soruları yanıtlayın ({sayi} soru boş).', { sayi: missing.length });
   return questions.map((q) => ({ questionId: q.id, text: q.text, yes: byId.get(q.id)!.yes, ...(q.weight !== undefined ? { weight: weightOf(q.weight) } : {}) }));
 }
 

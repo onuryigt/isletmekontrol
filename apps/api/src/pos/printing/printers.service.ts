@@ -19,6 +19,7 @@ import { PosBridgeRegistry } from './bridge-registry';
 import { BRIDGE_CONNECTIONS, jobView, PosPrintQueueService, printerHealth } from './print-queue.service';
 import { testDocument } from './print-queue-docs';
 import { TerminalPrintDto, CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 
@@ -93,10 +94,10 @@ export function normalizePrinter(prev: Partial<Fields> | null, dto: Partial<Fiel
     copies: pick('copies', 1),
     settings: pick('settings', null),
   };
-  if (!f.name) throw bad('Yazıcı adı boş olamaz.', 'POS_PRINTER_NAME_REQUIRED');
-  if (!(PRINTER_COLUMNS as readonly number[]).includes(f.columns)) throw bad('Satır genişliği 32, 42 ya da 48 karakter olmalı.');
+  if (!f.name) throw bad(tmsg('Yazıcı adı boş olamaz.'), 'POS_PRINTER_NAME_REQUIRED');
+  if (!(PRINTER_COLUMNS as readonly number[]).includes(f.columns)) throw bad(tmsg('Satır genişliği 32, 42 ya da 48 karakter olmalı.'));
   if (f.kind === 'KDS') {
-    if (dto.isDefault === true) throw bad('Mutfak ekranı (KDS) varsayılan yazıcı olamaz.', 'POS_PRINTER_DEFAULT_INVALID');
+    if (dto.isDefault === true) throw bad(tmsg('Mutfak ekranı (KDS) varsayılan yazıcı olamaz.'), 'POS_PRINTER_DEFAULT_INVALID');
     // Mutfak ekranı basılmaz: bağlantı yok, varsayılan olamaz, yedeği yok.
     return {
       ...f,
@@ -111,17 +112,17 @@ export function normalizePrinter(prev: Partial<Fields> | null, dto: Partial<Fiel
       copies: 1,
     };
   }
-  if (f.connection === 'NONE') throw bad('Yazıcının bağlantı türünü seçin (ağ, USB ya da bulut).');
+  if (f.connection === 'NONE') throw bad(tmsg('Yazıcının bağlantı türünü seçin (ağ, USB ya da bulut).'));
   if (f.connection === 'NETWORK') {
     const host = (f.host ?? '').trim();
-    if (!host) throw bad('Ağ yazıcısı için IP adresi ya da ad girin.', 'POS_PRINTER_HOST_REQUIRED');
-    if (!validHost(host)) throw bad('IP adresi ya da ad geçersiz.', 'POS_PRINTER_HOST_INVALID');
+    if (!host) throw bad(tmsg('Ağ yazıcısı için IP adresi ya da ad girin.'), 'POS_PRINTER_HOST_REQUIRED');
+    if (!validHost(host)) throw bad(tmsg('IP adresi ya da ad geçersiz.'), 'POS_PRINTER_HOST_INVALID');
     f.host = host;
     f.port = f.port ?? 9100;
     f.usbName = null;
   } else if (f.connection === 'USB') {
     const usb = (f.usbName ?? '').trim();
-    if (!usb) throw bad('USB yazıcının adını girin (köprüdeki yazıcı adı).', 'POS_PRINTER_USB_REQUIRED');
+    if (!usb) throw bad(tmsg('USB yazıcının adını girin (köprüdeki yazıcı adı).'), 'POS_PRINTER_USB_REQUIRED');
     f.usbName = usb;
     f.host = null;
     f.port = null;
@@ -131,7 +132,7 @@ export function normalizePrinter(prev: Partial<Fields> | null, dto: Partial<Fiel
     f.usbName = null;
     f.bridgeTerminalId = null;
   }
-  if (f.isDefault && f.deviceType === 'LABEL') throw bad('Etiket yazıcısı varsayılan (adisyon) yazıcısı olamaz.', 'POS_PRINTER_DEFAULT_INVALID');
+  if (f.isDefault && f.deviceType === 'LABEL') throw bad(tmsg('Etiket yazıcısı varsayılan (adisyon) yazıcısı olamaz.'), 'POS_PRINTER_DEFAULT_INVALID');
   return f;
 }
 
@@ -168,9 +169,9 @@ export class PosPrintersService {
       const scope = { accountId: access.accountId, branchId };
       if (billPrinterId && !await tx.posPrinter.count({
         where: { ...scope, id: billPrinterId, kind: 'PRINTER', deviceType: { not: 'LABEL' }, archivedAt: null },
-      })) throw bad('Bu şubedeki etkin bir fiş yazıcısını seçin.');
+      })) throw bad(tmsg('Bu şubedeki etkin bir fiş yazıcısını seçin.'));
       if (printBridgeId && (printBridgeId === id || !await tx.posTerminal.count({ where: { ...scope, id: printBridgeId, revokedAt: null } }))) {
-        throw bad('Yazdırma köprüsü bu şubede olmalı.', 'POS_BRIDGE_INVALID');
+        throw bad(tmsg('Yazdırma köprüsü bu şubede olmalı.'), 'POS_BRIDGE_INVALID');
       }
       const data = { billPrinterId, printBridgeId, paymentDrawerEnabled };
       const result = await tx.posTerminal.updateMany({ where: { ...scope, id, revokedAt: null }, data });
@@ -287,28 +288,28 @@ export class PosPrintersService {
       },
       select: { id: true },
     });
-    if (dup) throw bad('Bu şubede aynı adlı bir yazıcı var.', 'POS_PRINTER_NAME_TAKEN');
+    if (dup) throw bad(tmsg('Bu şubede aynı adlı bir yazıcı var.'), 'POS_PRINTER_NAME_TAKEN');
     if (f.bridgeTerminalId) {
       const t = await tx.posTerminal.findUnique({
         where: { id: f.bridgeTerminalId },
         select: { branchId: true, revokedAt: true },
       });
-      if (!t || t.revokedAt || t.branchId !== branchId) throw bad('Köprü terminali aynı şubedeki bir terminal olmalı.', 'POS_BRIDGE_INVALID');
+      if (!t || t.revokedAt || t.branchId !== branchId) throw bad(tmsg('Köprü terminali aynı şubedeki bir terminal olmalı.'), 'POS_BRIDGE_INVALID');
     }
     if (f.backupPrinterId) {
-      if (f.backupPrinterId === selfId) throw bad('Yazıcı kendi yedeği olamaz.', 'POS_BACKUP_INVALID');
+      if (f.backupPrinterId === selfId) throw bad(tmsg('Yazıcı kendi yedeği olamaz.'), 'POS_BACKUP_INVALID');
       const b = await tx.posPrinter.findUnique({
         where: { id: f.backupPrinterId },
         select: { branchId: true, archivedAt: true, kind: true },
       });
-      if (!b || b.archivedAt || b.branchId !== branchId || b.kind === 'KDS') throw bad('Yedek yazıcı aynı şubedeki etkin bir yazıcı olmalı (KDS olamaz).', 'POS_BACKUP_INVALID');
+      if (!b || b.archivedAt || b.branchId !== branchId || b.kind === 'KDS') throw bad(tmsg('Yedek yazıcı aynı şubedeki etkin bir yazıcı olmalı (KDS olamaz).'), 'POS_BACKUP_INVALID');
     }
     if (f.stationId) {
       const s = await tx.posStation.findUnique({
         where: { id: f.stationId },
         select: { businessId: true, branchId: true, archivedAt: true },
       });
-      if (!s || s.archivedAt || s.businessId !== businessId || (s.branchId && s.branchId !== branchId)) throw bad('Mutfak istasyonu bulunamadı ya da bu şubenin değil.', 'POS_STATION_INVALID');
+      if (!s || s.archivedAt || s.businessId !== businessId || (s.branchId && s.branchId !== branchId)) throw bad(tmsg('Mutfak istasyonu bulunamadı ya da bu şubenin değil.'), 'POS_STATION_INVALID');
     }
   }
 
@@ -382,7 +383,7 @@ export class PosPrintersService {
   async update(access: Access, id: string, dto: UpdatePrinterDto) {
     const res = await this.db.run(access, async (tx) => {
       const prev = await this.load(tx, access, id);
-      if (prev.archivedAt) throw bad('Arşivdeki yazıcı düzenlenemez; önce geri alın.', 'POS_PRINTER_ARCHIVED');
+      if (prev.archivedAt) throw bad(tmsg('Arşivdeki yazıcı düzenlenemez; önce geri alın.'), 'POS_PRINTER_ARCHIVED');
       const f = normalizePrinter(
         {
           ...prev,
@@ -393,9 +394,9 @@ export class PosPrintersService {
       const branchId = dto.branchId ?? prev.branchId;
       if (branchId !== prev.branchId) {
         const target = await this.branch(tx, access, branchId);
-        if (target.businessId !== prev.businessId) throw bad('Yazıcı yalnız aynı işletme içinde taşınabilir.');
+        if (target.businessId !== prev.businessId) throw bad(tmsg('Yazıcı yalnız aynı işletme içinde taşınabilir.'));
         const pending = await tx.posPrintJob.count({ where: { printerId: id, status: { in: ['PENDING', 'DISPATCHED', 'FAILED'] } } });
-        if (pending) throw bad('Önce bekleyen ve hatalı işleri başka yazıcıya aktarın.');
+        if (pending) throw bad(tmsg('Önce bekleyen ve hatalı işleri başka yazıcıya aktarın.'));
         f.stationId = null;
         f.backupPrinterId = null;
         f.bridgeTerminalId = null;
@@ -445,7 +446,7 @@ export class PosPrintersService {
         select: { id: true },
       });
       const own = new Set(rows.map((r) => r.id));
-      if (dto.ids.some((id) => !own.has(id))) throw bad('Listede bu şubenin olmayan yazıcı var.');
+      if (dto.ids.some((id) => !own.has(id))) throw bad(tmsg('Listede bu şubenin olmayan yazıcı var.'));
       for (const [i, id] of dto.ids.entries()) await tx.posPrinter.update({ where: { id }, data: { sortOrder: i } });
       const all = await tx.posPrinter.findMany({
         where: { branchId: b.id, archivedAt: null },
@@ -544,7 +545,7 @@ export class PosPrintersService {
         },
         select: { id: true },
       });
-      if (dup) throw bad('Bu şubede aynı adlı etkin bir yazıcı var; önce birinin adını değiştirin.', 'POS_PRINTER_NAME_TAKEN');
+      if (dup) throw bad(tmsg('Bu şubede aynı adlı etkin bir yazıcı var; önce birinin adını değiştirin.'), 'POS_PRINTER_NAME_TAKEN');
       const p = await tx.posPrinter.update({
         where: { id },
         data: { archivedAt: null },
@@ -570,7 +571,7 @@ export class PosPrintersService {
     const res = await this.db.run(access, async (tx) => {
       const from = await this.load(tx, access, id);
       const to = await tx.posPrinter.findUnique({ where: { id: toPrinterId } });
-      if (!to || to.id === from.id || to.branchId !== from.branchId || to.archivedAt) throw bad('Hedef yazıcı aynı şubedeki başka bir etkin yazıcı olmalı.', 'POS_PRINTER_TARGET_INVALID');
+      if (!to || to.id === from.id || to.branchId !== from.branchId || to.archivedAt) throw bad(tmsg('Hedef yazıcı aynı şubedeki başka bir etkin yazıcı olmalı.'), 'POS_PRINTER_TARGET_INVALID');
       const routes = await tx.posStationRoute.updateMany({
         where: { printerId: from.id },
         data: { printerId: to.id },
@@ -620,8 +621,8 @@ export class PosPrintersService {
   async setDefault(access: Access, id: string) {
     const res = await this.db.run(access, async (tx) => {
       const p0 = await this.load(tx, access, id);
-      if (p0.archivedAt) throw bad('Arşivdeki yazıcı varsayılan yapılamaz.', 'POS_PRINTER_ARCHIVED');
-      if (p0.kind === 'KDS' || p0.deviceType === 'LABEL') throw bad('Mutfak ekranı ya da etiket yazıcısı varsayılan yapılamaz.', 'POS_PRINTER_DEFAULT_INVALID');
+      if (p0.archivedAt) throw bad(tmsg('Arşivdeki yazıcı varsayılan yapılamaz.'), 'POS_PRINTER_ARCHIVED');
+      if (p0.kind === 'KDS' || p0.deviceType === 'LABEL') throw bad(tmsg('Mutfak ekranı ya da etiket yazıcısı varsayılan yapılamaz.'), 'POS_PRINTER_DEFAULT_INVALID');
       const p = await tx.posPrinter.update({
         where: { id },
         data: { isDefault: true },
@@ -647,8 +648,8 @@ export class PosPrintersService {
   test(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const p = await this.load(tx, access, id);
-      if (p.archivedAt) throw bad('Arşivdeki yazıcı denenemez.', 'POS_PRINTER_ARCHIVED');
-      if (p.kind === 'KDS') throw bad('Mutfak ekranına deneme çıktısı gönderilemez.', 'POS_PRINTER_IS_KDS');
+      if (p.archivedAt) throw bad(tmsg('Arşivdeki yazıcı denenemez.'), 'POS_PRINTER_ARCHIVED');
+      if (p.kind === 'KDS') throw bad(tmsg('Mutfak ekranına deneme çıktısı gönderilemez.'), 'POS_PRINTER_IS_KDS');
       const b = await loadBranch(tx, p.branchId);
       const me = await tx.user.findUnique({
         where: { id: access.userId },

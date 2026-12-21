@@ -17,6 +17,7 @@ import { MOVEMENT_TYPE_KEYS, MOVEMENT_TYPES, MovementType } from './stock';
 import { iso, requireAny, resolveRange, stockReportDay, STOCK_READERS, unitMap, visibleBranches, warehousesOf } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { ConsumptionQueryDto, UsageQueryDto } from './stock2.dto';
+import { t, type Lang } from '../i18n/dictionary';
 
 const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
@@ -128,31 +129,31 @@ export class StockReportsService {
     });
   }
 
-  async exportConsumption(access: Access, q: ConsumptionQueryDto): Promise<ExportFile> {
+  async exportConsumption(access: Access, q: ConsumptionQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, STOCK_READERS);
     const r = await this.db.run(access, (tx) => this.rows(tx, access, q));
     type Row = (typeof r.items)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Kategori', value: (x) => x.categoryName },
-      { header: 'Stok kodu', value: (x) => x.productCode },
-      { header: 'Ürün', value: (x) => x.productName },
-      { header: 'Birim', value: (x) => x.unit },
-      { header: 'Dönem başı', value: (x) => x.opening },
-      ...r.types.flatMap((t) => {
-        const label = MOVEMENT_TYPES[t].label;
-        const dir = MOVEMENT_TYPES[t].direction;
+      { header: t(lang, 'Kategori'), value: (x) => x.categoryName },
+      { header: t(lang, 'Stok kodu'), value: (x) => x.productCode },
+      { header: t(lang, 'Ürün'), value: (x) => x.productName },
+      { header: t(lang, 'Birim'), value: (x) => x.unit },
+      { header: t(lang, 'Dönem başı'), value: (x) => x.opening },
+      ...r.types.flatMap((ty) => {
+        const label = t(lang, MOVEMENT_TYPES[ty].label);
+        const dir = MOVEMENT_TYPES[ty].direction;
         const cols: CsvColumn<Row>[] = [];
-        if (dir !== 'OUT') cols.push({ header: `${label} giriş`, value: (x) => x.byType[t].in });
-        if (dir !== 'IN') cols.push({ header: `${label} çıkış`, value: (x) => x.byType[t].out });
+        if (dir !== 'OUT') cols.push({ header: t(lang, '{hareket} giriş', { hareket: label }), value: (x) => x.byType[ty].in });
+        if (dir !== 'IN') cols.push({ header: t(lang, '{hareket} çıkış', { hareket: label }), value: (x) => x.byType[ty].out });
         return cols;
       }),
-      { header: 'Dönem sonu', value: (x) => x.closing },
-      { header: 'Tüketim', value: (x) => x.consumption },
-      { header: 'Tüketim maliyeti (TL)', value: (x) => tl(x.consumptionValue) },
-      { header: 'Alış tutarı (TL)', value: (x) => tl(x.purchaseValue) },
-      { header: 'Dönem sonu değeri (TL)', value: (x) => tl(x.closingValue) },
+      { header: t(lang, 'Dönem sonu'), value: (x) => x.closing },
+      { header: t(lang, 'Tüketim'), value: (x) => x.consumption },
+      { header: t(lang, 'Tüketim maliyeti (TL)'), value: (x) => tl(x.consumptionValue) },
+      { header: t(lang, 'Alış tutarı (TL)'), value: (x) => tl(x.purchaseValue) },
+      { header: t(lang, 'Dönem sonu değeri (TL)'), value: (x) => tl(x.closingValue) },
     ];
-    return exportFile(`stok-tuketim-${r.range.fromDay}_${r.range.toDay}`, 'Tüketim', q.format, columns, r.items, { from: r.range.fromDay, to: r.range.toDay });
+    return exportFile(`stok-tuketim-${r.range.fromDay}_${r.range.toDay}`, 'Tüketim', q.format, columns, r.items, { from: r.range.fromDay, to: r.range.toDay }, lang);
   }
 
   /** Kullanım raporu: dönem dönem reçeteden, zayi ve sayımla bulunan tüketim. */

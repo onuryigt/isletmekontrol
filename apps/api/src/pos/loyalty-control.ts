@@ -8,6 +8,8 @@ import { appUrl } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
 import { dayIn } from '../workforce/dates';
 import { tierOf } from './loyalty-products';
+import { t } from '../i18n/dictionary';
+import { accountLanguage, type Lang } from '../i18n/language';
 
 /** Doğrulama bağlantısı 7 gün geçerli; aynı üyeye en erken 60 saniyede bir yeniden gönderilir. */
 export const VERIFY_TTL_SEC = 7 * 86_400;
@@ -237,20 +239,22 @@ export async function prepareVerification(tx: Tx, access: Access, businessId: st
   const business = await tx.business.findUnique({ where: { id: businessId }, select: { name: true } });
   await audit(tx, access, { action: 'loyalty.email_verification_sent', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: member.code } });
   const link = appUrl() + '/sadakat/eposta#' + emailToken(access.accountId, memberId, wallet.email);
-  return { status: 'send' as const, to: wallet.email, business: business?.name ?? '', link };
+  return { status: 'send' as const, to: wallet.email, business: business?.name ?? '', link, lang: await accountLanguage(tx, access.accountId) };
 }
 
-export function verificationMail(p: { to: string; business: string; link: string }) {
+/** Üyeye giden doğrulama e-postası; dil işletmenin (hesabın) varsayılan dilidir. Türkçede metin eskisiyle bayt bayt aynı. */
+export function verificationMail(p: { to: string; business: string; link: string; lang?: Lang }) {
+  const lang: Lang = p.lang ?? 'tr';
   return {
     to: p.to,
-    subject: `${p.business || 'Sadakat kartı'}: e-posta adresinizi doğrulayın`,
+    subject: p.business ? t(lang, '{business}: e-posta adresinizi doğrulayın', { business: p.business }) : t(lang, 'Sadakat kartı: e-posta adresinizi doğrulayın'),
     text: [
-      'Merhaba,',
+      t(lang, 'Merhaba,'),
       '',
-      `${p.business || 'İşletme'} sadakat kartınıza bu e-posta adresi eklendi. Adresin size ait olduğunu doğrulamak için bağlantıyı açın:`,
+      t(lang, '{business} sadakat kartınıza bu e-posta adresi eklendi. Adresin size ait olduğunu doğrulamak için bağlantıyı açın:', { business: p.business || t(lang, 'İşletme') }),
       p.link,
       '',
-      'Bağlantı 7 gün geçerlidir. Bu isteği siz yapmadıysanız iletiyi yok sayın; adresiniz doğrulanmış sayılmaz ve size kampanya iletisi gönderilmez.',
+      t(lang, 'Bağlantı 7 gün geçerlidir. Bu isteği siz yapmadıysanız iletiyi yok sayın; adresiniz doğrulanmış sayılmaz ve size kampanya iletisi gönderilmez.'),
     ].join('\n'),
   };
 }

@@ -10,6 +10,7 @@
  * o kişinin bütün terminal oturumları kendiliğinden düşer.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { tmsg } from '../i18n/msg';
 
 export const PIN_MAX_FAILS = 5;
 export const PIN_LOCK_MS = 15 * 60_000;
@@ -20,12 +21,12 @@ export const DIRECT_PIN_LOCK_MS = 15 * 60_000;
 
 /** PIN'in kurala uymadığı durumda Türkçe neden; uygunsa `null`. */
 export function pinProblem(pin: string): string | null {
-  if (!/^\d{4,6}$/.test(pin)) return 'PIN 4 ile 6 arasında rakamdan oluşmalı.';
-  if (/^(\d)\1+$/.test(pin)) return 'PIN aynı rakamın tekrarı olamaz.';
+  if (!/^\d{4,6}$/.test(pin)) return tmsg('PIN 4 ile 6 arasında rakamdan oluşmalı.');
+  if (/^(\d)\1+$/.test(pin)) return tmsg('PIN aynı rakamın tekrarı olamaz.');
   const digits = [...pin].map(Number);
   const asc = digits.every((d, i) => i === 0 || d === (digits[i - 1] + 1) % 10);
   const desc = digits.every((d, i) => i === 0 || d === (digits[i - 1] + 9) % 10);
-  if (asc || desc) return 'PIN ardışık rakamlardan oluşamaz (ör. 1234).';
+  if (asc || desc) return tmsg('PIN ardışık rakamlardan oluşamaz (ör. 1234).');
   return null;
 }
 

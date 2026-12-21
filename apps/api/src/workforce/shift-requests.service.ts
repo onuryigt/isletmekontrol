@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -84,10 +86,39 @@ type RequestRow = {
   targetBranch: BranchLite | null;
 };
 
-const TYPE_TEXT: Record<RequestRow['type'], string> = {
-  CHANGE: 'saat değişikliği',
-  SWAP: 'vardiya takası',
-  HANDOVER: 'vardiya devri',
+type RequestType = RequestRow['type'];
+/** Talep türüne göre bildirim başlıkları (tür adı cümlenin içinde olduğundan her tür ayrı anahtardır). */
+const REQUEST_TEXT: Record<RequestType, { declined: string; approved: string; rejected: string; peerApproved: string; peerRejected: string; expired: string; peerExpired: string; managerExpired: string }> = {
+  CHANGE: {
+    declined: tmsg('{ad} saat değişikliği teklifinizi kabul etmedi'),
+    approved: tmsg('Saat değişikliği talebiniz onaylandı'),
+    rejected: tmsg('Saat değişikliği talebiniz reddedildi'),
+    peerApproved: tmsg('{ad} ile saat değişikliği onaylandı'),
+    peerRejected: tmsg('{ad} ile saat değişikliği reddedildi'),
+    expired: tmsg('Saat değişikliği talebiniz kendiliğinden kapandı'),
+    peerExpired: tmsg('{ad} ile saat değişikliği talebi kendiliğinden kapandı'),
+    managerExpired: tmsg('{ad} kişisinin saat değişikliği talebi kendiliğinden kapandı'),
+  },
+  SWAP: {
+    declined: tmsg('{ad} vardiya takası teklifinizi kabul etmedi'),
+    approved: tmsg('Vardiya takası talebiniz onaylandı'),
+    rejected: tmsg('Vardiya takası talebiniz reddedildi'),
+    peerApproved: tmsg('{ad} ile vardiya takası onaylandı'),
+    peerRejected: tmsg('{ad} ile vardiya takası reddedildi'),
+    expired: tmsg('Vardiya takası talebiniz kendiliğinden kapandı'),
+    peerExpired: tmsg('{ad} ile vardiya takası talebi kendiliğinden kapandı'),
+    managerExpired: tmsg('{ad} kişisinin vardiya takası talebi kendiliğinden kapandı'),
+  },
+  HANDOVER: {
+    declined: tmsg('{ad} vardiya devri teklifinizi kabul etmedi'),
+    approved: tmsg('Vardiya devri talebiniz onaylandı'),
+    rejected: tmsg('Vardiya devri talebiniz reddedildi'),
+    peerApproved: tmsg('{ad} ile vardiya devri onaylandı'),
+    peerRejected: tmsg('{ad} ile vardiya devri reddedildi'),
+    expired: tmsg('Vardiya devri talebiniz kendiliğinden kapandı'),
+    peerExpired: tmsg('{ad} ile vardiya devri talebi kendiliğinden kapandı'),
+    managerExpired: tmsg('{ad} kişisinin vardiya devri talebi kendiliğinden kapandı'),
+  },
 };
 
 const shiftTimes = (s: { startsAt: Date; endsAt: Date }) => ({ startsAt: s.startsAt, endsAt: s.endsAt });
@@ -140,12 +171,12 @@ function requestView(r: RequestRow) {
 }
 
 /** Bildirim gövdesi: talebin kısaca ne istediği. */
-function describe(r: RequestRow): string {
+function describe(r: RequestRow, lang: Lang = 'tr'): string {
   const tz = branchTimeZone(r.branch);
   const own = formatShiftRange(r.shift.startsAt, r.shift.endsAt, tz);
   switch (r.type) {
     case 'CHANGE':
-      return `${own} yerine ${formatShiftRange(r.requestedStartsAt!, r.requestedEndsAt!, tz)} · ${r.branch.name}`;
+      return t(lang, '{eski} yerine {yeni} · {sube}', { eski: own, yeni: formatShiftRange(r.requestedStartsAt!, r.requestedEndsAt!, tz), sube: r.branch.name });
     case 'SWAP': {
       if (r.targetBranch) {
         const other = formatShiftRange(r.targetShift!.startsAt, r.targetShift!.endsAt, branchTimeZone(r.targetBranch));
@@ -154,11 +185,12 @@ function describe(r: RequestRow): string {
       return `${own} ↔ ${formatShiftRange(r.targetShift!.startsAt, r.targetShift!.endsAt, tz)} · ${r.branch.name}`;
     }
     case 'HANDOVER':
-      return r.targetBranch ? `${own} · ${r.branch.name} (${r.targetBranch.name} şubesinden devralan)` : `${own} · ${r.branch.name}`;
+      return r.targetBranch
+        ? t(lang, '{zaman} · {sube} ({hedef} şubesinden devralan)', { zaman: own, sube: r.branch.name, hedef: r.targetBranch.name })
+        : `${own} · ${r.branch.name}`;
   }
 }
 
-const capitalize = (t: string) => `${t[0].toLocaleUpperCase('tr')}${t.slice(1)}`;
 
 /**
  * Vardiya değişikliği ve takas talepleri (22. aşama).
@@ -331,13 +363,11 @@ export class ShiftRequestsService {
       if (r.status === 'PENDING') {
         await this.notifyManagers(tx, access.accountId, r, access.membershipId);
       } else {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_REQUEST_OFFERED',
           title:
-            r.type === 'SWAP'
-              ? `${r.requester.user.fullName} vardiya takası istiyor`
-              : `${r.requester.user.fullName} vardiyasını size devretmek istiyor`,
-          body: describe(r),
+            (lang) => r.type === 'SWAP' ? t(lang, '{ad} vardiya takası istiyor', { ad: r.requester.user.fullName }) : t(lang, '{ad} vardiyasını size devretmek istiyor', { ad: r.requester.user.fullName }),
+          body: (lang) => describe(r, lang),
           entityType: 'SHIFT_REQUEST',
           entityId: r.id,
           branchId: r.branchId,
@@ -359,16 +389,16 @@ export class ShiftRequestsService {
 
   private async notifyManagers(tx: Tx, accountId: string, r: RequestRow, exclude?: string) {
     const who = r.requester.user.fullName;
-    const title =
+    const title = (lang: Lang) =>
       r.type === 'CHANGE'
-        ? `${who} vardiya saatini değiştirmek istiyor`
+        ? t(lang, '{ad} vardiya saatini değiştirmek istiyor', { ad: who })
         : r.type === 'SWAP'
-          ? `${who} ile ${r.targetMember!.user.fullName} vardiya takası istiyor`
-          : `${who} vardiyasını ${r.targetMember!.user.fullName} kişisine devretmek istiyor`;
-    await this.notifications.notify(tx, accountId, {
+          ? t(lang, '{ad} ile {hedef} vardiya takası istiyor', { ad: who, hedef: r.targetMember!.user.fullName })
+          : t(lang, '{ad} vardiyasını {hedef} kişisine devretmek istiyor', { ad: who, hedef: r.targetMember!.user.fullName });
+    await this.notifications.notifyLocalized(tx, accountId, {
       kind: 'SHIFT_REQUEST_PENDING',
-      title: r.targetBranch ? `${title} (şubeler arası)` : title,
-      body: describe(r),
+      title: (lang) => (r.targetBranch ? `${title(lang)} (${t(lang, 'şubeler arası')})` : title(lang)),
+      body: (lang) => describe(r, lang),
       entityType: 'SHIFT_REQUEST',
       entityId: r.id,
       branchId: r.branchId,
@@ -432,10 +462,10 @@ export class ShiftRequestsService {
       if (accept) {
         await this.notifyManagers(tx, access.accountId, updated, access.membershipId);
       } else {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_REQUEST_DECLINED',
-          title: `${updated.targetMember!.user.fullName} ${TYPE_TEXT[updated.type]} teklifinizi kabul etmedi`,
-          body: describe(updated),
+          title: (lang) => t(lang, REQUEST_TEXT[updated.type].declined, { ad: updated.targetMember!.user.fullName }),
+          body: (lang) => describe(updated, lang),
           entityType: 'SHIFT_REQUEST',
           entityId: updated.id,
           branchId: updated.branchId,
@@ -478,7 +508,7 @@ export class ShiftRequestsService {
     const targetId = r.targetMembershipId!;
     const targetName = r.targetMember!.user.fullName;
     const member = await tx.membership.findUnique({ where: { id: targetId } });
-    if (!member || member.status !== 'ACTIVE') throw new ConflictException(`${targetName} artık hesapta etkin değil.`);
+    if (!member || member.status !== 'ACTIVE') throw new ConflictException(tmsg('{ad} artık hesapta etkin değil.', { ad: targetName }));
     if (r.targetBranch) {
       // Şubeler arası: iki şube de etkin ve aynı işletmede, kişiler hâlâ kendi şubelerinde.
       const closed = (b: BranchLite) => !!(b.archivedAt || b.business.archivedAt);
@@ -486,13 +516,13 @@ export class ShiftRequestsService {
         throw new ConflictException('Şubelerden biri artık etkin değil; bu talep uygulanamaz.');
       }
       if (!worksAt(await workplacesOf(tx, targetId), r.targetBranch.id)) {
-        throw new ConflictException(`${targetName} artık ${r.targetBranch.name} şubesinde çalışmıyor.`);
+        throw new ConflictException(tmsg('{ad} artık {sube} şubesinde çalışmıyor.', { ad: targetName, sube: r.targetBranch.name }));
       }
       if (!worksAt(await workplacesOf(tx, r.requesterId), r.branchId)) {
-        throw new ConflictException(`${requesterName} artık ${r.branch.name} şubesinde çalışmıyor.`);
+        throw new ConflictException(tmsg('{ad} artık {sube} şubesinde çalışmıyor.', { ad: requesterName, sube: r.branch.name }));
       }
     } else if (!worksAt(await workplacesOf(tx, targetId), r.branchId)) {
-      throw new ConflictException(`${targetName} artık bu şubede çalışmıyor.`);
+      throw new ConflictException(tmsg('{ad} artık bu şubede çalışmıyor.', { ad: targetName }));
     }
     const except = [r.shiftId, ...(r.targetShiftId ? [r.targetShiftId] : [])];
     await assertNoShiftConflict(tx, targetId, r.shift.startsAt, r.shift.endsAt, tz, except, targetName);
@@ -585,7 +615,7 @@ export class ShiftRequestsService {
         const approveSource = sides.source && !r.sourceApprovedAt;
         const approveTarget = sides.target && !r.targetApprovedAt;
         if (!approveSource && !approveTarget) {
-          throw new ConflictException(`Bu talep şubeniz adına zaten onaylandı; ${awaitingBranches(r).map((b) => b.name).join(', ')} onayı bekleniyor.`);
+          throw new ConflictException(tmsg('Bu talep şubeniz adına zaten onaylandı; {subeler} onayı bekleniyor.', { subeler: awaitingBranches(r).map((b) => b.name).join(', ') }));
         }
         await this.assertApplicable(tx, r);
         const sourceDone = !!r.sourceApprovedAt || approveSource;
@@ -597,10 +627,11 @@ export class ShiftRequestsService {
         if (!(sourceDone && targetDone)) {
           const partial = (await tx.shiftChangeRequest.update({ where: { id }, data: marks, include: REQUEST_INCLUDE })) as RequestRow;
           // Diğer şubenin yöneticilerine hatırlatma: bir şube onayladı, sıra onlarda.
-          await this.notifications.notify(tx, access.accountId, {
+          const approvedBranch = approveSource ? r.branch.name : r.targetBranch.name;
+          await this.notifications.notifyLocalized(tx, access.accountId, {
             kind: 'SHIFT_REQUEST_PENDING',
-            title: `${approveSource ? r.branch.name : r.targetBranch.name} şubesi onayladı, sizin onayınız bekleniyor`,
-            body: describe(partial),
+            title: (lang) => t(lang, '{sube} şubesi onayladı, sizin onayınız bekleniyor', { sube: approvedBranch }),
+            body: (lang) => describe(partial, lang),
             entityType: 'SHIFT_REQUEST',
             entityId: partial.id,
             branchId: approveSource ? r.targetBranch.id : r.branchId,
@@ -645,12 +676,12 @@ export class ShiftRequestsService {
       data: { ...marks, status: dto.decision, decidedById: access.userId, decidedAt: new Date(), decisionNote: dto.note || null },
       include: REQUEST_INCLUDE,
     })) as RequestRow;
-    const what = TYPE_TEXT[updated.type];
-    const tail = dto.note ? ` · Not: ${dto.note}` : '';
-    await this.notifications.notify(tx, access.accountId, {
+    const text = REQUEST_TEXT[updated.type];
+    const tail = (lang: Lang) => (dto.note ? ` · ${t(lang, 'Not: {not}', { not: dto.note })}` : '');
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: approved ? 'SHIFT_REQUEST_APPROVED' : 'SHIFT_REQUEST_REJECTED',
-      title: approved ? `${capitalize(what)} talebiniz onaylandı` : `${capitalize(what)} talebiniz reddedildi`,
-      body: `${describe(r)}${tail}`,
+      title: (lang) => t(lang, approved ? text.approved : text.rejected),
+      body: (lang) => describe(r, lang) + tail(lang),
       entityType: 'SHIFT_REQUEST',
       entityId: updated.id,
       branchId: updated.branchId,
@@ -658,10 +689,10 @@ export class ShiftRequestsService {
       exclude: access.membershipId,
     });
     if (updated.targetMembershipId) {
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: approved ? 'SHIFT_REQUEST_APPROVED' : 'SHIFT_REQUEST_REJECTED',
-        title: approved ? `${updated.requester.user.fullName} ile ${what} onaylandı` : `${updated.requester.user.fullName} ile ${what} reddedildi`,
-        body: `${describe(r)}${tail}`,
+        title: (lang) => t(lang, approved ? text.peerApproved : text.peerRejected, { ad: updated.requester.user.fullName }),
+        body: (lang) => describe(r, lang) + tail(lang),
         entityType: 'SHIFT_REQUEST',
         entityId: updated.id,
         branchId: updated.targetBranchId ?? updated.branchId,
@@ -729,29 +760,29 @@ export class ShiftRequestsService {
   }
 
   private async notifyExpired(tx: Tx, accountId: string, r: RequestRow, reason: string, cfg: ReturnType<typeof expiryConfig>) {
-    const what = TYPE_TEXT[r.type];
-    const body = `${expiryReasonText(reason, cfg)} · ${describe(r)}`;
+    const text = REQUEST_TEXT[r.type];
+    const body = (lang: Lang) => `${expiryReasonText(reason, cfg)} · ${describe(r, lang)}`;
     const base = { kind: 'SHIFT_REQUEST_EXPIRED', body, entityType: 'SHIFT_REQUEST' as const, entityId: r.id };
-    await this.notifications.notify(tx, accountId, {
+    await this.notifications.notifyLocalized(tx, accountId, {
       ...base,
-      title: `${capitalize(what)} talebiniz kendiliğinden kapandı`,
+      title: (lang) => t(lang, text.expired),
       branchId: r.branchId,
       recipients: [r.requesterId],
     });
     if (r.targetMembershipId) {
-      await this.notifications.notify(tx, accountId, {
+      await this.notifications.notifyLocalized(tx, accountId, {
         ...base,
-        title: `${r.requester.user.fullName} ile ${what} talebi kendiliğinden kapandı`,
+        title: (lang) => t(lang, text.peerExpired, { ad: r.requester.user.fullName }),
         branchId: r.targetBranchId ?? r.branchId,
         recipients: [r.targetMembershipId],
       });
     }
     // Yöneticiler talebi yalnızca onaya düştükten sonra gördü; onlara da haber ver.
     if (r.status === 'PENDING') {
-      await this.notifications.notify(tx, accountId, {
+      await this.notifications.notifyLocalized(tx, accountId, {
         ...base,
         kind: 'SHIFT_REQUEST_EXPIRED_MANAGER',
-        title: `${r.requester.user.fullName} kişisinin ${what} talebi kendiliğinden kapandı`,
+        title: (lang) => t(lang, text.managerExpired, { ad: r.requester.user.fullName }),
         branchId: r.branchId,
         recipients: await this.managersOf(tx, accountId, r),
       });

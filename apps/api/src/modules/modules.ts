@@ -21,6 +21,7 @@
  * Saf mantık: veritabanına dokunmaz.
  */
 import type { PermissionKey } from '../access/permissions';
+import { tmsg } from '../i18n/msg';
 
 /**
  * Modül kategorileri (57. aşama): Modüller sayfasında süzgeç ve gruplama.
@@ -216,14 +217,14 @@ export function activeModules(rows: { module: string; enabled: boolean }[], enti
  */
 export function normalizeModuleSelection(keys: readonly string[]): { ok: true; modules: ModuleKey[] } | { ok: false; message: string } {
   const unknown = keys.filter((k) => !isModuleKey(k));
-  if (unknown.length) return { ok: false, message: `Bilinmeyen modül: ${unknown.join(', ')}` };
+  if (unknown.length) return { ok: false, message: tmsg('Bilinmeyen modül: {modul}', { modul: unknown.join(', ') }) };
   const set = new Set(keys);
   for (const m of MODULES) {
     if (!set.has(m.key)) continue;
     const missing = m.requires.filter((r) => !set.has(r));
     if (missing.length) {
       const names = missing.map((r) => getModule(r)?.label ?? r).join(', ');
-      return { ok: false, message: `${m.label} modülü için ${names} modülü de gerekli.` };
+      return { ok: false, message: tmsg('{modul} modülü için {gerekenler} modülü de gerekli.', { modul: m.label, gerekenler: names }) };
     }
   }
   return { ok: true, modules: MODULE_KEYS.filter((k) => set.has(k)) };

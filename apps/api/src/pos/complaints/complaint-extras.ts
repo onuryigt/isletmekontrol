@@ -26,6 +26,17 @@ import type { NewNotification } from '../../notifications/notifications.service'
 import { membersWithAccess } from '../members';
 import type { BranchScope } from '../delivery/settings';
 import { CATEGORIES, type ComplaintSettingsDto, type ComplaintTemplateDto, type ComplaintTemplatePatchDto } from './complaints.dto';
+import { t } from '../../i18n/dictionary';
+import type { Lang } from '../../i18n/language';
+import { tmsg } from '../../i18n/msg';
+import { recipientsByLanguage } from '../../sales/notify-language';
+
+/** Süre aşımı bildiriminin başlığı (alıcının dilinde; Türkçede eski metinle aynı). */
+export function escalatedTitle(lang: Lang, number: number | string, branchName: string | null) {
+  return branchName === null
+    ? t(lang, 'Şikâyet #{no} süresinde açıklanmadı', { no: number })
+    : t(lang, 'Şikâyet #{no} ({sube}) süresinde açıklanmadı', { no: number, sube: branchName });
+}
 
 export type Notifier = (tx: Tx, accountId: string, n: NewNotification) => Promise<unknown>;
 export type BusinessModel = 'SINGLE' | 'MULTI_BRANCH' | 'FRANCHISE';
@@ -141,7 +152,7 @@ export function checkTemplateBody(body: string) {
   if (!text) throw new BadRequestException('Şablon metnini yazın.');
   for (const token of text.match(/\{[^{}]*\}/g) ?? []) {
     if (!(PLACEHOLDERS as readonly string[]).includes(norm(token.slice(1, -1)))) {
-      throw new BadRequestException(`“${token.slice(0, 40)}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: ${PLACEHOLDERS.map(p => '{' + p + '}').join(', ')}.`);
+      throw new BadRequestException(tmsg('“{ifade}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: {liste}.', { ifade: token.slice(0, 40), liste: PLACEHOLDERS.map(p => '{' + p + '}').join(', ') }));
     }
   }
   return text;
@@ -278,13 +289,15 @@ export async function escalateDue(tx: Tx, accountId: string, now: Date, notify?:
     } });
     await audit(tx, { accountId, userId: null }, { action: 'pos.complaint_escalated', entityType: 'POS_COMPLAINT', entityId: c.id, meta: { branchId: c.branchId, to, recipients: recipients.length } });
     if (notify && recipients.length) {
-      const where = model === 'SINGLE' ? '' : ` (${branch.name})`;
-      await notify(tx, accountId, {
-        // Uygulama içi + telefon + e-posta (Müşteri şikâyetleri kategorisi; e-postası varsayılan açık, sessiz saate uyar).
-        kind: 'POS_COMPLAINT_ESCALATED', branchId: c.branchId, link: link(c.id),
-        title: `Şikâyet #${c.number}${where} süresinde açıklanmadı`,
-        body: c.summary.slice(0, 200), recipients: recipients.map(r => r.membershipId),
-      });
+      // Alıcılar dillerine göre gruplanır; her grup kendi dilindeki başlığı alır.
+      for (const [lang, ids] of await recipientsByLanguage(tx, accountId, recipients.map(r => r.membershipId))) {
+        await notify(tx, accountId, {
+          // Uygulama içi + telefon + e-posta (Müşteri şikâyetleri kategorisi; e-postası varsayılan açık, sessiz saate uyar).
+          kind: 'POS_COMPLAINT_ESCALATED', branchId: c.branchId, link: link(c.id),
+          title: escalatedTitle(lang, c.number, model === 'SINGLE' ? null : branch.name),
+          body: c.summary.slice(0, 200), recipients: ids,
+        });
+      }
     }
   }
   return count;

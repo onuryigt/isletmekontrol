@@ -25,13 +25,15 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
-import { tableFile } from '../finance/ledger-common';
+import type { Lang } from '../i18n/language';
+import { localizedTableFile } from './export-lang';
 import { CsvColumn } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { PAID_STATUSES } from './payments';
 import { priceOf } from './pricing';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'SALES_VIEW';
 const DAY_MS = 86_400_000;
@@ -169,7 +171,7 @@ export class PosPaymentReportsService {
     if (dated) {
       if (!validDay(fromDay) || !validDay(toDay)) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
       if (toDay < fromDay) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
-      if ((Date.parse(toDay) - Date.parse(fromDay)) / DAY_MS + 1 > MAX_DAYS) throw new BadRequestException(`Aralık en fazla ${MAX_DAYS} gün olabilir.`);
+      if ((Date.parse(toDay) - Date.parse(fromDay)) / DAY_MS + 1 > MAX_DAYS) throw new BadRequestException(tmsg('Aralık en fazla {MAX_DAYS} gün olabilir.', { MAX_DAYS }));
     }
     return { branches, branchIds: branches.map((b) => b.id), fromDay, toDay };
   }
@@ -205,19 +207,19 @@ export class PosPaymentReportsService {
   }
 
   /** CSV dosyası (Türkçe Excel uyumlu). */
-  async exportCsv(access: Access, report: string, q: PaymentReportQuery, format: 'csv' | 'xlsx' = 'csv') {
+  async exportCsv(access: Access, report: string, q: PaymentReportQuery, format: 'csv' | 'xlsx' = 'csv', lang: Lang = 'tr') {
     const out = await this.run(access, report, q, true);
     const columns = out.report === 'daily-methods' ? dailyColumns((out.methods ?? []) as DailyMethod[]) : CSV_COLUMNS[out.report];
     const range = out.range ? `-${out.range.fromDay}_${out.range.toDay}` : '';
-    return tableFile(format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
+    return localizedTableFile(lang, format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 
   /** Günlük hesap tablosunun PDF'i (yalnız daily-methods). */
-  async exportPdf(access: Access, report: string, q: PaymentReportQuery) {
+  async exportPdf(access: Access, report: string, q: PaymentReportQuery, lang: Lang = 'tr') {
     if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu için hazırlanır.');
     const out = await this.run(access, report, q, true);
     const scopeLabel = String(out.scopeLabel ?? '');
-    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now() });
+    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now(), lang });
     return { body, filename: dailyMethodsPdfName(out, scopeLabel), meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length } };
   }
 
@@ -233,7 +235,7 @@ export class PosPaymentReportsService {
     if (q.status) {
       const list = q.status.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
       const bad = list.filter((x) => !(POS_PAYMENT_STATUSES as readonly string[]).includes(x));
-      if (bad.length) throw new BadRequestException(`Bilinmeyen durum: ${bad.join(', ')}`);
+      if (bad.length) throw new BadRequestException(tmsg('Bilinmeyen durum: {statuses}', { statuses: bad.join(', ') }));
       and.push({ status: { in: list } });
     }
     if (q.deleted === 'exclude') and.push({ status: { notIn: DELETED } });
@@ -246,7 +248,7 @@ export class PosPaymentReportsService {
     if (q.offline === 'only') and.push({ offline: true });
     if (q.offline === 'exclude') and.push({ offline: false });
     if (q.match) {
-      if (!MATCH_LABEL[q.match]) throw new BadRequestException(`Bilinmeyen eşleme durumu: ${q.match}`);
+      if (!MATCH_LABEL[q.match]) throw new BadRequestException(tmsg('Bilinmeyen eşleme durumu: {match}', { match: q.match }));
       and.push({ matchStatus: q.match });
     }
     if (q.q?.trim()) {

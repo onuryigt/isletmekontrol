@@ -8,6 +8,7 @@ import { ConflictException } from '@nestjs/common';
 
 import type { Tx } from '../db/prisma.service';
 import { periodLabel } from './accounting';
+import { tmsg } from '../i18n/msg';
 
 const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
@@ -25,7 +26,7 @@ export async function assertPeriodOpen(tx: Tx, businessId: string, ...days: (str
     const closed = await closedPeriodOn(tx, businessId, day);
     if (closed) {
       throw new ConflictException(
-        `${periodLabel(closed.period)} dönemi maliyet kapanışıyla kilitli: bu tarihe kayıt girilemez ya da değiştirilemez. Gerekirse Muhasebe kapanışı ekranından dönemi yetkiyle geri açın.`,
+        tmsg('{period} dönemi maliyet kapanışıyla kilitli: bu tarihe kayıt girilemez ya da değiştirilemez. Gerekirse Muhasebe kapanışı ekranından dönemi yetkiyle geri açın.', { period: periodLabel(closed.period) }),
       );
     }
   }
@@ -44,7 +45,7 @@ export async function assertStockPeriodsOpen(tx: Tx, items: { businessId: string
   for (const i of items) {
     const hit = closed.find((c) => c.businessId === i.businessId && c.periodStart <= i.businessDate && c.periodEnd >= i.businessDate);
     if (hit) {
-      throw new ConflictException(`${periodLabel(hit.period)} dönemi maliyet kapanışıyla kilitli: bu tarihe stok hareketi yazılamaz. Gerekirse Muhasebe kapanışı ekranından dönemi yetkiyle geri açın.`);
+      throw new ConflictException(tmsg('{period} dönemi maliyet kapanışıyla kilitli: bu tarihe stok hareketi yazılamaz. Gerekirse Muhasebe kapanışı ekranından dönemi yetkiyle geri açın.', { period: periodLabel(hit.period) }));
     }
   }
 }

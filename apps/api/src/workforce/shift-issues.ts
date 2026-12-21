@@ -16,13 +16,15 @@
  */
 import { zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
+import type { Vars } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { formatDayRange, formatShiftRange } from '../notifications/format';
 import { DEFAULT_TIMESHEET_SETTINGS } from '../timesheet/timesheet';
 import { AvailabilityCheck, addDays, checkAvailability, isoWeekday, localParts, SlotLike, WEEKDAY_SHORT } from './availability';
 import { loadSlots } from './availability.service';
 import { dayStartIn } from '../reports/period';
 import { DAY, dayIn } from './dates';
-import { LIMIT_SOURCE_LABEL, LimitSource, loadEffectiveLimits } from './planning-limits';
+import { LimitSource, loadEffectiveLimits } from './planning-limits';
 import { consecutiveRun, DEFAULT_PLANNING_RULES, headcountIn, PlanningMode, PlanningRuleValues, ruleWindow, clockOf, StaffingRuleLike } from './planning-rules';
 
 export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'DAILY_HOURS' | 'WORK_DAY';
@@ -148,8 +150,40 @@ export function plannedWeekMinutes(shifts: { startsAt: Date; endsAt: Date }[], w
 /** Bir vardiya için bütün engel ve uyarılar (saf mantık). Engeller önce gelir. */
 export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
   const { start, end, timeZone } = input;
-  const who = input.person ?? 'Bu kişi';
-  const whose = input.person ? `${input.person}:` : 'Bu kişinin';
+  /**
+   * Kişinin adı verilmişse `{ad}`'lı şablon, verilmemişse "Bu kişi" ile
+   * başlayan şablon kullanılır (iki şablon da sözlükte ayrı çevrilir).
+   */
+  const say = (named: string, anonymous: string, vars: Vars) =>
+    input.person ? tmsg(named, { ad: input.person, ...vars }) : tmsg(anonymous, vars);
+  const restMessage = (before: boolean, required: boolean, vars: Vars) => {
+    if (before && required) {
+      return say(
+        tmsg('{ad} bir önceki vardiyasından ({zaman} · {sube}) {sure} sonra başlıyor. İki vardiya arasında en az {dinlenme} saat dinlenme gerekir.'),
+        tmsg('Bu kişi bir önceki vardiyasından ({zaman} · {sube}) {sure} sonra başlıyor. İki vardiya arasında en az {dinlenme} saat dinlenme gerekir.'),
+        vars,
+      );
+    }
+    if (before) {
+      return say(
+        tmsg('{ad} bir önceki vardiyasından ({zaman} · {sube}) {sure} sonra başlıyor. İki vardiya arasında en az {dinlenme} saat dinlenme önerilir.'),
+        tmsg('Bu kişi bir önceki vardiyasından ({zaman} · {sube}) {sure} sonra başlıyor. İki vardiya arasında en az {dinlenme} saat dinlenme önerilir.'),
+        vars,
+      );
+    }
+    if (required) {
+      return say(
+        tmsg('{ad} bu vardiyadan {sure} sonra yeni vardiyaya başlıyor ({zaman} · {sube}). İki vardiya arasında en az {dinlenme} saat dinlenme gerekir.'),
+        tmsg('Bu kişi bu vardiyadan {sure} sonra yeni vardiyaya başlıyor ({zaman} · {sube}). İki vardiya arasında en az {dinlenme} saat dinlenme gerekir.'),
+        vars,
+      );
+    }
+    return say(
+      tmsg('{ad} bu vardiyadan {sure} sonra yeni vardiyaya başlıyor ({zaman} · {sube}). İki vardiya arasında en az {dinlenme} saat dinlenme önerilir.'),
+      tmsg('Bu kişi bu vardiyadan {sure} sonra yeni vardiyaya başlıyor ({zaman} · {sube}). İki vardiya arasında en az {dinlenme} saat dinlenme önerilir.'),
+      vars,
+    );
+  };
   const blocks: ShiftIssue[] = [];
   const warns: ShiftIssue[] = [];
   const shiftRef = (s: OtherShift): ShiftIssueShift => ({ id: s.id, branchId: s.branchId, branchName: s.branchName, startsAt: s.startsAt, endsAt: s.endsAt });
@@ -160,7 +194,10 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
     blocks.push({
       kind: 'OVERLAP',
       severity: 'BLOCK',
-      message: `${whose} aynı saatlerde başka bir vardiyası var: ${formatShiftRange(s.startsAt, s.endsAt, timeZone)} · ${s.branchName}.`,
+      message: say(tmsg('{ad}: aynı saatlerde başka bir vardiyası var: {zaman} · {sube}.'), tmsg('Bu kişinin aynı saatlerde başka bir vardiyası var: {zaman} · {sube}.'), {
+        zaman: formatShiftRange(s.startsAt, s.endsAt, timeZone),
+        sube: s.branchName,
+      }),
       shift: shiftRef(s),
     });
   }
@@ -179,10 +216,8 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
       kind: 'LEAVE',
       severity: 'BLOCK',
       message: hourly
-        ? `${input.person ?? 'Bu kişi'}: bu saatlerde saatlik izinde (${formatDayRange(l.startDate, l.endDate)}).`
-        : input.person
-          ? `${input.person}: o tarihte onaylı izinde (${formatDayRange(l.startDate, l.endDate)}).`
-          : `Bu kişi o tarihte onaylı izinde (${formatDayRange(l.startDate, l.endDate)}).`,
+        ? say(tmsg('{ad}: bu saatlerde saatlik izinde ({tarih}).'), tmsg('Bu kişi: bu saatlerde saatlik izinde ({tarih}).'), { tarih: formatDayRange(l.startDate, l.endDate) })
+        : say(tmsg('{ad}: o tarihte onaylı izinde ({tarih}).'), tmsg('Bu kişi o tarihte onaylı izinde ({tarih}).'), { tarih: formatDayRange(l.startDate, l.endDate) }),
       leave: { id: l.id, startDate: l.startDate.toISOString().slice(0, 10), endDate: l.endDate.toISOString().slice(0, 10) },
     });
   }
@@ -192,7 +227,6 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
   const rules = input.rules ?? DEFAULT_PLANNING_RULES;
   const required = rules.minRestHours * 60;
   const restBlocks = rules.restMode === 'BLOCK';
-  const restAdvice = `İki vardiya arasında en az ${rules.minRestHours} saat dinlenme ${restBlocks ? 'gerekir' : 'önerilir'}.`;
   const startDay = localParts(start, timeZone).day;
   const rest = (other: OtherShift, gap: number, before: boolean) => {
     if (gap < 0 || gap >= required) return;
@@ -200,9 +234,12 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
     (restBlocks ? blocks : warns).push({
       kind: 'REST',
       severity: restBlocks ? 'BLOCK' : 'WARN',
-      message: before
-        ? `${who} bir önceki vardiyasından (${formatShiftRange(other.startsAt, other.endsAt, timeZone)} · ${other.branchName}) ${hoursText(gap)} sonra başlıyor. ${restAdvice}`
-        : `${who} bu vardiyadan ${hoursText(gap)} sonra yeni vardiyaya başlıyor (${formatShiftRange(other.startsAt, other.endsAt, timeZone)} · ${other.branchName}). ${restAdvice}`,
+      message: restMessage(before, restBlocks, {
+        zaman: formatShiftRange(other.startsAt, other.endsAt, timeZone),
+        sube: other.branchName,
+        sure: hoursText(gap),
+        dinlenme: rules.minRestHours,
+      }),
       shift: shiftRef(other),
       restMinutes: gap,
       requiredRestMinutes: required,
@@ -223,7 +260,17 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
       (blocksIt ? blocks : warns).push({
         kind: 'CONSECUTIVE_DAYS',
         severity: blocksIt ? 'BLOCK' : 'WARN',
-        message: `${who} bu vardiyayla üst üste ${run} gün çalışmış oluyor; en fazla ${rules.maxConsecutiveDays} gün ${blocksIt ? 'çalışılabilir' : 'önerilir'}.`,
+        message: blocksIt
+          ? say(
+              tmsg('{ad} bu vardiyayla üst üste {gun} gün çalışmış oluyor; en fazla {sinir} gün çalışılabilir.'),
+              tmsg('Bu kişi bu vardiyayla üst üste {gun} gün çalışmış oluyor; en fazla {sinir} gün çalışılabilir.'),
+              { gun: run, sinir: rules.maxConsecutiveDays },
+            )
+          : say(
+              tmsg('{ad} bu vardiyayla üst üste {gun} gün çalışmış oluyor; en fazla {sinir} gün önerilir.'),
+              tmsg('Bu kişi bu vardiyayla üst üste {gun} gün çalışmış oluyor; en fazla {sinir} gün önerilir.'),
+              { gun: run, sinir: rules.maxConsecutiveDays },
+            ),
         consecutiveDays: run,
         maxConsecutiveDays: rules.maxConsecutiveDays,
       });
@@ -244,8 +291,22 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
         severity: 'WARN',
         message:
           source === 'BUSINESS'
-            ? `${who} bu vardiyayla o hafta ${hoursText(planned)} planlanmış oluyor; haftalık normal çalışma ${hoursText(input.weeklyLimitMinutes)}. Aşan süre fazla mesai sayılır.`
-            : `${who} bu vardiyayla o hafta ${hoursText(planned)} planlanmış oluyor; ${LIMIT_SOURCE_LABEL[source]} sınırına göre haftada en fazla ${hoursText(input.weeklyLimitMinutes)} çalışabilir.`,
+            ? say(
+                tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; haftalık normal çalışma {sinir}. Aşan süre fazla mesai sayılır.'),
+                tmsg('Bu kişi bu vardiyayla o hafta {plan} planlanmış oluyor; haftalık normal çalışma {sinir}. Aşan süre fazla mesai sayılır.'),
+                { plan: hoursText(planned), sinir: hoursText(input.weeklyLimitMinutes) },
+              )
+            : source === 'ROLE'
+              ? say(
+                  tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; rol sınırına göre haftada en fazla {sinir} çalışabilir.'),
+                  tmsg('Bu kişi bu vardiyayla o hafta {plan} planlanmış oluyor; rol sınırına göre haftada en fazla {sinir} çalışabilir.'),
+                  { plan: hoursText(planned), sinir: hoursText(input.weeklyLimitMinutes) },
+                )
+              : say(
+                  tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; kişi sınırına göre haftada en fazla {sinir} çalışabilir.'),
+                  tmsg('Bu kişi bu vardiyayla o hafta {plan} planlanmış oluyor; kişi sınırına göre haftada en fazla {sinir} çalışabilir.'),
+                  { plan: hoursText(planned), sinir: hoursText(input.weeklyLimitMinutes) },
+                ),
         plannedMinutes: planned,
         limitMinutes: input.weeklyLimitMinutes,
         limitSource: source,
@@ -262,7 +323,11 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
       warns.push({
         kind: 'DAILY_HOURS',
         severity: 'WARN',
-        message: `${who} bu vardiyayla o gün ${hoursText(dayTotal)} çalışmış oluyor; planlama sınırına göre günde en fazla ${hoursText(lim.dailyMaxMinutes)}.`,
+        message: say(
+          tmsg('{ad} bu vardiyayla o gün {sure} çalışmış oluyor; planlama sınırına göre günde en fazla {sinir}.'),
+          tmsg('Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; planlama sınırına göre günde en fazla {sinir}.'),
+          { sure: hoursText(dayTotal), sinir: hoursText(lim.dailyMaxMinutes) },
+        ),
         plannedMinutes: dayTotal,
         limitMinutes: lim.dailyMaxMinutes,
       });
@@ -274,12 +339,20 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
       .sort((a, b) => a - b)
       .map((d) => WEEKDAY_SHORT[d])
       .join(', ');
-    warns.push({ kind: 'WORK_DAY', severity: 'WARN', message: `${who} planlama sınırına göre yalnızca şu günlerde çalışabiliyor: ${names}.` });
+    warns.push({
+      kind: 'WORK_DAY',
+      severity: 'WARN',
+      message: say(
+        tmsg('{ad} planlama sınırına göre yalnızca şu günlerde çalışabiliyor: {gunler}.'),
+        tmsg('Bu kişi planlama sınırına göre yalnızca şu günlerde çalışabiliyor: {gunler}.'),
+        { gunler: names },
+      ),
+    });
   }
 
   const a = input.availability;
   if (a && (a.status === 'UNAVAILABLE' || a.status === 'OUTSIDE')) {
-    warns.push({ kind: 'AVAILABILITY', severity: 'WARN', message: a.message ?? `${who} bu saatlerde uygun olmadığını bildirdi.` });
+    warns.push({ kind: 'AVAILABILITY', severity: 'WARN', message: a.message ?? say(tmsg('{ad} bu saatlerde uygun olmadığını bildirdi.'), tmsg('Bu kişi bu saatlerde uygun olmadığını bildirdi.'), {}) });
   }
 
   return [...blocks, ...warns];
@@ -349,7 +422,12 @@ export function staffingExcess(
         mode: rule.mode,
         people,
         maxPeople: rule.maxPeople,
-        message: `Kadro kuralı: ${clockOf(rule.startMinute)}–${clockOf(rule.endMinute)} arasında bu şubede aynı anda en çok ${rule.maxPeople} kişi çalışabilir; bu vardiyayla ${people} kişi oluyor.`,
+        message: tmsg('Kadro kuralı: {baslangic}–{bitis} arasında bu şubede aynı anda en çok {sinir} kişi çalışabilir; bu vardiyayla {kisi} kişi oluyor.', {
+          baslangic: clockOf(rule.startMinute),
+          bitis: clockOf(rule.endMinute),
+          sinir: rule.maxPeople,
+          kisi: people,
+        }),
       });
       break;
     }

@@ -8,6 +8,7 @@ import { dbDate } from '../finance/finance-common';
 import { EffectInvoice, InvoiceEffects } from '../finance/invoice-effects';
 import { dayOf } from '../finance/ledger-common';
 import { tlText } from './treasury';
+import { tmsg } from '../i18n/msg';
 
 /**
  * Banka eşlemesi ve çek hareketlerinin cariye yazdığı ödeme / tahsilat
@@ -66,7 +67,7 @@ export class MoneyDocs {
       let left = d.amount;
       for (const id of d.invoiceIds) {
         const t = targets.find((x) => x.id === id)!;
-        if (t.open <= 0) throw new ConflictException(`${t.documentNo} numaralı fatura zaten kapanmış.`);
+        if (t.open <= 0) throw new ConflictException(tmsg('{documentNo} numaralı fatura zaten kapanmış.', { documentNo: t.documentNo }));
         const amount = Math.min(left, t.open);
         if (amount > 0) plan.push({ invoiceId: id, amount });
         left -= amount;

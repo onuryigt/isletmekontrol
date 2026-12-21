@@ -29,6 +29,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { Dec, dec, ZERO } from './stock';
+import { tmsg } from '../i18n/msg';
 
 /** Girişte verilen parti bilgisi. */
 export interface LotInput {
@@ -186,13 +187,13 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
 /** Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma tarihiyle gelirse reddedilir. */
 async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
   const lotNo = normalizeLotNo(input.lotNo);
-  if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(`Parti numarası 1–${LOT_NO_MAX} karakter olmalı.`);
+  if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(tmsg('Parti numarası 1–{sayi} karakter olmalı.', { sayi: LOT_NO_MAX }));
   const expiry = input.expiryDate ?? null;
   const existing = await tx.stockLot.findUnique({ where: { warehouseId_productId_lotNo: { warehouseId: m.warehouse.id, productId: m.productId, lotNo } }, select: { id: true, expiryDate: true } });
   if (existing) {
     const a = existing.expiryDate?.toISOString().slice(0, 10) ?? null;
     const b = expiry?.toISOString().slice(0, 10) ?? null;
-    if (a && b && a !== b) throw new BadRequestException(`${lotNo} partisi bu depoda ${a} son kullanma tarihiyle kayıtlı; farklı tarihle eklenemez.`);
+    if (a && b && a !== b) throw new BadRequestException(tmsg('{lotNo} partisi bu depoda {a} son kullanma tarihiyle kayıtlı; farklı tarihle eklenemez.', { lotNo, a }));
     if (!a && b) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry } });
     return existing;
   }

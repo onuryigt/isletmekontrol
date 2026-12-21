@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { zonedInstant } from '../common/clock';
@@ -61,7 +63,7 @@ function range(dto: { from: string; to: string }) {
   const from = new Date(dto.from);
   const to = new Date(dto.to);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw new BadRequestException('Tarih aralığı geçersiz.');
-  if (to.getTime() - from.getTime() > MAX_RANGE_DAYS * DAY) throw new BadRequestException(`En fazla ${MAX_RANGE_DAYS} günlük aralık seçilebilir.`);
+  if (to.getTime() - from.getTime() > MAX_RANGE_DAYS * DAY) throw new BadRequestException(tmsg('En fazla {gun} günlük aralık seçilebilir.', { gun: MAX_RANGE_DAYS }));
   return { from, to };
 }
 
@@ -90,7 +92,7 @@ export class ShiftDraftsService {
 
   private async branch(tx: Tx, access: Access, branchId: string): Promise<Branch> {
     const branch = await loadBranch(tx, branchId, { active: true });
-    assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+    assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
     return branch;
   }
 
@@ -98,7 +100,7 @@ export class ShiftDraftsService {
     const d = await tx.shiftDraft.findUnique({ where: { id } });
     if (!d) throw new NotFoundException('Taslak vardiya bulunamadı.');
     const branch = await loadBranch(tx, d.branchId);
-    assertCoversBranch(access, 'SHIFT_MANAGE', branch, 'Bu şubenin vardiyasını planlama yetkiniz yok.');
+    assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
     return { d, branch };
   }
 
@@ -109,7 +111,7 @@ export class ShiftDraftsService {
     const clash = await tx.shiftDraft.findFirst({
       where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptDraftId ? { id: { not: exceptDraftId } } : {}) },
     });
-    if (clash) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: `${member.user.fullName} için bu saatlerde başka bir taslak var.` });
+    if (clash) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: tmsg('{ad} için bu saatlerde başka bir taslak var.', { ad: member.user.fullName }) });
     const found = (await loadShiftIssues(tx, [{ membershipId, name: member.user.fullName }], start, end, branch)).get(membershipId)!;
     const blocks = blockingIssues(found.issues);
     if (blocks.length) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues });
@@ -302,14 +304,16 @@ export class ShiftDraftsService {
         published.set(d.membershipId, list);
       }
       for (const [membershipId, shifts] of published) {
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'SHIFT_ASSIGNED',
-          title: shifts.length === 1 ? 'Yeni vardiya' : `${shifts.length} yeni vardiya`,
-          body:
+          title: (lang) => shifts.length === 1 ? t(lang, 'Yeni vardiya') : t(lang, '{adet} yeni vardiya', { adet: shifts.length }),
+          body: (lang) =>
             shifts
               .slice(0, 3)
               .map((s) => formatShiftRange(s.startsAt, s.endsAt, tz))
-              .join(', ') + (shifts.length > 3 ? ` ve ${shifts.length - 3} vardiya daha` : '') + ` · ${branch.name}`,
+              .join(', ') +
+            (shifts.length > 3 ? ` ${t(lang, 've {adet} vardiya daha', { adet: shifts.length - 3 })}` : '') +
+            ` · ${branch.name}`,
           entityType: 'SHIFT',
           entityId: null,
           branchId: branch.id,

@@ -19,6 +19,7 @@
  * - **BRANCH (şube hedefi):** şubenin toplamı o şubede çalışan her uygun
  *   kişinin değeri sayılır (takım hedefi).
  */
+import { tmsg } from '../i18n/msg';
 
 export type BonusPlanKind = 'TARGET' | 'POINTS';
 export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
@@ -196,19 +197,19 @@ const lower = (s: string) => s.toLocaleLowerCase('tr-TR');
  * kademede; `max` ≥ `min`; kademeler üst üste binmez.
  */
 export function normalizeTiers(input: Tier[]): { tiers: Tier[]; error: string | null } {
-  if (input.length === 0) return { tiers: [], error: 'En az bir kademe girin.' };
+  if (input.length === 0) return { tiers: [], error: tmsg('En az bir kademe girin.') };
   const tiers = [...input]
     .map((t) => ({ min: t.min, max: t.max ?? null, rate: t.rate ?? 0, fixed: t.fixed ?? 0 }))
     .sort((a, b) => a.min - b.min);
   for (let i = 0; i < tiers.length; i++) {
     const t = tiers[i];
-    if (t.rate <= 0 && t.fixed <= 0) return { tiers, error: `${i + 1}. kademede oran ya da sabit prim girin.` };
-    if (t.max !== null && t.max < t.min) return { tiers, error: `${i + 1}. kademenin üst sınırı alt sınırından küçük.` };
+    if (t.rate <= 0 && t.fixed <= 0) return { tiers, error: tmsg('{sira}. kademede oran ya da sabit prim girin.', { sira: i + 1 }) };
+    if (t.max !== null && t.max < t.min) return { tiers, error: tmsg('{sira}. kademenin üst sınırı alt sınırından küçük.', { sira: i + 1 }) };
     const next = tiers[i + 1];
     if (next) {
-      if (t.max === null) return { tiers, error: 'Üst sınırı boş olan kademe yalnızca en sonda olabilir.' };
-      if (next.min < t.max) return { tiers, error: `${i + 1}. ve ${i + 2}. kademeler üst üste biniyor.` };
-      if (next.min === t.min) return { tiers, error: `${i + 1}. ve ${i + 2}. kademelerin alt sınırı aynı.` };
+      if (t.max === null) return { tiers, error: tmsg('Üst sınırı boş olan kademe yalnızca en sonda olabilir.') };
+      if (next.min < t.max) return { tiers, error: tmsg('{sira}. ve {sonraki}. kademeler üst üste biniyor.', { sira: i + 1, sonraki: i + 2 }) };
+      if (next.min === t.min) return { tiers, error: tmsg('{sira}. ve {sonraki}. kademelerin alt sınırı aynı.', { sira: i + 1, sonraki: i + 2 }) };
     }
   }
   return { tiers, error: null };
@@ -218,7 +219,7 @@ export function normalizeTiers(input: Tier[]): { tiers: Tier[]; error: string | 
 export function normalizeRewards(input: Reward[]): { rewards: Reward[]; error: string | null } {
   const rewards = [...input].map((r) => ({ points: r.points, label: r.label.trim() })).sort((a, b) => a.points - b.points);
   for (let i = 1; i < rewards.length; i++) {
-    if (rewards[i].points === rewards[i - 1].points) return { rewards, error: `${rewards[i].points} puanlık iki ödül var.` };
+    if (rewards[i].points === rewards[i - 1].points) return { rewards, error: tmsg('{puan} puanlık iki ödül var.', { puan: rewards[i].points }) };
   }
   return { rewards, error: null };
 }

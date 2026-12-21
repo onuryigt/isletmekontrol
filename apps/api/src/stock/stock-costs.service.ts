@@ -23,6 +23,8 @@ import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny,
 import { ExportFile, exportFile } from './stock-products.service';
 import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 export const COST_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const;
 
@@ -213,27 +215,27 @@ export class StockCostsService {
     });
   }
 
-  async export(access: Access, q: CostQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: CostQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, COST_READERS);
     const rows = await this.db.run(access, (tx) => this.rows(tx, access, q));
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tür', value: (r) => (r.kind === 'MENU' ? 'Menü ürünü' : 'Yarı mamul') },
-      { header: 'Ürün', value: (r) => r.name },
-      { header: 'Kategori', value: (r) => r.category ?? '' },
-      { header: 'Satış fiyatı (TL)', value: (r) => tl(r.salePrice) },
-      { header: 'Maliyet (TL)', value: (r) => tl(r.cost) },
-      { header: 'En düşük maliyet (TL)', value: (r) => tl(r.costMin) },
-      { header: 'En yüksek maliyet (TL)', value: (r) => tl(r.costMax) },
-      { header: 'Brüt kâr (TL)', value: (r) => tl(r.grossProfit) },
-      { header: 'Kâr marjı (%)', value: (r) => r.margin ?? '' },
-      { header: 'Maliyet üzerine kâr (%)', value: (r) => r.markup ?? '' },
-      { header: 'Eksik maliyet', value: (r) => (r.incomplete ? `Evet: ${r.missing.join(', ')}` : 'Hayır') },
-      { header: 'Önceki hesaplanan maliyet (TL)', value: (r) => tl(r.costBaseline) },
-      { header: 'Maliyet değişimi (%)', value: (r) => r.costChangePct ?? '' },
-      { header: 'Eşiği aşan maliyet artışı', value: (r) => (r.costJump ? 'Evet' : '') },
+      { header: t(lang, 'Tür'), value: (r) => (r.kind === 'MENU' ? t(lang, 'Menü ürünü') : t(lang, 'Yarı mamul')) },
+      { header: t(lang, 'Ürün'), value: (r) => r.name },
+      { header: t(lang, 'Kategori'), value: (r) => r.category ?? '' },
+      { header: t(lang, 'Satış fiyatı (TL)'), value: (r) => tl(r.salePrice) },
+      { header: t(lang, 'Maliyet (TL)'), value: (r) => tl(r.cost) },
+      { header: t(lang, 'En düşük maliyet (TL)'), value: (r) => tl(r.costMin) },
+      { header: t(lang, 'En yüksek maliyet (TL)'), value: (r) => tl(r.costMax) },
+      { header: t(lang, 'Brüt kâr (TL)'), value: (r) => tl(r.grossProfit) },
+      { header: t(lang, 'Kâr marjı (%)'), value: (r) => r.margin ?? '' },
+      { header: t(lang, 'Maliyet üzerine kâr (%)'), value: (r) => r.markup ?? '' },
+      { header: t(lang, 'Eksik maliyet'), value: (r) => (r.incomplete ? t(lang, 'Evet: {liste}', { liste: r.missing.join(', ') }) : t(lang, 'Hayır')) },
+      { header: t(lang, 'Önceki hesaplanan maliyet (TL)'), value: (r) => tl(r.costBaseline) },
+      { header: t(lang, 'Maliyet değişimi (%)'), value: (r) => r.costChangePct ?? '' },
+      { header: t(lang, 'Eşiği aşan maliyet artışı'), value: (r) => (r.costJump ? t(lang, 'Evet') : '') },
     ];
-    return exportFile(`birim-maliyetler`, 'Birim maliyetler', q.format, columns, rows, { businessId: q.businessId });
+    return exportFile(`birim-maliyetler`, 'Birim maliyetler', q.format, columns, rows, { businessId: q.businessId }, lang);
   }
 
   /** Reçetenin maliyet dökümü: satır ve opsiyon maliyetleri, geçmiş. */
@@ -354,7 +356,7 @@ export class StockCostsService {
         requireAny(access, ['STOCK_MANAGE']);
         throw new ForbiddenException('Bu işlem işletmenin tamamını kapsayan yetki ister.');
       }
-      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde.`);
+      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde.', { ad: p.name }));
       const units = await unitMap(tx);
       const { from, to } = unitsFor(units, dto.unitId, p.unitId, p.name);
       const base = convertUnitPrice(dto.unitCost, from, to);

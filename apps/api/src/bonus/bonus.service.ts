@@ -47,6 +47,7 @@ import {
 } from './bonus';
 import { AdjustPointsDto, BonusPlanBaseDto, BonusPlanQueryDto, BonusResultsQueryDto, CreateBonusPlanDto, MarkPaidDto, UpdateBonusPlanDto } from './bonus.dto';
 import { countedEnd } from '../workforce/open-record';
+import { tmsg } from '../i18n/msg';
 
 type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true } }; branch: { select: { name: true } } } }>;
 
@@ -177,7 +178,7 @@ export class BonusService {
       if (!business || business.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
       await this.assertScope(tx, access, dto.businessId, dto.branchId ?? null);
       const count = await tx.bonusPlan.count({ where: { businessId: dto.businessId, archivedAt: null } });
-      if (count >= MAX_PLANS_PER_BUSINESS) throw new BadRequestException(`Bir işletmede en fazla ${MAX_PLANS_PER_BUSINESS} prim planı olabilir.`);
+      if (count >= MAX_PLANS_PER_BUSINESS) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} prim planı olabilir.', { sayi: MAX_PLANS_PER_BUSINESS }));
       const data = await this.planData(tx, dto.kind, dto, null);
       const p = await tx.bonusPlan.create({
         data: {
@@ -227,7 +228,7 @@ export class BonusService {
       if (!p || !this.coversPlan(access, p)) throw new NotFoundException('Prim planı bulunamadı.');
       if (!p.archivedAt) return this.planView(p, await tx.role.findMany({ select: { id: true, name: true } }));
       const count = await tx.bonusPlan.count({ where: { businessId: p.businessId, archivedAt: null } });
-      if (count >= MAX_PLANS_PER_BUSINESS) throw new BadRequestException(`Bir işletmede en fazla ${MAX_PLANS_PER_BUSINESS} prim planı olabilir.`);
+      if (count >= MAX_PLANS_PER_BUSINESS) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} prim planı olabilir.', { sayi: MAX_PLANS_PER_BUSINESS }));
       const restored = await tx.bonusPlan.update({ where: { id }, data: { archivedAt: null }, include: PLAN_INCLUDE });
       await audit(tx, access, { action: 'bonus_plan.restored', entityType: 'BONUS_PLAN', entityId: id, meta: { name: p.name } });
       return this.planView(restored, await tx.role.findMany({ select: { id: true, name: true } }));
@@ -823,7 +824,7 @@ export class BonusService {
       if (kind !== 'TARGET') throw new BadRequestException('Puan planı haftalık ya da aylık olur; tarih aralığı yalnızca hedef planında seçilir.');
       if (!startsOn || !endsOn || !parseDay(startsOn) || !parseDay(endsOn)) throw new BadRequestException('Tarih aralığı için başlangıç ve bitiş günü girin.');
       if (endsOn < startsOn) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
-      if (daysBetween(startsOn, endsOn) + 1 > MAX_CUSTOM_DAYS) throw new BadRequestException(`Hedefin aralığı en fazla ${MAX_CUSTOM_DAYS} gün olabilir.`);
+      if (daysBetween(startsOn, endsOn) + 1 > MAX_CUSTOM_DAYS) throw new BadRequestException(tmsg('Hedefin aralığı en fazla {gun} gün olabilir.', { gun: MAX_CUSTOM_DAYS }));
       if (prev && prev.period === 'CUSTOM' && prev.startsOn && dateStr(prev.startsOn) !== startsOn) {
         const paid = await tx.bonusPayout.count({ where: { planId: prev.id } });
         if (paid > 0) throw new BadRequestException('Bu hedefte ödendi işaretli hakediş var; başlangıç günü değiştirilemez.');

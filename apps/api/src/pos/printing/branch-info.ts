@@ -17,6 +17,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
 import { isHttpsUrl } from './receipt-blocks';
 import { parseWifi } from './receipts.service';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 export const MAX_WIFI = 5;
@@ -72,9 +73,9 @@ export class PosBranchInfoService {
     return this.db.run(access, async (tx) => {
       const br = await this.branch(tx, access, branchId);
       const qrUrl = dto.qrUrl === undefined ? undefined : dto.qrUrl ? dto.qrUrl : null;
-      if (qrUrl && !isHttpsUrl(qrUrl)) throw bad('POS_BRANCH_INFO_INVALID', 'QR bağlantısı https:// ile başlamalı.');
+      if (qrUrl && !isHttpsUrl(qrUrl)) throw bad('POS_BRANCH_INFO_INVALID', tmsg('QR bağlantısı https:// ile başlamalı.'));
       const wifi = dto.wifi?.map((w) => ({ ssid: w.ssid, password: w.password ? w.password : null, label: w.label ? w.label : null }));
-      if (wifi && new Set(wifi.map((w) => w.ssid)).size !== wifi.length) throw bad('POS_BRANCH_INFO_INVALID', 'Aynı ağ adı iki kez yazılmış.');
+      if (wifi && new Set(wifi.map((w) => w.ssid)).size !== wifi.length) throw bad('POS_BRANCH_INFO_INVALID', tmsg('Aynı ağ adı iki kez yazılmış.'));
       const footer = dto.receiptFooter === undefined ? undefined : dto.receiptFooter?.trim() || null;
       const by = await actorName(tx, access);
       const data = {

@@ -29,6 +29,9 @@ import { actorName, financeRuns, requireAny } from '../finance-common';
 import { readBreakdown } from '../ledger';
 import { dayOf, LEDGER_READERS } from '../ledger-common';
 import { comparablePrevious, DEFAULT_CONTROLS, deviationPct, dueReminderText, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
+import { tmsg } from '../../i18n/msg';
+import { t, type Lang } from '../../i18n/dictionary';
+import { accountLanguage } from '../../i18n/language';
 
 const TZ = 'Europe/Istanbul';
 const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
@@ -159,7 +162,7 @@ export async function assertVatOpen(tx: Tx, businessId: string, ...days: (string
       throw new ConflictException({
         statusCode: 409,
         code: 'VAT_PERIOD_LOCKED',
-        message: `${label} KDV beyannamesi verildi ve dönem kilitli: bu tarihe fatura girilemez, onaylanamaz ya da değiştirilemez. Gerekirse KDV raporları ekranından kilidi yetkiyle kaldırın.`,
+        message: tmsg('{period} KDV beyannamesi verildi ve dönem kilitli: bu tarihe fatura girilemez, onaylanamaz ya da değiştirilemez. Gerekirse KDV raporları ekranından kilidi yetkiyle kaldırın.', { period: label }),
       });
     }
   }
@@ -170,7 +173,7 @@ export async function assertNoVatLockOverlap(tx: Tx, businessId: string, start: 
   const lock = await tx.vatDeclarationLock.findFirst({ where: { businessId, unlockedAt: null, periodStart: { lte: end }, periodEnd: { gte: start } }, select: { periodStart: true, cadence: true } });
   if (lock) {
     const range = vatPeriodRange(dayOf(lock.periodStart).slice(0, 7), lock.cadence as VatCadence);
-    throw new ConflictException(`${'label' in range ? range.label : ''} KDV beyanname kilidi bu ayı kapsıyor. Kapanışı geri açmak için önce KDV kilidini kaldırın.`);
+    throw new ConflictException(tmsg('{period} KDV beyanname kilidi bu ayı kapsıyor. Kapanışı geri açmak için önce KDV kilidini kaldırın.', { period: 'label' in range ? range.label : '' }));
   }
 }
 
@@ -318,7 +321,7 @@ export class FinanceControlsService {
       const overlap = await tx.vatDeclarationLock.findFirst({ where: { businessId, unlockedAt: null, periodStart: { lte: dbDay(range.end) }, periodEnd: { gte: dbDay(range.start) } } });
       if (overlap) throw new ConflictException('Bu dönem (ya da bir bölümü) zaten kilitli.');
       const pending = await tx.ledgerInvoice.count({ where: { businessId, deletedAt: null, kind: { in: ['SALES', 'PURCHASE'] }, status: { in: ['DRAFT', 'PENDING'] }, documentDate: { gte: dbDay(range.start), lte: dbDay(range.end) } } });
-      if (pending) throw new ConflictException({ statusCode: 409, code: 'VAT_PENDING_INVOICES', message: `Dönemde onaylanmamış ${pending} fatura var. Beyanname kilidinden önce onaylayın ya da silin.` });
+      if (pending) throw new ConflictException({ statusCode: 409, code: 'VAT_PENDING_INVOICES', message: tmsg('Dönemde onaylanmamış {count} fatura var. Beyanname kilidinden önce onaylayın ya da silin.', { count: pending }) });
       const totals = await this.vatTotals(tx, businessId, range.start, range.end);
       const closes = await this.closeStates(tx, businessId, range.start, range.end);
       const actor = await actorName(tx, access);
@@ -469,20 +472,26 @@ export class FinanceControlsService {
     const businessName = new Map(businesses.map((b) => [b.id, b.name]));
 
     const items = [
-      ...installments.map((i) => ({ kind: 'INSTALLMENT', refId: i.id, due: dayOf(i.dueDate), businessId: i.plan.businessId, partyId: i.plan.partyId, side: i.plan.side, amount: i.amount, what: `${i.plan.title} · ${i.seq}. taksit` })),
-      ...promises.map((p) => ({ kind: 'PROMISE', refId: p.id, due: dayOf(p.promiseDate), businessId: p.businessId, partyId: p.partyId, side: p.side, amount: p.amount, what: 'Ödeme sözü' })),
+      ...installments.map((i) => ({ kind: 'INSTALLMENT', refId: i.id, due: dayOf(i.dueDate), businessId: i.plan.businessId, partyId: i.plan.partyId, side: i.plan.side, amount: i.amount, what: (lang: Lang) => t(lang, '{title} · {n}. taksit', { title: i.plan.title, n: i.seq }) })),
+      ...promises.map((p) => ({ kind: 'PROMISE', refId: p.id, due: dayOf(p.promiseDate), businessId: p.businessId, partyId: p.partyId, side: p.side, amount: p.amount, what: (lang: Lang) => t(lang, 'Ödeme sözü') })),
     ];
     for (const it of items) {
       if (plusDaysIso(today, daysOf(it.businessId)) !== it.due) continue;
       const marker = await tx.ledgerDueReminder.createMany({ data: [{ accountId, kind: it.kind, refId: it.refId, dueDate: dbDay(it.due) }], skipDuplicates: true });
       if (!marker.count) continue;
-      const party = nameOf.get(it.partyId) ?? 'Cari';
+      const party = (lang: Lang) => nameOf.get(it.partyId) ?? t(lang, 'Cari');
       const collect = it.side === 'RECEIVABLE';
-      const when = it.due === today ? 'bugün' : `${it.due.slice(8, 10)}.${it.due.slice(5, 7)}.${it.due.slice(0, 4)} tarihinde`;
-      const notified = await this.notifications.notify(tx, accountId, {
+      const isToday = it.due === today;
+      const dueDate = `${it.due.slice(8, 10)}.${it.due.slice(5, 7)}.${it.due.slice(0, 4)}`;
+      const dueBody = (lang: Lang) => {
+        const vars = { what: it.what(lang), amount: money(it.amount), date: dueDate };
+        if (collect) return isToday ? t(lang, '{what}: {amount} bugün tahsil edilecek.', vars) : t(lang, '{what}: {amount} {date} tarihinde tahsil edilecek.', vars);
+        return isToday ? t(lang, '{what}: {amount} bugün ödenecek.', vars) : t(lang, '{what}: {amount} {date} tarihinde ödenecek.', vars);
+      };
+      const notified = await this.notifications.notifyLocalized(tx, accountId, {
         kind: 'FINANCE_DUE_REMINDER',
-        title: `${collect ? 'Tahsilat' : 'Ödeme'} vadesi: ${party}`.slice(0, 120),
-        body: `${it.what}: ${money(it.amount)} ${when} ${collect ? 'tahsil edilecek' : 'ödenecek'}.`,
+        title: (lang) => (collect ? t(lang, 'Tahsilat vadesi: {party}', { party: party(lang) }) : t(lang, 'Ödeme vadesi: {party}', { party: party(lang) })).slice(0, 120),
+        body: dueBody,
         link: `/panel/finans/cariler/${it.partyId}`,
         recipients: recipientsOf(it.businessId),
       });
@@ -492,7 +501,8 @@ export class FinanceControlsService {
       const ch = channelsOf(it.businessId);
       const p = partyOf.get(it.partyId);
       if (!collect || !p || p.noDueReminder || (!ch.email && !ch.sms)) continue;
-      const msg = dueReminderText({ businessName: businessName.get(it.businessId) ?? '', partyName: p.name, amount: money(it.amount), due: it.due, today, what: it.what });
+      const lang = await accountLanguage(tx, accountId);
+      const msg = dueReminderText({ businessName: businessName.get(it.businessId) ?? '', partyName: p.name, amount: money(it.amount), due: it.due, today, what: it.what(lang) }, lang);
       const email = p.email?.trim();
       const phone = normalizePhone(p.phone);
       const targets: { channel: 'EMAIL' | 'SMS'; to: string; recipient: string; subject: string; text: string }[] = [];

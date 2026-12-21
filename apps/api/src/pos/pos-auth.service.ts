@@ -22,6 +22,7 @@ import { moduleDisabled } from '../modules/errors';
 import { loadModuleState } from '../modules/module-state';
 import { requirePosBranch } from './branch-availability';
 import { issuedAt, pinVersion, sessionRevoked, verifyStaffSession } from './pin';
+import { tmsg } from '../i18n/msg';
 
 export const TERMINAL_TOKEN_PREFIX = 'ipt_';
 const LAST_SEEN_EVERY_MS = 2 * 60_000;
@@ -85,7 +86,7 @@ export class PosAuthService {
       ),
     );
     const hit = rows[0];
-    if (!hit) throw notPaired('Bu terminalin eşlemesi kaldırılmış. Panelden yeni kod alıp yeniden eşleyin.');
+    if (!hit) throw notPaired(tmsg('Bu terminalin eşlemesi kaldırılmış. Panelden yeni kod alıp yeniden eşleyin.'));
     return this.db.run({ accountId: hit.account_id }, async (tx) => {
       const [account, t, modules] = await Promise.all([
         tx.account.findUnique({ where: { id: hit.account_id } }),
@@ -162,7 +163,7 @@ export class PosAuthService {
     const term = await this.terminal(authorization, opts);
     const claims = verifyStaffSession(session, now);
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) throw noSession();
-    if (sessionRevoked(claims, term.sessionsValidAfter)) throw noSession('Oturum kapatıldı. PIN ile yeniden giriş yapın.');
+    if (sessionRevoked(claims, term.sessionsValidAfter)) throw noSession(tmsg('Oturum kapatıldı. PIN ile yeniden giriş yapın.'));
     const member = await this.db.run({ accountId: term.accountId }, async (tx) => {
       const grant = await tx.posAccessGrant.findFirst({ where: { digest: sha256(String(session)), terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', expiresAt: { gt: new Date(now) } } });
       if (!grant) throw noSession();
@@ -172,7 +173,7 @@ export class PosAuthService {
       });
     });
     if (!member || member.status !== 'ACTIVE' || !member.posStaffPin || pinVersion(member.posStaffPin.pinHash) !== claims.v) {
-      throw noSession('Oturum geçersiz (PIN değişti ya da kişi pasif). Yeniden giriş yapın.');
+      throw noSession(tmsg('Oturum geçersiz (PIN değişti ya da kişi pasif). Yeniden giriş yapın.'));
     }
     const loaded = await this.accessService.load(member.userId, term.accountId);
     if (!loaded.ok || !loaded.access.coversBranch('POS_SELL', { id: term.branchId, businessId: term.businessId })) {

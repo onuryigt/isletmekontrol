@@ -14,6 +14,7 @@
  * bağlantısı, Wi-Fi şube kaydından gelir.
  */
 import type { BillReceiptData, BlockAlign, BlockFont, BlockSpace, KitchenReceiptData, LabelReceiptData, ReceiptBlock, ReceiptKind, ReportReceiptData } from './print-types';
+import { tmsg } from '../../i18n/msg';
 
 export const RECEIPT_KINDS: readonly ReceiptKind[] = ['BILL', 'KITCHEN', 'VOID', 'MOVE', 'REPORT', 'LABEL'];
 
@@ -265,19 +266,19 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * punto 12–60'a kırpılır; listede olmayan bloklar kapalı olarak sona eklenir.
  */
 export function normalizeBlocks(kind: ReceiptKind, raw: unknown): ReceiptBlock[] {
-  if (!Array.isArray(raw)) throw new BlockError('Bloklar liste olmalı.');
-  if (raw.length > MAX_BLOCKS) throw new BlockError(`En çok ${MAX_BLOCKS} blok olabilir.`);
+  if (!Array.isArray(raw)) throw new BlockError(tmsg('Bloklar liste olmalı.'));
+  if (raw.length > MAX_BLOCKS) throw new BlockError(tmsg('En çok {sayi} blok olabilir.', { sayi: MAX_BLOCKS }));
   const specs = new Map(BLOCK_CATALOG[kind].map((s) => [s.type, s]));
   const seen = new Set<string>();
   const out: ReceiptBlock[] = [];
   for (const item of raw) {
-    if (!isObj(item) || typeof item.type !== 'string') throw new BlockError('Her blokta tür (type) olmalı.');
+    if (!isObj(item) || typeof item.type !== 'string') throw new BlockError(tmsg('Her blokta tür (type) olmalı.'));
     const spec = specs.get(item.type);
-    if (!spec) throw new BlockError(`"${item.type}" bloğu ${KIND_LABEL[kind]} şablonunda yok.`);
-    if (seen.has(item.type)) throw new BlockError(`"${spec.label}" bloğu iki kez var.`);
+    if (!spec) throw new BlockError(tmsg('"{blok}" bloğu {fis} şablonunda yok.', { blok: item.type, fis: KIND_LABEL[kind] }));
+    if (seen.has(item.type)) throw new BlockError(tmsg('"{blok}" bloğu iki kez var.', { blok: spec.label }));
     seen.add(item.type);
     const d = spec.defaults;
-    const pick = <T>(key: string, ok: (v: unknown) => v is T, def: T): T => (item[key] === undefined ? def : ok(item[key]) ? (item[key] as T) : bad(`${spec.label}: "${key}" geçersiz.`));
+    const pick = <T>(key: string, ok: (v: unknown) => v is T, def: T): T => (item[key] === undefined ? def : ok(item[key]) ? (item[key] as T) : bad(tmsg('{blok}: "{alan}" geçersiz.', { blok: spec.label, alan: key })));
     const bool = (v: unknown): v is boolean => typeof v === 'boolean';
     const size = pick('size', (v): v is number => typeof v === 'number' && Number.isFinite(v), d.size);
     out.push({
@@ -302,7 +303,7 @@ function bad(message: string): never {
 }
 
 function normalizeOptions(spec: BlockSpec, raw: unknown): Record<string, unknown> {
-  if (raw !== undefined && raw !== null && !isObj(raw)) bad(`${spec.label}: seçenekler geçersiz.`);
+  if (raw !== undefined && raw !== null && !isObj(raw)) bad(tmsg('{blok}: seçenekler geçersiz.', { blok: spec.label }));
   const src = (raw ?? {}) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const o of spec.options) {
@@ -313,27 +314,27 @@ function normalizeOptions(spec: BlockSpec, raw: unknown): Record<string, unknown
     }
     switch (o.type) {
       case 'boolean':
-        if (typeof v !== 'boolean') bad(`${spec.label}: "${o.label}" açık/kapalı olmalı.`);
+        if (typeof v !== 'boolean') bad(tmsg('{blok}: "{alan}" açık/kapalı olmalı.', { blok: spec.label, alan: o.label }));
         out[o.key] = v;
         break;
       case 'text':
-        if (typeof v !== 'string' || v.length > MAX_TEXT_LINE) bad(`${spec.label}: "${o.label}" en çok ${MAX_TEXT_LINE} karakter.`);
+        if (typeof v !== 'string' || v.length > MAX_TEXT_LINE) bad(tmsg('{blok}: "{alan}" en çok {sayi} karakter.', { blok: spec.label, alan: o.label, sayi: MAX_TEXT_LINE }));
         out[o.key] = v.trim();
         break;
       case 'url': {
-        if (typeof v !== 'string' || v.length > 500) bad(`${spec.label}: "${o.label}" geçersiz.`);
+        if (typeof v !== 'string' || v.length > 500) bad(tmsg('{blok}: "{alan}" geçersiz.', { blok: spec.label, alan: o.label }));
         const t = v.trim();
-        if (t && !isHttpsUrl(t)) bad(`${spec.label}: "${o.label}" https:// ile başlamalı.`);
+        if (t && !isHttpsUrl(t)) bad(tmsg('{blok}: "{alan}" https:// ile başlamalı.', { blok: spec.label, alan: o.label }));
         out[o.key] = t;
         break;
       }
       case 'lines': {
         const arr = typeof v === 'string' ? v.split('\n') : v;
-        if (!Array.isArray(arr) || !arr.every((x) => typeof x === 'string')) bad(`${spec.label}: "${o.label}" satır listesi olmalı.`);
+        if (!Array.isArray(arr) || !arr.every((x) => typeof x === 'string')) bad(tmsg('{blok}: "{alan}" satır listesi olmalı.', { blok: spec.label, alan: o.label }));
         const ls = (arr as string[]).map((x) => x.replace(/\s+$/, ''));
         while (ls.length && !ls[ls.length - 1]) ls.pop();
-        if (ls.length > MAX_TEXT_LINES) bad(`${spec.label}: en çok ${MAX_TEXT_LINES} satır.`);
-        if (ls.some((x) => x.length > MAX_TEXT_LINE)) bad(`${spec.label}: satır en çok ${MAX_TEXT_LINE} karakter.`);
+        if (ls.length > MAX_TEXT_LINES) bad(tmsg('{blok}: en çok {sayi} satır.', { blok: spec.label, sayi: MAX_TEXT_LINES }));
+        if (ls.some((x) => x.length > MAX_TEXT_LINE)) bad(tmsg('{blok}: satır en çok {sayi} karakter.', { blok: spec.label, sayi: MAX_TEXT_LINE }));
         out[o.key] = ls;
         break;
       }

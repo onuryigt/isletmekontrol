@@ -30,6 +30,7 @@ import { errorGuide, guideFor } from './error-guide';
 import { coversSource } from './pos-hub.service';
 import { syncStateOf } from './sync-state';
 import { buildZip, ZipEntry } from './zip';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_HUB_MANAGE';
 /** Ajanla kurulan kaynakta varsayılan eşikler (dakika). */
@@ -110,7 +111,7 @@ export class PosAgentsService {
     const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86_400_000);
     if (from > to) throw new BadRequestException('Başlangıç, bitişten sonra olamaz.');
     if (to.getTime() - from.getTime() > MAX_RANGE_DAYS * 86_400_000) {
-      throw new BadRequestException(`Olay günlüğünde en çok ${MAX_RANGE_DAYS} günlük aralık seçilebilir; kayıtlar 90 gün tutulur.`);
+      throw new BadRequestException(tmsg('Olay günlüğünde en çok {gun} günlük aralık seçilebilir; kayıtlar 90 gün tutulur.', { gun: MAX_RANGE_DAYS }));
     }
     const limit = q.limit ?? 100;
     const cursor = decodeCursor(q.cursor);

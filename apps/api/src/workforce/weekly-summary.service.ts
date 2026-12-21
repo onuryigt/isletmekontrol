@@ -11,6 +11,7 @@
  * kişiye aynı hafta için bir kez. Geçen hafta hiç vardiyası, kaydı ya da
  * görevi olmayan kişiye bildirim gitmez.
  */
+import { t } from '../i18n/dictionary';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -282,10 +283,10 @@ export class WeeklySummaryService {
             throw e;
           });
         if (!row || !data.hasActivity) continue;
-        const count = await this.notifications.notify(tx, accountId, {
+        const count = await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'WEEKLY_SUMMARY_READY',
-          title: 'Haftalık özetiniz hazır',
-          body: summaryLine({ workedMinutes: worked, lateCount: data.attendance?.lateCount ?? 0, tasksCompleted: data.tasks?.completedByMe ?? null }),
+          title: (lang) => t(lang, 'Haftalık özetiniz hazır'),
+          body: (lang) => summaryLine({ workedMinutes: worked, lateCount: data.attendance?.lateCount ?? 0, tasksCompleted: data.tasks?.completedByMe ?? null }, lang),
           link: `/m/haftalik-ozet?hafta=${weekStart}`,
           recipients: [m.id],
         });

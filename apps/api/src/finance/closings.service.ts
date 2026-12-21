@@ -18,7 +18,6 @@ import {
   DENOMINATIONS,
   DenominationCount,
   denominationTotal,
-  diffText,
   eachDay,
   LINE_KIND_LABEL,
   LineKind,
@@ -60,6 +59,10 @@ import {
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
 import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDto, ReopenClosingDto, SaveClosingDto, SaveManualRevenueDto } from './finance.dto';
+import { t } from '../i18n/dictionary';
+import { recipientLanguages } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
+import { diffTextL, longDateL, shortDateL } from './finance-i18n';
 
 const CLOSERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'] as const;
 const SYSTEM_VIEWERS = ['FINANCE_VIEW', 'FINANCE_APPROVE'] as const;
@@ -125,8 +128,6 @@ function comparable(lines: LineRow[], till: TillDay | undefined, manual: ManualR
   return s;
 }
 
-const dateLabel = (day: string) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' }).format(dbDate(day));
-const shortDate = (day: string) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(dbDate(day));
 const closingLink = (branchId: string, day: string) => `/panel/finans/kasa-kapanisi?sube=${branchId}&gun=${day}`;
 
 /** Gün sonu kasa kapanışı, elle günlük ciro, eksik gün takibi ve gün sonu e-postası. */
@@ -517,7 +518,7 @@ export class ClosingsService {
       if (day > today) throw new BadRequestException('İleri tarihli kapanış girilemez.');
       const canEdit = access.coversBranch('CASH_CLOSE_EDIT', branch);
       if (!canEdit && day < plusDays(today, -SUBMIT_BACK_DAYS)) {
-        throw new ForbiddenException(`En fazla ${SUBMIT_BACK_DAYS} gün geriye kapanış girebilirsiniz. Daha eski gün için düzenleme yetkisi gerekir.`);
+        throw new ForbiddenException(tmsg('En fazla {days} gün geriye kapanış girebilirsiniz. Daha eski gün için düzenleme yetkisi gerekir.', { days: SUBMIT_BACK_DAYS }));
       }
       const useTill = access.moduleEnabled('SALES');
       const d = await this.dayData(tx, access.accountId, branch, day, useTill);
@@ -639,13 +640,19 @@ export class ClosingsService {
 
       if (submit && !editingSubmitted) {
         const approvers = await membersCoveringBranch(tx, access.accountId, 'FINANCE_APPROVE', branch);
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'FINANCE_CLOSING_SUBMITTED',
-          title: `Kasa kapanışı onay bekliyor: ${branch.name}`,
-          body:
+          title: (lang) => t(lang, 'Kasa kapanışı onay bekliyor: {branch}', { branch: branch.name }),
+          body: (lang) =>
             figures.totalDiff === null
-              ? `${shortDate(day)} günü kapanışını ${name} gönderdi. Beyan ${tl(figures.declaredTotal)}; karşılaştırılacak sistem verisi yok.`
-              : `${shortDate(day)} günü kapanışını ${name} gönderdi. Beyan ${tl(figures.declaredTotal)}, sistem ${tl(figures.systemTotal ?? 0)}: ${diffText(figures.totalDiff)}.`,
+              ? t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}; karşılaştırılacak sistem verisi yok.', { date: shortDateL(lang, day), name, declared: tl(figures.declaredTotal) })
+              : t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}: {diff}.', {
+                  date: shortDateL(lang, day),
+                  name,
+                  declared: tl(figures.declaredTotal),
+                  system: tl(figures.systemTotal ?? 0),
+                  diff: diffTextL(lang, figures.totalDiff),
+                }),
           entityType: 'CASH_CLOSING',
           entityId: saved.id,
           link: closingLink(branch.id, day),
@@ -687,15 +694,19 @@ export class ClosingsService {
   ) {
     const memberIds = (await memberAccesses(tx, accountId)).filter((a) => a.coversBranch('FINANCE_VIEW', branch)).map((a) => a.membershipId);
     const members = memberIds.length
-      ? await tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { user: { select: { email: true, fullName: true, emailVerifiedAt: true } } } })
+      ? await tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { userId: true, user: { select: { email: true, fullName: true, emailVerifiedAt: true } } } })
       : [];
-    const recipients = members.filter((m) => m.user.email && m.user.emailVerifiedAt).map((m) => ({ to: m.user.email!, name: m.user.fullName }));
+    const recipients = members.filter((m) => m.user.email && m.user.emailVerifiedAt).map((m) => ({ to: m.user.email!, name: m.user.fullName, userId: m.userId }));
     await tx.cashClosing.update({ where: { id: closingId }, data: { summaryEmailSentAt: this.now() } });
     if (!recipients.length) return;
-    const mails = recipients.map((r) => ({
-      to: r.to,
-      ...closingSummaryMail({ ...figures, name: r.name, branchName: branch.name, businessName: branch.businessName, dateLabel: dateLabel(day), link: closingLink(branch.id, day) }),
-    }));
+    const langs = await recipientLanguages(tx, accountId, recipients.map((r) => r.userId));
+    const mails = recipients.map((r) => {
+      const lang = langs.get(r.userId) ?? 'tr';
+      return {
+        to: r.to,
+        ...closingSummaryMail({ ...figures, name: r.name, branchName: branch.name, businessName: branch.businessName, dateLabel: longDateL(lang, day), link: closingLink(branch.id, day) }, lang),
+      };
+    });
     // Kayıt kesinleşince gönder: işlem geri alınırsa e-posta gitmez.
     onCommit(async () => {
       for (const m of mails) {
@@ -741,7 +752,7 @@ export class ClosingsService {
       const stale = d.warnings.find((w) => w.code === 'STALE_DATA') ?? d.warnings.find((w) => w.code === 'POS_OFFLINE_QUEUE');
       const reason = clean(dto.reason);
       if (stale && !(dto.overrideStale && reason)) {
-        throw new ConflictException({ statusCode: 409, code: 'CLOSING_STALE_DATA', message: `${stale.message} Yine de onaylamak için gerekçe yazın.` });
+        throw new ConflictException({ statusCode: 409, code: 'CLOSING_STALE_DATA', message: tmsg('{warning} Yine de onaylamak için gerekçe yazın.', { warning: stale.message }) });
       }
       const name = await actorName(tx, access);
       const v = this.view(c, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true);
@@ -783,10 +794,10 @@ export class ClosingsService {
         include: CLOSING_INCLUDE,
       });
       await audit(tx, access, { action: 'finance.closing_reopened', entityType: 'CASH_CLOSING', entityId: id, meta: { branchName: branch.name, businessDate: day, was: c.status, reason } });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'FINANCE_CLOSING_REOPENED',
-        title: `Kasa kapanışı yeniden açıldı: ${branch.name}`,
-        body: `${shortDate(day)} günü kapanışını ${name} yeniden açtı. Gerekçe: ${reason}`,
+        title: (lang) => t(lang, 'Kasa kapanışı yeniden açıldı: {branch}', { branch: branch.name }),
+        body: (lang) => t(lang, '{date} günü kapanışını {name} yeniden açtı. Gerekçe: {reason}', { date: shortDateL(lang, day), name, reason }),
         entityType: 'CASH_CLOSING',
         entityId: id,
         link: closingLink(branch.id, day),
@@ -964,10 +975,13 @@ export class ClosingsService {
             const marker = await tx.cashClosingReminder.createMany({ data: [{ accountId, branchId: b.id, businessDate: dbDate(day) }], skipDuplicates: true });
             if (!marker.count) continue;
             const recipients = await membersCoveringBranch(tx, accountId, 'CASH_CLOSE_SUBMIT', b);
-            await this.notifications.notify(tx, accountId, {
+            await this.notifications.notifyLocalized(tx, accountId, {
               kind: 'FINANCE_CLOSING_MISSING',
-              title: `Gün sonu kasa kapanışı girilmedi: ${b.name}`,
-              body: closing ? `${shortDate(day)} günü kapanışı taslakta kaldı, henüz gönderilmedi.` : `${shortDate(day)} günü kapanışı henüz girilmedi.`,
+              title: (lang) => t(lang, 'Gün sonu kasa kapanışı girilmedi: {branch}', { branch: b.name }),
+              body: (lang) =>
+                closing
+                  ? t(lang, '{date} günü kapanışı taslakta kaldı, henüz gönderilmedi.', { date: shortDateL(lang, day) })
+                  : t(lang, '{date} günü kapanışı henüz girilmedi.', { date: shortDateL(lang, day) }),
               entityType: 'BRANCH',
               entityId: b.id,
               link: closingLink(b.id, day),
@@ -1011,7 +1025,7 @@ async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promi
     const list = terminals.map((t) => `${t.name}: ${t.queuePayments} ödeme (${money(t.queuePaymentTotal)})`).join(', ');
     out.push({
       code: 'POS_OFFLINE_QUEUE',
-      message: `Satış ekranında gönderilmemiş çevrimdışı ödeme var (${list}). Cihazı internete bağlayıp kuyruğun boşalmasını bekleyin; yoksa kasa sayımı sistemle tutmayabilir.`,
+      message: tmsg('Satış ekranında gönderilmemiş çevrimdışı ödeme var ({list}). Cihazı internete bağlayıp kuyruğun boşalmasını bekleyin; yoksa kasa sayımı sistemle tutmayabilir.', { list }),
       blocksApproval: true,
     });
   }

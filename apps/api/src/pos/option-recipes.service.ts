@@ -16,6 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { OptionRecipeLineDto, OptionRecipeDto } from './options-extra.dto';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_OPTIONS_INVALID', message });
@@ -97,7 +98,7 @@ export class PosOptionRecipesService {
       if (!option) throw new NotFoundException('Seçenek bu grupta yok.');
       const lines = await this.prepare(tx, g.businessId, dto.lines);
       const ids = new Set(lines.map((l) => l.productId));
-      if (ids.size !== lines.length) throw bad('Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.');
+      if (ids.size !== lines.length) throw bad(tmsg('Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.'));
       const res = await this.write(tx, access, g, [option], lines, 'replace');
       await audit(tx, access, { action: 'pos.option_recipe_set', entityType: 'PosOption', entityId: option.id, meta: { group: g.name, option: option.name, lines: lines.length, recipes: res.recipes } });
       return res;
@@ -108,7 +109,7 @@ export class PosOptionRecipesService {
   applyToAll(access: Access, groupId: string, dto: OptionRecipeLineDto) {
     return this.db.run(access, async (tx) => {
       const g = await this.group(tx, access, groupId);
-      if (!g.options.length) throw bad('Grupta seçenek yok.');
+      if (!g.options.length) throw bad(tmsg('Grupta seçenek yok.'));
       const [line] = await this.prepare(tx, g.businessId, [dto]);
       const res = await this.write(tx, access, g, g.options, [line], 'merge');
       await audit(tx, access, { action: 'pos.option_recipe_applied_all', entityType: 'PosOptionGroup', entityId: g.id, meta: { group: g.name, options: g.options.length, recipes: res.recipes } });
@@ -128,10 +129,10 @@ export class PosOptionRecipesService {
         const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
         base = convertQuantity(l.quantity, from, to);
       } catch (e) {
-        if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(`${p.name}: birim çevrilemedi.`);
+        if (e instanceof UnitMismatchError || e instanceof BadRequestException) throw bad(tmsg('{name}: birim çevrilemedi.', { name: p.name }));
         throw e;
       }
-      if (base.isZero()) throw bad(`${p.name}: miktar stok birimine çevrilince 0 kalıyor.`);
+      if (base.isZero()) throw bad(tmsg('{name}: miktar stok birimine çevrilince 0 kalıyor.', { name: p.name }));
       return { productId: p.id, name: p.name, quantity: l.quantity, unitId: l.unitId, base };
     });
   }
@@ -151,14 +152,14 @@ export class PosOptionRecipesService {
     const recipes = new Map<string, { id: string }>();
     for (const it of items) {
       let recipe = await tx.stockRecipe.findUnique({ where: { businessId_productKey: { businessId: g.businessId, productKey: it.productKey } }, select: { id: true, archivedAt: true, kind: true } });
-      if (recipe && (recipe.archivedAt || recipe.kind !== 'MENU')) throw bad(`${it.name}: ürünün reçetesi arşivde; önce reçeteyi geri alın.`);
+      if (recipe && (recipe.archivedAt || recipe.kind !== 'MENU')) throw bad(tmsg('{name}: ürünün reçetesi arşivde; önce reçeteyi geri alın.', { name: it.name }));
       if (!recipe) {
         recipe = await tx.stockRecipe.create({ data: { accountId: access.accountId, businessId: g.businessId, kind: 'MENU', productKey: it.productKey, name: it.name, createdById: access.membershipId, createdByName: actor }, select: { id: true, archivedAt: true, kind: true } });
         recipesCreated += 1;
       }
       recipes.set(recipe.id, { id: recipe.id });
     }
-    if (!recipes.size) throw bad('Grup hiçbir ürüne bağlı değil; malzeme ürünün reçetesine yazılır. Önce grubu bir ürüne bağlayın.');
+    if (!recipes.size) throw bad(tmsg('Grup hiçbir ürüne bağlı değil; malzeme ürünün reçetesine yazılır. Önce grubu bir ürüne bağlayın.'));
 
     const existing = await tx.stockRecipeOption.findMany({
       where: { accountId: access.accountId, recipeId: { in: [...recipes.keys()] }, saleKey: { in: options.map((o) => o.saleKey) } },

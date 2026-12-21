@@ -36,6 +36,7 @@ import { KITCHEN_COMMANDS, setKitchenCommandRunner, setKitchenHook, type Kitchen
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
 import { destinationsFor, orderGroupKey, routeUnits, type RouteContext, type RouteLine } from './kitchen-routing';
+import { tmsg } from '../../i18n/msg';
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
@@ -569,7 +570,7 @@ export class PosKitchenService implements OnModuleInit {
         if (a.type !== 'PAYMENT_RESULT') {
           const held = await tx.posTicketCourse.findMany({ where: { ticketId: a.ticketId, status: 'HELD' }, select: { number: true } });
           if (held.length && await tx.posKitchenItem.count({ where: { ticketId: a.ticketId, status: 'HELD', course: { in: held.map(c => c.number) } } })) {
-            throw conflict('POS_PENDING_COURSES', 'Ödemeden önce bekleyen marşları gönderin, atlayın veya iptal edin.');
+            throw conflict('POS_PENDING_COURSES', tmsg('Ödemeden önce bekleyen marşları gönderin, atlayın veya iptal edin.'));
           }
         }
         const { paymentMethodId, paymentId } = p;
@@ -700,7 +701,7 @@ export class PosKitchenService implements OnModuleInit {
         return [...new Set(dto.lineIds)].map((id) => {
           const l = tops.find((x) => x.id === id) ?? (env.values.splitSetComponents
             ? live.find(x => x.id === id && x.kind === 'COMPONENT') : undefined);
-          if (!l) throw live.some((x) => x.id === id) ? bad('POS_LINE_CHILD', 'Seçenek satırı ayrıca seçilemez; kalemi seçin.') : bad('POS_LINE_NOT_FOUND', 'Kalem bulunamadı.');
+          if (!l) throw live.some((x) => x.id === id) ? bad('POS_LINE_CHILD', tmsg('Seçenek satırı ayrıca seçilemez; kalemi seçin.')) : bad('POS_LINE_NOT_FOUND', tmsg('Kalem bulunamadı.'));
           return l;
         });
       }
@@ -708,7 +709,7 @@ export class PosKitchenService implements OnModuleInit {
     };
     switch (dto.type) {
       case 'SEND': {
-        if (!this.kitchenOn(env)) throw bad('POS_QUICK_KITCHEN_OFF', 'Hızlı satışta mutfak kapalı.');
+        if (!this.kitchenOn(env)) throw bad('POS_QUICK_KITCHEN_OFF', tmsg('Hızlı satışta mutfak kapalı.'));
         const chosen = pick(false).filter(l => !l.sentAt);
         const parents = new Set(chosen.map(l => l.parentLineId ?? l.id));
         const drafts = tops.filter(l => parents.has(l.id) && !l.sentAt);
@@ -717,7 +718,7 @@ export class PosKitchenService implements OnModuleInit {
         const ids = new Set(chosen.map(l => l.id));
         const rest = live.filter(l => l.kind === 'COMPONENT' && l.parentLineId && parents.has(l.parentLineId) && !ids.has(l.parentLineId) && !ids.has(l.id));
         if (rest.length) {
-          if (!this.coursesOn(env)) throw bad('POS_COURSES_OFF', 'Bileşenleri ayrı göndermek için masada marş sistemini açın.');
+          if (!this.coursesOn(env)) throw bad('POS_COURSES_OFF', tmsg('Bileşenleri ayrı göndermek için masada marş sistemini açın.'));
           const existing = await tx.posTicketCourse.findMany({ where: { accountId: ctx.accountId, ticketId: env.ticket.id } });
           const selectedCourses = drafts.flatMap(top => {
             const parts = live.filter(l => l.kind === 'COMPONENT' && l.parentLineId === top.id && (ids.has(top.id) || ids.has(l.id)));
@@ -728,12 +729,12 @@ export class PosKitchenService implements OnModuleInit {
           const next = free.find(n => n > Math.max(...selectedCourses)) ?? free[0];
           for (const l of rest) {
             const course = l.course && !blocked.has(l.course) ? l.course : next;
-            if (!course) throw bad('POS_COURSE_REQUIRED', 'Kalan bileşenlere ayrı bir marş atayın.');
+            if (!course) throw bad('POS_COURSE_REQUIRED', tmsg('Kalan bileşenlere ayrı bir marş atayın.'));
             await tx.posTicketLine.updateMany({ where: { accountId: ctx.accountId, ticketId: env.ticket.id, id: l.id }, data: { course } });
             if (!existing.some(c => c.number === course)) await this.markCourse(env, course, 'HELD');
           }
         }
-        if (!drafts.length) throw bad('POS_NOTHING_TO_SEND', 'Mutfağa gönderilecek yeni ürün yok.');
+        if (!drafts.length) throw bad('POS_NOTHING_TO_SEND', tmsg('Mutfağa gönderilecek yeni ürün yok.'));
         await tx.posTicketLine.updateMany({ where: { id: { in: subtreeIds(live, drafts.map((l) => l.id)) } }, data: { sentAt: now } });
         const r = await this.sendLines(env, drafts.map((l) => l.id), !!dto.holdCourses, rest.map(l => l.id));
         return { lineIds: drafts.map((l) => l.id), sent: r.sent, held: r.held, batchId: r.batchId, ...(dto.holdCourses ? { holdCourses: true } : {}) };
@@ -753,7 +754,7 @@ export class PosKitchenService implements OnModuleInit {
           await tx.posTicketLine.updateMany({ where: { id: { in: subtreeIds(live, drafts.map((l) => l.id)) } }, data: { sentAt: now } });
           count += (await this.sendLines(env, drafts.map((l) => l.id), true)).sent;
         }
-        if (!count && !plan.fire.some((c) => c !== n)) throw bad('POS_COURSE_EMPTY', `${n}. marşta gönderilecek ürün yok.`);
+        if (!count && !plan.fire.some((c) => c !== n)) throw bad('POS_COURSE_EMPTY', tmsg('{mars}. marşta gönderilecek ürün yok.', { mars: n }));
         return { course: n, courseName: courseName(n, env.values.courseNames), fired: plan.fire, items: count, ...(plan.outOfOrder ? { outOfOrder: true } : {}) };
       }
       case 'SKIP_COURSE': {
@@ -776,7 +777,7 @@ export class PosKitchenService implements OnModuleInit {
         const items = lines.length
           ? await tx.posKitchenItem.findMany({ where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: env.ticket.id, OR: [{ lineId: { in: lines.map((l) => l.id) } }, { parentLineId: { in: lines.map((l) => l.id) } }], status: { in: [...OPEN_ITEM_STATUSES, 'SERVED'] } }, orderBy: { createdAt: 'asc' } })
           : [];
-        if (!items.length) throw bad('POS_NOTHING_SENT', 'Mutfağa gönderilmiş ürün yok.');
+        if (!items.length) throw bad('POS_NOTHING_SENT', tmsg('Mutfağa gönderilmiş ürün yok.'));
         const byOrder = new Map<string, ItemRow[]>();
         for (const i of items) byOrder.set(i.orderId, [...(byOrder.get(i.orderId) ?? []), i]);
         for (const [orderId, rows] of byOrder) {
@@ -789,12 +790,12 @@ export class PosKitchenService implements OnModuleInit {
       case 'PRINT_BILL':
         return this.printBill(env, a, dto.printerId);
       case 'SET_CALL_NUMBER': {
-        if (env.values.callNumberMode !== 'MANUAL') throw bad('POS_CALL_NUMBER_OFF', 'Sipariş zil numarası elle girilmiyor (ayar: yazdırma → zil numarası).');
+        if (env.values.callNumberMode !== 'MANUAL') throw bad('POS_CALL_NUMBER_OFF', tmsg('Sipariş zil numarası elle girilmiyor (ayar: yazdırma → zil numarası).'));
         const value = dto.callNumber?.trim() || null;
-        if (value && !/^[0-9A-Za-zÇĞİÖŞÜçğıöşü-]{1,12}$/.test(value)) throw bad('POS_CALL_NUMBER_INVALID', 'Zil numarası en çok 12 karakter; harf, rakam ve tire.');
+        if (value && !/^[0-9A-Za-zÇĞİÖŞÜçğıöşü-]{1,12}$/.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
         if (value) {
           const clash = await tx.posTicket.findFirst({ where: { branchId: ctx.branchId, status: 'OPEN', callNumber: value, id: { not: env.ticket.id } }, select: { number: true } });
-          if (clash) throw conflict('POS_CALL_NUMBER_TAKEN', `${value} numarası açık #${clash.number} adisyonunda kullanılıyor.`);
+          if (clash) throw conflict('POS_CALL_NUMBER_TAKEN', tmsg('{numara} numarası açık #{adisyon} adisyonunda kullanılıyor.', { numara: value, adisyon: clash.number }));
         }
         a.ticketData.callNumber = value;
         const orders = await tx.posKitchenOrder.findMany({ where: { ticketId: env.ticket.id }, select: { id: true, stationId: true } });
@@ -806,21 +807,21 @@ export class PosKitchenService implements OnModuleInit {
         const lines = pick(true);
         const ids = lines.map((l) => l.id);
         const items = ids.length ? await tx.posKitchenItem.findMany({ where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: env.ticket.id, OR: [{ lineId: { in: ids } }, { parentLineId: { in: ids } }], status: 'READY' } }) : [];
-        if (!items.length) throw bad('POS_NOTHING_READY', 'Servis edilecek hazır ürün yok.');
+        if (!items.length) throw bad('POS_NOTHING_READY', tmsg('Servis edilecek hazır ürün yok.'));
         await tx.posKitchenItem.updateMany({ where: { id: { in: items.map((i) => i.id) } }, data: { status: 'SERVED', servedAt: now, servedByName: ctx.staffName, version: { increment: 1 } } });
         this.touch(env, items.map((i) => i.orderId), items.map((i) => i.stationId), 'STATUS');
         return { items: items.length, lineIds: [...new Set(items.map((i) => i.parentLineId ?? i.lineId))] };
       }
       default:
-        throw bad('POS_COMMAND_INVALID', 'Bilinmeyen komut.');
+        throw bad('POS_COMMAND_INVALID', tmsg('Bilinmeyen komut.'));
     }
   }
 
   /** Kalemleri marşa atar: taslak serbest; gönderilmişse yalnız bekleyen (HELD) kalem. */
   private async assignCourse(env: Env, lines: LineRow[], course: number | null | undefined, live: LineRow[]) {
     const { tx, ctx } = env;
-    if (course === undefined || !lines.length) throw bad('POS_COMMAND_INVALID', 'Marşa atanacak kalemleri seçin.');
-    if (!env.values.coursesEnabled) throw bad('POS_COURSES_OFF', 'Marş sistemi kapalı (ayar: yazdırma → marş).');
+    if (course === undefined || !lines.length) throw bad('POS_COMMAND_INVALID', tmsg('Marşa atanacak kalemleri seçin.'));
+    if (!env.values.coursesEnabled) throw bad('POS_COURSES_OFF', tmsg('Marş sistemi kapalı (ayar: yazdırma → marş).'));
     const scope = { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: env.ticket.id };
     const courses = await tx.posTicketCourse.findMany({ where: { ticketId: env.ticket.id } });
     const row = course ? courses.find((c) => c.number === course) : undefined;
@@ -828,9 +829,9 @@ export class PosKitchenService implements OnModuleInit {
     for (const l of lines) {
       if (!l.sentAt) continue;
       const items = await tx.posKitchenItem.findMany({ where: { ...scope, OR: [{ lineId: l.id }, { parentLineId: l.id }], status: { not: 'VOIDED' } } });
-      if (!items.length || items.some((i) => i.status !== 'HELD')) throw bad('POS_LINE_SENT', `${l.name} mutfağa gitti; marşı değiştirilemez.`, { lineId: l.id });
-      if (!course) throw bad('POS_COURSE_REQUIRED', `${l.name} bekleyen marşta; bir marş seçin.`, { lineId: l.id });
-      if (row?.status === 'FIRED') throw conflict('POS_COURSE_FIRED', `${course}. marş zaten gönderildi; kalemi "gönder" ile yollayın.`);
+      if (!items.length || items.some((i) => i.status !== 'HELD')) throw bad('POS_LINE_SENT', tmsg('{urun} mutfağa gitti; marşı değiştirilemez.', { urun: l.name }), { lineId: l.id });
+      if (!course) throw bad('POS_COURSE_REQUIRED', tmsg('{urun} bekleyen marşta; bir marş seçin.', { urun: l.name }), { lineId: l.id });
+      if (row?.status === 'FIRED') throw conflict('POS_COURSE_FIRED', tmsg('{mars}. marş zaten gönderildi; kalemi "gönder" ile yollayın.', { mars: course }));
       for (const item of items) if (item.course !== course) moves.set(item.id, item);
     }
     for (const l of lines) {
@@ -870,7 +871,7 @@ export class PosKitchenService implements OnModuleInit {
     const { tx, ctx } = env;
     if (printerId) {
       const p = await tx.posPrinter.findUnique({ where: { id: printerId } });
-      if (!p || p.branchId !== ctx.branchId || p.archivedAt || p.kind !== 'PRINTER' || p.deviceType === 'LABEL') throw bad('POS_PRINTER_NOT_FOUND', 'Yazıcı bulunamadı.');
+      if (!p || p.branchId !== ctx.branchId || p.archivedAt || p.kind !== 'PRINTER' || p.deviceType === 'LABEL') throw bad('POS_PRINTER_NOT_FOUND', tmsg('Yazıcı bulunamadı.'));
       return p;
     }
     return billPrinter(tx, ctx);
@@ -883,10 +884,10 @@ export class PosKitchenService implements OnModuleInit {
   /** Ön hesap fişi; ayara göre masa "hesap istendi" (renk). */
   private async printBill(env: Env, a: KitchenCommandArgs, printerId?: string) {
     const { tx, ctx, now } = env;
-    if (!a.ticket.lines.some((l) => !l.removedAt)) throw bad('POS_TICKET_EMPTY', 'Adisyonda ürün yok.');
+    if (!a.ticket.lines.some((l) => !l.removedAt)) throw bad('POS_TICKET_EMPTY', tmsg('Adisyonda ürün yok.'));
     const billRule = targetsFor(env.rules, 'BILL', this.channel(env))[0];
     const printer = await this.billPrinter(env, printerId ?? billRule?.printerId ?? undefined);
-    if (!printer) throw bad('POS_NO_BILL_PRINTER', 'Şubede varsayılan adisyon yazıcısı yok; yazıcı seçin ya da panelden varsayılan yazıcı belirleyin.');
+    if (!printer) throw bad('POS_NO_BILL_PRINTER', tmsg('Şubede varsayılan adisyon yazıcısı yok; yazıcı seçin ya da panelden varsayılan yazıcı belirleyin.'));
     const data = await this.receipts.billData(tx, this.scope(env), env.ticket.id, 'BILL');
     const doc = await this.receipts.document(tx, this.scope(env), 'BILL', data, { columns: printer.columns, trackingTicketId: env.ticket.id });
     const rule = targetsFor(env.rules, 'BILL', this.channel(env))[0];

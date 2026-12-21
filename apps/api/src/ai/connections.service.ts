@@ -20,6 +20,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
+import { tmsg } from '../i18n/msg';
 
 export const MCP_TOKEN_PREFIX = 'ikm_';
 /** Kişi başı aynı anda etkin bağlantı sayısı. */
@@ -163,7 +164,7 @@ export class AiConnectionsService {
       }
       const active = await tx.aiConnection.count({ where: { membershipId: access.membershipId, revokedAt: null, expiresAt: { gt: now } } });
       if (active >= MAX_ACTIVE_CONNECTIONS) {
-        throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_LIMIT', message: `En çok ${MAX_ACTIVE_CONNECTIONS} etkin bağlantınız olabilir. Kullanmadığınız bir bağlantıyı iptal edin.` });
+        throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_LIMIT', message: tmsg('En çok {sayi} etkin bağlantınız olabilir. Kullanmadığınız bir bağlantıyı iptal edin.', { sayi: MAX_ACTIVE_CONNECTIONS }) });
       }
       const token = newMcpToken();
       const row = await tx.aiConnection.create({

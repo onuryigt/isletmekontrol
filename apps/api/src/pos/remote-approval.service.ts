@@ -21,11 +21,14 @@ import { approvalTargets, assertUnchanged } from './remote-targets';
 import { SELLING_ROLES } from './settings';
 import { startOfDay } from './ticket-ops';
 import { ApprovalDevices, approvalError, assertPending, canDecideHere, deadlines, deviceFor, DecisionDto, defaults, eligible, failureCode, RemotePolicyDto, signature, validSignature } from './remote-policy';
+import { tmsg } from '../i18n/msg';
+import { t, translateText } from '../i18n/dictionary';
+import { recipientLanguage } from '../i18n/language';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
 const missing = () => new NotFoundException('Onay talebi bulunamadı.');
-const forbidden = () => approvalError(403, 'not_approver', 'Bu talebe karar veremezsiniz.');
-const required = () => approvalError(422, 'APPROVER_REQUIRED', 'İşlem için yetkili bir onaycı seçin.');
+const forbidden = () => approvalError(403, 'not_approver', tmsg('Bu talebe karar veremezsiniz.'));
+const required = () => approvalError(422, 'APPROVER_REQUIRED', tmsg('İşlem için yetkili bir onaycı seçin.'));
 const link = (id: string) => '/panel/satis-ekrani/onaylar?id=' + id;
 
 async function policyFor(tx: Tx, branchId: string) {
@@ -199,7 +202,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         action: gate.action, amount: gate.amount, summary: gate.summary, snapshot, command: json(command), recipients, ...deadlines(now, policy),
       } });
       const title = 'Satış onayı bekliyor';
-      await this.notifications.notify(tx, accountId, { kind: 'POS_APPROVAL', recipients, inAppOnly: true, title, body: row.summary,
+      await this.notifications.notifyLocalized(tx, accountId, { kind: 'POS_APPROVAL', recipients, inAppOnly: true, title: (lang) => t(lang, title), body: (lang) => translateText(lang, row.summary),
         entityType: 'POS_APPROVAL', entityId: row.id, link: link(row.id) });
       const destinations = new Set(recipients.map(id => {
         const device = deviceFor(policy, id);
@@ -253,7 +256,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       if (dto.signature != null && (!r.smsSentAt || !validSignature(r, membershipId, dto.signature))) throw forbidden();
       if (dto.decision === 'CANCELED' && !access.coversBranch('POS_MANAGE', branch)) throw forbidden();
       if (r.action === 'WASTE' && dto.decision === 'APPROVED' && !dto.note?.trim() && via !== 'POS_PIN') {
-        throw approvalError(422, 'note_required', 'Zayi kararı için not yazın.');
+        throw approvalError(422, 'note_required', tmsg('Zayi kararı için not yazın.'));
       }
       const saved = await tx.posApprovalRequest.update({ where: { id }, data: {
         decision: dto.decision, decidedBy: membershipId, decidedName: member.fullName, decidedAt: now, decisionNote: dto.note?.trim() || null,
@@ -294,7 +297,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         const targets = await approvalTargets(tx, r, ticketId, r.command as unknown as TicketCommandDto);
         const { command, ticket } = targets;
         if (ticket.status !== 'OPEN' && !(ticket.status === 'PAID' && PAID_TICKET_COMMANDS.has(command.type))) {
-          throw approvalError(409, 'TICKET_CLOSED', 'Adisyon kapandı.');
+          throw approvalError(409, 'TICKET_CLOSED', tmsg('Adisyon kapandı.'));
         }
         if (snapshot.fingerprint !== targets.snapshot.fingerprint) {
           // Mali kilit varsa genel değişiklik uyarısından önce kilit nedenini göster.
@@ -372,7 +375,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
               .filter(m => branch && eligible(m, branch, r.action, policy)).map(m => m.membershipId);
             const people = await tx.membership.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true, user: { select: { phone: true } } } });
             for (const p of people) if (p.user.phone) {
-              const text = 'Satış onayı ' + appUrl() + link(r.id) + '#sms=' + signature(r, p.id);
+              const lang = await recipientLanguage(tx, { accountId, membershipId: p.id });
+              const text = t(lang, 'Satış onayı {link}', { link: appUrl() + link(r.id) + '#sms=' + signature(r, p.id) });
               onCommit(() => this.devices.sms.send({ to: p.user.phone!, text }));
             }
             await tx.posApprovalRequest.update({ where: { id: r.id }, data: { smsSentAt: now } });
