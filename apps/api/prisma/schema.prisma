@@ -10208,6 +10208,7 @@ model AiOwnKey {
 
   @@unique([accountId, provider])
   @@map("ai_own_keys")
+}
 
 /// Parti (lot): bir deponun bir üründeki parti bakiyesi. Miktarlar stok birimiyle tutulur.
 /// Kalan miktar yalnız hareket defteriyle (`StockLedger`) değişir; her değişim `StockLotAllocation` satırıdır.
@@ -10301,6 +10302,7 @@ model StockRecall {
   @@index([accountId])
   @@index([businessId, status])
   @@map("stock_recalls")
+}
 
 /// Taslak vardiya: yönetici haftayı taslak olarak kurar,
 /// "Tümünü onayla" ile gerçek vardiyaya çevirir. Taslak personele görünmez,
