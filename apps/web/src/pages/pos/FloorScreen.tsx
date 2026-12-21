@@ -28,12 +28,11 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { CallBadge as KitchenCallBadge } from './kds/TerminalKitchen';
-import { FONT_DISPLAY } from '../../design/tokens';
+import { FONT_DISPLAY, darkTokens, floorPalette, floorTiles } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
   colorFor,
   durationText,
-  FIXTURE_LABEL,
   type FloorArea,
   type FloorTable,
   type FloorTicket,
@@ -60,6 +59,7 @@ import {
   timerMinutes,
   warningText,
 } from '../../lib/posFloor';
+import { Chairs, FloorFixture, floorTracks } from './FloorFurniture';
 import { useClock } from './hooks';
 import { Kbd, srOnly, useFocusRing } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -287,11 +287,16 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   const mineCount = areas.reduce((n, a) => n + a.tables.filter((t) => isMine(t, membershipId)).length, 0);
 
   return (
-    <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) 320px' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
+    <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) clamp(268px, 23vw, 340px)' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        <Stack direction="row" alignItems="center" spacing={2} useFlexGap sx={{ px: { xs: 2, md: 3 }, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
+        <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ px: 2, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box sx={{ flex: 1, minWidth: 110 }}>
             <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 25, color: ds.ink }}>{tr('Masalar', 'Tables')}</Typography>
+            {areas.length > 0 && (
+              <Typography variant="body2" sx={{ color: ds.ink2, fontSize: 13, fontWeight: 500 }}>
+                {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
+              </Typography>
+            )}
           </Box>
           {matches.map(({ table, area }) => (
             <Button key={table.id} variant="outlined" sx={{ minHeight: 48 }} onClick={() => onTable(table, area)}>
@@ -311,7 +316,7 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
           {/* Sekmeler sığmazsa alt satıra iner (kesik görünmesin). */}
           <Box role="tablist" aria-label="Bölümler" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, flex: '1 1 260px', minWidth: 0, pb: 0.25 }}>
             {areas.map((a) => (
-              <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} count={a.tables.filter((t) => t.tickets.length).length} />
+              <AreaTab key={a.id} selected={!query && current === a.id} onClick={() => setTab(a.id)} label={a.name} total={a.tables.length} count={a.tables.filter((t) => t.tickets.length).length} />
             ))}
             {showMine && <AreaTab selected={!query && current === MINE} onClick={() => setTab(MINE)} label={tr('Benim masalarım', 'My tables')} count={mineCount} />}
           </Box>
@@ -384,9 +389,6 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
             </Stack>
         {areas.length > 0 && (
           <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
-            <Typography variant="body2" sx={{ fontWeight: 700, color: ds.ink2, mr: 0.5 }}>
-              {query ? tr('Arama sonuçları', 'Search results') : current === MINE ? tr('Benim masalarım', 'My tables') : area?.name} · {occupiedCount}/{summaryTables.length} {tr('dolu', 'occupied')} · {tr('Açık hesap', 'Open balance')} {fmtMoney(areaTotal)}
-            </Typography>
             <ToggleButtonGroup size="small" exclusive value={filter === 'OPEN' || filter === 'EMPTY' ? filter : null} onChange={(_, value) => setFilter(value ?? 'ALL')} aria-label={tr('Hızlı masa süzgeci', 'Quick table filter')}>
               <ToggleButton value="EMPTY" sx={{ minHeight: 44 }}>{tr('Boş', 'Free')} · {emptyCount}</ToggleButton>
               <ToggleButton value="OPEN" sx={{ minHeight: 44 }}>{tr('Dolu', 'Occupied')} · {occupiedCount}</ToggleButton>
@@ -427,10 +429,10 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
                 Bölüm ve masaları <b>Panel › Satış ekranı › Salon ve masalar</b> sayfasından ekleyin.
               </Typography>
             </EmptyState>
-          ) : shownView === 'plan' && area ? (
+          ) : shownView === 'plan' && area && area.tables.length ? (
             <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
           ) : sortedTables.length ? (
-            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 190px), 1fr))', alignContent: 'start' }}>
+            <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 168px), 1fr))', alignContent: 'start' }}>
               {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
                   <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
@@ -560,7 +562,7 @@ function OpenTicketsPanel({ rows, total, now, membershipId, onTicket, onClose, s
   );
 }
 
-function AreaTab({ selected, onClick, label, count }: { selected: boolean; onClick(): void; label: string; count: number }) {
+function AreaTab({ selected, onClick, label, count, total }: { selected: boolean; onClick(): void; label: string; count: number; total?: number }) {
   const ds = useDs();
   const ring = useFocusRing();
   return (
@@ -568,12 +570,19 @@ function AreaTab({ selected, onClick, label, count }: { selected: boolean; onCli
       role="tab"
       aria-selected={selected}
       onClick={onClick}
-      sx={{ flex: 'none', px: { xs: 1, sm: 1.75 }, minHeight: 44, borderRadius: '10px', fontWeight: 700, fontSize: { xs: 14, sm: 15 }, gap: 0.75, bgcolor: selected ? ds.button : ds.surface, color: selected ? ds.buttonText : ds.ink, border: `1px solid ${selected ? ds.button : ds.line2}`, ...ring }}
+      sx={{
+        flex: 'none', maxWidth: '100%', px: { xs: 1.25, sm: 1.75 }, minHeight: 46, borderRadius: '10px',
+        fontWeight: 700, fontSize: 14, gap: 1, overflowWrap: 'anywhere',
+        bgcolor: selected ? ds.surface : 'transparent', color: selected ? ds.ink : ds.ink2,
+        border: `1px solid ${selected ? ds.button : ds.line2}`,
+        boxShadow: selected ? `inset 0 -3px ${ds.button}` : undefined,
+        '&:hover': { bgcolor: ds.surface }, ...ring,
+      }}
     >
       {label}
-      {count > 0 && (
-        <Box component="span" aria-label={`${count} dolu`} sx={{ minWidth: 22, height: 22, px: 0.5, borderRadius: '11px', fontSize: 12, display: 'grid', placeItems: 'center', bgcolor: selected ? ds.buttonText : ds.surface2, color: selected ? ds.button : ds.ink2 }}>
-          {count}
+      {(total !== undefined || count > 0) && (
+        <Box component="span" aria-label={`${count} dolu`} sx={{ fontSize: 12, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+          {count}{total !== undefined && `/${total}`}
         </Box>
       )}
     </ButtonBase>
@@ -587,13 +596,13 @@ export function stateColors(ds: ReturnType<typeof useDs>, s: TableState) {
     case 'DIRTY':
       return { bg: ds.surface2, fg: ds.ink2, border: ds.ink3 };
     case 'WAITING':
-      return { bg: ds.accentSoft, fg: ds.accent, border: ds.accent };
-    case 'OPEN':
-      return { bg: ds.surface, fg: ds.ink, border: ds.ink };
-    case 'BILL':
       return { bg: ds.warnSoft, fg: ds.warn, border: ds.warn };
-    case 'PAYING':
+    case 'OPEN':
       return { bg: ds.goodSoft, fg: ds.good, border: ds.good };
+    case 'BILL':
+      return floorPalette[ds.ink === darkTokens.ink ? 'dark' : 'light'].bill;
+    case 'PAYING':
+      return { bg: ds.accentSoft, fg: ds.accent, border: ds.accent };
   }
 }
 
@@ -640,57 +649,47 @@ function PlanGrid({
   dragFor?(t: FloorTable): CardDrag | undefined;
   markOf?(t: FloorTable): DropMark | null;
 }) {
-  const ds = useDs();
+  const columns = floorTracks(area, true);
+  const rows = floorTracks(area, false);
+  const colors = floorPalette[useTheme().palette.mode];
   return (
     <Box
       role="group"
       aria-label={`${area.name} krokisi`}
       sx={{
         display: 'grid',
-        // Kart en az 112 px: tutar ve kişi sayısı taşmasın; satırlar alanı doldurur.
-        gridTemplateColumns: `repeat(${area.gridCols}, minmax(112px, 1fr))`,
-        gridTemplateRows: `repeat(${area.gridRows}, minmax(84px, 1fr))`,
-        gap: 1,
-        minWidth: area.gridCols * 120,
-        minHeight: '100%',
-        p: 1,
-        borderRadius: '14px',
-        bgcolor: ds.surface2,
-        border: `1px solid ${ds.line}`,
+        gridTemplateColumns: columns.template,
+        gridTemplateRows: rows.template,
+        minWidth: columns.minimum + 26, minHeight: '100%', p: '8px',
+        borderRadius: '16px', border: `5px solid ${colors.wall}`,
+        bgcolor: colors.floor,
+        backgroundImage: floorTiles(colors.grout),
+        backgroundSize: '42px 42px', boxShadow: `inset 0 3px 8px ${floorPalette.edgeShadow}`,
       }}
     >
-      {area.fixtures.map((f) => {
-        const b = footprint(f);
-        return (
-          <Box
-            key={f.id}
-            aria-hidden
-            data-shape={f.shape ?? 'RECT'}
-            sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, borderRadius: f.shape === 'ROUND' ? '50%' : '8px', border: `1px dashed ${ds.line2}`, color: ds.ink3, fontSize: 12, display: 'grid', placeItems: 'center', textAlign: 'center', p: 0.5 }}
-          >
-            {f.label || FIXTURE_LABEL[f.kind]}
-          </Box>
-        );
-      })}
+      {area.fixtures.map(f => <FloorFixture key={f.id} fixture={f} />)}
       {area.tables.map((t) => {
         const b = footprint(t);
         return (
-          <Box key={t.id} sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, minWidth: 0 }}>
-            <TableCard
-              table={t}
-              area={area}
-              now={now}
-              rules={area.colorRules}
-              settings={settings}
-              membershipId={membershipId}
-              onOpen={() => onTable(t)}
-              onClean={() => onClean(t)}
-              round={t.shape === 'ROUND'}
-              compact
-              onMenu={menuFor?.(t)}
-              drag={dragFor?.(t)}
-              dropMark={markOf?.(t) ?? null}
-            />
+          <Box key={t.id} sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, minWidth: 0, display: 'grid', placeItems: 'center', p: '20px' }}>
+            <Box sx={{ width: '100%', maxWidth: (t.shape === 'ROUND' ? 122 : 164) * b.w, minWidth: 0, position: 'relative' }}>
+              <Chairs table={t} />
+              <TableCard
+                table={t}
+                area={area}
+                now={now}
+                rules={area.colorRules}
+                settings={settings}
+                membershipId={membershipId}
+                onOpen={() => onTable(t)}
+                onClean={() => onClean(t)}
+                round={t.shape === 'ROUND'}
+                compact
+                onMenu={menuFor?.(t)}
+                drag={dragFor?.(t)}
+                dropMark={markOf?.(t) ?? null}
+              />
+            </Box>
           </Box>
         );
       })}
@@ -761,6 +760,7 @@ export function TableCard({
     stateLabel(state, TABLE_STATE_LABEL[state]),
     t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
     total ? fmtMoney(total) : null,
+    state === 'EMPTY' && t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : null,
     guests ? `${guests} kişi` : null,
     minutes !== null ? `${durationText(minutes)} açık` : null,
     settings.showWaiterOnCard && waiters ? `garson ${waiters}` : null,
@@ -788,6 +788,7 @@ export function TableCard({
         {...gesture}
         onClick={onOpen}
         aria-label={label}
+        title={label}
         aria-haspopup={onMenu ? 'dialog' : undefined}
         aria-keyshortcuts={onMenu ? 'Shift+F10' : undefined}
         data-state={state}
@@ -802,8 +803,8 @@ export function TableCard({
           overflow: 'hidden',
           ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.warn : ds.good}`, outlineOffset: 2 } : {}),
           width: '100%',
-          height: '100%',
-          minHeight: compact ? 64 : 120,
+          height: compact ? 'auto' : '100%',
+          minHeight: compact ? 104 : 134,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'stretch',
@@ -811,45 +812,50 @@ export function TableCard({
           textAlign: 'left',
           p: compact ? 1 : 2,
           gap: 0.5,
-          borderRadius: round ? '999px' : '12px',
-          ...(round ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center' } : {}),
+          borderRadius: round ? '50%' : '16px',
+          ...(compact ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center', py: round ? 2 : 1.25, gap: 0.25 } : {}),
           bgcolor: printed ? ds.surface2 : c.bg,
           color: ds.ink,
           border: `${timer ? 2 : 1}px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
-          boxShadow: timer ? `inset 0 4px 0 ${timer}` : 'none',
+          boxShadow: timer ? `inset 0 4px 0 ${timer}`
+            : compact ? `0 2px 0 ${c.border}, 0 5px 8px ${floorPalette.planShadow}` : `0 2px 4px ${floorPalette.cardShadow}`,
           ...(recentBill ? { bgcolor: ds.surface2, borderColor: 'grey.500' } : {}),
-          transition: 'transform .08s',
+          transition: 'transform .08s, box-shadow .12s',
+          '@media (hover: hover)': { '&:hover': { borderColor: ds.button, boxShadow: `0 0 0 2px ${ds.button}, 0 0 0 6px ${ds.accentSoft}` } },
           '&:active': { transform: 'scale(0.98)' },
           ...ring,
         }}
       >
-        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: '100%', justifyContent: round ? 'center' : 'space-between' }}>
-          <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: compact ? 15 : 17, lineHeight: 1.15 }} noWrap>
+        {compact && (
+          <Box component="span" sx={{ color: c.fg, fontSize: 11, fontWeight: 700, lineHeight: 1.2 }}>
+            <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: .5 }} />
+            {stateLabel(state, TABLE_STATE_LABEL[state])}
+          </Box>
+        )}
+        <Stack direction="row" alignItems="center" useFlexGap sx={{ width: '100%', gap: .5, flexWrap: 'wrap', justifyContent: compact ? 'center' : 'space-between' }}>
+          <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: compact ? (t.name.length <= 3 ? 30 : 19) : 20, lineHeight: 1.12, maxWidth: '100%', overflowWrap: 'anywhere' }}>
             {showArea ? `${area.name} · ` : ''}
-            {t.name} <KitchenCallBadge id={t.id} />
+            {t.name}
           </Typography>
+          <KitchenCallBadge id={t.id} />
           <CallBadge tableId={t.id} />
           {approval && badge(approval, 'warn')}
-          {!round && (
-            <Stack direction="row" spacing={0.5} aria-hidden>
-              {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}
-              {lockedByOther && badge(<LockOutlinedIcon sx={{ fontSize: 13 }} />, 'crit')}
-              {mine && !compact && badge('Benim', 'info')}
-              {t.tickets.length > 1 && badge(`${t.tickets.length}×`, 'info')}
-            </Stack>
-          )}
+          <Stack direction="row" spacing={0.5} aria-hidden sx={{ '&:empty': { display: 'none' } }}>
+            {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}
+            {lockedByOther && badge(<LockOutlinedIcon sx={{ fontSize: 13 }} />, 'crit')}
+            {mine && !compact && badge('Benim', 'info')}
+            {t.tickets.length > 1 && badge(`${t.tickets.length}×`, 'info')}
+          </Stack>
         </Stack>
         {t.tickets.map(row => <FiscalBadge key={row.id} id={row.id} />)}
         {printed && badge(tr('Hesap basıldı', 'Bill printed'), 'info')}
         {state === 'EMPTY' ? (
           <Stack spacing={0.25} sx={{ maxWidth: '100%' }}>
-            <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ds.good }} />{tr('Boş', 'Free')}</Typography>
-            {t.seats ? <Typography variant="caption" noWrap sx={{ color: ds.ink3, display: 'flex', alignItems: 'center', gap: .5 }}><PeopleOutlineIcon sx={{ fontSize: 15 }} />{t.seats} {tr('kişilik', 'seats')}</Typography> : null}
+            {!compact && <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ds.ink3 }} />{tr('Boş', 'Free')}</Typography>}
+            {t.seats ? <Typography variant="caption" noWrap sx={{ color: ds.ink3, display: 'flex', alignItems: 'center', gap: .5 }}>{!compact && <PeopleOutlineIcon sx={{ fontSize: 15 }} />}{t.seats} {tr('kişilik', 'seats')}</Typography> : null}
           </Stack>
         ) : state === 'DIRTY' ? (
-          <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>
-            Temizlenecek
-          </Typography>
+          !compact && <Typography variant="caption" sx={{ color: ds.ink2, fontWeight: 600 }}>{stateLabel(state, TABLE_STATE_LABEL[state])}</Typography>
         ) : (
           <>
             <Typography noWrap sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', fontSize: compact ? 14 : 16, maxWidth: '100%' }}>
@@ -866,7 +872,7 @@ export function TableCard({
               {!compact && sinceLast !== null && sinceLast !== minutes && <span>son sipariş {durationText(sinceLast)}</span>}
             </Stack>
             {!compact && (
-              <Typography variant="caption" sx={{ color: c.fg, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: state === 'BILL' ? ds.warn : ds.good }} />
+              <Typography variant="caption" sx={{ color: c.fg, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: c.fg }} />
                 {stateLabel(state, TABLE_STATE_LABEL[state])}
                 {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
               </Typography>

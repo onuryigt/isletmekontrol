@@ -1,11 +1,13 @@
-import { Button, Checkbox, FormControlLabel, Link, Stack, TextField, Typography } from '@mui/material';
+import Visibility from "@mui/icons-material/Visibility";
+import VisibilityOff from "@mui/icons-material/VisibilityOff";
+import { IconButton, InputAdornment, Button, Checkbox, FormControlLabel, Link, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { adminPath, isStaffSite, STAFF_ADMIN_BASE } from '../../lib/staffSite';
-import { AuthShell } from './AuthShell';
+import { LoginShell } from './LoginShell';
 import { t, useLanguage } from '../../i18n';
 import type { LoginResponse } from '../../api/types';
 
@@ -16,6 +18,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   // u-merkez G10: iki adımlı doğrulama açıksa parolanın ardından kod sorulur.
@@ -56,7 +59,7 @@ export function LoginPage() {
 
   if (challenge) {
     return (
-      <AuthShell title={t('İki adımlı doğrulama')} subtitle={useBackup ? t('Yedek kodlarınızdan birini girin.') : t('Telefonunuzdaki doğrulayıcı uygulamanın gösterdiği 6 haneli kodu girin.')}>
+      <LoginShell title={t('İki adımlı doğrulama')} subtitle={useBackup ? t('Yedek kodlarınızdan birini girin.') : t('Telefonunuzdaki doğrulayıcı uygulamanın gösterdiği 6 haneli kodu girin.')}>
         <form onSubmit={submit} noValidate>
           <ErrorAlert error={error} />
           <Stack spacing={2}>
@@ -81,17 +84,23 @@ export function LoginPage() {
             </Link>
           </Stack>
         </form>
-      </AuthShell>
+      </LoginShell>
     );
   }
 
   return (
-    <AuthShell title={t('Giriş yap')} subtitle={t('İşletmenize ve ekibinize kaldığınız yerden devam edin.')}>
+    <LoginShell title={t('Giriş yap')} subtitle={t('İşletmenize ve ekibinize kaldığınız yerden devam edin.')}>
       <form onSubmit={submit} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>
           <TextField label={t('E-posta')} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-          <TextField label={t('Parola')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <TextField label={t('Parola')} type={visible ? "text" : "password"} slotProps={{ input: { endAdornment: (
+            <InputAdornment position="end">
+              <IconButton type="button" aria-label={visible ? t("Gizle") : t("Göster")} onClick={() => setVisible(!visible)} edge="end">
+                {visible ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+              </IconButton>
+            </InputAdornment>
+          ) } }} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', minHeight: 36 }}>
             {t('Parolamı unuttum')}
           </Link>
@@ -106,6 +115,6 @@ export function LoginPage() {
           {t('Ücretsiz deneyin')}
         </Link>
       </Typography>}
-    </AuthShell>
+    </LoginShell>
   );
 }

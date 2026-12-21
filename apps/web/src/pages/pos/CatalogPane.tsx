@@ -1,4 +1,13 @@
 /** Kategoriler, alt kategori çipleri, arama kutusu ve ürün ızgarası. */
+import AddIcon from '@mui/icons-material/Add';
+import RemoveIcon from '@mui/icons-material/Remove';
+import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
+import StarBorderIcon from '@mui/icons-material/StarBorder';
+import LocalCafeOutlinedIcon from '@mui/icons-material/LocalCafeOutlined';
+import RoomServiceOutlinedIcon from '@mui/icons-material/RoomServiceOutlined';
+import CakeOutlinedIcon from '@mui/icons-material/CakeOutlined';
+import SoupKitchenOutlinedIcon from '@mui/icons-material/SoupKitchenOutlined';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
@@ -12,9 +21,9 @@ import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
 import { API_BASE } from '../../config';
-import { FONT_DISPLAY } from '../../design/tokens';
+import { FONT_DISPLAY, mandarin, registerTokens } from '../../design/tokens';
 import { useDs } from '../../design/ds';
-import { fmtMoney } from '../../lib/format';
+import { fmtMoney, fmtMoneyWhole } from '../../lib/format';
 import type { SaleCategory, SaleItem } from '../../lib/pos';
 import { multiplierText } from '../../lib/posCatalog';
 import { qtyText } from './ticketModel';
@@ -247,12 +256,12 @@ function TileImage({ src, alt, color }: { src: string; alt: string; color: strin
   const [failedSrc, setFailedSrc] = useState('');
   if (src === failedSrc) {
     return (
-      <Box aria-hidden data-testid="tile-image-fallback" sx={{ aspectRatio: '1.45', bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
+      <Box aria-hidden data-testid="tile-image-fallback" sx={{ aspectRatio: '1', bgcolor: color, color: 'common.white', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 24 }}>
         {alt.slice(0, 1).toLocaleUpperCase('tr')}
       </Box>
     );
   }
-  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailedSrc(src)} sx={{ display: 'block', width: '100%', aspectRatio: '1.45', objectFit: 'cover' }} />;
+  return <Box component="img" src={src} alt={alt} loading="lazy" onError={() => setFailedSrc(src)} sx={{ display: 'block', width: '100%', aspectRatio: '1', objectFit: 'cover' }} />;
 }
 
 /** Demo görselleri yalnız yerel demo modunda kullanılır. */
@@ -266,13 +275,26 @@ export function demoImagePosition(name: string): string | undefined {
 /** Görselin tam adresi (API göreli yol döner). */
 export const imageSrc = (url: string) => (/^(https?:|data:|blob:)/.test(url) ? url : `${API_BASE}${url}`);
 
+function categoryIcon(id: string, name: string) {
+  if (id === ALL) return GridViewOutlinedIcon;
+  if (id === FAVORITES) return StarBorderIcon;
+  const key = searchKey(name);
+  if (/içecek|kahve|çay|drink|coffee|beverage/.test(key)) return LocalCafeOutlinedIcon;
+  if (/tatlı|pasta|dessert|cake/.test(key)) return CakeOutlinedIcon;
+  if (/çorba|soup/.test(key)) return SoupKitchenOutlinedIcon;
+  if (/yemek|ana öğün|food|meal|main/.test(key)) return RoomServiceOutlinedIcon;
+  return CategoryOutlinedIcon;
+}
+
 export function CategoryRail({
+  vertical = false,
   categories,
   colors,
   value,
   onChange,
   favorites = false,
 }: {
+  vertical?: boolean;
   categories: SaleCategory[];
   colors: ReadonlyMap<string, string>;
   value: string;
@@ -288,6 +310,7 @@ export function CategoryRail({
   const measure = () => {
     const node = rail.current;
     if (!node) return;
+    if (vertical) return;
     // Measure against the entire row to avoid trapping a pair of arrows after a resize.
     const show = node.scrollWidth > (node.parentElement?.clientWidth ?? node.clientWidth) + 1;
     const prev = node.scrollLeft > 1;
@@ -303,10 +326,10 @@ export function CategoryRail({
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [categories, t, favorites]);
+  }, [categories, t, favorites, vertical]);
   useLayoutEffect(() => {
     rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
-  }, [value, arrows.show]);
+  }, [value, arrows.show, vertical]);
   const scroll = (direction: number) => {
     const node = rail.current;
     if (node) node.scrollBy({ left: direction * Math.max(80, node.clientWidth - 68) });
@@ -317,30 +340,37 @@ export function CategoryRail({
     ...categories,
   ];
   return (
-    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: ds.bg, py: 0.75, minHeight: 0, display: 'flex', alignItems: 'center' }}>
-      <Box ref={rail} onScroll={measure} sx={{ minWidth: 0, flex: 1, display: 'flex', gap: 1, px: 1, overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: mandarin.ink, color: registerTokens('dark').ink2, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
+      <Box ref={rail} onScroll={measure} sx={{
+        minWidth: 0, flex: 1, display: 'flex', flexDirection: vertical ? 'column' : 'row',
+        gap: vertical ? 1 : 0.5, p: vertical ? { xs: 0.75, lg: 1.375 } : 0.75,
+        overflow: 'auto', scrollbarWidth: vertical ? 'thin' : 'none',
+      }}>
         {all.map((c) => {
           const active = c.id === value;
+          const Icon = categoryIcon(c.id, c.name);
           return (
             <ButtonBase
               key={c.id}
               onClick={() => onChange(c.id)}
               aria-pressed={active}
               sx={{
-                flex: 'none', minHeight: 46, px: 2, gap: 0.75, fontWeight: 650,
-                borderRadius: '30px', border: '1px solid ' + (active ? ds.button : ds.line),
-                bgcolor: active ? ds.button : ds.surface, color: active ? ds.buttonText : ds.ink,
-                fontSize: 15, whiteSpace: 'nowrap', '&:hover': { filter: 'brightness(.96)' },
-                '&:focus-visible': { ...ring['&:focus-visible'], outlineOffset: -3 },
+                flex: vertical ? 'none' : '1 0 auto', minHeight: vertical ? { xs: 74, lg: 84 } : 58,
+                flexDirection: 'column', px: 0.75, py: 0.75, gap: vertical ? 1 : 0.5, fontWeight: 600,
+                borderRadius: '11px', lineHeight: 1.25, textAlign: 'center', overflowWrap: 'anywhere',
+                bgcolor: active ? ds.button : 'transparent', color: active ? ds.buttonText : 'inherit',
+                fontSize: vertical ? 13 : 12, whiteSpace: vertical ? 'normal' : 'nowrap',
+                '&:hover': { bgcolor: active ? ds.button : 'rgba(255,255,255,.09)' },
+                '&:focus-visible': { ...ring['&:focus-visible'], outlineColor: 'white', outlineOffset: -3 },
               }}
             >
-              {c.color && <Box aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: colors.get(c.id) }} />}
+              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? colors.get(c.id) : 'inherit' }} />
               {c.name}
             </ButtonBase>
           );
         })}
       </Box>
-      {arrows.show && <Box sx={{ display: 'flex', borderLeft: `1px solid ${ds.line}`, '& button': { minWidth: 44, minHeight: 44, ...ring } }}>
+      {!vertical && arrows.show && <Box sx={{ display: 'flex', '& button': { color: 'inherit', minWidth: 44, minHeight: 44, ...ring, '&.Mui-disabled': { opacity: 0.35 } } }}>
         <IconButton aria-label={t('Önceki kategoriler', 'Previous categories')} disabled={!arrows.prev} onClick={() => scroll(-1)}><ChevronLeftIcon /></IconButton>
         <IconButton aria-label={t('Sonraki kategoriler', 'Next categories')} disabled={!arrows.next} onClick={() => scroll(1)}><ChevronRightIcon /></IconButton>
       </Box>}
@@ -364,6 +394,7 @@ const ProductGrid = memo(function ProductGrid({
   category,
   categoryNames,
   inTicket,
+  subtract,
   onAdd,
   readOnly,
   emptyText,
@@ -380,6 +411,7 @@ const ProductGrid = memo(function ProductGrid({
   category?: string;
   categoryNames: ReadonlyMap<string, string>;
   inTicket: ReadonlyMap<string, number>;
+  subtract?: ReadonlyMap<string, () => void>;
   onAdd(item: SaleItem): void;
   readOnly?: boolean;
   emptyText: string;
@@ -388,6 +420,7 @@ const ProductGrid = memo(function ProductGrid({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   const fallback = ds.line2;
   // D1-8: uzun basma (550 ms) ayrıntı penceresini açar; ardından gelen tıklama eklemez.
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
@@ -445,9 +478,14 @@ const ProductGrid = memo(function ProductGrid({
         const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
           : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
         const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
+        const minus = !soldOut && !readOnly && count > 0 && count < 100 ? subtract?.get(item.id) : undefined;
+        const photo = !!(showImages && item.imageUrl) || !!demoPosition;
         const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
         return (
-          <Box component="li" key={item.id} sx={{ position: 'relative' }}>
+          <Box component="li" key={item.id} sx={{
+            minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', bgcolor: ds.surface,
+            borderRadius: '15px', '&:hover': { boxShadow: '0 0 0 1px ' + ds.line2 },
+          }}>
             <ButtonBase
               onClick={
                 readOnly
@@ -460,6 +498,7 @@ const ProductGrid = memo(function ProductGrid({
                       onAdd(item);
                     }
               }
+              disableRipple
               onPointerDown={
                 detail
                   ? () => {
@@ -491,25 +530,9 @@ const ProductGrid = memo(function ProductGrid({
               aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
-                position: 'relative',
-                width: '100%',
-                height: '100%',
-                minHeight: 104,
-                flexDirection: 'column',
-                alignItems: 'stretch',
-                justifyContent: 'space-between',
-                textAlign: 'left',
-                gap: 0,
-                p: 0.625,
-                overflow: 'hidden',
-                '& img, & > div > [aria-hidden=true]': { borderRadius: '13px' },
-                borderRadius: '18px',
-                bgcolor: ds.surface,
-                border: `1px solid ${count > 0 ? ds.button : ds.line}`,
-                transition: 'transform .08s, border-color .15s',
-                '&:hover': { bgcolor: ds.surface2, borderColor: ds.line2 },
-                '&:active': { transform: 'scale(0.97)' },
-                '&.Mui-disabled': { opacity: 0.6 },
+                flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
+                borderRadius: 'inherit', overflow: 'hidden', color: ds.ink,
+                '&.Mui-disabled': { opacity: 0.65 },
                 ...ring,
               }}
             >
@@ -517,20 +540,20 @@ const ProductGrid = memo(function ProductGrid({
                 {item.imageUrl && showImages ? (
                   <TileImage src={imageSrc(item.imageUrl)} alt={item.name} color={color} />
                 ) : demoPosition ? (
-                  <Box aria-hidden sx={{ width: '100%', aspectRatio: '1.45', overflow: 'hidden', display: 'grid', alignItems: 'center',
+                  <Box aria-hidden sx={{ width: '100%', aspectRatio: '1', overflow: 'hidden', display: 'grid', alignItems: 'center',
                     '&::before': { content: '""', width: '100%', aspectRatio: '1', gridArea: '1/1', backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demoPosition },
                     gridTemplateRows: 'minmax(0, 1fr)' }} />
                 ) : (
                   <Box aria-hidden sx={{ height: 3, bgcolor: color }} />
                 )}
-                <Box sx={{ px: 1.25, pt: 1 }}>
+                <Box sx={{ px: 1.375, pt: 1.25, pr: detail && !photo ? 5.75 : 1.375 }}>
                   <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
                     <Typography
-                      sx={{ flex: 1, minWidth: 0, fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: 16, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
+                      sx={{ flex: 1, minWidth: 0, fontFamily: FONT_DISPLAY, fontWeight: 650, fontSize: { xs: 15, lg: 17 }, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}
                     >
                       {item.name}
                     </Typography>
-                    {count > 0 && (
+                    {count > 0 && !minus && (
                       <Box aria-hidden sx={{ minWidth: 24, minHeight: 24, px: 0.625, borderRadius: '6px', bgcolor: ds.button, color: ds.buttonText, fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center' }}>
                         {qtyText(count)}
                       </Box>
@@ -544,15 +567,8 @@ const ProductGrid = memo(function ProductGrid({
                   )}
                 </Box>
               </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
-                <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
-                  {fmtMoney(item.price)}
-                  {(kg || night) && (
-                    <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
-                      {kg ? '/kg' : '/gece'}
-                    </Box>
-                  )}
-                </Typography>
+              {(soldOut || remaining !== undefined || isSet || hasOptions) && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', px: 1.375, pt: 0.5 }}>
                 {(soldOut || remaining !== undefined) && (
                   <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
                     {soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
@@ -567,14 +583,44 @@ const ProductGrid = memo(function ProductGrid({
                     {isSet ? 'Menü' : 'Seçenekli'}
                   </Box>
                 )}
-              </Box>
+                </Box>
+              )}
+            <Box sx={{ mt: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, px: { xs: 1, lg: 1.375 }, pt: 1, pb: 1.5 }}>
+                <Typography sx={{ ...displayNumberSx, fontSize: { xs: 14, lg: 16 }, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
+                  {item.price % 100 === 0 ? fmtMoneyWhole(item.price) : fmtMoney(item.price)}
+                  {(kg || night) && (
+                    <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
+                      {kg ? '/kg' : '/gece'}
+                    </Box>
+                  )}
+                </Typography>
+              {minus ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto', fontWeight: 700, color: ds.ink }}>
+                  <Box sx={{ width: 44 }} />
+                  <Box sx={{ width: 22, fontSize: 14, textAlign: 'center' }}>{qtyText(count)}</Box>
+                  <Box aria-hidden sx={{ display: 'grid', placeItems: 'center', width: 40, height: 40, borderRadius: '50%', bgcolor: ds.ink, color: ds.surface }}>
+                    <AddIcon fontSize="small" />
+                  </Box>
+                </Box>
+              ) : !soldOut && !readOnly && (
+                <Box aria-hidden sx={{ display: 'flex', alignItems: 'center', ml: 'auto', gap: 0.25, bgcolor: ds.button, color: ds.buttonText, fontSize: 14, fontWeight: 650, borderRadius: '22px', minHeight: 40, px: 1.25 }}>
+                  <AddIcon sx={{ fontSize: 18 }} />{t('Ekle', 'Add')}
+                </Box>
+              )}
+            </Box>
             </ButtonBase>
+            {minus && (
+                  <IconButton aria-label={t(`Sepetten azalt: ${item.name}`, `Subtract from basket: ${item.name}`)} onClick={minus}
+                    sx={{ position: 'absolute', bottom: 12, right: { xs: 78, lg: 81 }, width: 44, height: 44, bgcolor: ds.bg, color: ds.ink, ...ring }}>
+                    <RemoveIcon fontSize="small" />
+                  </IconButton>
+            )}
             {detail && (
               <IconButton
                 aria-label={`${item.name}: ayrıntıyla ekle (not, adet)`}
                 aria-haspopup="dialog"
                 onClick={() => onDetail!(item)}
-                sx={{ position: 'absolute', right: 2, bottom: 2, width: 44, height: 44, color: ds.ink3, '&:hover': { color: ds.accent } }}
+                sx={{ position: 'absolute', right: 2, top: 2, width: 44, height: 44, color: photo ? 'common.white' : ds.ink3, bgcolor: photo ? 'rgba(0,0,0,.42)' : 'transparent', '&:hover': { color: ds.accent, bgcolor: ds.surface } }}
               >
                 <EditNoteOutlinedIcon sx={{ fontSize: 22 }} />
               </IconButton>
@@ -586,44 +632,130 @@ const ProductGrid = memo(function ProductGrid({
   );
 });
 
+type CatalogSearchProps = {
+  query: string;
+  onQuery(q: string): void;
+  onSearchEnter(): void;
+  searchRef: RefObject<HTMLInputElement | null>;
+  camera?: React.ReactNode;
+  multiplier?: number | null;
+  multiplierDraft?: string;
+  onClearMultiplier?(): void;
+  onOpenMultiplier?(): void;
+  readOnly?: boolean;
+};
+
+export function CatalogSearch({
+  query, onQuery, onSearchEnter, searchRef, camera, multiplier, multiplierDraft,
+  onClearMultiplier, onOpenMultiplier, readOnly,
+}: CatalogSearchProps) {
+  const ds = useDs();
+  // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
+  const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
+  const { t } = useLanguage();
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!(e.target instanceof HTMLInputElement)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      onSearchEnter();
+    } else if (e.key === 'Escape' && query) {
+      e.preventDefault();
+      e.stopPropagation();
+      onQuery('');
+    }
+  };
+
+  const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
+
+  return (
+      <Box sx={{ width: '100%', display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <TextField
+          inputRef={searchRef}
+          sx={{ flex: '1 1 160px', minWidth: 0 }}
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={onKey}
+          placeholder={t('Ürün ara', 'Search products')}
+          autoComplete="off"
+          slotProps={{
+            htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon sx={{ color: ds.ink3 }} />
+                </InputAdornment>
+              ),
+              endAdornment: (
+                <InputAdornment position="end">
+                  {query && <IconButton aria-label={t('Ürün aramasını temizle', 'Clear product search')} onClick={() => onQuery('')} sx={{ minWidth: 44, minHeight: 44 }}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>}
+                  {camera}
+                  <Kbd sx={{ display: { xs: 'none', xl: 'inline-flex' } }}>F2</Kbd>
+                </InputAdornment>
+              ),
+              sx: { height: 44, borderRadius: '10px', bgcolor: ds.bg, fontSize: 16 },
+            },
+          }}
+        />
+      {(showMult || (!readOnly && onOpenMultiplier)) && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          {onOpenMultiplier && (
+            <Button variant="text" color="inherit" onClick={onOpenMultiplier} aria-label="× Toplu adet" title={t('Toplu adet', 'Quantity multiplier')} aria-keyshortcuts="*" sx={{ minWidth: 44, fontSize: 22, minHeight: 44, whiteSpace: 'nowrap', fontWeight: 600 }}>
+              ×
+            </Button>
+          )}
+          <Box aria-live="polite" sx={{ display: 'contents' }}>
+            {showMult && (
+              <Box
+                role="status"
+                aria-label={multiplier != null ? `Çarpan ${multiplierText(multiplier)}: sonraki ürün bu miktarla eklenir` : `Yazılan adet ${multiplierDraft}; onaylamak için × ya da * tuşu`}
+                sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 0.5, minHeight: 44, borderRadius: '22px', bgcolor: multiplier != null ? ds.accentSoft : ds.surface2, color: multiplier != null ? ds.accent : ds.ink2, fontWeight: 700 }}
+              >
+                <span>{multiplier != null ? `${multiplierText(multiplier)} sonraki ürün` : `${multiplierDraft}… (× ya da *)`}</span>
+                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label="Çarpanı temizle" aria-keyshortcuts="Escape" sx={{ minHeight: 44, color: 'inherit' }}>
+                  Temizle
+                </Button>
+              </Box>
+            )}
+          </Box>
+        </Box>
+      )}
+      </Box>
+  );
+}
+
 export function CatalogPane({
-  camera,
+  tabs,
   items,
   showImages = true,
   allItems,
   colors,
   categoryNames,
   query,
-  onQuery,
   onAdd,
-  onSearchEnter,
-  searchRef,
   inTicket,
+  subtract,
   loading,
   error,
   nav,
   category,
   sub,
   onSub,
-  multiplier,
-  multiplierDraft,
-  onClearMultiplier,
-  onOpenMultiplier,
   readOnly,
   onDetail,
+  ...searchProps
 }: {
-  camera?: React.ReactNode;
+  tabs?: React.ReactNode;
   items: SaleItem[];
   showImages?: boolean;
   allItems: SaleItem[];
   colors: ReadonlyMap<string, string>;
   categoryNames: ReadonlyMap<string, string>;
   query: string;
-  onQuery(q: string): void;
   onAdd(item: SaleItem): void;
-  onSearchEnter(): void;
-  searchRef: RefObject<HTMLInputElement | null>;
   inTicket: ReadonlyMap<string, number>;
+  subtract?: ReadonlyMap<string, () => void>;
   loading: boolean;
   error: unknown;
   /** Alt kategori çipleri için (POS-1b). */
@@ -631,20 +763,13 @@ export function CatalogPane({
   category?: string;
   sub?: string | null;
   onSub?(id: string | null): void;
-  /** Bekleyen toplu kalem çarpanı ve yazılmakta olan sayı. */
-  multiplier?: number | null;
-  multiplierDraft?: string;
-  onClearMultiplier?(): void;
-  onOpenMultiplier?(): void;
   /** Panel ön izlemesi: kutucuklar dokunulmaz. */
   readOnly?: boolean;
   /** D1-8: seçeneksiz ürünü "ayrıntıyla ekle" (uzun basma ya da köşe simgesi). */
   onDetail?(item: SaleItem): void;
-}) {
-  const ds = useDs();
-  // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
-  const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
+} & (Omit<CatalogSearchProps, 'query' | 'readOnly'> | { searchRef?: never })) {
   const { t } = useLanguage();
+
   const products = useRef<HTMLDivElement>(null);
   // Izgara ertelenmiş aramayla çizilir: yazarken kutu hemen güncellenir, ürünler
   // boşta (yalnız bu bölüm yeniden çizilerek) süzülür. Arama değişmediyse
@@ -657,18 +782,6 @@ export function CatalogPane({
   useLayoutEffect(() => {
     if (products.current) products.current.scrollTop = 0;
   }, [category, sub, shownQuery]);
-
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!(e.target instanceof HTMLInputElement)) return;
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      onSearchEnter();
-    } else if (e.key === 'Escape' && query) {
-      e.preventDefault();
-      e.stopPropagation();
-      onQuery('');
-    }
-  };
 
   // M11: gezinme seviyesi. Alt kategorisi olan seçim o seviyeye iner; yaprak
   // seçimde kardeşleri gösterilir. İki seviyeli menüde seviye hep köktür.
@@ -695,6 +808,7 @@ export function CatalogPane({
       category={category}
       categoryNames={categoryNames}
       inTicket={inTicket}
+      subtract={subtract}
       onAdd={onAdd}
       readOnly={readOnly}
       emptyText={emptyText}
@@ -702,64 +816,10 @@ export function CatalogPane({
       showImages={showImages}
     />
   );
-  const showMult = !readOnly && (multiplier != null || !!multiplierDraft);
-
   return (
-    <Box component="section" aria-label="Ürün seçimi" sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <Box sx={{ p: 1.5, pb: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <TextField
-          inputRef={searchRef}
-          sx={{ flex: '1 1 180px', minWidth: 0 }}
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          onKeyDown={onKey}
-          placeholder={t('Ürün adı, kodu ya da barkod', 'Name, code or barcode')}
-          autoComplete="off"
-          slotProps={{
-            htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon sx={{ color: ds.ink3 }} />
-                </InputAdornment>
-              ),
-              endAdornment: (
-                <InputAdornment position="end">
-                  {query && <IconButton aria-label={t('Ürün aramasını temizle', 'Clear product search')} onClick={() => onQuery('')} sx={{ minWidth: 44, minHeight: 44 }}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>}
-                  {camera}
-                  <Kbd sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>F2</Kbd>
-                </InputAdornment>
-              ),
-              sx: { height: 48, borderRadius: '10px', bgcolor: ds.surface, fontSize: 16 },
-            },
-          }}
-        />
-      {(showMult || (!readOnly && onOpenMultiplier)) && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          {onOpenMultiplier && (
-            <Button variant="text" color="inherit" onClick={onOpenMultiplier} aria-keyshortcuts="*" sx={{ minHeight: 44, whiteSpace: 'nowrap', fontWeight: 600 }}>
-              × Toplu adet
-            </Button>
-          )}
-          <Box aria-live="polite" sx={{ display: 'contents' }}>
-            {showMult && (
-              <Box
-                role="status"
-                aria-label={multiplier != null ? `Çarpan ${multiplierText(multiplier)}: sonraki ürün bu miktarla eklenir` : `Yazılan adet ${multiplierDraft}; onaylamak için × ya da * tuşu`}
-                sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 0.5, minHeight: 44, borderRadius: '22px', bgcolor: multiplier != null ? ds.accentSoft : ds.surface2, color: multiplier != null ? ds.accent : ds.ink2, fontWeight: 700 }}
-              >
-                <span>{multiplier != null ? `${multiplierText(multiplier)} sonraki ürün` : `${multiplierDraft}… (× ya da *)`}</span>
-                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label="Çarpanı temizle" aria-keyshortcuts="Escape" sx={{ minHeight: 44, color: 'inherit' }}>
-                  Temizle
-                </Button>
-              </Box>
-            )}
-          </Box>
-        </Box>
-      )}
-      </Box>
+    <Box component="section" aria-label="Ürün seçimi" sx={{ minWidth: 0, minHeight: 0, pt: { xs: 1, lg: 2 }, display: 'flex', flexDirection: 'column' }}>
+      {searchProps.searchRef && <Box sx={{ px: 1.5, pb: 1 }}><CatalogSearch {...searchProps} readOnly={readOnly} query={query} /></Box>}
+      {tabs}
       {parent && onSub && (trail.length > 0 || subs.length > 0) && (
         <Box sx={{ px: 1.5 }}>
           {trail.length > 0 && <CategoryTrail path={trail} onPick={pick} onBack={() => pick(nav!.parents?.get(parent.id) ?? null)} />}
@@ -775,11 +835,18 @@ export function CatalogPane({
           )}
         </Box>
       )}
-      <Box ref={products} sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>{body}</Box>
+      <Box ref={products} sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: { xs: 1.5, lg: 3 }, pb: 2 }}>{body}</Box>
     </Box>
   );
 }
 
 // The checkout panel can take 42% of the viewport. Size columns against
 // the actual catalog width, preserving two products across on a phone.
-const gridSx = { display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fill, minmax(min(160px, calc(50% - 5px)), 1fr))', gridAutoRows: 'minmax(104px, auto)' } as const;
+const gridSx = {
+  display: 'grid', gap: { xs: 1.25, lg: 2 },
+  gridTemplateColumns: {
+    xs: 'repeat(auto-fill, minmax(min(160px, calc(50% - 5px)), 1fr))',
+    lg: 'repeat(auto-fill, minmax(min(188px, calc(50% - 8px)), 1fr))',
+  },
+  gridAutoRows: 'minmax(104px, auto)',
+} as const;

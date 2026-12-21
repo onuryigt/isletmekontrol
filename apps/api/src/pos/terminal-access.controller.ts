@@ -1,7 +1,8 @@
 import type { Response } from 'express';
-import { AccountFileStorage, LOGO_MAX_BYTES, sendStoredFile } from '../account/account-files';
+import { AccountFileStorage, LOGO_MAX_BYTES, singleFileUpload, sendStoredFile } from '../account/account-files';
+import { managedPinCover, PIN_COVER_MAX_BYTES, pinCover } from './pin-cover';
 import { detectImage } from '../workforce/task-photo-storage';
-import { Res, Body, Controller, Inject, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Delete, Res, Body, Controller, Inject, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UnauthorizedException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { IsString, Length, Matches } from 'class-validator';
 import { randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
@@ -46,6 +47,12 @@ class CodeDto {
 
 const expired = () => new UnauthorizedException({ statusCode: 401, code: 'POS_QR_EXPIRED', message: 'Kod geçersiz veya süresi doldu. Yeni kodu okutun.' });
 
+function sendCover(res: Response, data: Buffer | null) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!data) return res.status(204).end();
+  sendStoredFile(res, { data, mime: 'image/webp', name: 'pin-cover.webp' });
+}
+
 @Controller('pos/terminal')
 export class TerminalAccessController {
   @Inject(AccountFileStorage) private readonly logoFiles!: AccountFileStorage;
@@ -66,6 +73,34 @@ export class TerminalAccessController {
     const image = data.length <= LOGO_MAX_BYTES && detectImage(data);
     if (!image || image.mime !== business?.logoMime) return res.status(204).end();
     sendStoredFile(res, { data, mime: image.mime, name: `logo.${image.ext}` });
+  }
+
+  @Public()
+  @Get('pin-cover')
+  async cover(@Headers() h: PosHeaders, @Res() res: Response) {
+    const { accountId, branchId } = await this.auth.terminal(h.authorization);
+    return sendCover(res, await pinCover(accountId, branchId).read());
+  }
+
+  @RequirePermission('POS_MANAGE')
+  @Get('branches/:id/pin-cover')
+  async previewCover(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    return sendCover(res, await managedPinCover(this.db, access, id));
+  }
+
+  @RequirePermission('POS_MANAGE')
+  @Post('branches/:id/pin-cover')
+  @HttpCode(204)
+  @UseInterceptors(singleFileUpload(PIN_COVER_MAX_BYTES))
+  async uploadCover(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file?: { buffer: Buffer }) {
+    await managedPinCover(this.db, access, id, { upload: file?.buffer });
+  }
+
+  @RequirePermission('POS_MANAGE')
+  @Delete('branches/:id/pin-cover')
+  @HttpCode(204)
+  async removeCover(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    await managedPinCover(this.db, access, id, 'remove');
   }
 
   @Inject(PosTerminalsService) private readonly terminals!: PosTerminalsService;

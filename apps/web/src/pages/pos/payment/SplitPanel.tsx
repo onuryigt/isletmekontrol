@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
 import type { TicketLine, TicketSplit } from '../../../lib/pos';
+import { imageSrc } from '../CatalogPane';
 import { qtyText } from '../ticketModel';
 import { QtyStepper, useFocusRing } from '../ui';
 import { lineSelectionAmount, lineUnpaid, type Selection } from './paymentModel';
@@ -19,6 +20,7 @@ import { lineSelectionAmount, lineUnpaid, type Selection } from './paymentModel'
 type ItemsSplit = Extract<TicketSplit, { mode: 'ITEMS' }>;
 
 export function SplitPanel({
+  lineImage,
   lines,
   selection,
   onToggle,
@@ -30,6 +32,7 @@ export function SplitPanel({
   onPayGroup,
   disabled,
 }: {
+  lineImage?(id: string): string | null | undefined;
   lines: readonly TicketLine[];
   selection: Selection;
   onToggle(l: TicketLine): void;
@@ -50,7 +53,14 @@ export function SplitPanel({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 1.5, py: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{
+        py: 1, borderBottom: `1px solid ${ds.line}`,
+        '& .MuiToggleButtonGroup-root': { bgcolor: ds.surface2, borderRadius: '12px', p: '3px' },
+        '& .MuiToggleButtonGroup-root .MuiToggleButton-root': {
+          border: 0, borderRadius: '10px', fontWeight: 650, px: { xs: 1, lg: 1.75 }, textTransform: 'none',
+          '&.Mui-selected': { color: ds.ink, bgcolor: ds.surface, boxShadow: `0 0 0 1px ${ds.line}` },
+        },
+      }}>
         <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) { onClear(); setTab(v); } }} aria-label="Kalem paneli">
           <ToggleButton value="lines" sx={{ minHeight: 44, px: 2 }}>
             Kalemler
@@ -76,6 +86,7 @@ export function SplitPanel({
         <Box component="ul" aria-label="Ödenecek kalemler" sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'auto', minHeight: 0 }}>
           {lines.map((l) => {
             const u = lineUnpaid(l);
+            const photo = l.menuItemId && lineImage?.(l.menuItemId);
             const q = selection.get(l.id) ?? 0;
             const on = q > 0;
             const paidQ = l.paidQuantity ?? 0;
@@ -88,12 +99,24 @@ export function SplitPanel({
                   role="checkbox"
                   aria-checked={on}
                   aria-label={`${l.name}, ${u.paid ? 'ödendi' : `${qtyText(u.quantity)} adet ödenmedi, ${fmtMoney(u.net)}`}`}
-                  sx={{ width: '100%', minHeight: 52, px: 1.5, py: 0.75, justifyContent: 'flex-start', textAlign: 'left', gap: 1, ...ring }}
+                  sx={{
+                    width: '100%', minHeight: 72, px: 0.5, py: { xs: 1, lg: 1.75 },
+                    justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1, lg: 1.5 },
+                    '&:focus-visible': { ...ring['&:focus-visible'], outlineOffset: -3 },
+                  }}
                 >
                   {on ? <CheckBoxIcon sx={{ color: ds.accent }} /> : <CheckBoxOutlineBlankIcon sx={{ color: u.paid ? ds.ink3 : ds.ink2 }} />}
+                  {photo && (
+                    <Box component="img" alt="" loading="lazy" key={photo} src={imageSrc(photo)}
+                      onError={event => { event.currentTarget.hidden = true; }}
+                      sx={{ width: 'clamp(44px, 4.6vw, 72px)', aspectRatio: '1', objectFit: 'cover', borderRadius: '11px' }} />
+                  )}
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontWeight: 600, textDecoration: u.paid ? 'line-through' : 'none' }} noWrap>
-                      {qtyText(l.quantity)} × {l.name}
+                    <Typography sx={{ fontSize: { xs: 15, lg: 17 }, fontWeight: 700, textDecoration: u.paid ? 'line-through' : 'none' }} noWrap>
+                      {l.name}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: ds.ink2 }}>
+                      {qtyText(l.quantity)} × {fmtMoney(l.displayUnitPrice ?? l.unitPrice)}
                     </Typography>
                     {paidQ > 0 && !u.paid && (
                       <Typography variant="body2" sx={{ color: ds.ink3 }}>
@@ -104,7 +127,7 @@ export function SplitPanel({
                   {u.paid ? (
                     <Chip size="small" label="Ödendi" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
                   ) : (
-                    <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(on ? lineSelectionAmount(u, q) : u.net)}</Typography>
+                    <Typography sx={{ fontSize: { xs: 15, lg: 17 }, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(on ? lineSelectionAmount(u, q) : u.net)}</Typography>
                   )}
                 </ButtonBase>
                 {on && whole && (

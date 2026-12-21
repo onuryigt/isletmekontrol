@@ -6,6 +6,7 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import ReceiptOutlinedIcon from '@mui/icons-material/ReceiptOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { Alert, Box, Button, Chip, Stack } from '@mui/material';
 
@@ -68,7 +69,7 @@ export function TableContext({
   const tone = state === 'BILL' ? ds.warn : state === 'PAYING' ? ds.good : ds.ink2;
   return (
     <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5}
-      sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '4px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
+      sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '10px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
       aria-label="Masa bilgisi">
       {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
       <Chip
@@ -126,7 +127,7 @@ export function TableFooter({
   const ds = useDs();
   if (layout === 'tools') return (
     <Stack direction="row" gap={0.5} flexWrap="wrap">
-      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, borderRadius: '4px', minHeight: 44 }}>
+      <Button variant="outlined" color="error" onClick={onClear} disabled={!canClear || busy || readOnly} sx={{ borderColor: ds.line2, borderRadius: '10px', minHeight: 44 }}>
         {t('Temizle', 'Clear')}
       </Button>
       <Button
@@ -136,18 +137,18 @@ export function TableFooter({
         onClick={onBill}
         disabled={!hasLines || busy || readOnly}
         aria-pressed={billRequested}
-        sx={{ borderColor: ds.line2, borderRadius: '4px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, '& .MuiButton-startIcon': { mr: 0.5 } }}
+        sx={{ borderColor: ds.line2, borderRadius: '10px', minHeight: 44, whiteSpace: 'nowrap', minWidth: 0, px: 1, '& .MuiButton-startIcon': { mr: 0.5 } }}
       >
         {billRequested ? t('Hesap istendi', 'Bill requested') : t('Hesap iste', 'Request bill')}
       </Button>
     </Stack>
   );
   return (
-    <Button variant={emphasize ? 'contained' : 'outlined'} color="inherit" startIcon={<SaveOutlinedIcon />} onClick={onSave} disabled={busy}
+    <Button variant={emphasize ? 'contained' : 'outlined'} color="inherit" startIcon={basket && !readOnly ? <SendOutlinedIcon /> : <SaveOutlinedIcon />} onClick={onSave} disabled={busy}
       title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`}
       aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}
       sx={{
-        minHeight: 48, borderRadius: '4px', borderColor: ds.line2, fontWeight: 700, px: 0.75,
+        minHeight: 56, fontSize: 16, borderRadius: '12px', borderColor: ds.line2, fontWeight: 700, px: 0.75,
         ...(emphasize ? { bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' } } : {}),
       }}>
       {basket && !readOnly ? t('Siparişi gönder', 'Send order') : t('Kaydet', 'Save')}

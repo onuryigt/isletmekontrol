@@ -55,6 +55,7 @@ import { useApproval } from './useApproval';
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
 
 export interface PaymentDeps {
+  lineImage?(id: string): string | null | undefined;
   api: PosApi;
   server: Ticket | null;
   methods: Method[];
@@ -606,6 +607,7 @@ export function usePayments(d: PaymentDeps) {
         open={screen}
         startSplit={startSplit}
         ticket={t}
+        lineImage={d.lineImage}
         methods={states}
         settings={s}
         fKeys={fKeys}

@@ -4,7 +4,7 @@ import { POS_TERMINAL_KEY, readTerminalToken } from '../../lib/posTerminal';
 import { device } from './deviceScreen';
 
 /** A paired screen can read its own logo without a staff or admin session. */
-export function ScreenLogo({ size = 44, fallback = null }: { size?: number; fallback?: ReactNode }) {
+function useScreenImage(asset: 'logo' | 'pin-cover') {
   const [url, setUrl] = useState('');
   useEffect(() => {
     let current = '';
@@ -25,7 +25,7 @@ export function ScreenLogo({ size = 44, fallback = null }: { size?: number; fall
       owner = token || '';
       if (!token) return;
       try {
-        const { blob } = await device.download('/pos/terminal/logo', 'logo');
+        const { blob } = await device.download(`/pos/terminal/${asset}`, asset);
         if (request !== revision || token !== readTerminalToken()) return;
         replace(blob.size && /^image\/(png|jpeg|webp)$/.test(blob.type) ? URL.createObjectURL(blob) : '');
         // A kiosk can stay focused for an entire shift after a remote logo edit.
@@ -59,7 +59,16 @@ export function ScreenLogo({ size = 44, fallback = null }: { size?: number; fall
       window.removeEventListener('focus', load);
       if (current) URL.revokeObjectURL(current);
     };
-  }, []);
+  }, [asset]);
+  return { url, setUrl };
+}
+
+export function usePinCover() {
+  return useScreenImage('pin-cover').url;
+}
+
+export function ScreenLogo({ size = 44, fallback = null }: { size?: number; fallback?: ReactNode }) {
+  const { url, setUrl } = useScreenImage('logo');
   return url ? <img src={url} alt="İşletme logosu" width={size} height={size}
     style={{ objectFit: 'contain', flexShrink: 0 }} onError={() => setUrl('')} /> : <>{fallback}</>;
 }

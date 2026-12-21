@@ -547,6 +547,8 @@ export const AUDIT_ACTIONS = {
   'hr_score.settings_updated': 'İK karnesi ağırlıkları değişti',
   'audit.exported': 'İşlem geçmişi dışa aktarıldı',
   // POS-1: satış ekranı.
+  'pos.pin_cover_updated': 'PIN ekranı kapak fotoğrafı değişti',
+  'pos.pin_cover_removed': 'PIN ekranı kapak fotoğrafı kaldırıldı',
   'pos.terminal_created': 'Satış terminali eklendi',
   'pos.terminal_updated': 'Satış terminalinin adı değişti',
   'pos.caller_code': 'Telefon eşleştirme kodu üretildi',

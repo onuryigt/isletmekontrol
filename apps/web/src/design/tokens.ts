@@ -164,11 +164,23 @@ export const POS_KDS_NIGHT = {
 export const POS_TILE_COLORS = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490', '#BE185D', '#5C5A55'] as const;
 
 /** Kasa, panelden bağımsız olarak aydınlık ve loş servis alanlarına uyarlanır. */
-export const registerTokens = (mode: ColorMode): DesignTokens => tokensFor(mode);
+export const mandarin = { action: '#FF7824', pressed: '#EF6916', ink: '#1C1D27', link: '#A33A00' } as const;
+const registerLight: DesignTokens = {
+  ...lightTokens, bg: '#F6F6F8', surface2: '#F5F5F7', line: '#E4E4E9', line2: '#CDCDD5',
+  ink: mandarin.ink, ink2: '#474852', ink3: '#60616C', controlLine: '#80818B',
+  accent: mandarin.link, accentSoft: '#FFF0E6', button: mandarin.action, buttonText: mandarin.ink,
+  series1: mandarin.link, series0: '#777883',
+};
+const registerDark: DesignTokens = {
+  ...darkTokens, bg: '#14151A', surface: '#1D1E25', surface2: '#272830', line: '#363740', line2: '#484953',
+  ink2: '#C9CAD2', ink3: '#ADAEB8', accent: '#FF995B', accentSoft: '#3C291F',
+  button: mandarin.action, buttonText: mandarin.ink, series1: mandarin.action,
+};
+export const registerTokens = (mode: ColorMode): DesignTokens => mode === 'dark' ? registerDark : registerLight;
 
 export const registerActions = {
-  ticketDark: '#142D29', ticketLight: '#E1F5ED',
-  panel: '#1C2529', ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',
+  ticketDark: registerDark.surface, ticketLight: registerLight.surface,
+  panel: mandarin.ink, ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',
 } as const;
 
 export const customerDisplayColors = {
@@ -192,3 +204,19 @@ export const ASSISTANT_CHART_COLORS = { positive: '#2F6FDF', negative: '#C0504D'
 
 /** Takvim gövdesinde gün sütunlarını ayıran ince çizgiler. */
 export const columnStripes = (line: string, span: number) => `repeating-linear-gradient(to right, ${line} 0 1px, transparent 1px calc(100% / ${span}))`;
+
+/** Salon krokisinde döşeme, mobilya ve hesap durumu renkleri. */
+export const floorPalette = {
+  light: {
+    floor: '#f8f5ef', wall: '#bfb8ae', grout: '#69532d0d', chair: '#e7dac8', frame: '#d4c4af',
+    bill: { bg: '#eaf2ff', fg: '#215bb1', border: '#5584ce' },
+  },
+  dark: {
+    floor: '#252425', wall: '#514d49', grout: '#ffffff08', chair: '#61554c', frame: '#786b60',
+    bill: { bg: '#1c304e', fg: '#a2c8ff', border: '#739fe0' },
+  },
+  leaf: '#52795c', leafLight: '#80a378', leafShadow: '#0002', frameShadow: '#20130124',
+  edgeShadow: '#20130112', planShadow: '#2113001a', cardShadow: '#2113000a',
+} as const;
+export const floorTiles = (tile: string) => `linear-gradient(${tile} 1px, transparent 1px), linear-gradient(90deg, ${tile} 1px, transparent 1px)`;
+export const loginShade = 'linear-gradient(180deg, rgba(0,0,0,.58), transparent 45%, rgba(0,0,0,.76))';

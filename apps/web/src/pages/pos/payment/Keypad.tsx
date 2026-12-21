@@ -36,14 +36,16 @@ export function Keypad({
       aria-label={aria}
       title={opts.title}
       sx={{
-        minHeight: 56,
+        minHeight: 'clamp(56px, 7.2vh, 70px)',
         // Kısa ekranda (tablet yatay 768) özet ve yöntemler görünür kalsın.
         '@media (max-height: 820px)': { minHeight: 46, fontSize: 20 },
-        borderRadius: '12px',
-        border: `1px solid ${ds.line2}`,
-        bgcolor: opts.tone === 'accent' ? ds.accentSoft : opts.tone === 'soft' ? ds.surface2 : ds.surface,
-        color: opts.tone === 'accent' ? ds.accent : ds.ink,
-        fontSize: 22,
+        borderRadius: '11px',
+        border: `1px solid ${opts.tone ? ds.line : 'transparent'}`,
+        bgcolor: opts.tone === 'accent' ? ds.accentSoft : opts.tone === 'soft' ? ds.surface : ds.surface2,
+        color: ds.ink,
+        fontSize: opts.tone ? 18 : 26,
+        touchAction: 'manipulation',
+        '@media (hover: hover)': { '&:hover': { borderColor: ds.accent, bgcolor: ds.accentSoft } },
         fontWeight: 700,
         fontVariantNumeric: 'tabular-nums',
         '&.Mui-disabled': { opacity: 0.45 },
@@ -63,7 +65,7 @@ export function Keypad({
         // Dokunuş sonrası Enter son rakamı tekrarlamasın. Tab ile seçilen tuş odağı korur.
         if (event.detail > 0) event.currentTarget.focus({ preventScroll: true });
       }}
-      sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1 }}
+      sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: { xs: 0.75, lg: 1.25 }, flex: '1 0 auto', maxHeight: 430 }}
     >
       {KEYS.slice(0, 3).map((k) => key(k, () => onKey(k), k))}
       {key('1/2', () => onSplit(2), 'Yarıya böl (1/2)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}

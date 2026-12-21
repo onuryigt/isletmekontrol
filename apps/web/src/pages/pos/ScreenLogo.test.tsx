@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { POS_TERMINAL_KEY, writeTerminalToken } from '../../lib/posTerminal';
 import { device } from './deviceScreen';
-import { ScreenLogo } from './ScreenLogo';
+import { ScreenLogo, usePinCover } from './ScreenLogo';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -62,4 +62,19 @@ it('odak değişmeden bağlantı geri gelince logoyu alır ve kioskta günceller
   unmount();
   await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
   expect(download).toHaveBeenCalledTimes(5);
+});
+
+it('requests the paired terminal cover and clears it when unpaired', async () => {
+  function Cover() { return <span>{usePinCover() || 'default'}</span>; }
+  writeTerminalToken('first');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:cover', revokeObjectURL }));
+  const download = vi.spyOn(device, 'download').mockResolvedValue({ blob: new Blob(['x'], { type: 'image/webp' }), filename: 'cover' });
+  render(<Cover />);
+  expect(await screen.findByText('blob:cover')).toBeVisible();
+  expect(download).toHaveBeenCalledWith('/pos/terminal/pin-cover', 'pin-cover');
+  writeTerminalToken(null);
+  fireEvent(window, new StorageEvent('storage', { key: POS_TERMINAL_KEY }));
+  expect(screen.getByText('default')).toBeVisible();
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:cover');
 });

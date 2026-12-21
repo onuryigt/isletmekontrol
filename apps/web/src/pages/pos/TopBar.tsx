@@ -1,7 +1,7 @@
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { useContext } from 'react';
-import { registerActions, registerTokens } from '../../design/tokens';
+import { registerActions } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
@@ -14,7 +14,8 @@ import LockIcon from '@mui/icons-material/Lock';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutline';
 import WifiOffIcon from '@mui/icons-material/WifiOff';
 import SyncProblemIcon from '@mui/icons-material/SyncProblem';
-import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
+import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
+import { ScreenLogo } from './ScreenLogo';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import { Badge, Box, Button, type ButtonProps, Stack, Typography } from '@mui/material';
@@ -34,12 +35,13 @@ function TopButton({ label, text, icon, ...rest }: { label: string; text?: React
   return (
     <Button
       {...rest}
+      data-top-action=""
       aria-label={rest['aria-label'] ?? label}
       title={label}
       startIcon={icon}
       sx={{ minHeight: 44, whiteSpace: 'nowrap', flex: 'none', [NARROW]: { minWidth: 44, px: 1.25, '& .MuiButton-startIcon': { m: 0 } }, ...(rest.sx as object) }}
     >
-      <Box component="span" sx={{ [NARROW]: { display: 'none' } }}>
+      <Box component="span" className="pos-action-label" sx={{ [NARROW]: { display: 'none' } }}>
         {text ?? label}
       </Box>
     </Button>
@@ -58,6 +60,7 @@ export function TopBar({
   onLock,
   trail,
   scanner,
+  search,
   modeLabel = 'Hızlı satış',
   liveStatus,
   onFloor,
@@ -79,6 +82,7 @@ export function TopBar({
   // ---- POS-3 ----
   trail?: string[];
   scanner?: ReactNode;
+  search?: ReactNode;
   modeLabel?: string;
   /** Canlı akış durumu: bağlantı yokken "yoklanıyor" uyarısı. */
   liveStatus?: 'connecting' | 'live' | 'polling';
@@ -118,29 +122,45 @@ export function TopBar({
       sx={{
         display: 'flex',
         alignItems: 'center',
-        gap: { xs: 0.5, xl: 1.25 },
-        px: { xs: 1, xl: 2.5 },
-        minHeight: { xs: 56, md: 68 },
-        bgcolor: ds.bg === registerTokens('dark').bg ? registerActions.panel : ds.surface,
+        gap: { xs: 0.5, xl: 1 },
+        position: 'relative',
+        pl: search ? { xs: 1, md: 'calc(var(--rail-width, 0px) + 12px)' } : { xs: 1, lg: 2 },
+        pr: { xs: 1, lg: 2 },
+        minHeight: { xs: 56, md: 74 },
+        bgcolor: ds.surface, color: ds.ink,
+        ...(search && {
+          '& [data-top-action]': { minWidth: 44, px: 1, borderRadius: '50%',
+            '& .MuiButton-startIcon': { m: 0 }, '& .pos-action-label': { display: 'none' } },
+        }),
         borderBottom: `1px solid ${ds.line}`,
-        flexWrap: 'wrap', py: 0.5,
-        '& > .pos-clock': { display: { xs: 'none', lg: 'block' } },
+        flexWrap: 'wrap', py: search ? { xs: 0.5, md: 0 } : 0.5,
+        '& > .pos-clock': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'block' } },
         '& > .pos-user': { display: { xs: 'none', md: 'flex' } },
-        '& > .pos-title': { flex: { xs: '1 1 96px', sm: '1 1 112px' } },
+        '& > .pos-title': { flex: { xs: '1 1 90px', sm: '1 1 112px' } },
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
         '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
-        '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', lg: 'flex' } },
-        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', md: 'inline' } } },
+        '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'flex' } },
+        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', [search && online && shell?.status?.internet === 'ok' ? 'xl' : 'md']: 'inline' } } },
       }}
     >
+      {search && <Box sx={{
+        display: { xs: 'none', md: 'grid' }, placeItems: 'center',
+        position: 'absolute', left: 0, top: 0, bottom: '-1px',
+        width: 'var(--rail-width, 0px)', overflow: 'hidden',
+        bgcolor: registerActions.panel, color: ds.button,
+      }}>
+        <ScreenLogo size={46} fallback={
+          <svg width="52" height="42" viewBox="0 0 52 42" aria-hidden="true">
+            <path fill="currentColor" d="M14 14a12 12 0 0 1 24 0z" />
+            {[21,29,37].map(y => <path key={y} d={`M2 ${y}q6-4 12 0t12 0t12 0t12 0`} stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" fill="none" />)}
+          </svg>
+        } />
+      </Box>}
       {onFloor ? (
-        <TopButton onClick={onFloor} color="inherit" icon={<TableRestaurantOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ bgcolor: ds.accentSoft, color: ds.accent, borderRadius: '14px', mr: 0.5 }} />
-      ) : <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, placeItems: 'center', width: 40, height: 40, borderRadius: '12px', bgcolor: ds.accentSoft, color: ds.accent }}><StorefrontRoundedIcon /></Box>}
-      {register && !hideTicketButtons && <TopButton color="inherit" icon={<ReceiptLongIcon />}
-        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+openCount : '')} onClick={onOpenTickets}
-        aria-keyshortcuts="Alt+B" sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
+        <TopButton onClick={onFloor} color="inherit" icon={<ArrowBackOutlinedIcon />} aria-keyshortcuts="Escape" label={t('Masalar', 'Tables')} sx={{ borderRadius: '12px', mr: 0.5 }} />
+      ) : !search && <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, placeItems: 'center', width: 40, height: 40, borderRadius: '12px', bgcolor: ds.accentSoft, color: ds.accent }}><StorefrontRoundedIcon /></Box>}
       <Box className="pos-title" sx={{ minWidth: 0, mr: 'auto', flex: '1 1 auto' }}>
-        <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 17, lineHeight: 1.2 }}>
+        <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, lg: 20 }, letterSpacing: '-.035em', lineHeight: 1.2 }}>
           {trail?.[1] || terminalName}
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
@@ -154,6 +174,13 @@ export function TopBar({
             <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && (trail ? ' › ' : ' / ')}{part}</span>)}
         </Typography>
       </Box>
+      {search && <Box sx={{
+        flex: '3 1 280px', minWidth: 240, maxWidth: 540, mx: 'auto',
+        [NARROW]: { order: 1, flex: '1 1 100%', minWidth: 0, maxWidth: '100%', pb: 0.5 },
+      }}>{search}</Box>}
+      {register && !hideTicketButtons && <TopButton color="inherit" icon={<Badge color="warning" badgeContent={search ? openCount : 0} max={99}><ReceiptLongIcon /></Badge>}
+        label={t('Adisyonlar', 'Tickets') + (openCount ? ' · '+openCount : '')} onClick={onOpenTickets}
+        aria-keyshortcuts="Alt+B" sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
       {scanner && <Box sx={{ display: 'flex', '& button': { px: 1, minWidth: 44, minHeight: 44 } }}>{scanner}</Box>}
       {/* D1-15 + POS-10a: tek gösterge — internet parçası bağlantı göstergesi (kuyruk, çakışma, panel), yanında köprü ve cihaz. */}
       <Box className="pos-status" sx={{ minWidth: 0, maxWidth: '100%', display: 'flex' }}>
@@ -177,7 +204,7 @@ export function TopBar({
       )}
       </Box>
       {shell?.deliveryShortcut === false && !deliveries ? null : online ? (
-        <TopButton sx={{ bgcolor: ds.accentSoft, color: ds.accent, borderRadius: '8px', '&:hover': { bgcolor: ds.surface2 } }} href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} />
+        <TopButton sx={{ bgcolor: search ? 'transparent' : ds.accentSoft, color: search ? ds.ink : ds.accent, borderRadius: '8px', '&:hover': { bgcolor: ds.surface2 } }} href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} />
       ) : (
         // POS-10a: paket servis ve platform siparişleri internet ister (kesikken açılmaz).
         <Box component="span" title={t('İnternet gerekli: paket servis bağlantı gelince açılır.', 'Internet required: delivery opens when back online.')} sx={{ display: 'inline-flex' }}>
@@ -208,17 +235,17 @@ export function TopBar({
       )}
       {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
       {register && <Button color="inherit" onClick={register.toggle} aria-label={register.mode === 'light' ? t('Koyu mod', 'Dark mode') : t('Açık mod', 'Light mode')}
-        sx={{ minWidth: 44, height: 44, p: 0, borderRadius: '50%', border: '1px solid '+ds.line, display: { xs: 'none', md: 'flex' } }}>
+        sx={{ minWidth: 44, height: 44, p: 0, borderRadius: '50%', display: { xs: 'none', md: 'flex' } }}>
         {register.mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
       </Button>}
-      <Button className="pos-user"  color="inherit" onClick={onLock} aria-label={t('Kullanıcı değiştir', 'Switch user')} title={t('Kullanıcı değiştir', 'Switch user')} sx={{ minHeight: 48, gap: 1, px: 0.5 }}>
-        <Initials text={staffInitials} size={34} />
-        <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+      <Button className="pos-user" color="inherit" onClick={onLock} aria-label={t('Kullanıcı değiştir', 'Switch user')} title={t('Kullanıcı değiştir', 'Switch user')} sx={{ minHeight: 48, gap: 1, px: 0.5 }}>
+        <Initials text={staffInitials} size={42} />
+        <Box sx={{ display: { xs: 'none', sm: 'block' }, textAlign: 'left' }}>
+          <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 120 }} aria-label={`${t('Personel', 'Staff')}: ${staffName}`}>
+            {staffName}
+          </Typography>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.1 }}>
             {t('Personel', 'Cashier')}
-          </Typography>
-          <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 160 }} aria-label={`${t('Personel', 'Staff')}: ${staffName}`}>
-            {staffName}
           </Typography>
         </Box>
       </Button>

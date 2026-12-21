@@ -1,7 +1,7 @@
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
 
 import { TOUCH_TARGET } from './design/touch';
-import { brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, tokensFor } from './design/tokens';
+import { mandarin, brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY, tokensFor } from './design/tokens';
 
 /** Panel ve kasada aynı eylem hiyerarşisi. Durum renkleri işlem sonucunu belirtir. */
 declare module '@mui/material/styles' {
@@ -15,8 +15,9 @@ declare module '@mui/material/styles' {
 
 export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): Theme {
   const dark = mode === 'dark';
-  const action = dark ? brandColors.mint : brandColors.deepMint;
-  const pressed = dark ? '#64E7BF' : '#005A43';
+  const register = t.button === mandarin.action;
+  const action = register ? t.accent : dark ? brandColors.mint : brandColors.deepMint;
+  const pressed = register ? mandarin.pressed : dark ? '#64E7BF' : '#005A43';
   const focusRing = { outline: `2px solid ${action}`, outlineOffset: 2 };
   const touch = '@media (any-pointer: coarse)';
   const status = (main: string, soft: string) => ({ main, light: soft, dark: main, contrastText: dark ? t.bg : '#FFFFFF' });
@@ -25,7 +26,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
     palette: {
       mode,
       ds: t,
-      primary: { main: t.button, dark: pressed, light: dark ? '#91FADA' : '#008260', contrastText: t.buttonText },
+      primary: { main: t.button, dark: pressed, light: register ? '#FFAE7C' : dark ? '#91FADA' : '#008260', contrastText: t.buttonText },
       secondary: { main: t.ink2, contrastText: t.surface },
       info: status(t.accent, t.accentSoft),
       success: status(t.good, t.goodSoft),

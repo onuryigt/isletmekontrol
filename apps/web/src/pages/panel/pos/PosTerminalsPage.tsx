@@ -43,6 +43,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
 import { HubSelectCard } from './HubSelectCard';
 import { TerminalSummary } from './TerminalSummary';
+import { PinCoverButton } from './PinCoverDialog';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
 import { t as translate, tx } from '../../../i18n';
@@ -112,6 +113,7 @@ export function PosTerminalsPage() {
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
             <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />
+            <PinCoverButton key={branch.id} branch={branch} />
           </Stack>
           {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>{translate('Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.')}</Alert>}
           {pairConflict && (

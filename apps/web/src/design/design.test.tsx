@@ -20,6 +20,8 @@ import {
 const MODES: [string, DesignTokens][] = [
   ['açık', lightTokens],
   ['koyu', darkTokens],
+  ['kasa açık', registerTokens('light')],
+  ['kasa koyu', registerTokens('dark')],
 ];
 
 describe('tasarım tokenları', () => {
@@ -41,7 +43,10 @@ describe('tasarım tokenları', () => {
   it.each(['light', 'dark'] as const)('%s panel ve kasada marka, etkileşim ve durumlar aynı standardı izler', (mode) => {
     const theme = makeTheme(mode);
     const {palette, typography} = theme;
-    expect(registerTokens(mode).button).toBe(palette.primary.main);
+    const kasa = makeTheme(mode, registerTokens(mode)).palette;
+    expect(kasa.primary.main).toBe(registerTokens(mode).button);
+    expect(kasa.primary.main).not.toBe(kasa.success.main);
+    expect(contrastRatio(kasa.primary.dark, kasa.primary.contrastText)).toBeGreaterThanOrEqual(4.5);
     expect(palette.primary.main).toBe(mode === 'dark' ? brandColors.mint : brandColors.deepMint);
     expect(palette.primary.main).not.toBe(palette.success.main);
     expect(typography.fontFamily).toBe(FONT_BODY);

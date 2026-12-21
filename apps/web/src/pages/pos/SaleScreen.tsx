@@ -13,6 +13,7 @@ import { useMediaQuery } from '@mui/material';
 import { TerminalTools, type Tool } from './TerminalTools';
 import { SaleScanner, useMarketScan } from './SaleScanner';
 import { localize, useLanguage } from './terminalLanguage';
+import AddIcon from '@mui/icons-material/Add';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
@@ -50,7 +51,7 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
-import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
+import { ALL, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useIdleHold, useSalePackage } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -143,6 +144,7 @@ export function SaleScreen({
   const { pkg, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(initialTicket?.tableId ? () => api.delivery.menu('DINE_IN') : api.menu, terminal.id, onFatal);
 
   const narrow = useMediaQuery('(max-width:599px)');
+  const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
   const [receipt, setReceipt] = useState(false);
   const [pendingLines, setPendingLines] = useState<string[]>([]);
@@ -873,7 +875,9 @@ export function SaleScreen({
   );
 
   // ---- POS-5: ödeme ----
+  const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
   const payments = usePayments({
+    lineImage: settings.showImages === false ? undefined : lineImage,
     api,
     server: ticket.server,
     methods,
@@ -1182,7 +1186,6 @@ export function SaleScreen({
     [lines, selectedLineId],
   );
   // Adisyondaki kalem listesi `memo`lu: ona giden değerler çizimler arasında aynı kalsın.
-  const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
   const openNote = useCallback((l: ViewLine) => {
     setNoteError(null);
     setNoteLine(l);
@@ -1294,8 +1297,50 @@ export function SaleScreen({
     else setCustomerOpen(true);
   }
   const showPayment = (split = false) => (!payGate() ? undefined : held ? setWaiting(true) : split ? payments.openSplit() : payments.openScreen());
-  const activeTables = tableMode && !phone ? openTickets.filter(t => t.tableId) : [];
-  const showRail = activeTables.length > 1;
+  // An item-level minus must unambiguously address a single plain draft.
+  const subtract = useMemo(() => {
+    if (!view || view.status !== 'OPEN' || readOnly || orderBlocked || multiplier != null || multDraft ||
+        view.discount || view.discountTotal || view.promoTotal || view.paidTotal || view.pendingTotal) return;
+    const actions = new Map<string, () => void>();
+    for (const line of lines) {
+      const id = line.menuItemId;
+      if (!id || inTicket.get(id) !== line.quantity || line.pending || line.queued || !opsCtl.isDraft(line) ||
+          line.note || line.configKey || line.children?.length || line.treat || line.discount || line.promo ||
+          line.listUnitPrice != null || line.paidQuantity || line.refundedQuantity || pendingLines.includes(line.id)) continue;
+      const item = itemMap.get(id);
+      if (!item || item.openPrice || item.price !== line.unitPrice || item.kind !== 'ITEM' ||
+          item.groupIds?.length || (item.saleUnit && item.saleUnit !== 'PIECE')) continue;
+      actions.set(id, () => changeQty(line, -1));
+    }
+    return actions;
+  }, [view, readOnly, orderBlocked, multiplier, multDraft, lines, inTicket, opsCtl.isDraft, pendingLines, itemMap, changeQty]);
+
+  const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.tableId && t.id !== activeId)] : [];
+  const tabs = tableMode && (
+    <Box role="group" aria-label={tr('Açık masalar', 'Open tables')}
+      sx={{ display: 'flex', gap: 1, px: { xs: 1.5, lg: 3 }, pb: { xs: 1, lg: 2 }, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', gap: 1, flex: 1, overflowX: 'auto', scrollbarWidth: 'thin' }}>
+        {activeTables.map(t => {
+          const current = t.id === activeId;
+          const label = [t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ');
+          return (
+            <Button key={t.id} aria-current={current ? 'page' : undefined} title={label} aria-label={label}
+              disabled={ticket.busy || sending} onClick={() => { if (!current) requestLeave(() => void resume(t)); }}
+              sx={{ minHeight: 44, flexShrink: 0, px: { xs: 1.25, lg: 2 }, borderRadius: '10px', gap: 1.5, whiteSpace: 'nowrap',
+                border: '1px solid ' + (current ? ds.button : ds.line), boxShadow: current ? 'inset 0 -3px ' + ds.button : 'none',
+                bgcolor: current ? ds.surface : 'transparent', color: current ? ds.ink : ds.ink2 }}>
+              {t.tableName || ticketLabel(t)}
+              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total)}</Typography>}
+            </Button>
+          );
+        })}
+      </Box>
+      {backToFloor && <Button onClick={backToFloor} disabled={ticket.busy || sending} startIcon={<AddIcon />}
+        sx={{ bgcolor: ds.surface, color: ds.ink, border: '1px solid ' + ds.line, borderRadius: '10px', px: 1.75, minHeight: 44 }}>
+        {tr('Yeni', 'New')}
+      </Button>}
+    </Box>
+  );
   const keyState = useRef({ dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly });
   keyState.current = { dialogOpen, selectedLineId, lines, fKeys: payments.fKeys, quick: quickPay, payScreen: showPayment, changeQty, removeLine, unitOf, editKg, multiplier, commitMultiplier, clearMultiplier, setMultDraft, onFloor: backToFloor, lineActions, ticketMenu, readOnly };
   useEffect(() => {
@@ -1388,15 +1433,17 @@ export function SaleScreen({
     // Kök kapsayıcı: mutlak konumlu (ekran okuyucu) öğeler sayfayı yana genişletmesin.
     <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto auto', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
       ...(!phone && {
+        '--rail-width': { xs: '88px', lg: '112px' },
         '& > main': {
-          gridTemplateColumns: settings.layout === 'TABLET' ? 'minmax(0,1fr) min(42vw, 360px)' : 'minmax(0,1fr) clamp(310px, 31vw, 418px)',
-          gridTemplateRows: 'auto minmax(0,1fr)',
-          p: { xs: 0, md: 1, lg: 2 }, gap: { xs: 0, md: 1 },
-          ...(showRail && { '@media (min-width:1200px)': { gridTemplateColumns: 'minmax(0,1fr) 74px clamp(350px, 30vw, 418px)' } }),
+          gridTemplateColumns: [
+            wide && 'var(--rail-width)', 'minmax(0,1fr)',
+            settings.layout === 'TABLET' ? 'min(42vw, 360px)' : 'clamp(280px, 28vw, 418px)',
+          ].filter(Boolean).join(' '),
+          gridTemplateRows: wide ? 'minmax(0,1fr)' : 'auto minmax(0,1fr)',
         },
         '& > main > nav': { gridColumn: 1, gridRow: 1, minWidth: 0 },
-        '& > main > section': { gridColumn: 1, gridRow: 2, minWidth: 0 },
-        '& > main > aside': { gridColumn: showRail ? { xs: 2, lg: 3 } : 2, gridRow: '1 / 3', minWidth: 0 },
+        '& > main > section': { gridColumn: wide ? 2 : 1, gridRow: wide ? 1 : 2, minWidth: 0 },
+        '& > main > aside': { gridColumn: wide ? 3 : 2, gridRow: '1 / -1', minWidth: 0 },
       }),
       ...(phone && {
         '& button': { minHeight: 48, minWidth: 48 },
@@ -1409,6 +1456,20 @@ export function SaleScreen({
     }}>
       <PosShellContext.Provider value={shell}>
       <TopBar
+        search={
+          <CatalogSearch
+            camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={scanner.market} onScan={scan} />}
+            query={query}
+            onQuery={setQuery}
+            onSearchEnter={searchEnter}
+            searchRef={searchRef}
+            multiplier={multiplier}
+            multiplierDraft={multDraft}
+            onClearMultiplier={clearMultiplier}
+            onOpenMultiplier={() => setMultDialog(true)}
+            readOnly={readOnly}
+          />
+        }
         branchName={terminal.branchName}
         terminalName={terminal.name}
         staffName={session.staff.name}
@@ -1442,6 +1503,7 @@ export function SaleScreen({
         }}
       >
         <CategoryRail
+          vertical={wide && !phone}
           categories={nav.roots}
           favorites={hasFavorites}
           colors={colors}
@@ -1453,17 +1515,16 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
-          camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={scanner.market} onScan={scan} />}
+          tabs={tabs}
+          subtract={subtract}
+          readOnly={readOnly}
           items={visible}
           showImages={settings.showImages}
           allItems={items}
           colors={colors}
           categoryNames={categoryNames}
           query={query}
-          onQuery={setQuery}
           onAdd={addItem}
-          onSearchEnter={searchEnter}
-          searchRef={searchRef}
           inTicket={inTicket}
           loading={pkgLoading}
           error={pkgError}
@@ -1471,26 +1532,8 @@ export function SaleScreen({
           category={category}
           sub={sub}
           onSub={setSub}
-          multiplier={multiplier}
-          multiplierDraft={multDraft}
-          onClearMultiplier={clearMultiplier}
-          onOpenMultiplier={() => setMultDialog(true)}
           onDetail={openDetail}
         />
-        {showRail && <Box aria-label={tr('Açık masalar', 'Open tables')} component="div" role="group" sx={{
-          display: { xs: 'none', lg: 'flex' }, gridColumn: 2, gridRow: '1 / 3', flexDirection: 'column',
-          gap: 1, p: 0.75, mx: 0.5, overflowY: 'auto', bgcolor: ds.surface, borderRadius: '22px', border: '1px solid '+ds.line,
-        }}>
-          {activeTables.map(t => <Button key={t.id} aria-current={t.id === activeId ? 'page' : undefined}
-            title={[t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ')}
-            aria-label={[t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ')}
-            disabled={ticket.busy} onClick={() => { if (t.id !== activeId) requestLeave(() => void resume(t)); }}
-            sx={{ minHeight: 54, flexShrink: 0, minWidth: 0, p: 0.5, borderRadius: '16px', fontWeight: 700,
-              overflowWrap: 'anywhere', lineHeight: 1.2, color: t.id === activeId ? ds.buttonText : ds.ink,
-              bgcolor: t.id === activeId ? ds.button : ds.surface2, '&:hover': { bgcolor: ds.accentSoft, color: ds.ink } }}>
-            {t.tableName?.replace(/^Masa\s+/i, '') || ticketLabel(t)}
-          </Button>)}
-        </Box>}
         <TicketPanel
           orderType={tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale')}
           lineImage={settings.showImages === false ? undefined : lineImage}
@@ -1657,10 +1700,16 @@ export function SaleScreen({
 
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
-      {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 0.5, p: 0.5, pb: 'max(4px, env(safe-area-inset-bottom))', bgcolor: ds.surface }}>
-        <Button sx={{ minHeight: 48 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
-        <Button sx={{ minHeight: 48 }} variant="outlined" onClick={() => setReceipt(!receipt)}>{receipt ? tr('Ürünler', 'Products') : tr('Adisyon', 'Ticket') + ' ' + lines.length + (basket.length ? ' · ' + tr('Sepet', 'Basket') + ' ' + basket.length + ' · ' + fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0)) : '')}</Button>
-        <Button sx={{ minHeight: 48 }} variant="contained" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
+      {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
+        <Button color="inherit" sx={{ minHeight: 48, px: 1 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
+        <Button sx={{ minHeight: 52, px: 1, gap: 0.5, borderRadius: '10px', flexWrap: 'wrap', fontWeight: 700 }} variant={receipt ? 'outlined' : 'contained'} onClick={() => setReceipt(!receipt)}>
+          {receipt ? tr('Ürünler', 'Products') : <>
+            <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{view?.tableName || tr('Adisyon', 'Ticket')} · {lines.length}</Box>
+            <span>{fmtMoney(view?.total ?? 0)} →</span>
+            {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
+          </>}
+        </Button>
+        <Button sx={{ minHeight: 48, px: 1 }} variant={receipt ? 'contained' : 'outlined'} disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
       {choice &&

@@ -1,7 +1,6 @@
 /**
  * POS-5 ödeme ekranı (tam ekran). Solda kalemler (kalem bazlı seçim, kişiye
- * göre bölme) ve ödeme geçmişi; sağda Seçilen / Ödenen / Kalan / Toplam,
- * tutar, tuş takımı (0–9, 00, virgül, sil, temizle, 1/2 1/3 1/4 1/n),
+ * göre bölme), ödeme geçmişi ve adisyon özeti. Sağda tutar, tuş takımı (0–9, 00, virgül, sil, temizle, 1/2 1/3 1/4 1/n),
  * bahşiş ve yöntemler (≤ 4 doğrudan, fazlası "Diğer ödemeler").
  *
  * Dokunuş ölçütleri: 1/2 bölme = Ödeme al → 1/2 → Nakit → Enter (4);
@@ -11,13 +10,15 @@
  */
 import { RegisterTextField } from '../RegisterTextField';
 import { PaidOpenWarning } from '../PaidOpenWarning';
+import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
-import { FONT_DISPLAY, registerActions } from '../../../design/tokens';
+import { FONT_DISPLAY, registerActions, registerTokens } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isEditableTarget } from '../useBarcode';
@@ -52,7 +53,10 @@ import {
 } from './paymentModel';
 import { SplitPanel } from './SplitPanel';
 
+const displayColors = registerTokens('dark');
+
 export interface PaymentScreenProps {
+  lineImage?(id: string): string | null | undefined;
   open: boolean;
   startSplit?: boolean;
   ticket: Ticket | null;
@@ -300,8 +304,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const methodButton = (s: MethodState, i: number) => {
     const key = keyOf(p.fKeys, s.method);
     const primary = i === 0;
-    const tint = s.method.kind === 'CASH' ? registerActions.cash : s.method.kind === 'CARD' ? registerActions.card : undefined;
-    const fill = tint ?? (primary ? ds.button : undefined);
+    const icon = s.method.kind === 'CASH' ? <PaymentsOutlinedIcon /> : s.method.kind === 'CARD' ? <CreditCardOutlinedIcon /> : undefined;
     return (
       <Button
         key={s.method.id}
@@ -312,11 +315,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
         aria-label={`${s.method.name} ile öde`}
         aria-keyshortcuts={[primary ? 'Enter' : null, key].filter(Boolean).join(' ') || undefined}
         title={s.disabled ?? undefined}
+        startIcon={icon}
         sx={{
-          minHeight: 52, px: 1, overflowWrap: 'anywhere', borderRadius: '4px', fontSize: 15, fontWeight: 700, justifyContent: 'space-between', borderColor: ds.line2,
-          ...(fill && { '&:enabled': { bgcolor: fill, color: tint ? registerActions.ink : ds.buttonText, borderColor: fill, '&:hover': { filter: 'brightness(0.94)' } } }),
+          minHeight: 'clamp(52px, 7vh, 68px)', px: 1, overflowWrap: 'anywhere', borderRadius: '11px',
+          fontSize: { xs: 15, lg: 18 }, fontWeight: 700, borderColor: ds.line2, lineHeight: 1.2,
+          '& .MuiButton-endIcon': { display: { xs: 'none', lg: 'flex' } },
+          '& .MuiButton-startIcon > svg': { fontSize: 24 },
         }}
-        endIcon={key || primary ? <Kbd sx={fill ? { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 } : undefined}>{key ?? 'Enter'}</Kbd> : undefined}
+        endIcon={key || primary ? <Kbd sx={{ bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>{key ?? 'Enter'}</Kbd> : undefined}
       >
         {s.method.name}
       </Button>
@@ -325,14 +331,38 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const sel = selection.size ? selectionTotal(lines, selection) : 0;
   const shown = selection.size ? sel : typed ?? (split ? split.share : null);
+  const panel = {
+    minWidth: 0, minHeight: 0, overflow: 'auto', bgcolor: ds.surface,
+    border: `1px solid ${ds.line}`, borderRadius: { xs: '16px', lg: '20px' },
+    p: { xs: 1.5, md: 2.25, lg: 'clamp(18px, 2vw, 32px)' },
+    '@media (max-height: 820px)': { p: 1.5 },
+  };
+  const heading = { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 22, lg: 28 }, letterSpacing: '-0.03em', lineHeight: 1.2 };
+  const summary = (
+    <Box component="dl" aria-label="Ödeme özeti" sx={{
+      m: 0, pt: 1, display: 'grid', gap: 0.75,
+      gridTemplateColumns: narrow && !showDetails ? 'repeat(2,minmax(0,1fr))' : 'minmax(0,1fr)',
+      '& > div': { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 0.5, minWidth: 0, color: ds.ink2, fontSize: narrow ? 13 : 15 },
+      '& dd': { m: 0, fontWeight: 650, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
+      '& > div:last-child': narrow && !showDetails ? { color: ds.ink, fontWeight: 700 } : {
+        pt: 1, mt: 0.5, borderTop: `1px dashed ${ds.line2}`, color: ds.ink, fontSize: 19, fontWeight: 700,
+        '& dd': { ...displayNumberSx, fontSize: { xs: 25, lg: 34 } },
+      },
+    }}>
+      <div><dt>{narrow ? 'Toplam' : 'Adisyon toplamı'}</dt><dd aria-label="Toplam tutar">{fmtMoney(a.total)}</dd></div>
+      <div><dt>Ödenen</dt><dd aria-label="Ödenen">{fmtMoney(a.paid)}</dd></div>
+      <div><dt>Seçilen</dt><dd aria-label="Seçilen">{fmtMoney(sel)}</dd></div>
+      <div><dt>Kalan</dt><dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>{fmtMoney(a.remaining)}</dd></div>
+    </Box>
+  );
   return (
     <Dialog open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
-      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: 2, minHeight: 60, '@media (max-height: 480px)': { minHeight: 46 }, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: { xs: 1.5, md: '3vw' }, flexShrink: 0, minHeight: 'clamp(56px, 8vh, 72px)', '@media (max-height: 480px)': { minHeight: 46 }, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, sm: 20 }, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
         </Typography>
         {a.pending > 0 && p.onPending && (
-          <Chip color="warning" variant="outlined" label={`Bekleyen ${fmtMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '4px', fontWeight: 700 }} />
+          <Chip color="warning" variant="outlined" label={`Bekleyen ${fmtMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '11px', fontWeight: 700 }} />
         )}
         {!p.online && <Typography role="status" variant="body2" sx={{ color: ds.warn, flexBasis: { xs: '100%', sm: 'auto' }, order: { xs: 1, sm: 0 } }}>Bağlantı yok: işlem yeniden denenecek</Typography>}
         <Button onClick={p.onClose} startIcon={<CloseIcon />} aria-keyshortcuts="Escape" sx={{ minHeight: 44 }}>
@@ -361,15 +391,32 @@ export function PaymentScreen(p: PaymentScreenProps) {
             flex: 1,
             minHeight: 0,
             display: 'grid',
-            gridTemplateColumns: narrow ? 'minmax(0,1fr)' : { xs: 'minmax(0,1fr) minmax(0,1fr)', lg: 'minmax(0,1.1fr) minmax(0,1fr)' },
+            width: { xs: '96%', lg: '94%' }, maxWidth: 1200, mx: 'auto',
+            my: { xs: 1, md: 'clamp(14px, 2.5vh, 30px)' }, gap: { xs: 1, md: 2, lg: '22px' },
+            gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,43fr) minmax(0,57fr)',
             gridTemplateRows: 'minmax(0,1fr)',
             overflow: 'hidden',
           }}
         >
           {/* Sol: kalemler ve geçmiş */}
-          <Box sx={{ minHeight: 0, display: narrow && !showDetails ? 'none' : 'grid', gridTemplateRows: 'minmax(142px,3fr) minmax(76px,2fr)', overflow: 'auto', borderRight: `1px solid ${ds.line}` }}>
-            <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: ds.surface }}>
+          <Box sx={{
+            ...panel, display: narrow && !showDetails ? 'none' : 'grid',
+            gridTemplateRows: t.payments.length ? 'auto minmax(220px,3fr) minmax(126px,2fr) auto' : 'auto minmax(220px,1fr) auto',
+          }}>
+            <Box>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Typography component="h2" sx={{ ...heading, flex: 1, overflowWrap: 'anywhere' }}>
+                  {t.tableName || `Adisyon #${t.number}`}
+                </Typography>
+                {t.status === 'OPEN' && <Chip label="Açık" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />}
+              </Stack>
+              <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.75, overflowWrap: 'anywhere' }}>
+                {[t.tableName && `Adisyon #${t.number}`, `${lines.length} kalem`, t.guestCount && `${t.guestCount} kişi`, t.waiterName || t.openedByName].filter(Boolean).join(' · ')}
+              </Typography>
+            </Box>
+            <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
               <SplitPanel
+                lineImage={p.lineImage}
                 lines={lines}
                 selection={selection}
                 onToggle={toggle}
@@ -395,48 +442,23 @@ export function PaymentScreen(p: PaymentScreenProps) {
               />
               <TicketAdjustments t={t} />
             </Box>
-            <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>
-              <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
-                Ödeme geçmişi
-              </Typography>
-              <PaymentHistory payments={t.payments} editable={t.status === 'OPEN'} onVoid={p.onVoid} onEdit={p.onEdit} onWait={p.onWait} />
-            </Box>
+            {t.payments.length > 0 && (
+              <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>
+                <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
+                  Ödeme geçmişi
+                </Typography>
+                <PaymentHistory payments={t.payments} editable={t.status === 'OPEN'} onVoid={p.onVoid} onEdit={p.onEdit} onWait={p.onWait} />
+              </Box>
+            )}
+            {(!narrow || showDetails) && summary}
           </Box>
 
-          {/* Sağ: özet, tutar, tuş takımı, yöntemler */}
-          <Box sx={{ display: showDetails ? 'none' : 'block', minHeight: 0, overflow: 'auto', px: { xs: 1, md: 2 }, scrollPaddingBlock: '116px 140px' }}>
-            <Stack spacing={1.5} sx={{ maxWidth: 560, mx: 'auto', '@media (max-height: 480px)': { '& > :not(style) ~ :not(style)': { mt: 0.5 } } }}>
+          {/* Ödeme yöntemleri doğrudan tahsilat başlatabilir. Tutar girişinden sonra göster. */}
+          <Box sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
+            <Stack useFlexGap sx={{ gap: 'clamp(10px, 1.7vh, 18px)', minHeight: '100%', '@media (max-height: 820px)': { gap: 1 } }}>
+              {!narrow && <Typography component="h2" sx={heading}>Ödeme al</Typography>}
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
-              <Box component="dl" aria-label="Ödeme özeti" sx={{
-                m: 0, position: 'sticky', top: 0, zIndex: 2, bgcolor: ds.surface, display: 'grid',
-                gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(4, minmax(0,1fr))' },
-                borderBlock: `1px solid ${ds.line}`,
-                '& > div': { py: 0.75, px: 1, minWidth: 0 },
-                '& > div + div': { borderInlineStart: `1px solid ${ds.line}` },
-                '& > div:nth-of-type(3)': { borderInlineStartWidth: { xs: 0, sm: 1 } },
-                '& > div:nth-of-type(n+3)': { borderTop: { xs: `1px solid ${ds.line}`, sm: 0 } },
-                '& dt': { fontSize: 12, color: ds.ink2 },
-                '& dd': { m: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
-              }}>
-                <div>
-                  <dt>Seçilen</dt>
-                  <dd aria-label="Seçilen">{fmtMoney(sel)}</dd>
-                </div>
-                <div>
-                  <dt>Ödenen</dt>
-                  <dd aria-label="Ödenen">{fmtMoney(a.paid)}</dd>
-                </div>
-                <div>
-                  <dt>Kalan</dt>
-                  <dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>
-                    {fmtMoney(a.remaining)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Toplam</dt>
-                  <dd aria-label="Toplam tutar">{fmtMoney(a.total)}</dd>
-                </div>
-              </Box>
+              {narrow && !showDetails && summary}
               {((a.pending > 0 && !p.onPending) || a.tip > 0) && (
                 <Typography variant="body2" color="text.secondary">
                   {a.pending > 0 && !p.onPending ? `Terminalde bekleyen ${fmtMoney(a.pending)}` : ''}
@@ -471,24 +493,28 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 </Box>
               ) : (
                 <>
-                  <Box sx={{ p: 1.5, '@media (max-height: 480px)': { py: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }, bgcolor: ds.surface, borderBottom: `2px solid ${over || invalid ? ds.crit : ds.accent}` }}>
-                    <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
+                  <Box sx={{
+                    px: { xs: 1.75, md: 2.75 }, py: 'clamp(12px, 2vh, 20px)', borderRadius: '14px',
+                    '@media (min-height: 680px)': { position: 'sticky', top: 0, zIndex: 1 },
+                    bgcolor: registerActions.panel, border: `1px solid ${over || invalid ? displayColors.crit : displayColors.line}`,
+                  }}>
+                    <Typography variant="body2" sx={{ color: displayColors.ink2, fontWeight: 550, mb: 0.75 }}>
                       {group ? group.label : selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
                     </Typography>
                     <Typography
                       aria-label="Ödenecek tutar"
                       aria-live="polite"
-                      sx={{ ...displayNumberSx, fontSize: { xs: 36, md: 44 }, '@media (max-height: 820px)': { fontSize: 36 }, '@media (max-height: 480px)': { fontSize: 29 }, overflowWrap: 'anywhere', lineHeight: 1.1, color: ds.ink, bgcolor: fresh ? ds.accentSoft : 'transparent', display: 'inline-block', px: 0.5 }}
+                      sx={{ ...displayNumberSx, fontSize: { xs: 36, lg: 48 }, '@media (max-height: 820px)': { fontSize: 36 }, '@media (max-height: 480px)': { fontSize: 29 }, overflowWrap: 'anywhere', lineHeight: 1.1, color: fresh || !text ? registerActions.payment : displayColors.ink, display: 'inline-block' }}
                     >
                       {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
                     </Typography>
                     {!over && !invalid && intent.amount > 0 && intent.amount < a.remaining && (
-                      <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.5 }} aria-live="polite">
+                      <Typography variant="body2" sx={{ color: registerActions.payment, mt: 0.5 }} aria-live="polite">
                         Bu ödemeden sonra kalan {fmtMoney(a.remaining - intent.amount)}
                       </Typography>
                     )}
                     {(over || invalid) && (
-                      <Typography role="alert" sx={{ color: ds.crit, fontWeight: 600 }}>
+                      <Typography role="alert" sx={{ color: displayColors.crit, fontWeight: 600 }}>
                         {invalid ? 'Tutar geçersiz.' : `Tutar kalandan fazla olamaz (kalan ${fmtMoney(a.remaining)}).`}
                       </Typography>
                     )}
@@ -513,7 +539,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                         Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
                       </Typography>
                       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
-                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={tip === 0 ? 'primary' : 'default'} variant={tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '4px' }} />
+                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={tip === 0 ? 'primary' : 'default'} variant={tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '11px' }} />
                         {p.settings.tipPresets.map((pct) => (
                           <Chip
                             key={pct}
@@ -521,7 +547,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                             onClick={() => { setTipPct(pct); setTipText(''); }}
                             color={tipPct === pct ? 'primary' : 'default'}
                             variant={tipPct === pct ? 'filled' : 'outlined'}
-                            sx={{ minHeight: 44, borderRadius: '4px' }}
+                            sx={{ minHeight: 44, borderRadius: '11px' }}
                             aria-label={`Yüzde ${pct} bahşiş`}
                           />
                         ))}
@@ -545,11 +571,15 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
 
                   {p.methods.length ? (
-                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{ position: 'sticky', bottom: 0, bgcolor: ds.bg, zIndex: 1, py: 1, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1 }}>
+                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{
+                      position: 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
+                      display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
+                      '@media (max-height: 540px)': { position: 'static' },
+                    }}>
                       {direct.map((s, i) => methodButton(s, i))}
                       {more.length > 0 && (
                         <>
-                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 52, px: 1, borderRadius: '4px', fontWeight: 700, borderColor: ds.line2 }}>
+                          <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 52, px: 1, borderRadius: '11px', fontWeight: 700, borderColor: ds.line2 }}>
                             Diğer ödemeler
                           </Button>
                           <Menu anchorEl={moreEl} open={!!moreEl} onClose={() => setMoreEl(null)}>
