@@ -7168,6 +7168,10 @@ model SupportTicket {
   lastSupportReplyAt    DateTime? @map("last_support_reply_at")
   closedAt              DateTime? @map("closed_at")
   closedBySupport       Boolean   @default(false) @map("closed_by_support")
+  /// Destek ekibinin ilk yanıtı (yanıt süresi göstergesi).
+  firstSupportReplyAt   DateTime? @map("first_support_reply_at")
+  /// Açan kişi iptal ettiyse (durum CANCELLED).
+  cancelledAt           DateTime? @map("cancelled_at")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
 
@@ -12063,4 +12067,94 @@ model PosAccountingTransfer {
   @@index([accountId, branchId, status])
   @@index([accountId, branchId, updatedAt])
   @@map("pos_accounting_transfers")
+}
+
+/// Genel merkez ile şube arasındaki yazışma dizisi. Bir yanı genel merkez
+/// (hesap ya da işletme kapsamlı yönetici), öbür yanı şube.
+model HqConversation {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  number            Int
+  subject           String
+  /// GENERAL, OPERATIONS, STOCK, STAFF, FINANCE, TECHNICAL
+  category          String    @default("GENERAL")
+  /// NORMAL ya da URGENT
+  priority          String    @default("NORMAL")
+  /// OPEN ya da CLOSED
+  status            String    @default("OPEN")
+  /// Yazışmayı açan yan: HQ ya da BRANCH
+  startedBy         String    @map("started_by")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String    @map("created_by_name")
+  /// Aynı konu birden çok şubeye birlikte açıldıysa ortak kimlik.
+  groupId           String?   @map("group_id") @db.Uuid
+  /// Karşı yandan yanıt beklenen son zaman (isteğe bağlı).
+  replyDueAt        DateTime? @map("reply_due_at")
+  messageCount      Int       @default(0) @map("message_count")
+  lastMessageAt     DateTime  @default(now()) @map("last_message_at")
+  lastMessageSide   String    @map("last_message_side")
+  hqReadAt          DateTime? @map("hq_read_at")
+  hqReadByName      String?   @map("hq_read_by_name")
+  branchReadAt      DateTime? @map("branch_read_at")
+  branchReadByName  String?   @map("branch_read_by_name")
+  taskId            String?   @map("task_id") @db.Uuid
+  supportTicketId   String?   @map("support_ticket_id") @db.Uuid
+  closedAt          DateTime? @map("closed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, number])
+  @@unique([accountId, id])
+  @@index([accountId, branchId, lastMessageAt])
+  @@map("hq_conversations")
+}
+
+/// Yazışmadaki tek mesaj; isteğe bağlı tek dosya eki.
+model HqMessage {
+  id                 String   @id @default(uuid()) @db.Uuid
+  accountId          String   @map("account_id") @db.Uuid
+  conversationId     String   @map("conversation_id") @db.Uuid
+  /// HQ ya da BRANCH
+  side               String
+  authorMembershipId String?  @map("author_membership_id") @db.Uuid
+  authorName         String   @map("author_name")
+  body               String
+  fileKey            String?  @map("file_key")
+  fileName           String?  @map("file_name")
+  fileMime           String?  @map("file_mime")
+  fileSize           Int?     @map("file_size")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([conversationId, createdAt])
+  @@map("hq_messages")
+}
+
+/// Panelden ürün ekibine gönderilen öneri ya da geri bildirim. Platform
+/// panelinde durum ve ekip notu verilir; gönderen kişi panelde izler.
+model ProductFeedback {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id") @db.Uuid
+  /// IDEA, BUG, PRAISE, OTHER
+  kind                  String
+  title                 String
+  body                  String
+  /// Gönderildiği sayfa
+  page                  String?
+  /// 1-5 memnuniyet puanı (isteğe bağlı)
+  rating                Int?
+  /// NEW, REVIEWING, PLANNED, DONE, DECLINED
+  status                String    @default("NEW")
+  teamNote              String?   @map("team_note")
+  teamNoteAt            DateTime? @map("team_note_at")
+  createdByUserId       String?   @map("created_by_user_id") @db.Uuid
+  createdByMembershipId String?   @map("created_by_membership_id") @db.Uuid
+  createdByName         String    @map("created_by_name")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@map("product_feedback")
 }
