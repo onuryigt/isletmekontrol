@@ -10845,7 +10845,10 @@ model ProductionWorkOrderStep {
   status         String    @default("PENDING")
   startedAt      DateTime? @map("started_at")
   finishedAt     DateTime? @map("finished_at")
+  /// Çalışılan süre: başlangıç–bitiş aralığından iş emrinin durduğu süre düşülmüş.
   actualMinutes  Int?      @map("actual_minutes")
+  /// Adım sürerken iş emrinin durduğu süre (dakika).
+  pausedMinutes  Int?      @map("paused_minutes")
   byName         String?   @map("by_name")
   note           String?
 

@@ -52,6 +52,7 @@ import {
   stepActions,
   stepMinutes,
   StepStatus,
+  workedMinutes,
   unitCostOf,
   WORK_ORDER_STATUSES,
   WorkOrderAction,
@@ -230,12 +231,18 @@ export class ProductionOrdersService {
       lineIds.length ? tx.productionLine.findMany({ where: { id: { in: lineIds } }, select: { id: true, name: true } }) : [],
     ]);
     const steps = rows.length
-      ? await tx.productionWorkOrderStep.findMany({ where: { workOrderId: { in: rows.map((r) => r.id) } }, select: { workOrderId: true, stepNo: true, name: true, status: true }, orderBy: { stepNo: 'asc' } })
+      ? await tx.productionWorkOrderStep.findMany({ where: { workOrderId: { in: rows.map((r) => r.id) } }, select: { workOrderId: true, stepNo: true, name: true, status: true, plannedMinutes: true, actualMinutes: true }, orderBy: { stepNo: 'asc' } })
       : [];
-    const stepsOf = new Map<string, { total: number; closed: number; current: string | null }>();
+    const stepsOf = new Map<string, { total: number; closed: number; current: string | null; plannedMinutes: number; actualMinutes: number; diffMinutes: number | null }>();
     for (const st of steps) {
-      const cur = stepsOf.get(st.workOrderId) ?? { total: 0, closed: 0, current: null };
+      const cur = stepsOf.get(st.workOrderId) ?? { total: 0, closed: 0, current: null, plannedMinutes: 0, actualMinutes: 0, diffMinutes: null };
       cur.total++;
+      // Fark yalnız biten adımlardan: plan ile gerçek aynı adımlarda karşılaştırılır.
+      if (st.status === 'DONE' && st.actualMinutes !== null) {
+        cur.plannedMinutes += st.plannedMinutes;
+        cur.actualMinutes += st.actualMinutes;
+        cur.diffMinutes = cur.actualMinutes - cur.plannedMinutes;
+      }
       if (st.status === 'DONE' || st.status === 'SKIPPED') cur.closed++;
       else if (!cur.current || st.status === 'IN_PROGRESS') cur.current = st.status === 'IN_PROGRESS' ? st.name : (cur.current ?? st.name);
       stepsOf.set(st.workOrderId, cur);
@@ -336,6 +343,9 @@ export class ProductionOrdersService {
         { header: 'Malzeme deposu', value: (v) => v.sourceWarehouse.name },
         { header: 'Ürün deposu', value: (v) => (v.outputBranch ? `${v.outputWarehouse.name} (${v.outputBranch.name})` : v.outputWarehouse.name) },
         { header: 'Adım', value: (v) => (v.steps ? `${v.steps.closed}/${v.steps.total}` : '') },
+        { header: 'Biten adım planlanan (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.plannedMinutes : '') },
+        { header: 'Biten adım gerçek (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.actualMinutes : '') },
+        { header: 'Süre farkı (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.diffMinutes : '') },
         { header: 'Toplam maliyet (TL)', value: (v) => tl(v.totalCost) },
         { header: 'Birim maliyet (TL)', value: (v) => tl(v.unitCost) },
         { header: 'Maliyet eksik', value: (v) => (v.costIncomplete ? 'Evet' : '') },
@@ -391,7 +401,18 @@ export class ProductionOrdersService {
         name: st.name,
         line: st.lineId ? { id: st.lineId, name: stepLineName.get(st.lineId) ?? '' } : null,
         plannedMinutes: st.plannedMinutes,
-        actualMinutes: st.actualMinutes,
+        ...(() => {
+          // Süren adımda çalışılan süre o ana kadar hesaplanır.
+          const live = st.status === 'IN_PROGRESS' && st.startedAt ? workedMinutes(st.startedAt, new Date(), events) : null;
+          const actual = live ? live.worked : st.actualMinutes;
+          return {
+            actualMinutes: actual,
+            pausedMinutes: live ? live.paused : st.pausedMinutes,
+            /** Gerçek − planlanan (dakika); artı gecikme. Atlanan ya da başlamamış adımda null. */
+            diffMinutes: actual === null || st.status === 'SKIPPED' || st.status === 'PENDING' ? null : actual - st.plannedMinutes,
+            live: !!live,
+          };
+        })(),
         status: st.status as StepStatus,
         statusLabel: STEP_STATUSES[st.status as StepStatus] ?? st.status,
         startedAt: st.startedAt?.toISOString() ?? null,
@@ -613,13 +634,16 @@ export class ProductionOrdersService {
       }
       const name = await actorName(tx, access);
       const now = new Date();
+      // Gerçek süre: adım sürerken iş emrinin durduğu aralıklar (STOP → START) düşülür.
+      const timing = st.startedAt ? workedMinutes(st.startedAt, now, await tx.productionWorkOrderEvent.findMany({ where: { workOrderId: id, type: { in: ['STOP', 'START'] }, at: { gte: st.startedAt } }, select: { type: true, at: true } })) : null;
       const data: Prisma.ProductionWorkOrderStepUpdateInput =
         action === 'start'
           ? { status: 'IN_PROGRESS', startedAt: now, byName: name, ...(note ? { note } : {}) }
           : {
               status: action === 'done' ? 'DONE' : 'SKIPPED',
               finishedAt: now,
-              actualMinutes: st.startedAt ? Math.max(0, Math.round((now.getTime() - st.startedAt.getTime()) / 60_000)) : action === 'done' ? 0 : null,
+              actualMinutes: timing ? timing.worked : action === 'done' ? 0 : null,
+              pausedMinutes: timing ? timing.paused : null,
               byName: name,
               ...(note ? { note } : {}),
             };
