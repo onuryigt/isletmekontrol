@@ -1,6 +1,6 @@
 import { CacheProvider } from '@emotion/react';
 import createCache from '@emotion/cache';
-import { ThemeProvider, type Theme } from '@mui/material/styles';
+import { createTheme, ThemeProvider, type Theme } from '@mui/material/styles';
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { type Dictionary, directionOf, isPanelLanguage, LANGUAGE_LOCALES, PANEL_LANGUAGES, type PanelLanguage } from './languages';
@@ -153,7 +153,8 @@ export function LanguageDirection({ children }: { children: ReactNode }) {
     html.dir = dir;
     return () => { html.lang = before.lang || 'tr'; html.dir = before.dir || 'ltr'; };
   }, [language, dir]);
-  const withDirection = useCallback((outer: Theme) => ({ ...outer, direction: dir }), [dir]);
+  // Üstte tema yoksa (giriş ekranı testleri gibi) varsayılan tema temel alınır.
+  const withDirection = useCallback((outer: Theme) => ({ ...(outer?.breakpoints ? outer : createTheme()), direction: dir }), [dir]);
   // Dil değişince alt ağaç yeniden kurulur: çizimde global `t()` kullanan her
   // bileşen (sayfa gövdeleri dahil) yeni dille çizilsin. Dil seyrek değişir.
   const body = <Fragment key={language}>{children}</Fragment>;

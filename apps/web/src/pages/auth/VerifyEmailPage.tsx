@@ -6,13 +6,14 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { errorText, Loading } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 /**
  * E-postadaki doğrulama bağlantısı. Anahtar adresin # kısmında gelir;
  * giriş gerekmez, bağlantının kendisi e-postanın sahibi olunduğunu gösterir.
  */
 export function VerifyEmailPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { api, token: signedIn, refreshMe } = useSession();
   const location = useLocation();
   const linkToken = decodeURIComponent(location.hash.replace(/^#/, ''));
@@ -48,7 +49,7 @@ export function VerifyEmailPage() {
     <AuthShell title={t('E-posta doğrulama')}>
       {verify.isSuccess ? (
         <Alert severity="success" sx={{ mb: 2 }}>
-          {verify.data.email}{' '}{t('adresi doğrulandı.')}
+          {t('{email} adresi doğrulandı.', { email: verify.data.email })}
         </Alert>
       ) : verify.isError ? (
         <Alert severity="error" sx={{ mb: 2 }}>

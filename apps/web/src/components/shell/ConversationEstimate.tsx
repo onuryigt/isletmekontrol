@@ -17,7 +17,7 @@ export function ConversationEstimate() {
   const count = estimateConversations(data.balance.balance, data.me.used, data.me.limit, conversations.items.map((row) => row.creditsUsed));
   return <Alert severity="info" sx={{ mb: 2 }}>
     {count === null ? t('Konuşma tahmini için henüz kredili görüşme yok.') :
-      t('Tahmini konuşma sayısı ') + count.toLocaleString('tr-TR') + t(' · Son kredili görüşmelerinizin ortalamasına ve kalan kullanım hakkınıza göre.')}
+      t('Tahmini konuşma sayısı {n} · Son kredili görüşmelerinizin ortalamasına ve kalan kullanım hakkınıza göre.', { n: count.toLocaleString('tr-TR') })}
     {' '}{t('Hazır sorular ücretsizdir.')}
   </Alert>;
 }

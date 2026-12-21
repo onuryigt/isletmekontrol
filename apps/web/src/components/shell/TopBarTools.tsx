@@ -59,7 +59,7 @@ export function SearchButton({ compact }: { compact?: boolean }) {
     >
       {'Ara'}
       <Box component="kbd" sx={{ ml: 'auto', pl: 2, fontFamily: 'inherit', fontSize: 11.5, color: 'text.secondary' }}>
-        {modKey()}{' '}{translate('K')}
+        {`${modKey()} K`}
       </Box>
     </Button>
   );
@@ -81,7 +81,7 @@ export function HelpMenuButton({ access, bubbleHidden, onShowBubble, groups }: {
   const progress = useGuideProgress(!!access).data;
   const visible = new Set(toursFor(access).map((t) => t.key));
   const unfinished = progress?.items.filter((p) => visible.has(p.guideKey) && p.status === 'STARTED').length ?? 0;
-  const hint = unfinished ? unfinished + (translate(' yarım kalan rehber')) : (translate('Turlar ve kurulum adımları'));
+  const hint = unfinished ? translate('{n} yarım kalan rehber', { n: unfinished }) : (translate('Turlar ve kurulum adımları'));
   const tour = pageTourFor(access, pathname, groups);
   const go = (to: string) => {
     setAnchor(null);

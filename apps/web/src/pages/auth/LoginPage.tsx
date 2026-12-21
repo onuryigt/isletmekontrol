@@ -6,9 +6,10 @@ import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { adminPath, isStaffSite, STAFF_ADMIN_BASE } from '../../lib/staffSite';
 import { AuthShell } from './AuthShell';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 export function LoginPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { login } = useSession();
   const location = useLocation();
   const navigate = useNavigate();

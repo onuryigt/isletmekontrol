@@ -1,5 +1,4 @@
-
-import { t as translate } from '../../i18n';/**
+/**
  * Ortak dışa aktarma (51. aşama, docs/ortak-desenler.md): ekrandaki tabloyu
  * Excel (.xlsx), CSV ya da yazdırılabilir sayfa (PDF olarak kaydet) olarak
  * verir. Ek kütüphane yok: .xlsx küçük bir ZIP içindeki XML dosyalarıdır
@@ -9,6 +8,8 @@ import { t as translate } from '../../i18n';/**
  * Formül yazılmaz: "=" ile başlayan metin Excel'de formül olarak çalışmaz,
  * CSV'de başına tek tırnak eklenir (CSV enjeksiyonu).
  */
+import { t as translate } from '../../i18n';
+
 export type ExportCell = string | number | null | undefined;
 
 export interface ExportColumn<T> {
@@ -231,7 +232,7 @@ export function printHtml(t: ExportTable, printedAt = new Date()): string {
     '<style>body{font:12px system-ui,sans-serif;margin:24px}h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:GrayText}' +
     'table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid;border-color:ButtonBorder;padding:4px 6px;text-align:left}' +
     'th{font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}@page{margin:12mm}</style></head><body>' +
-    translate('<h1>{esc}</h1><p>{v}{length} satır · {esc2}</p>', { esc: esc(t.title), v: t.subtitle ? `${esc(t.subtitle)} · ` : '', length: t.rows.length, esc2: esc(when) }) +
+    `<h1>${esc(t.title)}</h1><p>${t.subtitle ? `${esc(t.subtitle)} · ` : ''}${translate('{n} satır', { n: t.rows.length })} · ${esc(when)}</p>` +
     `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`
   );
 }

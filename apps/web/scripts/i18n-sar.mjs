@@ -123,7 +123,7 @@ function addImport(path, text, names) {
   const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const imports = sf.statements.filter(ts.isImportDeclaration);
   const at = imports.length ? imports[imports.length - 1].end : 0;
-  return text.slice(0, at) + `\nimport { ${names.sort().join(', ')} } from '${spec}';` + text.slice(at);
+  return at ? text.slice(0, at) + `\nimport { ${names.sort().join(', ')} } from '${spec}';` + text.slice(at) : `import { ${names.sort().join(', ')} } from '${spec}';\n` + text;
 }
 
 let total = 0;

@@ -10,7 +10,7 @@ import { formFromProfile, profileFormError, profilePatch, type ProfileForm } fro
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 /**
  * Davet bağlantısı: /davet#<jeton>. Jeton adres çubuğunun # kısmında durur,
@@ -23,6 +23,7 @@ export function readInviteToken(hash: string, search: string): string {
 }
 
 export function AcceptInvitePage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const location = useLocation();
   const navigate = useNavigate();
   const { api, token: session, user, login, logout, adoptToken, refreshMe, selectAccount } = useSession();
@@ -126,7 +127,7 @@ export function AcceptInvitePage() {
   const p = preview.data;
   const intro = (
     <Typography color="text.secondary" sx={{ mb: 2 }}>
-      <strong>{p.accountName}</strong>{' '}{t('sizi')}{' '}<strong>{p.roleName}</strong>{' '}{t('olarak ekibine davet etti. Davet')}{' '}<strong>{p.email}</strong>{' '}{t('adresine gönderildi.')}
+      {t('{hesap} sizi {rol} olarak ekibine davet etti. Davet {email} adresine gönderildi.', { hesap: p.accountName, rol: p.roleName, email: p.email })}
     </Typography>
   );
 
@@ -147,7 +148,7 @@ export function AcceptInvitePage() {
         ) : (
           <Stack spacing={2}>
             <Alert severity="warning">
-              {t('Şu an')}{' '}{user.email}{' '}{t('ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.')}
+              {t('Şu an {email} ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.', { email: user.email })}
             </Alert>
             <Button variant="outlined" onClick={logout}>
               {t('Çıkış yap ve devam et')}

@@ -62,7 +62,7 @@ export function ShiftAlternatives({ title, people, onPick }: { title: string; pe
       </Typography>
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
         {people.map((p) => {
-          const week = p.weekMinutes ? `bu hafta ${hoursText(p.weekMinutes)}` : t('bu hafta vardiyası yok');
+          const week = p.weekMinutes ? t('bu hafta {saat}', { saat: hoursText(p.weekMinutes) }) : t('bu hafta vardiyası yok');
           const note = p.warnings.length ? t('{length} uyarı', { length: p.warnings.length }) : null;
           return (
             <Chip

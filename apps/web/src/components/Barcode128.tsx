@@ -20,7 +20,7 @@ export function Barcode128({ value, height = 64, label }: { value: string; heigh
     return i % 2 === 0 ? [<rect key={i} x={at} y={0} width={w} height={height} />] : [];
   });
   return <Box sx={{ bgcolor: '#fff', color: '#000', borderRadius: 1, p: 1, textAlign: 'center' }}>
-    <svg role="img" aria-label={label ?? t('Code 128 barkodu: ') + value} viewBox={`0 0 ${total} ${height}`} width="100%" height={height}
+    <svg role="img" aria-label={label ?? t('Code 128 barkodu: {value}', { value })} viewBox={`0 0 ${total} ${height}`} width="100%" height={height}
       preserveAspectRatio="none" shapeRendering="crispEdges" fill="currentColor">
       {bars}
     </svg>

@@ -5,7 +5,7 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { errorText } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 /**
  * E-posta değişikliği onayı (54. aşama). Anahtar adresin # kısmında gelir
@@ -14,6 +14,7 @@ import { t } from '../../i18n';
  * yapmasın.
  */
 export function EmailChangeConfirmPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { api, token: signedIn, refreshMe } = useSession();
   const qc = useQueryClient();
   const location = useLocation();
@@ -48,7 +49,7 @@ export function EmailChangeConfirmPage() {
     <AuthShell title={t('E-posta değişikliği')}>
       {confirm.isSuccess ? (
         <Alert severity="success" sx={{ mb: 2 }}>
-          {t('E-posta adresiniz')}{' '}{confirm.data.email}{' '}{t('olarak değişti. Bundan sonra bu adresle giriş yapın.')}
+          {t('E-posta adresiniz {email} olarak değişti. Bundan sonra bu adresle giriş yapın.', { email: confirm.data.email })}
         </Alert>
       ) : (
         <>

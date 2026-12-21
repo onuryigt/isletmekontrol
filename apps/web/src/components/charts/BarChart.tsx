@@ -66,7 +66,7 @@ export function BarChart({ title, points, axis, total }: { title: string; points
           {title}
           {total && (
             <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1 }}>
-              {t('· Toplam')}{' '}{total}
+              {t('· Toplam {total}', { total })}
             </Box>
           )}
         </Typography>

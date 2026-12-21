@@ -109,7 +109,7 @@ export function LiveScoreCard({ live, passPct }: { live: LiveScore; passPct: num
           </Typography>
           <Typography sx={{ fontSize: 28, fontWeight: 600, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{pctText(live.pct)}</Typography>
           <Typography variant="caption" color="text.secondary">
-            {live.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / {live.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}{translate('puan · geçme eşiği %')}{passPct}
+            {translate('{alinan} / {olasi} puan · geçme eşiği %{esik}', { alinan: live.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 }), olasi: live.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 }), esik: passPct })}
           </Typography>
         </Box>
         <Stack spacing={0.75} alignItems="flex-end">
@@ -123,14 +123,14 @@ export function LiveScoreCard({ live, passPct }: { live: LiveScore; passPct: num
             <StatusBadge status="behind" label={translate('Şu an eşiğin altında')} />
           )}
           <Typography variant="caption" color="text.secondary">
-            {live.failedCount}{' '}{translate('uygunsuz madde')}
+            {translate('{n} uygunsuz madde', { n: live.failedCount })}
           </Typography>
         </Stack>
       </Stack>
       <Box sx={{ mt: 1.5 }}>
         <Meter value={live.answered} max={live.total} label={translate('{answered} / {total} soru yanıtlandı', { answered: live.answered, total: live.total })} height={6} />
         <Typography variant="caption" color="text.secondary">
-          {live.answered} / {live.total}{' '}{translate('soru yanıtlandı')}
+          {translate('{answered} / {total} soru yanıtlandı', { answered: live.answered, total: live.total })}
         </Typography>
       </Box>
     </Card>
@@ -399,13 +399,13 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
       {gaps.length > 0 && (
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {translate('Denetim tamamlanamadı:')}{' '}{gaps.length}{' '}{translate('soruda eksik var.')}
+            {translate('Denetim tamamlanamadı: {n} soruda eksik var.', { n: gaps.length })}
           </Typography>
           <Stack component="ul" sx={{ m: 0, pl: 2.5 }}>
             {gaps.map((g) => (
               <li key={g.answerId}>
                 <Button size="small" onClick={() => setFocus(g.answerId)} sx={{ textAlign: 'left', p: 0, minWidth: 0 }}>
-                  {g.sortOrder}{translate('. soru')}{' '}{g.gapText}
+                  {translate('{n}. soru', { n: g.sortOrder })}{' '}{g.gapText}
                 </Button>
               </li>
             ))}
@@ -439,7 +439,7 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
           <TextField label={translate('Genel not (isteğe bağlı)')} value={summary} onChange={(e) => setSummary(e.target.value)} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 2000 } }} />
           {missing.length > 0 && (
             <Typography variant="body2" color="text.secondary">
-              {missing.length}{' '}{translate('soruda eksik var; tamamlamadan önce yanıtlayın.')}
+              {translate('{n} soruda eksik var; tamamlamadan önce yanıtlayın.', { n: missing.length })}
             </Typography>
           )}
           <ErrorAlert error={complete.error instanceof ApiError && complete.error.code === 'INSPECTION_INCOMPLETE' ? null : complete.error} />
@@ -455,7 +455,7 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
         <DialogContent>
           <Stack spacing={1}>
             <Typography variant="body2">
-              {translate('Puan:')}{' '}<strong>{pctText(live.pct)}</strong>{' '}{translate('(eşik %')}{inspection.passPct}) · {live.criticalFailed > 0 ? translate('kritik uygunsuzluk var, denetim başarısız sayılacak') : live.wouldPass ? translate('denetim geçiyor') : translate('denetim eşiğin altında kalıyor')}.
+              {translate('Puan:')}{' '}<strong>{pctText(live.pct)}</strong>{' '}{translate('(eşik %{n})', { n: inspection.passPct })} · {live.criticalFailed > 0 ? translate('kritik uygunsuzluk var, denetim başarısız sayılacak') : live.wouldPass ? translate('denetim geçiyor') : translate('denetim eşiğin altında kalıyor')}.
             </Typography>
             <Typography variant="body2" color="text.secondary">
               {translate('Tamamlandıktan sonra yanıtlar değiştirilemez; yalnızca işletme ya da hesap düzeyindeki yönetici gerekçeyle yeniden açabilir.')}

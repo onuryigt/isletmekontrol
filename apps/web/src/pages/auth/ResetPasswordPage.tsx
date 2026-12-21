@@ -5,10 +5,11 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 /** Bağlantıdaki anahtar adres çubuğunun # kısmında gelir; sunucu günlüklerine düşmez. */
 export function ResetPasswordPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { api, token: signedIn, logout } = useSession();
   const location = useLocation();
   const resetToken = decodeURIComponent(location.hash.replace(/^#/, ''));

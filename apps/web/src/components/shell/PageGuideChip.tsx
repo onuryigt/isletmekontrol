@@ -80,7 +80,7 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
           {tour.summary}
         </Typography>
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-          {`~${minutes} ${'dk'} · ${tour.steps.length} ${translate('adım')}`}
+          {translate('~{n} dk · {adim} adım', { n: minutes, adim: tour.steps.length })}
           {row?.status === 'DONE' && (translate(' · tamamlandı'))}
           {row?.status === 'SKIPPED' && (translate(' · atlandı'))}
           {row?.status === 'STARTED' && (translate(' · {v}. adımda kaldı', { v: row.step + 1 }))}

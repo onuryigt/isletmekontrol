@@ -62,7 +62,7 @@ const FieldInput = memo(function FieldInput({ def, value, dense, stored, clearin
         />
         {stored?.set && onClearToggle && (
           <Button size="small" color={clearing ? 'primary' : 'error'} onClick={() => onClearToggle(def.field)} sx={{ mt: 0.5 }}>
-            {clearing ? t('Silmekten vazgeç') : t('Kayıtlı {toLocaleLowerCase} bilgisini sil', { toLocaleLowerCase: def.label.toLocaleLowerCase('tr') })}
+            {clearing ? t('Silmekten vazgeç') : t('Kayıtlı {alan} bilgisini sil', { alan: def.label.toLocaleLowerCase('tr') })}
           </Button>
         )}
       </Box>

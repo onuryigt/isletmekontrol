@@ -9,7 +9,7 @@ import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell } from './AuthShell';
-import { t, tx } from '../../i18n';
+import { t, tx, useLanguage } from '../../i18n';
 
 export const SECTORS = [tx('Kafe'), tx('Restoran'), tx('Pastane / Fırın'), tx('Perakende mağaza'), tx('Market'), tx('Güzellik / Kuaför'), tx('Spor salonu'), tx('Otel / Konaklama'), tx('Diğer')];
 
@@ -35,6 +35,7 @@ export function validateSignup(v: { fullName: string; email: string; password: s
 }
 
 export function SignupPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { signup, api } = useSession();
   const phoneRequired = usePhoneVerificationRequired();
   const [phoneCode, setPhoneCode] = useState('');
@@ -135,7 +136,7 @@ export function SignupPage() {
           </TextField>
           {intent && (
             <Alert severity="success" variant="outlined">
-              {t('Seçtiğiniz plan:')}{' '}{intent.branches}{' '}{t('şube,')}{' '}{intent.period === 'YEARLY' ? t('yıllık') : t('aylık')}{' '}{t('ödeme. Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır gelir, isterseniz değiştirirsiniz.')}
+              {intent.period === 'YEARLY' ? t('Seçtiğiniz plan: {n} şube, yıllık ödeme.', { n: intent.branches }) : t('Seçtiğiniz plan: {n} şube, aylık ödeme.', { n: intent.branches })}{' '}{t('Deneme sırasında ödeme alınmaz; abone olurken bu seçim hazır gelir, isterseniz değiştirirsiniz.')}
             </Alert>
           )}
           <FormControl>

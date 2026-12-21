@@ -208,7 +208,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
         ))}
         {q.trim().length >= 2 && !searching && rows.length === 0 && (
           <Typography sx={{ p: 3, textAlign: 'center' }} color="text.secondary">
-            "{q.trim()}{t('" için sonuç yok.')}
+            {t('"{q}" için sonuç yok.', { q: q.trim() })}
           </Typography>
         )}
         {q.trim().length === 1 && (
@@ -222,7 +222,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
         <span>{t('Enter aç')}</span>
         <span>{t('Esc kapat')}</span>
         <Box component="span" sx={{ ml: 'auto' }}>
-          {modKey()}{t('+K')}
+          {`${modKey()}+K`}
         </Box>
       </Box>
     </Dialog>

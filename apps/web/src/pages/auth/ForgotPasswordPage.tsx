@@ -5,11 +5,12 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function ForgotPasswordPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { api } = useSession();
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);

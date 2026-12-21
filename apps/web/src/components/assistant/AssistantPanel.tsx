@@ -243,7 +243,7 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
                   {c.title}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {fmtDateTime(c.lastMessageAt)} · {c.messageCount}{' '}{translate('mesaj ·')}{' '}{c.creditsUsed ? fmtCredits(c.creditsUsed) : 'kredisiz'}
+                  {fmtDateTime(c.lastMessageAt)} · {translate('{n} mesaj', { n: c.messageCount })} · {c.creditsUsed ? fmtCredits(c.creditsUsed) : translate('kredisiz')}
                 </Typography>
               </Box>
               <Tooltip title={translate('Konuşmayı sil')}>
@@ -256,7 +256,7 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
         </Stack>
       )}
       <Typography variant="caption" color="text.secondary">
-        {translate('Konuşmalar yalnızca size görünür ve')}{' '}{list.data?.retentionDays ?? 90}{' '}{translate('gün saklanır.')}
+        {translate('Konuşmalar yalnızca size görünür ve {n} gün saklanır.', { n: list.data?.retentionDays ?? 90 })}
       </Typography>
       <ConfirmDialog
         open={!!deleting}

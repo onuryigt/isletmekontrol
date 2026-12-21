@@ -89,7 +89,7 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
       <Typography variant="body2" sx={{ mb: 2 }}>
         {s ? (
           <>
-            <strong>{s.email}</strong>{' '}{translate('adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.')}
+            {translate('{email} adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.', { email: s.email })}
           </>
         ) : (
           translate('E-posta adresinize gönderdiğimiz 6 haneli kodu yazın.')

@@ -157,7 +157,7 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         <Stack direction="row" alignItems="flex-start" spacing={1}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" component="p">
-              {tour.title}{' '}{t('· Adım')}{' '}{step + 1} / {tour.steps.length}
+              {tour.title} {t('· Adım {n} / {toplam}', { n: step + 1, toplam: tour.steps.length })}
             </Typography>
             <Typography id="tour-title" component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 0.25 }}>
               {s.title}
@@ -208,7 +208,7 @@ function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: Tour
         <Box sx={{ flex: 1 }}>
           <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {tour.title}: {tour.summary} {tour.steps.length}{' '}{t('adım.')}
+            {tour.title}: {tour.summary} {t('{n} adım.', { n: tour.steps.length })}
           </Typography>
         </Box>
         <IconButton size="small" onClick={onHide} aria-label={t('Öneriyi gizle')}>

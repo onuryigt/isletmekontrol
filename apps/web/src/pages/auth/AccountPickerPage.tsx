@@ -9,7 +9,7 @@ import { EmptyState, ErrorAlert } from '../../components/common';
 import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '../../components/PhoneVerification';
 import { useSession } from '../../lib/session';
 import { AuthShell } from './AuthShell';
-import { t, tx } from '../../i18n';
+import { t, tx, useLanguage } from '../../i18n';
 
 const STATUS: Record<AccountStatus, { label: string; color: 'default' | 'success' | 'warning' | 'error' | 'info' }> = {
   TRIAL: { label: tx('Deneme'), color: 'info' },
@@ -19,6 +19,7 @@ const STATUS: Record<AccountStatus, { label: string; color: 'default' | 'success
 };
 
 export function AccountPickerPage() {
+  useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { accounts, user, selectAccount, logout } = useSession();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
