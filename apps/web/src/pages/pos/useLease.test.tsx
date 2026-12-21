@@ -165,6 +165,21 @@ describe('Masa kilidi · gönderme', () => {
     expect(unlocks('a')).toBe(2);
   });
 
+  it('bırakma isteği başarısız olduktan hemen sonra çıkılınca kilit yine bırakılır', async () => {
+    const hook = mount();
+    await wait(0);
+    unlock.mockRejectedValueOnce(networkError());
+    const before = locks('a');
+    const failed = hook.result.current.sendOrder('a').catch((error: unknown) => error);
+    // Yalnız gönderme beklemesi kadar ilerle; araya giren yenileme kusuru gizler.
+    await wait(500);
+    expect(await failed).toBeInstanceOf(ApiError);
+    expect(locks('a')).toBe(before);
+    hook.unmount();
+    await wait(0);
+    expect(unlocks('a')).toBe(2);
+  });
+
   it('sunucu released:false derse gönderildi sayılmaz, sonraki yenileme kilidin kimde olduğunu gösterir', async () => {
     const hook = mount();
     await wait(0);
