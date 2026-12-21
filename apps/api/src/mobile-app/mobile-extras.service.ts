@@ -15,8 +15,10 @@ import { readToken } from '../pos/qr/menu';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { maskCustomer } from '../pos/tickets.service';
 import { MobileAppService } from './mobile-app.service';
+import { MobilePosService, pickupStage } from './mobile-pos.service';
 
 const DAY = 86_400_000;
+const badItem = (): never => { throw new BadRequestException('Satış ekranı ürünü bulunamadı.'); };
 const RATE_WINDOW_DAYS = 14;
 /** Üye başına haftalık en çok otomatik bildirim (sıklık sınırı). */
 export const AUTO_WEEKLY_CAP = 2;
@@ -94,7 +96,7 @@ const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
 @Injectable()
 export class MobileExtrasService {
-  constructor(private readonly db: PrismaService, private readonly app: MobileAppService) {}
+  constructor(private readonly db: PrismaService, private readonly app: MobileAppService, private readonly pos: MobilePosService) {}
 
   // ---------- Uygulama (müşteri) ----------
 
@@ -130,8 +132,9 @@ export class MobileExtrasService {
       const ratings = await tx.mobileRating.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 50 });
       const orders = await tx.mobileOrder.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 20 });
       const tickets = new Map((await tx.posTicket.findMany({ where: { id: { in: orders.map((o) => o.ticketId) } }, select: { id: true, number: true, callNumber: true, status: true, total: true } })).map((t) => [t.id, t]));
-      const requests = new Map((await tx.posQrRequest.findMany({ where: { id: { in: orders.map((o) => o.qrRequestId) } }, select: { id: true, status: true } })).map((r) => [r.id, r.status]));
+      const requests = new Map((await tx.posQrRequest.findMany({ where: { id: { in: orders.flatMap((o) => (o.qrRequestId ? [o.qrRequestId] : [])) } }, select: { id: true, status: true } })).map((r) => [r.id, r.status]));
       const branchNames = new Map((await tx.branch.findMany({ where: { businessId: member.businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
+      const deliveries = new Map((await tx.posDelivery.findMany({ where: { id: { in: orders.flatMap((o) => (o.deliveryId ? [o.deliveryId] : [])) } }, select: { id: true, status: true } })).map((d) => [d.id, d.status]));
       const giftsSent = await tx.mobilePointGift.count({ where: { fromMemberId: member.id } });
       const profile = await tx.mobileMemberProfile.findUnique({ where: { memberId: member.id } });
       const rated = new Set(ratings.map((r) => `${r.kind}:${r.refId}`));
@@ -151,7 +154,7 @@ export class MobileExtrasService {
         ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
-          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: requests.get(o.qrRequestId) ?? null, total: t?.total ?? null, payMode: o.payMode, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
+          return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, total: t?.total ?? null, payMode: o.payMode, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
         }),
         rateWindowDays: RATE_WINDOW_DAYS,
       };
@@ -296,8 +299,13 @@ export class MobileExtrasService {
     if (linked.order.payMode === 'APP' && !linked.order.paymentId && linked.total >= 100) {
       try {
         const paid = await this.app.payNow(raw, { amount: linked.total, note: 'Masa siparişi' });
-        await this.db.run({ accountId: linked.member.accountId }, (tx) => tx.mobileOrder.update({ where: { id: linked.order.id }, data: { paymentId: paid.id } }));
-        return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: paid };
+        await this.db.run({ accountId: linked.member.accountId }, async (tx) => {
+          await tx.mobileOrder.update({ where: { id: linked.order.id }, data: { paymentId: paid.id } });
+          await tx.mobilePayment.update({ where: { id: paid.id }, data: { ticketId: linked.order.ticketId } });
+        });
+        // Tutar adisyona "Mobil ödeme" olarak işlenir; olmazsa saat yeniden dener.
+        const posted = await this.pos.postPayment(linked.member.accountId, paid.id).catch(() => 'RETRY' as const);
+        return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: { ...paid, posted: posted === 'POSTED' } };
       } catch (e) {
         return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: null, paymentError: (e as Error).message };
       }
@@ -322,7 +330,7 @@ export class MobileExtrasService {
     });
   }
 
-  saveProduct(access: Access, businessId: string, dto: { name: string; description?: string | null; imageUrl?: string | null; points: number; stock?: number | null; perMemberLimit?: number | null; validDays?: number; minVisits?: number; sortOrder?: number; active?: boolean }, id?: string) {
+  saveProduct(access: Access, businessId: string, dto: { name: string; description?: string | null; imageUrl?: string | null; points: number; stock?: number | null; perMemberLimit?: number | null; validDays?: number; minVisits?: number; sortOrder?: number; active?: boolean; menuItemId?: string | null }, id?: string) {
     return this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       const name = dto.name?.trim();
@@ -334,6 +342,7 @@ export class MobileExtrasService {
         name: name.slice(0, 80), description: dto.description?.trim().slice(0, 300) || null, imageUrl: img, points: dto.points,
         stock: dto.stock ?? null, perMemberLimit: dto.perMemberLimit ?? null, validDays: dto.validDays ?? 30, minVisits: dto.minVisits ?? 0,
         sortOrder: dto.sortOrder ?? 0, active: dto.active ?? true, updatedByName: await actorName(tx, access),
+        menuItemId: dto.menuItemId ? (await tx.posMenuItem.findFirst({ where: { id: dto.menuItemId, businessId, archivedAt: null }, select: { id: true } }))?.id ?? badItem() : null,
       };
       let row;
       if (id) {
@@ -357,6 +366,15 @@ export class MobileExtrasService {
       else await tx.mobileGiftProduct.delete({ where: { id } });
       await audit(tx, access, { action: 'mobile.gift_product_deleted', entityType: 'MOBILE_GIFT_PRODUCT', entityId: id, meta: { name: p.name, archived: !!used } });
       return { ok: true, archived: !!used };
+    });
+  }
+
+  /** Hediyeye bağlanabilecek satış ekranı ürünleri (panel seçimi). */
+  menuItems(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => {
+      await this.app.business(tx, access, businessId);
+      const rows = await tx.posMenuItem.findMany({ where: { businessId, active: true, archivedAt: null, openPrice: false }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 1000 });
+      return { items: rows };
     });
   }
 
