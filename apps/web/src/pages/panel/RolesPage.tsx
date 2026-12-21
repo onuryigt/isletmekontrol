@@ -370,7 +370,7 @@ export function RoleDialog({
                         <MenuItem value="">{t('Yok')}</MenuItem>
                         {(value && !options.includes(value) ? [...options, value] : options).map((s) => (
                           <MenuItem key={s} value={s}>
-                            {SCOPE_LABEL[s]}
+                            {t(SCOPE_LABEL[s])}
                           </MenuItem>
                         ))}
                       </TextField>
@@ -460,7 +460,7 @@ function RoleMatrix({
         <Table size="small" aria-label={t('İzin karşılaştırması')}>
           <TableHead>
             <TableRow>
-              <TableCell>{t('İzin')}</TableCell>
+              <TableCell>{t('İzin|yetki')}</TableCell>
               {roles.map((r) => (
                 <TableCell key={r.id} align="center">
                   {r.name}
@@ -490,7 +490,7 @@ function RoleMatrix({
                       </TableCell>
                       {r.cells.map((c, i) => (
                         <TableCell key={roles[i].id} align="center" sx={{ color: c ? 'text.primary' : 'text.disabled' }}>
-                          {c ? SCOPE_SHORT[c] : '—'}
+                          {c ? t(SCOPE_SHORT[c]) : '—'}
                         </TableCell>
                       ))}
                     </TableRow>
@@ -519,7 +519,7 @@ function RoleMatrix({
                     {o.fullName}
                   </Link>
                   {' '}{o.effect === 'GRANT' ? t('({rol}): {izin} verildi', { rol: roles.find((r) => r.id === o.roleId)?.name ?? t('rol'), izin: o.label }) : t('({rol}): {izin} kaldırıldı', { rol: roles.find((r) => r.id === o.roleId)?.name ?? t('rol'), izin: o.label })}
-                  {o.expiresAt && `, ${new Date(o.expiresAt).toLocaleDateString(currentLocale())} tarihine kadar`}
+                  {o.expiresAt && `, ${t('{tarih} tarihine kadar', { tarih: new Date(o.expiresAt).toLocaleDateString(currentLocale()) })}`}
                 </li>
               ))}
             </Box>

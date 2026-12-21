@@ -247,7 +247,7 @@ export function BranchesPage() {
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title={translate('Çalışma saatleri')}>
+                        <Tooltip title={translate('Çalışma saatleri|şube')}>
                           <IconButton size="small" onClick={() => setHoursOf(b.id)} aria-label={translate('{name} çalışma saatleri', { name: b.name })}>
                             <HoursIcon fontSize="small" />
                           </IconButton>

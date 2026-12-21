@@ -306,7 +306,7 @@ export function PeoplePage() {
         m.units.length ? m.units.map(label).join(', ') : translate('Bütün hesap'),
         m.hiredOn ? fmtDate(m.hiredOn) : '',
         state === 'ACTIVE' ? translate('Çalışıyor') : state === 'PASSIVE' ? translate('Pasif') : translate('Ayrıldı'),
-        m.shiftEnabled === false ? translate('Kapalı') : translate('Aktif'),
+        m.shiftEnabled === false ? translate('Kapalı|anahtar') : translate('Aktif'),
         month ? String(month.workedMinutes) : '',
         month ? String(month.plannedMinutes) : '',
         m.leftOn ? fmtDate(m.leftOn) : '',
@@ -462,7 +462,7 @@ export function PeoplePage() {
                         <TableCell>{translate('Rol ve çalıştığı yer')}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Ayrılış')}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Durum')}</TableCell>
-                        <TableCell align="right" aria-label={translate('İşlemler')} />
+                        <TableCell align="right" aria-label={translate('İşlemler|eylem')} />
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -685,7 +685,7 @@ function PersonRow(props: {
           <>
             <Typography variant="body2">{m.leftOn ? fmtDate(m.leftOn) : ''}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {m.leaveReason ? DEPARTURE_REASON_LABEL[m.leaveReason] : ''}
+              {m.leaveReason ? translate(DEPARTURE_REASON_LABEL[m.leaveReason]) : ''}
             </Typography>
           </>
         ) : m.hiredOn ? (
@@ -759,7 +759,7 @@ function PendingChanges({ changes, loading }: { changes: ProfileChangeRow[]; loa
               <TableCell>{translate('Kişi')}</TableCell>
               <TableCell>{translate('Değişen alanlar')}</TableCell>
               <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Gönderim')}</TableCell>
-              <TableCell align="right" aria-label={translate('İşlemler')} />
+              <TableCell align="right" aria-label={translate('İşlemler|eylem')} />
             </TableRow>
           </TableHead>
           <TableBody>

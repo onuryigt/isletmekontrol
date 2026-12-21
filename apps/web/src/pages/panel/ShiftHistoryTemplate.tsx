@@ -106,7 +106,7 @@ export function HistoryTemplateDialog({ branchId, onClose }: { branchId: string;
                         <TableCell>{t('Gün')}</TableCell>
                         <TableCell>{t('Saat')}</TableCell>
                         <TableCell>{t('Kişi')}</TableCell>
-                        <TableCell align="right">{t('Tekrar')}</TableCell>
+                        <TableCell align="right">{t('Tekrar|sayı')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -139,7 +139,7 @@ export function HistoryTemplateDialog({ branchId, onClose }: { branchId: string;
           <>
             <Button onClick={onClose}>{t('Vazgeç')}</Button>
             <Button onClick={() => run()} disabled={analyze.isPending}>
-              {preview ? 'Yeniden analiz et' : 'Analiz et'}
+              {preview ? t('Yeniden analiz et') : t('Analiz et')}
             </Button>
             <Button
               variant="contained"

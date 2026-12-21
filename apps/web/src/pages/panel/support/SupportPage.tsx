@@ -229,11 +229,11 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
               label={translate('Talep türü')}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              helperText={SUPPORT_CATEGORY_OPTIONS.find((o) => o.value === category)?.hint}
+              helperText={translate(SUPPORT_CATEGORY_OPTIONS.find((o) => o.value === category)?.hint ?? '')}
             >
               {SUPPORT_CATEGORY_OPTIONS.map((o) => (
                 <MenuItem key={o.value} value={o.value}>
-                  {o.label}
+                  {translate(o.label)}
                 </MenuItem>
               ))}
             </TextField>

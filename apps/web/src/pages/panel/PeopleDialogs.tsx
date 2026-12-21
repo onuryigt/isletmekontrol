@@ -177,7 +177,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
               void navigator.clipboard?.writeText(link).then(() => setCopied(true));
             }}
           >
-            {copied ? t('Kopyalandı') : 'Kopyala'}
+            {copied ? t('Kopyalandı') : t('Kopyala')}
           </Button>
           <Button variant="contained" onClick={onClose}>
             {t('Tamam')}

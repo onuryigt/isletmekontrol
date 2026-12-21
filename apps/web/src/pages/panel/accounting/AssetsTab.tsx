@@ -299,8 +299,8 @@ function AssetDialog({ id, onClose }: { id: string; onClose(): void }) {
             </Grid>
             <Typography variant="body2" color="text.secondary">
               {a.categoryLabel} · {a.branch.name} · {t('alış {tarih}', { tarih: fmtDate(a.acquisitionDate) })} · {t('{n} yıl, {yontem}', { n: a.usefulLifeYears, yontem: a.methodLabel })}
-              {a.serialNo ? ` · seri ${a.serialNo}` : ''}
-              {a.invoice ? ` · fatura ${a.invoice.documentNo} (${a.invoice.partyName ?? ''})` : ''}
+              {a.serialNo ? ` · ${t('seri {no}', { no: a.serialNo })}` : ''}
+              {a.invoice ? ` · ${t('fatura {no} ({cari})', { no: a.invoice.documentNo, cari: a.invoice.partyName ?? '' })}` : ''}
             </Typography>
             {a.status === 'DISPOSED' && (
               <Alert severity="info">

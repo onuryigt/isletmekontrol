@@ -111,7 +111,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
               {weekPct !== null ? (o.isToday ? translate('geçen haftanın aynı saatine göre') : translate('geçen haftanın aynı gününe göre')) : translate('geçen hafta aynı gün satış yoktu')}
               {` · ${translate('{n} fiş', { n: day.receipts })}`}
               {day.returns > 0 && ` · ${translate('iade {tutar}', { tutar: fmtMoneyWhole(day.returns) })}`}
-              {day.cancelledCount > 0 && ` · ${day.cancelledCount} iptal`}
+              {day.cancelledCount > 0 && ` · ${translate('{n} iptal', { n: day.cancelledCount })}`}
             </Box>
           </Stack>
         </Box>
@@ -126,7 +126,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
       {t && (
         <Box sx={{ mt: 2.5 }} aria-label={translate('Ciro hedefi')} component="section">
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1} sx={{ mb: 1 }}>
-            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{o.isToday ? translate('Bugünün hedefi') : `${fmtDate(o.day)} hedefi`}</Typography>
+            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{o.isToday ? translate('Bugünün hedefi') : translate('{tarih} hedefi', { tarih: fmtDate(o.day) })}</Typography>
             <Typography sx={{ fontSize: 13 }}>
               {fmtMoneyWhole(t.net)} / {fmtMoneyWhole(t.target)} · <b>{fmtPct(t.achievement, 0)}</b>
             </Typography>
@@ -197,7 +197,7 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
       <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>
         {s && translate('{receipts} fiş', { receipts: s.day.receipts })}
         {l && s && ' · '}
-        {l && (o.sales ? `personel/ciro ${fmtRatio(l.day.ratio)}` : `personel ${fmtMoneyWhole(l.day.cost)}`)}
+        {l && (o.sales ? translate('personel/ciro {oran}', { oran: fmtRatio(l.day.ratio) }) : translate('personel {tutar}', { tutar: fmtMoneyWhole(l.day.cost) }))}
       </Typography>
     </Card>
   );

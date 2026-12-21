@@ -179,7 +179,7 @@ export function ReportGroupsPage() {
                 <TableCell sortDirection={desc ? 'desc' : 'asc'}><Button onClick={() => setDesc(!desc)}>{t('Ada göre')}{' '}{desc ? '↓' : '↑'}</Button></TableCell>
                 <TableCell>{t('Muhasebe kodu')}</TableCell>
                 <TableCell>{t('Ürünler')}</TableCell>
-                <TableCell align="right">{t('İşlem')}</TableCell>
+                <TableCell align="right">{t('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>

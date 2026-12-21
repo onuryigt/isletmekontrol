@@ -123,7 +123,7 @@ function Pick(props: { label: string; value: string; onChange(v: string): void; 
       {props.all !== undefined && <MenuItem value="">{props.all}</MenuItem>}
       {props.options.map((o) => (
         <MenuItem key={o.value} value={o.value} disabled={o.disabled}>
-          {o.label}
+          {translate(o.label)}
         </MenuItem>
       ))}
     </TextField>
@@ -804,8 +804,8 @@ export function SalesReportPage() {
             const hourly = s.title === 'Saatlik ürün satışları';
             if (!hourly && s.title !== 'Ürüne göre kuver') return null;
             return <ReportComparison key={s.title} title={s.title} labels={s.rows.map(r => String(hourly ? r.hour : r.name))} kind="number" series={[
-              { name: hourly ? 'Günlük ortalama adet' : 'Kuver ortalaması', values:s.rows.map(r => Number(hourly ? r.avgUnits : r.covers)) },
-              { name: hourly ? 'Günlük ortalama ciro' : 'Fiyat ortalaması', axis:'right', values:s.rows.map(r => Number(hourly ? r.avgRevenue : r.price)) }
+              { name: hourly ? translate('Günlük ortalama adet') : translate('Kuver ortalaması'), values:s.rows.map(r => Number(hourly ? r.avgUnits : r.covers)) },
+              { name: hourly ? translate('Günlük ortalama ciro') : translate('Fiyat ortalaması'), axis:'right', values:s.rows.map(r => Number(hourly ? r.avgRevenue : r.price)) }
             ]}/>;
           })}
           {!!data.sections?.length && (

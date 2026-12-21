@@ -223,7 +223,7 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
               {repeated.length > 0 && (
                 <Grid size={{ xs: 12, md: missing.length ? 7 : 12 }}>
                   <SectionCard title={translate('Tekrarlayan farklar')} subtitle={translate('Aynı şubede birden çok sayımda farklı çıkan kalemler; tek seferlik hatadan çok düzenli bir kayba işaret eder.')}>
-                    <SimpleTable label={translate('Tekrarlayan farklar')} head={[translate('Kalem'), translate('Şube'), translate('Farklı çıktı'), translate('Toplam fark'), translate('Son')]}>
+                    <SimpleTable label={translate('Tekrarlayan farklar')} head={[translate('Kalem|stok'), translate('Şube'), translate('Farklı çıktı'), translate('Toplam fark'), translate('Son')]}>
                       {repeated.slice(0, 8).map((r) => (
                         <Row
                           key={r.key}
@@ -391,7 +391,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>{translate('Kalem')}</TableCell>
+                    <TableCell>{translate('Kalem|stok')}</TableCell>
                     <TableCell align="right">{translate('Sayılan')}</TableCell>
                     <TableCell align="right">{translate('Beklenen')}</TableCell>
                     <TableCell align="right">{translate('Fark')}</TableCell>
@@ -615,7 +615,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                       <IconButton aria-label={translate('Aşağı')} onClick={() => move(idx, 1)} disabled={idx === form.rows.length - 1}>
                         <ArrowDownIcon />
                       </IconButton>
-                      <IconButton aria-label={translate('{kalem} kaldır', { kalem: r.name || translate('Kalem') })} onClick={() => setForm({ ...form, rows: form.rows.filter((x) => x.key !== r.key) })}>
+                      <IconButton aria-label={translate('{kalem} kaldır', { kalem: r.name || translate('Kalem|stok') })} onClick={() => setForm({ ...form, rows: form.rows.filter((x) => x.key !== r.key) })}>
                         <DeleteIcon />
                       </IconButton>
                     </Stack>
@@ -645,7 +645,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                     )}
                     {r.expectation !== 'NONE' && (
                       <TextField
-                        label={r.kind === 'CASH' ? translate('Tolerans (TL)') : `Tolerans${r.unit ? ` (${r.unit})` : ''}`}
+                        label={r.kind === 'CASH' ? translate('Tolerans (TL)') : r.unit ? translate('Tolerans ({birim})', { birim: r.unit }) : translate('Tolerans')}
                         value={r.tolerance}
                         onChange={(e) => setRow(r.key, { tolerance: e.target.value })}
                         helperText={translate('Bu kadarına kadar fark sayılmaz')}

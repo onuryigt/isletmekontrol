@@ -91,7 +91,7 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
             title: r.name,
             subtitle: `${fmtDate(r.periodStart)} – ${fmtDate(r.periodEnd)}${r.branchName ? ` · ${r.branchName}` : ''}`,
             amount: tl(r.poolAmount),
-            badge: <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı') : translate('Taslak')} />,
+            badge: <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı|prim') : translate('Taslak')} />,
             fields: [
               { label: translate('Kural'), value: r.methodLabel },
               { label: translate('Pay alan'), value: r.people },
@@ -128,7 +128,7 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
                     <TableCell align="right">{tl(r.poolAmount)}</TableCell>
                     <TableCell align="right">{r.people}</TableCell>
                     <TableCell>
-                      <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı') : translate('Taslak')} />
+                      <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı|prim') : translate('Taslak')} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -247,7 +247,7 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
             <TextField label={translate('Bitiş')} type="date" value={to} onChange={(e) => setTo(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
           </Stack>
           <TextField label={translate('Havuz (₺)')} value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder="12.500,00" error={!!pool && !poolOk} />
-          <TextField select label={translate('Dağıtım kuralı')} value={method} onChange={(e) => setMethod(e.target.value as ShareMethod)} helperText={SHARE_METHOD_HELP[method]}>
+          <TextField select label={translate('Dağıtım kuralı')} value={method} onChange={(e) => setMethod(e.target.value as ShareMethod)} helperText={translate(SHARE_METHOD_HELP[method])}>
             {METHODS.map((m) => (
               <MenuItem key={m} value={m}>
                 {translate(SHARE_METHOD_LABEL[m])}
@@ -332,7 +332,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
       />
       <Stack spacing={2}>
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-          <StatTile label={translate('Havuz')} value={tl(s.poolAmount)} note={s.sourcePlanName ? `Kaynak: ${s.sourcePlanName}` : undefined} />
+          <StatTile label={translate('Havuz')} value={tl(s.poolAmount)} note={s.sourcePlanName ? translate('Kaynak: {plan}', { plan: s.sourcePlanName }) : undefined} />
           <StatTile label={translate('Dağıtılan')} value={tl(s.totals.distributed)} />
           <StatTile label={translate('Pay alan')} value={s.totals.people} note={translate('{length} kişi listede', { length: s.lines.length })} />
           <StatTile label={translate('Toplam süre')} value={hoursOf(s.totals.minutes)} />

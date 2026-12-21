@@ -173,7 +173,7 @@ export function TasksPanelPage() {
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label={translate('Süresi geçen')}
+              label={translate('Süresi geçen|gecikme')}
               value={String(stats.overdue)}
               trend={stats.overdue ? 'bad' : 'neutral'}
               change={stats.oldestOverdueHours !== null ? `en eskisi ${spanText(stats.oldestOverdueHours)} gecikti` : undefined}
@@ -435,7 +435,7 @@ function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskRevi
             label={translate('Geciken değerlendirme')}
             value={String(summary.late)}
             trend={summary.late ? 'bad' : 'neutral'}
-            note={`${summary.lateAfterHours} saatten uzun bekleyen`}
+            note={translate('{saat} saatten uzun bekleyen', { saat: summary.lateAfterHours })}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
@@ -452,7 +452,7 @@ function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskRevi
       {tasks.length === 0 ? (
         <EmptyState title={translate('Değerlendirme bekleyen görev yok')} text={translate('Tamamlanan görevler burada sıraya girer. Kendi tamamladığınız görevler listeye düşmez.')} />
       ) : (
-        <SimpleTable label={translate('Değerlendirme bekleyen görevler')} head={[translate('Görev'), 'Tamamlayan', 'Tamamlanma', translate('Kanıt'), 'Bekleme', '']} empty={false} emptyText="">
+        <SimpleTable label={translate('Değerlendirme bekleyen görevler')} head={[translate('Görev'), translate('Tamamlayan'), translate('Tamamlanma'), translate('Kanıt'), translate('Bekleme'), '']} empty={false} emptyText="">
           {tasks.map((t) => (
             <Row
               key={t.id}
@@ -494,7 +494,7 @@ function WorkloadCard({ rows, onOpen }: { rows: WorkloadRow[]; onOpen?: (id: str
       {rows.length === 0 ? (
         <Typography color="text.secondary">{translate('Görev yok.')}</Typography>
       ) : (
-        <SimpleTable label={translate('Kişiye göre görevler')} head={[translate('Kişi'), translate('Açık'), 'Geciken', translate('7 günde biten')]} empty={false} emptyText="">
+        <SimpleTable label={translate('Kişiye göre görevler')} head={[translate('Kişi'), translate('Açık'), translate('Geciken'), translate('7 günde biten')]} empty={false} emptyText="">
           {rows.map((r) => (
             <Row
               key={r.id ?? 'TEAM'}
@@ -625,7 +625,7 @@ function TaskDialog(props: {
                 slotProps={{ select: { multiple: true } }}
                 helperText={translate('Bu rolleri taşıyan, şubede çalışan herkes görür.')}
               >
-                {(roles.data ?? (t.roleIds ?? []).map((id, i) => ({ id, name: t.roleNames?.[i] ?? 'Rol' }))).map((r) => (
+                {(roles.data ?? (t.roleIds ?? []).map((id, i) => ({ id, name: t.roleNames?.[i] ?? translate('Rol') }))).map((r) => (
                   <MenuItem key={r.id} value={r.id}>
                     {r.name}
                   </MenuItem>

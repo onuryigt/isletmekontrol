@@ -241,7 +241,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                           <TableCell>{x.personName}</TableCell>
                           <TableCell align="right">{fmtHours(x.plannedMinutes)}</TableCell>
                           <TableCell align="right">{x.suggestedMinutes ? fmtHours(x.suggestedMinutes) : '-'}</TableCell>
-                          <TableCell align="right">{x.targetMinutes === null ? 'Hedef yok' : fmtHours(x.targetMinutes)}</TableCell>
+                          <TableCell align="right">{x.targetMinutes === null ? t('Hedef yok') : fmtHours(x.targetMinutes)}</TableCell>
                           <TableCell align="right">{fmtHours(x.limitMinutes)}</TableCell>
                         </TableRow>
                       ))}

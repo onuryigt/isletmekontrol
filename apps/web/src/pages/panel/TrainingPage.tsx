@@ -114,13 +114,13 @@ function CoursesTab() {
       card={(c) => ({
         title: c.title,
         subtitle: c.audienceSummary,
-        badge: <StatusBadge status={c.status === 'PUBLISHED' ? 'ontrack' : c.status === 'DRAFT' ? 'info' : 'locked'} label={COURSE_STATUS_LABEL[c.status]} />,
+        badge: <StatusBadge status={c.status === 'PUBLISHED' ? 'ontrack' : c.status === 'DRAFT' ? 'info' : 'locked'} label={translate(COURSE_STATUS_LABEL[c.status])} />,
         amount: `${c.counts.completed}/${c.counts.assigned}`,
-        amountLabel: 'Tamamlayan',
+        amountLabel: translate('Tamamlayan'),
         fields: [
           { label: translate('Ders'), value: `${c.lessonCount} ders · ${minutesText(c.minutes)}` },
-          { label: translate('Sınav'), value: c.questionCount ? `${c.questionCount} soru` : 'Yok' },
-          c.counts.overdue > 0 && { label: translate('Süresi geçen'), value: c.counts.overdue },
+          { label: translate('Sınav'), value: c.questionCount ? translate('{n} soru', { n: c.questionCount }) : translate('Yok') },
+          c.counts.overdue > 0 && { label: translate('Süresi geçen|gecikme'), value: c.counts.overdue },
         ],
         onOpen: () => open(c),
         tone: c.counts.overdue > 0 ? 'warning' : undefined,
@@ -137,7 +137,7 @@ function CoursesTab() {
               <TableCell align="right">{translate('Sınav')}</TableCell>
               <TableCell align="right">{translate('Tamamlayan')}</TableCell>
               <TableCell align="right">{translate('Süren')}</TableCell>
-              <TableCell align="right">{translate('Süresi geçen')}</TableCell>
+              <TableCell align="right">{translate('Süresi geçen|gecikme')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -154,13 +154,13 @@ function CoursesTab() {
                   )}
                 </TableCell>
                 <TableCell>
-                  <StatusBadge status={c.status === 'PUBLISHED' ? 'ontrack' : c.status === 'DRAFT' ? 'info' : 'locked'} label={COURSE_STATUS_LABEL[c.status]} />
+                  <StatusBadge status={c.status === 'PUBLISHED' ? 'ontrack' : c.status === 'DRAFT' ? 'info' : 'locked'} label={translate(COURSE_STATUS_LABEL[c.status])} />
                 </TableCell>
                 <TableCell>{c.audienceSummary}</TableCell>
                 <TableCell align="right">
                   {c.lessonCount} · {minutesText(c.minutes)}
                 </TableCell>
-                <TableCell align="right">{c.questionCount ? `${c.questionCount} soru` : '–'}</TableCell>
+                <TableCell align="right">{c.questionCount ? translate('{n} soru', { n: c.questionCount }) : '–'}</TableCell>
                 <TableCell align="right">
                   {c.counts.completed}/{c.counts.assigned}
                 </TableCell>
@@ -268,9 +268,9 @@ function ReportTab() {
       ) : (
         <>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-            <StatTile label={translate('Tamamlama oranı')} value={`%${q.data.totals.rate}`} note={`${q.data.totals.completed} / ${q.data.totals.assigned} atama`} />
+            <StatTile label={translate('Tamamlama oranı')} value={`%${q.data.totals.rate}`} note={translate('{tamamlanan} / {atanan} atama', { tamamlanan: q.data.totals.completed, atanan: q.data.totals.assigned })} />
             <StatTile label={translate('Süren')} value={q.data.totals.inProgress} />
-            <StatTile label={translate('Süresi geçen')} value={q.data.totals.overdue} trend={q.data.totals.overdue ? 'bad' : 'neutral'} />
+            <StatTile label={translate('Süresi geçen|gecikme')} value={q.data.totals.overdue} trend={q.data.totals.overdue ? 'bad' : 'neutral'} />
             <StatTile label={translate('30 günde dolacak sertifika')} value={q.data.expiringSoon.length} />
           </Box>
           {q.data.branches.length > 1 && (
@@ -278,7 +278,7 @@ function ReportTab() {
               label={translate('Şube kırılımı')}
               rows={q.data.branches}
               rowKey={(b) => b.id || 'all'}
-              card={(b) => ({ title: b.name, subtitle: b.businessName, amount: `%${b.rate}`, amountLabel: 'Tamamlama', fields: [{ label: translate('Atama'), value: b.assigned }, { label: translate('Süresi geçen'), value: b.overdue }] })}
+              card={(b) => ({ title: b.name, subtitle: b.businessName, amount: `%${b.rate}`, amountLabel: translate('Tamamlama'), fields: [{ label: translate('Atama'), value: b.assigned }, { label: translate('Süresi geçen|gecikme'), value: b.overdue }] })}
             >
               <TableContainer>
                 <Table size="small" aria-label={translate('Şube kırılımı')}>
@@ -288,7 +288,7 @@ function ReportTab() {
                       <TableCell align="right">{translate('Atama')}</TableCell>
                       <TableCell align="right">{translate('Tamamlayan')}</TableCell>
                       <TableCell align="right">{translate('Başlamayan')}</TableCell>
-                      <TableCell align="right">{translate('Süresi geçen')}</TableCell>
+                      <TableCell align="right">{translate('Süresi geçen|gecikme')}</TableCell>
                       <TableCell align="right">{translate('Oran')}</TableCell>
                     </TableRow>
                   </TableHead>
@@ -328,7 +328,7 @@ function ReportTab() {
                     <TableCell>{translate('Kurs')}</TableCell>
                     <TableCell>{translate('Durum')}</TableCell>
                     <TableCell align="right">{translate('İlerleme')}</TableCell>
-                    <TableCell align="right">{translate('Puan')}</TableCell>
+                    <TableCell align="right">{translate('Puan|skor')}</TableCell>
                     <TableCell>{translate('Son gün')}</TableCell>
                     <TableCell>{translate('Sertifika')}</TableCell>
                   </TableRow>

@@ -149,7 +149,7 @@ function StationsTab({ businessId, canEdit }: { businessId: string; canEdit: boo
             <TableHead>
               <TableRow>
                 <TableCell>{translate('İstasyon')}</TableCell>
-                <TableCell align="right">{translate('İşlem')}</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -264,7 +264,7 @@ function QuickShiftsTab({ businessId, canEdit }: { businessId: string; canEdit: 
                 <TableCell>{translate('Saat')}</TableCell>
                 <TableCell>{translate('Süre')}</TableCell>
                 <TableCell>{translate('İstasyon')}</TableCell>
-                <TableCell align="right">{translate('İşlem')}</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -414,19 +414,19 @@ function StaffingTab({ branchId }: { branchId: string }) {
                 <TableCell align="right">{translate('En çok')}</TableCell>
                 <TableCell>{translate('Aşılırsa')}</TableCell>
                 <TableCell>{translate('Not')}</TableCell>
-                <TableCell align="right">{translate('İşlem')}</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {list.data.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell>{r.weekday ? WEEKDAYS[r.weekday - 1] : translate('Her gün')}</TableCell>
+                  <TableCell>{r.weekday ? translate(WEEKDAYS[r.weekday - 1]) : translate('Her gün')}</TableCell>
                   <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>
                     {r.start}–{r.end}
                   </TableCell>
                   <TableCell align="right">{r.minPeople > 0 ? translate('{n} kişi', { n: r.minPeople }) : '–'}</TableCell>
                   <TableCell align="right">{r.maxPeople !== null ? translate('{n} kişi', { n: r.maxPeople }) : '–'}</TableCell>
-                  <TableCell>{r.maxPeople !== null ? <StatusBadge status={r.mode === 'BLOCK' ? 'critical' : 'behind'} label={MODE_LABEL[r.mode]} /> : '–'}</TableCell>
+                  <TableCell>{r.maxPeople !== null ? <StatusBadge status={r.mode === 'BLOCK' ? 'critical' : 'behind'} label={translate(MODE_LABEL[r.mode])} /> : '–'}</TableCell>
                   <TableCell>{r.note ?? '–'}</TableCell>
                   <TableCell align="right">
                     {archived ? (

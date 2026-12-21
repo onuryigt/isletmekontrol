@@ -62,7 +62,7 @@ export function personLoads(slots: SlotLike[], names: Record<string, string> = {
     if (!s.membershipId) continue;
     let p = map.get(s.membershipId);
     if (!p) {
-      p = { name: s.personName ?? names[s.membershipId] ?? 'Kişi', perDay: Array(7).fill(0), active: s.personActive !== false };
+      p = { name: s.personName ?? names[s.membershipId] ?? translate('Kişi'), perDay: Array(7).fill(0), active: s.personActive !== false };
       map.set(s.membershipId, p);
     }
     p.perDay[s.weekday - 1] += slotHours(s);

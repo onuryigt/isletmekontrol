@@ -324,7 +324,7 @@ function RequirePermission({ permission, needsModule, children }: { permission: 
   const access = useAccess();
   if (access.isPending) return <Loading />;
   const module = needsModule && !moduleOn(access.data, needsModule) ? needsModule : moduleBlocking(access.data, permission);
-  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} need={{ permissions: [permission], module }} />;
+  if (module) return <ModuleOff label={t(MODULE_LABEL[module])} canManage={can(access.data, 'ACCOUNT_MANAGE')} need={{ permissions: [permission], module }} />;
   if (!can(access.data, permission)) return <Denied need={{ permissions: [permission], module: needsModule ?? null }} />;
   return <>{children}</>;
 }
@@ -338,7 +338,7 @@ function RequireAnyPermission({ anyOf, children }: { anyOf: readonly PermissionK
   if (access.isPending) return <Loading />;
   if (canAny(access.data, anyOf)) return <>{children}</>;
   const module = moduleBlocking(access.data, anyOf[0]);
-  if (module) return <ModuleOff label={MODULE_LABEL[module]} canManage={can(access.data, 'ACCOUNT_MANAGE')} need={{ permissions: [...anyOf], module }} />;
+  if (module) return <ModuleOff label={t(MODULE_LABEL[module])} canManage={can(access.data, 'ACCOUNT_MANAGE')} need={{ permissions: [...anyOf], module }} />;
   return <Denied need={{ permissions: [...anyOf] }} />;
 }
 

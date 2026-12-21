@@ -828,7 +828,7 @@ export function ShiftDayView({
                   {editable && (
                     <TableCell align="right">
                       <Box component="span" sx={srOnly}>
-                        {translate('İşlem')}
+                        {translate('İşlem|eylem')}
                       </Box>
                     </TableCell>
                   )}

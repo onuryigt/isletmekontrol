@@ -100,7 +100,7 @@ export function StatementTab() {
           subtitle: `${fmtDate(l.date)} · ${l.kindLabel}`,
           amount: l.debit ? fmtMoney(l.debit) : `−${fmtMoney(l.credit)}`,
           tone: l.voided ? 'error' : undefined,
-          badge: l.voided ? <Chip size="small" color="error" label={t('İptal')} /> : undefined,
+          badge: l.voided ? <Chip size="small" color="error" label={t('İptal|durum')} /> : undefined,
           fields: [l.reference ? { label: t('Belge'), value: l.reference } : null, { label: t('Bakiye'), value: l.balance === null ? '—' : fmtMoney(l.balance) }, { label: t('Yazan'), value: l.createdByName }, l.voidReason ? { label: t('İptal nedeni'), value: l.voidReason } : null],
           actions: s?.canManage && !l.voided && l.kind !== 'FEE_BILL' ? (
             <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={t('{description} hareketini iptal et', { description: l.description })}>

@@ -67,8 +67,8 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
             <TableCell>{translate('Son zaman')}</TableCell>
             <TableCell>{translate('Durum')}</TableCell>
             <TableCell>{translate('Tamamlayan')}</TableCell>
-            <TableCell>{translate('Puan')}</TableCell>
-            <TableCell align="right">{translate('İşlem')}</TableCell>
+            <TableCell>{translate('Puan|skor')}</TableCell>
+            <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -255,7 +255,7 @@ export function TaskDayPage() {
         <>
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label={translate('Toplam görev')} value={String(s.total)} note={`${s.byKind.TEAM} ekip · ${s.byKind.PERSON} bireysel · ${s.byKind.ROLE} rol`} />
+              <StatTile label={translate('Toplam görev')} value={String(s.total)} note={translate('{ekip} ekip · {bireysel} bireysel · {rol} rol', { ekip: s.byKind.TEAM, bireysel: s.byKind.PERSON, rol: s.byKind.ROLE })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
               <StatTile label={translate('Tamamlanan')} value={String(s.done)} note={s.total ? translate('{rateText} tamamlandı', { rateText: rateText(s.completionRate) }) : translate('görev yok')} />

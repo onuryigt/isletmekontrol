@@ -63,12 +63,12 @@ export function InspectionPrintPage() {
             <Divider sx={{ my: 2 }} />
             <Row label={t('Denetim günü')}>{fmtDate(d.plannedDay)}</Row>
             <Row label={t('Durum')}>{t(resultStatus(d).label)}{!done && d.status !== 'CANCELLED' ? ` ${t('(tamamlanmadı, anlık puan)')}` : ''}</Row>
-            <Row label={t('Puan')}>
+            <Row label={t('Puan|skor')}>
               {pctText(score)} · {t('{kazanilan} / {toplam} puan · geçme eşiği %{oran}', { kazanilan: fmtNumber(d.earned), toplam: fmtNumber(d.possible), oran: d.passPct })}
             </Row>
             <Row label={t('Uygunsuz madde')}>
               {d.failedCount}
-              {d.criticalFailed ? ` (${d.criticalFailed} kritik)` : ''}
+              {d.criticalFailed ? ` (${t('{n} kritik', { n: d.criticalFailed })})` : ''}
             </Row>
             <Row label={t('Denetçi')}>{d.completedByName ?? d.auditorName ?? t('Atanmadı')}</Row>
             {d.startedAt && <Row label={t('Başladı')}>{fmtDateTime(d.startedAt)}</Row>}
@@ -111,7 +111,7 @@ export function InspectionPrintPage() {
                       <TableCell sx={{ width: 32 }}>{t('No')}</TableCell>
                       <TableCell>{t('Soru')}</TableCell>
                       <TableCell>{t('Yanıt')}</TableCell>
-                      <TableCell align="right">{t('Puan')}</TableCell>
+                      <TableCell align="right">{t('Puan|skor')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -143,7 +143,7 @@ export function InspectionPrintPage() {
                         </TableCell>
                         <TableCell sx={{ verticalAlign: 'top', fontWeight: a.passed === false ? 600 : undefined }}>
                           {answerText(a)}
-                          {a.passed === false ? ' · uygunsuz' : ''}
+                          {a.passed === false ? ` · ${t('uygunsuz')}` : ''}
                         </TableCell>
                         <TableCell align="right" sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
                           {a.earned === null ? '–' : `${fmtNumber(a.earned)} / ${a.possible}`}

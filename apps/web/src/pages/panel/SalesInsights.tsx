@@ -427,7 +427,7 @@ export function ReceiptsPanel({ filters, initialKind = 'ALL' }: { filters: Sales
 }
 
 function ReceiptBadge({ row }: { row: { type: string; status: string; discountTotal: number } }) {
-  if (row.status === 'CANCELLED') return <StatusBadge status="critical" label={translate('İptal')} />;
+  if (row.status === 'CANCELLED') return <StatusBadge status="critical" label={translate('İptal|durum')} />;
   if (row.type === 'RETURN') return <StatusBadge status="behind" label={translate('İade')} />;
   if (row.discountTotal > 0) return <StatusBadge status="info" label={translate('İndirimli')} />;
   return null;
@@ -467,7 +467,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                 [translate('Toplam'), `${s.type === 'RETURN' ? '−' : ''}${fmtMoney(s.total)}`],
                 ...(s.discountTotal ? ([[translate('İndirim'), fmtMoney(s.discountTotal)]] as [string, string][]) : []),
                 ...(s.taxTotal !== null ? ([['KDV', fmtMoney(s.taxTotal)]] as [string, string][]) : []),
-                ...(s.cancelledAt ? ([[translate('İptal'), fmtDateTime(s.cancelledAt)]] as [string, string][]) : []),
+                ...(s.cancelledAt ? ([[translate('İptal|durum'), fmtDateTime(s.cancelledAt)]] as [string, string][]) : []),
               ]}
             />
             <Divider sx={{ my: 2 }} />
@@ -567,7 +567,7 @@ export function ProductDrawer({ name, filters, onClose }: { name: string | null;
                   value={fmtMoney(p.revenue)}
                   change={fmtChange(p.change.revenue)}
                   trend={p.change.revenue === null ? 'neutral' : p.change.revenue >= 0 ? 'good' : 'bad'}
-                  note={`net cironun ${fmtPct(p.revenueShare)}`}
+                  note={translate('net cironun {oran}', { oran: fmtPct(p.revenueShare) })}
                 />
               </Grid>
               <Grid size={6}>

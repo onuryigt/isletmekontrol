@@ -393,7 +393,7 @@ export function ReportPage() {
                 value={s.criticalFails}
                 change={s.criticalFails - s.prevCriticalFails ? `${s.criticalFails - s.prevCriticalFails > 0 ? '+' : '−'}${Math.abs(s.criticalFails - s.prevCriticalFails)}` : undefined}
                 trend={trendOf(s.criticalFails - s.prevCriticalFails, false)}
-                note={`${s.failedItems} uygunsuz madde`}
+                note={translate('{n} uygunsuz madde', { n: s.failedItems })}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>

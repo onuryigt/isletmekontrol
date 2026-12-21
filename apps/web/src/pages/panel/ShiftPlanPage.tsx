@@ -85,7 +85,7 @@ function AvailabilityCell({ day }: { day: AvailabilityDay | undefined }) {
       </Typography>
     );
   }
-  const detail = `${day.source === 'DATE' ? 'Tek seferlik' : translate('Haftalık')}: ${day.slots.map((x) => slotText(x) + (x.note ? ` (${x.note})` : '')).join(', ')}`;
+  const detail = `${day.source === 'DATE' ? translate('Tek seferlik') : translate('Haftalık')}: ${day.slots.map((x) => slotText(x) + (x.note ? ` (${x.note})` : '')).join(', ')}`;
   return (
     <Tooltip title={detail}>
       <Box sx={{ lineHeight: 1.2 }}>

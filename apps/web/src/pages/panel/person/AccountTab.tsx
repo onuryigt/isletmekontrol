@@ -58,7 +58,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
       >
         <FactGrid>
           <Fact label={t('Durum')}>
-            <StatusBadge status={PERSON_STATE[p.state].status} label={PERSON_STATE[p.state].label} />
+            <StatusBadge status={PERSON_STATE[p.state].status} label={t(PERSON_STATE[p.state].label)} />
           </Fact>
           <Fact label={t('Rol')}>{p.role.name}</Fact>
           <Fact label={t('Çalıştığı yerler')}>{p.allBranches ? t('Bütün hesap') : p.branches.map((b) => `${b.businessName} › ${b.name}`).join(', ')}</Fact>
@@ -86,7 +86,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
           <>
             <FactGrid>
               <Fact label={t('Ayrılış tarihi')}>{p.leftOn ? fmtDate(p.leftOn) : ''}</Fact>
-              <Fact label={t('Neden')}>{p.leaveReason ? DEPARTURE_REASON_LABEL[p.leaveReason] : ''}</Fact>
+              <Fact label={t('Neden')}>{p.leaveReason ? t(DEPARTURE_REASON_LABEL[p.leaveReason]) : ''}</Fact>
               <Fact label={t('Kaydeden')}>{[p.departedByName, p.departedAt ? fmtDay(p.departedAt) : ''].filter(Boolean).join(' · ')}</Fact>
               {p.leaveNote && <Fact label={t('Not')}>{p.leaveNote}</Fact>}
             </FactGrid>
@@ -235,7 +235,7 @@ function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string
               <TextField select label={t('Ayrılış nedeni')} value={reason} onChange={(e) => setReason(e.target.value as DepartureReason)} fullWidth>
                 {DEPARTURE_REASONS.map((r) => (
                   <MenuItem key={r} value={r}>
-                    {DEPARTURE_REASON_LABEL[r]}
+                    {t(DEPARTURE_REASON_LABEL[r])}
                   </MenuItem>
                 ))}
               </TextField>

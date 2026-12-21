@@ -148,7 +148,7 @@ function BranchesTab({ data }: { data: NetworkOverview }) {
                   <TableCell>
                     {b.opening ? (
                       <Tooltip title={b.opening.name}>
-                        <span>%{b.opening.percent}{b.opening.atRisk ? ' · riskte' : ''}</span>
+                        <span>%{b.opening.percent}{b.opening.atRisk ? ` · ${translate('riskte')}` : ''}</span>
                       </Tooltip>
                     ) : b.openedOn ? translate('{fmtDate} ({ageDays} gün)', { fmtDate: fmtDate(b.openedOn), ageDays: b.ageDays ?? '' }) : '—'}
                   </TableCell>
@@ -258,7 +258,7 @@ function StatusDialog({ b, onClose }: { b: NetworkBranch; onClose(): void }) {
           {save.error && <ErrorAlert error={save.error} />}
           <Typography variant="body2">{translate('Şu an:')}{' '}<strong>{b.statusLabel}</strong></Typography>
           <TextField select required label={translate('Yeni durum')} value={to} onChange={(e) => setTo(e.target.value as BranchStatus)}>
-            {b.nextStatuses.map((s) => <MenuItem key={s} value={s}>{STATUS_LABEL[s]}</MenuItem>)}
+            {b.nextStatuses.map((s) => <MenuItem key={s} value={s}>{translate(STATUS_LABEL[s])}</MenuItem>)}
           </TextField>
           <TextField label={translate('Geçerlilik günü')} type="date" value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} helperText={translate('Boşsa bugün. İleri bir gün de seçebilirsiniz.')} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField label={translate('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} required={to === 'CLOSED'} multiline minRows={2} />

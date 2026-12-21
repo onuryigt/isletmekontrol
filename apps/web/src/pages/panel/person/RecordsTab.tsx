@@ -162,7 +162,7 @@ function RecordDialog({ membershipId, record, personName, onClose }: { membershi
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label={t('Kayıt türü')} value={kind} onChange={(e) => setKind(e.target.value as MemberRecordKind)} helperText={RECORD_KIND[kind].hint} fullWidth>
+              <TextField select label={t('Kayıt türü')} value={kind} onChange={(e) => setKind(e.target.value as MemberRecordKind)} helperText={t(RECORD_KIND[kind].hint)} fullWidth>
                 {RECORD_KINDS.map((k) => (
                   <MenuItem key={k} value={k}>
                     {t(RECORD_KIND[k].label)}

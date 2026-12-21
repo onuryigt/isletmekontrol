@@ -641,7 +641,7 @@ function TemplatesTab({ onUse }: { onUse(templateId: string): void }) {
                       <Stack direction="row" spacing={1} justifyContent="flex-end">
                         {!t.archived && (
                           <Button size="small" variant="outlined" onClick={() => onUse(t.id)}>
-                            {translate('Kullan')}
+                            {translate('Kullan|eylem')}
                           </Button>
                         )}
                         {!t.archived && (

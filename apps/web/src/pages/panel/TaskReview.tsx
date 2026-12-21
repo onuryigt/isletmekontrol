@@ -11,12 +11,12 @@ import { useAccountMutation } from '../../lib/queries';
 import { TaskPhotos } from '../staff/TaskPhotos';
 import { t, tx } from '../../i18n';
 
-const RATING_TEXT = ['', tx('Yetersiz'), tx('Eksik'), tx('Yeterli'), tx('İyi'), tx('Çok iyi')];
+const RATING_TEXT = ['', tx('Yetersiz'), tx('Eksik|skor'), tx('Yeterli'), tx('İyi'), tx('Çok iyi')];
 
 /** Tıklanabilir yıldızlar. */
 export function RatingInput({ value, onChange }: { value: number; onChange(v: number): void }) {
   return (
-    <Stack direction="row" alignItems="center" role="radiogroup" aria-label={t('Puan')}>
+    <Stack direction="row" alignItems="center" role="radiogroup" aria-label={t('Puan|skor')}>
       {[1, 2, 3, 4, 5].map((n) => (
         <IconButton key={n} role="radio" aria-checked={value === n} aria-label={t('{n} puan', { n })} onClick={() => onChange(n)} sx={{ color: 'warning.main' }}>
           {n <= value ? <StarIcon fontSize="large" /> : <StarBorderIcon fontSize="large" />}

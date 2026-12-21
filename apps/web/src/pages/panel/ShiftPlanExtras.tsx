@@ -402,7 +402,7 @@ export function StaffingGapsAlert({ branchId, weekStart, enabled }: { branchId: 
       sx={{ mb: 2, '@media print': { display: 'none' } }}
       action={
         <Button color="inherit" size="small" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Gizle' : translate('Ayrıntı')}
+          {open ? translate('Gizle') : translate('Ayrıntı')}
         </Button>
       }
     >

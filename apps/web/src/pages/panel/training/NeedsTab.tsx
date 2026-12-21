@@ -251,7 +251,7 @@ export function NeedDialog({ need, source, onClose }: { need?: TrainingNeed; sou
             <TextField select label={translate('Öncelik')} value={priority} onChange={(e) => setPriority(e.target.value as NeedPriority)} fullWidth>
               {(Object.keys(NEED_PRIORITY_LABEL) as NeedPriority[]).map((k) => (
                 <MenuItem key={k} value={k}>
-                  {NEED_PRIORITY_LABEL[k]}
+                  {translate(NEED_PRIORITY_LABEL[k])}
                 </MenuItem>
               ))}
             </TextField>

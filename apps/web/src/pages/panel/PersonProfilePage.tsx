@@ -101,7 +101,7 @@ export function MonthCalendar({ days, today }: { days: ProfileDay[]; today: stri
   return (
     <Box>
       <Box role="grid" aria-label={translate('Ay takvimi')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.75 }}>
-        {['Pzt', 'Sal', translate('Çar'), 'Per', 'Cum', 'Cmt', 'Paz'].map((w) => (
+        {[translate('Pzt'), translate('Sal'), translate('Çar'), translate('Per'), translate('Cum'), translate('Cmt'), translate('Paz')].map((w) => (
           <Typography key={w} variant="caption" color="text.secondary" sx={{ textAlign: 'center', fontWeight: 500 }}>
             {w}
           </Typography>
@@ -363,7 +363,7 @@ function RecentRecords({ p }: { p: MemberProfile }) {
       <Box sx={{ px: 2.5, pb: 2.5 }}>
         <SimpleTable
           label={translate('Son giriş-çıkışlar')}
-          head={[translate('Gün'), translate('Şube'), translate('Giriş'), translate('Çıkış'), translate('Mola'), translate('Net')]}
+          head={[translate('Gün'), translate('Şube'), translate('Giriş|mesai'), translate('Çıkış|mesai'), translate('Mola'), translate('Net')]}
           empty={rows.length === 0}
           emptyText={translate('Bu kişinin henüz giriş-çıkış kaydı yok.')}
         >
@@ -455,7 +455,7 @@ function LeavesSection({ p }: { p: MemberProfile }) {
             </Typography>
             {l.pending.map((x) => (
               <Stack key={x.id} direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.5 }}>
-                <Typography variant="body2">{LEAVE_TYPE_LABEL[x.type]}</Typography>
+                <Typography variant="body2">{translate(LEAVE_TYPE_LABEL[x.type])}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {leaveRange(x)}
                 </Typography>
@@ -470,7 +470,7 @@ function LeavesSection({ p }: { p: MemberProfile }) {
             </Typography>
             {l.upcoming.map((x) => (
               <Stack key={x.id} direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.5 }}>
-                <Typography variant="body2">{LEAVE_TYPE_LABEL[x.type]}</Typography>
+                <Typography variant="body2">{translate(LEAVE_TYPE_LABEL[x.type])}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {leaveRange(x)}
                 </Typography>
@@ -486,7 +486,7 @@ function LeavesSection({ p }: { p: MemberProfile }) {
             {l.history.slice(0, 5).map((x) => (
               <Stack key={x.id} direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
                 <Box>
-                  <Typography variant="body2">{LEAVE_TYPE_LABEL[x.type]}</Typography>
+                  <Typography variant="body2">{translate(LEAVE_TYPE_LABEL[x.type])}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {leaveRange(x)}
                   </Typography>
@@ -542,7 +542,7 @@ function TasksSection({ p }: { p: MemberProfile }) {
       <Stack direction="row" spacing={3}>
         <Stat label={translate('Bu ay tamamlanan')} value={t.doneThisMonth} />
         <Stat label={translate('Açık')} value={t.open} />
-        <Stat label={translate('Süresi geçen')} value={t.overdue} tone={t.overdue ? 'crit' : undefined} />
+        <Stat label={translate('Süresi geçen|gecikme')} value={t.overdue} tone={t.overdue ? 'crit' : undefined} />
       </Stack>
     </SectionCard>
   );

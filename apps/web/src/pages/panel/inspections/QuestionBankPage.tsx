@@ -660,7 +660,7 @@ export function QuestionBankPage() {
                     <SortCell id="failRate" sort={sort} onSort={onSort} align="right">
                       {translate('Uygunsuzluk')}
                     </SortCell>
-                    {canEdit && <TableCell align="right">{translate('İşlem')}</TableCell>}
+                    {canEdit && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>

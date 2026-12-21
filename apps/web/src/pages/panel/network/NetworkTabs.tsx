@@ -345,7 +345,7 @@ function ProjectCard({ p }: { p: OpeningProject }) {
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          {p.status !== 'ACTIVE' ? <StatusBadge status={p.status === 'DONE' ? 'ahead' : 'locked'} label={p.status === 'DONE' ? translate('Tamamlandı') : translate('İptal')} />
+          {p.status !== 'ACTIVE' ? <StatusBadge status={p.status === 'DONE' ? 'ahead' : 'locked'} label={p.status === 'DONE' ? translate('Tamamlandı') : translate('İptal|durum')} />
             : p.progress.atRisk ? <StatusBadge status="critical" label={translate('Riskte · {overdueCount} adım gecikti', { overdueCount: p.progress.overdueCount })} /> : <StatusBadge status="ontrack" label={translate('Planda')} />}
           {p.canEdit && p.status === 'ACTIVE' && <Button size="small" disabled={p.progress.done < p.progress.total} onClick={() => finish.mutate('DONE')}>{translate('Bitir')}</Button>}
         </Stack>
@@ -421,7 +421,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
   return (
     <Stack spacing={2} data-tour="ag-belge">
       <Grid container spacing={2}>
-        <Grid size={{ xs: 4 }}><StatTile label={translate('Süresi dolan')} value={docs.counts.expired} trend={docs.counts.expired ? 'bad' : 'neutral'} /></Grid>
+        <Grid size={{ xs: 4 }}><StatTile label={translate('Süresi dolan|durum')} value={docs.counts.expired} trend={docs.counts.expired ? 'bad' : 'neutral'} /></Grid>
         <Grid size={{ xs: 4 }}><StatTile label={translate('Süresi yaklaşan')} value={docs.counts.expiring} /></Grid>
         <Grid size={{ xs: 4 }}><StatTile label={translate('Belge')} value={docs.counts.total} /></Grid>
       </Grid>
@@ -460,7 +460,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
         label={translate('Şube belgeleri')}
         rows={rows}
         rowKey={(d) => d.id}
-        empty="Belge yok."
+        empty={translate('Belge yok.')}
         card={(d) => ({
           title: d.title,
           subtitle: `${d.branchName} · ${d.kindLabel}`,
@@ -572,7 +572,7 @@ export function LaunchesTab({ data }: { data: NetworkOverview }) {
               <TextField required label={translate('Lansman adı')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               <TextField required label={translate('Lansman günü')} type="date" value={form.launchOn} onChange={(e) => setForm({ ...form, launchOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField select label={translate('Kasa ürünü')} value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} helperText={translate('Seçerseniz şubede fiyat, reçete ve görsel hazırlığı otomatik denetlenir.')} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-                <MenuItem value="">{translate('Bağlama')}</MenuItem>
+                <MenuItem value="">{translate('Bağlama|boş')}</MenuItem>
                 {(items.data ?? []).map((i) => <MenuItem key={i.id} value={i.id}>{i.name} · {i.businessName}</MenuItem>)}
               </TextField>
               {form.itemId && (
@@ -608,7 +608,7 @@ function LaunchCard({ l }: { l: Launch }) {
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          <StatusBadge status={l.status === 'LIVE' ? 'ahead' : l.status === 'CANCELLED' ? 'locked' : 'info'} label={l.status === 'LIVE' ? translate('Satışta') : l.status === 'CANCELLED' ? translate('İptal') : translate('Planlandı')} />
+          <StatusBadge status={l.status === 'LIVE' ? 'ahead' : l.status === 'CANCELLED' ? 'locked' : 'info'} label={l.status === 'LIVE' ? translate('Satışta') : l.status === 'CANCELLED' ? translate('İptal|durum') : translate('Planlandı')} />
           {l.canManage && l.status === 'PLANNED' && l.itemId && <Button size="small" variant="outlined" disabled={live.isPending} onClick={() => setConfirm('live')}>{translate('Kasada satışa aç')}</Button>}
           {l.canManage && l.status === 'PLANNED' && !l.itemId && <Button size="small" onClick={() => status.mutate('LIVE')}>{translate('Satışta say')}</Button>}
           {l.canManage && l.status === 'LIVE' && l.liveAt && <Button size="small" color="inherit" disabled={live.isPending} onClick={() => setConfirm('revert')}>{translate('Satışı geri al')}</Button>}
@@ -704,7 +704,7 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
             <Box>
               <Typography fontWeight={600}>{d.title}</Typography>
-              <Typography variant="body2" color="text.secondary">{d.targetLabel} · {fmtDateTime(d.createdAt)}{d.createdByName ? ` · ${d.createdByName}` : ''}{d.dueAt ? ` · Son: ${fmtDateTime(d.dueAt)}` : ''}</Typography>
+              <Typography variant="body2" color="text.secondary">{d.targetLabel} · {fmtDateTime(d.createdAt)}{d.createdByName ? ` · ${d.createdByName}` : ''}{d.dueAt ? ` · ${translate('Son: {tarih}', { tarih: fmtDateTime(d.dueAt) })}` : ''}</Typography>
             </Box>
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="body2">{translate('{yapilan}/{toplam} tamam', { yapilan: d.done, toplam: d.visible })}{d.late ? ` · ${translate('{n} gecikti', { n: d.late })}` : ''}</Typography>

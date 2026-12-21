@@ -355,7 +355,7 @@ function SourceCard({
                 {s.kind === 'PULL' ? translate('Çekmeyi sürdür') : translate('Yeniden aç')}
               </Button>
             ) : (
-              <Button onClick={() => setPausing(true)}>{s.kind === 'PULL' ? translate('Çekmeyi durdur') : 'Duraklat'}</Button>
+              <Button onClick={() => setPausing(true)}>{s.kind === 'PULL' ? translate('Çekmeyi durdur') : translate('Duraklat')}</Button>
             ))}
           <Button onClick={onMappings}>{translate('Eşlemeleri aç')}</Button>
           {s.kind !== 'FILE' && <Button onClick={onEvents}>{translate('Olay günlüğü')}</Button>}
@@ -396,7 +396,7 @@ function PauseDialog({ source, onClose }: { source: PosSource; onClose(): void }
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => pause.mutate(undefined, { onSuccess: onClose })} disabled={pause.isPending}>
-          {source.kind === 'PULL' ? 'Durdur' : 'Duraklat'}
+          {source.kind === 'PULL' ? translate('Durdur') : translate('Duraklat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -608,7 +608,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
                 helperText={translate('Anahtarın bağlı olduğu şube kontrol edilir. Eşleşmezse satışlar alınmaz.')} />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField fullWidth label={translate('İlk gün')} type="date" value={startFrom} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }} InputLabelProps={{ shrink: true }} />
-                <TextField fullWidth label={translate('Son gün')} type="date" value={endDate} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setEndDate(e.target.value); }} InputLabelProps={{ shrink: true }} inputProps={{ min: startFrom }} />
+                <TextField fullWidth label={translate('Son gün|aralık')} type="date" value={endDate} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setEndDate(e.target.value); }} InputLabelProps={{ shrink: true }} inputProps={{ min: startFrom }} />
               </Stack>
               <Alert severity="warning">{translate('Önizleme yalnız ilk iş gününü kontrol eder. Önce kapanmış tek bir gün seçin. Satış, iade, iptal ve net tutarı GoPOS gün sonuyla karşılaştırın. Gece yarısından sonra kapanan şubede kapanış saatine kadar olan fişler önceki güne girer. İki tarih de dahildir. Satışlar raporlara girer. Yeni sipariş, tahsilat veya mutfak fişi oluşmaz.')}</Alert>
             </>
@@ -635,7 +635,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="outlined" onClick={() => test.mutate()} disabled={!ready || test.isPending || create.isPending}>
-          {test.isPending ? 'Deneniyor…' : translate('Bağlantıyı dene')}
+          {test.isPending ? translate('Deneniyor…') : translate('Bağlantıyı dene')}
         </Button>
         <Button variant="contained" onClick={() => create.mutate(undefined, { onSuccess: onClose })} disabled={!ready || create.isPending || test.isPending || (history && !test.isSuccess)}>
           {history ? translate('Aktarımı başlat') : translate('Bağla')}
@@ -683,7 +683,7 @@ function MappingsTab({ sources, sourceId, onSource }: { sources: PosSource[]; so
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {MAPPING_KINDS.map((k) => (
             <MenuItem key={k} value={k}>
-              {MAPPING_KIND_LABEL[k]}
+              {translate(MAPPING_KIND_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
@@ -793,7 +793,7 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
       </TextField>
     );
   } else if (m.kind === 'STAFF') {
-    const members = m.membershipId && !data.members.some((x) => x.id === m.membershipId) ? [...data.members, { id: m.membershipId, name: m.target.label ?? 'Ayrılmış kişi' }] : data.members;
+    const members = m.membershipId && !data.members.some((x) => x.id === m.membershipId) ? [...data.members, { id: m.membershipId, name: m.target.label ?? translate('Ayrılmış kişi') }] : data.members;
     editor = (
       <Stack spacing={0.5}>
         <TextField
@@ -1131,7 +1131,7 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
                   <TableCell>{translate('Şube')}</TableCell>
                   <TableCell align="right">{translate('Fiş toplamı')}</TableCell>
                   <TableCell align="right">{translate('Ödemeler')}</TableCell>
-                  <TableCell align="right">{translate('Kalemler')}</TableCell>
+                  <TableCell align="right">{translate('Kalemler|belge')}</TableCell>
                   <TableCell>{translate('Sorun')}</TableCell>
                 </TableRow>
               </TableHead>

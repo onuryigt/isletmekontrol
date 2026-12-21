@@ -385,7 +385,7 @@ export function FormsPage() {
                 <SortCell id="last" sort={sort} onSort={onSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                   {translate('Son denetim')}
                 </SortCell>
-                {canEdit && <TableCell align="right">{translate('İşlem')}</TableCell>}
+                {canEdit && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>

@@ -75,7 +75,7 @@ export function targetSummary(amounts: number[]): string {
 
 const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 export const NO_SALES_OPTIONS = [0, 30, 45, 60, 90, 120, 180, 240];
-const noSalesLabel = (m: number) => (m === 0 ? translate('Kapalı') : m < 120 ? translate('{n} dakika', { n: m }) : translate('{n} saat', { n: fmtNumber(m / 60) }));
+const noSalesLabel = (m: number) => (m === 0 ? translate('Kapalı|anahtar') : m < 120 ? translate('{n} dakika', { n: m }) : translate('{n} saat', { n: fmtNumber(m / 60) }));
 
 /** Kapanış açılıştan önceyse şube gece yarısını geçer (ör. 18:00 – 02:00). */
 export const crossesMidnight = (h: { openHour: number; closeHour: number }) => h.closeHour < h.openHour;
@@ -352,7 +352,7 @@ export function SalesTargets() {
                 <TableCell align="right">
                   {r.canManage && (
                     <Button size="small" onClick={() => setEditing(r)}>
-                      {r.target ? translate('Düzenle') : 'Hedef koy'}
+                      {r.target ? translate('Düzenle') : translate('Hedef koy')}
                     </Button>
                   )}
                 </TableCell>

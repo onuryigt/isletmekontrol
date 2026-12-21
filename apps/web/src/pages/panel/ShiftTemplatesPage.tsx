@@ -607,7 +607,7 @@ export function ApplyTemplateDialog({
                   </Alert>
                 )}
                 <Box>
-                  <Typography variant="subtitle2">{copying ? 'Kopyalanacaklar' : translate('Şablondan gelecekler')}</Typography>
+                  <Typography variant="subtitle2">{copying ? translate('Kopyalanacaklar') : translate('Şablondan gelecekler')}</Typography>
                   <List dense aria-label={copying ? translate('Kopyalanacaklar') : translate('Şablondan gelecekler')}>
                     {plan.items.map((it, i) => (
                       <ListItem key={i} disableGutters>
@@ -644,7 +644,7 @@ export function ApplyTemplateDialog({
                                 <Box>
                                   <Typography variant="body2">{label}</Typography>
                                   <Typography variant="caption" color={e.action === 'REMOVE' ? 'error' : 'text.secondary'}>
-                                    {e.action === 'REMOVE' ? 'Silinecek' : e.protectedReason}
+                                    {e.action === 'REMOVE' ? translate('Silinecek') : e.protectedReason}
                                   </Typography>
                                 </Box>
                               }
@@ -676,7 +676,7 @@ export function ApplyTemplateDialog({
             )
           }
         >
-          {toDraft ? translate('Taslağa yaz') : plan?.needsConfirmation ? 'Yine de uygula' : 'Uygula'}
+          {toDraft ? translate('Taslağa yaz') : plan?.needsConfirmation ? translate('Yine de uygula') : translate('Uygula')}
         </Button>
       </DialogActions>
     </Dialog>

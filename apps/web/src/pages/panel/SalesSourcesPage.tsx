@@ -443,7 +443,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
             </Typography>
             {fileError && <Alert severity="error">{fileError}</Alert>}
             <Button variant="contained" component="label" startIcon={<UploadIcon />} disabled={reading}>
-              {reading ? 'Okunuyor…' : translate('Dosya seç')}
+              {reading ? translate('Okunuyor…') : translate('Dosya seç')}
               <input hidden type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-testid="file-input" onChange={(e) => void onFile(e.target.files?.[0])} />
             </Button>
           </Stack>
@@ -624,8 +624,8 @@ function Summary({ s }: { s: SalesPreview }) {
       {s.firstSoldAt && s.lastSoldAt && (
         <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
           {translate('{baslangic} – {bitis} arası', { baslangic: fmtDateTime(s.firstSoldAt), bitis: fmtDateTime(s.lastSoldAt) })}
-          {s.cancelledCount ? ` · ${s.cancelledCount} iptal` : ''}
-          {s.returnCount ? ` · ${s.returnCount} iade` : ''}
+          {s.cancelledCount ? ` · ${translate('{n} iptal', { n: s.cancelledCount })}` : ''}
+          {s.returnCount ? ` · ${translate('{n} iade', { n: s.returnCount })}` : ''}
         </Typography>
       )}
     </Box>

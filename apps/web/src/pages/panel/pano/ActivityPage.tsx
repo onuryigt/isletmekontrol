@@ -73,7 +73,7 @@ export function ActivityPage() {
                 [
                   { header: t('Zaman'), value: (r: ActivityItem) => fmtDateTime(r.at), width: 20 },
                   { header: t('Kişi'), value: (r) => r.actorName, width: 22 },
-                  { header: t('İşlem'), value: (r) => r.label, width: 34 },
+                  { header: t('İşlem|olay'), value: (r) => r.label, width: 34 },
                   { header: t('Konu'), value: (r) => r.subject ?? '', width: 30 },
                   { header: t('Şube'), value: (r) => r.branchName ?? '', width: 18 },
                   { header: t('Tür'), value: (r) => r.categoryLabel, width: 16 },
@@ -121,7 +121,7 @@ export function ActivityPage() {
                   <TableRow>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('Zaman')}</TableCell>
                     <TableCell>{t('Kişi')}</TableCell>
-                    <TableCell>{t('İşlem')}</TableCell>
+                    <TableCell>{t('İşlem|olay')}</TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Şube')}</TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Tür')}</TableCell>
                   </TableRow>
@@ -130,7 +130,7 @@ export function ActivityPage() {
                   {rows.map((r) => (
                     <TableRow key={r.id} hover>
                       <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{fmtDateTime(r.at)}</TableCell>
-                      <TableCell sx={{ fontWeight: r.mine ? 600 : 400 }}>{r.mine ? `${r.actorName} (siz)` : r.actorName}</TableCell>
+                      <TableCell sx={{ fontWeight: r.mine ? 600 : 400 }}>{r.mine ? t('{ad} (siz)', { ad: r.actorName }) : r.actorName}</TableCell>
                       <TableCell>
                         <Typography variant="body2">{r.label}</Typography>
                         {r.subject && (

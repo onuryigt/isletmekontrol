@@ -148,7 +148,7 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label={t('Puan')}
+            label={t('Puan|skor')}
             value={pctText(d.status === 'COMPLETED' ? d.scorePct : d.live.pct)}
             change={deltaText(delta)}
             trend={delta === null ? 'neutral' : delta >= 0 ? 'good' : 'bad'}
@@ -156,10 +156,10 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Kazanılan puan')} value={`${fmtNumber(d.earned)} / ${fmtNumber(d.possible)}`} note={`${d.questionCount} soru`} />
+          <StatTile label={t('Kazanılan puan')} value={`${fmtNumber(d.earned)} / ${fmtNumber(d.possible)}`} note={t('{n} soru', { n: d.questionCount })} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Uygunsuz madde')} value={d.failedCount} note={d.criticalFailed ? `${d.criticalFailed} kritik` : translate('Kritik yok')} trend={d.criticalFailed ? 'bad' : 'neutral'} />
+          <StatTile label={t('Uygunsuz madde')} value={d.failedCount} note={d.criticalFailed ? t('{n} kritik', { n: d.criticalFailed }) : translate('Kritik yok')} trend={d.criticalFailed ? 'bad' : 'neutral'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label={t('Düzeltici görev')} value={d.taskCount ? translate('{openTaskCount} açık / {taskCount}', { openTaskCount: d.openTaskCount, taskCount: d.taskCount }) : '–'} note={d.taskCount ? t('Görevler ekranında') : t('Açılmadı')} />
@@ -191,7 +191,7 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
                   <Typography variant="subtitle2">{g.name}</Typography>
                 </TableCell>
                 <TableCell>{t('Yanıt')}</TableCell>
-                <TableCell align="right">{t('Puan')}</TableCell>
+                <TableCell align="right">{t('Puan|skor')}</TableCell>
                 <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Not ve fotoğraf')}</TableCell>
                 <TableCell>{t('Düzeltici görev')}</TableCell>
               </TableRow>
@@ -230,7 +230,7 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
                         <StatusBadge status={a.task.status === 'DONE' ? 'ahead' : a.task.urgent ? 'critical' : 'info'} label={a.task.status === 'DONE' ? t('Tamamlandı') : a.task.urgent ? t('Açık, acil') : t('Açık')} />
                         <Typography variant="caption" color="text.secondary" display="block">
                           {a.task.assigneeName ?? t('Şube ekibi')}
-                          {a.task.dueAt ? ` · son ${fmtDateTime(a.task.dueAt)}` : ''}
+                          {a.task.dueAt ? ` · ${t('son {tarih}', { tarih: fmtDateTime(a.task.dueAt) })}` : ''}
                         </Typography>
                       </Box>
                     ) : a.passed === false && d.canManage && d.status === 'COMPLETED' ? (

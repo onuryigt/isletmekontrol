@@ -191,7 +191,7 @@ export function AckDocumentDetailPage() {
                 <StatTile label={translate('Bekleyen')} value={String(p.pending)} note={doc.dueDate ? translate('son gün {tarih}', { tarih: fmtDate(doc.dueDate) }) : translate('süre yok')} />
               </Grid>
               <Grid size={{ xs: 4, md: 8 / 3 }}>
-                <StatTile label={translate('Süresi geçen')} value={String(p.overdue)} note={p.overdue ? <StatusBadge status="critical" label={translate('Gecikti')} /> : translate('geciken yok')} />
+                <StatTile label={translate('Süresi geçen|gecikme')} value={String(p.overdue)} note={p.overdue ? <StatusBadge status="critical" label={translate('Gecikti')} /> : translate('geciken yok')} />
               </Grid>
               <Grid size={{ xs: 4, md: 8 / 3 }}>
                 <StatTile label={translate('İtiraz eden')} value={String(p.rejected)} note={doc.openResponses ? translate('{n} yanıt bekliyor', { n: doc.openResponses }) : translate('açık soru yok')} />
@@ -367,7 +367,7 @@ function PeopleTab({ doc }: { doc: AckDocumentDetail }) {
               <MenuItem value="">{translate('Bütün durumlar')}</MenuItem>
               {STATE_FILTERS.map((s) => (
                 <MenuItem key={s} value={s}>
-                  {ACK_STATE[s].label}
+                  {translate(ACK_STATE[s].label)}
                 </MenuItem>
               ))}
             </TextField>
@@ -636,7 +636,7 @@ function VersionsTab({ doc }: { doc: AckDocumentDetail }) {
             <TableHead>
               <TableRow>
                 <TableCell>{translate('Sürüm')}</TableCell>
-                <TableCell>{translate('Yayın')}</TableCell>
+                <TableCell>{translate('Yayın|tarih')}</TableCell>
                 <TableCell>{translate('Değişiklik notu')}</TableCell>
                 <TableCell>{translate('Yeniden onay')}</TableCell>
                 <TableCell align="right">{translate('Bu sürüme onay')}</TableCell>
@@ -649,7 +649,7 @@ function VersionsTab({ doc }: { doc: AckDocumentDetail }) {
                 <TableRow key={v.id}>
                   <TableCell>
                     <Typography fontWeight={600}>{translate('Sürüm')}{' '}{v.number}</Typography>
-                    {v.number === doc.currentVersion?.number && <StatusBadge status="ahead" label={translate('Yayında')} />}
+                    {v.number === doc.currentVersion?.number && <StatusBadge status="ahead" label={translate('Yayında|durum')} />}
                   </TableCell>
                   <TableCell>
                     {fmtDateTime(v.publishedAt)}

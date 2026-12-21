@@ -67,14 +67,14 @@ export function AckDocumentsPage() {
       {data && (
         <Grid container spacing={2} sx={{ mb: 2 }} data-tour="h-belge-onay-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Yayındaki belge')} value={String(data.totals.published)} note={data.totals.draft ? `${data.totals.draft} taslak` : undefined} />
+            <StatTile label={translate('Yayındaki belge')} value={String(data.totals.published)} note={data.totals.draft ? translate('{n} taslak', { n: data.totals.draft }) : undefined} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label={translate('Bekleyen onay')} value={String(data.totals.pending)} note={translate('kişi ve belge bazında')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label={translate('Süresi geçen')}
+              label={translate('Süresi geçen|gecikme')}
               value={String(data.totals.overdue)}
               note={data.totals.overdue ? <StatusBadge status="critical" label={translate('Hatırlatma gerekli')} /> : translate('geciken yok')}
             />
@@ -93,7 +93,7 @@ export function AckDocumentsPage() {
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
           <ToggleButtonGroup size="small" exclusive value={status} onChange={(_, v: StatusFilter | null) => v && setStatus(v)} aria-label={translate('Belge durumu')}>
             <ToggleButton value="ALL">{translate('Tümü')}</ToggleButton>
-            <ToggleButton value="PUBLISHED">{translate('Yayında')}</ToggleButton>
+            <ToggleButton value="PUBLISHED">{translate('Yayında|durum')}</ToggleButton>
             <ToggleButton value="DRAFT">{translate('Taslak')}</ToggleButton>
             <ToggleButton value="ARCHIVED">{translate('Arşiv')}</ToggleButton>
           </ToggleButtonGroup>
@@ -142,7 +142,7 @@ export function AckDocumentsPage() {
                   <TableCell>{translate('Hedef kitle')}</TableCell>
                   <TableCell sx={{ minWidth: 190 }}>{translate('Onay ilerlemesi')}</TableCell>
                   <TableCell align="right">{translate('Bekleyen')}</TableCell>
-                  <TableCell align="right">{translate('Süresi geçen')}</TableCell>
+                  <TableCell align="right">{translate('Süresi geçen|gecikme')}</TableCell>
                   <TableCell>{translate('Son onay günü')}</TableCell>
                 </TableRow>
               </TableHead>

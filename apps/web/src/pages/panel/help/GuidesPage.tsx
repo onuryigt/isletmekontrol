@@ -184,7 +184,7 @@ export function GuidesPage() {
                 <Table size="small" aria-label={translate('{sec} turları', { sec })}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>{translate('Tur')}</TableCell>
+                      <TableCell>{translate('Tur|rehber')}</TableCell>
                       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Adım')}</TableCell>
                       <TableCell>{translate('Durum')}</TableCell>
                       <TableCell align="right" />
@@ -207,7 +207,7 @@ export function GuidesPage() {
                             <TableCell>
                               {row ? (
                                 <Box>
-                                  <StatusBadge status={STATUS_TONE[row.status]} label={row.status === 'STARTED' ? `${GUIDE_STATUS_TEXT.STARTED} (${row.step + 1}/${t.steps.length})` : GUIDE_STATUS_TEXT[row.status]} />
+                                  <StatusBadge status={STATUS_TONE[row.status]} label={row.status === 'STARTED' ? `${translate(GUIDE_STATUS_TEXT.STARTED)} (${row.step + 1}/${t.steps.length})` : translate(GUIDE_STATUS_TEXT[row.status])} />
                                   {row.status === 'DONE' && row.completedAt && (
                                     <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.25 }}>
                                       {fmtDateTime(row.completedAt)}

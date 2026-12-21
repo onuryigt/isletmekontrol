@@ -88,7 +88,7 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
         <Table size="small" aria-label={t('İzin istisnaları')}>
           <TableHead>
             <TableRow>
-              <TableCell>{t('İzin')}</TableCell>
+              <TableCell>{t('İzin|yetki')}</TableCell>
               <TableCell>{t('Rolde')}</TableCell>
               <TableCell>{t('İstisna')}</TableCell>
               <TableCell>{t('Ekleyen')}</TableCell>
@@ -195,7 +195,7 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
               select
-              label={t('İzin')}
+              label={t('İzin|yetki')}
               value={permission}
               onChange={(e) => {
                 setPermission(e.target.value);
@@ -217,7 +217,7 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
                   )),
               ])}
             </TextField>
-            <TextField select label={t('İşlem')} value={effect} onChange={(e) => setEffect(e.target.value as 'GRANT' | 'REVOKE')}>
+            <TextField select label={t('İşlem|olay')} value={effect} onChange={(e) => setEffect(e.target.value as 'GRANT' | 'REVOKE')}>
               <MenuItem value="GRANT">{t('İzni ver (ya da kapsamını genişlet)')}</MenuItem>
               <MenuItem value="REVOKE" disabled={!!permission && !roleScope}>
                 {t('Rolündeki izni geri al')}

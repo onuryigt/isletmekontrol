@@ -272,7 +272,7 @@ function RequestCard({ leave: l, onOpen, onDecide }: { leave: Leave; onOpen?: (i
               <LeaveStatusChip leave={l} />
             </Stack>
             <Typography>
-              {LEAVE_TYPE_LABEL[l.type]} · {leaveRange(l)} · {leaveLength(l)}
+              {translate(LEAVE_TYPE_LABEL[l.type])} · {leaveRange(l)} · {leaveLength(l)}
               {l.paid !== null && l.paid !== undefined && ` · ${paidLabel(l.paid)}`}
             </Typography>
             <Typography variant="body2" color="text.secondary">
@@ -346,7 +346,7 @@ function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) 
           {(Object.keys(LEAVE_TYPE_LABEL) as LeaveType[]).map((t) => (
             <Stack key={t} direction="row" spacing={0.5} alignItems="center">
               <Box sx={{ width: 10, height: 10, borderRadius: 0.5, bgcolor: color[t] }} />
-              <span>{LEAVE_TYPE_LABEL[t]}</span>
+              <span>{translate(LEAVE_TYPE_LABEL[t])}</span>
             </Stack>
           ))}
           <Stack direction="row" spacing={0.5} alignItems="center">
@@ -465,7 +465,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(LEAVE_STATUS) as LeaveStatus[]).map((st) => (
             <MenuItem key={st} value={st}>
-              {LEAVE_STATUS[st].label}
+              {translate(LEAVE_STATUS[st].label)}
             </MenuItem>
           ))}
         </TextField>
@@ -473,7 +473,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(LEAVE_TYPE_LABEL) as LeaveType[]).map((t) => (
             <MenuItem key={t} value={t}>
-              {LEAVE_TYPE_LABEL[t]}
+              {translate(LEAVE_TYPE_LABEL[t])}
             </MenuItem>
           ))}
         </TextField>
@@ -484,7 +484,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
         {(Object.keys(RANGE_PRESET_LABEL) as RangePreset[]).map((p) => {
           const r = presetRange(p);
           const active = r.from === from && r.to === to;
-          return <Chip key={p} size="small" label={RANGE_PRESET_LABEL[p]} color={active ? 'primary' : 'default'} onClick={() => set({ bas: r.from, bit: r.to })} />;
+          return <Chip key={p} size="small" label={translate(RANGE_PRESET_LABEL[p])} color={active ? 'primary' : 'default'} onClick={() => set({ bas: r.from, bit: r.to })} />;
         })}
         {(from || to) && <Chip size="small" variant="outlined" label={translate('Tarihi temizle')} onClick={() => set({ bas: '', bit: '' })} />}
       </Stack>
@@ -569,7 +569,7 @@ function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): vo
       <DialogContent>
         <ErrorAlert error={decide.error} />
         <Typography sx={{ mb: 2 }}>
-          {deciding.leave.personName} · {LEAVE_TYPE_LABEL[deciding.leave.type]} · {leaveRange(deciding.leave)}
+          {deciding.leave.personName} · {translate(LEAVE_TYPE_LABEL[deciding.leave.type])} · {leaveRange(deciding.leave)}
         </Typography>
         <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} />
       </DialogContent>
@@ -581,7 +581,7 @@ function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): vo
           disabled={decide.isPending}
           onClick={() => decide.mutate({ decision: deciding.decision, note: note.trim() || undefined }, { onSuccess: onClose })}
         >
-          {approve ? 'Onayla' : 'Reddet'}
+          {approve ? translate('Onayla') : translate('Reddet')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -90,7 +90,7 @@ function History({ rows }: { rows: Occurrence[] }) {
             <TableCell>{translate('Ne zaman')}</TableCell>
             <TableCell>{translate('Açıklama ve notlar')}</TableCell>
             <TableCell>{translate('Fotoğraf')}</TableCell>
-            <TableCell>{translate('Puan')}</TableCell>
+            <TableCell>{translate('Puan|skor')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -269,7 +269,7 @@ export function TaskSingleReportPage() {
               <StatTile label={translate('Toplam')} value={String(t.total)} note={translate('bu aralıktaki görev sayısı')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label={translate('Yapıldı')} value={String(t.done)} note={`${rateText(t.completionRate)} tamamlanma`} />
+              <StatTile label={translate('Yapıldı')} value={String(t.done)} note={translate('{oran} tamamlanma', { oran: rateText(t.completionRate) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
               <StatTile label={translate('Yapılmadı')} value={String(t.notDone)} change={t.overdue ? translate('{n} gecikti', { n: t.overdue }) : undefined} trend="bad" note={t.overdue ? undefined : translate('geciken yok')} />

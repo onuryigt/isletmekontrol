@@ -257,7 +257,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
   const Current = step !== 'DONE' ? STEP_COMPONENTS[step] : null;
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby="setup-title">
-      <DialogTitle id="setup-title">{t('Kurulum')}</DialogTitle>
+      <DialogTitle id="setup-title">{t('Kurulum|sihirbaz')}</DialogTitle>
       <DialogContent>
         <Stepper activeStep={index} alternativeLabel sx={{ mb: 3 }}>
           {WIZARD_STEPS.map((s) => {
@@ -337,10 +337,10 @@ export function SetupCard() {
   return (
     <>
       {show && (
-        <Card sx={{ mb: 3 }} component="section" aria-label={t('Kurulum')}>
+        <Card sx={{ mb: 3 }} component="section" aria-label={t('Kurulum|sihirbaz')}>
           <CardContent>
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1 }}>
-              <Typography variant="h6">{t('Kurulum')}</Typography>
+              <Typography variant="h6">{t('Kurulum|sihirbaz')}</Typography>
               <Typography variant="body2" color="text.secondary">
                 {t('{bitti}/{toplam} adım', { bitti: state.doneCount, toplam: state.total })}
               </Typography>
@@ -384,7 +384,7 @@ export function SetupCard() {
             <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
               {state.nextStep && (
                 <Button variant="contained" onClick={() => open(state.nextStep)}>
-                  {state.doneCount > (state.emailVerified ? 1 : 0) ? 'Kuruluma devam et' : t('Kuruluma başla')}
+                  {state.doneCount > (state.emailVerified ? 1 : 0) ? t('Kuruluma devam et') : t('Kuruluma başla')}
                 </Button>
               )}
               <Button onClick={() => dismiss.mutate()} disabled={dismiss.isPending}>
