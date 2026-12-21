@@ -30,6 +30,7 @@ import { audienceIsEmpty, emptyAudience, fmtBytes } from '../../lib/ackDocuments
 import { dayKey } from '../../lib/format';
 import { ACK_INVALIDATE, useAccountMutation, useAckOptions } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { t as translate } from '../../i18n';
 
 interface Named {
   id: string;
@@ -65,7 +66,7 @@ function MultiPick({ label, options, value, onChange, hint }: { label: string; o
       getOptionLabel={(o) => (hint ? `${o.name} (${hint(o)})` : o.name)}
       isOptionEqualToValue={(a, b) => a.id === b.id}
       disableCloseOnSelect
-      noOptionsText="Seçenek yok"
+      noOptionsText={translate('Seçenek yok')}
       renderInput={(params) => <TextField {...params} label={label} />}
     />
   );
@@ -132,8 +133,8 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
   }, ACK_INVALIDATE);
 
   function submit() {
-    if (title.trim().length < 3) return setFormError('Başlık en az 3 karakter olmalı.');
-    if (dueDate && dueDate < dayKey(new Date()) && dueDate !== doc?.dueDate) return setFormError('Son onay günü geçmişte olamaz.');
+    if (title.trim().length < 3) return setFormError(translate('Başlık en az 3 karakter olmalı.'));
+    if (dueDate && dueDate < dayKey(new Date()) && dueDate !== doc?.dueDate) return setFormError(translate('Son onay günü geçmişte olamaz.'));
     if (opts && file && file.size > opts.maxFileMb * 1024 * 1024) return setFormError(`Dosya en fazla ${opts.maxFileMb} MB olabilir.`);
     setFormError(null);
     save.mutate(undefined, { onSuccess: (saved) => onSaved(saved.id) });
@@ -141,7 +142,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{doc ? 'Belgeyi düzenle' : 'Yeni belge'}</DialogTitle>
+      <DialogTitle>{doc ? translate('Belgeyi düzenle') : translate('Yeni belge')}</DialogTitle>
       <DialogContent dividers>
         <ErrorAlert error={options.error ?? save.error} />
         {formError && (
@@ -155,15 +156,14 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
           <Stack spacing={2.5}>
             {published && (
               <Alert severity="info">
-                Belge yayında. Başlık, metin ve ek dosyadaki değişiklikler yeni sürüm taslağı olarak saklanır; siz yayınlayana kadar personel mevcut sürümü görür. Hedef kitle ve
-                süre ayarları hemen geçerli olur.
+                {translate('Belge yayında. Başlık, metin ve ek dosyadaki değişiklikler yeni sürüm taslağı olarak saklanır; siz yayınlayana kadar personel mevcut sürümü görür. Hedef kitle ve süre ayarları hemen geçerli olur.')}
               </Alert>
             )}
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} fullWidth required slotProps={{ htmlInput: { maxLength: 160 } }} />
-              <TextField select label="Tür" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 200 }}>
-                <MenuItem value="">Tür seçilmedi</MenuItem>
+              <TextField label={translate('Başlık')} value={title} onChange={(e) => setTitle(e.target.value)} fullWidth required slotProps={{ htmlInput: { maxLength: 160 } }} />
+              <TextField select label={translate('Tür')} value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 200 }}>
+                <MenuItem value="">{translate('Tür seçilmedi')}</MenuItem>
                 {types.map((t) => (
                   <MenuItem key={t.id} value={t.id}>
                     {t.name}
@@ -171,32 +171,32 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
                 ))}
               </TextField>
               <Button onClick={() => setTypesOpen(true)} sx={{ flexShrink: 0, alignSelf: 'center' }}>
-                Türler
+                {translate('Türler')}
               </Button>
             </Stack>
 
             <TextField
-              label="Belge metni"
+              label={translate('Belge metni')}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               multiline
               minRows={8}
               maxRows={22}
               fullWidth
-              helperText={'Düz metin. Paragrafları boş satırla ayırın; "# " ile başlayan satır başlık, "- " ile başlayan satır madde olur. Metin yerine ya da metinle birlikte dosya ekleyebilirsiniz.'}
+              helperText={translate('Düz metin. Paragrafları boş satırla ayırın; "# " ile başlayan satır başlık, "- " ile başlayan satır madde olur. Metin yerine ya da metinle birlikte dosya ekleyebilirsiniz.')}
               slotProps={{ htmlInput: { maxLength: 50_000 } }}
             />
 
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
-                Ek dosya
+                {translate('Ek dosya')}
               </Typography>
               <input
                 ref={fileInput}
                 type="file"
                 hidden
                 accept="application/pdf,image/jpeg,image/png,image/webp"
-                aria-label="Ek dosya seç"
+                aria-label={translate('Ek dosya seç')}
                 onChange={(e) => {
                   setFile(e.target.files?.[0] ?? null);
                   setRemoveFile(false);
@@ -205,7 +205,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
               />
               <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Button variant="outlined" onClick={() => fileInput.current?.click()}>
-                  {file || (existingFile && !removeFile) ? 'Dosyayı değiştir' : 'Dosya seç'}
+                  {file || (existingFile && !removeFile) ? translate('Dosyayı değiştir') : translate('Dosya seç')}
                 </Button>
                 {file ? (
                   <Typography variant="body2">
@@ -217,7 +217,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
                   </Typography>
                 ) : (
                   <Typography variant="body2" color="text.secondary">
-                    PDF, JPEG, PNG ya da WebP; en fazla {opts.maxFileMb} MB.
+                    {translate('PDF, JPEG, PNG ya da WebP; en fazla')}{' '}{opts.maxFileMb}{' '}{translate('MB.')}
                   </Typography>
                 )}
                 {(file || (existingFile && !removeFile)) && (
@@ -228,7 +228,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
                       if (existingFile) setRemoveFile(true);
                     }}
                   >
-                    Dosyayı kaldır
+                    {translate('Dosyayı kaldır')}
                   </Button>
                 )}
               </Stack>
@@ -236,50 +236,50 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
 
             {published && contentChanged && (
               <TextField
-                label="Bu sürümde ne değişti?"
+                label={translate('Bu sürümde ne değişti?')}
                 value={changeNote}
                 onChange={(e) => setChangeNote(e.target.value)}
                 fullWidth
-                helperText="Personele belgeyle birlikte gösterilir (isteğe bağlı)."
+                helperText={translate('Personele belgeyle birlikte gösterilir (isteğe bağlı).')}
                 slotProps={{ htmlInput: { maxLength: 300 } }}
               />
             )}
 
             <Divider />
 
-            <Box component="section" aria-label="Hedef kitle">
+            <Box component="section" aria-label={translate('Hedef kitle')}>
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1 }}>
-                <Typography variant="subtitle2">Hedef kitle</Typography>
+                <Typography variant="subtitle2">{translate('Hedef kitle')}</Typography>
                 {count !== null && (
                   <Typography variant="body2" color="text.secondary" data-testid="audience-count">
-                    {audienceIsEmpty(audience) ? 'Henüz seçilmedi' : `Bu seçimle ${count} kişi`}
+                    {audienceIsEmpty(audience) ? translate('Henüz seçilmedi') : translate('Bu seçimle {count} kişi', { count })}
                   </Typography>
                 )}
               </Stack>
               {opts.canTargetAll && (
                 <FormControlLabel
                   control={<Switch checked={audience.all} onChange={(e) => setAudience((a) => ({ ...a, all: e.target.checked }))} />}
-                  label="Herkes (hesap sahipleri hariç)"
+                  label={translate('Herkes (hesap sahipleri hariç)')}
                 />
               )}
               <Stack spacing={1.5} sx={{ mt: 1 }}>
                 {!audience.all && (
                   <>
                     {opts.businesses.length > 0 && (
-                      <MultiPick label="İşletmeler" options={opts.businesses} value={audience.businessIds} onChange={(ids) => setAudience((a) => ({ ...a, businessIds: ids }))} />
+                      <MultiPick label={translate('İşletmeler')} options={opts.businesses} value={audience.businessIds} onChange={(ids) => setAudience((a) => ({ ...a, businessIds: ids }))} />
                     )}
                     <MultiPick
-                      label="Şubeler"
+                      label={translate('Şubeler')}
                       options={opts.branches}
                       value={audience.branchIds}
                       onChange={(ids) => setAudience((a) => ({ ...a, branchIds: ids }))}
                       hint={opts.businesses.length > 1 ? (o) => opts.branches.find((b) => b.id === o.id)?.businessName ?? '' : undefined}
                     />
-                    <MultiPick label="Roller" options={opts.roles} value={audience.roleIds} onChange={(ids) => setAudience((a) => ({ ...a, roleIds: ids }))} />
+                    <MultiPick label={translate('Roller')} options={opts.roles} value={audience.roleIds} onChange={(ids) => setAudience((a) => ({ ...a, roleIds: ids }))} />
                   </>
                 )}
                 <MultiPick
-                  label={audience.all ? 'Ayrıca adıyla seçilen kişiler (ör. hesap sahibi)' : 'Kişiler'}
+                  label={audience.all ? translate('Ayrıca adıyla seçilen kişiler (ör. hesap sahibi)') : translate('Kişiler')}
                   options={opts.members}
                   value={audience.membershipIds}
                   onChange={(ids) => setAudience((a) => ({ ...a, membershipIds: ids }))}
@@ -287,49 +287,48 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
                 />
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                Şube ve rol birlikte seçilirse ikisine de uyan kişiler kapsanır; adıyla seçtiğiniz kişiler her durumda dahildir. Sonradan işe başlayan ve seçime uyan kişiler
-                belgeyi kendiliğinden görür.
-                {!opts.canTargetRolesAlone && ' Yalnızca yetkili olduğunuz şube ve kişileri seçebilirsiniz; rol seçerken şube de seçin.'}
+                {translate('Şube ve rol birlikte seçilirse ikisine de uyan kişiler kapsanır; adıyla seçtiğiniz kişiler her durumda dahildir. Sonradan işe başlayan ve seçime uyan kişiler belgeyi kendiliğinden görür.')}
+                {!opts.canTargetRolesAlone && ` ${translate('Yalnızca yetkili olduğunuz şube ve kişileri seçebilirsiniz; rol seçerken şube de seçin.')}`}
               </Typography>
             </Box>
 
             <Divider />
 
-            <Box component="section" aria-label="Onay ayarları">
+            <Box component="section" aria-label={translate('Onay ayarları')}>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                Onay ayarları
+                {translate('Onay ayarları')}
               </Typography>
               <FormControlLabel
                 control={<Switch checked={requiresConfirmation} onChange={(e) => setRequiresConfirmation(e.target.checked)} />}
-                label="Okundu onayı iste (kapalıysa belge yalnızca bilgilendirme olarak gösterilir)"
+                label={translate('Okundu onayı iste (kapalıysa belge yalnızca bilgilendirme olarak gösterilir)')}
               />
               {requiresConfirmation && (
                 <>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 1.5 }}>
                     <TextField
                       type="date"
-                      label="Son onay günü"
+                      label={translate('Son onay günü')}
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
                       slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: dayKey(new Date()) } }}
-                      helperText="Boş bırakılırsa süre yoktur."
+                      helperText={translate('Boş bırakılırsa süre yoktur.')}
                       sx={{ minWidth: 200 }}
                     />
                     {dueDate && (
                       <TextField
                         type="number"
-                        label="Sonradan katılana tanınan gün"
+                        label={translate('Sonradan katılana tanınan gün')}
                         value={lateJoinerDays}
                         onChange={(e) => setLateJoinerDays(e.target.value)}
                         slotProps={{ htmlInput: { min: 0, max: 90 } }}
-                        helperText="Yayından sonra işe başlayan kişinin süresi, başladığı günden bu kadar gün sonra dolar."
+                        helperText={translate('Yayından sonra işe başlayan kişinin süresi, başladığı günden bu kadar gün sonra dolar.')}
                       />
                     )}
                   </Stack>
                   <FormControlLabel
                     sx={{ mt: 1 }}
                     control={<Switch checked={reconfirm} onChange={(e) => setReconfirm(e.target.checked)} />}
-                    label="Yeni sürüm yayınlanınca herkesten yeniden onay iste"
+                    label={translate('Yeni sürüm yayınlanınca herkesten yeniden onay iste')}
                   />
                 </>
               )}
@@ -339,9 +338,9 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
         {typesOpen && opts && <TypesDialog options={opts} onClose={() => setTypesOpen(false)} />}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={!opts || save.isPending}>
-          {doc ? 'Kaydet' : 'Taslağı kaydet'}
+          {doc ? translate('Kaydet') : translate('Taslağı kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -355,7 +354,7 @@ function TypesDialog({ options, onClose }: { options: AckOptions; onClose(): voi
   const remove = useAccountMutation((a, id: string) => a.delete(`/ack-documents/types/${id}`), ['ack-options']);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Belge türleri</DialogTitle>
+      <DialogTitle>{translate('Belge türleri')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={add.error ?? remove.error} />
         <Stack spacing={0.5} sx={{ mb: 2 }}>
@@ -364,11 +363,11 @@ function TypesDialog({ options, onClose }: { options: AckOptions; onClose(): voi
               <Typography>{t.name}</Typography>
               {t.builtIn ? (
                 <Typography variant="body2" color="text.secondary">
-                  Hazır tür
+                  {translate('Hazır tür')}
                 </Typography>
               ) : (
                 options.canManageTypes && (
-                  <IconButton size="small" aria-label={`${t.name} türünü kaldır`} onClick={() => remove.mutate(t.id)} disabled={remove.isPending}>
+                  <IconButton size="small" aria-label={translate('{name} türünü kaldır', { name: t.name })} onClick={() => remove.mutate(t.id)} disabled={remove.isPending}>
                     <DeleteIcon fontSize="small" />
                   </IconButton>
                 )
@@ -377,17 +376,17 @@ function TypesDialog({ options, onClose }: { options: AckOptions; onClose(): voi
           ))}
         </Stack>
         <Stack direction="row" spacing={1}>
-          <TextField size="small" label="Yeni tür adı" value={name} onChange={(e) => setName(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 40 } }} />
+          <TextField size="small" label={translate('Yeni tür adı')} value={name} onChange={(e) => setName(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 40 } }} />
           <Button variant="outlined" disabled={name.trim().length < 2 || add.isPending} onClick={() => add.mutate({ name: name.trim() }, { onSuccess: () => setName('') })}>
-            Ekle
+            {translate('Ekle')}
           </Button>
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          Kaldırılan tür yeni belgelerde seçilemez; o türdeki belgeler türünü korur.
+          {translate('Kaldırılan tür yeni belgelerde seçilemez; o türdeki belgeler türünü korur.')}
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
