@@ -50,7 +50,9 @@ export class DeliveryAdminController {
     return new StreamableFile(Buffer.from(result.body, 'utf8'), { type: 'text/csv; charset=utf-8', disposition: `attachment; filename="${result.filename}"` });
   }
   @Get('report')
-  report(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrReport); }
+  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined));
+  }
   @Post('image')
   @UseInterceptors(PosItemImageInterceptor)
   async image(@CurrentAccess() a: Access, @Id('branchId') id: string, @UploadedFile() file?: ImageUpload) {
