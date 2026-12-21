@@ -55,11 +55,11 @@ function FormList({ api, notice, open }: { api: Client; notice: string; open: (v
   }
   if (!data) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>Yeniden dene</button></p> : <Loading />;
   const active = data.forms.find(f => f.active);
-  return <section className="stack" aria-labelledby="qr-forms-heading">
+  return <section className="stack" aria-labelledby="qr-forms-heading" data-tour="g-geri-bildirim-liste">
     <div className="row spread"><div><h2 id="qr-forms-heading">Geri bildirim formları</h2>
       <p className="hint">Misafir QR menüde aynı anda bu şubenin <strong>tek etkin formunu</strong> görür. Etkin form yoksa standart form (yıldız, ruh hali, tavsiye, yorum) gösterilir.</p></div>
-      <button type="button" onClick={() => open({ mode: 'edit' })}>Yeni form</button></div>
-    <p className="card" role="note">{active ? <>Misafire gösterilen form: <strong>{active.name}</strong></> : 'Şu an standart form gösteriliyor.'}</p>
+      <button type="button" data-tour="g-geri-bildirim-yeni" onClick={() => open({ mode: 'edit' })}>Yeni form</button></div>
+    <p className="card" role="note" data-tour="g-geri-bildirim-etkin">{active ? <>Misafire gösterilen form: <strong>{active.name}</strong></> : 'Şu an standart form gösteriliyor.'}</p>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {!data.forms.length && <div className="card stack"><p>Henüz form yok. Yeni form oluşturup sorularınızı sıralayın, sonra “Misafire aç” ile yayınlayın.</p></div>}
     <div className="grid">{data.forms.map(f => <article key={f.id} className="card stack" aria-label={f.name}>

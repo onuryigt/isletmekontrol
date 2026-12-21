@@ -17,7 +17,7 @@ function Bells({ branchId }: BranchProps) {
   const floor = usePosFloorPlan(branchId);
   const save = useSave();
   return <>
-    <Section title="Kablosuz düğme">
+    <Section title="Kablosuz düğme" tour="g-garson-zil-dugme">
       <Row>
         <TextField size="small" label="Düğme kodu" disabled={!!id} value={draft.code} onChange={e => set({ ...draft, code: e.target.value })} />
         <TextField size="small" label="Ad" value={draft.label} onChange={e => set({ ...draft, label: e.target.value })} />
@@ -33,7 +33,7 @@ function Bells({ branchId }: BranchProps) {
       </Row>
       {save.feedback}<ErrorAlert error={q.error || floor.error} />
     </Section>
-    <Section title="Masa bağlantıları">
+    <Section title="Masa bağlantıları" tour="g-garson-zil-masalar">
       <Check label="Arşivi göster" value={archive} onChange={toggle} />
       {q.data?.buttons.map(b => <Row key={b.id}>
         <strong>{b.tableName} · {b.code}</strong>{b.label} · {callKinds[b.kind]} · Son basış {date(b.lastPressedAt)}

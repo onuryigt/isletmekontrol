@@ -759,7 +759,7 @@ export function BankAccountsPage() {
         action={
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {current?.canManage && !current.archived && (
-              <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)}>
+              <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)} data-tour="h-banka-ekstre">
                 Ekstre içe aktar
               </Button>
             )}

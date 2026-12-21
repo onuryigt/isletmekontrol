@@ -24,7 +24,7 @@ export function BranchSettings({ p, save }: SettingsProps) {
   const policy = p.printPolicy;
   const state = (value: 'ON' | 'OFF' | 'NO_RULE', enabled = true) =>
     !enabled ? 'şubede kapalı' : value === 'OFF' ? 'işletmede kapalı' : value === 'NO_RULE' ? 'eşleşen yazdırma kuralı yok' : 'kural etkin';
-  return <form className="stack card" onSubmit={submit(f => save('/settings', {
+  return <form className="stack card" data-tour="f-teslimat-sube-kurallari" onSubmit={submit(f => save('/settings', {
     phone: checked(f, 'phone'), assign, scheduledOrders: checked(f, 'scheduledOrders'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
     minimum: number(f, 'min'), alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
   }))}>
@@ -177,9 +177,9 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
 export function ChannelPrices({ p, save }: SettingsProps) {
   const [channel, setChannel] = useState('DELIVERY');
   const [search, setSearch] = useState('');
-  return <section className="card stack">
+  return <section className="card stack" data-tour="f-kanal-fiyat">
     <h2>Kanal fiyatları</h2>
-    <div className="grid">
+    <div className="grid" data-tour="f-kanal-fiyat-suzgec">
       <label>Satış kanalı<select value={channel} onChange={e => setChannel(e.target.value)}>
         {Object.keys(p.labels).filter(c => !carriers[c]).map(c => <option key={c} value={c}>{p.labels[c]}</option>)}
       </select></label><label>Ürün, seçenek veya menü bölümü<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>

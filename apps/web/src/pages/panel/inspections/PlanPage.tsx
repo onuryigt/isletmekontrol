@@ -186,7 +186,7 @@ export function PlanPage() {
       />
       <InspectionTabs meta={m} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between" sx={{ mb: 1 }}>
-        <Tabs value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
+        <Tabs data-tour="i-denetim-plan-durum" value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
           <Tab value="" label={`Etkin (${all.filter((s) => !s.archived).length})`} />
           <Tab value="arsiv" label={`Durdurulan (${all.filter((s) => s.archived).length})`} />
         </Tabs>
