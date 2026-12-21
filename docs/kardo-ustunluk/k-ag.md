@@ -37,6 +37,15 @@ Fazlalık (Kardo'da yok): bölge sorumlusunun yetkisi rol değiştirmeden bölge
 - Web tip denetimi: hatasız.
 - Web bütün takım (`vitest run`): 346 dosya, 3430 testten 3429 geçti. Düşen test `kabuk2.test.tsx`'te "menü sayfalarının açıklaması var" testiydi; açıklamasız satır oranı %10'u aşıyordu, "Şube ağı" satırına açıklama eklendi. Ardından `kabuk2.test.tsx`, `rehber.test.tsx`, `design.test.tsx` ve `network.test.ts` yeniden koşuldu: 4 dosya, 47/47 geçti. Son olarak finans seçicisi de bölge kırılımlı yapıldı; ardından web tip denetimi hatasız, finans testleri ve aynı dört dosya birlikte koşuldu: 16 dosya, 139/139 geçti.
 
+### Son birleştirmeden sonra (ortak dal `a1459f13`)
+
+- Çakışma çıkmadı; `guides.ts` TOURS satırında `PART_AG_TOURS` var, satır sonunda `;` yok.
+- Sunucu tip denetimi hatasız; birim 245 takım, 2316/2316 geçti; veritabanı (`network-ag` + `rls-coverage`) 12/12 geçti.
+- Web tip denetimi hatasız. Web bütün takım: 350 dosya, 3461 testten 3448 geçti, 13 düştü:
+  - `i18n.test.ts` (7 test): 60 sarılmamış metin (`ColumnMapper.tsx`, `AssistantPanel.tsx`, `HelpBubble.tsx`; hiçbiri bu dalın dosyası değil) ve her dilde 18 çevirisi eksik menü metni. Bunlardan ikisi bizimdi ("Şube ağı" ve açıklaması); altı dile eklendi, eksik 16'ya indi. Kalan 16 başka ekiplerin menü satırları (eğitim, merkez ofis, müşteri uygulaması, toplu fatura, öneri...).
+  - `posCatalogExtras.test.tsx` ve `PosScreenD1c.test.tsx`: bu dal dokunmadı; tek başına koşulunca 2 dosya, 31/31 geçti (yük altında zamanlama).
+  - Rehber ve tasarım testleri bütün takım içinde geçti.
+
 ## Göç
 
 - `20270301151100_ag_lansman_kasa`: `product_launches`'a `auto_live`, `live_at`, `live_by_name`, `pos_before`; zamanlayıcı için `product_launch_due_account_ids()` (SECURITY DEFINER, PUBLIC'ten geri alınmış, uygulama rolüne yetki).

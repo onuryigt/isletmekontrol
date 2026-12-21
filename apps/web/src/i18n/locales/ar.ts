@@ -823,6 +823,8 @@ const dict: Dictionary = {
   'Şu an {email} ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.': 'أنت مسجّل الدخول حاليًا بـ {email}. أُرسلت هذه الدعوة إلى بريد إلكتروني آخر.',
   'Şubeler': 'الفروع',
   'Şubeler ve şube ayarları': 'الفروع وإعداداتها',
+  'Şube ağı': 'شبكة الفروع',
+  'Bölgeler, şube durumu, açılışlar, belgeler, lansman, toplu görev': 'المناطق وحالة الفروع والافتتاحات والمستندات والإطلاقات والمهام الجماعية',
   'Şubelerden gelen modül talepleri': 'طلبات الوحدات من الفروع',
   'Şubeleri ayrı yönetirim; şube listesi ve şubeye özel ayarlar açık olur.': 'أدير الفروع بشكل منفصل؛ تظهر قائمة الفروع والإعدادات الخاصة بكل فرع.',
   '↑↓ gezin': '↑↓ تنقّل',
