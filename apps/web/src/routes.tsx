@@ -164,6 +164,7 @@ const PosLoyaltyProgramPage = lazy(() => import('./pages/panel/pos/PosLoyaltyPro
 const LoyaltyProgramPage = lazy(() => import('./pages/panel/loyalty/LoyaltyProgramPage').then((m) => ({ default: m.LoyaltyProgramPage })));
 const LoyaltyTransactionsPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyTransactionsPage })));
 const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReportPages').then((m) => ({ default: m.LoyaltyReportPage })));
+const MobileAppPage = lazy(() => import('./pages/panel/loyalty/MobileAppPage').then((m) => ({ default: m.MobileAppPage })));
 const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').then((m) => ({ default: m.LoyaltyStaffPage })));
 // POS-5: ödeme raporları, personel puanı (panel) ve personel telefonundaki "Puanım".
 const PosPaymentReportsPage = lazy(() => import('./pages/panel/pos/PosPaymentReportsPage').then((m) => ({ default: m.PosPaymentReportsPage })));
@@ -571,6 +572,7 @@ export function AppRoutes() {
           <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
+          <Route path="sadakat/mobil-uygulama" element={<RequirePermission permission="LOYALTY_MANAGE"><MobileAppPage /></RequirePermission>} />
           {posPanelRoutes(RequirePermission)}
           <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW" needsModule="POS"><PosPaymentReportsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />

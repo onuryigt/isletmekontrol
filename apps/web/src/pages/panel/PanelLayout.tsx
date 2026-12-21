@@ -425,6 +425,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, permission: 'LOYALTY_MANAGE' },
     ],
   },
   {
