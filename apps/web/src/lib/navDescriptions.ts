@@ -179,6 +179,8 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/yenilikler': 'Yeni özellikler ve değişiklikler',
   '/panel/yardim': 'Sık sorulan sorular ve yardım makaleleri',
   '/panel/destek': 'Destek ekibine talep açın, yanıtları izleyin',
+  '/panel/oneriler': 'Ürün ekibine öneri yazın, durumunu izleyin',
+  '/panel/sube-yazismalari': 'Genel merkez ile şube arasında okundu bilgili yazışma',
   '/panel/indirme': 'Kasa, personel ve telefon uygulamalarını indirin',
 };
 

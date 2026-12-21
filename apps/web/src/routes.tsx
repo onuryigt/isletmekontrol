@@ -223,6 +223,10 @@ const SupportTicketPage = lazy(() => import('./pages/panel/support/SupportTicket
 const HrScorePage = lazy(() => import('./pages/panel/HrScorePage').then((m) => ({ default: m.HrScorePage })));
 const PlatformSupportPage = lazy(() => import('./pages/platform/PlatformSupportPage').then((m) => ({ default: m.PlatformSupportPage })));
 const PlatformSupportTicketPage = lazy(() => import('./pages/platform/PlatformSupportPage').then((m) => ({ default: m.PlatformSupportTicketPage })));
+const PlatformFeedbackPage = lazy(() => import('./pages/platform/PlatformFeedbackPage').then((m) => ({ default: m.PlatformFeedbackPage })));
+const HqMessagesPage = lazy(() => import('./pages/panel/iletisim/HqMessagesPage').then((m) => ({ default: m.HqMessagesPage })));
+const HqConversationPage = lazy(() => import('./pages/panel/iletisim/HqConversationPage').then((m) => ({ default: m.HqConversationPage })));
+const FeedbackPage = lazy(() => import('./pages/panel/iletisim/FeedbackPage').then((m) => ({ default: m.FeedbackPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -394,6 +398,7 @@ function adminRoutes(base: string, legacy = false) {
         <Route path="kayit" element={<PlatformAuditPage />} />
         <Route path="destek" element={<PlatformSupportPage />} />
         <Route path="destek/:id" element={<PlatformSupportTicketPage />} />
+        <Route path="oneriler" element={<PlatformFeedbackPage />} />
         <Route path="yenilikler" element={<PlatformReleaseNotesPage />} />
         <Route path="indirmeler" element={<PlatformDownloadsPage />} />
         <Route path="yapay-zeka" element={<PlatformAiPage />} />
@@ -628,6 +633,9 @@ export function AppRoutes() {
           <Route path="bildirimler" element={<NotificationsPage />} />
           <Route path="destek" element={<RequirePermission permission="SUPPORT_CREATE"><SupportPage /></RequirePermission>} />
           <Route path="destek/:id" element={<RequirePermission permission="SUPPORT_CREATE"><SupportTicketPage /></RequirePermission>} />
+          <Route path="sube-yazismalari" element={<RequireAnyPermission anyOf={['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE']}><HqMessagesPage /></RequireAnyPermission>} />
+          <Route path="sube-yazismalari/:id" element={<RequireAnyPermission anyOf={['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE']}><HqConversationPage /></RequireAnyPermission>} />
+          <Route path="oneriler" element={<FeedbackPage />} />
           <Route path="ik-karnesi" element={<RequirePermission permission="REPORT_VIEW"><HrScorePage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />
           <Route path="abonelik" element={<OwnerOnly><BillingPage /></OwnerOnly>} />

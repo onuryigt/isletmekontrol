@@ -14,7 +14,7 @@ import { adminPath } from '../../lib/staffSite';
 import type { PlatformSupportList, SupportTicketDetail } from '../../api/phase54';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
-import { qs, SUPPORT_STATUS_LABEL } from '../../lib/phase54';
+import { qs, SUPPORT_STATUS_LABEL, timingText } from '../../lib/phase54';
 import { useSession } from '../../lib/session';
 import { STATUS_COLOR } from '../panel/support/SupportPage';
 import { ContextFacts, MessageList, ReplyBox, saveDownload } from '../panel/support/SupportThread';
@@ -28,6 +28,7 @@ const STATUS_FILTERS = [
   { key: 'open', label: 'Yanıt bekleyen' },
   { key: 'answered', label: 'Yanıtlanan' },
   { key: 'closed', label: 'Kapanan' },
+  { key: 'cancelled', label: 'İptal edilen' },
   { key: 'all', label: 'Hepsi' },
 ];
 
@@ -120,6 +121,11 @@ export function PlatformSupportPage() {
                   </TableCell>
                   <TableCell>
                     <Chip size="small" color={STATUS_COLOR[t.status]} label={SUPPORT_STATUS_LABEL[t.status]} />
+                    {timingText(t.timing) && (
+                      <Typography variant="caption" color={t.timing?.overdue ? 'error' : 'text.secondary'} component="div">
+                        {timingText(t.timing)}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>{fmtDateTime(t.last_message_at)}</TableCell>
                 </TableRow>
@@ -221,8 +227,8 @@ function Ticket({ id }: { id: string }) {
                   label="Yanıt"
                   submitLabel="Yanıtla"
                   allowFile={false}
-                  disabled={locked || t.status === 'CLOSED'}
-                  note={t.status === 'CLOSED' ? 'Yanıtlamak için önce talebi yeniden açın.' : `${t.account?.name ?? t.createdByName} · #${t.number} için yanıt yazıyorsunuz. Parola veya Hızlı Yardım kodu yazmayın.`}
+                  disabled={locked || t.status === 'CLOSED' || t.status === 'CANCELLED'}
+                  note={t.status === 'CLOSED' || t.status === 'CANCELLED' ? 'Yanıtlamak için önce talebi yeniden açın.' : `${t.account?.name ?? t.createdByName} · #${t.number} için yanıt yazıyorsunuz. Parola veya Hızlı Yardım kodu yazmayın.`}
                   send={(body) => reply.mutateAsync(body)}
                 />
               </Box>
@@ -250,7 +256,7 @@ function Ticket({ id }: { id: string }) {
                 <ContextFacts context={t.context} />
                 <ErrorAlert error={setStatus.error} />
                 <Box sx={{ mt: 2 }}>
-                  {t.status === 'CLOSED' ? (
+                  {t.status === 'CLOSED' || t.status === 'CANCELLED' ? (
                     <Button variant="outlined" onClick={() => setStatus.mutate('OPEN')} disabled={locked}>
                       Yeniden aç
                     </Button>
@@ -261,7 +267,7 @@ function Ticket({ id }: { id: string }) {
                   )}
                 </Box>
               </Card>
-              {!locked && t.account && t.status !== "CLOSED" && <Box sx={{ mt: 2 }}><SupportConnect account={t.account} ticketNumber={t.number} /></Box>}
+              {!locked && t.account && t.status !== "CLOSED" && t.status !== "CANCELLED" && <Box sx={{ mt: 2 }}><SupportConnect account={t.account} ticketNumber={t.number} /></Box>}
               {!locked && <QuickAssistGuide key={t.id} ticket={t} />}
             </Grid>
           </Grid>
