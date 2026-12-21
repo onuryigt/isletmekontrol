@@ -1,6 +1,6 @@
 /**
- * Ürün ayrıntısı: özet (bakiye, değer, kart bilgileri), hareketler,
- * girişler ve depo bakiyeleri sekmeleri.
+ * Ürün ayrıntısı: özet (bakiye, değer, kart bilgileri), zaman grafiği,
+ * hareketler, girişler ve depo bakiyeleri sekmeleri.
  */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { Box, Button, Card, Chip, Grid, Link, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Typography } from '@mui/material';
@@ -15,9 +15,11 @@ import { ExportButtons, Filters, Money, numCell, Pager, RangeFields, shiftDayKey
 import { MovementTable } from './MovementsPage';
 import { ProductCostTab } from './ProductCostTab';
 import { ProductDialog } from './ProductsPage';
+import { ProductTimelineTab } from './ProductTimelineChart';
 
 const TABS = [
   { key: 'ozet', label: 'Özet' },
+  { key: 'grafik', label: 'Zaman grafiği' },
   { key: 'hareketler', label: 'Hareketler' },
   { key: 'girisler', label: 'Girişler' },
   { key: 'depolar', label: 'Depo bakiyeleri' },
@@ -383,6 +385,7 @@ export function StockProductDetailPage() {
             ))}
           </Tabs>
           {tab === 'ozet' && <Summary data={data} />}
+          {tab === 'grafik' && <ProductTimelineTab product={data.product} />}
           {tab === 'hareketler' && <MovementsTab productId={id} />}
           {tab === 'girisler' && <EntriesTab productId={id} />}
           {tab === 'depolar' && <LevelsTab data={data} />}
