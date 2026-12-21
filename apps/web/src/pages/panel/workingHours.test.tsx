@@ -247,9 +247,10 @@ describe('vardiya planı: klavyeyle saat, haftaya kopyalama, liste', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Vardiya listesi' }));
     const menu = await screen.findByRole('menu');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items).toHaveLength(4);
-    expect(items[2]).toHaveAttribute('href', `/vardiya-listesi/yazdir?bas=${dayKey(monday)}&bit=${dayKey(addDays(monday, 6))}&sube=${BRANCH_ID}`);
-    expect(items[3].getAttribute('href')).toContain(`bas=${dayKey(new Date(monday.getFullYear(), monday.getMonth(), 1))}`);
+    // Excel (hafta, ay), sunucu PDF'i (hafta, ay), yazdırma görünümü (hafta, ay).
+    expect(items).toHaveLength(6);
+    expect(items[4]).toHaveAttribute('href', `/vardiya-listesi/yazdir?bas=${dayKey(monday)}&bit=${dayKey(addDays(monday, 6))}&sube=${BRANCH_ID}`);
+    expect(items[5].getAttribute('href')).toContain(`bas=${dayKey(new Date(monday.getFullYear(), monday.getMonth(), 1))}`);
     await userEvent.click(items[1]);
     await waitFor(() => expect(api.find('GET', '/shift-list')).toHaveLength(1));
     const q = api.find('GET', '/shift-list')[0].query;
@@ -259,6 +260,16 @@ describe('vardiya planı: klavyeyle saat, haftaya kopyalama, liste', () => {
       dayKey(new Date(monday.getFullYear(), monday.getMonth(), 1)),
       dayKey(new Date(monday.getFullYear(), monday.getMonth() + 1, 0)),
     ]);
+  });
+
+  it('vardiya listesini sunucuda üretilen imzalı PDF olarak indirir', async () => {
+    const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'GET /shift-list': 'dosya' }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Vardiya listesi' }));
+    const menu = await screen.findByRole('menu');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Hafta.*PDF indir/ }));
+    await waitFor(() => expect(api.find('GET', '/shift-list')).toHaveLength(1));
+    const q = api.find('GET', '/shift-list')[0].query;
+    expect([q.get('format'), q.get('signatures'), q.get('from'), q.get('to')]).toEqual(['pdf', 'true', dayKey(monday), dayKey(addDays(monday, 6))]);
   });
 });
 

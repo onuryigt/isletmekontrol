@@ -87,3 +87,107 @@ it('panel: müşteri uygulaması sayfası bağlantıyı ve kampanya kaydını g�
   fireEvent.click(screen.getAllByRole('button', { name: 'Gönder' })[0]!);
   await waitFor(() => expect(api.find('POST', '/mobile-admin/campaigns/k1/send')).toHaveLength(1));
 });
+
+const extras = {
+  catalog: [
+    { id: 'p1', name: 'Bedava kahve', description: null, imageUrl: null, points: 1000, validDays: 7, minVisits: 0, soldOut: false, limitReached: false, locked: false, missing: 0 },
+    { id: 'p2', name: 'Kupa', description: null, imageUrl: null, points: 5000, validDays: 7, minVisits: 10, soldOut: false, limitReached: false, locked: true, missing: 3500 },
+  ],
+  redemptions: [],
+  badges: [{ id: 'ilk', name: 'İlk ziyaret', hint: 'İlk alışveriş', earned: true, progress: 1, target: 1 }, { id: 'mudavim', name: 'Müdavim', hint: '10 ziyaret', earned: false, progress: 3, target: 10 }],
+  suggestions: { again: [{ name: 'Latte', reason: 'Şimdiye kadar 2 kez aldın' }], discover: [{ name: 'Sahlep', reason: 'Bu ay en çok satan, henüz denemedin' }] },
+  branches: [],
+  profile: { birthMonth: null, birthDay: null, autoOff: false },
+  ratings: [],
+  orders: [],
+  rateWindowDays: 14,
+};
+const signedIn = () => {
+  localStorage.setItem('uye-uygulama', TOKEN);
+  localStorage.setItem('uye-oturum:b1', 'oturum');
+  localStorage.setItem('uye-duyuru:p1:2026-12-01T00:00:00Z', '1');
+};
+
+it('kartım: rozet ilerlemesi, gerekçeli öneri ve doğum günü kaydı', async () => {
+  signedIn();
+  const { api } = renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': extras, 'PUT /mobile-app/profile': { ok: true } } });
+  expect(await screen.findByText('Müdavim')).toBeVisible();
+  expect(screen.getByText('3/10')).toBeVisible();
+  expect(screen.getByText('Bu ay en çok satan, henüz denemedin')).toBeVisible();
+  fireEvent.mouseDown(screen.getByLabelText('Ay'));
+  fireEvent.click(await screen.findByRole('option', { name: 'Mart' }));
+  fireEvent.mouseDown(screen.getByLabelText('Gün'));
+  fireEvent.click(await screen.findByRole('option', { name: '14' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PUT', '/mobile-app/profile')).toHaveLength(1));
+  expect(api.find('PUT', '/mobile-app/profile')[0]!.body).toEqual({ birthMonth: 3, birthDay: 14, autoOff: false });
+});
+
+it('hediye kataloğu: kilitli hediye eksiği söyler, alınan hediyenin kodu görünür', async () => {
+  signedIn();
+  const { api } = renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': extras, 'POST /mobile-app/redemptions': { id: 'r1', code: '482913', expiresAt: '2026-12-08T10:00:00Z', balance: 500 } } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Hediye' }));
+  expect(await screen.findByText(/10 ziyaretten sonra açılır/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Kupa al' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Bedava kahve al' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-app/redemptions')).toHaveLength(1));
+  expect(api.find('POST', '/mobile-app/redemptions')[0]!.body).toEqual({ productId: 'p1' });
+  expect(await screen.findByText('482913')).toBeVisible();
+});
+
+it('şubeler: açık/kapalı, kapanışa kalan dakika ve yol tarifi', async () => {
+  signedIn();
+  const branch = { id: 'b1', name: 'Moda', address: 'Moda Cad. 1', latitude: 40.98, longitude: 29.02, phone: '0216 000 00 00', note: null, hours: [{ day: 1, open: '08:00', close: '23:00' }], state: { known: true, open: true, closesInMin: 45, opensAt: null }, directionsUrl: 'https://www.google.com/maps/dir/?api=1&destination=40.98,29.02' };
+  renderApp('/uye', { routes: { 'GET /mobile-app/home': home, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': extras, 'GET /mobile-app/branches': { items: [branch] } } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Şubeler' }));
+  expect(await screen.findByText('Moda')).toBeVisible();
+  expect(screen.getByText('Açık')).toBeVisible();
+  expect(screen.getByText('45 dk sonra kapanıyor')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Yol tarifi' })).toHaveAttribute('href', branch.directionsUrl);
+  expect(screen.getByRole('link', { name: 'Ara' })).toHaveAttribute('href', 'tel:02160000000');
+});
+
+it('sipariş: masa bağlantısı belirteci ayıklanır ve QR sipariş başarılı olunca karta bağlanır', async () => {
+  const { linkedClient, menuTokenOf } = await import('./MemberAppExtras');
+  expect(menuTokenOf('https://x.test/m#abc.def ')).toBe('abc.def');
+  expect(menuTokenOf('abc')).toBe('abc');
+  const calls: string[] = [];
+  const base = { get: async () => ({}) as never, post: async (p: string) => { calls.push('qr' + p); return { id: 'q1' } as never; } };
+  const linked: unknown[] = [];
+  const c = linkedClient(base, async (b) => { linked.push(b); });
+  await c.post('/cart', { x: 1 });
+  await c.post('/order', { session: 's', requestId: 'r', ticketToken: 't', lines: [] });
+  expect(calls).toEqual(['qr/cart', 'qr/order']);
+  expect(linked).toEqual([{ session: 's', requestId: 'r' }]);
+});
+
+it('panel: teslim kodu, kuyruktaki kampanya ve rapor karşılaştırması', async () => {
+  const base = ownerAccess();
+  const access = { ...base, permissions: { ...base.permissions, LOYALTY_MANAGE: 'ACCOUNT' }, modules: { LOYALTY: true } } as MyAccess;
+  const period = (n: number) => ({ activeMembers: n, installs: 1, notificationsSent: 10, notificationsOpened: 4, openRate: 0.4, storyViews: 7, inAppOrders: 2, inAppOrderTotal: 30000, giftsRedeemed: 1, ratingAvg: 4.5, ratings: 2 });
+  const { api } = renderApp('/panel/sadakat/mobil-uygulama', {
+    token: 'tok', accountId: ACCOUNT_ID,
+    routes: {
+      ...signedInRoutes(access),
+      'GET /loyalty/scope': { items: [{ branchId: 'br', branchName: 'Merkez', businessId: 'bz', businessName: 'Deneme', canManage: true }], businesses: [{ id: 'bz', name: 'Deneme', canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' }], smsEnabled: false },
+      'GET /mobile-admin': { business: 'Deneme', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], pushDriver: 'http', payDriver: 'FAKE',
+        campaigns: [{ id: 'k1', title: 'Hafta sonu', body: 'Tatlı %20', url: null, audience: 'ALL', audienceValue: null, status: 'SENDING', targeted: 20000, delivered: 500, failed: 0, opened: 0, sentAt: null, sentByName: 'Sahip', createdByName: 'Sahip', createdAt: '2026-12-01T00:00:00Z' }] },
+      'GET /mobile-admin/audience': { members: 5, withDevice: 1 },
+      'GET /mobile-admin/catalog': { products: [{ id: 'p1', name: 'Bedava kahve', description: null, imageUrl: null, points: 1000, stock: 5, perMemberLimit: null, validDays: 7, minVisits: 0, sortOrder: 0, active: true, issued: 1, redeemed: 2 }], redemptions: [] },
+      'POST /mobile-admin/redeem': { id: 'r1', productName: 'Bedava kahve', memberName: 'Ayşe · 12345678' },
+      'GET /mobile-admin/reports': { days: 30, current: period(12), previous: period(8), devices: 3, daily: [{ day: '2026-12-20', activeMembers: 4, storyViews: 2, inAppOrders: 1 }], topContents: [{ id: 'c', title: 'Kış menüsü', kind: 'STORY', views: 9 }] },
+    },
+  });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+  expect((await screen.findAllByText('Gönderiliyor')).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole('tab', { name: 'Hediye kataloğu' }));
+  fireEvent.change(await screen.findByLabelText('Teslim kodu'), { target: { value: '48-29 13' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Teslim et' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/redeem')).toHaveLength(1));
+  expect(api.find('POST', '/mobile-admin/redeem')[0]!.body).toEqual({ businessId: 'bz', code: '482913' });
+  expect(await screen.findByText(/Bedava kahve teslim edildi/)).toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Raporlar' }));
+  expect(await screen.findByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
+  expect(screen.getAllByText('+50%').length).toBeGreaterThan(0);
+  expect(screen.getByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
+});

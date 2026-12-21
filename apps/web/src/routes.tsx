@@ -180,6 +180,8 @@ const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage')
 const CorporatePage = lazy(() => import('./pages/panel/finance/CorporatePage').then((m) => ({ default: m.CorporatePage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
 const AccountingClosePage = lazy(() => import('./pages/panel/accounting/AccountingClosePage').then((m) => ({ default: m.AccountingClosePage })));
+const FranchiseOfficePage = lazy(() => import('./pages/panel/franchise/FranchiseOfficePage').then((m) => ({ default: m.FranchiseOfficePage })));
+const FranchiseDailyPage = lazy(() => import('./pages/panel/franchise/FranchiseDailyPage').then((m) => ({ default: m.FranchiseDailyPage })));
 const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
 // Banka, çek-senet, hazine ve vergi takvimi.
 const BankAccountsPage = lazy(() => import('./pages/panel/finance/BankAccountsPage').then((m) => ({ default: m.BankAccountsPage })));
@@ -232,6 +234,12 @@ const HqMessagesPage = lazy(() => import('./pages/panel/iletisim/HqMessagesPage'
 const HqConversationPage = lazy(() => import('./pages/panel/iletisim/HqConversationPage').then((m) => ({ default: m.HqConversationPage })));
 const FeedbackPage = lazy(() => import('./pages/panel/iletisim/FeedbackPage').then((m) => ({ default: m.FeedbackPage })));
 const StaffHome = lazy(() => import('./pages/staff/StaffHome').then((m) => ({ default: m.StaffHome })));
+// Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı.
+const TrainingPage = lazy(() => import('./pages/panel/TrainingPage').then((m) => ({ default: m.TrainingPage })));
+const TrainingCoursePage = lazy(() => import('./pages/panel/TrainingCoursePage').then((m) => ({ default: m.TrainingCoursePage })));
+const MyTrainingPage = lazy(() => import('./pages/staff/MyTrainingPage').then((m) => ({ default: m.MyTrainingPage })));
+const MyTrainingCoursePage = lazy(() => import('./pages/staff/MyTrainingPage').then((m) => ({ default: m.MyTrainingCoursePage })));
+const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m) => ({ default: m.BonusSharePage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token, loading } = useSession();
@@ -551,8 +559,12 @@ export function AppRoutes() {
           <Route path="gec-kalanlar" element={<RequirePermission permission="ATTENDANCE_VIEW"><LateTodayPage /></RequirePermission>} />
           <Route path="hatirlatmalar" element={<RequireAnyPermission anyOf={REMINDER_SETTINGS_READERS}><ReminderSettingsPage /></RequireAnyPermission>} />
           <Route path="prim" element={<RequirePermission permission="BONUS_MANAGE"><BonusPage /></RequirePermission>} />
+          <Route path="prim-paylasimi" element={<RequirePermission permission="BONUS_MANAGE"><BonusSharePage /></RequirePermission>} />
+          <Route path="egitim" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingPage /></RequireAnyPermission>} />
+          <Route path="egitim/:id" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingCoursePage /></RequireAnyPermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
           <Route path="raporlar/dosyalar" element={<RequirePermission permission="SALES_VIEW"><ReportDeliveryPage /></RequirePermission>} />
+          <Route path="raporlar/franchise-gunluk" element={<RequirePermission permission="SALES_VIEW"><FranchiseDailyPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />
           <Route path="satis-raporlari" element={<RequirePermission permission="SALES_VIEW"><SalesReportsHub /></RequirePermission>} />
@@ -597,6 +609,7 @@ export function AppRoutes() {
           <Route path="finans/kdv-raporlari" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><VatReportsPage /></RequireAnyPermission>} />
           <Route path="finans/etiketler" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><LedgerTagsPage /></RequireAnyPermission>} />
           <Route path="finans/muhasebe-kapanisi" element={<RequireAnyPermission anyOf={FINANCE_READERS}><AccountingClosePage /></RequireAnyPermission>} />
+          <Route path="finans/merkez-ofis" element={<RequirePermission permission="FINANCE_VIEW"><FranchiseOfficePage /></RequirePermission>} />
           <Route path="finans/banka" element={<RequireAnyPermission anyOf={TREASURY_READERS}><BankAccountsPage /></RequireAnyPermission>} />
           <Route path="finans/cekler" element={<RequireAnyPermission anyOf={TREASURY_READERS}><ChequesPage /></RequireAnyPermission>} />
           <Route path="finans/hazine" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TreasuryPage /></RequireAnyPermission>} />
@@ -681,6 +694,8 @@ export function AppRoutes() {
         <Route path="/m/izin" element={<Staff><MyLeavePage /></Staff>} />
         <Route path="/m/sayim" element={<Staff><MyCountPage /></Staff>} />
         <Route path="/m/prim" element={<Staff><MyBonusPage /></Staff>} />
+        <Route path="/m/egitim" element={<Staff><MyTrainingPage /></Staff>} />
+        <Route path="/m/egitim/:id" element={<Staff><MyTrainingCoursePage /></Staff>} />
         <Route path="/m/belgelerim" element={<Staff><MyDocumentsPage /></Staff>} />
         <Route path="/m/belgelerim/:id" element={<Staff><MyDocumentPage /></Staff>} />
         <Route path="/m/duyurular" element={<Staff><MyAnnouncementsPage /></Staff>} />

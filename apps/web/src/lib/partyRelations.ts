@@ -110,6 +110,8 @@ export interface RoundHead {
   closedByName: string | null;
   createdByName: string;
   createdAt: string;
+  /** E-postayla gönderilen mektuba PDF eklenir mi (eski sunucuda yok). */
+  emailAttachPdf?: boolean;
   summary: RoundSummary;
 }
 

@@ -33,6 +33,7 @@ import { NAV_KEYWORDS } from '../../lib/shellIndex';
 import { activeItem, filterMenu, groupKey, initialOpen, isNew, readOpenGroups, sectionsOf, writeOpenGroups, type MenuGroupLike, type MenuItemLike } from '../../lib/navMenu';
 import { openPalette, modKey } from './events';
 import { navigationSelection } from './PanelIdentity';
+import { t } from '../../i18n';
 
 export interface MenuItemView extends MenuItemLike {
   icon: ReactNode;
@@ -44,16 +45,15 @@ export interface MenuGroupView extends MenuGroupLike<MenuItemView> {
 
 interface Common {
   groups: MenuGroupView[];
-  en: boolean;
   /** Öğenin sağındaki sayı rozeti (onay bekleyenler vb.). */
   badge?(item: MenuItemView): ReactNode;
   onNavigate(): void;
 }
 
-function NewChip({ en }: { en: boolean }) {
+function NewChip() {
   return (
     <Box component="span" sx={{ ml: 0.75, px: 0.75, py: 0.1, borderRadius: 999, fontSize: 10.5, fontWeight: 700, lineHeight: 1.6, letterSpacing: 0.2, color: 'info.contrastText', bgcolor: 'info.main', flexShrink: 0 }}>
-      {en ? 'New' : 'Yeni'}
+      {'Yeni'}
     </Box>
   );
 }
@@ -62,7 +62,7 @@ function NewChip({ en }: { en: boolean }) {
  * Etkinlik `activeItem` ile hesaplanır (sorgulu sekme satırları dahil); tek
  * bir satır "bu sayfa" olarak işaretlenir.
  */
-function ItemLink({ item, en, badge, onNavigate, indent, current }: { item: MenuItemView; en: boolean; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current: boolean }) {
+function ItemLink({ item, badge, onNavigate, indent, current }: { item: MenuItemView; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current: boolean }) {
   return (
     <ListItemButton
       component={RouterLink}
@@ -83,13 +83,13 @@ function ItemLink({ item, en, badge, onNavigate, indent, current }: { item: Menu
     >
       <ListItemIcon>{item.icon}</ListItemIcon>
       <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
-      {isNew(item) && <NewChip en={en} />}
+      {isNew(item) && <NewChip />}
       {badge?.(item)}
     </ListItemButton>
   );
 }
 
-function GroupItems({ group, en, badge, onNavigate, indent, current }: { group: MenuGroupView; en: boolean; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current?: MenuItemLike }) {
+function GroupItems({ group, badge, onNavigate, indent, current }: { group: MenuGroupView; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current?: MenuItemLike }) {
   return (
     <>
       {sectionsOf(group.items).map((s) => (
@@ -100,7 +100,7 @@ function GroupItems({ group, en, badge, onNavigate, indent, current }: { group: 
             </Typography>
           )}
           {s.items.map((i) => (
-            <ItemLink key={`${i.to}:${i.label}`} item={i} en={en} badge={badge} onNavigate={onNavigate} indent={indent} current={current === i} />
+            <ItemLink key={`${i.to}:${i.label}`} item={i} badge={badge} onNavigate={onNavigate} indent={indent} current={current === i} />
           ))}
         </Box>
       ))}
@@ -112,7 +112,7 @@ function GroupItems({ group, en, badge, onNavigate, indent, current }: { group: 
  * Açık menü. `scope` saklama anahtarıdır (hesap üyeliği): aynı tarayıcıda
  * başka hesabın menü düzeni karışmaz.
  */
-export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common & { scope: string; footer?: ReactNode }) {
+export function NavMenu({ groups, badge, onNavigate, scope, footer }: Common & { scope: string; footer?: ReactNode }) {
   const { pathname, search } = useLocation();
   const baseId = useId();
   const [q, setQ] = useState('');
@@ -153,7 +153,7 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
   const anyOpen = collapsible.some((g) => open.includes(groupKey(g)) && groupKey(g) !== activeKey);
 
   return (
-    <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'thin' }} aria-label={en ? 'Main menu' : 'Ana menü'}>
+    <Box component="nav" sx={{ px: 1, flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'thin' }} aria-label={t('Ana menü')}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.5, pb: 1, position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper' }}>
         <InputBase
           value={q}
@@ -164,8 +164,8 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
               setQ('');
             }
           }}
-          placeholder={en ? 'Filter menu' : 'Menüde ara'}
-          inputProps={{ 'aria-label': en ? 'Filter menu' : 'Menüde ara', type: 'search' }}
+          placeholder={t('Menüde ara')}
+          inputProps={{ 'aria-label': t('Menüde ara'), type: 'search' }}
           startAdornment={
             <InputAdornment position="start">
               <SearchIcon sx={{ fontSize: 18 }} />
@@ -173,7 +173,7 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
           }
           endAdornment={
             q ? (
-              <IconButton size="small" aria-label={en ? 'Clear filter' : 'Süzgeci temizle'} onClick={() => setQ('')} sx={{ p: 0.5 }}>
+              <IconButton size="small" aria-label={t('Süzgeci temizle')} onClick={() => setQ('')} sx={{ p: 0.5 }}>
                 <CloseIcon sx={{ fontSize: 16 }} />
               </IconButton>
             ) : undefined
@@ -181,8 +181,8 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
           sx={{ flex: 1, fontSize: 13.5, px: 1, py: 0.25, minHeight: 36, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', '&.Mui-focused': { borderColor: 'info.main' } }}
         />
         {!filtering && anyOpen && (
-          <Tooltip title={en ? 'Collapse all groups' : 'Bütün grupları daralt'}>
-            <IconButton size="small" onClick={collapseAll} aria-label={en ? 'Collapse all groups' : 'Bütün grupları daralt'} sx={{ minWidth: 36, minHeight: 36 }}>
+          <Tooltip title={t('Bütün grupları daralt')}>
+            <IconButton size="small" onClick={collapseAll} aria-label={t('Bütün grupları daralt')} sx={{ minWidth: 36, minHeight: 36 }}>
               <UnfoldLessIcon sx={{ fontSize: 18 }} />
             </IconButton>
           </Tooltip>
@@ -192,10 +192,10 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
       {filtering && shown.length === 0 && (
         <Box sx={{ px: 1.5, py: 2 }}>
           <Typography variant="body2" color="text.secondary">
-            {en ? `No menu page matches "${q.trim()}".` : `Menüde "${q.trim()}" ile eşleşen sayfa yok.`}
+            {t('Menüde "{trim}" ile eşleşen sayfa yok.', { trim: q.trim() })}
           </Typography>
           <Button size="small" sx={{ mt: 1, px: 0 }} onClick={() => { openPalette(); setQ(''); }}>
-            {en ? `Search everything (${modKey()}+K)` : `Her yerde ara (${modKey()}+K)`}
+            {`Her yerde ara (${modKey()}+K)`}
           </Button>
         </Box>
       )}
@@ -206,7 +206,7 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
         if (g.pinned) {
           return (
             <List key={key} dense disablePadding aria-label={g.label} sx={{ mb: 1 }}>
-              <GroupItems group={g} en={en} badge={badge} onNavigate={onNavigate} current={active?.item} />
+              <GroupItems group={g} badge={badge} onNavigate={onNavigate} current={active?.item} />
             </List>
           );
         }
@@ -232,12 +232,12 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
             >
               {g.icon && <ListItemIcon>{g.icon}</ListItemIcon>}
               <ListItemText primary={g.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 600 } } }} />
-              {hasNew && !isOpen && <NewChip en={en} />}
+              {hasNew && !isOpen && <NewChip />}
               <ExpandMoreIcon sx={{ fontSize: 18, ml: 0.5, color: 'text.secondary', transition: 'transform 150ms', transform: isOpen ? 'rotate(180deg)' : 'none' }} />
             </ListItemButton>
             <Collapse in={isOpen} timeout={filtering ? 0 : 'auto'}>
               <List id={listId} dense disablePadding aria-label={g.label} sx={{ pb: 0.75 }}>
-                <GroupItems group={g} en={en} badge={badge} onNavigate={onNavigate} indent current={active?.item} />
+                <GroupItems group={g} badge={badge} onNavigate={onNavigate} indent current={active?.item} />
               </List>
             </Collapse>
           </Box>
@@ -252,7 +252,7 @@ export function NavMenu({ groups, en, badge, onNavigate, scope, footer }: Common
  * Daraltılmış menü (masaüstü): her grup bir simge; üzerine basınca grubun
  * sayfaları açılır pencerede listelenir. Etkin sayfanın grubu vurgulanır.
  */
-export function NavRail({ groups, en, badge, onNavigate }: Common) {
+export function NavRail({ groups, badge, onNavigate }: Common) {
   const { pathname, search } = useLocation();
   const [anchor, setAnchor] = useState<{ el: HTMLElement; key: string } | null>(null);
   const active = activeItem(groups, pathname, search);
@@ -260,7 +260,7 @@ export function NavRail({ groups, en, badge, onNavigate }: Common) {
   const close = () => setAnchor(null);
   const railButton = { width: 44, height: 44, borderRadius: 1.5, color: 'text.secondary' } as const;
   return (
-    <Box component="nav" aria-label={en ? 'Collapsed main menu' : 'Daraltılmış ana menü'} sx={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, py: 1, scrollbarWidth: 'none' }}>
+    <Box component="nav" aria-label={t('Daraltılmış ana menü')} sx={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, py: 1, scrollbarWidth: 'none' }}>
       {groups.map((g) => {
         if (g.pinned) {
           return g.items.map((i) => {
@@ -315,7 +315,7 @@ export function NavRail({ groups, en, badge, onNavigate }: Common) {
               >
                 <Box component="span" sx={{ display: 'inline-flex', color: 'text.secondary', '& svg': { fontSize: 19 } }}>{i.icon}</Box>
                 <Box component="span" sx={{ flex: 1 }}>{i.label}</Box>
-                {isNew(i) && <NewChip en={en} />}
+                {isNew(i) && <NewChip />}
                 {badge?.(i)}
               </MenuItem>
             )),

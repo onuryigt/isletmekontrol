@@ -15,13 +15,14 @@ import { dsOf } from '../design/ds';
 import { initialsOf } from '../lib/personnel';
 import { useSession } from '../lib/session';
 import { ConfirmDialog, ErrorAlert } from './common';
+import { t as translate } from '../i18n';
 
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 export const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** Seçilen dosya gönderilebilir mi (tür; boyut kırpmadan sonra ayrıca bakılır). */
 export function avatarTypeProblem(file: { type: string }): string | null {
-  return AVATAR_TYPES.includes(file.type) ? null : 'Yalnız JPEG, PNG ya da WebP fotoğraf yüklenebilir.';
+  return AVATAR_TYPES.includes(file.type) ? null : translate('Yalnız JPEG, PNG ya da WebP fotoğraf yüklenebilir.');
 }
 
 /** Ortadan kare kırpar ve `size` piksele küçültür (JPEG). Tarayıcı desteklemezse dosyanın kendisi. */
@@ -71,7 +72,7 @@ export function useMyAvatarUrl(version: string | null | undefined) {
 }
 
 /** Fotoğraf, açıklama ve yükle / değiştir / kaldır düğmeleri (kaldırma onay ister). */
-export function ProfilePhotoEditor({ hint = 'Yöneticileriniz ve ekip listesinde görünür.' }: { hint?: string }) {
+export function ProfilePhotoEditor({ hint = translate('Yöneticileriniz ve ekip listesinde görünür.') }: { hint?: string }) {
   const { api, user, refreshMe } = useSession();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -105,7 +106,7 @@ export function ProfilePhotoEditor({ hint = 'Yöneticileriniz ve ekip listesinde
     if (p) return setProblem(p);
     void (async () => {
       const blob = await squareCrop(file);
-      if (blob.size > MAX_AVATAR_BYTES) return setProblem('Fotoğraf en fazla 2 MB olabilir. Daha küçük bir fotoğraf seçin.');
+      if (blob.size > MAX_AVATAR_BYTES) return setProblem(translate('Fotoğraf en fazla 2 MB olabilir. Daha küçük bir fotoğraf seçin.'));
       const form = new FormData();
       form.append('file', blob, blob === file ? file.name : 'profil.jpg');
       await run(() => api.upload('/me/avatar', form));
@@ -113,11 +114,11 @@ export function ProfilePhotoEditor({ hint = 'Yöneticileriniz ve ekip listesinde
   }
 
   return (
-    <Box component="section" aria-label="Profil fotoğrafı">
+    <Box component="section" aria-label={translate('Profil fotoğrafı')}>
       <Stack direction="row" spacing={2} alignItems="center">
         <Avatar
           src={url ?? undefined}
-          alt={has ? `${user?.fullName ?? ''} fotoğrafı` : undefined}
+          alt={has ? translate('{v} fotoğrafı', { v: user?.fullName ?? '' }) : undefined}
           sx={(t) => ({ width: 88, height: 88, bgcolor: dsOf(t).accentSoft, color: dsOf(t).accent, fontSize: 28, fontWeight: 600 })}
         >
           {initialsOf(user?.fullName ?? '')}
@@ -125,7 +126,7 @@ export function ProfilePhotoEditor({ hint = 'Yöneticileriniz ve ekip listesinde
         <Box>
           <Typography fontWeight={600}>{user?.fullName}</Typography>
           <Typography variant="body2" color="text.secondary">
-            JPEG, PNG ya da WebP; en fazla 2 MB. Fotoğraf ortadan kare kırpılır. {hint}
+            {translate('JPEG, PNG ya da WebP; en fazla 2 MB. Fotoğraf ortadan kare kırpılır.')}{' '}{hint}
           </Typography>
         </Box>
       </Stack>
@@ -137,20 +138,20 @@ export function ProfilePhotoEditor({ hint = 'Yöneticileriniz ve ekip listesinde
       <ErrorAlert error={confirmRemove ? null : error} />
       <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
         <Button variant="contained" startIcon={<PhotoCameraIcon />} onClick={() => input.current?.click()} disabled={busy}>
-          {has ? 'Fotoğrafı değiştir' : 'Fotoğraf yükle'}
+          {has ? translate('Fotoğrafı değiştir') : translate('Fotoğraf yükle')}
         </Button>
         {has && (
           <Button color="error" onClick={() => setConfirmRemove(true)} disabled={busy}>
-            Fotoğrafı kaldır
+            {translate('Fotoğrafı kaldır')}
           </Button>
         )}
         <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={pick} data-testid="profil-foto" />
       </Stack>
       <ConfirmDialog
         open={confirmRemove}
-        title="Fotoğraf kaldırılsın mı?"
-        text="Profil fotoğrafınız bütün işyerlerinizden kaldırılır; yerine adınızın baş harfleri görünür. İstediğiniz zaman yeniden yükleyebilirsiniz."
-        confirmLabel="Kaldır"
+        title={translate('Fotoğraf kaldırılsın mı?')}
+        text={translate('Profil fotoğrafınız bütün işyerlerinizden kaldırılır; yerine adınızın baş harfleri görünür. İstediğiniz zaman yeniden yükleyebilirsiniz.')}
+        confirmLabel={translate('Kaldır')}
         danger
         busy={busy}
         error={error}

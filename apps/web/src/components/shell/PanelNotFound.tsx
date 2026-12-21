@@ -5,22 +5,23 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 import { EmptyState, PageHeader } from '../common';
 import { modKey, openPalette } from './events';
+import { t } from '../../i18n';
 
 export function PanelNotFound() {
   const { pathname } = useLocation();
   return (
     <Box>
-      <PageHeader title="Sayfa bulunamadı" />
+      <PageHeader title={t('Sayfa bulunamadı')} />
       <EmptyState
-        title="Bu adreste bir ekran yok"
-        text={`${pathname} adresi taşınmış, silinmiş ya da yanlış yazılmış olabilir. Aradığınızı ${modKey()}+K ile bulabilirsiniz.`}
+        title={t('Bu adreste bir ekran yok')}
+        text={t('{pathname} adresi taşınmış, silinmiş ya da yanlış yazılmış olabilir. Aradığınızı {modKey}+K ile bulabilirsiniz.', { pathname, modKey: modKey() })}
         action={
           <Stack direction="row" spacing={1} justifyContent="center">
             <Button variant="contained" component={RouterLink} to="/panel">
-              Genel bakışa dön
+              {t('Genel bakışa dön')}
             </Button>
             <Button variant="outlined" startIcon={<SearchIcon />} onClick={openPalette}>
-              Ara
+              {t('Ara')}
             </Button>
           </Stack>
         }

@@ -64,9 +64,72 @@ export class CampaignDto extends AudienceDto {
 }
 export class DeliveriesQueryDto extends BusinessQueryDto {
   @IsOptional() @IsUUID() campaignId?: string;
-  @IsOptional() @IsIn(['CAMPAIGN', 'GIFT']) kind?: 'CAMPAIGN' | 'GIFT';
+  @IsOptional() @IsIn(['CAMPAIGN', 'GIFT', 'AUTO', 'REPLY']) kind?: 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY';
 }
 export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
   @IsString() @Length(2, 200) reason!: string;
+}
+
+// ---- ikinci tur ----
+export class AppRedeemDto {
+  @IsUUID() productId!: string;
+}
+export class AppRateDto {
+  @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
+  @IsUUID() refId!: string;
+  @IsInt() @Min(1) @Max(5) stars!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) comment?: string | null;
+}
+export class AppProfileDto {
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(12) birthMonth?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(31) birthDay?: number | null;
+  @IsOptional() @IsBoolean() autoOff?: boolean;
+}
+export class AppOrderDto {
+  @IsString() @Length(10, 200) menuToken!: string;
+  @IsString() @Length(4, 100) session!: string;
+  @IsUUID() requestId!: string;
+  @IsOptional() @IsIn(['CASHIER', 'APP']) payMode?: 'CASHIER' | 'APP';
+}
+export class GiftProductDto {
+  @IsString() @Length(1, 80) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 550_000) imageUrl?: string | null;
+  @IsInt() @Min(1) @Max(10_000_000) points!: number;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(1_000_000) stock?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1000) perMemberLimit?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(365) validDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) minVisits?: number;
+  @IsOptional() @IsInt() @Min(-1000) @Max(1000) sortOrder?: number;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+export class RedeemCodeDto extends BusinessQueryDto {
+  @IsString() @Length(6, 12) code!: string;
+  @IsOptional() @ValidateIf(nullable) @IsUUID() branchId?: string | null;
+}
+export class ReplyDto extends BusinessQueryDto {
+  @IsString() @Length(1, 500) reply!: string;
+}
+export class AutoRuleDto {
+  @IsBoolean() active!: boolean;
+  @IsInt() @Min(1) @Max(365) days!: number;
+  @IsString() @Length(1, 80) title!: string;
+  @IsString() @Length(1, 200) body!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000) bonusPoints?: number;
+  @IsOptional() @IsInt() @Min(8) @Max(21) sendHour?: number;
+}
+export class HoursDto {
+  @IsInt() @Min(0) @Max(6) day!: number;
+  @IsString() @Length(5, 5) open!: string;
+  @IsString() @Length(5, 5) close!: string;
+}
+export class BranchInfoDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(21) @ValidateNested({ each: true }) @Type(() => HoursDto) hours?: HoursDto[];
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 20) phone?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) note?: string | null;
+  @IsOptional() @IsBoolean() visible?: boolean;
+}
+export class ReportQueryDto extends BusinessQueryDto {
+  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;
 }

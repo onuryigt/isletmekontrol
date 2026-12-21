@@ -117,9 +117,15 @@ export interface MyAccess {
     accessEndsAt?: string | null;
     /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
     businessModel?: BusinessModel;
+    /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */
+    defaultLanguage?: string;
+    languages?: string[];
   };
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
+  /** Kişinin kendi seçtiği panel dili (boşsa hesabın varsayılanı) ve sonuç. */
+  myLanguage?: string | null;
+  language?: string;
   permissions: Partial<Record<string, Scope>>;
   /**
    * Hesabın modülleri (27. aşama): anahtar → açık mı. Kapalı modülün izinleri

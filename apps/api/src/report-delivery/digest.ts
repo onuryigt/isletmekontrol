@@ -3,7 +3,7 @@
  * ve e-postanın metni. Veritabanına dokunmaz; birim testiyle denenir.
  */
 
-export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours'] as const;
+export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_CATALOG: { key: SectionKey; label: string; description: string }[] = [
@@ -13,6 +13,8 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   { key: 'categories', label: 'Kategoriler', description: 'Kategori kategori adet ve ciro.' },
   { key: 'payments', label: 'Ödeme tipleri', description: 'Nakit, kart, yemek kartı ve diğerlerinin tutarı ve payı.' },
   { key: 'hours', label: 'Yoğun saatler', description: 'En yoğun üç saat ve o saatlerin cirosu.' },
+  // k-merkez: franchise günlük raporu
+  { key: 'franchise', label: 'Franchise günlük raporu', description: 'Dönemin son günü için bütün şubeler: net ciro, fiş, ortalama hesap, geçen haftanın aynı günüyle kıyas ve uyarılar (satış yok, sert düşüş, yüksek iptal). Yalnız şubeli işletmede.' },
 ];
 
 export type Frequency = 'DAILY' | 'WEEKLY';
@@ -137,6 +139,8 @@ export interface DigestData {
   categories: { category: string; quantity: number; revenue: number }[];
   payments: { label: string; amount: number; share: number }[];
   hours: { hour: number; net: number; receipts: number }[];
+  /** k-merkez: franchise günlük raporu (dönemin son günü); tek işletmede ya da yetki yoksa boş. */
+  franchise?: { day: string; compareDay: string; rows: { branch: string; net: number; receipts: number; avgBasket: number; prevNet: number; change: number | null; alerts: string[] }[] } | null;
 }
 
 export interface DigestInput {
@@ -204,6 +208,14 @@ function blocks(data: DigestData, sections: SectionKey[]): Block[] {
       out.push({ title: 'Kategoriler', head: ['Kategori', 'Adet', 'Ciro'], rows: data.categories.slice(0, 15).map((c) => [c.category, qty(c.quantity), money(c.revenue)]), empty: 'Kategori satışı yok.' });
     } else if (key === 'payments') {
       out.push({ title: 'Ödeme tipleri', head: ['Ödeme tipi', 'Tutar', 'Pay'], rows: data.payments.map((p) => [p.label, money(p.amount), `%${p.share.toLocaleString('tr-TR')}`]), empty: 'Ödeme yok.' });
+    } else if (key === 'franchise') {
+      const f = data.franchise;
+      out.push({
+        title: f ? `Franchise günlük raporu · ${dayTr(f.day)} (kıyas ${dayTr(f.compareDay)})` : 'Franchise günlük raporu',
+        head: ['Şube', 'Net ciro', 'Fiş', 'Ort. hesap', 'Geçen hafta', 'Değişim', 'Uyarı'],
+        rows: (f?.rows ?? []).map((r) => [r.branch, money(r.net), qty(r.receipts), money(r.avgBasket), money(r.prevNet), pct(r.change), r.alerts.join('; ') || '—']),
+        empty: f ? 'Şube yok.' : 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.',
+      });
     } else if (key === 'hours') {
       const top = [...data.hours].filter((h) => h.net > 0).sort((a, b) => b.net - a.net).slice(0, 3);
       out.push({ title: 'Yoğun saatler', head: ['Saat', 'Net ciro', 'Fiş'], rows: top.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, money(h.net), qty(h.receipts)]), empty: 'Saatlik satış yok.' });

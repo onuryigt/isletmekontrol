@@ -85,6 +85,7 @@ import { useDebounced } from '../../lib/useDebounced';
 import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
+import { t as translate } from '../../i18n';
 
 type View = 'chat' | 'history';
 
@@ -98,7 +99,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
   const fmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
-      <svg role="img" aria-label={`${data.column} grafiği`} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
+      <svg role="img" aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
         {data.points.map((p, i) => {
           const w = Math.max(1, Math.round((Math.abs(p.value) / max) * barW));
           const y = i * row + 2;
@@ -137,22 +138,22 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
       >
         {m.attachmentName && (
           <Typography variant="caption" color="text.secondary" component="div">
-            Eklenen belge: {m.attachmentName}
+            {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
           {m.content}
         </Typography>
         {chart && (
-          <ToggleButtonGroup size="small" exclusive value={asChart ? 'chart' : 'table'} onChange={(_e, v) => v && setAsChart(v === 'chart')} sx={{ mt: 1 }} aria-label="Yanıt görünümü">
-            <ToggleButton value="table">Tablo</ToggleButton>
-            <ToggleButton value="chart">Grafik</ToggleButton>
+          <ToggleButtonGroup size="small" exclusive value={asChart ? 'chart' : 'table'} onChange={(_e, v) => v && setAsChart(v === 'chart')} sx={{ mt: 1 }} aria-label={translate('Yanıt görünümü')}>
+            <ToggleButton value="table">{translate('Tablo')}</ToggleButton>
+            <ToggleButton value="chart">{translate('Grafik')}</ToggleButton>
           </ToggleButtonGroup>
         )}
         {chart && asChart && <AnswerChart data={chart} />}
         {m.table && m.table.rows.length > 0 && !(chart && asChart) && (
           <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
-            <Table size="small" aria-label="Yanıt tablosu">
+            <Table size="small" aria-label={translate('Yanıt tablosu')}>
               <TableHead>
                 <TableRow>
                   {m.table.columns.map((c) => (
@@ -192,17 +193,17 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
               </Button>
             ))}
           <Typography variant="caption" color="text.secondary">
-            {m.credits > 0 ? `${fmtCredits(m.credits)} harcandı` : 'Kredi harcanmadı'}
+            {m.credits > 0 ? translate('{fmtCredits} harcandı', { fmtCredits: fmtCredits(m.credits) }) : translate('Kredi harcanmadı')}
           </Typography>
           {onRate && (
             <>
-              <Tooltip title="Yararlı">
-                <IconButton size="small" aria-label="Yanıt yararlı" aria-pressed={m.rating === 1} color={m.rating === 1 ? 'primary' : 'default'} onClick={() => onRate(m.id, 1)}>
+              <Tooltip title={translate('Yararlı')}>
+                <IconButton size="small" aria-label={translate('Yanıt yararlı')} aria-pressed={m.rating === 1} color={m.rating === 1 ? 'primary' : 'default'} onClick={() => onRate(m.id, 1)}>
                   <ThumbUpIcon fontSize="inherit" />
                 </IconButton>
               </Tooltip>
-              <Tooltip title="Yararlı değil">
-                <IconButton size="small" aria-label="Yanıt yararlı değil" aria-pressed={m.rating === -1} color={m.rating === -1 ? 'error' : 'default'} onClick={() => onRate(m.id, -1)}>
+              <Tooltip title={translate('Yararlı değil')}>
+                <IconButton size="small" aria-label={translate('Yanıt yararlı değil')} aria-pressed={m.rating === -1} color={m.rating === -1 ? 'error' : 'default'} onClick={() => onRate(m.id, -1)}>
                   <ThumbDownIcon fontSize="inherit" />
                 </IconButton>
               </Tooltip>
@@ -291,10 +292,10 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" spacing={1} alignItems="center">
-        <TextField size="small" fullWidth label="Geçmişte ara" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as 'newest' | 'oldest')} inputProps={{ 'aria-label': 'Sıralama' }}>
-          <MenuItem value="newest">En yeni</MenuItem>
-          <MenuItem value="oldest">En eski</MenuItem>
+        <TextField size="small" fullWidth label={translate('Geçmişte ara')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as 'newest' | 'oldest')} inputProps={{ 'aria-label': translate('Sıralama') }}>
+          <MenuItem value="newest">{translate('En yeni')}</MenuItem>
+          <MenuItem value="oldest">{translate('En eski')}</MenuItem>
         </Select>
       </Stack>
       <Tabs value={tab} onChange={(_e, v: TopicTab) => setTab(v)} variant="scrollable" scrollButtons="auto" aria-label="Konu sekmeleri" sx={{ minHeight: 36 }}>
@@ -312,7 +313,7 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
           {emptyText}
         </Typography>
       ) : (
-        <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Konuşma geçmişi">
+        <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Konuşma geçmişi')}>
           {list.data!.items.map((c) => (
             <Stack
               key={c.id}
@@ -360,9 +361,9 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
       <EditConversationDialog row={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
         open={!!deleting}
-        title="Konuşma silinsin mi?"
-        text={`"${deleting?.title ?? ''}" konuşması ve bütün mesajları kalıcı olarak silinir.`}
-        confirmLabel="Sil"
+        title={translate('Konuşma silinsin mi?')}
+        text={translate('"{v}" konuşması ve bütün mesajları kalıcı olarak silinir.', { v: deleting?.title ?? '' })}
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -495,7 +496,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
       setAttachment(await readAttachment(f));
       setAttachError(null);
     } catch (err) {
-      setAttachError(err instanceof AttachmentError ? err.message : 'Belge okunamadı.');
+      setAttachError(err instanceof AttachmentError ? err.message : translate('Belge okunamadı.'));
     }
   };
   const listen = () => {
@@ -532,31 +533,31 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
     <Stack spacing={1.5} sx={{ height: '100%', minHeight: 0 }}>
       <Stack direction="row" alignItems="center" spacing={1}>
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
-          Asistan
+          {translate('Asistan')}
         </Typography>
-        <Tooltip title={`Bu ay kalan: ${fmtCredits(o.balance.balance)} (aylık ${fmtCredits(o.balance.monthly.granted)})`}>
+        <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
         </Tooltip>
-        <Tooltip title="Yeni konuşma">
-          <IconButton aria-label="Yeni konuşma" onClick={fresh}>
+        <Tooltip title={translate('Yeni konuşma')}>
+          <IconButton aria-label={translate('Yeni konuşma')} onClick={fresh}>
             <AddCommentIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Tooltip title="Geçmiş">
-          <IconButton aria-label="Konuşma geçmişi" aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
+        <Tooltip title={translate('Geçmiş')}>
+          <IconButton aria-label={translate('Konuşma geçmişi')} aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
             <HistoryIcon fontSize="small" />
           </IconButton>
         </Tooltip>
         {onClose && (
-          <IconButton aria-label="Asistanı kapat" onClick={onClose}>
+          <IconButton aria-label={translate('Asistanı kapat')} onClick={onClose}>
             <CloseIcon fontSize="small" />
           </IconButton>
         )}
       </Stack>
 
-      {!o.features.assistant && <Alert severity="info">Asistan yapay zekâ ayarlarında kapatılmış.</Alert>}
+      {!o.features.assistant && <Alert severity="info">{translate('Asistan yapay zekâ ayarlarında kapatılmış.')}</Alert>}
 
       {view === 'history' ? (
         <History
@@ -578,12 +579,12 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                   {firstName ? `, ${firstName}` : ''}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  İşletmenizle ilgili soruları kendi yetkinizle yanıtlarım. Hazır sorular kredi harcamaz.
+                  {translate('İşletmenizle ilgili soruları kendi yetkinizle yanıtlarım. Hazır sorular kredi harcamaz.')}
                 </Typography>
                 {o.presets.length === 0 ? (
-                  <Alert severity="info">Yetkinizde yanıtlayabileceğim hazır soru yok.</Alert>
+                  <Alert severity="info">{translate('Yetkinizde yanıtlayabileceğim hazır soru yok.')}</Alert>
                 ) : (
-                  <Stack spacing={0.75} aria-label="Önerilen sorular">
+                  <Stack spacing={0.75} aria-label={translate('Önerilen sorular')}>
                     {featured.map((p) => (
                       <Button key={p.key} variant="outlined" sx={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => send({ text: p.question, tool: p.key })} disabled={!o.features.assistant}>
                         {p.question}
@@ -596,9 +597,9 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                 )}
                 {more && (
                   <Stack spacing={1}>
-                    <TextField size="small" label="Soru ara" value={presetQ} onChange={(e) => setPresetQ(e.target.value)} />
-                    <ToggleButtonGroup size="small" exclusive value={category} onChange={(_e, v) => v && setCategory(v)} aria-label="Soru kategorisi" sx={{ flexWrap: 'wrap' }}>
-                      <ToggleButton value="ALL">Hepsi</ToggleButton>
+                    <TextField size="small" label={translate('Soru ara')} value={presetQ} onChange={(e) => setPresetQ(e.target.value)} />
+                    <ToggleButtonGroup size="small" exclusive value={category} onChange={(_e, v) => v && setCategory(v)} aria-label={translate('Soru kategorisi')} sx={{ flexWrap: 'wrap' }}>
+                      <ToggleButton value="ALL">{translate('Hepsi')}</ToggleButton>
                       {o.categories.map((c) => (
                         <ToggleButton key={c.key} value={c.key}>
                           {c.label}
@@ -607,10 +608,10 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                     </ToggleButtonGroup>
                     {filtered.length === 0 ? (
                       <Typography variant="body2" color="text.secondary">
-                        Bu kategoride yetkinize uyan soru yok.
+                        {translate('Bu kategoride yetkinize uyan soru yok.')}
                       </Typography>
                     ) : (
-                      <Stack spacing={0.5} aria-label="Bütün sorular">
+                      <Stack spacing={0.5} aria-label={translate('Bütün sorular')}>
                         {filtered.map((p) => (
                           <Button key={p.key} size="small" sx={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => send({ text: p.question, tool: p.key })}>
                             {p.question}
@@ -642,8 +643,8 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
           {!canFree && (
             <Typography variant="caption" color="text.secondary">
               {o.providerAvailable
-                ? 'Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.'
-                : 'Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.'}
+                ? translate('Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.')
+                : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
             </Typography>
           )}
           {o.features.invoiceRead && canInvoice && !invoiceFile && (
@@ -689,18 +690,18 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
               </Stack>
             </Box>
           )}
-          {o.balance.exhausted && <Alert severity="warning">Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.</Alert>}
+          {o.balance.exhausted && <Alert severity="warning">{translate('Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.')}</Alert>}
 
           <Box component="form" onSubmit={submit}>
             {attachment && (
-              <Chip size="small" sx={{ mb: 1 }} label={`Belge: ${attachment.name}`} onDelete={() => setAttachment(null)} />
+              <Chip size="small" sx={{ mb: 1 }} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
             )}
             <TextField
               fullWidth
               size="small"
               multiline
               maxRows={4}
-              label="Sorunuzu yazın"
+              label={translate('Sorunuzu yazın')}
               value={text}
               onChange={(e) => setText(e.target.value.slice(0, 2000))}
               onKeyDown={(e) => {
@@ -713,21 +714,21 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                     <InputAdornment position="end">
                       <Tooltip title={canDoc ? `Belge ekle (.txt, .csv, .md, .json${canInvoice && o.features.invoiceRead ? '; fatura fotoğrafı ya da PDF' : ''})` : 'Belge okuma için sağlayıcı gerekir'}>
                         <span>
-                          <IconButton aria-label="Belge ekle" onClick={() => fileRef.current?.click()} disabled={!o.features.assistant}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={!o.features.assistant}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
                       </Tooltip>
                       {Speech && (
-                        <Tooltip title={listening ? 'Dinleniyor…' : 'Sesle sor'}>
+                        <Tooltip title={listening ? 'Dinleniyor…' : translate('Sesle sor')}>
                           <span>
-                            <IconButton aria-label="Sesle sor" aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={!o.features.assistant || listening}>
+                            <IconButton aria-label={translate('Sesle sor')} aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={!o.features.assistant || listening}>
                               <MicIcon fontSize="small" />
                             </IconButton>
                           </span>
                         </Tooltip>
                       )}
-                      <IconButton type="submit" aria-label="Gönder" disabled={!text.trim() || ask.isPending || !o.features.assistant}>
+                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || ask.isPending || !o.features.assistant}>
                         <SendIcon fontSize="small" />
                       </IconButton>
                     </InputAdornment>
@@ -748,9 +749,9 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
           {canFree && (
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="caption" color="text.secondary">
-                Yanıt
+                {translate('Yanıt')}
               </Typography>
-              <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label="Yanıt ayrıntısı">
+              <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label={translate('Yanıt ayrıntısı')}>
                 {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
                   <ToggleButton key={k} value={k}>
                     {EFFORT_LABEL[k]}
@@ -762,16 +763,16 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
           {o.models.length > 0 && (
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="caption" color="text.secondary">
-                Model
+                {translate('Model')}
               </Typography>
-              <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': 'Model' }} sx={{ minWidth: 200 }}>
-                <MenuItem value="auto">Otomatik</MenuItem>
+              <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 200 }}>
+                <MenuItem value="auto">{translate('Otomatik')}</MenuItem>
                 {modelsByProvider(o.models).flatMap((g) => [
                   <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
                   ...g.models.map((m) => (
                     <MenuItem key={m.key} value={m.key}>
                       {m.label} · {multiplierLabel(m.creditMultiplier)}
-                      {m.recommended ? ' · Önerilen' : ''}
+                      {m.recommended ? translate(' · Önerilen') : ''}
                     </MenuItem>
                   )),
                 ])}

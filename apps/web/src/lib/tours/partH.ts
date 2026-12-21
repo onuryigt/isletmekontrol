@@ -56,7 +56,8 @@ export const PART_H_TOURS: TourDef[] = [
     steps: [
       { target: TITLE, title: 'Cari mutabakat', text: 'Carilerinizle bakiye mutabakatı, vadesi geçen ödeme sözleri ve itirazlı faturalar tek ekranda.' },
       { target: TABS, title: 'Üç bölüm', text: 'Mutabakat turları, ödeme sözleri ve itirazlı faturalar arasında geçin.' },
-      { target: anchor('h-mutabakat-yeni'), optional: true, title: 'Yeni tur başlatın', text: 'Tur, kesim tarihindeki bakiyeleri dondurur; her cari için PDF mektup ve e-posta metni hazırlanır. E-postayı kendiniz gönderip "Gönderildi" diye işaretlersiniz.' },
+      { target: anchor('h-mutabakat-yeni'), optional: true, title: 'Yeni tur başlatın', text: 'Tur, kesim tarihindeki bakiyeleri dondurur; her cari için PDF mektup ve e-posta metni hazırlanır. Mektubu sistemden e-postayla (isteğe bağlı PDF ekiyle) gönderebilir ya da kendiniz gönderip "Gönderildi" diye işaretleyebilirsiniz.' },
+      { target: anchor('muh-mutabakat-pdf-eki'), optional: true, title: 'PDF eki', text: 'Turun e-postalarına mektubun PDF\'i eklensin mi, buradan açıp kapatın. Cari her durumda e-postadaki bağlantıdan mektubu görüp cevap verebilir.' },
       { target: 'main table[aria-label="Mutabakat turları"]', optional: true, title: 'Turları izleyin', text: 'Tur adına tıklayınca mektuplar açılır; gelen cevabı ve bildirilen farkı orada girersiniz.' },
     ],
   },
