@@ -713,6 +713,21 @@ export const AUDIT_ACTIONS = {
   'pos.accounting_mappings_changed': 'Ödeme yöntemi → muhasebe hesabı eşlemesi değişti',
   'pos.accounting_tested': 'Muhasebe programı bağlantısı sınandı',
   'pos.accounting_run_manual': 'Kapalı adisyonlar muhasebeye elle aktarıldı',
+  // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı
+  'training.course_created': 'Eğitim kursu oluşturuldu',
+  'training.course_updated': 'Eğitim kursu değişti',
+  'training.course_published': 'Eğitim kursu yayınlandı',
+  'training.course_archived': 'Eğitim kursu kaldırıldı',
+  'training.course_restored': 'Eğitim kursu geri alındı',
+  'training.course_deleted': 'Eğitim kursu taslağı silindi',
+  'training.completed': 'Eğitim tamamlandı, sertifika verildi',
+  'training.attempts_reset': 'Eğitim sınav hakkı yenilendi',
+  'training.certificate_revoked': 'Eğitim sertifikası iptal edildi',
+  'bonus_share.created': 'Prim paylaşımı oluşturuldu',
+  'bonus_share.updated': 'Prim paylaşımı değişti',
+  'bonus_share.finalized': 'Prim paylaşımı personel ödemelerine aktarıldı',
+  'bonus_share.reopened': 'Prim paylaşımının aktarımı geri alındı',
+  'bonus_share.archived': 'Prim paylaşımı kaldırıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -12109,3 +12109,214 @@ model PosAccountingTransfer {
   @@index([accountId, branchId, updatedAt])
   @@map("pos_accounting_transfers")
 }
+
+// ---------------------------------------------------------------------------
+// Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı. İlişki alanı
+// yoktur (ortak modellere satır eklememek için); yabancı anahtarlar göçtedir.
+// ---------------------------------------------------------------------------
+
+/// Eğitim kursu. Hedef kitle `training_audiences` satırlarından (ya da
+/// `audienceAll`) hesaplanır; atanmış kişi bir satır olarak saklanmaz.
+model TrainingCourse {
+  id                   String    @id @default(uuid()) @db.Uuid
+  accountId            String    @map("account_id") @db.Uuid
+  title                String    @db.VarChar(160)
+  description          String    @default("")
+  category             String?   @db.VarChar(60)
+  /// DRAFT, PUBLISHED, ARCHIVED.
+  status               String    @default("DRAFT")
+  audienceAll          Boolean   @default(false) @map("audience_all")
+  /// Sınavı geçme notu (yüzde).
+  passScore            Int       @default(70) @map("pass_score")
+  /// En çok deneme sayısı; 0 sınırsız.
+  maxAttempts          Int       @default(0) @map("max_attempts")
+  /// Tamamlama süresi: yayından (sonradan katılana katıldığı günden) itibaren gün.
+  dueDays              Int?      @map("due_days")
+  /// Sertifikanın geçerlilik süresi (gün); boşsa süresizdir.
+  certificateValidDays Int?      @map("certificate_valid_days")
+  publishedAt          DateTime? @map("published_at")
+  createdById          String?   @map("created_by_id") @db.Uuid
+  createdByName        String    @map("created_by_name")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId, status])
+  @@map("training_courses")
+}
+
+/// Kursun dersi: metin, bağlantı ya da dosya.
+model TrainingLesson {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  position  Int      @default(0)
+  title     String   @db.VarChar(160)
+  /// TEXT, LINK, FILE.
+  kind      String
+  body      String   @default("")
+  url       String?  @db.VarChar(1000)
+  fileKey   String?  @map("file_key")
+  fileName  String?  @map("file_name")
+  fileMime  String?  @map("file_mime")
+  fileSize  Int?     @map("file_size")
+  /// Tahmini süre (dakika).
+  minutes   Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId, courseId])
+  @@map("training_lessons")
+}
+
+/// Kursun hedef kitlesi: işletme, şube, rol ya da kişi (bir satırda biri).
+model TrainingAudience {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  courseId     String  @map("course_id") @db.Uuid
+  businessId   String? @map("business_id") @db.Uuid
+  branchId     String? @map("branch_id") @db.Uuid
+  roleId       String? @map("role_id") @db.Uuid
+  membershipId String? @map("membership_id") @db.Uuid
+
+  @@index([accountId, courseId])
+  @@map("training_audiences")
+}
+
+/// Kısa sınav sorusu: tek doğru şıklı.
+model TrainingQuestion {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  courseId     String  @map("course_id") @db.Uuid
+  position     Int     @default(0)
+  text         String  @db.VarChar(500)
+  /// Şıklar (metin dizisi, 2–6).
+  options      Json
+  correctIndex Int     @map("correct_index")
+  /// Sınavdan sonra gösterilen açıklama.
+  explanation  String? @db.VarChar(500)
+
+  @@index([accountId, courseId])
+  @@map("training_questions")
+}
+
+/// Kişinin kurstaki ilerlemesi (ilk açılışta oluşur).
+model TrainingProgress {
+  id                 String    @id @default(uuid()) @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  courseId           String    @map("course_id") @db.Uuid
+  membershipId       String    @map("membership_id") @db.Uuid
+  startedAt          DateTime  @default(now()) @map("started_at")
+  completedLessonIds String[]  @default([]) @map("completed_lesson_ids") @db.Uuid
+  attempts           Int       @default(0)
+  bestScore          Int?      @map("best_score")
+  passedAt           DateTime? @map("passed_at")
+  completedAt        DateTime? @map("completed_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@unique([courseId, membershipId])
+  @@index([accountId, membershipId])
+  @@map("training_progress")
+}
+
+/// Sınav denemesi.
+model TrainingAttempt {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  courseId     String   @map("course_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  score        Int
+  correct      Int
+  total        Int
+  passed       Boolean
+  answers      Json
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, courseId, membershipId])
+  @@map("training_attempts")
+}
+
+/// Verilen sertifika. Kurs ve kişi adı veriliş anındaki haliyle saklanır.
+model TrainingCertificate {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  courseId     String    @map("course_id") @db.Uuid
+  membershipId String    @map("membership_id") @db.Uuid
+  number       String    @db.VarChar(24)
+  courseTitle  String    @map("course_title")
+  personName   String    @map("person_name")
+  score        Int?
+  issuedAt     DateTime  @default(now()) @map("issued_at")
+  expiresAt    DateTime? @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+
+  @@unique([accountId, number])
+  @@index([accountId, membershipId])
+  @@index([courseId])
+  @@map("training_certificates")
+}
+
+/// Prim paylaşımı: bir prim havuzunun ekibe kurala göre dağıtılması.
+model BonusShare {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  branchId        String?   @map("branch_id") @db.Uuid
+  name            String    @db.VarChar(120)
+  periodStart     DateTime  @map("period_start") @db.Date
+  periodEnd       DateTime  @map("period_end") @db.Date
+  /// Dağıtılacak tutar (kuruş).
+  poolAmount      Int       @map("pool_amount")
+  /// Havuz bir prim planının dönem sonucundan alındıysa o plan.
+  sourcePlanId    String?   @map("source_plan_id") @db.Uuid
+  /// EQUAL, HOURS, ROLE, HOURS_ROLE, MANUAL.
+  method          String
+  /// ATTENDANCE (giriş-çıkış) ya da SHIFTS (planlanan vardiya).
+  hoursSource     String    @default("ATTENDANCE") @map("hours_source")
+  /// Bu süreden az çalışan paya girmez (dakika).
+  minMinutes      Int       @default(0) @map("min_minutes")
+  /// Rol katsayıları { rolKimliği: katsayı }; yazılmayan rol 1.
+  roleWeights     Json      @default("{}") @map("role_weights")
+  /// Boş değilse yalnız bu rollerdeki kişiler.
+  roleIds         String[]  @default([]) @map("role_ids") @db.Uuid
+  /// DRAFT ya da FINAL (personel ödemelerine aktarıldı).
+  status          String    @default("DRAFT")
+  note            String?   @db.VarChar(500)
+  calculatedAt    DateTime? @map("calculated_at")
+  finalizedAt     DateTime? @map("finalized_at")
+  finalizedById   String?   @map("finalized_by_id") @db.Uuid
+  finalizedByName String?   @map("finalized_by_name")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String    @map("created_by_name")
+  archivedAt      DateTime? @map("archived_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("bonus_shares")
+}
+
+/// Paylaşımda kişinin satırı (hesaplanınca yeniden yazılır; elle çıkarma ve yüzde korunur).
+model BonusShareLine {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  shareId       String   @map("share_id") @db.Uuid
+  membershipId  String   @map("membership_id") @db.Uuid
+  personName    String   @map("person_name")
+  roleId        String?  @map("role_id") @db.Uuid
+  roleName      String   @map("role_name")
+  /// Dönemde çalışılan süre (dakika).
+  minutes       Int      @default(0)
+  /// Pay ağırlığı (yönteme göre: 1, saat, katsayı ya da saat × katsayı).
+  weight        Decimal  @default(0) @db.Decimal(14, 4)
+  /// Elle yüzde (MANUAL yönteminde).
+  manualPercent Decimal? @map("manual_percent") @db.Decimal(7, 3)
+  excluded      Boolean  @default(false)
+  /// Payı (kuruş).
+  amount        Int      @default(0)
+
+  @@unique([shareId, membershipId])
+  @@index([accountId, shareId])
+  @@map("bonus_share_lines")
+}
