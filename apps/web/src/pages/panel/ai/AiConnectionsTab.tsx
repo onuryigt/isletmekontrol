@@ -1,7 +1,8 @@
 /**
  * Dış asistan bağlantısı (MCP): ChatGPT, Claude gibi asistanlar kişinin
- * kendi yetkisiyle, salt okunur bir anahtarla bağlanır. Anahtar yalnızca
- * oluşturulduğu anda bir kez gösterilir.
+ * kendi yetkisiyle bağlanır; ya elle oluşturulan anahtarla ya da bağlayıcının
+ * onay ekranıyla (OAuth). Bağlantı varsayılan olarak yalnız okur; yazma
+ * bağlantı başına açılır ve yalnız taslak ya da onay bekleyen öneri yazar.
  */
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import {
@@ -46,6 +47,7 @@ import {
 } from '../../../lib/ai';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { AiWriteLog } from './AiWriteLog';
 
 const STATUS_TONE = { ACTIVE: 'ahead', EXPIRED: 'behind', REVOKED: 'locked' } as const;
 
@@ -135,7 +137,7 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
                 ))}
               </FormGroup>
               <Typography variant="caption" color="text.secondary">
-                Hiçbiri seçilmezse bütün gruplar açılır. Her durumda asistan yalnızca sizin yetkinizdeki veriyi okur ve hiçbir şey yazamaz.
+                Hiçbiri seçilmezse bütün gruplar açılır. Her durumda asistan yalnızca sizin yetkinizdeki veriyi okur. Yazma, bağlantı oluştuktan sonra listeden ayrıca açılır.
               </Typography>
             </Box>
           </Stack>
@@ -168,14 +170,15 @@ const GUIDES = [
     title: 'ChatGPT',
     steps: [
       'ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.',
-      'Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin.',
-      'Kimlik doğrulamada "API anahtarı / Bearer" seçip oluşturduğunuz anahtarı yapıştırın.',
+      'Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.',
+      'Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.',
       'Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.',
     ],
   },
   {
     title: 'Claude',
     steps: [
+      'Claude uygulamasında özel bağlayıcı olarak sunucu adresini ekleyin; onay ekranı açılır.',
       'Claude Code kullanıyorsanız gelişmiş bölümdeki tek satırlık komutu terminalde çalıştırın.',
       'Claude Desktop için yapılandırma dosyasına gelişmiş bölümdeki JSON parçasını ekleyin.',
       'Uygulamayı yeniden başlatın; araç listesinde "isletmekontrol" görünür.',
@@ -194,6 +197,8 @@ export function AiConnectionsTab() {
     if (v.kind === 'archiveInactive') return api.post(`/ai/connections/archive-inactive${all ? '?all=true' : ''}`);
     return api.post(`/ai/connections/${v.id}/${v.kind}`);
   }, AI_INVALIDATE);
+  const [confirmWrite, setConfirmWrite] = useState<AiConnection | null>(null);
+  const toggle = useAccountMutation((api, v: { id: string; enabled: boolean }) => api.put(`/ai/connections/${v.id}/write`, { enabled: v.enabled }), AI_INVALIDATE);
 
   if (list.isPending) return <Loading rows={4} />;
   if (list.error) return <ErrorAlert error={list.error} onRetry={() => list.refetch()} />;
@@ -207,9 +212,9 @@ export function AiConnectionsTab() {
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Yalnızca okur">
+          <SectionCard title="Önce okur, yazmayı siz açarsınız">
             <Typography variant="body2" color="text.secondary">
-              Bağlanan asistan hiçbir kaydı değiştiremez, silemez ya da mesaj gönderemez. Yalnızca hazır soruların araçlarını çağırır.
+              Bağlantı yalnız okuyarak başlar. Yazmayı açarsanız asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerisi sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.
             </Typography>
           </SectionCard>
         </Grid>
@@ -247,7 +252,7 @@ export function AiConnectionsTab() {
             </Button>
           )}
         </Stack>
-        <ErrorAlert error={act.error} />
+        <ErrorAlert error={act.error ?? toggle.error} />
         {d.items.length === 0 ? (
           <EmptyState title={archived ? 'Arşivde bağlantı yok' : 'Henüz bağlı asistan yok'} text={archived ? undefined : 'ChatGPT ya da Claude gibi bir asistanı bağlamak için anahtar oluşturun.'} />
         ) : (
@@ -259,6 +264,7 @@ export function AiConnectionsTab() {
                   {all && <TableCell>Kişi</TableCell>}
                   <TableCell>Durum</TableCell>
                   <TableCell>Veri grupları</TableCell>
+                  <TableCell>Yazma</TableCell>
                   <TableCell>Son kullanım</TableCell>
                   <TableCell align="right">Çağrı</TableCell>
                   <TableCell>Bitiş</TableCell>
@@ -272,15 +278,37 @@ export function AiConnectionsTab() {
                       <Typography variant="body2" fontWeight={600}>
                         {c.name}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                        {c.prefix}…
-                      </Typography>
+                      {c.clientKind === 'OAUTH' ? (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Onay ekranıyla bağlandı{c.oauthRedirectHost ? ` · ${c.oauthRedirectHost}` : ''}
+                          {c.oauthPending ? ' · tamamlanmadı' : ''}
+                        </Typography>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                          {c.prefix}…
+                        </Typography>
+                      )}
                     </TableCell>
                     {all && <TableCell>{c.personName}</TableCell>}
                     <TableCell>
                       <StatusBadge status={STATUS_TONE[c.status]} label={c.statusLabel} />
                     </TableCell>
                     <TableCell>{c.categories.length ? c.categories.map((k) => CATEGORY_LABEL[k]).join(', ') : 'Hepsi'}</TableCell>
+                    <TableCell>
+                      <FormControlLabel
+                        sx={{ m: 0 }}
+                        control={
+                          <Switch
+                            size="small"
+                            checked={!!c.writeEnabled}
+                            disabled={c.status !== 'ACTIVE' || toggle.isPending}
+                            onChange={(e) => (e.target.checked ? setConfirmWrite(c) : toggle.mutate({ id: c.id, enabled: false }))}
+                            slotProps={{ input: { 'aria-label': `${c.name} yazma izni` } }}
+                          />
+                        }
+                        label={c.writeEnabled ? 'Açık' : 'Yalnız okuma'}
+                      />
+                    </TableCell>
                     <TableCell>{c.lastUsedAt ? `${fmtDateTime(c.lastUsedAt)}${c.lastTool ? ` · ${c.lastTool}` : ''}` : 'Kullanılmadı'}</TableCell>
                     <TableCell align="right">{c.callCount}</TableCell>
                     <TableCell>{c.status === 'ACTIVE' ? `${c.daysLeft} gün kaldı` : fmtDateTime(c.revokedAt ?? c.expiresAt)}</TableCell>
@@ -304,6 +332,8 @@ export function AiConnectionsTab() {
           </TableContainer>
         )}
       </SectionCard>
+
+      <AiWriteLog />
 
       <SectionCard title="Son erişimler" subtitle="Bağlı asistanların son 30 çağrısı.">
         {d.recentCalls.length === 0 ? (
@@ -366,6 +396,15 @@ export function AiConnectionsTab() {
         </Stack>
       </SectionCard>
 
+      <ConfirmDialog
+        open={!!confirmWrite}
+        title="Bu bağlantıda yazma açılsın mı?"
+        text={`"${confirmWrite?.name ?? ''}" bundan sonra sizin yetkinizle fatura ve tahsilat taslağı, vardiya taslağı yazabilir; cari kart açma ve güncelleme önerileri onayınızı bekler. Her yazma "Son yazma işlemleri"nde görünür ve denetim kaydına geçer.`}
+        confirmLabel="Yazmayı aç"
+        busy={toggle.isPending}
+        onConfirm={() => confirmWrite && toggle.mutate({ id: confirmWrite.id, enabled: true }, { onSuccess: () => setConfirmWrite(null) })}
+        onClose={() => setConfirmWrite(null)}
+      />
       <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} />
       <ConfirmDialog
         open={!!confirm}
