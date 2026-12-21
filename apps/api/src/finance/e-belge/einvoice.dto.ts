@@ -42,6 +42,9 @@ export class EInvoiceSettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => PaymentMappingDto) paymentMappings?: PaymentMappingDto[];
 }
 
+export const INCOMING_RESPONSE_FILTERS = ['NONE', 'ACCEPTED', 'REJECTED', 'AWAITING', 'UNSENT'] as const;
+export type IncomingResponseFilter = (typeof INCOMING_RESPONSE_FILTERS)[number];
+
 export class BusinessQueryDto {
   @IsUUID() businessId!: string;
 }
@@ -57,6 +60,12 @@ export class IncomingQueryDto {
   @IsOptional() @IsUUID() partyId?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  /**
+   * Yanıt durumu: yanıt yok (NONE), kabul (ACCEPTED), ret (REJECTED),
+   * süresi içinde yanıt bekleyen ticari fatura (AWAITING), yanıtı
+   * entegratöre iletilmemiş (UNSENT).
+   */
+  @IsOptional() @IsIn(INCOMING_RESPONSE_FILTERS) response?: IncomingResponseFilter;
   @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
@@ -83,4 +92,14 @@ export class ConvertDto {
 
 export class LinkInvoiceDto {
   @IsUUID() invoiceId!: string;
+}
+
+/** Ticari faturaya kabul ya da ret yanıtı. Retde gerekçe zorunludur. */
+export class RespondDto {
+  @IsIn(['ACCEPT', 'REJECT']) decision!: 'ACCEPT' | 'REJECT';
+  @ValidateIf((o: RespondDto) => o.decision === 'REJECT' || (o.note !== undefined && o.note !== null))
+  @IsString()
+  @Matches(/\S/, { message: 'Ret gerekçesi yazılmalı.' })
+  @Length(1, 500)
+  note?: string | null;
 }

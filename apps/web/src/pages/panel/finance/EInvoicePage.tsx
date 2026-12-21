@@ -40,7 +40,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import {
   EBELGE_INVALIDATE,
@@ -332,14 +332,270 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
   );
 }
 
-function IncomingDialog({ id, branches, canConvert, onClose }: { id: string; branches: LedgerBranch[]; canConvert: boolean; onClose(): void }) {
+// ---------------------------------------------------------------------------
+// Kabul / ret yanıtı (ticari fatura)
+// ---------------------------------------------------------------------------
+
+export type ResponseStatus = 'NONE' | 'ACCEPTED' | 'REJECTED';
+export type ResponseFilter = 'AWAITING' | 'NONE' | 'ACCEPTED' | 'REJECTED' | 'UNSENT';
+
+/** Sunucunun gelen e-Faturaya eklediği yanıt alanları. */
+export interface ResponseFields {
+  responseStatus?: ResponseStatus;
+  respondedAt?: string | null;
+  respondedByName?: string | null;
+  responseNote?: string | null;
+  responseSent?: boolean;
+  responseSentAt?: string | null;
+  responseProvider?: string | null;
+  responseReference?: string | null;
+  responseError?: string | null;
+  responseApplicable?: boolean;
+  responseDeadline?: string | null;
+  responseRemainingMs?: number | null;
+  acceptBlockedReason?: string | null;
+  rejectBlockedReason?: string | null;
+  revertBlockedReason?: string | null;
+  responseChannel?: 'PROVIDER' | 'LOCAL';
+}
+type WithResponse<T> = T & ResponseFields;
+
+export const RESPONSE_LABEL: Record<ResponseStatus, string> = { NONE: 'Yanıt yok', ACCEPTED: 'Kabul edildi', REJECTED: 'Reddedildi' };
+const RESPONSE_BADGE: Record<ResponseStatus, Status> = { NONE: 'behind', ACCEPTED: 'ahead', REJECTED: 'critical' };
+export const RESPONSE_FILTERS: { value: ResponseFilter | ''; label: string }[] = [
+  { value: '', label: 'Tümü' },
+  { value: 'AWAITING', label: 'Yanıt bekleyen (süresi dolmamış)' },
+  { value: 'NONE', label: 'Yanıt verilmemiş' },
+  { value: 'ACCEPTED', label: 'Kabul edilen' },
+  { value: 'REJECTED', label: 'Reddedilen' },
+  { value: 'UNSENT', label: 'Entegratöre iletilmemiş' },
+];
+
+const HOUR = 3_600_000;
+
+/** Kalan yanıt süresi metni: "3 gün 4 saat kaldı", "45 dakika kaldı", "Süre doldu". */
+export function remainingText(ms: number | null | undefined): string | null {
+  if (ms === null || ms === undefined) return null;
+  if (ms <= 0) return 'Yanıt süresi doldu';
+  const days = Math.floor(ms / (24 * HOUR));
+  const hours = Math.floor((ms % (24 * HOUR)) / HOUR);
+  if (days > 0) return `${days} gün${hours ? ` ${hours} saat` : ''} kaldı`;
+  if (hours > 0) return `${hours} saat kaldı`;
+  return `${Math.max(1, Math.floor(ms / 60_000))} dakika kaldı`;
+}
+
+/** Kalan süre az mı (son 2 gün)? */
+const urgent = (ms: number | null | undefined) => ms !== null && ms !== undefined && ms > 0 && ms < 2 * 24 * HOUR;
+
+/** Satırda ve ayrıntıda yanıt durumu rozeti ve kalan süre. */
+function ResponseBadge({ i }: { i: WithResponse<Incoming> }) {
+  const status = i.responseStatus ?? 'NONE';
+  if (i.responseApplicable === false) {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        Yanıt verilmez
+      </Typography>
+    );
+  }
+  const left = status === 'NONE' ? remainingText(i.responseRemainingMs) : null;
+  return (
+    <Stack spacing={0.25} alignItems="flex-start">
+      <StatusBadge status={RESPONSE_BADGE[status]} label={RESPONSE_LABEL[status]} />
+      {left && (
+        <Typography variant="caption" color={urgent(i.responseRemainingMs) || (i.responseRemainingMs ?? 1) <= 0 ? 'error' : 'text.secondary'}>
+          {left}
+        </Typography>
+      )}
+      {status !== 'NONE' && i.responseSent === false && (
+        <Typography variant="caption" color={i.responseError ? 'error' : 'warning.main'}>
+          {i.responseError ? 'İletilemedi' : 'Entegratöre iletilmedi'}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+type ResponseAction = { kind: 'ACCEPT' | 'REJECT' | 'REVERT'; incoming: WithResponse<Incoming> };
+
+/** Onay penceresi: kabul, ret (gerekçe zorunlu) ya da yanıtı geri alma. */
+function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; onClose(): void }) {
+  const { kind, incoming: i } = action;
+  const [note, setNote] = useState(i.responseNote ?? '');
+  const [result, setResult] = useState<{ sent: boolean; message: string } | null>(null);
+  const respond = useAccountMutation(
+    (api, body: { decision: 'ACCEPT' | 'REJECT'; note?: string }) => api.post<{ sent: boolean; message: string }>(`/finance/e-belge/incoming/${i.id}/respond`, body),
+    EBELGE_INVALIDATE,
+  );
+  const revert = useAccountMutation((api, _: void) => api.post(`/finance/e-belge/incoming/${i.id}/response/revert`, {}), EBELGE_INVALIDATE);
+  const local = i.responseChannel !== 'PROVIDER';
+  const pending = respond.isPending || revert.isPending;
+  const title = kind === 'ACCEPT' ? 'e-Faturayı kabul et' : kind === 'REJECT' ? 'e-Faturayı reddet' : 'Yanıtı geri al';
+  const submit = () => {
+    if (kind === 'REVERT') revert.mutate(undefined, { onSuccess: onClose });
+    else respond.mutate(kind === 'REJECT' ? { decision: 'REJECT', note: note.trim() } : { decision: 'ACCEPT' }, { onSuccess: (r) => setResult(r) });
+  };
+  return (
+    <Dialog open onClose={pending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="response-title">
+      <DialogTitle id="response-title">{title}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2}>
+          <Typography variant="body2">
+            {i.senderName} · {i.documentNo} · {fmtMoney(i.payableAmount)}
+          </Typography>
+          {result ? (
+            <Alert severity={result.sent ? 'success' : 'warning'}>{result.message}</Alert>
+          ) : kind === 'REVERT' ? (
+            <Alert severity="info">
+              {i.responseSent
+                ? 'Yanıt entegratörün kuyruğundan geri çekilecek. Kuyruk GİB\'e ulaştırdıysa geri alma reddedilir.'
+                : 'Yanıt yalnız burada kayıtlıydı; geri alınca fatura yeniden yanıt bekler.'}
+            </Alert>
+          ) : (
+            <>
+              <Alert severity={local ? 'warning' : 'info'}>
+                {local
+                  ? "Entegratör bağlı değil: yanıt yalnız burada kaydedilir, GİB'e ve gönderene iletilmez. Yanıtı entegratörünüzün ya da GİB'in portalından ayrıca verin."
+                  : "Yanıt entegratöre iletilir. GİB'e ulaşan kabul ya da ret geri alınamaz."}
+              </Alert>
+              {i.responseDeadline && (
+                <Typography variant="body2" color="text.secondary">
+                  Son yanıt anı {fmtDateTime(i.responseDeadline)} ({remainingText(i.responseRemainingMs) ?? 'yanıt verildi'}).
+                </Typography>
+              )}
+              {kind === 'REJECT' && (
+                <TextField
+                  label="Ret gerekçesi"
+                  required
+                  multiline
+                  minRows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  helperText={`Gönderene iletilir. ${note.length}/500`}
+                  slotProps={{ htmlInput: { maxLength: 500 } }}
+                  autoFocus
+                  fullWidth
+                />
+              )}
+              {kind === 'REJECT' && i.status === 'NEW' && (
+                <Typography variant="body2" color="text.secondary">
+                  Reddedilen e-Fatura alış faturasına aktarılamaz.
+                </Typography>
+              )}
+            </>
+          )}
+          <ErrorAlert error={respond.error ?? revert.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        {result ? (
+          <Button variant="contained" onClick={onClose}>
+            Tamam
+          </Button>
+        ) : (
+          <>
+            <Button onClick={onClose} disabled={pending}>
+              Vazgeç
+            </Button>
+            <Button
+              variant="contained"
+              color={kind === 'ACCEPT' ? 'primary' : 'error'}
+              onClick={submit}
+              disabled={pending || (kind === 'REJECT' && !note.trim())}
+            >
+              {kind === 'ACCEPT' ? 'Kabul et' : kind === 'REJECT' ? 'Reddet' : 'Yanıtı geri al'}
+            </Button>
+          </>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Kabul / Reddet / Yanıtı geri al düğmeleri (engelliyse neden ipucu olarak). */
+function ResponseButtons({ i, onAction, size = 'small' }: { i: WithResponse<Incoming>; onAction(a: ResponseAction): void; size?: 'small' | 'medium' }) {
+  if (i.responseApplicable === false || !i.responseStatus) return null;
+  const label = `${i.senderName} ${i.documentNo}`;
+  if (i.responseStatus === 'NONE') {
+    if (i.acceptBlockedReason && i.rejectBlockedReason) return null;
+    return (
+      <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+        <Button size={size} onClick={() => onAction({ kind: 'ACCEPT', incoming: i })} disabled={!!i.acceptBlockedReason} title={i.acceptBlockedReason ?? undefined} aria-label={`${label} e-Faturasını kabul et`}>
+          Kabul et
+        </Button>
+        <Button size={size} color="error" onClick={() => onAction({ kind: 'REJECT', incoming: i })} disabled={!!i.rejectBlockedReason} title={i.rejectBlockedReason ?? undefined} aria-label={`${label} e-Faturasını reddet`}>
+          Reddet
+        </Button>
+      </Stack>
+    );
+  }
+  if (i.revertBlockedReason) return null;
+  return (
+    <Button size={size} onClick={() => onAction({ kind: 'REVERT', incoming: i })} aria-label={`${label} e-Faturasının yanıtını geri al`}>
+      Yanıtı geri al
+    </Button>
+  );
+}
+
+/** Ayrıntı penceresindeki yanıt bölümü. */
+function ResponseSection({ d, canRespond, onAction }: { d: WithResponse<IncomingDetail>; canRespond: boolean; onAction(a: ResponseAction): void }) {
+  if (!d.responseStatus) return null;
+  const status = d.responseStatus;
+  return (
+    <Box role="region" aria-label="Kabul ya da ret yanıtı">
+      <Typography variant="subtitle1" sx={{ mb: 1 }}>
+        Kabul / ret yanıtı
+      </Typography>
+      {d.responseApplicable === false ? (
+        <Alert severity="info">{d.acceptBlockedReason ?? 'Bu fatura senaryosunda kabul ya da ret yanıtı verilmez.'}</Alert>
+      ) : (
+        <Stack spacing={1}>
+          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+            <ResponseBadge i={d} />
+            {d.responseDeadline && (
+              <Typography variant="body2" color="text.secondary">
+                Son yanıt anı {fmtDateTime(d.responseDeadline)} (alıştan itibaren 8 gün)
+              </Typography>
+            )}
+          </Stack>
+          {status !== 'NONE' && (
+            <Alert severity={d.responseSent ? 'success' : 'warning'}>
+              {d.respondedByName ?? 'Bir kişi'} {status === 'ACCEPTED' ? 'kabul etti' : 'reddetti'}
+              {d.respondedAt ? `, ${fmtDateTime(d.respondedAt)}` : ''}.
+              {d.responseNote ? ` Gerekçe: ${d.responseNote}.` : ''}{' '}
+              {d.responseSent
+                ? `Entegratöre iletildi${d.responseSentAt ? ` (${fmtDateTime(d.responseSentAt)})` : ''}${d.responseReference ? `, belge ${d.responseReference}` : ''}.`
+                : d.responseError
+                  ? `Entegratöre iletilemedi: ${d.responseError} Aynı kararı yeniden göndererek tekrar deneyebilir ya da yanıtı geri alabilirsiniz.`
+                  : "Entegratör bağlı olmadığı için yalnız burada kayıtlı; GİB'e iletilmedi."}
+            </Alert>
+          )}
+          {status === 'NONE' && d.acceptBlockedReason && d.rejectBlockedReason && <Alert severity="info">{d.rejectBlockedReason}</Alert>}
+          {status === 'NONE' && !d.acceptBlockedReason && d.rejectBlockedReason && <Alert severity="info">Ret kapalı: {d.rejectBlockedReason}</Alert>}
+          {status !== 'NONE' && d.revertBlockedReason && <Alert severity="info">{d.revertBlockedReason}</Alert>}
+          {canRespond && (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <ResponseButtons i={d} onAction={onAction} size="medium" />
+              {status !== 'NONE' && !d.responseSent && d.responseError && (
+                <Button onClick={() => onAction({ kind: status === 'ACCEPTED' ? 'ACCEPT' : 'REJECT', incoming: d })}>Yeniden ilet</Button>
+              )}
+            </Stack>
+          )}
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id: string; branches: LedgerBranch[]; canConvert: boolean; canRespond: boolean; onClose(): void }) {
   const detail = useIncomingDetail(id);
   const navigate = useNavigate();
   const { api } = useSession();
   const [converting, setConverting] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(null);
+  const [responseAction, setResponseAction] = useState<ResponseAction | null>(null);
   const toggle = useAccountMutation((a, ignore: boolean) => a.post(`/finance/e-belge/incoming/${id}/${ignore ? 'ignore' : 'restore'}`, {}), EBELGE_INVALIDATE);
-  const d = detail.data;
+  const d = detail.data as WithResponse<IncomingDetail> | undefined;
+  const rejected = d?.responseStatus === 'REJECTED';
   const download = async () => {
     setDownloadError(null);
     try {
@@ -402,6 +658,8 @@ function IncomingDialog({ id, branches, canConvert, onClose }: { id: string; bra
                 Not: {d.note}
               </Typography>
             )}
+            <ResponseSection d={d} canRespond={canRespond} onAction={setResponseAction} />
+            {rejected && d.status === 'NEW' && <Alert severity="warning">Bu e-Faturayı reddettiniz; alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın.</Alert>}
             {!d.stockEnabled && <Alert severity="info">Stok modülü kapalı: kalemler stok kartına bağlanmaz.</Alert>}
             <TableContainer component={Card} variant="outlined">
               <Table size="small" aria-label="Kalemler">
@@ -461,7 +719,7 @@ function IncomingDialog({ id, branches, canConvert, onClose }: { id: string; bra
                 </TableBody>
               </Table>
             </TableContainer>
-            {converting && d.status === 'NEW' && (
+            {converting && d.status === 'NEW' && !rejected && (
               <ConvertForm
                 detail={d}
                 branches={branches}
@@ -489,12 +747,13 @@ function IncomingDialog({ id, branches, canConvert, onClose }: { id: string; bra
           </Button>
         )}
         <Button onClick={onClose}>Kapat</Button>
-        {d && canConvert && d.status === 'NEW' && !converting && (
+        {d && canConvert && d.status === 'NEW' && !converting && !rejected && (
           <Button variant="contained" onClick={() => setConverting(true)}>
             Alış faturasına aktar
           </Button>
         )}
       </DialogActions>
+      {responseAction && <ResponseConfirmDialog action={responseAction} onClose={() => setResponseAction(null)} />}
     </Dialog>
   );
 }
@@ -515,6 +774,7 @@ export function EInvoicePage() {
     partyId: UUID.test(params.get('cari') ?? '') ? (params.get('cari') as string) : '',
     from: params.get('bas') ?? '',
     to: params.get('bit') ?? '',
+    response: (RESPONSE_FILTERS.some((f) => f.value && f.value === params.get('yanit')) ? params.get('yanit') : '') as ResponseFilter | '',
   };
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -527,6 +787,9 @@ export function EInvoicePage() {
   const settings = useEInvoiceSettings(businessId);
   const list = useIncoming(filter, !rangeError);
   const canConvert = can(access, 'INVOICE_CREATE');
+  const canRespond = canAny(access, ['INVOICE_APPROVE', 'FINANCE_MANAGE']);
+  const [responseAction, setResponseAction] = useState<ResponseAction | null>(null);
+  const responseCounts = (list.data as { responseCounts?: Record<ResponseStatus | 'AWAITING', number> } | undefined)?.responseCounts;
   const matchesOk = can(access, 'INVOICE_CREATE') && moduleOn(access, 'STOCK');
   const s = settings.data;
   const counts = list.data?.counts;
@@ -601,16 +864,21 @@ export function EInvoicePage() {
 
       {s && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
-          <Grid size={{ xs: 6, md: 3 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
             <StatTile label="Aktarılmayı bekleyen" value={String(counts?.NEW ?? 0)} />
           </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
             <StatTile label="Aktarılan" value={String(counts?.CONVERTED ?? 0)} />
           </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
+          {responseCounts && (
+            <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
+              <StatTile label="Yanıt bekleyen" value={String(responseCounts.AWAITING)} note="Ticari fatura, 8 günlük süresi dolmamış" />
+            </Grid>
+          )}
+          <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
             <StatTile label="Entegratör" value={s.providers.find((p) => p.key === s.provider)?.label.split(' (')[0] ?? s.provider} note={s.provider === 'NONE' ? 'XML yükleyerek' : s.lastTestOk === false ? 'Son deneme başarısız' : undefined} />
           </Grid>
-          <Grid size={{ xs: 6, md: 3 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
             <StatTile label="Son yenileme" value={s.lastSyncAt ? fmtDateTime(s.lastSyncAt) : '–'} note={s.lastSyncMessage ?? undefined} />
           </Grid>
         </Grid>
@@ -627,6 +895,13 @@ export function EInvoicePage() {
         <PartySelect businessId={businessId} role="SUPPLIER" value={filter.partyId || null} onChange={(p) => setParam('cari', p?.id ?? '')} label="Tedarikçi" sx={{ width: 220 }} />
         <DayField label="Başlangıç" value={filter.from} onChange={(v) => setParam('bas', v)} />
         <DayField label="Bitiş" value={filter.to} onChange={(v) => setParam('bit', v)} />
+        <TextField select size="small" label="Yanıt" value={filter.response} onChange={(e) => setParam('yanit', e.target.value)} sx={{ minWidth: 200 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+          {RESPONSE_FILTERS.map((f) => (
+            <MenuItem key={f.value || 'all'} value={f.value}>
+              {f.label}
+            </MenuItem>
+          ))}
+        </TextField>
       </Stack>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -638,7 +913,7 @@ export function EInvoicePage() {
       {list.data &&
         (list.data.items.length === 0 ? (
           <EmptyState
-            title={status === 'NEW' ? 'Aktarılmayı bekleyen e-Fatura yok' : 'Bu süzgeçlere uyan e-Fatura yok'}
+            title={status === 'NEW' && !filter.response ? 'Aktarılmayı bekleyen e-Fatura yok' : 'Bu süzgeçlere uyan e-Fatura yok'}
             text={s?.provider === 'NONE' ? 'Entegratör bağlı değil. Tedarikçinizden gelen e-Fatura XML dosyasını yükleyerek ekleyebilirsiniz.' : 'Yeni e-Faturalar için Yenile düğmesine basın.'}
           />
         ) : (
@@ -652,11 +927,12 @@ export function EInvoicePage() {
                   <TableCell align="right">Tutar</TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ödeme</TableCell>
                   <TableCell>Durum</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Yanıt</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
               <TableBody>
-                {list.data.items.map((i: Incoming) => (
+                {(list.data.items as WithResponse<Incoming>[]).map((i) => (
                   <TableRow key={i.id} hover>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(i.issueDate)}</TableCell>
                     <TableCell>
@@ -676,11 +952,21 @@ export function EInvoicePage() {
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{i.paymentTypeLabel ?? i.paymentMeans ?? '–'}</TableCell>
                     <TableCell>
                       <StatusBadge status={INCOMING_STATUS_BADGE[i.status]} label={INCOMING_STATUS_LABEL[i.status]} />
+                      {/* Dar ekranda yanıt durumu durum hücresinde. */}
+                      {i.responseStatus && (
+                        <Box sx={{ display: { xs: 'block', sm: 'none' }, mt: 0.5 }}>
+                          <ResponseBadge i={i} />
+                        </Box>
+                      )}
                     </TableCell>
+                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{i.responseStatus ? <ResponseBadge i={i} /> : '–'}</TableCell>
                     <TableCell align="right">
-                      <Button size="small" onClick={() => setParam('belge', i.id)} aria-label={`${i.senderName} ${i.documentNo} e-Faturasını aç`}>
-                        Aç
-                      </Button>
+                      <Stack direction={{ xs: 'column', md: 'row' }} spacing={0.5} alignItems="flex-end" justifyContent="flex-end">
+                        {canRespond && <ResponseButtons i={i} onAction={setResponseAction} />}
+                        <Button size="small" onClick={() => setParam('belge', i.id)} aria-label={`${i.senderName} ${i.documentNo} e-Faturasını aç`}>
+                          Aç
+                        </Button>
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -699,7 +985,8 @@ export function EInvoicePage() {
           Entegratör ayarlarını işletmenin tamamında gider ve kasa yöneten kişi değiştirir.
         </Typography>
       )}
-      {openId && <IncomingDialog key={openId} id={openId} branches={scope.branches} canConvert={canConvert} onClose={() => setParam('belge', '')} />}
+      {openId && <IncomingDialog key={openId} id={openId} branches={scope.branches} canConvert={canConvert} canRespond={canRespond} onClose={() => setParam('belge', '')} />}
+      {responseAction && <ResponseConfirmDialog action={responseAction} onClose={() => setResponseAction(null)} />}
     </>
   );
 }
