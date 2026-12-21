@@ -79,9 +79,14 @@ function Facts({ question, qs, from, to, branch }: { question: Question; qs: str
           </Box>
         </Box>
       ))}
-      {question.slug === 'register' && <Typography variant="caption" color="text.secondary">
-        {t('Yalnızca satış ödemeleri gösterilir. Cari tahsilatlar ve mobil ödemeler dahil değildir.')}
-      </Typography>}
+      {question.slug === 'register' && <Stack spacing={0.5}>
+        <Typography variant="caption" color="text.secondary">
+          {t('Yalnızca satış ödemeleri gösterilir. Cari tahsilatlar ve mobil ödemeler dahil değildir.')}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          {t('Ödeme satırı olmayan fişler ve sadakat veya personel puanıyla ödenen tutarlar bu özete dahil değildir.')}
+        </Typography>
+      </Stack>}
       {question.slug === 'branches' && <Stack spacing={0.5}>
         <Typography variant="body2">{t('Önceki dönem')} · {priorRange(from, to)}</Typography>
         {to === datePresets(businessDate(branch, new Date(r.generatedAt))).find(p => p.key === 'today')?.to &&

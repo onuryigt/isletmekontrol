@@ -55,7 +55,7 @@ function ReportList({ close }: { close(): void }) {
       <DialogContent dividers>
         <Stack spacing={1.25}>
           <TextField label={t('Rapor ara')} size="small" type="search" value={term}
-            onChange={(e) => { setTerm(e.target.value); setSlug(''); }} />
+            onChange={(e) => { setChosen(null); setTerm(e.target.value); setSlug(''); }} />
           {catalog.isPending && <Loading rows={3} />}
           <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />
           <ErrorAlert error={scope.error} onRetry={() => void scope.refetch()} />
@@ -70,7 +70,7 @@ function ReportList({ close }: { close(): void }) {
             ))}
             {!!matched.length && !!rows.length && <Typography variant="caption" color="text.secondary">{t('Bütün raporlar')}</Typography>}
             {rows.map((r) => (
-              <ListItemButton key={r.slug} selected={r.slug === slug} aria-pressed={r.slug === slug} onClick={() => setSlug(r.slug)}
+              <ListItemButton key={r.slug} selected={r.slug === slug} aria-pressed={r.slug === slug} onClick={() => { setChosen(null); setSlug(r.slug); }}
                 sx={{ flexShrink: 0, minHeight: 48, borderRadius: 1, py: 0.75 }}>
                 <ListItemText primary={r.title} secondary={r.group} />
               </ListItemButton>
