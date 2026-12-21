@@ -10107,3 +10107,37 @@ model DownloadRelease {
   @@index([status, productKey])
   @@map("download_releases")
 }
+
+// ---------------------------------------------------------------------------
+// Kardo üstünlük turu (ai): müşterinin kendi yapay zekâ anahtarı
+// ---------------------------------------------------------------------------
+
+/// Hesabın kendi yapay zekâ sağlayıcı anahtarı. Anahtar yalnız mühürlü durur;
+/// hiçbir uç onu geri döndürmez, ekranda yalnız son 4 karakteri görünür.
+model AiOwnKey {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  /// claude, openai, xai, gemini
+  provider      String    @db.VarChar(16)
+  sealed        String
+  hint          String    @db.VarChar(16)
+  model         String    @db.VarChar(128)
+  /// Hesapta en çok bir anahtar etkindir; etkin anahtar asistanı ve fatura okumayı taşır.
+  active        Boolean   @default(false)
+  /// Son sınamanın ya da son isteğin sonucu.
+  status        String    @default("UNTESTED") @db.VarChar(24)
+  checkedAt     DateTime? @map("checked_at")
+  lastUsedAt    DateTime? @map("last_used_at")
+  requestCount  Int       @default(0) @map("request_count")
+  errorCount    Int       @default(0) @map("error_count")
+  inputUnits    BigInt    @default(0) @map("input_units")
+  outputUnits   BigInt    @default(0) @map("output_units")
+  lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
+  lastErrorAt   DateTime? @map("last_error_at")
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, provider])
+  @@map("ai_own_keys")
+}

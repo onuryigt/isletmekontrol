@@ -7,7 +7,7 @@ import { qs } from './notices';
 import { useAccountQuery } from './queries';
 
 export const AI_PATH = '/panel/yapay-zeka';
-export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections'];
+export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys'];
 
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 export type AiFeature = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
@@ -60,6 +60,8 @@ export interface AiOverview {
   greeting: string;
   driver: string;
   providerAvailable: boolean;
+  /** Hesabın kendi anahtarı etkinse özeti; yoksa null. Eski sunucularda alan olmayabilir. */
+  ownKey?: OwnKeyActive | null;
   canManage: boolean;
   features: { assistant: boolean; freeText: boolean; document: boolean; shiftExplain: boolean; invoiceRead: boolean; connections: boolean };
   models: AiModel[];
@@ -326,3 +328,69 @@ export async function readAttachment(file: { name: string; size: number; text():
   if (!text.trim()) throw new AttachmentError('Belge boş.');
   return { name: file.name.slice(0, 120), text };
 }
+
+// ---------------------------------------------------------------------------
+// Kendi yapay zekâ anahtarı
+// ---------------------------------------------------------------------------
+
+export type OwnKeyProviderId = 'claude' | 'openai' | 'xai' | 'gemini';
+export type OwnKeyStatus = 'UNTESTED' | 'OK' | 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'UNREACHABLE';
+
+export interface OwnKeyActive {
+  provider: OwnKeyProviderId;
+  label: string;
+  model: string;
+  status: OwnKeyStatus;
+  statusLabel?: string;
+}
+
+export interface OwnKeyProvider {
+  provider: OwnKeyProviderId;
+  label: string;
+  keyUrl: string;
+  modelsUrl: string;
+  keyPlaceholder: string;
+  defaultModel: string;
+  suggestions: { id: string; label: string; cost: 1 | 2 | 3; note: string }[];
+  readsPdf: boolean;
+  configured: boolean;
+  hint: string | null;
+  model: string | null;
+  active: boolean;
+  status: OwnKeyStatus | null;
+  statusLabel: string;
+  checkedAt: string | null;
+  lastUsedAt: string | null;
+  requestCount: number;
+  errorCount: number;
+  inputUnits: number;
+  outputUnits: number;
+  lastError: { code: string; message: string; at: string | null } | null;
+}
+
+export interface OwnKeyList {
+  providers: OwnKeyProvider[];
+  active: OwnKeyActive | null;
+}
+
+export interface OwnKeyTestResult {
+  ok: boolean;
+  status: OwnKeyStatus;
+  statusLabel: string;
+  message: string;
+}
+
+export function useOwnKeys(enabled = true) {
+  return useAccountQuery<OwnKeyList>('ai-own-keys', '/ai/own-keys', enabled);
+}
+
+/** Durum rozeti tonu: çalışıyor yeşil, sınanmadı nötr, kota sarı, diğer hatalar kırmızı. */
+export function ownKeyTone(status: OwnKeyStatus | null): 'ahead' | 'ontrack' | 'behind' | 'critical' | 'locked' {
+  if (status === null) return 'locked';
+  if (status === 'OK') return 'ahead';
+  if (status === 'UNTESTED') return 'ontrack';
+  if (status === 'RATE_LIMITED' || status === 'UNREACHABLE' || status === 'PROVIDER_ERROR') return 'behind';
+  return 'critical';
+}
+
+export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: 'Ucuz', 2: 'Orta', 3: 'Pahalı' };
