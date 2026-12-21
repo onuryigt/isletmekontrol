@@ -15,7 +15,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { branchBlocks, branchModuleEnabled } from '../../modules/branch-policy';
 import { loadModuleState } from '../../modules/module-state';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
-import { categoryNames, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
+import { categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
 import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
@@ -161,6 +161,11 @@ export class QrService {
           categoryNames: row.menuCategory?.nameI18n ?? undefined, ...(availableAt ? { availableAt } : {}),
           // M11: kökten yaprağa kategori yolu (derin ağaçta misafir menüsü bununla gruplar).
           categoryPath: categoryNames(cats, categoryId),
+          // Yol adlarının çevirileri: misafir kendi dilinde üst kategori adıyla da arayabilsin.
+          ...(() => {
+            const tr = categoryNameTranslations(cats, categoryId, i18nOf);
+            return tr.some((n) => Object.keys(n).length) ? { categoryPathNames: tr } : {};
+          })(),
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
           imageUrl: imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
