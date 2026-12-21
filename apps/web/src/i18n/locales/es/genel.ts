@@ -56,6 +56,7 @@ const dict: Dictionary = {
   '{donem} dönemini geri aç': 'Reabrir el periodo {donem}',
   '{donem} dönemini kapat': 'Cerrar el periodo {donem}',
   '{dueSoonDays} gün içinde {count} ödeme': '{count} pagos en {dueSoonDays} días',
+  '{durum} (otomatik)': '{durum} (automático)',
   '{eposta} adresine onay bağlantısı gönderildi. Bağlantıya tıklanana kadar şu anki adresiniz geçerli. Bağlantının süresi {tarih} tarihinde dolar.': 'Se envió un enlace de confirmación a {eposta}. Su dirección actual sigue siendo válida hasta que haga clic en el enlace. El enlace caduca el {tarih}.',
   '{fmtDate} · {fmtNum} gün': '{fmtDate} · {fmtNum} días',
   '{fmtDate} ({ageDays} gün)': '{fmtDate} ({ageDays} días)',
