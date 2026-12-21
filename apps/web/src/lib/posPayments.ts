@@ -481,6 +481,12 @@ export interface StaffWallet {
   available?: number;
   updatedByName?: string | null;
   updatedAt?: string | null;
+  /** u-rapor-isletme: aylık personel indirimi limiti (kuruş; null: sınır yok) ve bu ayki kullanım. */
+  monthlyLimit?: number | null;
+  monthUsed?: number;
+  monthLeft?: number | null;
+  monthPct?: number | null;
+  monthLevel?: 'NONE' | 'OK' | 'NEAR' | 'FULL';
 }
 
 /** POST apply-category (önizleme ya da uygulama) yanıtı. */
