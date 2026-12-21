@@ -588,8 +588,24 @@ export interface ClosingExpensesReport {
     createdByName: string | null;
     closingStatus: ClosingStatus;
     closingStatusLabel: string;
+    /** u-rapor-satis: o günün kasa farkı (eksi açık, artı fazla); kapanış gönderilmediyse boş. */
+    dayDiff?: number | null;
   }[];
-  total: { amount: number; count: number };
+  total: { amount: number; count: number; shortage?: number; surplus?: number };
+  /** u-rapor-satis (44): gün × şube kasa gideri ile kasa açığı/fazlası aynı tabloda. */
+  byClosing?: {
+    branchId: string;
+    branchName: string;
+    businessDate: string;
+    expenses: number;
+    expenseCount: number;
+    closingStatus: ClosingStatus;
+    closingStatusLabel: string;
+    diff: number | null;
+    shortage: number;
+    surplus: number;
+    verdictLabel: string | null;
+  }[];
   byCategory: { categoryId?: string; name: string; amount: number; count: number }[];
   /** Açıklamaya göre dağılım (aynı açıklama büyük/küçük harften bağımsız birleşir). */
   byDescription?: { name: string; amount: number; count: number; categories: string[]; sharePct: number }[];

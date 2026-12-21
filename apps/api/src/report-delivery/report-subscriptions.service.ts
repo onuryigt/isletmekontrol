@@ -23,11 +23,17 @@ import { franchiseDaily } from '../franchise-office/franchise-daily';
 import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailAttachment, type MailSender } from '../mail/mail';
 import { buildXlsx } from '../timesheet/xlsx';
 import { SalesReportsService } from '../sales/sales-reports.service';
+import { businessModelOf } from '../accounts/business-model';
+import type { DepthQueryDto } from '../sales/dto';
+import { buildNetwork, treatLimits } from '../sales/network-reports';
+import { loadThresholds } from '../sales/sales-report-settings';
 import { SalesBudgetsService } from '../sales/budgets.service';
 import { MONTH_LABELS } from '../sales/budgets';
 import { mobileDigest } from './mobile-digest';
 import {
   attachmentName,
+  chartAttachmentName,
+  salesChartSvg,
   type DigestData,
   digestSheets,
   nextRunAt,
@@ -346,11 +352,49 @@ export class ReportSubscriptionsService {
       categories: res.categories,
       payments: res.payments,
       hours: res.hours,
+      days: res.days.map((d) => ({ day: d.day, net: d.net })),
+      alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period) : null,
       franchise: await this.franchiseOf(owner, s, period.to),
       // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
       budget: s.sections?.includes('budget') ? await this.budgetOf(owner, s, period.to) : null,
       mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period) : null,
     };
+  }
+
+  /**
+   * u-rapor-satis (58): olağandışı ikram ve personel-saat alt eşiği uyarıları,
+   * aboneliğin sahibinin yetkisiyle. Çalışma saatlerini görme izni yoksa o
+   * bölüm atlanır ve nedeni yazılır.
+   */
+  private async alertsOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['alerts']> {
+    try {
+      return await this.db.run(owner, async (tx) => {
+        const scope = await this.sales.scope(tx, owner, { businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined }, new Date());
+        const thresholds = await loadThresholds(tx, owner.accountId);
+        const model = await businessModelOf(tx, owner.accountId);
+        const q = {} as DepthQueryDto;
+        const ctx = { tx, access: owner, scope, q, model, thresholds, range: () => ({ fromDay: period.from, toDay: period.to }) };
+        const rows: NonNullable<DigestData['alerts']>['rows'] = [];
+        const skipped: string[] = [];
+        const treats = await buildNetwork('unusual-treats', ctx);
+        for (const r of treats.rows) rows.push({ kind: 'Olağandışı ikram', day: String(r.day), branch: String(r.branch ?? ''), staff: String(r.staff ?? ''), detail: String(r.reason ?? '') });
+        if (thresholds.staffHourMin !== null) {
+          try {
+            const hours = await buildNetwork('staff-hours', ctx);
+            for (const r of hours.rows) if (r.alert) rows.push({ kind: 'Personel-saat', day: '', branch: String(r.branch ?? ''), staff: String(r.staff ?? ''), detail: String(r.alert) });
+          } catch (e) {
+            if (!(e instanceof HttpException)) throw e;
+            skipped.push('Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.');
+          }
+        } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
+        const t = treatLimits(q, thresholds);
+        const limits = [`ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} TL`, ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} TL`] : [])].join(' · ');
+        return { limits, rows, skipped };
+      });
+    } catch (e) {
+      if (e instanceof HttpException) return null;
+      throw e;
+    }
   }
 
   /** u-rapor-isletme: dönemin son gününün ayındaki bütçe ilerlemesi; yetki yoksa null. */
@@ -401,6 +445,14 @@ export class ReportSubscriptionsService {
     );
   }
 
+  /** u-rapor-satis (28): "Satış grafiği" bölümü seçiliyse net ciro grafiği SVG eki. */
+  private chartFile(s: { name: string; sections: string[] }, data: DigestData): MailAttachment | null {
+    if (!s.sections.includes('chart')) return null;
+    const content = Buffer.from(salesChartSvg(s.name, data), 'utf8');
+    if (content.length > MAX_ATTACHMENT_BYTES) return null;
+    return { filename: chartAttachmentName(s.name, data.period), contentType: 'image/svg+xml', content };
+  }
+
   /** Özetin XLSX eki; sınırı aşarsa ek gönderilmez (e-posta yine gider). */
   private attachment(s: { name: string; sections: string[]; businessId: string | null; branchId: string | null }, data: DigestData): MailAttachment | null {
     const sections = s.sections.filter((k): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k));
@@ -415,7 +467,8 @@ export class ReportSubscriptionsService {
     const period = periodFor(n, nextRunAt(n, now));
     const data = await this.digestData(access, n, period);
     const file = n.attachXlsx ? this.attachment(n, data) : null;
-    return { ...this.render(n.name, n.sections, n, data), period, recipients: n.memberIds.length + n.emails.length, attachment: file ? { filename: file.filename, bytes: file.content.length } : null };
+    const chart = this.chartFile(n, data);
+    return { ...this.render(n.name, n.sections, n, data), period, recipients: n.memberIds.length + n.emails.length, attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null };
   }
 
   private async ownerAccess(s: ReportSubscription): Promise<Access> {
@@ -433,7 +486,8 @@ export class ReportSubscriptionsService {
     const period = periodFor(this.schedule(s), at);
     const data = await this.digestData(owner, s, period);
     const file = s.attachXlsx ? this.attachment(s, data) : null;
-    return { ...this.render(s.name, s.sections, s, data), period, sendAt: at.toISOString(), attachment: file ? { filename: file.filename, bytes: file.content.length } : null, recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
+    const chart = this.chartFile(s, data);
+    return { ...this.render(s.name, s.sections, s, data), period, sendAt: at.toISOString(), attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null, recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
   }
 
   private schedule(s: ReportSubscription) {
@@ -477,6 +531,7 @@ export class ReportSubscriptionsService {
     const mail = this.render(s.name, s.sections, s, data, test);
     const list = await this.recipients(s, owner, data);
     const file = s.attachXlsx ? this.attachment(s, data) : null;
+    const files = [file, this.chartFile(s, data)].filter((f): f is MailAttachment => !!f);
     const runKey = test ? `T:${new Date().toISOString()}` : period.key;
     const results: { recipient: string; status: 'SENT' | 'FAILED' | 'SKIPPED'; error: string | null }[] = [];
     for (const r of list) {
@@ -485,7 +540,7 @@ export class ReportSubscriptionsService {
       if (r.skip) status = 'SKIPPED';
       else {
         try {
-          await this.mail.send({ to: r.email, subject: mail.subject, text: mail.text, html: mail.html, ...(file ? { attachments: [file] } : {}) });
+          await this.mail.send({ to: r.email, subject: mail.subject, text: mail.text, html: mail.html, ...(files.length ? { attachments: files } : {}) });
         } catch (e) {
           status = 'FAILED';
           error = ((e as Error).message || 'Gönderilemedi.').slice(0, 300);

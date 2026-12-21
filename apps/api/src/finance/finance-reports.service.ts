@@ -487,9 +487,63 @@ export class FinanceReportsService {
         })
       : [];
     const closings = ids.length
-      ? await tx.cashClosing.findMany({ where: { branchId: { in: ids }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } }, select: { branchId: true, businessDate: true, status: true } })
+      ? await tx.cashClosing.findMany({ where: { branchId: { in: ids }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } }, include: { lines: true } })
       : [];
     const statusOf = new Map(closings.map((c) => [dayKey(c.branchId, dayOf(c.businessDate)), c.status as string]));
+    // u-rapor-satis (44): kapanışı gönderilmiş/onaylanmış günlerin kasa açığı/fazlası (gün raporuyla aynı hesap).
+    const submitted = closings.filter((c) => c.status === 'SUBMITTED' || c.status === 'APPROVED');
+    const diffOf = new Map<string, { diff: number | null; verdict: string }>();
+    if (submitted.length) {
+      const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+      const expenses = await expenseDays(tx, ids, range.from, range.to);
+      const settings = await settingsOf(tx, ids);
+      for (const c of submitted) {
+        const day = dayOf(c.businessDate);
+        const key = dayKey(c.branchId, day);
+        const e = expenses.get(key);
+        const r = revenue.of(c.branchId, day);
+        const lines = c.lines.map((l) => ({ id: l.lineId, kind: l.kind as LineKind, labelMatch: l.labelMatch, sortOrder: l.sortOrder }));
+        const manual = revenue.manual.get(key);
+        const system = manual?.origin === 'CLOSING' && r.source === 'MANUAL' ? null : systemByLine(lines, revenue.till.get(key), manual);
+        const f = closingFigures(
+          { openingFloat: c.openingFloat + (posSnapshot(c)?.cashAdjustment ?? 0), countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses: e?.cashRegister ?? 0, lines: c.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })) },
+          posSystem(c) ?? system,
+          settings.get(c.branchId)!.closingTolerance,
+        );
+        diffOf.set(key, { diff: f.totalDiff, verdict: f.verdict });
+      }
+    }
+    const branchName = new Map(branches.map((b) => [b.id, b.name]));
+    const expenseByDay = new Map<string, { amount: number; count: number }>();
+    for (const e of rows) {
+      const key = dayKey(e.branchId, dayOf(e.businessDate));
+      const x = expenseByDay.get(key) ?? { amount: 0, count: 0 };
+      x.amount += e.amount;
+      x.count++;
+      expenseByDay.set(key, x);
+    }
+    const dayKeys = new Set([...expenseByDay.keys(), ...diffOf.keys()]);
+    const byClosing = closings
+      .map((c) => ({ c, key: dayKey(c.branchId, dayOf(c.businessDate)) }))
+      .filter(({ key }) => dayKeys.has(key))
+      .map(({ c, key }) => {
+        const d = diffOf.get(key);
+        const diff = d?.diff ?? null;
+        return {
+          branchId: c.branchId,
+          branchName: branchName.get(c.branchId) ?? '',
+          businessDate: dayOf(c.businessDate),
+          expenses: expenseByDay.get(key)?.amount ?? 0,
+          expenseCount: expenseByDay.get(key)?.count ?? 0,
+          closingStatus: c.status as string,
+          closingStatusLabel: CLOSING_STATUS_LABEL[c.status as string],
+          diff,
+          shortage: diff !== null && diff < 0 ? -diff : 0,
+          surplus: diff !== null && diff > 0 ? diff : 0,
+          verdictLabel: d ? VERDICT_LABEL[d.verdict as keyof typeof VERDICT_LABEL] : null,
+        };
+      })
+      .sort((a, b) => b.businessDate.localeCompare(a.businessDate) || a.branchName.localeCompare(b.branchName, 'tr'));
     const items = rows.map((e) => {
       const status = statusOf.get(dayKey(e.branchId, dayOf(e.businessDate))) ?? 'NOT_ENTERED';
       return {
@@ -504,16 +558,18 @@ export class FinanceReportsService {
         createdByName: e.createdByName,
         closingStatus: status,
         closingStatusLabel: CLOSING_STATUS_LABEL[status],
+        /** O günün kasa farkı (beyan − sistem; eksi açık, artı fazla); kapanış gönderilmediyse boş. */
+        dayDiff: diffOf.get(dayKey(e.branchId, dayOf(e.businessDate)))?.diff ?? null,
       };
     });
-    return { range, items };
+    return { range, items, byClosing };
   }
 
   /** Kasadan ödenen giderler (kasa kapanışına giren giderler): gider, tutar, tarih. */
   closingExpenses(access: Access, q: RangeQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { range, items } = await this.closingExpenseRows(tx, access, q);
+      const { range, items, byClosing } = await this.closingExpenseRows(tx, access, q);
       const byCategory = new Map<string, { name: string; amount: number; count: number }>();
       for (const i of items) {
         const c = byCategory.get(i.categoryName) ?? { name: i.categoryName, amount: 0, count: 0 };
@@ -537,7 +593,8 @@ export class FinanceReportsService {
         from: range.from,
         to: range.to,
         items,
-        total: { amount: total, count: items.length },
+        total: { amount: total, count: items.length, shortage: byClosing.reduce((a, c) => a + c.shortage, 0), surplus: byClosing.reduce((a, c) => a + c.surplus, 0) },
+        byClosing,
         byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
         byDescription: [...byDescription.values()]
           .sort((a, b) => b.amount - a.amount)
@@ -559,6 +616,7 @@ export class FinanceReportsService {
       { header: 'Tutar (TL)', value: (r) => r.amount / 100 },
       { header: 'Giren', value: (r) => r.createdByName },
       { header: 'Kasa kapanışı', value: (r) => r.closingStatusLabel },
+      { header: 'Günün kasa farkı (TL)', value: (r) => (r.dayDiff === null ? '' : r.dayDiff / 100) },
     ];
     const rows = [...items].reverse();
     return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, 'Kasa giderleri', columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });

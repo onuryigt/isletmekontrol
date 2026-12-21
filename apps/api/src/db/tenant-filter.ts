@@ -389,6 +389,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   NetworkTaskDispatch: 'accountId',
   // s-rapor: paket platformu hakedişleri (elle girilir).
   ChannelSettlement: 'accountId',
+  // u-rapor-satis: satış raporu eşikleri ve ödeme kesinti oranları.
+  SalesReportSettings: 'accountId',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',

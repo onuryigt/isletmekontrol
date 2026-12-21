@@ -25,6 +25,7 @@ import { dayStartIn } from '../reports/period';
 import { workingHoursOf } from '../workforce/working-hours';
 import type { DepthQueryDto, NetworkReport } from './dto';
 import type { DayRange, SalesScope } from './sales-reports.service';
+import type { SalesThresholds } from './sales-report-settings';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -48,6 +49,7 @@ export interface NetworkResult {
   rows: Row[];
   totals?: Row | null;
   cards?: Card[];
+  sections?: { title: string; columns: Col[]; rows: Row[] }[];
   chart?: { labels: string[]; series: { name: string; values: number[] }[]; kind: ColKind };
   notes?: string[];
   range?: DayRange;
@@ -61,6 +63,15 @@ export interface NetworkCtx {
   model: BusinessModel;
   /** Rapor aralığı (en fazla `maxDays` gün). */
   range(maxDays?: number): DayRange;
+  /** u-rapor-satis: hesabın eşikleri (olağandışı ikram varsayılanı, personel-saat alt eşiği). */
+  thresholds?: SalesThresholds;
+}
+
+/** Olağandışı ikram eşiği: süzgeçte verilen, yoksa hesabın ayarı, o da yoksa 2 kat ve 50 TL. */
+export function treatLimits(q: Pick<DepthQueryDto, 'factor' | 'minTreat'>, t?: Pick<SalesThresholds, 'treatFactorBp' | 'treatMin'>): { factor: number; minTreat: number } {
+  const factor = q.factor ?? (t?.treatFactorBp != null ? t.treatFactorBp / 10_000 : 2);
+  const minTreat = q.minTreat !== undefined ? Math.round(q.minTreat * 100) : (t?.treatMin ?? 5_000);
+  return { factor, minTreat };
 }
 
 const GROUPS = { staff: 'Personel', network: 'Şube ağı' };
@@ -224,6 +235,17 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
       .sort((a, b) => num(b.perHour) - num(a.perHour) || a.staff.localeCompare(b.staff, 'tr'));
     columns = [c('staff', 'Personel'), c('role', 'Rol'), c('branch', 'Şube'), c('hours', 'Çalışılan saat', 'number'), c('net', 'Net ciro', 'money'), c('receipts', 'Fiş', 'number'), c('perHour', 'Saat başı ciro', 'money'), c('receiptsPerHour', 'Saat başı fiş', 'number')];
   }
+  // u-rapor-satis (58): personel-saat başı ciro alt eşiği tanımlıysa altında kalan satır işaretlenir.
+  const floor = ctx.thresholds?.staffHourMin ?? null;
+  let below = 0;
+  if (floor !== null) {
+    for (const r of rows) {
+      const low = r.perHour !== null && num(r.hours) > 0 && num(r.perHour) < floor;
+      r.alert = low ? `Saat başı ${tl(num(r.perHour))} TL < eşik ${tl(floor)} TL` : null;
+      if (low) below += 1;
+    }
+    columns = [...columns, c('alert', 'Eşik uyarısı')];
+  }
   const shownNet = byGroup === 'branch' ? totalNet : totalNet - unattributed;
   const shownReceipts = rows.reduce((a, r) => a + num(r.receipts), 0);
   return {
@@ -236,6 +258,7 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'net', label: 'Net ciro', value: totalNet, kind: 'money' },
       { key: 'perHour', label: 'Saat başı ciro', value: perHour(totalNet, totalMinutes), kind: 'money', hint: 'Bütün ciro / bütün çalışılan saat' },
       { key: 'receipts', label: 'Fiş', value: totalReceipts, kind: 'number' },
+      ...(floor !== null ? [{ key: 'below', label: 'Eşik altında', value: below, kind: 'number' as const, hint: `Saat başı ${tl(floor)} TL altı` }] : []),
     ],
     chart: rows.length > 1 ? { labels: rows.slice(0, 15).map((r) => String(byGroup === 'branch' ? r.branch : r.staff)), series: [{ name: 'Saat başı ciro', values: rows.slice(0, 15).map((r) => num(r.perHour)) }], kind: 'money' } : undefined,
     notes: [
@@ -252,8 +275,7 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
 
 async function unusualTreats(ctx: NetworkCtx): Promise<NetworkResult> {
   const range = ctx.range(366);
-  const factor = ctx.q.factor ?? 2;
-  const minTreat = Math.round((ctx.q.minTreat ?? 50) * 100);
+  const { factor, minTreat } = treatLimits(ctx.q, ctx.thresholds);
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, s.branch_id::text AS br, ${STAFF_REF} AS ref, ${STAFF_NAME} AS staff,
       COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat,
@@ -332,6 +354,13 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br,
       COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
     ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
+  // u-rapor-satis (56): aynı uzunluktaki önceki dönemde şube başına adet ve ciro (aynı süzgeçlerle).
+  const span = Math.round((Date.parse(range.toDay) - Date.parse(range.fromDay)) / DAY_MS) + 1;
+  const prev: DayRange = { fromDay: shiftDay(range.fromDay, -span), toDay: shiftDay(range.fromDay, -1) };
+  const prevParts: Sql[] = [ids(ctx.scope), days(prev), DONE, ...parts.slice(3)];
+  const prevRaw = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT s.branch_id::text AS br, COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
+    ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(prevParts, ' AND ')} GROUP BY 1`);
   const active = new Set(raw.map((r) => String(r.br)));
   const branches = ctx.scope.branches.filter((b) => !b.archived || active.has(b.id));
   const value = (r: Row) => (measure === 'revenue' ? num(r.revenue) : qty(r.quantity));
@@ -363,10 +392,33 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'total', label: measure === 'revenue' ? 'Ciro' : 'Toplam adet', value: num(totals.total), kind },
     ],
     chart: branches.length > 1 ? { labels: branches.map((b) => b.name), series: [{ name: measure === 'revenue' ? 'Ciro' : 'Adet', values: branches.map((b) => num(totals[`b_${b.id}`])) }], kind } : undefined,
+    sections: [branchChange(branches, totals, prevRaw, measure, prev)],
     notes: [
       'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.',
       ...(all.length > MATRIX_ROWS ? [`İlk ${MATRIX_ROWS} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
     ],
+  };
+}
+
+const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * u-rapor-satis (56): şube başına bu dönem ile aynı uzunluktaki önceki dönem
+ * (adet ya da ciro) ve değişim yüzdesi. Önceki dönemde satışı olmayan şubenin
+ * değişimi boştur (yeni şube).
+ */
+export function branchChange(branches: { id: string; name: string }[], totals: Row, prevRaw: Row[], measure: 'quantity' | 'revenue', prev: DayRange) {
+  const prevOf = new Map(prevRaw.map((r) => [String(r.br), measure === 'revenue' ? num(r.revenue) : qty(r.quantity)]));
+  const kind: ColKind = measure === 'revenue' ? 'money' : 'number';
+  const rows = branches.map((b) => {
+    const current = num(totals[`b_${b.id}`]);
+    const previous = prevOf.get(b.id) ?? 0;
+    return { branch: b.name, current, previous, diff: measure === 'revenue' ? current - previous : qty(current - previous), change: previous ? Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10 : null };
+  });
+  return {
+    title: `Önceki döneme göre şubeler (${prev.fromDay} – ${prev.toDay})`,
+    columns: [c('branch', 'Şube'), c('current', measure === 'revenue' ? 'Bu dönem ciro' : 'Bu dönem adet', kind), c('previous', 'Önceki dönem', kind), c('diff', 'Fark', kind), c('change', 'Değişim', 'percent')],
+    rows,
   };
 }
 

@@ -1098,13 +1098,20 @@ describe('gider ve kasa', () => {
       expect(monthly.body.total.closing).toBe(2_000);
 
       const cash = await api(A).get('/finance/reports/closing-expenses').query({ from: D3, to: D0 }).expect(200);
-      expect(cash.body.total).toEqual({ amount: 7_000, count: 2 });
+      expect(cash.body.total).toMatchObject({ amount: 7_000, count: 2 });
+      // u-rapor-satis (44): kasa gideri ile kasa açığı/fazlası aynı tabloda; kapanışı olmayan gün tabloda yok.
+      expect(cash.body.byClosing.find((c: any) => c.businessDate === D1 && c.branchId === A.branchId)).toMatchObject({ expenses: 2_000, expenseCount: 1, diff: 0, shortage: 0, surplus: 0, closingStatus: 'SUBMITTED' });
+      expect(cash.body.byClosing.find((c: any) => c.businessDate === D3)).toBeUndefined();
+      expect(cash.body.total.shortage).toBe(cash.body.byClosing.reduce((a: number, c: any) => a + c.shortage, 0));
+      expect(cash.body.items.find((i: any) => i.businessDate === D1).dayDiff).toBe(0);
+      expect(cash.body.items.find((i: any) => i.businessDate === D3).dayDiff).toBeNull();
       expect(cash.body.items.map((i: any) => [i.businessDate, i.amount, i.closingStatus])).toEqual([
         [D1, 2_000, 'SUBMITTED'],
         [D3, 5_000, 'NOT_ENTERED'],
       ]);
       const csv = await api(A).get('/finance/reports/closing-expenses/export').query({ from: D3, to: D0, format: 'csv' }).expect(200);
       expect(csv.text).toContain('Pazar alışverişi');
+      expect(csv.text).toContain('Günün kasa farkı');
     });
 
     it('tahmini kâr: ciro - gider - sabit maliyet - personel maliyeti; muhasebe olmadığı yazılır', async () => {

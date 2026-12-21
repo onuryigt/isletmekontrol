@@ -93,3 +93,42 @@ export function freshnessLabel(generatedAt: string | undefined, now = new Date()
   const sameDay = at.toDateString() === now.toDateString();
   return sameDay ? `Güncel · ${time}` : `Güncel · ${String(at.getDate()).padStart(2, '0')}.${String(at.getMonth() + 1).padStart(2, '0')} ${time}`;
 }
+
+/** u-rapor-satis: satış raporu eşikleri ve ödeme kesinti oranları (hesap başına). */
+export interface SalesThresholds {
+  paymentFees: { label: string; percent: number }[];
+  discountStaffPercent: number | null;
+  /** Kuruş. */
+  discountStaffAmount: number | null;
+  treatFactor: number | null;
+  /** Kuruş. */
+  treatMin: number | null;
+  /** Kuruş / saat. */
+  staffHourMin: number | null;
+  updatedByName: string | null;
+  updatedAt: string | null;
+  canManage: boolean;
+}
+
+export type SalesThresholdsInput = Omit<SalesThresholds, 'updatedByName' | 'updatedAt' | 'canManage'>;
+
+export function useSalesThresholds(enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['sales-thresholds', accountId],
+    queryFn: () => api.get<SalesThresholds>('/sales-report-settings'),
+    enabled: !!accountId && enabled,
+  });
+}
+
+export function useSaveSalesThresholds() {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: SalesThresholdsInput) => api.put<SalesThresholds>('/sales-report-settings', v),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['sales-thresholds'] });
+      void qc.invalidateQueries({ queryKey: ['sales-report'] });
+    },
+  });
+}

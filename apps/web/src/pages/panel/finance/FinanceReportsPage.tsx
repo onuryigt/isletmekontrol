@@ -605,6 +605,46 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
             </Typography>
             <ExportButtons path={`/finance/reports/closing-expenses/export${financeQs(params)}`} name="kasa-kapanis-giderleri" disabled={d.items.length === 0} />
           </Stack>
+          {!!d.byClosing?.length && (
+            <TableContainer component={Card} sx={{ mb: 2 }}>
+              <Table size="small" aria-label="Kasa günleri: gider, açık ve fazla">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Gün</TableCell>
+                    <TableCell>Şube</TableCell>
+                    <TableCell align="right">Kasa gideri</TableCell>
+                    <TableCell align="right">Kasa açığı</TableCell>
+                    <TableCell align="right">Kasa fazlası</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kapanış</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {d.byClosing.map((c) => (
+                    <TableRow key={`${c.branchId}-${c.businessDate}`}>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(c.businessDate)}</TableCell>
+                      <TableCell>{c.branchName}</TableCell>
+                      <TableCell align="right" sx={num}>{fmtMoney(c.expenses)}</TableCell>
+                      <TableCell align="right" sx={{ ...num, color: c.shortage ? 'error.main' : undefined }}>{c.diff === null ? '—' : c.shortage ? fmtMoney(c.shortage) : '–'}</TableCell>
+                      <TableCell align="right" sx={{ ...num, color: c.surplus ? 'warning.main' : undefined }}>{c.diff === null ? '—' : c.surplus ? fmtMoney(c.surplus) : '–'}</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                        <StatusBadge status={CLOSING_STATUS_BADGE[c.closingStatus]} label={c.verdictLabel ? `${c.closingStatusLabel} · ${c.verdictLabel}` : c.closingStatusLabel} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  <TableRow>
+                    <TableCell colSpan={2}><strong>Toplam</strong></TableCell>
+                    <TableCell align="right" sx={num}><strong>{fmtMoney(d.total.amount)}</strong></TableCell>
+                    <TableCell align="right" sx={num}><strong>{fmtMoney(d.total.shortage ?? 0)}</strong></TableCell>
+                    <TableCell align="right" sx={num}><strong>{fmtMoney(d.total.surplus ?? 0)}</strong></TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }} />
+                  </TableRow>
+                </TableBody>
+              </Table>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1 }}>
+                Açık/fazla: kapanış beyanı − sistem (gün raporundaki kasa farkıyla aynı). Kapanışı gönderilmemiş günde "—".
+              </Typography>
+            </TableContainer>
+          )}
           {d.items.length === 0 ? (
             <EmptyState title="Bu aralıkta kasadan ödenen gider yok" text="Kasa kapanışı formunda eklenen ve ödeme şekli kasadan olan giderler burada listelenir." />
           ) : (

@@ -12,6 +12,7 @@ function setup() {
     $queryRaw: query,
     business: { findUnique: async () => ({ id: 'işletme', timezone: 'Europe/Istanbul' }) },
     branch: { findMany: async () => [{ id: 'şube' }] },
+    salesReportSettings: { findUnique: async () => null },
   };
   const db = { run: (_: Access, fn: (t: typeof tx) => unknown) => fn(tx) } as unknown as PrismaService;
   const base = { scope: async () => ({ period: { fromDay: '2024-02-03', toDay: '2024-03-03' }, branches: [], branchIds: ['şube'] }) };

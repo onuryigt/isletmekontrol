@@ -25,7 +25,7 @@ function ledgerCtx(receipts: ReceiptTax[], payments: { k: string; method: string
     if (text.includes('SELECT COUNT(*)::int AS n')) return [{ n: receipts.length }];
     return [];
   });
-  return { q: {}, scope, limit: 20, offset: 0, tx: { $queryRaw: query } } as never;
+  return { q: {}, scope, limit: 20, offset: 0, tx: { $queryRaw: query, posSettings: { findMany: async () => [] }, salesReportSettings: { findUnique: async () => null } } } as never;
 }
 
 it.each(['ledger', 'branches'] as const)('%s cari satışı ödeme sütunlarında gösterir', async key => {
@@ -89,7 +89,7 @@ it('açık masada kapanış ve süre boş, kartın kapsamı kapanan adisyonlard�
 
 it.each(['name', 'reason'])('eski fişin indirim kaynağını yalnız aynı hesabın aynı fişinden okur (%s)', async groupBy => {
   const query = jest.fn().mockResolvedValue([]);
-  await reports['discounts']({ q: { groupBy }, scope, tx: { $queryRaw: query } } as never);
+  await reports['discounts']({ q: { groupBy }, scope, tx: { $queryRaw: query, salesReportSettings: { findUnique: async () => null } } } as never);
   const sql = query.mock.calls[0][0].text;
   expect(sql).toContain('i.account_id = s.account_id');
   expect(sql).toContain('i.sale_id = s.id');

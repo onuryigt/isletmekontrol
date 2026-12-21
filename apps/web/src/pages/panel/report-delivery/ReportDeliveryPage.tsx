@@ -566,6 +566,15 @@ function PreviewBody({ preview }: { preview: DigestPreview }) {
           Ek: {preview.attachment.filename} ({Math.max(1, Math.round(preview.attachment.bytes / 1024))} KB)
         </Typography>
       )}
+      {preview.chart && (
+        <Box sx={{ mb: 1 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+            Ek: {preview.chart.filename} ({Math.max(1, Math.round(preview.chart.bytes / 1024))} KB)
+          </Typography>
+          <Box component="img" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.chart.svg)}`} alt="E-postaya eklenen satış grafiği"
+            sx={{ display: 'block', width: '100%', maxWidth: 720, height: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }} />
+        </Box>
+      )}
       {preview.sendAt && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           Gönderim: {fmtDateTime(preview.sendAt)}

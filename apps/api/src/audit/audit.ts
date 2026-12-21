@@ -682,6 +682,8 @@ export const AUDIT_ACTIONS = {
   // s-rapor: paket platformu hakedişi
   'sales.channel_settlement_created': 'Paket platformu hakedişi girildi',
   'sales.channel_settlement_deleted': 'Paket platformu hakedişi silindi',
+  // u-rapor-satis: satış raporu eşikleri ve ödeme kesinti oranları
+  'sales.report_thresholds_set': 'Satış raporu eşikleri ve kesinti oranları değiştirildi',
   // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği
   'report.file_requested': 'Rapor dosyası arka planda hazırlanmak üzere sıraya alındı',
   'report.file_downloaded': 'Hazırlanan rapor dosyası indirildi',
