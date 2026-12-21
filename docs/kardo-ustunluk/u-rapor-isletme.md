@@ -14,7 +14,7 @@ Kaynak satırlar: `denetim3-c.md` 49–52, 59, 63, 64.
 
 ## Yapılmayanlar
 
-- **52 İzinlerde planlanan/gerçekleşen fark:** yapılmadı. İzin kaydı tek kaynaktan geliyor (onaylı izin), "gerçekleşen" için devam kaydıyla eşleştirme kuralı tanımsız; vakit 59 ve 64'e ayrıldı. Sıradaki turda izin günlerinde devam kaydı olan kişiyi "izinliyken çalıştı" diye işaretlemek önerilir.
+- **52 İzinlerde planlanan/gerçekleşen fark:** ilk teslimde yapılmadı; ek bölümde kapandı.
 - **49–50 ve 51:** zaten vardı, dokunulmadı.
 - Bütçe için yeni menü satırı ve el turu açılmadı: var olan Satışlar sayfasına bölüm olarak eklendi (kural gereği). Bu yüzden yeni çeviri metni de yok.
 - Müşteri uygulaması bölümünde mağaza (App Store/Play) indirme sayısı yok; "yükleme" dönemde bildirime yeni kaydolan cihaz sayısıdır.
@@ -37,3 +37,19 @@ Kaynak satırlar: `denetim3-c.md` 49–52, 59, 63, 64.
 - Bütçe ekranında beklenen ilerleme (haftalık hedefin gün ağırlığıyla), ay sonu tahmini, geçen yıl kıyası ve otomatik sapma bildirimi; Excel yüklemesi önizlemeli ve hatalıysa hiçbir şey yazmıyor.
 - Tüketimde zayi, reçete ve sayım farkı aynı tabloda; çalışma saatlerinde fark sütunu.
 - Aylık indirim limiti istemcide değil sunucuda zorlanıyor, iptal edilen ödeme limiti geri açıyor, personel kalanını kendi telefonunda görüyor.
+
+## Ek: 52 İzinlerde planlanan ile gerçekleşen
+
+Denetim satırı 52 (`/reports/day-offs`, Eşit) ve "Eşit kalan satırlar" önerisi: "51–52 Çalışma saatleri ve izinler: planlanan ile gerçekleşen saat farkı sütunu." 51 zaten vardı. İzin tarafında var olan rapor İzinler sayfasının "Tümü" sekmesi (`LeavesPanelPage.tsx`, uç `GET /leaves`, LEAVE_APPROVE ve kişi kapsamı). Önerinin en küçük hâli buraya eklendi.
+
+| Kardo sayfası | Kardo'da daha iyi olan | Bizde durum (önce) | Yapılan (dosya) | Sonuç: kim iyi |
+|---|---|---|---|---|
+| İzin özeti (52) | İzinde planlanan ile gerçekleşen farkı | İzin listesi planlanan süreyi (iş günü) gösteriyordu; kişinin izinliyken giriş yapıp yapmadığı görünmüyordu | Sunucu: `workforce/leave-actuals.ts` (`leaveActual`, `workedByDay`). `leaves.service.ts` `list` her onaylı ve başlamış gün izni için `actual` döner: planlanan gün, geçen gün, izin günlerinde giriş kaydı olan gün, çalışılan dakika, gerçekleşen izin günü ve fark. Gün, giriş yapılan şubenin saat dilimiyle; çıkışı unutulan kayıt 0 dakika. Saatlik, bekleyen ve başlamamış izinde `null`. Yetki var olan uçla aynı. Ekran: "Tümü" sekmesinde "Gerçekleşen" sütunu (fark yoksa "5 gün izinli, fark yok"; varsa "3 gün izinli · 2 gün çalıştı (3 sa 30 dk) · fark -2 gün" uyarı rozeti) ve süzülen listenin planlanan/gerçekleşen toplamı. | Biz: Kardo özetinde olmayan kişi bazında "izinliyken çalıştı" uyarısı |
+
+Sınırlar: saatlik izinde kısmi gün eşleştirmesi yapılmıyor. Liste ucu en çok 1000 izin döndürdüğü için hesap da o satırlarla sınırlı. Yeni göç ya da yetki yok.
+
+Sınama (ortak dal `17284265` ile eşitlendikten sonra):
+- API ve web tip denetimi: 0 hata.
+- Birim: `budgets.spec.ts` 11/11 (2 yeni: fark hesabı, başlamamış/onaysız/saatlik izin).
+- Veritabanı (54472): `u-rapor-isletme` 9/9 (yeni: izinliyken 210 dakikalık giriş → planlanan 3, gerçekleşen 2, fark -1; ileri tarihli izinde `null`; Personel 403). `leave-balance`, `approvals` ve `rls-coverage` geçti. `edge-cases` 9/10: "A hesabı B kimlikleriyle bütün uçları dener" sınaması 360 sn zaman aşımıyla düşüyor. Tek başına da düştü. 52 değişiklikleri olmadan ortak dal ucu `17284265` üzerinde de aynı sınama aynı zaman aşımıyla düştü (9/10), yani bu düşme 52'den gelmiyor. Bu tur içinde 54472'de kendi çalışma kopyamdan artakalan bir test veritabanı süreci de kapatıldı.
+- Web: `uRaporIsletme.test.tsx` 7/7 (2 yeni), `leaves.test.tsx`, `leaveBalance.test.tsx` geçti (3 dosya 19/19).

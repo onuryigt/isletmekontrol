@@ -11,11 +11,12 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf } from '../../../lib/finance';
-import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab, RatingsTab, ReportsTab } from './MobileAppExtras';
+import { t, tx } from '../../../i18n';
 
 type Kind = 'STORY' | 'SLIDER' | 'POPUP';
 interface Content {
@@ -67,11 +68,11 @@ interface Payment { id: string; memberName: string; amount: number; note: string
 
 export const MOBILE_APP_PATH = '/panel/sadakat/mobil-uygulama';
 const KEYS = ['mobile-admin', 'mobile-deliveries', 'mobile-gifts', 'mobile-payments'];
-const KIND_LABEL: Record<Kind, string> = { STORY: 'Hikâye', SLIDER: 'Slider', POPUP: 'Açılış duyurusu' };
-const AUDIENCE_LABEL = { ALL: 'Bütün üyeler', MIN_BALANCE: 'Bakiyesi en az', INACTIVE: 'Şu kadar gündür gelmeyen' } as const;
-const PAY_LABEL: Record<Payment['status'], string> = { PAID: 'Alındı', FAILED: 'Reddedildi', REFUNDED: 'İade edildi', CANCELLED: 'İptal edildi' };
-const DELIVERY_LABEL: Record<Delivery['status'], string> = { SENT: 'Gönderildi', FAILED: 'Başarısız', NO_DEVICE: 'Cihaz yok' };
-const CAMPAIGN_LABEL: Record<Campaign['status'], string> = { DRAFT: 'Taslak', QUEUED: 'Sırada', SENDING: 'Gönderiliyor', SENT: 'Gönderildi' };
+const KIND_LABEL: Record<Kind, string> = { STORY: tx('Hikâye'), SLIDER: tx('Slider'), POPUP: tx('Açılış duyurusu') };
+const AUDIENCE_LABEL = { ALL: tx('Bütün üyeler'), MIN_BALANCE: tx('Bakiyesi en az'), INACTIVE: tx('Şu kadar gündür gelmeyen') } as const;
+const PAY_LABEL: Record<Payment['status'], string> = { PAID: tx('Alındı'), FAILED: tx('Reddedildi'), REFUNDED: tx('İade edildi'), CANCELLED: tx('İptal edildi') };
+const DELIVERY_LABEL: Record<Delivery['status'], string> = { SENT: tx('Gönderildi'), FAILED: tx('Başarısız'), NO_DEVICE: tx('Cihaz yok') };
+const CAMPAIGN_LABEL: Record<Campaign['status'], string> = { DRAFT: tx('Taslak'), QUEUED: tx('Sırada'), SENDING: tx('Gönderiliyor'), SENT: tx('Gönderildi') };
 
 function useAdmin<T>(key: string, path: string, businessId: string | undefined, extra: Record<string, string> = {}, refetchInterval?: (data: T | undefined) => number | false) {
   const { api, accountId } = useSession();
@@ -82,10 +83,10 @@ function useAdmin<T>(key: string, path: string, businessId: string | undefined, 
 /** Dosyayı küçük görsel (data adresi) olarak okur. */
 function readImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (file.size > 400_000) return reject(new Error('Görsel 400 KB altında olmalı.'));
+    if (file.size > 400_000) return reject(new Error(t('Görsel 400 KB altında olmalı.')));
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(new Error('Görsel okunamadı.'));
+    r.onerror = () => reject(new Error(t('Görsel okunamadı.')));
     r.readAsDataURL(file);
   });
 }
@@ -94,13 +95,13 @@ function ImageField({ label, value, onChange }: { label: string; value: string; 
   const [error, setError] = useState('');
   return (
     <Stack spacing={1}>
-      <TextField size="small" label={label} value={value.startsWith('data:') ? 'Yüklenen görsel' : value} onChange={(e) => onChange(e.target.value)} helperText={error || 'https adresi ya da 400 KB altında dosya'} error={!!error} disabled={value.startsWith('data:')} />
+      <TextField size="small" label={label} value={value.startsWith('data:') ? t('Yüklenen görsel') : value} onChange={(e) => onChange(e.target.value)} helperText={error || t('https adresi ya da 400 KB altında dosya')} error={!!error} disabled={value.startsWith('data:')} />
       <Stack direction="row" spacing={1}>
         <Button component="label" size="small" variant="outlined">
-          Dosya seç
+          {t('Dosya seç')}
           <input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { const f = e.target.files?.[0]; if (f) readImage(f).then((v) => { setError(''); onChange(v); }, (err: Error) => setError(err.message)); }} />
         </Button>
-        {value && <Button size="small" onClick={() => onChange('')}>Görseli kaldır</Button>}
+        {value && <Button size="small" onClick={() => onChange('')}>{t('Görseli kaldır')}</Button>}
       </Stack>
       {value && <Box component="img" src={value} alt="" sx={{ maxHeight: 120, maxWidth: '100%', borderRadius: 1, objectFit: 'cover' }} />}
     </Stack>
@@ -142,40 +143,40 @@ function ContentDialog({ businessId, kind, initial, onClose }: { businessId: str
     );
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{initial ? `${KIND_LABEL[kind]} düzenle` : `Yeni ${KIND_LABEL[kind].toLocaleLowerCase('tr')}`}</DialogTitle>
+      <DialogTitle>{initial ? t('{KIND_LABEL} düzenle', { KIND_LABEL: t(KIND_LABEL[kind]) }) : `Yeni ${t(KIND_LABEL[kind]).toLocaleLowerCase('tr')}`}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          <TextField required label="Başlık" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />
-          {kind !== 'SLIDER' && <TextField label="Metin" multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 600 } }} />}
+          <TextField required label={t('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />
+          {kind !== 'SLIDER' && <TextField label={t('Metin')} multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 600 } }} />}
           {kind === 'STORY' ? (
             <>
               {f.frames.map((fr, i) => (
-                <SectionCard key={i} title={`Kare ${i + 1}`} padding={1.5}>
+                <SectionCard key={i} title={t('Kare {n}', { n: i + 1 })} padding={1.5}>
                   <Stack spacing={1}>
-                    <ImageField label="Görsel" value={fr.imageUrl} onChange={(v) => setF({ ...f, frames: f.frames.map((x, j) => (j === i ? { ...x, imageUrl: v } : x)) })} />
-                    <TextField size="small" label="Kare yazısı" value={fr.caption} onChange={(e) => setF({ ...f, frames: f.frames.map((x, j) => (j === i ? { ...x, caption: e.target.value } : x)) })} />
-                    {f.frames.length > 1 && <Button size="small" color="error" onClick={() => setF({ ...f, frames: f.frames.filter((_, j) => j !== i) })}>Kareyi kaldır</Button>}
+                    <ImageField label={t('Görsel')} value={fr.imageUrl} onChange={(v) => setF({ ...f, frames: f.frames.map((x, j) => (j === i ? { ...x, imageUrl: v } : x)) })} />
+                    <TextField size="small" label={t('Kare yazısı')} value={fr.caption} onChange={(e) => setF({ ...f, frames: f.frames.map((x, j) => (j === i ? { ...x, caption: e.target.value } : x)) })} />
+                    {f.frames.length > 1 && <Button size="small" color="error" onClick={() => setF({ ...f, frames: f.frames.filter((_, j) => j !== i) })}>{t('Kareyi kaldır')}</Button>}
                   </Stack>
                 </SectionCard>
               ))}
-              {f.frames.length < 10 && <Button onClick={() => setF({ ...f, frames: [...f.frames, { imageUrl: '', caption: '' }] })}>Kare ekle</Button>}
+              {f.frames.length < 10 && <Button onClick={() => setF({ ...f, frames: [...f.frames, { imageUrl: '', caption: '' }] })}>{t('Kare ekle')}</Button>}
             </>
           ) : (
-            <ImageField label="Görsel" value={f.imageUrl} onChange={(v) => setF({ ...f, imageUrl: v })} />
+            <ImageField label={t('Görsel')} value={f.imageUrl} onChange={(v) => setF({ ...f, imageUrl: v })} />
           )}
-          <TextField label="Bağlantı (isteğe bağlı)" placeholder="https://… ya da /menu" value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} />
+          <TextField label={t('Bağlantı (isteğe bağlı)')} placeholder="https://… ya da /menu" value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField type="datetime-local" label="Yayın başlangıcı" value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
-            <TextField type="datetime-local" label="Yayın bitişi" value={f.endsAt} onChange={(e) => setF({ ...f, endsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+            <TextField type="datetime-local" label={t('Yayın başlangıcı')} value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+            <TextField type="datetime-local" label={t('Yayın bitişi')} value={f.endsAt} onChange={(e) => setF({ ...f, endsAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
           </Stack>
-          {kind !== 'POPUP' && <TextField type="number" label="Sıra" value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: e.target.value })} />}
-          <FormControlLabel control={<Switch checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />} label={kind === 'POPUP' ? 'Yayında (diğer duyuru kapanır)' : 'Yayında'} />
+          {kind !== 'POPUP' && <TextField type="number" label={t('Sıra')} value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: e.target.value })} />}
+          <FormControlLabel control={<Switch checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />} label={kind === 'POPUP' ? t('Yayında (diğer duyuru kapanır)') : t('Yayında')} />
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" onClick={submit} disabled={!f.title.trim() || save.isPending}>Kaydet</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button variant="contained" onClick={submit} disabled={!f.title.trim() || save.isPending}>{t('Kaydet')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -185,30 +186,30 @@ function ContentsTab({ businessId, data }: { businessId: string; data: Overview 
   const [edit, setEdit] = useState<{ kind: Kind; item: Content | null } | null>(null);
   const del = useAccountMutation((api, id: string) => api.delete(`/mobile-admin/contents/${id}?businessId=${businessId}`), KEYS);
   const now = Date.now();
-  const state = (c: Content) => (!c.active ? 'Kapalı' : c.startsAt && new Date(c.startsAt).getTime() > now ? 'Bekliyor' : c.endsAt && new Date(c.endsAt).getTime() <= now ? 'Süresi doldu' : 'Yayında');
+  const state = (c: Content) => (!c.active ? t('Kapalı') : c.startsAt && new Date(c.startsAt).getTime() > now ? t('Bekliyor') : c.endsAt && new Date(c.endsAt).getTime() <= now ? t('Süresi doldu') : t('Yayında'));
   return (
     <Stack spacing={2} data-tour="k-mobil-icerik">
       {(['STORY', 'SLIDER', 'POPUP'] as Kind[]).map((kind) => {
         const rows = data.contents.filter((c) => c.kind === kind);
         return (
-          <SectionCard key={kind} title={kind === 'STORY' ? 'Hikâyeler' : kind === 'SLIDER' ? 'Slider' : 'Açılış duyurusu'} subtitle={kind === 'POPUP' ? 'Uygulama açılınca bir kez gösterilir; aynı anda tek duyuru yayında olur.' : kind === 'STORY' ? 'Üst şeritte daireler; her hikâyede birden çok kare.' : 'Ana sayfada kayan görseller.'} action={<Button size="small" variant="outlined" onClick={() => setEdit({ kind, item: null })}>Ekle</Button>}>
+          <SectionCard key={kind} title={kind === 'STORY' ? t('Hikâyeler') : kind === 'SLIDER' ? t('Slider') : t('Açılış duyurusu')} subtitle={kind === 'POPUP' ? t('Uygulama açılınca bir kez gösterilir; aynı anda tek duyuru yayında olur.') : kind === 'STORY' ? t('Üst şeritte daireler; her hikâyede birden çok kare.') : t('Ana sayfada kayan görseller.')} action={<Button size="small" variant="outlined" onClick={() => setEdit({ kind, item: null })}>{t('Ekle')}</Button>}>
             {rows.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">Henüz yok.</Typography>
+              <Typography variant="body2" color="text.secondary">{t('Henüz yok.')}</Typography>
             ) : (
               <ResponsiveTable
-                label={`${KIND_LABEL[kind]} listesi`}
+                label={t('{KIND_LABEL} listesi', { KIND_LABEL: t(KIND_LABEL[kind]) })}
                 rows={rows}
                 rowKey={(r) => r.id}
-                card={(r) => ({ title: r.title, subtitle: state(r), badge: <StatusBadge status={state(r) === 'Yayında' ? 'ontrack' : 'info'} label={state(r)} />, fields: [kind !== 'SLIDER' && { label: 'Görüntülenme', value: r.viewCount }, { label: 'Yayın', value: `${r.startsAt ? fmtDateTime(r.startsAt) : 'hemen'} – ${r.endsAt ? fmtDateTime(r.endsAt) : 'süresiz'}` }], actions: <><Button size="small" onClick={() => setEdit({ kind, item: r })}>Düzenle</Button><Button size="small" color="error" onClick={() => del.mutate(r.id)}>Sil</Button></> })}
+                card={(r) => ({ title: r.title, subtitle: state(r), badge: <StatusBadge status={state(r) === 'Yayında' ? 'ontrack' : 'info'} label={state(r)} />, fields: [kind !== 'SLIDER' && { label: t('Görüntülenme'), value: r.viewCount }, { label: t('Yayın'), value: `${r.startsAt ? fmtDateTime(r.startsAt) : 'hemen'} – ${r.endsAt ? fmtDateTime(r.endsAt) : 'süresiz'}` }], actions: <><Button size="small" onClick={() => setEdit({ kind, item: r })}>{t('Düzenle')}</Button><Button size="small" color="error" onClick={() => del.mutate(r.id)}>{t('Sil')}</Button></> })}
               >
-                <Table size="small" aria-label={`${KIND_LABEL[kind]} listesi`}>
+                <Table size="small" aria-label={t('{KIND_LABEL} listesi', { KIND_LABEL: t(KIND_LABEL[kind]) })}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Başlık</TableCell>
-                      <TableCell>Durum</TableCell>
-                      <TableCell>Yayın</TableCell>
-                      {kind !== 'SLIDER' && <TableCell align="right">Görüntülenme</TableCell>}
-                      <TableCell align="right">İşlem</TableCell>
+                      <TableCell>{t('Başlık')}</TableCell>
+                      <TableCell>{t('Durum')}</TableCell>
+                      <TableCell>{t('Yayın')}</TableCell>
+                      {kind !== 'SLIDER' && <TableCell align="right">{t('Görüntülenme')}</TableCell>}
+                      <TableCell align="right">{t('İşlem')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -216,11 +217,11 @@ function ContentsTab({ businessId, data }: { businessId: string; data: Overview 
                       <TableRow key={r.id}>
                         <TableCell>{r.title}{kind === 'STORY' ? ` · ${r.frames.length} kare` : ''}</TableCell>
                         <TableCell><StatusBadge status={state(r) === 'Yayında' ? 'ontrack' : 'info'} label={state(r)} /></TableCell>
-                        <TableCell>{r.startsAt ? fmtDateTime(r.startsAt) : 'hemen'} – {r.endsAt ? fmtDateTime(r.endsAt) : 'süresiz'}</TableCell>
+                        <TableCell>{r.startsAt ? fmtDateTime(r.startsAt) : 'hemen'} – {r.endsAt ? fmtDateTime(r.endsAt) : t('süresiz')}</TableCell>
                         {kind !== 'SLIDER' && <TableCell align="right">{r.viewCount}</TableCell>}
                         <TableCell align="right">
-                          <Button size="small" onClick={() => setEdit({ kind, item: r })}>Düzenle</Button>
-                          <Button size="small" color="error" onClick={() => del.mutate(r.id)}>Sil</Button>
+                          <Button size="small" onClick={() => setEdit({ kind, item: r })}>{t('Düzenle')}</Button>
+                          <Button size="small" color="error" onClick={() => del.mutate(r.id)}>{t('Sil')}</Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -241,23 +242,23 @@ function DeliveriesDialog({ businessId, campaign, onClose }: { businessId: strin
   const q = useAdmin<{ items: Delivery[] }>('mobile-deliveries', '/mobile-admin/deliveries', businessId, { campaignId: campaign.id });
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
-      <DialogTitle>Gönderim kaydı · {campaign.title}</DialogTitle>
+      <DialogTitle>{t('Gönderim kaydı · {baslik}', { baslik: campaign.title })}</DialogTitle>
       <DialogContent>
         {q.isPending ? <Loading /> : <ErrorAlert error={q.error} />}
-        {q.data && (q.data.items.length === 0 ? <Typography color="text.secondary">Kayıt yok.</Typography> : (
-          <ResponsiveTable label="Gönderim kaydı" rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : 'behind'} label={DELIVERY_LABEL[r.status]} />, fields: [{ label: 'Cihaz', value: r.devices }, { label: 'Açıldı', value: r.openedAt ? fmtDateTime(r.openedAt) : '–' }, !!r.error && { label: 'Hata', value: r.error }] })}>
-            <Table size="small" aria-label="Gönderim kaydı">
-              <TableHead><TableRow><TableCell>Üye</TableCell><TableCell>Durum</TableCell><TableCell align="right">Cihaz</TableCell><TableCell>Açıldı</TableCell><TableCell>Hata</TableCell></TableRow></TableHead>
+        {q.data && (q.data.items.length === 0 ? <Typography color="text.secondary">{t('Kayıt yok.')}</Typography> : (
+          <ResponsiveTable label={t('Gönderim kaydı')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : 'behind'} label={t(DELIVERY_LABEL[r.status])} />, fields: [{ label: t('Cihaz'), value: r.devices }, { label: t('Açıldı'), value: r.openedAt ? fmtDateTime(r.openedAt) : '–' }, !!r.error && { label: t('Hata'), value: r.error }] })}>
+            <Table size="small" aria-label={t('Gönderim kaydı')}>
+              <TableHead><TableRow><TableCell>{t('Üye')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell align="right">{t('Cihaz')}</TableCell><TableCell>{t('Açıldı')}</TableCell><TableCell>{t('Hata')}</TableCell></TableRow></TableHead>
               <TableBody>
                 {q.data.items.map((r) => (
-                  <TableRow key={r.id}><TableCell>{r.memberName}</TableCell><TableCell>{DELIVERY_LABEL[r.status]}</TableCell><TableCell align="right">{r.devices}</TableCell><TableCell>{r.openedAt ? fmtDateTime(r.openedAt) : '–'}</TableCell><TableCell>{r.error ?? ''}</TableCell></TableRow>
+                  <TableRow key={r.id}><TableCell>{r.memberName}</TableCell><TableCell>{t(DELIVERY_LABEL[r.status])}</TableCell><TableCell align="right">{r.devices}</TableCell><TableCell>{r.openedAt ? fmtDateTime(r.openedAt) : '–'}</TableCell><TableCell>{r.error ?? ''}</TableCell></TableRow>
                 ))}
               </TableBody>
             </Table>
           </ResponsiveTable>
         ))}
       </DialogContent>
-      <DialogActions><Button onClick={onClose}>Kapat</Button></DialogActions>
+      <DialogActions><Button onClick={onClose}>{t('Kapat')}</Button></DialogActions>
     </Dialog>
   );
 }
@@ -273,49 +274,49 @@ function CampaignsTab({ businessId, data }: { businessId: string; data: Overview
   const valid = f.title.trim() && f.body.trim() && (f.audience === 'ALL' || audienceValue !== null);
   return (
     <Stack spacing={2}>
-      <SectionCard title="Yeni bildirim kampanyası" subtitle="Uygulamada bildirime izin veren üyelerin telefonuna gider. Önce taslak olarak kaydedilir, sonra gönderilir.">
+      <SectionCard title={t('Yeni bildirim kampanyası')} subtitle={t('Uygulamada bildirime izin veren üyelerin telefonuna gider. Önce taslak olarak kaydedilir, sonra gönderilir.')}>
         <Stack spacing={2} data-tour="k-mobil-kampanya-form">
-          <TextField required label="Başlık" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} />
-          <TextField required label="Metin" multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
-          <TextField label="Açılınca gidilecek sayfa (isteğe bağlı)" placeholder="/menu ya da https://…" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
+          <TextField required label={t('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField required label={t('Metin')} multiline minRows={2} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
+          <TextField label={t('Açılınca gidilecek sayfa (isteğe bağlı)')} placeholder="/menu ya da https://…" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} data-tour="k-mobil-kitle">
-            <TextField select label="Kitle" value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Campaign['audience'], value: '' })} sx={{ minWidth: 220 }}>
-              {(Object.keys(AUDIENCE_LABEL) as Campaign['audience'][]).map((k) => <MenuItem key={k} value={k}>{AUDIENCE_LABEL[k]}</MenuItem>)}
+            <TextField select label={t('Kitle')} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Campaign['audience'], value: '' })} sx={{ minWidth: 220 }}>
+              {(Object.keys(AUDIENCE_LABEL) as Campaign['audience'][]).map((k) => <MenuItem key={k} value={k}>{t(AUDIENCE_LABEL[k])}</MenuItem>)}
             </TextField>
-            {f.audience !== 'ALL' && <TextField label={f.audience === 'MIN_BALANCE' ? (data.program?.type === 'STAMP' ? 'Damga (×100 kuruş girilir)' : 'Bakiye (TL)') : 'Gün'} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />}
+            {f.audience !== 'ALL' && <TextField label={f.audience === 'MIN_BALANCE' ? (data.program?.type === 'STAMP' ? t('Damga (×100 kuruş girilir)') : t('Bakiye (TL)')) : t('Gün')} value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />}
             <Typography variant="body2" sx={{ alignSelf: 'center' }} color="text.secondary">
-              {count.data ? `${count.data.members} üye · ${count.data.withDevice} üyenin bildirimi açık` : ''}
+              {count.data ? t('{n} üye · {acik} üyenin bildirimi açık', { n: fmtNumber(count.data.members), acik: fmtNumber(count.data.withDevice) }) : ''}
             </Typography>
           </Stack>
           <ErrorAlert error={create.error} />
-          <Box><Button variant="contained" disabled={!valid || create.isPending} onClick={() => create.mutate({ businessId, title: f.title, body: f.body, url: f.url || null, audience: f.audience, audienceValue }, { onSuccess: () => setF({ title: '', body: '', url: '', audience: 'ALL', value: '' }) })}>Taslak kaydet</Button></Box>
+          <Box><Button variant="contained" disabled={!valid || create.isPending} onClick={() => create.mutate({ businessId, title: f.title, body: f.body, url: f.url || null, audience: f.audience, audienceValue }, { onSuccess: () => setF({ title: '', body: '', url: '', audience: 'ALL', value: '' }) })}>{t('Taslak kaydet')}</Button></Box>
         </Stack>
       </SectionCard>
       <ErrorAlert error={send.error ?? remove.error} />
       {data.campaigns.length === 0 ? (
-        <EmptyState title="Henüz kampanya yok" text="İlk bildirimi yukarıdan hazırlayın." />
+        <EmptyState title={t('Henüz kampanya yok')} text={t('İlk bildirimi yukarıdan hazırlayın.')} />
       ) : (
         <Box data-tour="k-mobil-gonderim">
           <ResponsiveTable
-            label="Bildirim kampanyaları"
+            label={t('Bildirim kampanyaları')}
             rows={data.campaigns}
             rowKey={(r) => r.id}
-            card={(r) => ({ title: r.title, subtitle: r.body, badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : r.status === 'DRAFT' ? 'info' : 'behind'} label={CAMPAIGN_LABEL[r.status]} />, fields: [{ label: 'Kitle', value: AUDIENCE_LABEL[r.audience] + (r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : '') }, r.status !== 'DRAFT' && { label: 'Sonuç', value: `${r.delivered}/${r.targeted} ulaştı · ${r.failed} başarısız · ${r.opened} açıldı` }], actions: r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>Gönder</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>Sil</Button></> : <Button size="small" onClick={() => setLog(r)}>Gönderim kaydı</Button> })}
+            card={(r) => ({ title: r.title, subtitle: r.body, badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : r.status === 'DRAFT' ? 'info' : 'behind'} label={t(CAMPAIGN_LABEL[r.status])} />, fields: [{ label: t('Kitle'), value: t(AUDIENCE_LABEL[r.audience]) + (r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : '') }, r.status !== 'DRAFT' && { label: t('Sonuç'), value: `${r.delivered}/${r.targeted} ulaştı · ${r.failed} başarısız · ${r.opened} açıldı` }], actions: r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>{t('Gönder')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{t('Sil')}</Button></> : <Button size="small" onClick={() => setLog(r)}>{t('Gönderim kaydı')}</Button> })}
           >
-            <Table size="small" aria-label="Bildirim kampanyaları">
-              <TableHead><TableRow><TableCell>Kampanya</TableCell><TableCell>Kitle</TableCell><TableCell>Durum</TableCell><TableCell align="right">Hedef</TableCell><TableCell align="right">Ulaştı</TableCell><TableCell align="right">Başarısız</TableCell><TableCell align="right">Açıldı</TableCell><TableCell align="right">İşlem</TableCell></TableRow></TableHead>
+            <Table size="small" aria-label={t('Bildirim kampanyaları')}>
+              <TableHead><TableRow><TableCell>{t('Kampanya')}</TableCell><TableCell>{t('Kitle')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell align="right">{t('Hedef')}</TableCell><TableCell align="right">{t('Ulaştı')}</TableCell><TableCell align="right">{t('Başarısız')}</TableCell><TableCell align="right">{t('Açıldı')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
               <TableBody>
                 {data.campaigns.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell><Typography variant="body2" fontWeight={600}>{r.title}</Typography><Typography variant="caption" color="text.secondary">{r.body}</Typography></TableCell>
-                    <TableCell>{AUDIENCE_LABEL[r.audience]}{r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : ''}</TableCell>
-                    <TableCell>{r.status === 'SENT' ? `Gönderildi · ${r.sentAt ? fmtDateTime(r.sentAt) : ''}` : CAMPAIGN_LABEL[r.status]}</TableCell>
+                    <TableCell>{t(AUDIENCE_LABEL[r.audience])}{r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + t(' gün')}` : ''}</TableCell>
+                    <TableCell>{r.status === 'SENT' ? t('Gönderildi · {tarih}', { tarih: r.sentAt ? fmtDateTime(r.sentAt) : '' }) : t(CAMPAIGN_LABEL[r.status])}</TableCell>
                     <TableCell align="right">{r.targeted}</TableCell>
                     <TableCell align="right">{r.delivered}</TableCell>
                     <TableCell align="right">{r.failed}</TableCell>
                     <TableCell align="right">{r.opened}</TableCell>
                     <TableCell align="right">
-                      {r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>Gönder</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>Sil</Button></> : <Button size="small" onClick={() => setLog(r)}>Gönderim kaydı</Button>}
+                      {r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>{t('Gönder')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{t('Sil')}</Button></> : <Button size="small" onClick={() => setLog(r)}>{t('Gönderim kaydı')}</Button>}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -331,14 +332,14 @@ function CampaignsTab({ businessId, data }: { businessId: string; data: Overview
 
 function GiftsTab({ businessId, type }: { businessId: string; type?: string }) {
   const q = useAdmin<{ items: Gift[] }>('mobile-gifts', '/mobile-admin/gifts', businessId);
-  const unit = (n: number) => (type === 'STAMP' ? `${n} damga` : fmtMoney(n));
+  const unit = (n: number) => (type === 'STAMP' ? t('{n} damga', { n: fmtNumber(n) }) : fmtMoney(n));
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
-  if (!q.data.items.length) return <EmptyState title="Henüz hediye yok" text="Üyeler uygulamada kart kodunu girerek birbirine puan gönderebilir (günde en çok 3)." />;
+  if (!q.data.items.length) return <EmptyState title={t('Henüz hediye yok')} text={t('Üyeler uygulamada kart kodunu girerek birbirine puan gönderebilir (günde en çok 3).')} />;
   return (
-    <ResponsiveTable label="Üyeler arası hediyeler" rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: `${r.fromName} → ${r.toName}`, subtitle: fmtDateTime(r.createdAt), amount: unit(r.points), fields: [!!r.note && { label: 'Not', value: r.note }] })}>
-      <Table size="small" aria-label="Üyeler arası hediyeler">
-        <TableHead><TableRow><TableCell>Zaman</TableCell><TableCell>Gönderen</TableCell><TableCell>Alan</TableCell><TableCell align="right">Miktar</TableCell><TableCell>Not</TableCell></TableRow></TableHead>
+    <ResponsiveTable label={t('Üyeler arası hediyeler')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: `${r.fromName} → ${r.toName}`, subtitle: fmtDateTime(r.createdAt), amount: unit(r.points), fields: [!!r.note && { label: t('Not'), value: r.note }] })}>
+      <Table size="small" aria-label={t('Üyeler arası hediyeler')}>
+        <TableHead><TableRow><TableCell>{t('Zaman')}</TableCell><TableCell>{t('Gönderen')}</TableCell><TableCell>{t('Alan')}</TableCell><TableCell align="right">{t('Miktar')}</TableCell><TableCell>{t('Not')}</TableCell></TableRow></TableHead>
         <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.fromName}</TableCell><TableCell>{r.toName}</TableCell><TableCell align="right">{unit(r.points)}</TableCell><TableCell>{r.note ?? ''}</TableCell></TableRow>)}</TableBody>
       </Table>
     </ResponsiveTable>
@@ -350,16 +351,16 @@ function PaymentsTab({ businessId }: { businessId: string }) {
   const close = useAccountMutation((api, v: { id: string; action: 'REFUND' | 'CANCEL' }) => api.post(`/mobile-admin/payments/${v.id}/close`, { businessId, action: v.action, reason: v.action === 'REFUND' ? 'Panelden iade' : 'Panelden iptal' }), KEYS);
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
-  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>İade et</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>İptal</Button></> : null);
+  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal')}</Button></> : null);
   return (
     <Stack spacing={2}>
-      {q.data.provider === 'FAKE' && <Alert severity="warning">Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.</Alert>}
+      {q.data.provider === 'FAKE' && <Alert severity="warning">{t('Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.')}</Alert>}
       <ErrorAlert error={close.error} />
-      {!q.data.items.length ? <EmptyState title="Henüz uygulama ödemesi yok" /> : (
-        <ResponsiveTable label="Uygulama ödemeleri" rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.status === 'PAID' ? 'ontrack' : 'info'} label={PAY_LABEL[r.status]} />, fields: [!!r.note && { label: 'Not', value: r.note }, !!r.closedByName && { label: 'Kapatan', value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
-          <Table size="small" aria-label="Uygulama ödemeleri">
-            <TableHead><TableRow><TableCell>Zaman</TableCell><TableCell>Üye</TableCell><TableCell align="right">Tutar</TableCell><TableCell>Durum</TableCell><TableCell>Not</TableCell><TableCell align="right">İşlem</TableCell></TableRow></TableHead>
-            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{PAY_LABEL[r.status]}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
+      {!q.data.items.length ? <EmptyState title={t('Henüz uygulama ödemesi yok')} /> : (
+        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.status === 'PAID' ? 'ontrack' : 'info'} label={t(PAY_LABEL[r.status])} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
+          <Table size="small" aria-label={t('Uygulama ödemeleri')}>
+            <TableHead><TableRow><TableCell>{t('Zaman')}</TableCell><TableCell>{t('Üye')}</TableCell><TableCell align="right">{t('Tutar')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell>{t('Not')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
+            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{t(PAY_LABEL[r.status])}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
           </Table>
         </ResponsiveTable>
       )}
@@ -374,7 +375,7 @@ export function MobileAppPage() {
   const link = q.data ? `${window.location.origin}/uye#${q.data.appToken}` : '';
   return (
     <>
-      <PageHeader title="Müşteri uygulaması" subtitle="Telefona kurulan uygulama: kart ve puan, kampanyalar, hikâye ve slider, açılış duyurusu, hediye kataloğu, masadan sipariş, değerlendirme, şubeler, otomatik bildirim ve raporlar." />
+      <PageHeader title={t('Müşteri uygulaması')} subtitle={t('Telefona kurulan uygulama: kart ve puan, kampanyalar, hikâye ve slider, açılış duyurusu, hediye kataloğu, masadan sipariş, değerlendirme, şubeler, otomatik bildirim ve raporlar.')} />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <UnitSelects units={units} showBranch={false} />
       </Stack>
@@ -382,30 +383,30 @@ export function MobileAppPage() {
       <ErrorAlert error={units.scope.error ?? q.error} />
       {q.data && units.businessId && (
         <Stack spacing={2}>
-          {!q.data.program?.active && <Alert severity="info">Sadakat programı kapalı: uygulama müşteriye açılmaz. Önce programı etkinleştirin.</Alert>}
-          <SectionCard title="Uygulama bağlantısı" subtitle="Müşteri bu bağlantıyı telefonda açar ve “Ana ekrana ekle” ile kurar. Mağaza hesabı gerekmez.">
+          {!q.data.program?.active && <Alert severity="info">{t('Sadakat programı kapalı: uygulama müşteriye açılmaz. Önce programı etkinleştirin.')}</Alert>}
+          <SectionCard title={t('Uygulama bağlantısı')} subtitle={t('Müşteri bu bağlantıyı telefonda açar ve “Ana ekrana ekle” ile kurar. Mağaza hesabı gerekmez.')}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} data-tour="k-mobil-baglanti">
-              <TextField size="small" fullWidth value={link} slotProps={{ htmlInput: { readOnly: true, 'aria-label': 'Uygulama adresi' } }} />
-              <Button variant="outlined" onClick={() => void navigator.clipboard?.writeText(link)}>Kopyala</Button>
-              <Button href={link} target="_blank" rel="noopener">Aç</Button>
+              <TextField size="small" fullWidth value={link} slotProps={{ htmlInput: { readOnly: true, 'aria-label': t('Uygulama adresi') } }} />
+              <Button variant="outlined" onClick={() => void navigator.clipboard?.writeText(link)}>{t('Kopyala')}</Button>
+              <Button href={link} target="_blank" rel="noopener">{t('Aç')}</Button>
             </Stack>
           </SectionCard>
           <Grid container spacing={2} data-tour="k-mobil-ozet">
-            <Grid size={{ xs: 4 }}><StatTile label="Üye" value={String(q.data.stats.members)} /></Grid>
-            <Grid size={{ xs: 4 }}><StatTile label="Uygulamayı kullanan" value={String(q.data.stats.appUsers)} /></Grid>
-            <Grid size={{ xs: 4 }}><StatTile label="Bildirimi açık" value={String(q.data.stats.withDevice)} /></Grid>
+            <Grid size={{ xs: 4 }}><StatTile label={t('Üye')} value={String(q.data.stats.members)} /></Grid>
+            <Grid size={{ xs: 4 }}><StatTile label={t('Uygulamayı kullanan')} value={String(q.data.stats.appUsers)} /></Grid>
+            <Grid size={{ xs: 4 }}><StatTile label={t('Bildirimi açık')} value={String(q.data.stats.withDevice)} /></Grid>
           </Grid>
-          <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Uygulama bölümleri" data-tour="k-mobil-sekmeler">
-            <Tab label="İçerik" />
-            <Tab label="Bildirimler" />
-            <Tab label="Otomatik" />
-            <Tab label="Hediye kataloğu" />
-            <Tab label="Değerlendirmeler" />
-            <Tab label="Şubeler" />
-            <Tab label="Siparişler" />
-            <Tab label="Raporlar" />
-            <Tab label="Hediyeler" />
-            <Tab label="Ödemeler" />
+          <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label={t('Uygulama bölümleri')} data-tour="k-mobil-sekmeler">
+            <Tab label={t('İçerik')} />
+            <Tab label={t('Bildirimler')} />
+            <Tab label={t('Otomatik')} />
+            <Tab label={t('Hediye kataloğu')} />
+            <Tab label={t('Değerlendirmeler')} />
+            <Tab label={t('Şubeler')} />
+            <Tab label={t('Siparişler')} />
+            <Tab label={t('Raporlar')} />
+            <Tab label={t('Hediyeler')} />
+            <Tab label={t('Ödemeler')} />
           </Tabs>
           {tab === 0 && <ContentsTab businessId={units.businessId} data={q.data} />}
           {tab === 1 && <CampaignsTab businessId={units.businessId} data={q.data} />}
