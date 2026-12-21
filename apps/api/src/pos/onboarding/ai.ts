@@ -179,20 +179,23 @@ export async function structuredOutput(key: string, provider: AiProvider, model:
     } catch { throw invalid(); }
   }
   if (provider === 'claude') {
-    // A single forced schema supplies the result. We never dispatch a tool.
+    // A single schema supplies the result. We never dispatch a tool. Forced tool_choice
+    // (type tool/any) is rejected with 400 by several current models, so the call stays
+    // `auto` and the instruction asks for the tool; the reply is checked below.
     const result = await send('https://api.anthropic.com/v1/messages', {
       'x-api-key': key, 'anthropic-version': '2023-06-01',
     }, {
-      model, system: instructions, max_tokens: maxTokens,
+      model, system: `${instructions}\n\nYanıtını yalnız "${name}" aracını bir kez çağırarak ver.`, max_tokens: maxTokens,
       messages: [{ role: 'user', content: [
         ...pictures.map(({ mime, data }) => ({ type: 'image', source: { type: 'base64', media_type: mime, data } })),
         ...(text ? [{ type: 'text', text }] : []),
       ] }],
       tools: [{ name, description: 'Yalnız istenen sonucu bu şemaya göre döndür.', input_schema: schema }],
-      tool_choice: { type: 'tool', name, disable_parallel_tool_use: true },
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true },
     });
-    const block = result?.content?.[0];
-    if (result?.stop_reason !== 'tool_use' || !Array.isArray(result.content) || result.content.length !== 1
+    const uses = Array.isArray(result?.content) ? result.content.filter((c: { type?: unknown }) => c?.type === 'tool_use') : [];
+    const block = uses[0];
+    if (result?.stop_reason !== 'tool_use' || uses.length !== 1
       || block?.type !== 'tool_use' || block.name !== name || !block.input || typeof block.input !== 'object' || Array.isArray(block.input)) throw invalid();
     return block.input;
   }

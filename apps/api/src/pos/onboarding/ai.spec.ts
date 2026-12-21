@@ -206,7 +206,9 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     expect(options.body).not.toContain('data:image');
     const payload = JSON.parse(options.body);
     if (provider === 'claude') {
-      expect(payload.tool_choice).toEqual({ type: 'tool', name: 'menu', disable_parallel_tool_use: true });
+      // Zorlanmış tool_choice bazı güncel modellerde 400 döndüğü için auto; araç yönergede istenir.
+      expect(payload.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true });
+      expect(payload.system).toContain('"menu" aracını');
       expect(payload.model).toBe(model);
     } else expect(payload.generationConfig.responseMimeType).toBe('application/json');
 
@@ -222,6 +224,19 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     mock.mockResolvedValueOnce(response('menu', { items: [{ ...product, price: -1 }], warnings: [] }));
     await expect(api.extract(access, id, dto)).rejects.toMatchObject({ status: 502 });
     expect(finishSetup).toHaveBeenLastCalledWith(expect.anything(), access, dto.requestId, false, notifications);
+  });
+
+  it('claude yanıtında araçtan önceki metni yok sayar, araçsız ya da iki araçlı yanıtı reddeder', async () => {
+    const data = { items: [product], warnings: [] };
+    mock.mockResolvedValueOnce(Response.json({ stop_reason: 'tool_use', content: [{ type: 'text', text: 'Okuyorum.' }, { type: 'tool_use', name: 'menu', input: data }] }));
+    await expect(extractMenu('key', 'text', [], 'claude-sonnet-4-6', 'claude')).resolves.toEqual(data);
+    for (const body of [
+      { stop_reason: 'end_turn', content: [{ type: 'text', text: 'mock-secret' }] },
+      { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'menu', input: data }, { type: 'tool_use', name: 'menu', input: data }] },
+    ]) {
+      mock.mockResolvedValueOnce(Response.json(body));
+      await expect(extractMenu('key', 'text', [], 'claude-sonnet-4-6', 'claude')).rejects.toMatchObject({ status: 502 });
+    }
   });
 
   it('bozuk sağlayıcı yanıtında başka bir modele yönlendirmez veya hata içeriği göstermez', async () => {
