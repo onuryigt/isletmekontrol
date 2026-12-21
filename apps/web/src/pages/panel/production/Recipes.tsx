@@ -1,6 +1,6 @@
 /**
  * Üretim reçeteleri (yarı mamul): kategoriye göre gruplu liste, kategori ve
- * seferlik süre ayarı, sürüm geçmişi, sürüm önerisi ve dört gözle onay/ret;
+ * seferlik süre ayarı, rota (adımlar), sürüm geçmişi, sürüm önerisi ve dört gözle onay/ret;
  * onay bekleyen sürümler listesi.
  */
 import {
@@ -39,6 +39,7 @@ import {
   type RecipeVersion,
   usePendingVersions,
   useProductionCategories,
+  useProductionLines,
   useProductionRecipes,
   useVersions,
   type VersionList,
@@ -46,7 +47,7 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, parseQty, useProductLookup } from '../../../lib/stock';
 import { Filters, numCell, QtyField, ReasonDialog, SearchField, useUrlParam } from '../stock/common';
-import { type LineDraft, LinesEditor, linesOut, newLine } from './parts';
+import { type LineDraft, LinesEditor, linesOut, newLine, newStep, sameSteps, type StepDraft, StepsEditor, StepsList, stepsOut, stepsTotal } from './parts';
 
 export const FOUR_EYES_HINT = 'Öneren kişi onaylayamaz; ikinci bir yetkili karar vermeli.';
 
@@ -58,6 +59,7 @@ export function RecipesTab({ businessId }: { businessId: string | undefined }) {
   const [cat, setCat] = useUrlParam('kategori');
   const [q, setQ] = useState('');
   const [settings, setSettings] = useState<ProductionRecipe | null>(null);
+  const [route, setRoute] = useState<ProductionRecipe | null>(null);
   const [versions, setVersions] = useUrlParam('recete');
   const data = recipes.data;
   const text = q.trim().toLocaleLowerCase('tr');
@@ -135,7 +137,7 @@ export function RecipesTab({ businessId }: { businessId: string | undefined }) {
                           {r.lineCount} malzeme
                           <Box component="span" sx={{ display: { sm: 'none' } }}>
                             {' '}
-                            · verim {fmtQty(r.yieldQuantity)} {r.unit} · {fmtMinutes(r.batchMinutes)}
+                            · verim {fmtQty(r.yieldQuantity)} {r.unit} · {routeLabel(r)}
                           </Box>
                         </Typography>
                       </TableCell>
@@ -143,7 +145,7 @@ export function RecipesTab({ businessId }: { businessId: string | undefined }) {
                         {fmtQty(r.yieldQuantity)} {r.unit}
                       </TableCell>
                       <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                        {r.batchMinutes ? fmtMinutes(r.batchMinutes) : 'Girilmemiş'}
+                        {routeLabel(r)}
                       </TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
@@ -163,9 +165,14 @@ export function RecipesTab({ businessId }: { businessId: string | undefined }) {
                       )}
                       <TableCell align="right">
                         {data.canManage && (
-                          <Button size="small" onClick={() => setSettings(r)} aria-label={`${r.name} ayarları`}>
-                            Ayarlar
-                          </Button>
+                          <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                            <Button size="small" onClick={() => setRoute(r)} aria-label={`${r.name} rotası`}>
+                              Rota
+                            </Button>
+                            <Button size="small" onClick={() => setSettings(r)} aria-label={`${r.name} ayarları`}>
+                              Ayarlar
+                            </Button>
+                          </Stack>
                         )}
                       </TableCell>
                     </TableRow>
@@ -177,8 +184,87 @@ export function RecipesTab({ businessId }: { businessId: string | undefined }) {
         </TableContainer>
       )}
       {settings && businessId && <SettingsDialog recipe={settings} businessId={businessId} onClose={() => setSettings(null)} />}
+      {route && businessId && (
+        <RouteDialog
+          recipe={route}
+          businessId={businessId}
+          onClose={() => setRoute(null)}
+          onVersions={() => {
+            setRoute(null);
+            setVersions(route.id);
+          }}
+        />
+      )}
       {versions && businessId && <VersionsDialog recipeId={versions} businessId={businessId} onClose={() => setVersions('')} />}
     </>
+  );
+}
+
+/** Liste hücresi: adımlıysa adım sayısı ve sefer süresi, değilse seferlik süre. */
+export function routeLabel(r: Pick<ProductionRecipe, 'stepCount' | 'routeMinutes' | 'batchMinutes'>): string {
+  if (r.stepCount > 0) return `${r.stepCount} adım · ${fmtMinutes(r.routeMinutes)}`;
+  return r.batchMinutes ? fmtMinutes(r.batchMinutes) : 'Girilmemiş';
+}
+
+/**
+ * Rota: reçetenin sıralı adımları. Sürümle yönetilen reçetede adımlar
+ * yalnız sürüm önerisiyle değişir; burada salt okunur gösterilir.
+ */
+function RouteDialog({ recipe, businessId, onClose, onVersions }: { recipe: ProductionRecipe; businessId: string; onClose(): void; onVersions(): void }) {
+  const q = useVersions(recipe.id);
+  const lines = useProductionLines({ businessId }, !recipe.versioned);
+  const [steps, setSteps] = useState<StepDraft[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const save = useAccountMutation((api, body: Record<string, unknown>) => api.put(`/production/recipes/${recipe.id}/steps`, body), PRODUCTION_INVALIDATE);
+  const current = q.data?.recipe.steps ?? [];
+  const draft = steps ?? (q.data ? current.map((st) => newStep(st)) : []);
+  const out = stepsOut(draft);
+  const submit = () => {
+    if (typeof out === 'string') return setError(out);
+    setError(null);
+    save.mutate({ steps: out }, { onSuccess: onClose });
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>{recipe.name}: rota</DialogTitle>
+      <DialogContent>
+        {q.isPending ? (
+          <Loading rows={3} />
+        ) : q.isError ? (
+          <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+        ) : recipe.versioned ? (
+          <Stack spacing={1.5} sx={{ mt: 1 }}>
+            <Alert severity="info">Bu reçete sürümle yönetiliyor; adımlar da sürüm önerisiyle ve ikinci bir yetkilinin onayıyla değişir.</Alert>
+            <StepsList steps={current} />
+          </Stack>
+        ) : (
+          <Stack spacing={1.5} sx={{ mt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              Adımlar sırayla yapılır. Süre bir sefer ({fmtQty(recipe.yieldQuantity)} {recipe.unit}) içindir; hazırlık iş emri başına bir kez eklenir. Hat seçilen adım o hattın kapasitesinden düşer, hatsız adım iş emrinin hattından.
+            </Typography>
+            {lines.isError && <ErrorAlert error={lines.error} onRetry={() => lines.refetch()} />}
+            <StepsEditor steps={draft} onChange={setSteps} lines={lines.data?.items ?? []} />
+            {typeof out !== 'string' && out.length > 0 && (
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                Bir sefer: {fmtMinutes(stepsTotal(out))}
+              </Typography>
+            )}
+            {error && <Alert severity="error">{error}</Alert>}
+            <ErrorAlert error={save.error} />
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        {recipe.versioned && <Button onClick={onVersions}>Sürümlere git</Button>}
+        <Box sx={{ flex: 1 }} />
+        <Button onClick={onClose}>{recipe.versioned ? 'Kapat' : 'Vazgeç'}</Button>
+        {!recipe.versioned && (
+          <Button variant="contained" onClick={submit} disabled={save.isPending || q.isPending}>
+            Kaydet
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -252,6 +338,11 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
         {v.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}`).join(' · ')}
       </Typography>
+      {v.steps && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          Rota: {v.steps.length ? v.steps.map((st) => `${st.stepNo}. ${st.name} ${fmtMinutes(st.minutes)}`).join(' → ') : 'adımsız'}
+        </Typography>
+      )}
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
         Öneren: {v.submittedByName ?? '–'} · {fmtDateTime(v.submittedAt)}
         {v.decidedAt && ` · Karar: ${v.decidedByName ?? '–'} · ${fmtDateTime(v.decidedAt)}`}
@@ -298,6 +389,7 @@ function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; b
             <Typography variant="body2" color="text.secondary">
               Geçerli reçete: verim {fmtQty(d.recipe.yieldQuantity)}, {fmtMinutes(d.recipe.batchMinutes)} · {d.recipe.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}`).join(' · ') || 'malzeme yok'}
             </Typography>
+            <StepsList steps={d.recipe.steps} label="Geçerli rota" />
             <ErrorAlert error={decide.error} />
             {d.items.length === 0 ? (
               <Alert severity="info">Bu reçetenin sürüm geçmişi yok. İlk değişiklik önerisinde mevcut içerik 1. sürüm olarak kaydedilir.</Alert>
@@ -344,6 +436,8 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
   const [yieldQty, setYield] = useState(String(d.recipe.yieldQuantity).replace('.', ','));
   const [minutes, setMinutes] = useState(d.recipe.batchMinutes ? String(d.recipe.batchMinutes) : '');
   const [lines, setLines] = useState<LineDraft[]>(() => (d.recipe.lines.length ? d.recipe.lines.map((l) => newLine(l)) : [newLine()]));
+  const [steps, setSteps] = useState<StepDraft[]>(() => d.recipe.steps.map((st) => newStep(st)));
+  const prodLines = useProductionLines({ businessId });
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<VersionList>(`/production/recipes/${d.recipe.id}/versions`, body), PRODUCTION_INVALIDATE);
@@ -354,9 +448,12 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
     if (m !== null && (!Number.isInteger(m) || m < 1 || m > 10080)) return setError('Süreyi 1–10080 arasında tam dakika olarak girin.');
     const out = linesOut(lines, products);
     if (typeof out === 'string') return setError(out);
+    const st = stepsOut(steps);
+    if (typeof st === 'string') return setError(st);
     if (note.trim().length < 3) return setError('Değişikliğin nedenini yazın (en az 3 karakter).');
     setError(null);
-    save.mutate({ yieldQuantity: y, batchMinutes: m, lines: out, note: note.trim() }, { onSuccess: onDone });
+    // Adımlar değişmediyse gönderilmez: sürüm adımlara dokunmaz.
+    save.mutate({ yieldQuantity: y, batchMinutes: m, lines: out, ...(sameSteps(st, d.recipe.steps) ? {} : { steps: st }), note: note.trim() }, { onSuccess: onDone });
   };
   return (
     <Stack spacing={2} sx={{ mt: 1 }} role="group" aria-label="Sürüm önerisi">
@@ -372,6 +469,8 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
             <TextField size="small" label="Seferlik süre (dakika)" value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ''))} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }} />
           </Box>
           <LinesEditor lines={lines} onChange={setLines} products={products} units={units} />
+          <Typography variant="subtitle2">Rota (adımlar)</Typography>
+          <StepsEditor steps={steps} onChange={setSteps} lines={prodLines.data?.items ?? []} />
         </>
       )}
       <TextField size="small" label="Değişikliğin nedeni" value={note} onChange={(e) => setNote(e.target.value)} required fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />

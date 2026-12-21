@@ -1,6 +1,6 @@
 /**
  * Üretim ekranının ortak parçaları: durum etiketi, ilerleme çubuğu, malzeme
- * ihtiyacı tablosu ve reçete satırı düzenleyicisi.
+ * ihtiyacı tablosu, reçete satırı ve rota (adım) düzenleyicisi.
  */
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -8,7 +8,7 @@ import { Alert, Box, Button, Card, Chip, IconButton, LinearProgress, MenuItem, S
 import { alpha } from '@mui/material/styles';
 
 import { fmtMoney } from '../../../lib/format';
-import { type Requirement, STATUS_TONE, WORK_ORDER_STATUS_LABEL, type WorkOrderStatus } from '../../../lib/production';
+import { fmtMinutes, type ProductionLine, type RecipeStep, type Requirement, STATUS_TONE, WORK_ORDER_STATUS_LABEL, type WorkOrderStatus } from '../../../lib/production';
 import { fmtQty, type LookupProduct, parseQty, type UnitRef } from '../../../lib/stock';
 import { numCell, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
 
@@ -143,6 +143,124 @@ export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDra
       <Box>
         <Button size="small" startIcon={<AddIcon />} onClick={() => props.onChange([...props.lines, newLine()])} disabled={props.lines.length >= 60}>
           Malzeme ekle
+        </Button>
+      </Box>
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Rota (adımlar)
+// ---------------------------------------------------------------------------
+
+export interface StepDraft {
+  key: string;
+  name: string;
+  lineId: string;
+  minutes: string;
+  setupMinutes: string;
+}
+
+let stepSeq = 0;
+export const newStep = (s?: Pick<RecipeStep, 'name' | 'lineId' | 'minutes' | 'setupMinutes'>): StepDraft => ({
+  key: `adim-${++stepSeq}`,
+  name: s?.name ?? '',
+  lineId: s?.lineId ?? '',
+  minutes: s ? String(s.minutes) : '',
+  setupMinutes: s?.setupMinutes ? String(s.setupMinutes) : '',
+});
+
+export type StepOut = { name: string; lineId: string | null; minutes: number; setupMinutes: number };
+
+/** Taslak adımları gönderilecek biçime çevirir; hata varsa ileti döner. */
+export function stepsOut(steps: StepDraft[]): StepOut[] | string {
+  const out: StepOut[] = [];
+  for (const [i, s] of steps.entries()) {
+    const name = s.name.trim();
+    if (!name) return `${i + 1}. adımın adını yazın.`;
+    const m = Number(s.minutes);
+    if (!Number.isInteger(m) || m < 1 || m > 10080) return `${i + 1}. adım: süreyi 1–10080 arasında tam dakika girin.`;
+    const setup = s.setupMinutes.trim() ? Number(s.setupMinutes) : 0;
+    if (!Number.isInteger(setup) || setup < 0 || setup > 1440) return `${i + 1}. adım: hazırlık süresi 0–1440 dakika olmalı.`;
+    out.push({ name, lineId: s.lineId || null, minutes: m, setupMinutes: setup });
+  }
+  return out;
+}
+
+/** İki adım listesi aynı mı (sürüm önerisinde adımlar değişmediyse gönderilmez). */
+export function sameSteps(a: readonly StepOut[], b: readonly Pick<RecipeStep, 'name' | 'lineId' | 'minutes' | 'setupMinutes'>[]): boolean {
+  return a.length === b.length && a.every((s, i) => s.name === b[i].name && (s.lineId ?? null) === (b[i].lineId ?? null) && s.minutes === b[i].minutes && s.setupMinutes === b[i].setupMinutes);
+}
+
+/** Bir seferin toplam rota süresi (hazırlık dahil). */
+export function stepsTotal(steps: readonly { minutes: number; setupMinutes: number }[]): number {
+  return steps.reduce((t, s) => t + s.minutes + s.setupMinutes, 0);
+}
+
+/** Salt okunur adım listesi. */
+export function StepsList({ steps, label = 'Üretim adımları' }: { steps: readonly RecipeStep[]; label?: string }) {
+  if (!steps.length) return <Typography variant="body2" color="text.secondary">Adım tanımlanmamış; kapasite seferlik süreyle hesaplanır.</Typography>;
+  return (
+    <Stack component="ol" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label={label}>
+      {steps.map((s) => (
+        <Typography component="li" variant="body2" key={s.stepNo}>
+          {s.name} · {fmtMinutes(s.minutes)}
+          {s.setupMinutes ? ` + ${fmtMinutes(s.setupMinutes)} hazırlık` : ''}
+          {s.lineName ? ` · ${s.lineName}` : ' · iş emrinin hattı'}
+        </Typography>
+      ))}
+    </Stack>
+  );
+}
+
+/** Adım düzenleyicisi: ad, hat (boş: iş emrinin hattı), sefer başına süre, hazırlık. */
+export function StepsEditor({ steps, onChange, lines }: { steps: StepDraft[]; onChange(steps: StepDraft[]): void; lines: ProductionLine[] }) {
+  const set = (i: number, patch: Partial<StepDraft>) => onChange(steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= steps.length) return;
+    const next = [...steps];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  const digits = (v: string) => v.replace(/\D/g, '').slice(0, 5);
+  return (
+    <Stack spacing={1} role="group" aria-label="Rota adımları">
+      {steps.length === 0 && <Typography variant="body2" color="text.secondary">Adım yok. Adımsız reçetede kapasite seferlik süreyle hesaplanır.</Typography>}
+      {steps.map((s, i) => (
+        <Box key={s.key} sx={{ display: 'grid', gap: 1, alignItems: 'center', gridTemplateColumns: { xs: '1fr 1fr', sm: 'auto 2fr 2fr 1fr 1fr auto' } }} role="group" aria-label={`${i + 1}. adım`}>
+          <Typography variant="body2" sx={{ ...numCell, gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
+            {i + 1}.
+          </Typography>
+          <TextField size="small" label="Adım" value={s.name} onChange={(e) => set(i, { name: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField select size="small" label="Hat" value={s.lineId} onChange={(e) => set(i, { lineId: e.target.value })}>
+            <MenuItem value="">İş emrinin hattı</MenuItem>
+            {lines
+              .filter((l) => !l.archived || l.id === s.lineId)
+              .map((l) => (
+                <MenuItem key={l.id} value={l.id}>
+                  {l.name} ({l.branch.name})
+                </MenuItem>
+              ))}
+          </TextField>
+          <TextField size="small" label="Sefer (dk)" value={s.minutes} onChange={(e) => set(i, { minutes: digits(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <TextField size="small" label="Hazırlık (dk)" value={s.setupMinutes} onChange={(e) => set(i, { setupMinutes: digits(e.target.value) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <Stack direction="row">
+            <Button size="small" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${i + 1}. adımı yukarı al`} sx={{ minWidth: 32 }}>
+              ↑
+            </Button>
+            <Button size="small" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={`${i + 1}. adımı aşağı al`} sx={{ minWidth: 32 }}>
+              ↓
+            </Button>
+            <IconButton size="small" onClick={() => onChange(steps.filter((_, j) => j !== i))} aria-label={`${i + 1}. adımı sil`}>
+              <DeleteOutlineIcon fontSize="small" />
+            </IconButton>
+          </Stack>
+        </Box>
+      ))}
+      <Box>
+        <Button size="small" startIcon={<AddIcon />} onClick={() => onChange([...steps, newStep()])} disabled={steps.length >= 30}>
+          Adım ekle
         </Button>
       </Box>
     </Stack>
