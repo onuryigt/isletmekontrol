@@ -219,7 +219,7 @@ export interface FixedAsset {
   accumulated: number;
   netBookValue: number;
   disposalGain: number | null;
-  holder: { id: string; name: string; since: string; membershipId: string | null } | null;
+  holder: { id: string; name: string; since: string; membershipId: string | null; left?: boolean } | null;
   createdByName: string;
   createdAt: string;
 }
@@ -230,7 +230,7 @@ export interface AssetList {
   manageBranches: { id: string; name: string; businessId: string }[];
   categories: { key: string; label: string; years: number }[];
   methods: { key: string; label: string }[];
-  summary: { count: number; cost: number; netBookValue: number; yearDepreciation: number; unassigned: number };
+  summary: { count: number; cost: number; netBookValue: number; yearDepreciation: number; unassigned: number; heldByLeavers?: number };
   truncated: boolean;
   items: FixedAsset[];
 }

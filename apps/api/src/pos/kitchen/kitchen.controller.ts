@@ -8,8 +8,9 @@
  * özeti, garson çağrısı, terminal olay akışı.
  * Oturumsuz: numaratör TV ekranı (gizli anahtarla).
  */
-import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
-import { AccountFileStorage, LOGO_MAX_BYTES, sendStoredFile } from '../../account/account-files';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { AccountFileStorage, LOGO_MAX_BYTES, sendStoredFile, singleFileUpload } from '../../account/account-files';
 import { detectImage } from '../../workforce/task-photo-storage';
 import QRCode from 'qrcode';
 import type { Request, Response } from 'express';
@@ -193,6 +194,49 @@ export class PosKitchenAdminController {
   async rotateBoard(@CurrentAccess() access: Access, @Id() id: string, @Headers('origin') origin?: string) {
     const board = await this.boards.rotate(access, id);
     return { ...board, qr: await QRCode.toDataURL((origin ?? '').slice(0, 512) + board.path) };
+  }
+
+  // ---- Pano logosu (k-cihaz): panoya özel logo; yoksa TV işletme logosunu gösterir. ----
+  @Inject(AccountFileStorage) private readonly boardLogoFiles!: AccountFileStorage;
+
+  @Get('order-boards/:id/logo')
+  @RequirePermission('POS_MANAGE')
+  async boardLogo(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
+    const hit = await this.boards.ownLogo(access, id);
+    if (!hit) return res.status(204).end();
+    const data = await this.boardLogoFiles.read(hit.fileKey).catch(() => null);
+    if (!data) return res.status(204).end();
+    sendStoredFile(res, { data, mime: hit.mime, name: 'logo' }, 'private, max-age=60');
+  }
+
+  @Post('order-boards/:id/logo')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  @UseInterceptors(singleFileUpload(LOGO_MAX_BYTES))
+  async uploadBoardLogo(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file?: { buffer: Buffer; size: number }) {
+    if (!file?.buffer?.length) throw new BadRequestException('Logo dosyası seçin.');
+    if (file.size > LOGO_MAX_BYTES) throw new BadRequestException('Logo en fazla 1 MB olabilir.');
+    const kind = detectImage(file.buffer);
+    if (!kind) throw new BadRequestException('Logo PNG, JPEG ya da WebP olmalı.');
+    await this.boards.ownLogo(access, id); // Yetki ve pano denetimi dosya yazılmadan önce.
+    const fileKey = AccountFileStorage.logoKey(access.accountId, id, randomUUID(), kind.ext);
+    await this.boardLogoFiles.save(fileKey, file.buffer);
+    try {
+      const { oldKey, ...rest } = await this.boards.setLogo(access, id, { fileKey, mime: kind.mime });
+      await this.boardLogoFiles.remove(oldKey);
+      return rest;
+    } catch (e) {
+      await this.boardLogoFiles.remove(fileKey);
+      throw e;
+    }
+  }
+
+  @Delete('order-boards/:id/logo')
+  @RequirePermission('POS_MANAGE')
+  async removeBoardLogo(@CurrentAccess() access: Access, @Id() id: string) {
+    const { oldKey, ...rest } = await this.boards.setLogo(access, id, null);
+    await this.boardLogoFiles.remove(oldKey);
+    return rest;
   }
 
   // ---- Zil düğmeleri ----

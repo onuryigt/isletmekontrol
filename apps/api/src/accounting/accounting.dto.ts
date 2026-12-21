@@ -99,6 +99,11 @@ export class AssetFromInvoiceDto extends AssetFields {
   @IsOptional() @ValidateNested() @Type(() => AssigneeDto) assignee?: AssigneeDto;
 }
 
+/** Zimmet kişi seçicisi: demirbaşın şubesi. */
+export class AssigneeQueryDto {
+  @IsUUID() branchId!: string;
+}
+
 export class AssignAssetDto {
   @IsString() @Length(1, 120, { message: 'Zimmetlenecek kişinin adını yazın.' }) name!: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() membershipId?: string | null;

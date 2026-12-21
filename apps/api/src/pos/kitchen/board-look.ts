@@ -6,8 +6,16 @@
  */
 import { BadRequestException } from '@nestjs/common';
 
-export const BOARD_SOUNDS = ['BELL', 'CHIME', 'DING', 'TRIPLE'] as const;
+/**
+ * "Hazır" sesleri. Ses dosyası yoktur: TV tarayıcısı her sesi Web Audio ile
+ * üretir (apps/web/src/lib/boardLook.ts). İlk dördü eski kayıtlardır; diğerleri
+ * k-cihaz turunda eklendi (Kardo'da 7 seçenek).
+ */
+export const BOARD_SOUNDS = ['BELL', 'CHIME', 'DING', 'TRIPLE', 'DOORBELL', 'MARIMBA', 'ARPEGGIO', 'FANFARE', 'GONG', 'SWEEP'] as const;
 export type BoardSound = (typeof BOARD_SOUNDS)[number];
+/** Ses düzeyi (%) ve kaç kez çalınacağı: TV'de anons gürültülü salonda kaçmasın. */
+export const BOARD_SOUND_VOLUME = { min: 10, max: 100, default: 80 } as const;
+export const BOARD_SOUND_REPEAT = { min: 1, max: 3, default: 1 } as const;
 
 /** Rozet hangi sütunlarda görünsün: tümünde, yalnız "Hazır"da, hiçbirinde. */
 export const BADGE_PLACEMENTS = ['ALL', 'READY', 'NONE'] as const;

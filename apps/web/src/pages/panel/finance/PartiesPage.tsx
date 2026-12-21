@@ -43,6 +43,7 @@ import { kurusText } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { invoicesPath, type PartySortKey, type SortDir, sortParties, vatReportPath } from './listViews';
 import { ExportButtons } from './common';
+import { ImportDialog } from '../stock/common';
 import { BusinessSelect, NUM, TagChips, TagFilter, TagPicker, useLedgerBranches } from './ledgerCommon';
 
 const COPY: Record<PartyRole, { title: string; subtitle: string; add: string; empty: string; balance: string; file: string }> = {
@@ -236,6 +237,21 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
   );
 }
 
+/** Cari içe aktarma alanları (başlıklar dışa aktarılan listeyle aynı; sunucu: finance/party-import.ts). */
+const PARTY_IMPORT_COLUMNS = [
+  { key: 'name', header: 'Ad' },
+  { key: 'kind', header: 'Tür' },
+  { key: 'contactName', header: 'İlgili kişi' },
+  { key: 'phone', header: 'Telefon' },
+  { key: 'email', header: 'E-posta' },
+  { key: 'address', header: 'Adres' },
+  { key: 'city', header: 'Şehir' },
+  { key: 'taxOffice', header: 'Vergi dairesi' },
+  { key: 'taxId', header: 'Vergi no' },
+  { key: 'iban', header: 'IBAN' },
+  { key: 'paymentTermDays', header: 'Vade (gün)' },
+];
+
 export function PartiesPage({ role }: { role: PartyRole }) {
   const copy = COPY[role];
   const scope = useLedgerBranches();
@@ -246,6 +262,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
   const [archived, setArchived] = useState(false);
   const [editing, setEditing] = useState<Party | 'new' | null>(null);
   const [toggling, setToggling] = useState<Party | null>(null);
+  const [importing, setImporting] = useState(false);
   const filter = { businessId: scope.businessId, role, q: q.trim(), city, tagId, balance, archived };
   const list = useParties(filter, !!scope.businessId);
   const toggle = useAccountMutation((api, p: Party) => api.post(`/finance/parties/${p.id}/${p.archived ? 'restore' : 'archive'}`, {}), LEDGER_INVALIDATE);
@@ -292,6 +309,11 @@ export function PartiesPage({ role }: { role: PartyRole }) {
             <Button data-tour="muh-cari-kdv" variant="outlined" component={RouterLink} to={vatReportPath(role)}>
               KDV raporu
             </Button>
+            {data?.canCreate && scope.businessId && (
+              <Button variant="outlined" onClick={() => setImporting(true)}>
+                İçe aktar
+              </Button>
+            )}
             {data?.canCreate && scope.businessId && (
               <Button data-tour="muh-cari-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
                 {copy.add}
@@ -480,6 +502,21 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         </>
       )}
 
+      {importing && scope.businessId && (
+        <ImportDialog
+          title="Cari kartları içe aktar"
+          intro="Excel ya da CSV dosyasından toplu kart açın. Sütunları aşağıdaki eşlemeyle seçin; zorunlu olan yalnız Ad. Tür boşsa tedarikçi sayılır (“Müşteri” ya da “Tedarikçi, Müşteri” yazılabilir). Aynı vergi numarası ya da aynı adla kart varsa satır atlanır, kart değiştirilmez. Dışa aktardığınız liste şablon olarak kullanılabilir."
+          columns={PARTY_IMPORT_COLUMNS}
+          required={['name']}
+          endpoint="/finance/parties/import"
+          body={{ businessId: scope.businessId }}
+          templatePath={`/finance/parties/export${financeQs({ businessId: scope.businessId, role, format: 'xlsx' })}`}
+          templateName="cari-kartlar.xlsx"
+          invalidate={[...LEDGER_INVALIDATE]}
+          codeLabel="Vergi no"
+          onClose={() => setImporting(false)}
+        />
+      )}
       {editing && scope.businessId && <PartyDialog key={editing === 'new' ? 'new' : editing.id} party={editing === 'new' ? null : editing} role={role} businessId={scope.businessId} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!toggling}

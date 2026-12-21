@@ -49,7 +49,7 @@ export function BoardPage() {
         if (e.type !== 'board') return;
         const data = e as unknown as Board;
         const ids = [...data.columns.ready, ...(data.columns.delivery ?? [])].map(r => r.ticketId);
-        if (sound && data.board.sound && seen && ids.some(id => !seen?.has(id))) playBoardSound(data.board.soundKind);
+        if (sound && data.board.sound && seen && ids.some(id => !seen?.has(id))) playBoardSound(data.board.soundKind, data.board.soundVolume, data.board.soundRepeat);
         seen = new Set(ids);
         sync(Date.parse(data.serverNow) - Date.now());
         set(data);
@@ -65,7 +65,7 @@ export function BoardPage() {
     <BoardView title={`${board.branchName} · ${board.board.name}`} look={board.board} columns={board.columns} logoUrl={logo} now={now}
       top={<>
         {offline && <Alert severity="warning">Bağlantı yok. Yeniden bağlanılıyor.</Alert>}
-        {board.board.sound && !sound && <Button color="inherit" onClick={() => { playBoardSound(board.board.soundKind); enable(true); }}>Sesi açmak için dokunun</Button>}
+        {board.board.sound && !sound && <Button color="inherit" onClick={() => { playBoardSound(board.board.soundKind, board.board.soundVolume, board.board.soundRepeat); enable(true); }}>Sesi açmak için dokunun</Button>}
       </>} />
   </Box>;
 }

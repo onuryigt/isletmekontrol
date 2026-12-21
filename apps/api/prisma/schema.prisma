@@ -9414,6 +9414,12 @@ model PosOrderBoard {
   badges       Json?
   /// Paket siparişler: INLINE, STRIP (ayrı şerit), HIDDEN.
   deliveryMode String    @default("INLINE") @map("delivery_mode")
+  /// k-cihaz: "hazır" sesinin düzeyi (%, 10–100) ve tekrar sayısı (1–3).
+  soundVolume  Int       @default(80) @map("sound_volume")
+  soundRepeat  Int       @default(1) @map("sound_repeat")
+  /// k-cihaz: panoya özel logo (yoksa işletme logosu); `<hesap>/settings/logo/<pano>/…`.
+  logoKey      String?   @map("logo_key")
+  logoMime     String?   @map("logo_mime")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
@@ -9443,6 +9449,8 @@ model PosSlide {
   archivedAt  DateTime? @map("archived_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
+  /// k-cihaz: hangi ekranda döner: PAY (müşteri ekranı), KIOSK (kiosk bekleme ekranı), BOTH.
+  screen      String    @default("PAY")
 
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
