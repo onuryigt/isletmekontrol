@@ -141,6 +141,32 @@ describe('Kurulum rehberinden geçiş ve dönüş', () => {
     await returnToGuide();
   });
 
+  async function photoStep() {
+    const wizard = within(await screen.findByRole('dialog', { name: /Kurulum asistanı/ }));
+    expect(wizard.getByRole('combobox', { name: 'Kurulum yapılacak şube' })).toHaveTextContent(branch.name);
+    await userEvent.click(await wizard.findByRole('button', { name: 'Mevcut ürünlere fotoğraf ekle' }));
+    await wizard.findByRole('button', { name: 'Kuruluma devam et' });
+  }
+
+  it('kasa kontrolünden açılan menüden de rehbere dönülür', async () => {
+    const { dialog } = await guide('catalog', [tea]);
+    await userEvent.click(await dialog.findByRole('link', { name: 'Kurulum ve test' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Menü asistanı' }));
+    await photoStep();
+    expect(screen.getByRole('link', { name: BACK })).toBeInTheDocument();
+  });
+
+  it('menü asistanı kapatılıp yeniden açılınca da rehbere dönülür', async () => {
+    const { dialog } = await guide('catalog', [tea]);
+    await userEvent.click(await dialog.findByRole('link', { name: 'Ürünleri elle gir' }));
+    const wizard = within(await screen.findByRole('dialog', { name: /Kurulum asistanı/ }));
+    await userEvent.click(wizard.getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Kurulum asistanı' }));
+    await photoStep();
+    expect(screen.getByRole('link', { name: BACK })).toBeInTheDocument();
+  });
+
   it('menü asistanında başka şube seçilirse rehbere dönüş sunmaz', async () => {
     const { dialog } = await guide('catalog', [tea]);
     await userEvent.click(await dialog.findByRole('link', { name: 'Ürünleri elle gir' }));

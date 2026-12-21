@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OnboardingSavedStep, OnboardingState } from '../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes, STAFF_ROLE, user } from '../../test/fakeApi';
@@ -52,6 +52,8 @@ describe('kurulum yardımcıları', () => {
 });
 
 describe('kurulum sihirbazı', () => {
+  afterEach(() => { Reflect.deleteProperty(navigator, 'clipboard'); });
+
   it('ilk girişte açılır; şube ve satış sorulmaz, adımlar kaydedilir ve panele dönülür', async () => {
     let current = state();
     const { api } = renderApp('/panel', {
@@ -80,6 +82,12 @@ describe('kurulum sihirbazı', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Davet et' }));
     expect(await within(dialog).findByText('ali@ornek.com')).toBeInTheDocument();
     expect(api.find('POST', '/invitations')[0].body).toEqual({ email: 'ali@ornek.com', roleId: STAFF_ROLE, units: [{ branchId: BRANCH_ID }] });
+    // E-postayla gitmeyen bağlantı kopyalanınca devam ederken soru sorulmaz.
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Bağlantı' }));
+    expect(await within(dialog).findByRole('button', { name: 'Kopyalandı' })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('tkn'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Devam et' }));
 
     expect(await within(dialog).findByText('Kurulum tamamlandı. İşletmeniz kullanıma hazır.')).toBeInTheDocument();
@@ -164,6 +172,8 @@ describe('kurulum sihirbazı', () => {
 });
 
 describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
+  const ASK = 'Kaydedilmemiş değişiklikler';
+  const LEAVE = 'Değişiklikleri at';
   const invitation = (email: string, id = email) => ({ id, email, expiresAt: '2026-12-28T00:00:00Z', token: 'tkn', emailed: true });
 
   function gate() {
@@ -290,7 +300,6 @@ describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
 
     wait.release();
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Devam et' })).toBeEnabled());
-    expect(leavingWarns()).toBe(false);
     // Az önce tek tek davet edilen adres, daha önce onaylanmış listeden ikinci kez gönderilemez.
     expect(within(dialog).getByText('Bu adres zaten üye veya davetli.')).toBeInTheDocument();
     expect(bulk).toBeDisabled();
@@ -305,8 +314,9 @@ describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
     expect(await within(dialog).findByText('Adres kabul edilmedi.')).toBeInTheDocument();
     await waitFor(() => expect(email).toBeEnabled());
     expect(email).toHaveValue('ali@ornek.com');
-    expect(leavingWarns()).toBe(false);
+    expect(leavingWarns()).toBe(true);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sonra devam ederim' }));
+    await userEvent.click(await screen.findByRole('button', { name: LEAVE }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -346,9 +356,58 @@ describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
     expect(single).toBeEnabled();
     expect(single).toHaveValue('veli@ornek.com');
     expect(within(dialog).getByRole('button', { name: 'Davet et' })).toBeEnabled();
-    expect(leavingWarns()).toBe(false);
+    // Gönderilemeyen kişi ve yazılı adres durduğu için çıkışta sorulur.
+    expect(leavingWarns()).toBe(true);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sonra devam ederim' }));
+    await userEvent.click(await screen.findByRole('button', { name: LEAVE }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('gönderilmemiş liste varken bütün çıkışlar önce sorar, vazgeçince liste kalır', async () => {
+    const { api, dialog, list } = await team({ 'GET /onboarding': state(['BUSINESS'], [], { team: { invitations: 1, members: 1 } }) });
+    const text = 'Ali ali@ornek.com ve Ece ece@ornek.com';
+    fireEvent.change(list, { target: { value: text } });
+    expect(leavingWarns()).toBe(true);
+    for (const name of ['Sonra devam ederim', 'Bu adımı atla', 'Devam et']) {
+      await userEvent.click(within(dialog).getByRole('button', { name }));
+      const ask = await screen.findByRole('dialog', { name: ASK });
+      expect(ask).not.toHaveTextContent('İşletme ayarlarında');
+      await userEvent.click(within(ask).getByRole('button', { name: 'Vazgeç' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: ASK })).not.toBeInTheDocument());
+      expect(list).toHaveValue(text);
+    }
+    expect(api.calls.some((c) => c.method !== 'GET')).toBe(false);
+    fireEvent.change(list, { target: { value: '' } });
+    expect(leavingWarns()).toBe(false);
+  });
+
+  it('elden iletilecek bağlantı kopyalanmadan devam edilirse sorar, onaylanınca geçer', async () => {
+    const { api, dialog } = await team({
+      'POST /invitations': { ...invitation('ali@ornek.com'), emailed: false },
+      'POST /onboarding/team/complete': state(['BUSINESS', 'TEAM'], [], { team: { invitations: 1, members: 1 } }),
+    });
+    await userEvent.type(within(dialog).getByLabelText('E-posta'), 'ali@ornek.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Davet et' }));
+    await within(dialog).findByText('ali@ornek.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+    const ask = await screen.findByRole('dialog', { name: ASK });
+    expect(api.find('POST', '/onboarding/team/complete')).toHaveLength(0);
+    await userEvent.click(within(ask).getByRole('button', { name: LEAVE }));
+    expect(await within(dialog).findByText('Kurulum tamamlandı. İşletmeniz kullanıma hazır.')).toBeInTheDocument();
+    expect(api.find('POST', '/onboarding/team/complete')).toHaveLength(1);
+  });
+
+  it('e-postayla giden davetten sonra soru sormadan devam eder', async () => {
+    const { dialog } = await team({
+      'POST /invitations': invitation('ali@ornek.com'),
+      'POST /onboarding/team/complete': state(['BUSINESS', 'TEAM'], [], { team: { invitations: 1, members: 1 } }),
+    });
+    await userEvent.type(within(dialog).getByLabelText('E-posta'), 'ali@ornek.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Davet et' }));
+    await within(dialog).findByText('ali@ornek.com');
+    expect(leavingWarns()).toBe(false);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+    expect(await within(dialog).findByText('Kurulum tamamlandı. İşletmeniz kullanıma hazır.')).toBeInTheDocument();
   });
 
   it('adım atlanırken yeni davet başlatılamaz', async () => {
@@ -359,6 +418,7 @@ describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
     const email = within(dialog).getByLabelText('E-posta');
     await userEvent.type(email, 'ali@ornek.com');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Bu adımı atla' }));
+    await userEvent.click(await screen.findByRole('button', { name: LEAVE }));
     await waitFor(() => expect(email).toBeDisabled());
     expect(list).toBeDisabled();
     fireEvent.submit(email.closest('form')!);

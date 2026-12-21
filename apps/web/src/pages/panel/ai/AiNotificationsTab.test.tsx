@@ -197,6 +197,14 @@ describe('Kurulumdan gelen günlük özet', () => {
     expect(screen.queryByRole('dialog', { name: MOVE })).not.toBeInTheDocument();
   });
 
+  it('özet durdurulunca kurulum şubesi seçili kalır', async () => {
+    fromSetup({});
+    await userEvent.click(await screen.findByRole('button', { name: 'Özeti etkinleştir' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Özeti durdur' }));
+    await screen.findByRole('button', { name: 'Özeti etkinleştir' });
+    expect(screen.getByRole('combobox', { name: 'Şube' })).toHaveTextContent('Kadıköy');
+  });
+
   it('kayıtlı özeti kurulum şubesine ancak açık onayla taşır, vazgeçince eski plan kalır', async () => {
     const { api } = fromSetup({ assistantBrief: running });
     expect(await screen.findByText(/Kayıtlı özetiniz Yılmaz Kafe · Merkez için/)).toBeInTheDocument();
@@ -259,12 +267,27 @@ describe('Kurulumdan gelen günlük özet', () => {
     expect(puts(api)).toHaveLength(0);
   });
 
-  it('kurulum şubesi izin listesinde yoksa başka şubeyle özet kurdurmaz', async () => {
+  it('kurulum şubesi izin listesinde yoksa başka şubeyle özet kurdurmaz, rapor aboneliğini kapatmaz', async () => {
     const { api } = fromSetup({ assistantBriefBranches: [second] });
     expect(await screen.findByText(/Kurulum şubesi doğrulanamadı/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Özeti etkinleştir' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Yeni abonelik' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Yeni abonelik' })).toBeInTheDocument();
     expect(puts(api)).toHaveLength(0);
+  });
+
+  it('şube taşımaktan vazgeçince öbür seçimler kalır, yalnız şube geri döner', async () => {
+    const { api } = fromSetup({ assistantBrief: running });
+    const risk = await screen.findByLabelText('Yalnızca risk varsa bildir');
+    await userEvent.click(risk);
+    await userEvent.click(screen.getByRole('button', { name: 'Kadıköy şubesini seç' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: MOVE })).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: MOVE })).not.toBeInTheDocument());
+    expect(risk).toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'Şube' })).toHaveTextContent('Yılmaz Kafe · Merkez');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    await waitFor(() => expect(puts(api)).toHaveLength(1));
+    expect(puts(api)[0].body.assistantBrief).toEqual({ ...running, risksOnly: true });
   });
 
   it('sekmeler arasında kurulum şubesini korur, dönüşte izinleri yenilemeden formu açmaz', async () => {
