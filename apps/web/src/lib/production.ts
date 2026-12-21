@@ -262,6 +262,10 @@ export interface PendingVersion {
   submittedByName: string | null;
   submittedAt: string;
   canDecide: boolean;
+  /** Onayda karar notu gerekir (birim maliyet eşiği aşıyor). Eski sunucuda gelmeyebilir. */
+  noteRequired?: boolean;
+  /** Birim maliyet değişimi (%); hesaplanamazsa null. */
+  costPct?: number | null;
 }
 
 export interface ProductionLine {

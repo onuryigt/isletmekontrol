@@ -31,7 +31,9 @@ import {
 import { Fragment, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { t } from '../../../i18n';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import {
   fmtMinutes,
@@ -670,6 +672,23 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
   const q = usePendingVersions(businessId);
   const decide = useDecide();
   const [rejecting, setRejecting] = useState<PendingVersion | null>(null);
+  // k4-muhasebe D4: maliyeti eşiği aşan sürüm kutudan onaylanırken not sorulur.
+  // Liste eskiyse sunucunun COST_NOTE_REQUIRED yanıtı da aynı pencereyi açar.
+  const [noting, setNoting] = useState<{ v: PendingVersion; message: string | null } | null>(null);
+  const approve = (v: PendingVersion) => {
+    if (v.noteRequired) return setNoting({ v, message: null });
+    decide.mutate(
+      { id: v.id, action: 'approve', body: {} },
+      {
+        onError: (e) => {
+          if (e instanceof ApiError && e.code === 'COST_NOTE_REQUIRED') {
+            decide.reset();
+            setNoting({ v, message: e.message });
+          }
+        },
+      },
+    );
+  };
   const [, setParams] = useSearchParams();
   const openRecipe = (id: string) =>
     setParams(
@@ -704,10 +723,15 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
                   <Typography variant="caption" color="text.secondary">
                     Öneren: {v.submittedByName ?? '–'} · {fmtDateTime(v.submittedAt)}
                   </Typography>
+                  {v.canDecide && v.noteRequired && (
+                    <Typography variant="caption" color="warning.main" display="block">
+                      {v.costPct !== null ? t('Birim maliyet %{pct} artıyor; onaylarken karar notu istenir.', { pct: v.costPct }) : t('Onaylarken karar notu istenir.')}
+                    </Typography>
+                  )}
                 </Box>
                 {v.canDecide ? (
                   <Stack direction="row" spacing={1}>
-                    <Button size="small" variant="contained" onClick={() => decide.mutate({ id: v.id, action: 'approve', body: {} })} disabled={decide.isPending}>
+                    <Button size="small" variant="contained" onClick={() => approve(v)} disabled={decide.isPending}>
                       Onayla
                     </Button>
                     <Button size="small" color="error" variant="outlined" onClick={() => setRejecting(v)}>
@@ -724,6 +748,19 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
           ))}
         </Stack>
       )}
+      {noting && (
+        <ApproveNoteDialog
+          title={t('{recipe}: {no}. sürüm onaylansın mı?', { recipe: noting.v.recipeName, no: noting.v.versionNo })}
+          text={noting.message ?? (noting.v.costPct !== null ? t('Bu sürüm birim maliyeti %{pct} artırıyor; onaylamak için karar notu yazın.', { pct: noting.v.costPct }) : t('Bu sürüm maliyeti belirgin artırıyor; onaylamak için karar notu yazın.'))}
+          busy={decide.isPending}
+          error={decide.error}
+          onClose={() => {
+            decide.reset();
+            setNoting(null);
+          }}
+          onConfirm={(note) => decide.mutate({ id: noting.v.id, action: 'approve', body: { note } }, { onSuccess: () => setNoting(null) })}
+        />
+      )}
       {rejecting && (
         <ReasonDialog
           title={`${rejecting.recipeName}: ${rejecting.versionNo}. sürüm reddedilsin mi?`}
@@ -736,5 +773,43 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
         />
       )}
     </>
+  );
+}
+
+/** Karar notuyla onay (maliyet eşiği aşan sürüm). Not en az 3 karakter; sürüm penceresindeki kuralla aynı. */
+function ApproveNoteDialog(props: { title: string; text: string; busy: boolean; error: unknown; onConfirm(note: string): void; onClose(): void }) {
+  const [note, setNote] = useState('');
+  const ok = note.trim().length >= 3;
+  return (
+    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{props.title}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 0.5 }}>
+          <Typography variant="body2" color="text.secondary">
+            {props.text}
+          </Typography>
+          <TextField
+            size="small"
+            label={t('Karar notu')}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            required
+            fullWidth
+            multiline
+            minRows={2}
+            autoFocus
+            helperText={t('En az 3 karakter. Not sürüm geçmişinde görünür.')}
+            slotProps={{ htmlInput: { maxLength: 500 } }}
+          />
+          <ErrorAlert error={props.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button variant="contained" disabled={props.busy || !ok} onClick={() => props.onConfirm(note.trim())}>
+          {t('Onayla')}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
