@@ -71,6 +71,11 @@ describe('çaba seçimi → düşünme çabası', () => {
     expect(thinkingFor('xai', 'grok-4.3', 'high')?.body).toEqual({ reasoning_effort: 'medium' });
     expect(thinkingFor('xai', 'grok-4', 'high')).toBeNull();
     expect(thinkingFor('gemini', 'gemini-3.5-flash', 'high')).toBeNull();
+    expect(thinkingFor('gemini', 'gemini-3-flash-preview', 'low')?.body).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } } });
+    expect(thinkingFor('gemini', 'models/gemini-4-neon', 'high')?.body).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'HIGH' } } });
+    // gemini-3-pro-preview yalnız low/high destekler: medium bir aşağı iner.
+    expect(thinkingFor('gemini', 'gemini-3-pro-preview', 'medium')?.body).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } } });
+    expect(thinkingFor('gemini', 'gemini-2.5-flash-lite', 'low')).toBeNull();
     expect(thinkingFor('claude', 'claude-opus-5-5', undefined)).toBeNull();
   });
 
@@ -86,6 +91,10 @@ describe('çaba seçimi → düşünme çabası', () => {
     const x = fake({ status: 200, json: { choices: [{ message: { content: 'A' } }], usage: {} } });
     await new OwnKeyClient('xai', KEYS.xai, 'grok-4.6', x.transport).complete({ ...input, effort: 'medium' });
     expect(x.calls[0]!.body).toMatchObject({ reasoning_effort: 'medium' });
+
+    const g = fake({ status: 200, json: { candidates: [{ content: { parts: [{ text: 'A' }] } }], usageMetadata: {} } });
+    await new OwnKeyClient('gemini', KEYS.gemini, 'gemini-3.1-pro-preview', g.transport).complete({ ...input, effort: 'medium' });
+    expect((g.calls[0]!.body as any).generationConfig).toEqual({ maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'MEDIUM' } });
   });
 
   it('desteklemeyen modelde eski gövde: yalnız yanıt uzunluğu', async () => {

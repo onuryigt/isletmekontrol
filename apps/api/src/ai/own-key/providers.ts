@@ -420,7 +420,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
             contents: enrich(input).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-            generationConfig: { maxOutputTokens: input.maxOutputTokens ?? MAX_OUTPUT },
+            generationConfig: { maxOutputTokens: cap('gemini', input), ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
           },
         }),
         parseCompletion: parse,

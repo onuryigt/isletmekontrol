@@ -267,3 +267,31 @@ it('POS okuma anahtarı için tüm şubeler seçeneği yoktur ve şube seçmeden
   await user.click(create);
   await waitFor(() => expect(api.find('POST', '/api-access/keys')[0].body).toEqual({ name: 'Aktarım', scope: 'POS_READ', branchIds: [BRANCH_ID] }));
 });
+
+describe('s-ai: anahtar başına kullanım', () => {
+  it('trafiği olmayan anahtar da durum ve son kullanımla listelenir; ada basınca o anahtara süzer', async () => {
+    const usage: ApiUsage = {
+      days: 7,
+      series: [{ day: '2026-12-13', requests: 5, rejected: 1, writes: 0 }],
+      totals: { requests: 5, rejected: 1, writes: 0 },
+      byKey: [
+        { keyId: 'k1', name: 'Muhasebe aktarımı', prefix: 'ika_abc123', requests: 5, rejected: 1, writes: 0, scope: 'READ', status: 'ACTIVE', archived: false, lastUsedAt: '2026-12-13T09:00:00Z' },
+        { keyId: 'k2', name: 'Eski entegrasyon', prefix: 'ika_def456', requests: 0, rejected: 0, writes: 0, scope: 'READ', status: 'REVOKED', archived: true, lastUsedAt: null },
+      ],
+      reasons: [],
+    };
+    const { api } = renderApp('/panel/ayarlar/api?sekme=kullanim', {
+      ...signedIn,
+      routes: { ...signedInRoutes(apiAccess()), 'GET /api-access/keys': list([key()]), 'GET /api-access/usage': usage, 'GET /api-access/requests': { items: [], nextCursor: null } },
+    });
+    const table = await screen.findByRole('table', { name: 'Anahtar başına kullanım' });
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]!).getByText('Etkin')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('İptal edildi')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(/ika_def456… · arşivde/)).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('hiç')).toBeInTheDocument();
+    await userEvent.click(within(rows[2]!).getByRole('button', { name: 'Eski entegrasyon' }));
+    await waitFor(() => expect(api.find('GET', '/api-access/usage').some((c) => c.query.get('keyId') === 'k2')).toBe(true));
+  });
+});
