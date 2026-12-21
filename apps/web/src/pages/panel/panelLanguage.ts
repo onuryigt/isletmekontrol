@@ -85,6 +85,7 @@ const english: Record<string, string> = {
   "Fatura kalemleri": "Invoice items",
   "e-Belge": "Electronic documents",
   "Fatura eşleşmeleri": "Invoice matching",
+  "Toplu fatura okuma": "Bulk invoice reading",
   "KDV raporları": "VAT reports",
   "Etiketler": "Tags",
   "Stok": "Inventory",

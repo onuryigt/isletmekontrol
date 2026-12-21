@@ -383,6 +383,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
       { to: EBELGE_PATHS.incoming, label: 'e-Belge', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS },
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
+      { to: EBELGE_PATHS.batch, label: 'Toplu fatura okuma', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS, keywords: 'fiş fotoğraf pdf xml toplu yükleme okuma' },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/muhasebe-kapanisi', label: 'Muhasebe kapanışı', icon: <CalculateIcon />, anyOf: FINANCE_READERS },
       { to: TREASURY_PATHS.bank, label: 'Banka hesapları', icon: <AccountBalanceIcon />, anyOf: TREASURY_READERS },

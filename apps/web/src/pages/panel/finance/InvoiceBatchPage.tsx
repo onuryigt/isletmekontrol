@@ -1,0 +1,618 @@
+/**
+ * Toplu fatura okuma: birden çok fotoğraf, PDF ya da e-Fatura XML'i tek
+ * partide yüklenir, sırayla okunur. Her belgenin tedarikçisi ve kalem
+ * eşleşmeleri onaylanınca taslak alış faturası açılır; uygun olanlar toplu
+ * onaylanır. Olası mükerrer belge ve belge toplamıyla okunan toplamın farkı
+ * işaretlenir.
+ */
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import CloudUploadIcon from '@mui/icons-material/CloudUploadOutlined';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  IconButton,
+  Link,
+  Radio,
+  RadioGroup,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
+import { saveBlob } from '../../../lib/download';
+import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
+import { financeQs } from '../../../lib/finance';
+import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { invoicePath } from '../../../lib/ledger';
+import { can } from '../../../lib/permissions';
+import { useAccountMutation } from '../../../lib/queries';
+import { useAccess, useSession } from '../../../lib/session';
+import { DayField, FinanceBranchSelect } from './common';
+import { BusinessSelect, type LedgerBranch, PartySelect, useLedgerBranches } from './ledgerCommon';
+
+type ItemStatus = 'QUEUED' | 'READING' | 'READ' | 'FAILED' | 'CONFIRMED' | 'DISMISSED';
+type Counts = Record<ItemStatus, number>;
+
+interface BatchHead {
+  id: string;
+  name: string;
+  createdAt: string;
+  createdByName: string;
+  counts: Counts;
+  total: number;
+}
+
+interface BatchItem {
+  id: string;
+  position: number;
+  fileName: string;
+  mimeType: string;
+  hasFile: boolean;
+  status: ItemStatus;
+  statusLabel: string;
+  attempts: number;
+  error: string | null;
+  via: 'XML' | 'READER' | null;
+  supplierName: string | null;
+  supplierTaxId: string | null;
+  documentNo: string | null;
+  documentDate: string | null;
+  lineCount: number;
+  draftTotal: number | null;
+  expectedTotal: number | null;
+  totalGap: number | null;
+  duplicate: string | null;
+  invoiceId: string | null;
+  confirmedByName: string | null;
+}
+
+interface BatchDetail {
+  id: string;
+  businessId: string;
+  name: string;
+  createdAt: string;
+  createdByName: string;
+  counts: Counts;
+  busy: boolean;
+  items: BatchItem[];
+}
+
+interface ItemLine {
+  index: number;
+  productName: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  vatRate: number;
+  match: { productId: string; productName: string; unitName: string; multiplier: number } | null;
+  suggestion: { productId: string; productName: string; unitName: string } | null;
+}
+
+interface ItemDetail extends BatchItem {
+  businessId?: string;
+  stockEnabled: boolean;
+  warnings: string[];
+  supplier: { id: string; name: string; isSupplier: boolean; archived: boolean } | null;
+  lines: ItemLine[];
+}
+
+interface ConfirmAllResult {
+  confirmed: { id: string; fileName: string; invoiceId: string }[];
+  skipped: { id: string; fileName: string; reason: string }[];
+}
+
+const BASE = '/finance/invoice-reader/batches';
+const INVALIDATE = ['invoice-batches', 'invoice-batch', 'invoice-batch-item', ...EBELGE_INVALIDATE];
+const TONE: Partial<Record<ItemStatus, 'default' | 'success' | 'warning' | 'error' | 'info'>> = {
+  QUEUED: 'info',
+  READING: 'info',
+  READ: 'warning',
+  FAILED: 'error',
+  CONFIRMED: 'success',
+  DISMISSED: 'default',
+};
+
+function useBatchQuery<T>(key: string, path: string | null, poll = false) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [key, accountId, path],
+    queryFn: () => api.get<T>(path as string),
+    enabled: !!accountId && !!path,
+    refetchInterval: (q) => (poll && (q.state.data as { busy?: boolean } | undefined)?.busy ? 1500 : false),
+  });
+}
+
+/** Belge uyarıları: mükerrer, toplam farkı, okuma hatası. */
+function Flags({ item }: { item: BatchItem }) {
+  return (
+    <Stack spacing={0.5}>
+      {item.duplicate && <Chip size="small" color="warning" label="Olası mükerrer" title={item.duplicate} />}
+      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={`Toplam farkı ${fmtMoney(item.totalGap)}`} title="Belgedeki toplam ile okunan kalemlerin toplamı farklı" />}
+      {item.error && (
+        <Typography variant="caption" color="error.main">
+          {item.error}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+function ItemDialog({ id, branches, businessId, onClose }: { id: string; branches: LedgerBranch[]; businessId: string; onClose(): void }) {
+  const q = useBatchQuery<ItemDetail>('invoice-batch-item', `${BASE}/items/${id}`);
+  const { api } = useSession();
+  const d = q.data;
+  const writable = branches.filter((b) => b.businessId === businessId && b.canCreate);
+  const [branchId, setBranchId] = useState(writable[0]?.id ?? '');
+  const [mode, setMode] = useState<'found' | 'create' | 'pick' | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [documentNo, setDocumentNo] = useState<string | null>(null);
+  const [documentDate, setDocumentDate] = useState<string | null>(null);
+  const [acceptSuggestions, setAcceptSuggestions] = useState(true);
+  const [fileError, setFileError] = useState<unknown>(null);
+  const confirm = useAccountMutation((a, body: object) => a.post<{ invoiceId: string }>(`${BASE}/items/${id}/confirm`, body), INVALIDATE);
+  const supplierOk = !!d?.supplier && d.supplier.isSupplier && !d.supplier.archived;
+  const partyMode = mode ?? (supplierOk ? 'found' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
+  const no = documentNo ?? d?.documentNo ?? '';
+  const day = documentDate ?? d?.documentDate ?? '';
+  const openFile = async () => {
+    setFileError(null);
+    try {
+      const f = await api.download(`${BASE}/items/${id}/file`, d?.fileName ?? 'belge');
+      saveBlob(f.blob, f.filename);
+    } catch (e) {
+      setFileError(e);
+    }
+  };
+  const ready = d?.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked);
+  return (
+    <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
+      <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : 'Belge'}</DialogTitle>
+      <DialogContent>
+        {q.isPending && <Loading />}
+        <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
+        {d && (
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Chip size="small" color={TONE[d.status]} label={d.statusLabel} />
+              {d.via && <Chip size="small" variant="outlined" label={d.via === 'XML' ? 'e-Fatura XML' : 'Belge okuyucu'} />}
+              {d.hasFile && (
+                <Button size="small" onClick={() => void openFile()}>
+                  Belgeyi indir
+                </Button>
+              )}
+              {d.invoiceId && (
+                <Button size="small" component={RouterLink} to={invoicePath(d.invoiceId)}>
+                  Faturayı aç
+                </Button>
+              )}
+            </Stack>
+            <ErrorAlert error={fileError} />
+            {d.duplicate && <Alert severity="warning">Olası mükerrer: {d.duplicate}</Alert>}
+            {d.totalGap !== null && Math.abs(d.totalGap) > 100 && (
+              <Alert severity="warning">
+                Belgedeki toplam {fmtMoney(d.expectedTotal ?? 0)}, okunan kalemlerin toplamı {fmtMoney(d.draftTotal ?? 0)}. Kalemleri belgeyle karşılaştırın.
+              </Alert>
+            )}
+            {d.warnings.map((w) => (
+              <Alert key={w} severity="info">
+                {w}
+              </Alert>
+            ))}
+            <Table size="small" aria-label="Okunan kalemler">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Kalem</TableCell>
+                  <TableCell align="right">Miktar</TableCell>
+                  <TableCell align="right">Birim fiyat</TableCell>
+                  <TableCell align="right">KDV</TableCell>
+                  {d.stockEnabled && <TableCell>Stok kartı</TableCell>}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {d.lines.map((l) => (
+                  <TableRow key={l.index}>
+                    <TableCell>{l.productName}</TableCell>
+                    <TableCell align="right">
+                      {l.quantity} {l.unit}
+                    </TableCell>
+                    <TableCell align="right">{fmtMoney(l.unitPrice)}</TableCell>
+                    <TableCell align="right">%{l.vatRate}</TableCell>
+                    {d.stockEnabled && (
+                      <TableCell>
+                        {l.match ? (
+                          <Typography variant="body2">{l.match.productName || 'Eşleşti'}</Typography>
+                        ) : l.suggestion ? (
+                          <Typography variant="body2" color="text.secondary">
+                            Öneri: {l.suggestion.productName}
+                          </Typography>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">
+                            Eşleşme yok
+                          </Typography>
+                        )}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {d.status === 'READ' && (
+              <Stack spacing={1.5}>
+                {writable.length === 0 ? (
+                  <Alert severity="warning">Bu işletmede fatura girebildiğiniz şube yok.</Alert>
+                ) : (
+                  <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />
+                )}
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                  <TextField size="small" label="Belge no" value={no} onChange={(e) => setDocumentNo(e.target.value)} inputProps={{ maxLength: 40 }} />
+                  <DayField label="Fatura tarihi" value={day} onChange={setDocumentDate} required />
+                </Stack>
+                <Box>
+                  <Typography variant="subtitle2">Tedarikçi</Typography>
+                  <RadioGroup value={partyMode} onChange={(e) => setMode(e.target.value as 'found' | 'create' | 'pick')}>
+                    {supplierOk && <FormControlLabel value="found" control={<Radio />} label={`${d.supplier!.name} (vergi numarasıyla bulundu)`} />}
+                    {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={`Yeni tedarikçi kartı aç: ${d.supplierName}${d.supplierTaxId ? ` (VKN ${d.supplierTaxId})` : ''}`} />}
+                    <FormControlLabel value="pick" control={<Radio />} label="Tedarikçi seç" />
+                  </RadioGroup>
+                  {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => setPicked(p?.id ?? null)} label="Tedarikçi" required />}
+                </Box>
+                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label="Önerilen stok kartlarını da kabul et" />}
+                <ErrorAlert error={confirm.error} />
+              </Stack>
+            )}
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Kapat</Button>
+        {d?.status === 'READ' && (
+          <Button
+            variant="contained"
+            disabled={!ready || confirm.isPending}
+            onClick={() =>
+              confirm.mutate(
+                {
+                  branchId,
+                  documentNo: no.trim() || null,
+                  documentDate: day,
+                  acceptSuggestions,
+                  ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'create' ? { createParty: true } : {}),
+                },
+                { onSuccess: onClose },
+              )
+            }
+          >
+            Onayla ve taslak fatura aç
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; branches: LedgerBranch[]; onClose(): void }) {
+  const writable = branches.filter((b) => b.businessId === batch.businessId && b.canCreate);
+  const [branchId, setBranchId] = useState(writable[0]?.id ?? '');
+  const [createParties, setCreateParties] = useState(true);
+  const [acceptSuggestions, setAcceptSuggestions] = useState(false);
+  const run = useAccountMutation((a, body: object) => a.post<ConfirmAllResult>(`${BASE}/${batch.id}/confirm-all`, body), INVALIDATE);
+  const res = run.data;
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="confirm-all-title">
+      <DialogTitle id="confirm-all-title">Uygun belgeleri onayla</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1.5} sx={{ mt: 1 }}>
+          {!res && (
+            <>
+              <Alert severity="info">
+                Onay bekleyen {batch.counts.READ} belgeden tedarikçisi vergi numarasıyla bulunan (ya da açılması seçilen) ve mükerrer görünmeyenler taslak alış faturası olur. Atlanan her belgenin nedeni listelenir.
+              </Alert>
+              {writable.length === 0 ? <Alert severity="warning">Bu işletmede fatura girebildiğiniz şube yok.</Alert> : <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />}
+              <FormControlLabel control={<Checkbox checked={createParties} onChange={(e) => setCreateParties(e.target.checked)} />} label="Kartı olmayan tedarikçi için kart aç" />
+              <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label="Önerilen stok kartlarını da kabul et" />
+            </>
+          )}
+          {res && (
+            <>
+              <Alert severity={res.confirmed.length ? 'success' : 'info'}>{res.confirmed.length} belge taslak faturaya aktarıldı.</Alert>
+              {res.skipped.length > 0 && (
+                <Table size="small" aria-label="Atlanan belgeler">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Belge</TableCell>
+                      <TableCell>Neden atlandı</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {res.skipped.map((s) => (
+                      <TableRow key={s.id}>
+                        <TableCell>{s.fileName}</TableCell>
+                        <TableCell>{s.reason}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </>
+          )}
+          <ErrorAlert error={run.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Kapat</Button>
+        {!res && (
+          <Button variant="contained" disabled={!branchId || run.isPending} onClick={() => run.mutate({ branchId, createParties, acceptSuggestions })}>
+            Onayla
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBranch[]; canWrite: boolean }) {
+  const q = useBatchQuery<BatchDetail>('invoice-batch', `${BASE}/${id}`, true);
+  const [open, setOpen] = useState<string | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const act = useAccountMutation((a, v: { path: string; body?: object }) => a.post(v.path, v.body ?? {}), INVALIDATE);
+  const b = q.data;
+  const move = (index: number, dir: -1 | 1) => {
+    if (!b) return;
+    const ids = b.items.map((i) => i.id);
+    const j = index + dir;
+    if (j < 0 || j >= ids.length) return;
+    [ids[index], ids[j]] = [ids[j], ids[index]];
+    act.mutate({ path: `${BASE}/${id}/order`, body: { itemIds: ids } });
+  };
+  const actions = (i: BatchItem, index: number) => (
+    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Button size="small" onClick={() => setOpen(i.id)}>
+        {i.status === 'READ' ? 'Eşleşmeleri onayla' : 'Aç'}
+      </Button>
+      {canWrite && (i.status === 'FAILED' || i.status === 'READ') && i.hasFile && (
+        <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/reread` })}>
+          Yeniden oku
+        </Button>
+      )}
+      {canWrite && (i.status === 'READ' || i.status === 'FAILED') && (
+        <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/dismiss`, body: { dismissed: true } })}>
+          Atla
+        </Button>
+      )}
+      {canWrite && i.status === 'DISMISSED' && (
+        <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/dismiss`, body: { dismissed: false } })}>
+          Geri al
+        </Button>
+      )}
+      {canWrite && b && b.items.length > 1 && (
+        <>
+          <IconButton size="small" aria-label={`${i.fileName} yukarı`} disabled={index === 0 || act.isPending} onClick={() => move(index, -1)}>
+            <ArrowUpwardIcon fontSize="small" />
+          </IconButton>
+          <IconButton size="small" aria-label={`${i.fileName} aşağı`} disabled={index === b.items.length - 1 || act.isPending} onClick={() => move(index, 1)}>
+            <ArrowDownwardIcon fontSize="small" />
+          </IconButton>
+        </>
+      )}
+    </Stack>
+  );
+  return (
+    <Box data-tour="muh-toplu-okuma-belgeler">
+      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error ?? act.error} onRetry={() => void q.refetch()} />
+      {b && (
+        <Stack spacing={1.5}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+            <Box sx={{ flex: 1 }}>
+              <Typography component="h2" sx={{ fontSize: 18, fontWeight: 600 }}>
+                {b.name}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {fmtDateTime(b.createdAt)} · {b.createdByName} · {b.counts.READ} onay bekliyor · {b.counts.CONFIRMED} aktarıldı · {b.counts.FAILED} okunamadı
+                {b.busy ? ` · ${b.counts.QUEUED + b.counts.READING} belge okunuyor…` : ''}
+              </Typography>
+            </Box>
+            {canWrite && b.counts.READ > 0 && (
+              <Button variant="contained" onClick={() => setConfirmAll(true)}>
+                Uygun olanları onayla
+              </Button>
+            )}
+          </Stack>
+          {b.items.some((i) => i.via === 'READER') && (
+            <Alert severity="info">Fotoğraf ve PDF belge okuyucuyla okunur; yapay zekâ okuyucusunda her okuma (yeniden okuma dahil) kredi harcar. e-Fatura XML'i kredisiz okunur.</Alert>
+          )}
+          <ResponsiveTable
+            label="Partideki belgeler"
+            rows={b.items}
+            rowKey={(i) => i.id}
+            card={(i, index) => ({
+              title: i.fileName,
+              subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
+              badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
+              amount: i.draftTotal !== null ? fmtMoney(i.draftTotal) : undefined,
+              fields: [{ label: 'Sıra', value: String(index + 1) }, (i.duplicate || i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: 'Uyarı', value: <Flags item={i} /> }],
+              actions: actions(i, index),
+              tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
+            })}
+          >
+            <Table size="small" aria-label="Partideki belgeler">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Sıra</TableCell>
+                  <TableCell>Dosya</TableCell>
+                  <TableCell>Durum</TableCell>
+                  <TableCell>Tedarikçi</TableCell>
+                  <TableCell>Belge</TableCell>
+                  <TableCell align="right">Okunan toplam</TableCell>
+                  <TableCell>Uyarı</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {b.items.map((i, index) => (
+                  <TableRow key={i.id}>
+                    <TableCell>{index + 1}</TableCell>
+                    <TableCell>{i.fileName}</TableCell>
+                    <TableCell>
+                      <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />
+                    </TableCell>
+                    <TableCell>{i.supplierName ?? '—'}</TableCell>
+                    <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
+                    <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal) : '—'}</TableCell>
+                    <TableCell>
+                      <Flags item={i} />
+                    </TableCell>
+                    <TableCell>{actions(i, index)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </ResponsiveTable>
+          {open && <ItemDialog key={open} id={open} branches={branches} businessId={b.businessId} onClose={() => setOpen(null)} />}
+          {confirmAll && <ConfirmAllDialog batch={b} branches={branches} onClose={() => setConfirmAll(false)} />}
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+export function InvoiceBatchPage() {
+  const scope = useLedgerBranches();
+  const { data: access } = useAccess();
+  const [params, setParams] = useSearchParams();
+  const fromUrl = params.get('businessId');
+  const businessId = fromUrl && scope.businesses.some((b) => b.id === fromUrl) ? fromUrl : scope.businessId;
+  const batchId = params.get('parti');
+  const canWrite = can(access, 'INVOICE_CREATE');
+  const list = useBatchQuery<{ items: BatchHead[] }>('invoice-batches', businessId ? `${BASE}${financeQs({ businessId })}` : null);
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const upload = useAccountMutation(async (api, files: File[]) => {
+    const form = new FormData();
+    for (const f of files) form.append('files', f);
+    return api.upload<BatchDetail>(`${BASE}${financeQs({ businessId })}`, form);
+  }, INVALIDATE);
+  return (
+    <>
+      <PageHeader
+        title="Toplu fatura okuma"
+        subtitle="Birden çok fatura fotoğrafını, PDF'i ya da e-Fatura XML'ini birlikte yükleyin; sırayla okunur, eşleşmeleri onayladığınız belge taslak alış faturası olur."
+        action={
+          <Stack data-tour="muh-toplu-okuma-yukle" direction="row" spacing={1} useFlexGap flexWrap="wrap">
+            <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.incoming}>
+              e-Belge
+            </Button>
+            {canWrite && businessId && (
+              <Button component="label" variant="contained" startIcon={<CloudUploadIcon />} disabled={upload.isPending}>
+                {upload.isPending ? 'Yükleniyor…' : 'Belgeleri yükle'}
+                <input
+                  type="file"
+                  hidden
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,application/pdf,.xml,application/xml,text/xml"
+                  aria-label="Fatura belgeleri"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    if (!files.length) return;
+                    upload.mutate(files.slice(0, 20), { onSuccess: (r) => setParam('parti', r.id) });
+                  }}
+                />
+              </Button>
+            )}
+          </Stack>
+        }
+      />
+      <Stack spacing={2}>
+        <BusinessSelect businesses={scope.businesses} value={businessId} onChange={(id) => setParam('businessId', id)} />
+        <ErrorAlert error={upload.error} />
+        {batchId ? (
+          <Box>
+            <Link component="button" type="button" underline="hover" variant="body2" onClick={() => setParam('parti', '')} sx={{ mb: 1 }}>
+              ← Partiler
+            </Link>
+            <BatchView key={batchId} id={batchId} branches={scope.branches} canWrite={canWrite} />
+          </Box>
+        ) : (
+          <Box data-tour="muh-toplu-okuma-partiler">
+            <ResponsiveTable
+              label="Okuma partileri"
+              rows={list.data?.items ?? []}
+              rowKey={(b) => b.id}
+              loading={list.isPending && !!businessId}
+              error={list.error}
+              onRetry={() => void list.refetch()}
+              empty={<EmptyState title="Henüz parti yok" text="Bir seferde en çok 20 belge yükleyin; okunan belgeler burada parti parti listelenir." />}
+              card={(b) => ({
+                title: b.name,
+                subtitle: `${fmtDateTime(b.createdAt)} · ${b.createdByName}`,
+                fields: [
+                  { label: 'Belge', value: String(b.total) },
+                  { label: 'Onay bekleyen', value: String(b.counts.READ) },
+                  { label: 'Aktarılan', value: String(b.counts.CONFIRMED) },
+                  { label: 'Okunamayan', value: String(b.counts.FAILED) },
+                ],
+                onOpen: () => setParam('parti', b.id),
+              })}
+            >
+              <Table size="small" aria-label="Okuma partileri">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Parti</TableCell>
+                    <TableCell>Yükleyen</TableCell>
+                    <TableCell align="right">Belge</TableCell>
+                    <TableCell align="right">Onay bekleyen</TableCell>
+                    <TableCell align="right">Aktarılan</TableCell>
+                    <TableCell align="right">Okunamayan</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {(list.data?.items ?? []).map((b) => (
+                    <TableRow key={b.id} hover sx={{ cursor: 'pointer' }} onClick={() => setParam('parti', b.id)}>
+                      <TableCell>
+                        <Link component="button" type="button" underline="hover" onClick={() => setParam('parti', b.id)}>
+                          {b.name}
+                        </Link>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {fmtDateTime(b.createdAt)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>{b.createdByName}</TableCell>
+                      <TableCell align="right">{b.total}</TableCell>
+                      <TableCell align="right">{b.counts.READ}</TableCell>
+                      <TableCell align="right">{b.counts.CONFIRMED}</TableCell>
+                      <TableCell align="right">{b.counts.FAILED}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ResponsiveTable>
+          </Box>
+        )}
+      </Stack>
+    </>
+  );
+}
