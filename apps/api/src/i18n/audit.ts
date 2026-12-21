@@ -149,7 +149,21 @@ export function scanFile(file: string, base = SRC_DIR): SourceScan {
     res.dynamic.push(hit(node, node.getText(src).slice(0, 80)));
   };
 
+  // Doğrulama süsleyicisindeki ileti: @IsIn([...], { message: '…' })
+  const decoratorMessages = (node: ts.Node) => {
+    if (ts.isPropertyAssignment(node) && node.name.getText(src) === 'message') {
+      const lit = literalText(node.initializer);
+      if (lit !== null && !looksLikeCode(lit)) res.keys.push(hit(node.initializer, lit));
+      else if (ts.isTemplateExpression(node.initializer)) res.untemplated.push(hit(node.initializer, node.initializer.getText(src)));
+    }
+    ts.forEachChild(node, decoratorMessages);
+  };
+
   const visit = (node: ts.Node) => {
+    if (ts.isDecorator(node)) {
+      decoratorMessages(node);
+      return;
+    }
     if (ts.isNewExpression(node)) {
       const name = calleeName(node.expression);
       if (name && /Exception$/.test(name) && node.arguments?.length) message(node.arguments[0]);
