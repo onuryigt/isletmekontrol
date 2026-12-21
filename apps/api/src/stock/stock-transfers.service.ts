@@ -20,6 +20,7 @@ import { Prisma, type StockTransfer } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { priceDeviations } from '../finance/controls/controls.service';
 import { computeInvoice, LineInput } from '../finance/ledger';
 import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn } from '../reports/csv';
@@ -570,6 +571,17 @@ export class StockTransfersService {
     const sales = await make('SALES', t.sourceBusinessId, t.sourceBranchId, t.targetBranchId, 'source');
     const dispatch = await make('DISPATCH', t.sourceBusinessId, t.sourceBranchId, t.targetBranchId, 'source');
     const purchase = await make('PURCHASE', t.targetBusinessId, t.targetBranchId, t.sourceBranchId, 'target');
+    // u-muhasebe A8 (t-onarim): hedefteki alış faturası onay penceresinden geçmez ve fiyatı iç
+    // transfer fiyatıdır; sapma kuralı burada onayı durdurmaz, eşiği aşan kalemler denetim kaydına düşer.
+    const deviations = await priceDeviations(tx, purchase);
+    if (deviations.items.length) {
+      await audit(tx, access, {
+        action: 'ledger.invoice_price_deviation_recorded',
+        entityType: 'INVOICE',
+        entityId: purchase,
+        meta: { documentNo: t.documentNo, source: 'STOCK_TRANSFER', threshold: deviations.threshold, lines: deviations.items.map((d) => ({ product: d.productName, changePct: d.changePct })) },
+      });
+    }
     await tx.stockTransfer.update({ where: { id }, data: { invoiced: true } });
     await audit(tx, access, { action: 'stock.transfer_invoiced', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, grandTotal: calc.grandTotal, invoices: [sales, dispatch, purchase] } });
   }
