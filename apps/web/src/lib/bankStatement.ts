@@ -9,6 +9,7 @@
  * − çıkış) ya da ayrı Borç / Alacak sütunlarında olabilir: borç çıkıştır.
  */
 import { type Cell, decodeText, guessDecimal, MAX_FILE_BYTES, parseCsv, readXlsx, SheetError, type Table } from './sheet';
+import { looksLikeMt940, mt940ToTable } from './mt940';
 import type { StatementRowInput } from './treasury';
 
 export type StatementField =
@@ -94,8 +95,19 @@ export async function readStatementFile(file: FileLike): Promise<Table> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (file.name.toLowerCase().endsWith('.xls') && !isZip) throw new SheetError('Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel’de .xlsx ya da CSV olarak kaydedip yükleyin.');
-  const table = isZip ? (await readXlsx(bytes)).table : parseCsv(decodeText(bytes));
-  return squareTable(table);
+  if (!isZip) {
+    // s-finans: MT940 (SWIFT) metin ekstresi; .sta, .940, .mt940 ya da .txt uzantılı olabilir.
+    const text = decodeText(bytes);
+    if (looksLikeMt940(text)) {
+      try {
+        return squareTable(mt940ToTable(text));
+      } catch (e) {
+        throw new SheetError(e instanceof Error ? e.message : 'MT940 dosyası okunamadı.');
+      }
+    }
+    return squareTable(parseCsv(text));
+  }
+  return squareTable((await readXlsx(bytes)).table);
 }
 
 // ---------------------------------------------------------------------------

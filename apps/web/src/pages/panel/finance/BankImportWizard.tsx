@@ -156,7 +156,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
         {step === 0 && (
           <Stack spacing={2}>
             <Typography>
-              Bankanızın internet şubesinden indirdiğiniz hesap hareketleri dosyasını seçin (Excel .xlsx ya da CSV). Dosya bilgisayarınızda okunur; yalnız işlem satırları
+              Bankanızın internet şubesinden indirdiğiniz hesap hareketleri dosyasını seçin (Excel .xlsx, CSV ya da MT940 .sta/.940/.txt). Dosya bilgisayarınızda okunur; yalnız işlem satırları
               gönderilir.
             </Typography>
             <Typography variant="body2" color="text.secondary">
@@ -171,7 +171,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
                 ref={input}
                 type="file"
                 hidden
-                accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".xlsx,.csv,.txt,.sta,.940,.mt940,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 aria-label="Ekstre dosyası"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
