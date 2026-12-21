@@ -67,12 +67,14 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { useNarrow } from './common';
 import { VersionReachCard } from './VersionReachCard';
+import { t, currentLocale } from '../../../i18n';
+import { mark, richText } from './richText';
 
 export function PosPriceVersionDetail() {
   const { id } = useParams<{ id: string }>();
   const q = usePriceVersion(id);
   if (q.isError) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
-  if (!q.data) return <Loading label="Versiyon yükleniyor" />;
+  if (!q.data) return <Loading label={t('Versiyon yükleniyor')} />;
   return <Detail data={q.data} />;
 }
 
@@ -102,7 +104,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
   return (
     <>
       <Button component={RouterLink} to={PRICE_VERSIONS_PATH} startIcon={<ArrowBackIcon />} size="small" sx={{ mb: 1 }}>
-        Fiyat versiyonları
+        {t('Fiyat versiyonları')}
       </Button>
       <PageHeader
         title={versionTitle(v)}
@@ -112,16 +114,16 @@ function Detail({ data }: { data: PriceVersionDetail }) {
             {draft && (
               <>
                 <Button variant="contained" onClick={() => setPublish(true)} disabled={!data.items.length || busy}>
-                  Yayınla
+                  {t('Yayınla')}
                 </Button>
                 <Button color="error" onClick={() => setConfirm('discard')} disabled={busy}>
-                  Taslağı at
+                  {t('Taslağı at')}
                 </Button>
               </>
             )}
             {v.status === 'SCHEDULED' && (
               <Button variant="outlined" onClick={() => setConfirm('unschedule')} disabled={busy}>
-                Zamanlamayı kaldır
+                {t('Zamanlamayı kaldır')}
               </Button>
             )}
           </Stack>
@@ -129,7 +131,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       />
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
         <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={VERSION_STATUS_LABEL[v.status]} />
-        <Typography sx={{ fontSize: 13, color: ds.ink3 }}>{data.items.length} kalem</Typography>
+        <Typography sx={{ fontSize: 13, color: ds.ink3 }}>{t('{n} kalem', { n: data.items.length })}</Typography>
       </Stack>
       {v.failure && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -139,19 +141,19 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       {v.status === 'PUBLISHED' && <VersionReachCard versionId={v.id} />}
       {draft && !data.enabled && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Fiyat versiyonu ayarı kapalı: yeni fiyatlar bu taslağa kendiliğinden düşmez. Buradan kalem ekleyip yayınlayabilirsiniz.
+          {t('Fiyat versiyonu ayarı kapalı: yeni fiyatlar bu taslağa kendiliğinden düşmez. Buradan kalem ekleyip yayınlayabilirsiniz.')}
         </Alert>
       )}
       {draft && <LineForm key={editing ? `${editing.itemId}:${editing.branchId}:${editing.channel ?? ''}` : 'new'} detail={data} initial={editing} onDone={() => setEditing(null)} />}
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1 }} alignItems={{ sm: 'center' }}>
-        <TextField size="small" label="Kalem ara" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ürün, kod, kategori, şube" sx={{ minWidth: { sm: 260 } }} />
+        <TextField size="small" label={t('Kalem ara')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Ürün, kod, kategori, şube')} sx={{ minWidth: { sm: 260 } }} />
       </Stack>
       {(scopes.length > 0 || data.items.some((l) => !l.branchId)) && (
-        <Tabs value={scope} onChange={(_, s: LineScope) => setScope(s)} variant="scrollable" allowScrollButtonsMobile aria-label="Kapsam" sx={{ mb: 1 }}>
-          <Tab value="all" label={`Tümü (${data.items.length})`} />
-          <Tab value="base" label={`Merkez fiyatı (${data.items.filter((l) => !l.branchId).length})`} />
-          {data.items.some((l) => l.channel) && <Tab value="channel" label={`Kanal fiyatları (${data.items.filter((l) => l.channel).length})`} />}
+        <Tabs value={scope} onChange={(_, s: LineScope) => setScope(s)} variant="scrollable" allowScrollButtonsMobile aria-label={t('Kapsam')} sx={{ mb: 1 }}>
+          <Tab value="all" label={t('Tümü ({n})', { n: data.items.length })} />
+          <Tab value="base" label={t('Merkez fiyatı ({n})', { n: data.items.filter((l) => !l.branchId).length })} />
+          {data.items.some((l) => l.channel) && <Tab value="channel" label={t('Kanal fiyatları ({n})', { n: data.items.filter((l) => l.channel).length })} />}
           {scopes.map((b) => (
             <Tab key={b.id} value={b.id} label={`${b.name} (${data.items.filter((l) => l.branchId === b.id).length})`} />
           ))}
@@ -159,13 +161,13 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       )}
       <ErrorAlert error={remove.error} />
       {data.items.length === 0 ? (
-        <EmptyState icon={<PlaylistAddOutlinedIcon />} title="Bu versiyonda kalem yok" text={draft ? 'Yukarıdan ürün seçip yeni fiyatını girin. Ayar açıksa panelde girilen fiyatlar da buraya eklenir.' : undefined} />
+        <EmptyState icon={<PlaylistAddOutlinedIcon />} title={t('Bu versiyonda kalem yok')} text={draft ? t('Yukarıdan ürün seçip yeni fiyatını girin. Ayar açıksa panelde girilen fiyatlar da buraya eklenir.') : undefined} />
       ) : lines.length === 0 ? (
-        <EmptyState title="Aramaya uyan kalem yok" text="Aramayı ya da kapsam sekmesini değiştirin." />
+        <EmptyState title={t('Aramaya uyan kalem yok')} text={t('Aramayı ya da kapsam sekmesini değiştirin.')} />
       ) : (
         <Card variant="outlined">
           {narrow ? (
-            <Stack component="ul" aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }} divider={<Box sx={{ borderTop: `1px solid ${ds.line}` }} />}>
+            <Stack component="ul" aria-label={t('Kalemler')} sx={{ listStyle: 'none', m: 0, p: 0 }} divider={<Box sx={{ borderTop: `1px solid ${ds.line}` }} />}>
               {lines.map((l) => (
                 <Stack key={l.id} component="li" direction="row" spacing={1} alignItems="center" sx={{ p: 1.5 }}>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -182,18 +184,18 @@ function Detail({ data }: { data: PriceVersionDetail }) {
               ))}
             </Stack>
           ) : (
-            <Table aria-label="Kalemler" size="small">
+            <Table aria-label={t('Kalemler')} size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell>Ürün</TableCell>
-                  <TableCell>Kapsam</TableCell>
-                  <TableCell align="right">{draft ? 'Şu an' : 'Önceki'}</TableCell>
-                  <TableCell align="right">Yeni</TableCell>
-                  <TableCell align="right">Değişim</TableCell>
+                  <TableCell>{t('Ürün')}</TableCell>
+                  <TableCell>{t('Kapsam')}</TableCell>
+                  <TableCell align="right">{draft ? t('Şu an') : t('Önceki')}</TableCell>
+                  <TableCell align="right">{t('Yeni')}</TableCell>
+                  <TableCell align="right">{t('Değişim')}</TableCell>
                   {draft && (
                     <TableCell align="right">
                       <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-                        İşlem
+                        {t('İşlem')}
                       </Box>
                     </TableCell>
                   )}
@@ -205,7 +207,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
                     <TableCell>
                       <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{l.name}</Typography>
                       {(l.category || l.archived) && (
-                        <Typography sx={{ fontSize: 12, color: l.archived ? 'error.main' : ds.ink3 }}>{l.archived ? 'Arşivde: yayından önce silin' : l.category}</Typography>
+                        <Typography sx={{ fontSize: 12, color: l.archived ? 'error.main' : ds.ink3 }}>{l.archived ? t('Arşivde: yayından önce silin') : l.category}</Typography>
                       )}
                     </TableCell>
                     <TableCell>{scopeText(l)}</TableCell>
@@ -234,9 +236,9 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       {publish && <PublishDialog detail={data} onClose={() => setPublish(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Kalemi sil"
-        text={removing ? `${removing.name} (${scopeText(removing)}) bu taslaktan çıkarılsın mı? Fiyatı değişmez.` : ''}
-        confirmLabel="Sil"
+        title={t('Kalemi sil')}
+        text={removing ? t('{name} ({scopeText}) bu taslaktan çıkarılsın mı? Fiyatı değişmez.', { name: removing.name, scopeText: scopeText(removing) }) : ''}
+        confirmLabel={t('Sil')}
         busy={remove.isPending}
         error={remove.error}
         onClose={() => {
@@ -247,9 +249,9 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       />
       <ConfirmDialog
         open={confirm === 'discard'}
-        title="Taslağı at"
-        text={`${versionTitle(v)} atılsın mı? Kalemler uygulanmaz; versiyon "Atıldı" olarak listede kalır.`}
-        confirmLabel="Taslağı at"
+        title={t('Taslağı at')}
+        text={t('{versionTitle} atılsın mı? Kalemler uygulanmaz; versiyon "Atıldı" olarak listede kalır.', { versionTitle: versionTitle(v) })}
+        confirmLabel={t('Taslağı at')}
         busy={discard.isPending}
         error={discard.error}
         onClose={() => {
@@ -260,9 +262,9 @@ function Detail({ data }: { data: PriceVersionDetail }) {
       />
       <ConfirmDialog
         open={confirm === 'unschedule'}
-        title="Zamanlamayı kaldır"
-        text={`${versionTitle(v)} ${v.effectiveAt ? fmtDateTime(v.effectiveAt) : ''} için bekleyen fiyatlar iptal edilsin mi? Versiyon taslağa döner, düzenleyip yeniden yayınlayabilirsiniz.`}
-        confirmLabel="Zamanlamayı kaldır"
+        title={t('Zamanlamayı kaldır')}
+        text={t('{surum} {tarih} için bekleyen fiyatlar iptal edilsin mi? Versiyon taslağa döner, düzenleyip yeniden yayınlayabilirsiniz.', { surum: versionTitle(v), tarih: v.effectiveAt ? fmtDateTime(v.effectiveAt) : '' })}
+        confirmLabel={t('Zamanlamayı kaldır')}
         busy={unschedule.isPending}
         error={unschedule.error}
         onClose={() => {
@@ -277,13 +279,13 @@ function Detail({ data }: { data: PriceVersionDetail }) {
 
 function subtitle(d: PriceVersionDetail): string {
   const v = d.version;
-  if (v.status === 'SCHEDULED' && v.effectiveAt) return `${fmtDateTime(v.effectiveAt)} anında bütün şubelerde birlikte uygulanacak.`;
-  if ((v.status === 'PUBLISHED' || v.status === 'FAILED') && v.publishedAt) return `${fmtDateTime(v.publishedAt)} yayınlandı${v.publishedByName ? ` · ${v.publishedByName}` : ''}.`;
-  if (v.status === 'DISCARDED') return 'Bu taslak atıldı; kalemleri uygulanmadı.';
-  return 'Taslak: kalemler yayınlanana kadar fiyatları değiştirmez.';
+  if (v.status === 'SCHEDULED' && v.effectiveAt) return t('{tarih} anında bütün şubelerde birlikte uygulanacak.', { tarih: fmtDateTime(v.effectiveAt) });
+  if ((v.status === 'PUBLISHED' || v.status === 'FAILED') && v.publishedAt) return (v.publishedByName ? t('{tarih} yayınlandı · {kisi}.', { tarih: fmtDateTime(v.publishedAt), kisi: v.publishedByName }) : t('{tarih} yayınlandı.', { tarih: fmtDateTime(v.publishedAt) }));
+  if (v.status === 'DISCARDED') return t('Bu taslak atıldı; kalemleri uygulanmadı.');
+  return t('Taslak: kalemler yayınlanana kadar fiyatları değiştirmez.');
 }
 
-const scopeText = (l: PriceVersionLine) => `${lineScopeText(l)}${l.inherited ? (l.channel ? ' (şu an şube fiyatı)' : ' (şu an merkez fiyatı)') : ''}`;
+const scopeText = (l: PriceVersionLine) => `${lineScopeText(l)}${l.inherited ? (l.channel ? t(' (şu an şube fiyatı)') : t(' (şu an merkez fiyatı)')) : ''}`;
 
 type LineDraft = { itemId: string; branchId: string | null; channel: string | null; price: number };
 /** Taslakta şu anki fiyat; yayınlanmış/zamanlanmışta yayın anındaki fiyat. */
@@ -295,7 +297,7 @@ function Pct({ l, status }: { l: PriceVersionLine; status: string }) {
   const big = pct === null ? l.newPrice > 0 : Math.abs(pct) >= 20;
   return (
     <Box component="span" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', color: big ? 'warning.dark' : 'text.secondary', fontWeight: big ? 600 : 400 }}>
-      {before === l.newPrice ? 'aynı' : pctText(pct)}
+      {before === l.newPrice ? t('aynı') : pctText(pct)}
     </Box>
   );
 }
@@ -303,10 +305,10 @@ function Pct({ l, status }: { l: PriceVersionLine; status: string }) {
 function LineActions({ l, onEdit, onRemove }: { l: PriceVersionLine; onEdit(): void; onRemove(): void }) {
   return (
     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-      <IconButton aria-label={`${l.name} (${scopeText(l)}): fiyatı düzenle`} onClick={onEdit} disabled={l.archived}>
+      <IconButton aria-label={t('{name} ({scopeText}): fiyatı düzenle', { name: l.name, scopeText: scopeText(l) })} onClick={onEdit} disabled={l.archived}>
         <EditOutlinedIcon />
       </IconButton>
-      <IconButton aria-label={`${l.name} (${scopeText(l)}): kalemi sil`} onClick={onRemove}>
+      <IconButton aria-label={t('{name} ({scopeText}): kalemi sil', { name: l.name, scopeText: scopeText(l) })} onClick={onRemove}>
         <DeleteOutlineIcon />
       </IconButton>
     </Stack>
@@ -332,13 +334,13 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
   const deliveryPrice = item && branchId && channel === 'DELIVERY' ? (item.deliveryPrices?.find((p) => p.branchId === branchId)?.price ?? null) : null;
   const current = deliveryPrice ?? branchPrice;
   const hint =
-    current === null ? ' ' : channel && branchId ? (deliveryPrice !== null ? `Şu an ${fmtMoney(current)} (kanal fiyatı)` : `Kanal fiyatı yok; şu an şube fiyatı ${fmtMoney(current)}`) : `Şu an ${fmtMoney(current)}`;
+    current === null ? ' ' : channel && branchId ? (deliveryPrice !== null ? t('Şu an {tutar} (kanal fiyatı)', { tutar: fmtMoney(current) }) : t('Kanal fiyatı yok; şu an şube fiyatı {tutar}', { tutar: fmtMoney(current) })) : t('Şu an {tutar}', { tutar: fmtMoney(current) });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const k = kurusOf(price);
-    if (!itemId) return setProblem('Ürün seçin.');
-    if (k === null) return setProblem('Geçerli bir fiyat girin. Örnek: 45,50');
+    if (!itemId) return setProblem(t('Ürün seçin.'));
+    if (k === null) return setProblem(t('Geçerli bir fiyat girin. Örnek: 45,50'));
     const p = lineInputProblem({ branchId: branchId || null, channel: channel || null, price: k });
     if (p) return setProblem(p);
     setProblem(null);
@@ -346,7 +348,7 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
       { itemId, branchId: branchId || null, channel: channel || null, price: k },
       {
         onSuccess: (r) => {
-          setProblem(r.removed ? 'Yeni fiyat şu anki fiyatla aynı olduğu için kalem kaldırıldı.' : null);
+          setProblem(r.removed ? t('Yeni fiyat şu anki fiyatla aynı olduğu için kalem kaldırıldı.') : null);
           setPrice('');
           if (initial) onDone();
           else setItemId(null);
@@ -356,9 +358,9 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
   };
 
   return (
-    <Card variant="outlined" component="form" onSubmit={submit} aria-label={initial ? 'Kalemi düzenle' : 'Kalem ekle'} sx={{ p: 2, mb: 2 }}>
+    <Card variant="outlined" component="form" onSubmit={submit} aria-label={initial ? t('Kalemi düzenle') : t('Kalem ekle')} sx={{ p: 2, mb: 2 }}>
       <Typography component="h2" sx={{ fontWeight: 600, mb: 1.5 }}>
-        {initial ? 'Kalemi düzenle' : 'Kalem ekle'}
+        {initial ? t('Kalemi düzenle') : 'Kalem ekle'}
       </Typography>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
         <Autocomplete
@@ -369,15 +371,15 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
           onChange={(_, it) => setItemId(it?.id ?? null)}
           getOptionLabel={(o) => (o.code ? `${o.name} (${o.code})` : o.name)}
           isOptionEqualToValue={(a, b) => a.id === b.id}
-          noOptionsText="Ürün bulunamadı"
-          loadingText="Ürünler yükleniyor"
+          noOptionsText={t('Ürün bulunamadı')}
+          loadingText={t('Ürünler yükleniyor')}
           sx={{ flex: 2, minWidth: 0 }}
-          renderInput={(p) => <TextField {...p} size="small" label="Ürün" />}
+          renderInput={(p) => <TextField {...p} size="small" label={t('Ürün')} />}
         />
         <TextField
           select
           size="small"
-          label="Kapsam"
+          label={t('Kapsam')}
           value={branchId}
           disabled={!!initial}
           onChange={(e) => {
@@ -386,7 +388,7 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
           }}
           sx={{ flex: 1, minWidth: 0 }}
         >
-          <MenuItem value="">Merkez fiyatı (bütün şubeler)</MenuItem>
+          <MenuItem value="">{t('Merkez fiyatı (bütün şubeler)')}</MenuItem>
           {detail.branches.map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.name}
@@ -396,23 +398,23 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
         <TextField
           select
           size="small"
-          label="Fiyat türü"
+          label={t('Fiyat türü')}
           value={channel}
           disabled={!!initial || !branchId}
           onChange={(e) => setChannel(e.target.value)}
-          helperText={!branchId ? 'Kanal fiyatı için şube seçin' : ' '}
+          helperText={!branchId ? t('Kanal fiyatı için şube seçin') : ' '}
           sx={{ flex: 1, minWidth: 0 }}
         >
-          <MenuItem value="">Ürün fiyatı</MenuItem>
+          <MenuItem value="">{t('Ürün fiyatı')}</MenuItem>
           {PRICE_CHANNELS.map((c) => (
             <MenuItem key={c} value={c}>
-              Kanal: {channelLabel(c)}
+              {t('Kanal: {kanal}', { kanal: channelLabel(c) })}
             </MenuItem>
           ))}
         </TextField>
         <TextField
           size="small"
-          label="Yeni fiyat (₺)"
+          label={t('Yeni fiyat (₺)')}
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           helperText={hint}
@@ -425,7 +427,7 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
           </Button>
           {initial && (
             <Button onClick={onDone} sx={{ minHeight: 40 }}>
-              Vazgeç
+              {t('Vazgeç')}
             </Button>
           )}
         </Stack>
@@ -464,32 +466,32 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
   const total = impact.data?.total;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pv-publish-title">
-      <DialogTitle id="pv-publish-title">{versionTitle(v)} yayınla</DialogTitle>
+      <DialogTitle id="pv-publish-title">{t('{surum} yayınla', { surum: versionTitle(v) })}</DialogTitle>
       <DialogContent>
-        <RadioGroup value={mode} onChange={(e) => setMode(e.target.value as 'now' | 'later')} aria-label="Yayın zamanı">
-          <FormControlLabel value="now" control={<Radio />} label="Hemen yayınla" />
-          <FormControlLabel value="later" control={<Radio />} label="Zamanla" />
+        <RadioGroup value={mode} onChange={(e) => setMode(e.target.value as 'now' | 'later')} aria-label={t('Yayın zamanı')}>
+          <FormControlLabel value="now" control={<Radio />} label={t('Hemen yayınla')} />
+          <FormControlLabel value="later" control={<Radio />} label={t('Zamanla')} />
         </RadioGroup>
         {mode === 'later' && (
           <TextField
             type="datetime-local"
             size="small"
-            label="Yayın zamanı"
+            label={t('Yayın zamanı')}
             value={when}
             onChange={(e) => setWhen(e.target.value)}
             slotProps={{ inputLabel: { shrink: true } }}
-            helperText={`En çok ${detail.maxScheduleDays} gün sonrası. Zamanı gelince bütün kalemler birlikte uygulanır.`}
+            helperText={t('En çok {maxScheduleDays} gün sonrası. Zamanı gelince bütün kalemler birlikte uygulanır.', { maxScheduleDays: detail.maxScheduleDays })}
             sx={{ mt: 1, mb: 1 }}
           />
         )}
         <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ mt: 2, mb: 1 }}>
           <Typography component="h3" sx={{ fontWeight: 600 }}>
-            Etki analizi
+            {t('Etki analizi')}
           </Typography>
-          <TextField select size="small" label="Satış dönemi" value={days} onChange={(e) => setDays(Number(e.target.value))} sx={{ minWidth: 130 }}>
+          <TextField select size="small" label={t('Satış dönemi')} value={days} onChange={(e) => setDays(Number(e.target.value))} sx={{ minWidth: 130 }}>
             {DAY_CHOICES.map((d) => (
               <MenuItem key={d} value={d}>
-                Son {d} gün
+                {t('Son {n} gün', { n: d })}
               </MenuItem>
             ))}
           </TextField>
@@ -497,19 +499,22 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
         {impact.isError ? (
           <ErrorAlert error={impact.error} onRetry={() => impact.refetch()} />
         ) : !impact.data || !total ? (
-          <Loading label="Etki hesaplanıyor" rows={2} />
+          <Loading label={t('Etki hesaplanıyor')} rows={2} />
         ) : (
           <Box aria-live="polite">
             <Typography sx={{ fontSize: 14 }}>
-              Son {impact.data.days} günün satışı ({total.quantity.toLocaleString('tr-TR')} adet) yeni fiyatlarla satılsaydı ciro{' '}
-              <b>{fmtMoney(total.before)}</b> yerine <b>{fmtMoney(total.after)}</b> olurdu:{' '}
-              <Box component="b" sx={{ color: total.impact < 0 ? 'error.main' : total.impact > 0 ? 'success.dark' : 'inherit' }}>
-                {total.impact > 0 ? '+' : ''}
-                {fmtMoney(total.impact)}
-              </Box>{' '}
-              ({pctText(total.changePct)}).
+              {richText(t('Son {gun} günün satışı ({adet} adet) yeni fiyatlarla satılsaydı ciro {once} yerine {sonra} olurdu: {etki} ({oran}).', { gun: impact.data.days, adet: total.quantity.toLocaleString(currentLocale()), once: mark('once'), sonra: mark('sonra'), etki: mark('etki'), oran: pctText(total.changePct) }), {
+                once: <b>{fmtMoney(total.before)}</b>,
+                sonra: <b>{fmtMoney(total.after)}</b>,
+                etki: (
+                  <Box component="b" sx={{ color: total.impact < 0 ? 'error.main' : total.impact > 0 ? 'success.dark' : 'inherit' }}>
+                    {total.impact > 0 ? '+' : ''}
+                    {fmtMoney(total.impact)}
+                  </Box>
+                ),
+              })}
             </Typography>
-            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>Tahmindir; satış adedinin fiyatla değişmediği varsayılır.</Typography>
+            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>{t('Tahmindir; satış adedinin fiyatla değişmediği varsayılır.')}</Typography>
             {impact.data.warnings.length > 0 && (
               <Stack spacing={1} sx={{ mt: 1.5 }}>
                 {impact.data.warnings.map((w) => (
@@ -529,9 +534,9 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
         <ErrorAlert error={publish.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={publish.isPending}>
-          {mode === 'now' ? 'Şimdi yayınla' : 'Zamanla'}
+          {mode === 'now' ? t('Şimdi yayınla') : 'Zamanla'}
         </Button>
       </DialogActions>
     </Dialog>

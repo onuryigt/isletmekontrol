@@ -49,6 +49,8 @@ import { NO_REASON, STOCK_OUT_REASON_CHOICES, stockOutReasonLabel, type StockOut
 import { searchKey } from '../../pos/ui';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { categoryPath } from '../../../lib/menuTree';
+import { t as translate } from '../../../i18n';
+import { mark, richText } from './richText';
 
 export interface BranchStockOut {
   id: string;
@@ -138,16 +140,16 @@ export function PosStockOutsPage() {
 
   return (
     <>
-      <PageHeader title="Tükenen ürünler" subtitle="Ürün ve seçenekleri satışa kapatın ya da açın; bütün terminallere hemen yansır. Kapatma sebebi malzeme ve tedarik sorunlarını görünür kılar." />
+      <PageHeader title={translate('Tükenen ürünler')} subtitle={translate('Ürün ve seçenekleri satışa kapatın ya da açın; bütün terminallere hemen yansır. Kapatma sebebi malzeme ve tedarik sorunlarını görünür kılar.')} />
       {!branch ? (
         <NoUnits />
       ) : (
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }}>
             {multiBranch && (
-              <ToggleButtonGroup data-tour="menu-tukenen-gorunum" size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label="Görünüm">
-                <ToggleButton value="branch">Şube</ToggleButton>
-                <ToggleButton value="all">Bütün şubeler</ToggleButton>
+              <ToggleButtonGroup data-tour="menu-tukenen-gorunum" size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label={translate('Görünüm')}>
+                <ToggleButton value="branch">{translate('Şube')}</ToggleButton>
+                <ToggleButton value="all">{translate('Bütün şubeler')}</ToggleButton>
               </ToggleButtonGroup>
             )}
             {view === 'branch' && <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />}
@@ -172,7 +174,7 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
 
   const sections = useMemo(() => (!data ? [] : tab === 'ITEM' ? itemSections(data, query, onlyOut) : optionSections(data, query, onlyOut)), [data, tab, query, onlyOut]);
   if (board.isError) return <ErrorAlert error={board.error} />;
-  if (!data) return <Loading label="Liste yükleniyor" />;
+  if (!data) return <Loading label={translate('Liste yükleniyor')} />;
   const zone = data.branch.timezone;
   const itemOut = data.marks.filter((m) => m.kind === 'ITEM').length;
   const optionOut = data.marks.filter((m) => m.kind === 'OPTION').length;
@@ -194,32 +196,34 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
 
   return (
     <>
-      <Tabs data-tour="menu-tukenen-tur" value={tab} onChange={(_, v) => setTab(v)} aria-label="Tür" sx={{ mb: 1.5 }}>
-        <Tab value="ITEM" label={`Ürünler${itemOut ? ` (${itemOut} kapalı)` : ''}`} />
-        <Tab value="OPTION" label={`Seçenekler${optionOut ? ` (${optionOut} kapalı)` : ''}`} />
+      <Tabs data-tour="menu-tukenen-tur" value={tab} onChange={(_, v) => setTab(v)} aria-label={translate('Tür')} sx={{ mb: 1.5 }}>
+        <Tab value="ITEM" label={(itemOut ? translate('Ürünler ({n} kapalı)', { n: itemOut }) : translate('Ürünler'))} />
+        <Tab value="OPTION" label={(optionOut ? translate('Seçenekler ({n} kapalı)', { n: optionOut }) : translate('Seçenekler'))} />
       </Tabs>
       <Stack data-tour="menu-tukenen-ara" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ mb: 2 }}>
         <TextField
           size="small"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={tab === 'ITEM' ? 'Ürün ara' : 'Seçenek ya da grup ara'}
+          placeholder={tab === 'ITEM' ? translate('Ürün ara') : translate('Seçenek ya da grup ara')}
           sx={{ flex: 1, maxWidth: { sm: 360 } }}
-          slotProps={{ htmlInput: { 'aria-label': tab === 'ITEM' ? 'Ürün ara' : 'Seçenek ara' }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+          slotProps={{ htmlInput: { 'aria-label': tab === 'ITEM' ? translate('Ürün ara') : translate('Seçenek ara') }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
         />
-        <FormControlLabel control={<Switch checked={onlyOut} onChange={(e) => setOnlyOut(e.target.checked)} />} label="Yalnız satışa kapalılar" />
+        <FormControlLabel control={<Switch checked={onlyOut} onChange={(e) => setOnlyOut(e.target.checked)} />} label={translate('Yalnız satışa kapalılar')} />
       </Stack>
       {catalogEmpty ? (
         <EmptyState
           icon={<RemoveShoppingCartOutlinedIcon />}
-          title={tab === 'ITEM' ? 'Kapatılacak ürün yok' : 'Kapatılacak seçenek yok'}
-          text={tab === 'ITEM' ? 'Bu işletmenin satış kataloğunda etkin ürün yok. Önce katalogdan ürün ekleyin.' : 'Etkin seçenek grubu yok.'}
+          title={tab === 'ITEM' ? translate('Kapatılacak ürün yok') : translate('Kapatılacak seçenek yok')}
+          text={tab === 'ITEM' ? translate('Bu işletmenin satış kataloğunda etkin ürün yok. Önce katalogdan ürün ekleyin.') : translate('Etkin seçenek grubu yok.')}
         />
       ) : !sections.length ? (
         query ? (
-          <EmptyState icon={<SearchOffOutlinedIcon />} title="Aramaya uyan sonuç yok" text={`"${q.trim()}" için ${onlyOut ? 'satışa kapalı ' : ''}${tab === 'ITEM' ? 'ürün' : 'seçenek'} bulunamadı.`} />
+          <EmptyState icon={<SearchOffOutlinedIcon />} title={translate('Aramaya uyan sonuç yok')} text={(tab === 'ITEM'
+            ? (onlyOut ? translate('"{arama}" için satışa kapalı ürün bulunamadı.', { arama: q.trim() }) : translate('"{arama}" için ürün bulunamadı.', { arama: q.trim() }))
+            : (onlyOut ? translate('"{arama}" için satışa kapalı seçenek bulunamadı.', { arama: q.trim() }) : translate('"{arama}" için seçenek bulunamadı.', { arama: q.trim() })))} />
         ) : (
-          <EmptyState icon={<RemoveShoppingCartOutlinedIcon />} title={tab === 'ITEM' ? 'Satışa kapalı ürün yok' : 'Satışa kapalı seçenek yok'} text={`${branchName} şubesinde her şey satışta.`} />
+          <EmptyState icon={<RemoveShoppingCartOutlinedIcon />} title={tab === 'ITEM' ? translate('Satışa kapalı ürün yok') : translate('Satışa kapalı seçenek yok')} text={translate('{branchName} şubesinde her şey satışta.', { branchName })} />
         )
       ) : (
         <Stack spacing={2}>
@@ -238,9 +242,9 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
       />
       <ConfirmDialog
         open={!!opening}
-        title="Satışa aç"
-        text={opening ? `${opening.name} yeniden satışa açılsın mı? ${opening.mark && opening.mark.remaining !== null && !opening.mark.soldOut ? 'Kalan adet sayacı da kalkar. ' : ''}Bütün terminallerde hemen eklenebilir olur.` : ''}
-        confirmLabel="Satışa aç"
+        title={translate('Satışa aç')}
+        text={opening ? (opening.mark && opening.mark.remaining !== null && !opening.mark.soldOut ? translate('{ad} yeniden satışa açılsın mı? Kalan adet sayacı da kalkar. Bütün terminallerde hemen eklenebilir olur.', { ad: opening.name }) : translate('{ad} yeniden satışa açılsın mı? Bütün terminallerde hemen eklenebilir olur.', { ad: opening.name })) : ''}
+        confirmLabel={translate('Satışa aç')}
         busy={set.isPending}
         error={set.error}
         onClose={closeDialogs}
@@ -265,27 +269,27 @@ function SectionList({ section, zone, busy, onClose, onOpen }: { section: Sectio
               <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{t.name}</Typography>
               {t.mark && (
                 <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-                  {t.mark.soldOut ? <StatusBadge status="critical" label="Tükendi" /> : <StatusBadge status="behind" label={`${String(t.mark.remaining).replace('.', ',')} kaldı`} />}
+                  {t.mark.soldOut ? <StatusBadge status="critical" label={translate('Tükendi')} /> : <StatusBadge status="behind" label={translate('{replace} kaldı', { replace: String(t.mark.remaining).replace('.', ',') })} />}
                   <Chip size="small" variant="outlined" label={stockOutReasonLabel(t.mark.reason)} />
                   <Typography component="span" sx={{ fontSize: 12, color: ds.ink3 }}>
                     {t.mark.setByName} · {stockOutWhen(t.mark.createdAt, zone)}
                   </Typography>
-                  {t.mark.reopenAt && <Chip size="small" color="info" variant="outlined" label={`Kendiliğinden açılır: ${reopenText(t.mark.reopenAt, zone)}`} />}
+                  {t.mark.reopenAt && <Chip size="small" color="info" variant="outlined" label={translate('Kendiliğinden açılır: {reopenText}', { reopenText: reopenText(t.mark.reopenAt, zone) })} />}
                 </Stack>
               )}
             </Box>
             {t.mark ? (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.75}>
-                <Button size="small" onClick={() => onClose(t)} disabled={busy} aria-label={t.kind === 'ITEM' ? `${t.name}: sebep ya da kalan adet` : `${t.name}: sebebi değiştir`} sx={{ minHeight: 40 }}>
-                  {t.kind === 'ITEM' ? 'Düzenle' : 'Sebep'}
+                <Button size="small" onClick={() => onClose(t)} disabled={busy} aria-label={t.kind === 'ITEM' ? translate('{name}: sebep ya da kalan adet', { name: t.name }) : translate('{name}: sebebi değiştir', { name: t.name })} sx={{ minHeight: 40 }}>
+                  {t.kind === 'ITEM' ? translate('Düzenle') : 'Sebep'}
                 </Button>
-                <Button size="small" variant="outlined" onClick={() => onOpen(t)} disabled={busy} aria-label={`${t.name}: satışa aç`} sx={{ minHeight: 40 }}>
-                  Satışa aç
+                <Button size="small" variant="outlined" onClick={() => onOpen(t)} disabled={busy} aria-label={translate('{name}: satışa aç', { name: t.name })} sx={{ minHeight: 40 }}>
+                  {translate('Satışa aç')}
                 </Button>
               </Stack>
             ) : (
-              <Button size="small" variant="outlined" color="error" onClick={() => onClose(t)} disabled={busy} aria-label={`${t.name}: satışa kapat`} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
-                Satışa kapat
+              <Button size="small" variant="outlined" color="error" onClick={() => onClose(t)} disabled={busy} aria-label={translate('{name}: satışa kapat', { name: t.name })} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+                {translate('Satışa kapat')}
               </Button>
             )}
           </Stack>
@@ -299,10 +303,10 @@ function SectionList({ section, zone, busy, onClose, onOpen }: { section: Sectio
 export function parseRemaining(text: string, fractional: boolean): { value: number | null; error: string | null } {
   const t = text.trim().replace(',', '.');
   if (!t) return { value: null, error: null };
-  if (!/^\d+(\.\d{1,3})?$/.test(t)) return { value: null, error: 'Sıfır ya da artı bir sayı girin.' };
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return { value: null, error: translate('Sıfır ya da artı bir sayı girin.') };
   const n = Number(t);
-  if (n > 99_999) return { value: null, error: 'En çok 99.999.' };
-  if (!fractional && !Number.isInteger(n)) return { value: null, error: 'Kesirli miktar yalnız kilogramla satılan üründe.' };
+  if (n > 99_999) return { value: null, error: translate('En çok 99.999.') };
+  if (!fractional && !Number.isInteger(n)) return { value: null, error: translate('Kesirli miktar yalnız kilogramla satılan üründe.') };
   return { value: n, error: null };
 }
 
@@ -324,27 +328,27 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
   const [reopen, setReopen] = useState<{ for: string; choice: ReopenChoice; time: string } | null>(null);
   const existing = target?.mark?.reopenAt ? reopenText(target.mark.reopenAt, zone) : null;
   const r = reopen && reopen.for === target?.id ? reopen : { for: target?.id ?? '', choice: (existing?.startsWith('bugün') ? 'today' : existing ? 'tomorrow' : 'none') as ReopenChoice, time: existing?.match(/\d\d:\d\d/)?.[0] ?? '06:00' };
-  const reopenError = r.choice !== 'none' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? 'Saati SS:DD biçiminde girin.' : null;
+  const reopenError = r.choice !== 'none' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? translate('Saati SS:DD biçiminde girin.') : null;
   return (
     <Dialog open={!!target} onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
-      <DialogTitle id={titleId}>{editing ? 'Kapatma sebebi' : 'Satışa kapat'}</DialogTitle>
+      <DialogTitle id={titleId}>{editing ? 'Kapatma sebebi' : translate('Satışa kapat')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} />
         {target && (
           <Typography sx={{ mb: 1.5 }}>
-            <b>{target.name}</b> {editing ? 'için sebebi seçin.' : 'bütün terminallerde satışa kapanır. Sebep seçmek isteğe bağlıdır.'}
+            {richText(editing ? translate('{ad} için sebebi seçin.', { ad: mark('ad') }) : translate('{ad} bütün terminallerde satışa kapanır. Sebep seçmek isteğe bağlıdır.', { ad: mark('ad') }), { ad: <b>{target.name}</b> })}
           </Typography>
         )}
         {isItem && (
           <TextField
-            label="Kalan adet"
+            label={translate('Kalan adet')}
             value={countText}
             onChange={(e) => target && setCount({ for: target.id, value: e.target.value })}
             size="small"
             fullWidth
             error={!!parsed.error}
-            helperText={parsed.error ?? 'Boş: hemen tükendi. Sayı girilirse satıldıkça azalır, sıfırda satışa kapanır.'}
-            slotProps={{ htmlInput: { inputMode: target?.saleUnit === 'KG' ? 'decimal' : 'numeric', 'aria-label': 'Kalan adet' } }}
+            helperText={parsed.error ?? translate('Boş: hemen tükendi. Sayı girilirse satıldıkça azalır, sıfırda satışa kapanır.')}
+            slotProps={{ htmlInput: { inputMode: target?.saleUnit === 'KG' ? 'decimal' : 'numeric', 'aria-label': translate('Kalan adet') } }}
             sx={{ mb: 2 }}
           />
         )}
@@ -352,21 +356,21 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
           <TextField
             select
             size="small"
-            label="Kendiliğinden satışa aç"
+            label={translate('Kendiliğinden satışa aç')}
             value={r.choice}
             onChange={(e) => target && setReopen({ ...r, for: target.id, choice: e.target.value as ReopenChoice })}
             sx={{ flex: 1 }}
-            helperText={r.choice === 'none' ? 'Elle açılana dek kapalı kalır.' : `Saat ${branchZoneLabel(zone)} saatidir; o anda bütün kasalarda satışa açılır.`}
+            helperText={r.choice === 'none' ? translate('Elle açılana dek kapalı kalır.') : translate('Saat {branchZoneLabel} saatidir; o anda bütün kasalarda satışa açılır.', { branchZoneLabel: branchZoneLabel(zone) })}
           >
-            <MenuItem value="none">Hayır, elle açarım</MenuItem>
-            <MenuItem value="today">Bugün</MenuItem>
-            <MenuItem value="tomorrow">Yarın</MenuItem>
+            <MenuItem value="none">{translate('Hayır, elle açarım')}</MenuItem>
+            <MenuItem value="today">{translate('Bugün')}</MenuItem>
+            <MenuItem value="tomorrow">{translate('Yarın')}</MenuItem>
           </TextField>
           {r.choice !== 'none' && (
             <TextField
               type="time"
               size="small"
-              label="Saat"
+              label={translate('Saat')}
               value={r.time}
               onChange={(e) => target && setReopen({ ...r, for: target.id, time: e.target.value })}
               error={!!reopenError}
@@ -377,7 +381,7 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
           )}
         </Stack>
         <FormControl>
-          <FormLabel id={labelId}>Sebep</FormLabel>
+          <FormLabel id={labelId}>{translate('Sebep')}</FormLabel>
           <RadioGroup aria-labelledby={labelId} value={value} onChange={(e) => target && setPicked({ for: target.id, value: e.target.value as StockOutReason | '' })}>
             {STOCK_OUT_REASON_CHOICES.map((c) => (
               <FormControlLabel key={c.value || 'none'} value={c.value} control={<Radio />} label={c.label} />
@@ -386,9 +390,9 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
         </FormControl>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy || !!parsed.error || !!reopenError} onClick={() => onSave(value || null, isItem ? parsed.value : undefined, reopenBody(r.choice, r.time, !!existing))}>
-          {editing ? 'Kaydet' : isItem && parsed.value !== null ? 'Sayaç koy' : 'Satışa kapat'}
+          {editing ? 'Kaydet' : isItem && parsed.value !== null ? translate('Sayaç koy') : translate('Satışa kapat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -401,10 +405,10 @@ function SummaryView({ businessId }: { businessId: string }) {
   const summary = useAccountQuery<StockOutSummary>(POS_STOCK_OUT_SUMMARY_KEY, `/pos/stock-outs/summary?businessId=${businessId}`, true, [businessId]);
   const [reason, setReason] = useState<string | null>(null);
   if (summary.isError) return <ErrorAlert error={summary.error} />;
-  if (!summary.data || summary.data.business.id !== businessId) return <Loading label="Özet yükleniyor" />;
+  if (!summary.data || summary.data.business.id !== businessId) return <Loading label={translate('Özet yükleniyor')} />;
   const s = summary.data;
   if (!s.total)
-    return <EmptyState icon={<RemoveShoppingCartOutlinedIcon />} title="Bütün şubelerde her şey satışta" text={`${s.business.name} işletmesinin şubelerinde satışa kapalı ürün ya da seçenek yok.`} />;
+    return <EmptyState icon={<RemoveShoppingCartOutlinedIcon />} title={translate('Bütün şubelerde her şey satışta')} text={translate('{name} işletmesinin şubelerinde satışa kapalı ürün ya da seçenek yok.', { name: s.business.name })} />;
   const branchOf = new Map(s.branches.map((b) => [b.id, b]));
   const keyOf = (r: string | null | undefined) => r ?? NO_REASON;
   const rows = reason ? s.items.filter((i) => keyOf(i.reason) === reason) : s.items;
@@ -412,10 +416,10 @@ function SummaryView({ businessId }: { businessId: string }) {
     <Stack spacing={2}>
       <Card variant="outlined" sx={{ p: 1.5 }}>
         <Typography component="h2" sx={{ fontWeight: 700, mb: 1 }}>
-          Sebebe göre ({s.total} kapalı)
+          {translate('Sebebe göre ({n} kapalı)', { n: s.total })}
         </Typography>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap role="group" aria-label="Sebebe göre süz">
-          <Chip label={`Tümü · ${s.total}`} color={reason === null ? 'primary' : 'default'} variant={reason === null ? 'filled' : 'outlined'} onClick={() => setReason(null)} aria-pressed={reason === null} />
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap role="group" aria-label={translate('Sebebe göre süz')}>
+          <Chip label={translate('Tümü · {total}', { total: s.total })} color={reason === null ? 'primary' : 'default'} variant={reason === null ? 'filled' : 'outlined'} onClick={() => setReason(null)} aria-pressed={reason === null} />
           {s.reasons.map((r) => (
             <Chip
               key={r.reason}
@@ -428,19 +432,19 @@ function SummaryView({ businessId }: { businessId: string }) {
           ))}
         </Stack>
         <Typography component="h2" sx={{ fontWeight: 700, mt: 2, mb: 1 }}>
-          Şubeye göre
+          {translate('Şubeye göre')}
         </Typography>
-        <Stack component="ul" aria-label="Şubeye göre" sx={{ listStyle: 'none', m: 0, p: 0 }} spacing={0.5}>
+        <Stack component="ul" aria-label={translate('Şubeye göre')} sx={{ listStyle: 'none', m: 0, p: 0 }} spacing={0.5}>
           {s.branches.map((b) => (
             <Stack key={b.id} component="li" direction="row" justifyContent="space-between" spacing={1}>
               <Typography>{b.name}</Typography>
-              <Typography sx={{ fontVariantNumeric: 'tabular-nums', color: b.count ? ds.crit : ds.ink3, fontWeight: 600 }}>{b.count ? `${b.count} kapalı` : 'Hepsi satışta'}</Typography>
+              <Typography sx={{ fontVariantNumeric: 'tabular-nums', color: b.count ? ds.crit : ds.ink3, fontWeight: 600 }}>{b.count ? translate('{count} kapalı', { count: b.count }) : translate('Hepsi satışta')}</Typography>
             </Stack>
           ))}
         </Stack>
       </Card>
       <Card variant="outlined">
-        <Box component="ul" aria-label="Satışa kapalılar" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        <Box component="ul" aria-label={translate('Satışa kapalılar')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {rows.map((i) => {
             const b = branchOf.get(i.branchId);
             return (
@@ -450,7 +454,7 @@ function SummaryView({ businessId }: { businessId: string }) {
                   <Typography sx={{ fontSize: 13, color: ds.ink2, flexShrink: 0 }}>{b?.name}</Typography>
                 </Stack>
                 <Typography sx={{ fontSize: 12, color: ds.ink3 }}>
-                  {stockOutReasonLabel(i.reason)} · {i.soldOut ? 'Tükendi' : `${String(i.remaining).replace('.', ',')} kaldı`} · {i.setByName} · {stockOutWhen(i.createdAt, b?.timezone ?? s.business.timezone)}
+                  {stockOutReasonLabel(i.reason)} · {i.soldOut ? translate('Tükendi') : translate('{replace} kaldı', { replace: String(i.remaining).replace('.', ',') })} · {i.setByName} · {stockOutWhen(i.createdAt, b?.timezone ?? s.business.timezone)}
                 </Typography>
               </Box>
             );
@@ -464,5 +468,5 @@ function SummaryView({ businessId }: { businessId: string }) {
 /** Saat diliminin kısa adı ("İstanbul"); bilinmiyorsa "şube". */
 function branchZoneLabel(zone: string) {
   const city = zone.split('/').pop()?.replace(/_/g, ' ');
-  return city === 'Istanbul' ? 'İstanbul' : city ? city : 'şube';
+  return city === 'Istanbul' ? translate('İstanbul') : city ? city : translate('şube');
 }
