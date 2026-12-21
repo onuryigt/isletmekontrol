@@ -17,9 +17,15 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
 		-Server
 	}
+
+	# Kamera yalnız kendi uygulamamızdaki barkod ve QR tarayıcıları için.
+	# Tek sayfalık uygulamada panel ve personel ekranı arasında tam yükleme olmayabilir.
+	@scan path /panel /panel/* /m /m/* /satis /satis/* /uye /uye/*
+	@noScan not path /panel /panel/* /m /m/* /satis /satis/* /uye /uye/*
+	header @scan Permissions-Policy "camera=(self), microphone=(), geolocation=(self)"
+	header @noScan Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
 
 	# API: /api önekini atıp arka uca iletir (geliştirmedeki Vite vekiliyle aynı).
 	# Her isteğe bir istek no verilir: API günlüğü ve hata takibi aynı no'yu yazar.

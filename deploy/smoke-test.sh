@@ -95,6 +95,11 @@ headers="$("${C[@]}" -D - -o /dev/null https://localhost/)"
 for h in strict-transport-security x-content-type-options x-frame-options; do
   grep -qi "^$h:" <<<"$headers" || fail "güvenlik başlığı yok: $h"
 done
+grep -qi '^permissions-policy: camera=(), microphone=(), geolocation=(self)' <<<"$headers" || fail "ana sayfa kamera kısıtı eksik"
+for route in panel/ayarlar m/qr satis uye; do
+  scan_headers="$("${C[@]}" -D - -o /dev/null "https://localhost/$route")"
+  grep -qi '^permissions-policy: camera=(self), microphone=(), geolocation=(self)' <<<"$scan_headers" || fail "$route kamera kuralı eksik"
+done
 ok "güvenlik başlıkları"
 [[ "$("${C[@]}" https://localhost/api/health)" == '{"status":"ok"}' ]] || fail "/api/health"
 ok "API sağlık ucu /api altında"

@@ -36,8 +36,10 @@ export default defineConfig({
     },
   },
   test: {
-    // Form ağırlıklı jsdom testleri paralel yükte 5 sn'yi aşabiliyor; CI makinesi daha yavaş.
-    testTimeout: 15_000,
+    // Üç CI çalıştırıcısı aynı sanal makinenin çekirdeklerini görüyor. Her parçanın
+    // ayrı ayrı tüm çekirdekleri kullanması, jsdom testlerinde zaman aşımına yol açıyor.
+    ...(process.env.CI === 'true' ? { minWorkers: 1, maxWorkers: 2 } : {}),
+    testTimeout: process.env.CI === 'true' ? 30_000 : 15_000,
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SaleItem, SaleOptionGroup, SalePackage, StaffSession, TerminalHome, Ticket, TicketChildLine, TicketLine } from '../../lib/pos';
 import { lineTotal } from '../../lib/pos';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { scanBarcode } from '../../test/scanBarcode';
 import { freshEmotionCache } from '../../test/emotion';
 import { type FakeRequest, fakeApi, type Reply, reply, type Route } from '../../test/fakeApi';
 import { makeTheme } from '../../theme';
@@ -592,12 +593,12 @@ describe('satış ekranı (/satis)', () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });
     await screen.findByRole('button', { name: /^Çay,/ });
-    await userEvent.keyboard('8690000000017{Enter}');
+    scanBarcode('8690000000017');
     await waitFor(() => expect(server.commands).toHaveLength(1));
     expect(server.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY });
     await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
 
-    await userEvent.keyboard('1112223334{Enter}');
+    scanBarcode('1112223334');
     await waitFor(() => expect(server.commands).toHaveLength(2));
     expect(server.commands[1].body).toMatchObject({ type: 'ADD_ITEM', barcode: '1112223334' });
     expect(await screen.findByText('Barkod bulunamadı: 1112223334')).toBeInTheDocument();
@@ -859,7 +860,7 @@ describe('satış ekranı (/satis)', () => {
       const server = posServer();
       renderPos(server.routes, { signedIn: true });
       await screen.findByRole('button', { name: /^Latte,/ });
-      await userEvent.keyboard('8690000000024{Enter}');
+      scanBarcode('8690000000024');
       await waitFor(() => expect(server.commands).toHaveLength(1));
       expect(server.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_LATTE });
       expect(server.commands[0].body.options).toBeUndefined();
@@ -1124,7 +1125,7 @@ describe('satış ekranı (/satis)', () => {
       expect(container.querySelector('img[alt="Çay"]')).toBeNull();
       expect(screen.getByTestId('tile-image-fallback')).toHaveTextContent('Ç');
 
-      await userEvent.keyboard('2000000000015{Enter}');
+      scanBarcode('2000000000015');
       await waitFor(() => expect(server.commands).toHaveLength(1));
       expect(server.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY });
       // Okuyucunun rakamları çarpan taslağı olarak kalmaz.
@@ -1205,13 +1206,7 @@ describe('satış ekranı (/satis)', () => {
 
       // Barkod okutması da çarpanı kullanır.
       await userEvent.keyboard('3*');
-      // Okuyucunun gerçek tuş aralığını taklit et. Test makinesinin yükü araya 35 ms sokmamalı.
-      const started = Date.now() + 150;
-      [...'2000000000015', 'Enter'].forEach((key, i) => {
-        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-        Object.defineProperty(event, 'timeStamp', { value: started + i * 5 });
-        fireEvent(document.activeElement ?? document.body, event);
-      });
+      scanBarcode('2000000000015');
       await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 3 }));
 
       // Esc ve Temizle iptal eder.
