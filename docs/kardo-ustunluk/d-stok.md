@@ -7,7 +7,7 @@ Alan: `apps/web/src/pages/panel/stock/`, `purchasing/`, `production/` (45 kaynak
 - Başlangıç: 2833 sarılmamış metin (`i18n-denetim --dosya`, 45 dosya).
 - Bitiş: 0 sarılmamış metin. `stock/fixtures.ts` içindeki 26 satır test verisi olduğu için `// i18n-ignore: test verisi` ile işaretlendi.
 - Parça: `stok` 1836 anahtar; `i18n-parca durum stok` → çevrilecek 0, her dilde eksik 0 (en, de, fr, es, ru, ar).
-- `origin/kardo/ustunluk` iki kez birleştirildi (d-tur `tur`, d-finans `finans`, d-panel3 `panel3` parçaları geldi); alana yeni dosya ya da metin girmedi. `tur` ile aynı anahtarlarda farklı çeviriler (en 11, de 16, fr 18, es 16 ve ru/ar'da birkaç) ilk parçadaki çeviriye eşitlendi (tur ile ~70, finans/panel3 ile 143 değer); i18n çelişki testi yeşil.
+- `origin/kardo/ustunluk` üç kez birleştirildi (`tur`, `finans`, `panel3`, `genel`, `panel1` parçaları geldi); alana yeni dosya ya da metin girmedi. `tur` ile aynı anahtarlarda farklı çeviriler (en 11, de 16, fr 18, es 16 ve ru/ar'da birkaç) ilk parçadaki çeviriye eşitlendi (tur ile ~70, finans/panel3 ile 143, genel/panel1 ile 78 değer); i18n çelişki testi yeşil.
 
 ## Testler
 
@@ -62,7 +62,7 @@ Gözden geçirilmesi önerilenler:
 
 ## Bağlam gerek
 
-`tur`, `finans`, `panel3` (ve kabuk) parçalarında zaten çevrilmiş anahtarlar o çeviriyle alındı; stok sayfalarındaki anlam farklı. Kabuktaki bağlamlı anahtar desteği gelince ayrılmalı.
+`tur`, `finans`, `panel3`, `genel`, `panel1` (ve kabuk) parçalarında zaten çevrilmiş anahtarlar o çeviriyle alındı; stok sayfalarındaki anlam farklı. Kabuktaki bağlamlı anahtar desteği gelince ayrılmalı.
 
 | Anahtar | Dosya | Stokta kastedilen anlam | Alınan çeviri (sorunlu diller) |
 |---|---|---|---|
@@ -89,6 +89,11 @@ Gözden geçirilmesi önerilenler:
 | `Beklenen` | stock/CountsPage.tsx | sayımda beklenen (kayıtlı) miktar | es "Previsto" (uygun) |
 | `Günlük süre` | production/Setup.tsx | hattın günlük çalışma süresi | uygun |
 | `Eksik` | CrossBranchCriticalView, TransferShipping, ProductRequestsPage, Plans, parts | eksik miktar | en "Missing", de "Fehlt" (sütunda "Fehlmenge" daha doğru) |
+| `Talep` / `Talebi gönder` | stock/ProductRequestsPage.tsx, purchasing/RequestsTab.tsx | ürün / satın alma talebi | de "Anfrage" (genel'den; stokta diğer yerler "Anforderung") |
+| `Teslim al` | purchasing/ReceiveTab.tsx, stock/TransferShipping.tsx | malı teslim almak | de "Übernehmen" |
+| `Eksi bakiye` | stock sayfaları | eksi stok miktarı | de "Negativer Saldo" (parasal; "Negativer Bestand" olmalı) |
+| `Açan` / `Açan:` | stock/LotsPage.tsx | geri çağırmayı açan kişi | de "Geöffnet von" |
+| `İptal edilen` | stock/TransfersPage.tsx, purchasing | iptal edilmiş belge | en "Voided" (uygun) |
 
 ## Yapılmayanlar
 
