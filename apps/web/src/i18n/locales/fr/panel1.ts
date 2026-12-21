@@ -1063,6 +1063,7 @@ const dict: Dictionary = {
   'Kalan|denetim': 'Échoués',
   'Kaldırılan tür yeni belgelerde seçilemez; o türdeki belgeler türünü korur.': 'Un type retiré ne peut plus être choisi pour de nouveaux documents ; les documents de ce type le conservent.',
   'Kalem': 'Poste',
+  'Kalem|stok': 'Article',
   'Kamerası olmayan telefonlar için kiosk ekranında dört haneli, QR ile birlikte yenilenen bir kod gösterilir.': 'Pour les téléphones sans caméra, l’écran du kiosque affiche un code à quatre chiffres renouvelé en même temps que le QR.',
   'Kapalı': 'Fermé',
   'Kapalı|anahtar': 'Désactivé',

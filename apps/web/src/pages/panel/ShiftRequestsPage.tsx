@@ -294,7 +294,7 @@ export function ShiftRequestsPage() {
             {REQUEST_TYPES.filter((t) => counts[t] > 0).map((t) => (
               <Chip
                 key={t}
-                label={`${SHIFT_REQUEST_TYPE_LABEL[t]} (${counts[t]})`}
+                label={`${translate(SHIFT_REQUEST_TYPE_LABEL[t])} (${counts[t]})`}
                 color={type === t ? 'primary' : 'default'}
                 variant={type === t ? 'filled' : 'outlined'}
                 onClick={() => setType(t)}

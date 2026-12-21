@@ -6,17 +6,17 @@ Görev: `14-dil-son-tur.md`. Dal: `kardo/b-panel`. Yalnız dil; davranış deği
 
 | Ölçüt | Durum |
 |---|---|
-| `i18n-denetim` (kendi 276 dosyam) | 0 |
-| `i18n-denetim --genis` (kendi 276 dosyam) | 0 (başta 154) |
+| `i18n-denetim` (kendi 271 dosyam, birleştirmeden sonra) | 0 |
+| `i18n-denetim --genis` (kendi 271 dosyam) | 0 (başta 154) |
 | `i18n-parca durum` panel1/panel2/panel3/genel/kabuk | altı dilde 0 eksik |
 | Bütün sözlük: eksik, yer tutucu uyumsuz, parçalar arası çelişki | 0 / 0 / 0 |
 | `npx vitest run src/i18n` | 31/31 |
 | web `tsc --noEmit` | 0 hata |
-| Alanımın web testleri (panel kök, inspections, person, genel alt klasörleri, components, api, legal/privacy/public) | 115 dosya, 996 test geçti |
+| Alanımın web testleri (panel kök, inspections, person, genel alt klasörleri, components, api, i18n, legal/privacy/public, pages kök testleri), `kardo/ustunluk` birleştirildikten sonra | 126 dosya, 1117 test geçti |
 
 Geniş sayım için yapılanlar: `tx()` sabitlerinin gösterildiği yerler `t(...)`/`translate(...)` ile sarıldı; şablon dizgeleri yer tutuculu anahtara çevrildi (`'{n} talebi onayla'`, `'{sira}. kademeye {kalan}'` vb.); `settings/settingsIndex.ts` içindeki `keywords` satırları `// i18n-ignore: arama sözcükleri Türkçe kalır`; `OpenApiPage.tsx` curl örneği `i18n-ignore-next-line: komut örneği çevrilmez`. Araçların yakalamadığı birkaç çıplak metin de sarıldı (gün kısaltmaları, CSV başlıkları, grafik dizi adları, `'Ayrılmış kişi'`, `'Tek seferlik'` vb.).
 
-## Bağlamlı anahtarlar (33)
+## Bağlamlı anahtarlar (34)
 
 Ortak kanon (b-finstok `kanon.md` A) ve b-pos ekleriyle harfi harfine aynı çeviri kullanıldı; yeni açtıklarım iki ekibe bildirildi.
 
@@ -50,6 +50,7 @@ Ortak kanon (b-finstok `kanon.md` A) ve b-pos ekleriyle harfi harfine aynı çev
 | Planlar\|takvim (denetim planları) | Schedules | Zeitpläne | Planifications | Programaciones | Расписания | الجداول |
 | Aktarıldı\|prim | Transferred | Übertragen | Transféré | Transferido | Перенесено | تم الترحيل |
 | Bağlama\|boş (seçenek: bağlama) | Don’t link | Nicht verknüpfen | Ne pas rattacher | No vincular | Не привязывать | بدون ربط |
+| Kalem\|stok (sayım kalemi, CountsPage) | Item | Artikel | Article | Artículo | Позиция | صنف |
 | Çalışma saatleri\|şube | Opening hours | Öffnungszeiten | Horaires d’ouverture | Horario de apertura | Часы работы | ساعات العمل |
 
 Yeni etiketler (ortak listede yoktu): `olay`, `anahtar`, `tarih`, `gecikme`, `kişi`, `atama`, `vardiya`, `denetim`, `takvim`, `prim`, `sertifika`, `şube`, `boş` (`anahtar` ve `boş` b-pos ile ortak).
@@ -70,6 +71,14 @@ Bilerek çıplak bırakılanlar: iptal düğmesi olarak `İptal`, kapalı gün o
 Doğrulandı, değiştirilmedi: `{gun} net ciro` ({gun} "Bugün" ya da tarih; altı dilde okunuyor). `{ay} şirket` alanımda yok.
 
 Alanımda olmayan bilinen yanlışlar (dokunulmadı): "Al (X)/Öde (Y)", "Palet", "Kazanım", "Yol", "Hatlar", "Derin", "S barkodu üret", "Ödemeyi üstlenen" (pos/lib/stok). Stok de kalemleri b-finstok'ta.
+
+## b-finstok raporundan bana düşenler
+
+- lib sabitlerinin çizim yerleri `t()` ile sarıldı: `support/SupportPage.tsx` ve `iletisim/HqConversationPage.tsx` destek kategorisi (etiket ve açıklama), `franchise/BillsTab.tsx` fatura durumu, `ShiftRequestsPage.tsx` talep türü sekmesi, `sales-reports/SalesReportPage.tsx` `Pick` seçenekleri (STATES "İptal" dahil). `TrainingCoursePage` ders türü zaten `t()` ile çiziliyordu. Bundan sonra bağlam lib parçasında verilebilir (b-finstok işletecek): `phase54.ts` "Kurulum" → `Kurulum|destek`, `training.ts LESSON_KIND_LABEL.LINK` → `Bağlantı|ders`, `format.ts SHIFT_REQUEST_TYPE_LABEL.HANDOVER` → `Devir|vardiya`, `franchiseOffice.ts BILL_STATUS_LABEL.VOID` ve `salesReports.ts STATES` iptal → `İptal|durum`.
+- `Kalem`: CountsPage'de sayım kalemi anlamındaydı → `Kalem|stok`; personel ödemelerindeki `Kalem` (ödeme kalemi) için fr "Poste", es "Partida" doğru, çıplak kaldı.
+- `Giriş`/`Çıkış`: alanımda giriş-çıkış kaydı anlamındaki bütün kullanımlar `|mesai` oldu; çıplak kalanlar oturum anlamında, ar الدخول/الخروج doğru.
+- `Önceki`: yanlış kullanım `pages/panel/pos/PosPriceVersionDetail.tsx:192` (pos2'nin dosyası); `Önceki|değer` orada açılmalı. Alanımda `Önceki` yalnız sayfalama.
+- `Giren|kişi` ru "Внёс" (üç ekipte aynı). Ortak etiketli anahtarlarda parçalar arası çelişki 0.
 
 ## Yazım
 

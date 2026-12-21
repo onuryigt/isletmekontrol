@@ -1063,6 +1063,7 @@ const dict: Dictionary = {
   'Kalan|denetim': 'الراسبة',
   'Kaldırılan tür yeni belgelerde seçilemez; o türdeki belgeler türünü korur.': 'لا يمكن اختيار النوع المُزال في المستندات الجديدة؛ وتحتفظ مستندات ذلك النوع بنوعها.',
   'Kalem': 'البند',
+  'Kalem|stok': 'صنف',
   'Kamerası olmayan telefonlar için kiosk ekranında dört haneli, QR ile birlikte yenilenen bir kod gösterilir.': 'للهواتف التي لا كاميرا فيها يُعرض على شاشة الكشك رمز من أربعة أرقام يتجدد مع QR.',
   'Kapalı': 'مغلق',
   'Kapalı|anahtar': 'معطّل',

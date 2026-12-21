@@ -208,7 +208,7 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
             <TextField select label={t('Talep türü')} value={category} onChange={(e) => setCategory(e.target.value)} helperText={t('Konu ve son mesajlar talebe aktarılır.')}>
               {SUPPORT_CATEGORY_OPTIONS.map((o) => (
                 <MenuItem key={o.value} value={o.value}>
-                  {o.label}
+                  {t(o.label)}
                 </MenuItem>
               ))}
             </TextField>

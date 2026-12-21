@@ -123,7 +123,7 @@ function Pick(props: { label: string; value: string; onChange(v: string): void; 
       {props.all !== undefined && <MenuItem value="">{props.all}</MenuItem>}
       {props.options.map((o) => (
         <MenuItem key={o.value} value={o.value} disabled={o.disabled}>
-          {o.label}
+          {translate(o.label)}
         </MenuItem>
       ))}
     </TextField>
