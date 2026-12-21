@@ -3,7 +3,7 @@
  * ve e-postanın metni. Veritabanına dokunmaz; birim testiyle denenir.
  */
 
-export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise'] as const;
+export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'chart', 'alerts'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_CATALOG: { key: SectionKey; label: string; description: string }[] = [
@@ -15,6 +15,9 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   { key: 'hours', label: 'Yoğun saatler', description: 'En yoğun üç saat ve o saatlerin cirosu.' },
   // k-merkez: franchise günlük raporu
   { key: 'franchise', label: 'Franchise günlük raporu', description: 'Dönemin son günü için bütün şubeler: net ciro, fiş, ortalama hesap, geçen haftanın aynı günüyle kıyas ve uyarılar (satış yok, sert düşüş, yüksek iptal). Yalnız şubeli işletmede.' },
+  // u-rapor-satis (28, 58)
+  { key: 'chart', label: 'Satış grafiği (görsel)', description: 'Günlükte saat saat, haftalıkta gün gün net ciro sütun grafiği; e-postaya görsel (SVG) olarak eklenir.' },
+  { key: 'alerts', label: 'Eşik uyarıları', description: 'Olağandışı ikram yapan personel-günler ve saat başı cirosu alt eşiğin altında kalan personel (Satış raporu eşikleri). Uyarı yoksa "uyarı yok" yazar.' },
 ];
 
 export type Frequency = 'DAILY' | 'WEEKLY';
@@ -139,6 +142,10 @@ export interface DigestData {
   categories: { category: string; quantity: number; revenue: number }[];
   payments: { label: string; amount: number; share: number }[];
   hours: { hour: number; net: number; receipts: number }[];
+  /** u-rapor-satis (28): dönemin günleri (haftalık grafik için). */
+  days?: { day: string; net: number }[];
+  /** u-rapor-satis (58): eşik uyarıları; yetki yoksa ya da hesaplanmadıysa boş. */
+  alerts?: { limits: string; rows: { kind: string; day: string; branch: string; staff: string; detail: string }[]; skipped: string[] } | null;
   /** k-merkez: franchise günlük raporu (dönemin son günü); tek işletmede ya da yetki yoksa boş. */
   franchise?: { day: string; compareDay: string; rows: { branch: string; net: number; receipts: number; avgBasket: number; prevNet: number; change: number | null; alerts: string[] }[] } | null;
 }
@@ -216,6 +223,17 @@ function blocks(data: DigestData, sections: SectionKey[]): Block[] {
         rows: (f?.rows ?? []).map((r) => [r.branch, money(r.net), qty(r.receipts), money(r.avgBasket), money(r.prevNet), pct(r.change), r.alerts.join('; ') || '—']),
         empty: f ? 'Şube yok.' : 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.',
       });
+    } else if (key === 'chart') {
+      const ch = chartSeries(data);
+      out.push({ title: `${ch.title} (görsel ekte)`, head: [ch.axis, 'Net ciro'], rows: ch.points.filter((p) => p.value !== 0).map((p) => [p.label, money(p.value)]), empty: 'Grafikte gösterilecek satış yok.' });
+    } else if (key === 'alerts') {
+      const a = data.alerts;
+      out.push({
+        title: a ? `Eşik uyarıları · ${a.limits}` : 'Eşik uyarıları',
+        head: ['Uyarı', 'Gün', 'Şube', 'Personel', 'Ayrıntı'],
+        rows: (a?.rows ?? []).map((r) => [r.kind, r.day ? dayTr(r.day) : '—', r.branch || '—', r.staff, r.detail]),
+        empty: a ? `Uyarı yok.${a.skipped.length ? ` (${a.skipped.join(' ')})` : ''}` : 'Eşik uyarıları hesaplanamadı (yetki yok).',
+      });
     } else if (key === 'hours') {
       const top = [...data.hours].filter((h) => h.net > 0).sort((a, b) => b.net - a.net).slice(0, 3);
       out.push({ title: 'Yoğun saatler', head: ['Saat', 'Net ciro', 'Fiş'], rows: top.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, money(h.net), qty(h.receipts)]), empty: 'Saatlik satış yok.' });
@@ -268,6 +286,72 @@ export function renderDigest(input: DigestInput, data: DigestData): { subject: s
 }
 
 // ---------------------------------------------------------------------------
+// Grafik eki (u-rapor-satis, 28)
+// ---------------------------------------------------------------------------
+
+/** Grafiğin noktaları: tek günlük dönemde saatler, uzun dönemde günler. */
+export function chartSeries(data: DigestData): { title: string; axis: string; points: { label: string; value: number }[] } {
+  if (data.period.from === data.period.to || !data.days?.length) {
+    return { title: 'Saat saat net ciro', axis: 'Saat', points: data.hours.map((h) => ({ label: `${pad(h.hour)}:00`, value: h.net })) };
+  }
+  const byDay = new Map(data.days.map((d) => [d.day, d.net]));
+  const points: { label: string; value: number }[] = [];
+  for (let d = data.period.from; d <= data.period.to; d = addDays(d, 1)) points.push({ label: dayTr(d).slice(0, 5), value: byDay.get(d) ?? 0 });
+  return { title: 'Gün gün net ciro', axis: 'Gün', points };
+}
+
+/**
+ * Net ciro sütun grafiği, bağımsız SVG (e-posta eki). Paket gerektirmez;
+ * metinler kaçışlanır. Eksi değer (iade ağırlıklı gün) sıfır çizgisinin altına çizilir.
+ */
+export function salesChartSvg(name: string, data: DigestData): string {
+  const ch = chartSeries(data);
+  const W = 720;
+  const H = 360;
+  const left = 70;
+  const right = 16;
+  const top = 56;
+  const bottom = 48;
+  const plotW = W - left - right;
+  const plotH = H - top - bottom;
+  const max = Math.max(0, ...ch.points.map((p) => p.value));
+  const min = Math.min(0, ...ch.points.map((p) => p.value));
+  const span = max - min || 1;
+  const y = (v: number) => top + ((max - v) / span) * plotH;
+  const n = Math.max(ch.points.length, 1);
+  const slot = plotW / n;
+  const bar = Math.max(2, slot * 0.7);
+  const label = (k: number) => `${(Math.round(k) / 100).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL`;
+  const step = n > 16 ? Math.ceil(n / 12) : 1;
+  const bars = ch.points
+    .map((p, i) => {
+      const x = left + i * slot + (slot - bar) / 2;
+      const y0 = y(Math.max(p.value, 0));
+      const h = Math.abs(y(p.value) - y(0));
+      const text = i % step === 0 ? `<text x="${(x + bar / 2).toFixed(1)}" y="${H - bottom + 18}" font-size="11" text-anchor="middle" fill="#4b5563">${escapeHtml(p.label)}</text>` : '';
+      return `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bar.toFixed(1)}" height="${Math.max(h, p.value ? 1 : 0).toFixed(1)}" fill="${p.value < 0 ? '#dc2626' : '#2563eb'}"><title>${escapeHtml(`${p.label}: ${money(p.value)}`)}</title></rect>${text}`;
+    })
+    .join('');
+  const total = ch.points.reduce((a, p) => a + p.value, 0);
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${ch.title}, ${periodLabel(data.period)}`)}" font-family="Arial, Helvetica, sans-serif">`,
+    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
+    `<text x="${left}" y="24" font-size="16" font-weight="700" fill="#111827">${escapeHtml(name)} · ${escapeHtml(ch.title)}</text>`,
+    `<text x="${left}" y="42" font-size="12" fill="#4b5563">${escapeHtml(periodLabel(data.period))} · toplam ${escapeHtml(money(total))}</text>`,
+    `<line x1="${left}" y1="${y(0).toFixed(1)}" x2="${W - right}" y2="${y(0).toFixed(1)}" stroke="#9ca3af"/>`,
+    `<text x="${left - 6}" y="${(y(max) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#4b5563">${escapeHtml(label(max))}</text>`,
+    min < 0 ? `<text x="${left - 6}" y="${(y(min) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#4b5563">${escapeHtml(label(min))}</text>` : '',
+    bars,
+    '</svg>',
+  ].join('');
+}
+
+/** Grafik ekinin dosya adı: XLSX ekiyle aynı kök, "_grafik.svg". */
+export function chartAttachmentName(name: string, period: { from: string; to: string }): string {
+  return attachmentName(name, period).replace(/\.xlsx$/, '_grafik.svg');
+}
+
+// ---------------------------------------------------------------------------
 // XLSX eki (s-rapor)
 // ---------------------------------------------------------------------------
 
@@ -309,6 +393,7 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
   if (on('products')) sheets.push({ name: 'Ürünler', widths: [36, 10, 16], rows: [['Ürün', 'Adet', 'Tutar (TL)'], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
   if (on('categories')) sheets.push({ name: 'Kategoriler', widths: [30, 10, 16], rows: [['Kategori', 'Adet', 'Ciro (TL)'], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
   if (on('payments')) sheets.push({ name: 'Ödeme tipleri', widths: [24, 16, 10], rows: [['Ödeme tipi', 'Tutar (TL)', 'Pay (%)'], ...data.payments.map((p) => [p.label, tl(p.amount), p.share])] });
+  if (on('alerts') && data.alerts) sheets.push({ name: 'Uyarılar', widths: [16, 12, 24, 28, 60], rows: [['Uyarı', 'Gün', 'Şube', 'Personel', 'Ayrıntı'], ...data.alerts.rows.map((r) => [r.kind, r.day || null, r.branch, r.staff, r.detail])] });
   if (on('hours')) sheets.push({ name: 'Saatler', widths: [14, 16, 10], rows: [['Saat', 'Net ciro (TL)', 'Fiş'], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
   return sheets;
 }

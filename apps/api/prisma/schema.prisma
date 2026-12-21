@@ -13450,3 +13450,20 @@ model TrainingNeed {
   @@index([sourceId])
   @@map("training_needs")
 }
+
+/// u-rapor-satis: hesabın satış raporu eşikleri ve ödeme kesinti oranları (hesap başına tek satır).
+model SalesReportSettings {
+  id                  String   @id @default(uuid()) @db.Uuid
+  accountId           String   @unique @map("account_id") @db.Uuid
+  /// [{ label, rateBp }]: ödeme yöntemi başına POS sağlayıcısı kesinti oranı (onbinde bir).
+  paymentFees         Json     @default("[]") @map("payment_fees")
+  discountStaffRateBp Int?     @map("discount_staff_rate_bp")
+  discountStaffAmount Int?     @map("discount_staff_amount")
+  treatFactorBp       Int?     @map("treat_factor_bp")
+  treatMin            Int?     @map("treat_min")
+  staffHourMin        Int?     @map("staff_hour_min")
+  updatedByName       String?  @map("updated_by_name") @db.VarChar(200)
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("sales_report_settings")
+}

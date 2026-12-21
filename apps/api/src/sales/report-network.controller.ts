@@ -20,6 +20,7 @@ import { audit } from '../audit/audit';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
 import { ALL_TIME, rateOnDay, rateToBp } from './network-reports';
+import { SalesReportSettingsController, SalesReportSettingsService } from './sales-report-settings';
 
 const PERM = 'SALES_VIEW';
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -371,5 +372,5 @@ export class ReportShortcutsController {
   }
 }
 
-export const REPORT_NETWORK_CONTROLLERS = [ReportNetworkController, ReportShortcutsController];
-export const REPORT_NETWORK_PROVIDERS = [ReportNetworkService];
+export const REPORT_NETWORK_CONTROLLERS = [ReportNetworkController, ReportShortcutsController, SalesReportSettingsController];
+export const REPORT_NETWORK_PROVIDERS = [ReportNetworkService, SalesReportSettingsService];

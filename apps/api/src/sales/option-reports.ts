@@ -68,6 +68,81 @@ function tab(groupBy: string | undefined): Sql {
 /** Seçimin ek cirosu: seçenekte kendi tutarı, porsiyonda farkı × adet (ürün fiyatına katılmış). */
 const EXTRA = sql`(CASE WHEN l.kind = 'PORTION' THEN ROUND(l.price_delta * l.quantity) ELSE l.total END)`;
 
+/** "Dönemde hiç seçilmeyen" listesinde en çok bu kadar satır gösterilir (kart sayısı tamamını sayar). */
+export const IDLE_ROWS = 200;
+
+/** Tanımdaki seçim grubu türü (satır yokken): porsiyon, zorunlu ya da isteğe bağlı. */
+const DEF_TYPE = sql`CASE WHEN g.kind = 'PORTION' THEN 'portion' WHEN COALESCE(g.min_select, 0) > 0 THEN 'required' ELSE 'optional' END`;
+function defTab(groupBy: string | undefined): Sql {
+  if (groupBy === 'required' || groupBy === 'optional' || groupBy === 'portion') return sql`${DEF_TYPE} = ${groupBy}`;
+  return sql`TRUE`;
+}
+
+/**
+ * u-rapor-satis (33): satışta etkin ürüne bağlı olduğu hâlde dönemde hiç
+ * seçilmeyen seçenekler (arşivlenmemiş, açık; ürün kartında gizlenmemiş).
+ */
+async function idleOptions(ctx: OptionReportCtx): Promise<{ count: number; rows: Row[] }> {
+  const search = ctx.q?.trim() ? sql`(o.name ILIKE ${like(ctx.q)} OR g.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT g.name AS grp, o.name AS option, ${DEF_TYPE} AS type,
+      (SELECT COUNT(*) FROM pos_menu_item_option_groups x JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL
+        WHERE x.group_id = g.id AND NOT (o.id = ANY(x.hidden_option_ids)))::int AS products,
+      COUNT(*) OVER ()::int AS n
+    FROM pos_options o JOIN pos_option_groups g ON g.id = o.group_id
+    WHERE g.business_id = ANY(${ctx.businessIds}::uuid[]) AND g.archived_at IS NULL AND o.archived_at IS NULL AND o.active
+      AND ${defTab(ctx.groupBy)} AND ${groupFilter(ctx, sql`g.id`)} AND ${search}
+      AND EXISTS (SELECT 1 FROM pos_menu_item_option_groups x JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL
+        WHERE x.group_id = g.id AND NOT (o.id = ANY(x.hidden_option_ids)))
+      AND NOT EXISTS (SELECT 1 ${LINES} WHERE ${ctx.where} AND l.option_id = o.id)
+    ORDER BY g.sort_order, g.name, o.sort_order, o.name LIMIT ${IDLE_ROWS}`);
+  return { count: num(raw[0]?.n), rows: raw.map((r) => ({ group: r.grp, option: r.option, type: TYPE_LABEL[String(r.type)] ?? r.type, products: num(r.products) })) };
+}
+
+/**
+ * u-rapor-satis (34): dönemde satılan ürünün kartındaki, o üründe hiç
+ * seçilmeyen seçenekler (ürün × seçenek).
+ */
+async function idleProductOptions(ctx: OptionReportCtx): Promise<{ count: number; rows: Row[] }> {
+  const search = ctx.q?.trim() ? sql`(mi.name ILIKE ${like(ctx.q)} OR o.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT mi.name AS product, g.name AS grp, o.name AS option, ${DEF_TYPE} AS type, COUNT(*) OVER ()::int AS n
+    FROM pos_menu_item_option_groups x
+    JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL
+    JOIN pos_option_groups g ON g.id = x.group_id AND g.archived_at IS NULL
+    JOIN pos_options o ON o.group_id = g.id AND o.archived_at IS NULL AND o.active AND NOT (o.id = ANY(x.hidden_option_ids))
+    WHERE g.business_id = ANY(${ctx.businessIds}::uuid[]) AND ${defTab(ctx.groupBy)} AND ${groupFilter(ctx, sql`g.id`)} AND ${search}
+      ${ctx.reportGroupId ? sql`AND EXISTS (SELECT 1 FROM product_report_group_items gi WHERE gi.account_id = mi.account_id AND gi.group_id = ${ctx.reportGroupId}::uuid AND gi.product_key = mi.product_key)` : sql``}
+      AND EXISTS (SELECT 1 ${LINES} WHERE ${ctx.where} AND l.menu_item_id = mi.id AND l.kind IN ('ITEM', 'COMPONENT'))
+      AND NOT EXISTS (SELECT 1 ${LINES} JOIN pos_ticket_lines p ON p.id = l.parent_line_id WHERE ${ctx.where} AND l.option_id = o.id AND p.menu_item_id = mi.id)
+    ORDER BY mi.name, g.sort_order, g.name, o.sort_order, o.name LIMIT ${IDLE_ROWS}`);
+  return { count: num(raw[0]?.n), rows: raw.map((r) => ({ product: r.product, group: r.grp, option: r.option, type: TYPE_LABEL[String(r.type)] ?? r.type })) };
+}
+
+/**
+ * u-rapor-satis (35): dönemde satılan set menünün bölümünde seçilebildiği
+ * hâlde hiç seçilmeyen bileşenler.
+ */
+async function idleComponents(ctx: OptionReportCtx): Promise<{ count: number; rows: Row[] }> {
+  const search = ctx.q?.trim() ? sql`(sm.name ILIKE ${like(ctx.q)} OR ci.name ILIKE ${like(ctx.q)} OR slot.name ILIKE ${like(ctx.q)})` : sql`TRUE`;
+  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT sm.name AS menu, slot.name AS slot, ci.name AS component, COUNT(*) OVER ()::int AS n
+    FROM pos_set_menu_item_slots link
+    JOIN pos_menu_items sm ON sm.id = link.set_item_id AND sm.archived_at IS NULL
+    JOIN pos_set_menu_slots slot ON slot.id = link.slot_id AND slot.archived_at IS NULL
+    JOIN pos_set_menu_slot_items si ON si.slot_id = slot.id AND si.active
+    JOIN pos_menu_items ci ON ci.id = si.menu_item_id AND ci.archived_at IS NULL
+    WHERE slot.business_id = ANY(${ctx.businessIds}::uuid[]) AND ${search}
+      AND EXISTS (SELECT 1 ${LINES} WHERE ${ctx.where} AND l.kind = 'SET' AND l.menu_item_id = sm.id)
+      AND NOT EXISTS (SELECT 1 ${LINES} JOIN pos_ticket_lines p ON p.id = l.parent_line_id
+        WHERE ${ctx.where} AND l.kind = 'COMPONENT' AND l.slot_id = slot.id AND l.menu_item_id = ci.id AND p.menu_item_id = sm.id)
+    ORDER BY sm.name, slot.sort_order, slot.name, si.sort_order, ci.name LIMIT ${IDLE_ROWS}`);
+  return { count: num(raw[0]?.n), rows: raw.map((r) => ({ menu: r.menu, slot: r.slot, component: r.component })) };
+}
+
+const idleCard = (count: number, hint: string): Card => ({ key: 'idle', label: 'Dönemde hiç seçilmeyen', value: count, kind: 'number', hint });
+const idleTitle = (count: number) => `Dönemde hiç seçilmeyen${count > IDLE_ROWS ? ` (ilk ${IDLE_ROWS} / ${count})` : ''}`;
+
 export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   // Arama üst kalemin ürün adına da bakar ("Latte" yazınca Latte'de seçilenler).
   const search = ctx.q?.trim()
@@ -95,6 +170,7 @@ export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   const total = rows.reduce((a, r) => a + r.quantity, 0);
   const extra = rows.reduce((a, r) => a + r.extra, 0);
   const top = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
+  const idle = await idleOptions(ctx);
   return {
     columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), c('share', 'Grup içi pay', 'percent'), c('extra', 'Ek ciro', 'money'), c('avgExtra', 'Ortalama ek fiyat', 'money'), c('receipts', 'Fiş', 'number')],
     rows,
@@ -103,8 +179,11 @@ export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
       { key: 'quantity', label: 'Seçim adedi', value: qty(total), kind: 'number' },
       { key: 'extra', label: 'Seçeneklerden ek ciro', value: extra, kind: 'money', hint: 'Porsiyon farkı dahil' },
       { key: 'top', label: 'En çok seçilen', value: top ? `${top.option} (${top.group})` : null, kind: 'text' },
+      idleCard(idle.count, 'Etkin ürüne bağlı, açık seçenekler'),
     ],
-    notes: ['Yalnız satış ekranında (POS) satılan ve tamamlanan fişler. Porsiyonun ek cirosu fiyat farkı × adettir; küçük boy eksi yazar.'],
+    sections: [{ title: idleTitle(idle.count), columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('products', 'Bağlı ürün', 'number')], rows: idle.rows }],
+    notes: ['Yalnız satış ekranında (POS) satılan ve tamamlanan fişler. Porsiyonun ek cirosu fiyat farkı × adettir; küçük boy eksi yazar.',
+      '"Dönemde hiç seçilmeyen": arşivlenmemiş ve açık, en az bir etkin ürüne bağlı (ürün kartında gizlenmemiş) olduğu hâlde dönemde hiç seçilmeyen seçenekler. Menüden çıkarmak ya da öne almak için adaydır.'],
   };
 }
 
@@ -132,6 +211,7 @@ export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult
         WHERE gi.account_id = p.account_id AND gi.group_id = ${ctx.reportGroupId}::uuid AND gi.product_key = p.product_key
       )` : sql``}
     GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, quantity DESC LIMIT ${ctx.limit}`);
+  const idle = await idleProductOptions(ctx);
   const rows = raw.map((r) => {
     const productQty = num(r.product_qty);
     // Seçim oranı: seçeneğin seçildiği ürün adedi / ürünün satılan adedi (tekrarlı seçimde 100'ü geçebilir).
@@ -154,8 +234,11 @@ export async function productOptions(ctx: OptionReportCtx): Promise<ReportResult
     cards: [
       { key: 'products', label: 'Seçenekli ürün', value: new Set(rows.map((r) => String(r.product))).size, kind: 'number' },
       { key: 'extra', label: 'Ek ciro', value: rows.reduce((a, r) => a + r.extra, 0), kind: 'money' },
+      idleCard(idle.count, 'Dönemde satılan üründe, ürün × seçenek'),
     ],
-    notes: ['Seçilme oranı: seçeneğin adedi / ürünün aynı dönemde satılan adedi (menü içinde satılanlar dahil).'],
+    sections: [{ title: idleTitle(idle.count), columns: [c('product', 'Ürün'), c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür')], rows: idle.rows }],
+    notes: ['Seçilme oranı: seçeneğin adedi / ürünün aynı dönemde satılan adedi (menü içinde satılanlar dahil).',
+      '"Dönemde hiç seçilmeyen": dönemde satılan ürünün kartındaki (gizlenmemiş, açık) seçeneklerden o üründe bir kez bile seçilmeyenler.'],
   };
 }
 
@@ -201,6 +284,8 @@ export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult>
     { key: 'revenue', label: 'Menü cirosu', value: menuQty.reduce((a, r) => a + num(r.revenue), 0), kind: 'money' },
     { key: 'delta', label: 'Fiyat farkı cirosu', value: rows.reduce((a, r) => a + r.delta, 0), kind: 'money', hint: 'Fark ödenen bileşenlerden' },
   ];
+  const idle = await idleComponents(ctx);
+  cards.push(idleCard(idle.count, 'Dönemde satılan menülerde, bölüm × bileşen'));
   // d1c: en çok ve en az seçilen bileşen yan yana (bölüm içinde seçilme payına göre).
   const ranked = rows.filter((r) => r.quantity > 0).sort((a, b) => b.share - a.share || b.quantity - a.quantity);
   if (ranked.length > 1) {
@@ -214,7 +299,9 @@ export async function setComponents(ctx: OptionReportCtx): Promise<ReportResult>
     rows,
     totals: rows.length ? { menu: 'Toplam', quantity: qty(rows.reduce((a, r) => a + r.quantity, 0)), delta: rows.reduce((a, r) => a + r.delta, 0), revenue: rows.reduce((a, r) => a + r.revenue, 0) } : null,
     cards,
-    notes: ['Menü fiyatı bileşenlere liste fiyatları oranında paylaştırılır; "Paylaştırılan ciro" bileşenin bu payı ve fiyat farkıdır. Satış sayıları raporunda bu adetler "Menü içinde" sütunundadır.'],
+    sections: [{ title: idleTitle(idle.count), columns: [c('menu', 'Menü'), c('slot', 'Bölüm'), c('component', 'Bileşen')], rows: idle.rows }],
+    notes: ['Menü fiyatı bileşenlere liste fiyatları oranında paylaştırılır; "Paylaştırılan ciro" bileşenin bu payı ve fiyat farkıdır. Satış sayıları raporunda bu adetler "Menü içinde" sütunundadır.',
+      '"Dönemde hiç seçilmeyen": dönemde satılan set menünün bölümünde seçilebildiği (açık, arşivlenmemiş) hâlde hiç seçilmeyen bileşenler.'],
   };
 }
 
