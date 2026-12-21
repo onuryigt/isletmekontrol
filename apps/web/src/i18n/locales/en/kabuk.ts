@@ -912,6 +912,15 @@ const dict: Dictionary = {
   '{date} tarihine kadar sessiz': 'Muted until {date}',
   'Süresiz sessiz': 'Muted indefinitely',
   'Sessizi kaldır': 'Unmute',
+  // u-merkez G10: giriş ikinci adımı
+  'İki adımlı doğrulama': 'Two-step verification',
+  'Yedek kodlarınızdan birini girin.': 'Enter one of your backup codes.',
+  'Telefonunuzdaki doğrulayıcı uygulamanın gösterdiği 6 haneli kodu girin.': 'Enter the 6-digit code shown by the authenticator app on your phone.',
+  'Yedek kod': 'Backup code',
+  'Bu cihazı 30 gün hatırla': 'Remember this device for 30 days',
+  'Doğrulayıcı kodunu kullan': 'Use authenticator code',
+  'Telefonum yanımda değil: yedek kod kullan': 'I don’t have my phone: use a backup code',
+  'Geri dön': 'Go back',
 };
 
 export default dict;

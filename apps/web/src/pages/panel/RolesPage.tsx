@@ -42,6 +42,7 @@ import { overrideCountByMember, useAccountOverrides } from '../../lib/phase54';
 import type { AccountOverride } from '../../api/phase54';
 import { posRolePresets } from '../pos/rolePresets';
 import { copyPermissions, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, subgroupsOf, toggleGroup } from './roleInsights';
+import { RoleTwoFactorSection } from './RoleTwoFactorSection';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
 export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permissions' | 'role'> | undefined): Scope[] {
@@ -187,6 +188,11 @@ export function RolesPage() {
         }}
         onConfirm={() => remove.mutate(deleting!.id, { onSuccess: () => setDeleting(null) })}
       />
+      {access?.role.isOwner && (
+        <Box sx={{ mt: 3 }}>
+          <RoleTwoFactorSection />
+        </Box>
+      )}
     </>
   );
 }

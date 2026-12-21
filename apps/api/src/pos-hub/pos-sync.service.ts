@@ -34,6 +34,7 @@ import { coversSource, netForDay, upsertDayClose } from './pos-hub.service';
 import { dayCloseStatus } from './reconcile';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { AGENT_DOWN_MINUTES } from './agent-status';
+import { closeAgentFaults, openAgentFault } from './agent-faults';
 import { recordSourceEvent } from './source-events';
 import { LastRun, syncStateOf } from './sync-state';
 
@@ -456,6 +457,8 @@ export class PosSyncService {
           if (blocked.has(a.branchId)) continue;
           await tx.posAgent.update({ where: { id: a.id }, data: { downNotifiedAt: now } });
           if (a.key.branch.archivedAt) continue;
+          // u-merkez F12: koptu olan ajan için arıza kaydı kendiliğinden açılır.
+          await openAgentFault(tx, a, now);
           await this.notifications.notify(tx, accountId, {
             kind: 'SALES_AGENT_DOWN',
             title: `${a.key.branch.name}: yerel kasa ajanı koptu`,
@@ -467,6 +470,13 @@ export class PosSyncService {
             recipients: await recipientsForSource(tx, accountId, { businessId: a.source.businessId, branchId: a.branchId }),
           });
           res.agentsDown++;
+        }
+
+        // 1d) u-merkez F12: anahtarı iptal edilen ajanın açık arızası kapanır (sinyal artık gelemez).
+        const openFaults = await tx.posAgentFault.findMany({ where: { closedAt: null, agentId: { not: null } }, select: { agentId: true } });
+        if (openFaults.length) {
+          const revoked = await tx.posAgent.findMany({ where: { id: { in: openFaults.map((f) => f.agentId!) }, key: { revokedAt: { not: null } } }, select: { id: true } });
+          for (const r of revoked) await closeAgentFaults(tx, r.id, now, 'KEY_REVOKED');
         }
 
         // 2) Z mutabakatı

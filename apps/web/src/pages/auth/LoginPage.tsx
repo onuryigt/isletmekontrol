@@ -1,4 +1,4 @@
-import { Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { Button, Checkbox, FormControlLabel, Link, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
@@ -7,36 +7,82 @@ import { useSession } from '../../lib/session';
 import { adminPath, isStaffSite, STAFF_ADMIN_BASE } from '../../lib/staffSite';
 import { AuthShell } from './AuthShell';
 import { t, useLanguage } from '../../i18n';
+import type { LoginResponse } from '../../api/types';
 
 export function LoginPage() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
-  const { login } = useSession();
+  const { login, loginSecondStep } = useSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // u-merkez G10: iki adımlı doğrulama açıksa parolanın ardından kod sorulur.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [remember, setRemember] = useState(false);
+  const [useBackup, setUseBackup] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const res = await login(email.trim(), password);
-      const from: unknown = location.state?.from;
-      if (isStaffSite()) {
-        // Personel adresi: her zaman yönetim paneli (geldiği panel sayfasına döner).
-        const back = typeof from === 'string' && (from === STAFF_ADMIN_BASE || from.startsWith(STAFF_ADMIN_BASE + '/')) ? from : STAFF_ADMIN_BASE;
-        navigate(back, { replace: true });
+      const first = challenge ? await loginSecondStep(challenge, code, remember) : await login(email.trim(), password);
+      if ('twoFactorRequired' in first) {
+        setChallenge(first.challenge);
+        setBusy(false);
         return;
       }
-      // Hesabı olmayan kişi ana sayfaya gider: işletmesiz platform yöneticisi oradan /yonetim'e, diğerleri hesap seçmeye.
-      navigate(from === adminPath() ? adminPath() : res.accounts.length <= 1 ? '/' : '/hesaplar', { replace: true });
+      go(first);
     } catch (err) {
       setError(err);
       setBusy(false);
     }
+  }
+
+  function go(res: LoginResponse) {
+    const from: unknown = location.state?.from;
+    if (isStaffSite()) {
+      // Personel adresi: her zaman yönetim paneli (geldiği panel sayfasına döner).
+      const back = typeof from === 'string' && (from === STAFF_ADMIN_BASE || from.startsWith(STAFF_ADMIN_BASE + '/')) ? from : STAFF_ADMIN_BASE;
+      navigate(back, { replace: true });
+      return;
+    }
+    // Hesabı olmayan kişi ana sayfaya gider: işletmesiz platform yöneticisi oradan /yonetim'e, diğerleri hesap seçmeye.
+    navigate(from === adminPath() ? adminPath() : res.accounts.length <= 1 ? '/' : '/hesaplar', { replace: true });
+  }
+
+  if (challenge) {
+    return (
+      <AuthShell title={t('İki adımlı doğrulama')} subtitle={useBackup ? t('Yedek kodlarınızdan birini girin.') : t('Telefonunuzdaki doğrulayıcı uygulamanın gösterdiği 6 haneli kodu girin.')}>
+        <form onSubmit={submit} noValidate>
+          <ErrorAlert error={error} />
+          <Stack spacing={2}>
+            <TextField
+              label={useBackup ? t('Yedek kod') : t('Doğrulama kodu')}
+              inputMode={useBackup ? 'text' : 'numeric'}
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              autoFocus
+            />
+            <FormControlLabel control={<Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)} />} label={t('Bu cihazı 30 gün hatırla')} />
+            <Button type="submit" variant="contained" size="large" disabled={busy || !code.trim()}>
+              {t('Doğrula')}
+            </Button>
+            <Link component="button" type="button" variant="body2" onClick={() => { setUseBackup((v) => !v); setCode(''); }} sx={{ alignSelf: 'flex-start' }}>
+              {useBackup ? t('Doğrulayıcı kodunu kullan') : t('Telefonum yanımda değil: yedek kod kullan')}
+            </Link>
+            <Link component="button" type="button" variant="body2" onClick={() => { setChallenge(null); setCode(''); setError(null); }} sx={{ alignSelf: 'flex-start' }}>
+              {t('Geri dön')}
+            </Link>
+          </Stack>
+        </form>
+      </AuthShell>
+    );
   }
 
   return (

@@ -8,7 +8,7 @@ import { Access } from './access';
 import { regionManagerBranches } from '../network/region-access';
 
 export type AccessLoadResult =
-  | { ok: true; access: Access; accountStatus: string; statusReason?: string }
+  | { ok: true; access: Access; accountStatus: string; statusReason?: string; /** u-merkez G10: rol iki adımlı doğrulamayı zorunlu kılıyor mu? */ twoFactorRequired?: boolean }
   | { ok: false; reason: 'NOT_MEMBER' };
 
 /** Bir kullanıcının seçtiği hesaptaki yetkisini yükler. */
@@ -62,7 +62,7 @@ export class AccessService {
       });
       // Deneme ya da ödenmiş dönem bittiyse saklanan durum ne olursa olsun salt okunur.
       const state = effectiveAccountState(membership.account);
-      return { ok: true, access, accountStatus: state.status, statusReason: state.reason } as const;
+      return { ok: true, access, accountStatus: state.status, statusReason: state.reason, twoFactorRequired: membership.role.requireTwoFactor } as const;
     });
   }
 }

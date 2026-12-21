@@ -84,6 +84,16 @@ export interface LoginResponse {
   accessToken: string;
   user: User;
   accounts: AccountSummary[];
+  /** u-merkez G10: ikinci adım tamamlanınca "bu cihazı hatırla" jetonu. */
+  deviceToken?: string | null;
+  backupCodeUsed?: boolean;
+}
+
+/** u-merkez G10: iki adımlı doğrulama açıksa parola sonrası dönen ikinci adım. */
+export interface LoginChallenge {
+  twoFactorRequired: true;
+  challenge: string;
+  expiresInSeconds: number;
 }
 
 export interface SignupResponse {
@@ -123,6 +133,8 @@ export interface MyAccess {
   };
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
+  /** u-merkez G10: rol iki adımlı doğrulamayı zorunlu kılıyor mu, kişi açmış mı (eski sunucu göndermez). */
+  twoFactor?: { required: boolean; enabled: boolean };
   /** Kişinin kendi seçtiği panel dili (boşsa hesabın varsayılanı) ve sonuç. */
   myLanguage?: string | null;
   language?: string;

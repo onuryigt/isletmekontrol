@@ -38,6 +38,13 @@ export const SECURITY_EVENT_LABEL: Record<string, string> = {
   PROFILE_UPDATED: 'Profil bilgileri değişti',
   SESSION_REVOKED: 'Bir oturum kapatıldı',
   SESSIONS_REVOKED: 'Diğer bütün oturumlar kapatıldı',
+  // u-merkez G10
+  TWO_FACTOR_ENABLED: 'İki adımlı doğrulama açıldı',
+  TWO_FACTOR_DISABLED: 'İki adımlı doğrulama kapatıldı',
+  TWO_FACTOR_FAILED: 'Girişte hatalı doğrulama kodu',
+  TWO_FACTOR_BACKUP_USED: 'Girişte yedek kod kullanıldı',
+  TWO_FACTOR_CODES_RENEWED: 'Yedek kodlar yenilendi',
+  TRUSTED_DEVICE_REVOKED: 'Hatırlanan bir cihaz kaldırıldı',
 };
 
 export async function recordSecurityEvent(tx: Tx, userId: string, kind: keyof typeof SECURITY_EVENT_LABEL, meta: Record<string, unknown> = {}) {

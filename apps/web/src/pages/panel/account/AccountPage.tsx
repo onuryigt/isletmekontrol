@@ -44,6 +44,7 @@ import { fmtDateTime } from '../../../lib/format';
 import { MY_ACCOUNT_KEYS, useMyAccount, useMySecurityEvents, useMySessions } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
 import { MyPinCard } from '../pos/PosPinExtras';
+import { TwoFactorCard } from './TwoFactorCard';
 
 const TABS = [
   { slug: 'profil', label: 'Profil' },
@@ -254,6 +255,7 @@ function SecuritySection({ data }: { data: MyAccountOverview }) {
           </Button>
         </CardContent>
       </Card>
+      <TwoFactorCard />
       <SessionsCard />
       <SecurityEventsCard />
       {pwOpen && (

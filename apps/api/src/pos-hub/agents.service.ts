@@ -25,6 +25,7 @@ import { parseMapping } from '../sales/mapping';
 import { API_KEY_PREFIX, hashApiKey, newApiKey } from '../sales/sources.service';
 import { AgentSetupDto, SourceEventsQueryDto } from './agent.dto';
 import { AgentStatus, agentStatus } from './agent-status';
+import { closeAgentFaults, FAULT_CLOSE_LABEL, FaultCloseReason, faultMinutes, summarizeFaults } from './agent-faults';
 import { errorGuide, guideFor } from './error-guide';
 import { coversSource } from './pos-hub.service';
 import { syncStateOf } from './sync-state';
@@ -279,12 +280,67 @@ export class PosAgentsService {
     });
   }
 
+  /**
+   * u-merkez F12: ajan arıza kayıtları ve şube bazında özet. Varsayılan son 90 gün.
+   */
+  faults(access: Access, q: { from?: string; to?: string; branchId?: string }, now = new Date()) {
+    this.requireSales(access);
+    const to = q.to ? new Date(q.to) : now;
+    const from = q.from ? new Date(q.from) : new Date(to.getTime() - 90 * 86_400_000);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new BadRequestException('Tarih geçersiz.');
+    if (from > to) throw new BadRequestException('Başlangıç, bitişten sonra olamaz.');
+    if (to.getTime() - from.getTime() > 366 * 86_400_000) throw new BadRequestException('Arıza özetinde en çok bir yıllık aralık seçilebilir.');
+    return this.db.run(access, async (tx) => {
+      const sources = await this.visibleSources(tx, access, true);
+      const ids = sources.map((s) => s.id);
+      const rows = ids.length
+        ? await tx.posAgentFault.findMany({
+            where: {
+              sourceId: { in: ids },
+              ...(q.branchId ? { branchId: q.branchId } : {}),
+              // Aralıkla kesişen arızalar: aralık bitmeden başlamış, aralık başlamadan kapanmamış.
+              downSince: { lte: to },
+              OR: [{ closedAt: null }, { closedAt: { gte: from } }],
+            },
+            orderBy: [{ detectedAt: 'desc' }, { id: 'desc' }],
+            take: 500,
+          })
+        : [];
+      const branchIds = [...new Set(rows.map((r) => r.branchId))];
+      const names = new Map((await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
+      const sourceNames = new Map(sources.map((s) => [s.id, s.name]));
+      return {
+        from,
+        to,
+        items: rows.map((r) => ({
+          id: r.id,
+          branchId: r.branchId,
+          branchName: names.get(r.branchId) ?? '',
+          sourceId: r.sourceId,
+          sourceName: sourceNames.get(r.sourceId) ?? '',
+          agentId: r.agentId,
+          agentName: r.agentName,
+          hostname: r.hostname,
+          downSince: r.downSince,
+          detectedAt: r.detectedAt,
+          closedAt: r.closedAt,
+          closeReason: r.closeReason,
+          closeLabel: r.closeReason ? FAULT_CLOSE_LABEL[r.closeReason as FaultCloseReason] ?? r.closeReason : null,
+          minutes: faultMinutes(r, now),
+          lastError: r.lastError,
+        })),
+        branches: summarizeFaults(rows, now).map((b) => ({ ...b, branchName: names.get(b.branchId) ?? '' })),
+      };
+    });
+  }
+
   removeAgent(access: Access, id: string) {
     this.requireSales(access);
     return this.db.run(access, async (tx) => {
       const a = await tx.posAgent.findUnique({ where: { id } });
       if (!a) throw new NotFoundException('Ajan bulunamadı.');
       await this.loadSource(tx, access, a.sourceId);
+      await closeAgentFaults(tx, id, new Date(), 'REMOVED');
       await tx.posAgent.delete({ where: { id } });
       await audit(tx, access, { action: 'pos.agent_removed', entityType: 'POS_AGENT', entityId: id, meta: { name: a.name, hostname: a.hostname } });
       return { ok: true };

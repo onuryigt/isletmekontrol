@@ -174,6 +174,7 @@ import { makeTheme } from '../../theme';
 import { registerTokens } from '../../design/tokens';
 import { PosPanelMenu } from './pos/PosPanelMenu';
 import { POS_NAV_GROUP } from './pos/posNav';
+import { TwoFactorRequiredNotice } from './account/TwoFactorRequiredNotice';
 
 const DRAWER = 248;
 /** Daraltılmış menünün (simge şeridi) genişliği. */
@@ -844,6 +845,7 @@ function PanelShell({ pos }: { pos: boolean }) {
               <DeniedNotice />
             </Suspense>
           )}
+          <TwoFactorRequiredNotice access={access} pathname={location.pathname} />
           <Suspense fallback={<Loading />}>
             <Outlet />
           </Suspense>

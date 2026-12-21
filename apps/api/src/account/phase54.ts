@@ -18,6 +18,8 @@ import { AccountController } from './account.controller';
 import { AccountFileStorage } from './account-files';
 import { AccountService } from './account.service';
 import { SessionsService } from './sessions.service';
+import { TwoFactorController } from './two-factor.controller';
+import { TwoFactorService } from './two-factor.service';
 
-export const PHASE54_CONTROLLERS = [AccountController, SettingsController, PermissionOverridesController, AuditTrailController, SupportController, PlatformSupportController, HrScoreController, ...ILETISIM_CONTROLLERS];
-export const PHASE54_PROVIDERS = [SessionsService, AccountService, AccountFileStorage, SettingsService, PermissionOverridesService, AuditTrailService, SupportService, PlatformSupportService, HrScoreService, ...ILETISIM_PROVIDERS];
+export const PHASE54_CONTROLLERS = [AccountController, SettingsController, PermissionOverridesController, AuditTrailController, SupportController, PlatformSupportController, HrScoreController, ...ILETISIM_CONTROLLERS, TwoFactorController];
+export const PHASE54_PROVIDERS = [SessionsService, AccountService, AccountFileStorage, SettingsService, PermissionOverridesService, AuditTrailService, SupportService, PlatformSupportService, HrScoreService, ...ILETISIM_PROVIDERS, TwoFactorService];

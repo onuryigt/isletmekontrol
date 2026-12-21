@@ -463,6 +463,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   InspectionSurveyResponse: 'accountId',
   // Üstünlük turu (stok)
   SupplierScoreAlert: 'accountId',
+  // u-merkez
+  BranchHolidayPolicy: 'accountId',
+  BranchSpecialDay: 'accountId',
+  PosAgentFault: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
