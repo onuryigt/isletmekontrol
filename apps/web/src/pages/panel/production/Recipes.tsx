@@ -31,6 +31,7 @@ import {
 import { Fragment, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import {
@@ -708,7 +709,15 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
                 </Box>
                 {v.canDecide ? (
                   <Stack direction="row" spacing={1}>
-                    <Button size="small" variant="contained" onClick={() => decide.mutate({ id: v.id, action: 'approve', body: {} })} disabled={decide.isPending}>
+                    <Button size="small" variant="contained" onClick={() =>
+                        decide.mutate(
+                          { id: v.id, action: 'approve', body: {} },
+                          // Maliyeti eşiği aşan sürüm karar notu ister: not alanı sürümler penceresinde.
+                          { onError: (e) => e instanceof ApiError && e.code === 'COST_NOTE_REQUIRED' && openRecipe(v.recipeId) },
+                        )
+                      }
+                      disabled={decide.isPending}
+                    >
                       {t('Onayla')}
                     </Button>
                     <Button size="small" color="error" variant="outlined" onClick={() => setRejecting(v)}>

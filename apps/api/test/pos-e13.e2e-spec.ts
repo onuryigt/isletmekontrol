@@ -165,8 +165,10 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
   it('X-L05–06 kampanya iznini geri alınca e-posta aramadan çıkar, hesap sınırı korunur', async () => {
     const m = await customer('Üye üç');
     const card = { businessId: a.businessId, memberId: m.id, email: 'kart@deneme.invalid', consent: true };
-    const cards = (consent: string) => api(a).get(root + '/records').query({ businessId: a.businessId, view: 'cards', q: card.email, verified: 'no', consent }).expect(200);
+    // Kurulumda e-posta doğrulaması zorunlu (verifyEmail): e-postayla arama yalnız doğrulanmış adreste bulur (u-sadakat-qr).
+    const cards = (consent: string) => api(a).get(root + '/records').query({ businessId: a.businessId, view: 'cards', q: card.email, verified: 'yes', consent }).expect(200);
     await api(a).put(root + '/wallet').send(card).expect(200);
+    await db.query('UPDATE pos_member_wallets SET verified_at=now() WHERE member_id=$1', [m.id]);
     expect((await cards('yes')).body.items).toHaveLength(1);
     await api(a).put(root + '/wallet').send({ ...card, consent: false }).expect(200);
     expect((await cards('no')).body.items).toHaveLength(0);
