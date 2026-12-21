@@ -34,7 +34,7 @@ export function useSave() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState('');
-  async function run<T>(action: (api: Api) => Promise<T>, success = 'Kaydedildi.') {
+  async function run<T>(action: (api: Api) => Promise<T>, success = t('Kaydedildi.')) {
     setError(undefined); setMessage(''); setBusy(true);
     try {
       const result = await action(api);

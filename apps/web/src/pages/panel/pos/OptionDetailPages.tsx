@@ -490,7 +490,7 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
             )}
           </Box>
           <Button size="small" onClick={start} aria-label={t('{secenek} malzemelerini düzenle', { secenek: option.name })} sx={touchSx}>
-            {option.lines.length ? t('Malzemeleri düzenle') : 'Malzeme ekle'}
+            {option.lines.length ? t('Malzemeleri düzenle') : t('Malzeme ekle')}
           </Button>
         </Stack>
       </Box>
@@ -715,7 +715,7 @@ export function PosSetSlotPage() {
             <Fact label={t('Durum')}>{state}</Fact>
             <Fact label={t('Bileşenler')}>{slotSummary(slot, menu.data)}</Fact>
             <Fact label={t('Seçim')}>{slot.minSelect === slot.maxSelect ? (slot.minSelect === 0 ? t('İsteğe bağlı') : `${slot.minSelect}`) : `${slot.minSelect}–${slot.maxSelect}`}</Fact>
-            <Fact label={t('Tekrar seçim')}>{slot.allowRepeat ? 'Evet' : t('Hayır')}</Fact>
+            <Fact label={t('Tekrar seçim')}>{slot.allowRepeat ? t('Evet') : t('Hayır')}</Fact>
             <Fact label={t('Kullanan menü')}>{slot.usedBy.length}</Fact>
           </Stack>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>

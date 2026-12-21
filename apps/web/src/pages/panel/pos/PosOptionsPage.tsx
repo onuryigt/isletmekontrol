@@ -235,7 +235,7 @@ const GROUP_TABS: { value: 'all' | GroupTab; label: string }[] = [
 const BOY_TEMPLATE: GroupTemplate = {
   kind: 'PORTION',
   name: 'Boy',
-  prompt: 'Hangi boy olsun?',
+  prompt: 'Hangi boy olsun?', // i18n-ignore örnek grubun kaydedilen soru metni (veri)
   options: [
     { name: 'Küçük', priceDelta: -1000, isDefault: false },
     { name: 'Orta', priceDelta: 0, isDefault: true },
@@ -387,7 +387,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         <>
           <Tabs data-tour="menu-secenek-grup-turu" value={filter} onChange={(_, v: 'all' | GroupTab) => setFilter(v)} aria-label={translate('Grup türü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1.5, minHeight: 44, '& .MuiTab-root': { minHeight: 44 } }}>
             {GROUP_TABS.map((t) => (
-              <Tab key={t.value} value={t.value} label={`${t.label} (${count(t.value)})`} />
+              <Tab key={t.value} value={t.value} label={`${translate(t.label)} (${count(t.value)})`} />
             ))}
           </Tabs>
           <ListToolbar search={search} onSearch={setSearch} placeholder={translate('Grup ya da seçenek adı')} showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort} />
@@ -702,7 +702,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                         )}
                       </TableCell>
                       <TableCell>{slotSelection(s)}</TableCell>
-                      <TableCell>{s.allowRepeat ? 'Evet' : translate('Hayır')}</TableCell>
+                      <TableCell>{s.allowRepeat ? translate('Evet') : translate('Hayır')}</TableCell>
                       <TableCell>
                         <SlotState s={s} />
                       </TableCell>

@@ -52,7 +52,7 @@ interface Setup {
   branches?: { id: string; name: string; address: string | null; mapUrl: string | null }[];
 }
 const empty: Rules = {
-  productMode: false, earn: [], rewards: [], theme: 'Kahve', icon: 'Kahve',
+  productMode: false, earn: [], rewards: [], theme: 'Kahve', icon: 'Kahve', // i18n-ignore tema ve simge kimliği
   location: '', verifyEmail: false, appleLogo: '', samsungLogo: '', samsungColor: themes['Gece Yarısı'],
 };
 
@@ -131,7 +131,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) 350px' } }}>
       <SectionCard>
         <Tabs data-tour="c-sadakat-kasa-adimlar" variant="scrollable" value={step} onChange={(_, v) => go(v)} aria-label={translate('Kurulum adımları')}>
-          {steps.map((label, i) => <Tab key={label} label={label} disabled={i > lastStep} />)}
+          {steps.map((label, i) => <Tab key={label} label={translate(label)} disabled={i > lastStep} />)}
         </Tabs>
         <Stack spacing={2} sx={{ mt: 2 }}>
           {step === 0 && <>

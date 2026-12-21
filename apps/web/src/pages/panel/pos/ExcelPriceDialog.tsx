@@ -54,7 +54,7 @@ const STATUS_LABEL: Record<Status, string> = { change: tx('Değişecek'), same: 
 const MAX_ROWS = 5000;
 
 type Mode = 'price' | 'import' | 'export';
-const MODE_TITLE: Record<Mode, string> = { price: 'Excel ile fiyat', import: tx('Excel ile ürün içe aktarma'), export: tx('Kataloğu dışa aktar') };
+const MODE_TITLE: Record<Mode, string> = { price: tx('Excel ile fiyat'), import: tx('Excel ile ürün içe aktarma'), export: tx('Kataloğu dışa aktar') };
 
 export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose(): void }) {
   const narrow = useNarrow();
@@ -175,7 +175,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-excel-title">
-      <DialogTitle id="pos-excel-title">{MODE_TITLE[mode]}</DialogTitle>
+      <DialogTitle id="pos-excel-title">{t(MODE_TITLE[mode])}</DialogTitle>
       <DialogContent>
         <Tabs value={mode} onChange={(_, v: Mode) => setMode(v)} aria-label={t('Excel işlemi')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
           <Tab value="price" label={t('Fiyatları güncelle')} />

@@ -94,7 +94,7 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
     </Stack>
     {message&&<Alert severity="warning" onClose={()=>setMessage('')}>{message}</Alert>}
     <Stack direction="row" flexWrap="wrap">
-      <Button aria-pressed={openOnly} onClick={()=>setOpenOnly(!openOnly)}>{openOnly?t('Tümünü göster'):'Bekleyenler ve sorunlar'}</Button>
+      <Button aria-pressed={openOnly} onClick={()=>setOpenOnly(!openOnly)}>{openOnly?t('Tümünü göster'):t('Bekleyenler ve sorunlar')}</Button>
       {refresh}
       {!view&&<Button disabled={!!busy||query.isFetching} onClick={download}>{t('Saha raporunu indir')}</Button>}
     </Stack>
@@ -106,12 +106,12 @@ export function FieldTrials({branch}:{branch:PosUnitBranch}){
           {row.stagePassed!==undefined&&(!row.required||!row.stagePassed)&&<Typography variant="caption" color="warning.main">
             {!row.required?t('Saha onayı için kanal açılmalı.'):t('Önce entegrasyon test merkezinde resmî test sonucunu doğrulayın.')}
           </Typography>}
-          <Typography variant="caption" color="text.secondary">{row.required?'Zorunlu test':t('Kullanılıyorsa')}{row.checkedAt?' · '+fmtDateTime(row.checkedAt):''}</Typography>
+          <Typography variant="caption" color="text.secondary">{row.required?t('Zorunlu test'):t('Kullanılıyorsa')}{row.checkedAt?' · '+fmtDateTime(row.checkedAt):''}</Typography>
         </Stack>
         <TextField select label={busy===row.key?t('Kaydediliyor'):t('Sonuç')} value={row.status} disabled={!!busy||!!view||query.isFetching}
           error={row.status==='failed'} sx={{minWidth:174}} slotProps={{select:{SelectDisplayProps:{'aria-label':row.title,'aria-labelledby':undefined}}}}
           onChange={e=>void change(row,e.target.value as Status)}>
-          {(Object.keys(labels) as Status[]).filter(s=>s!=='unused'||!row.required).map(s=><MenuItem disabled={s==='passed' && row.stagePassed!==undefined && (!row.stagePassed||!row.required)} value={s} key={s}>{labels[s]}</MenuItem>)}
+          {(Object.keys(labels) as Status[]).filter(s=>s!=='unused'||!row.required).map(s=><MenuItem disabled={s==='passed' && row.stagePassed!==undefined && (!row.stagePassed||!row.required)} value={s} key={s}>{t(labels[s])}</MenuItem>)}
         </TextField>
       </Stack>)}
   </Card>

@@ -169,7 +169,7 @@ export function PosApprovalsPage() {
                   {q.hasNextPage && (
                     <Box sx={{ mt: 2, textAlign: 'center' }}>
                       <Button variant="outlined" onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage} sx={{ minHeight: 44, minWidth: 160 }}>
-                        {q.isFetchingNextPage ? translate('Yükleniyor…') : 'Daha fazla'}
+                        {q.isFetchingNextPage ? translate('Yükleniyor…') : translate('Daha fazla')}
                       </Button>
                     </Box>
                   )}

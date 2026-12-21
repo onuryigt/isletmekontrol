@@ -473,7 +473,7 @@ export function OptionGroupDialog({
             <Box>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                 <Typography fontWeight={600} id="pos-group-options">
-                  {portion ? 'Boylar' : translate('Seçenekler')}
+                  {portion ? translate('Boylar') : translate('Seçenekler')}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {translate('Ad kutusunda Enter: yeni satır')}
@@ -540,7 +540,7 @@ export function OptionGroupDialog({
                               loadingText={translate('Yükleniyor')}
                               clearText={translate('Stok bağını kaldır')}
                               openText={translate('Aç')}
-                              closeText="Kapat"
+                              closeText={translate('Kapat')}
                               renderOption={(props, o) => {
                                 const { key, ...rest } = props as typeof props & { key: string };
                                 return (
@@ -589,7 +589,7 @@ export function OptionGroupDialog({
                 })}
               </Stack>
               <Button startIcon={<AddIcon />} onClick={() => addRow()} sx={{ mt: 1 }}>
-                {portion ? 'Boy ekle' : translate('Seçenek ekle')}
+                {portion ? translate('Boy ekle') : translate('Seçenek ekle')}
               </Button>
             </Box>
 
@@ -600,7 +600,7 @@ export function OptionGroupDialog({
               onChange={(_, v) => setItemIds(v.map((i) => i.id))}
               getOptionLabel={(i) => i.name + (i.archived ? translate(' (arşivde)') : '')}
               isOptionEqualToValue={(a, b) => a.id === b.id}
-              groupBy={(i) => menu.categories.find((c) => c.id === i.menuCategoryId)?.name ?? 'Kategorisiz'}
+              groupBy={(i) => menu.categories.find((c) => c.id === i.menuCategoryId)?.name ?? translate('Kategorisiz')}
               filterSelectedOptions
               noOptionsText={translate('Bağlanacak ürün yok')}
               renderInput={(params) => (
@@ -619,7 +619,7 @@ export function OptionGroupDialog({
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            {group ? 'Kaydet' : 'Grubu ekle'}
+            {group ? translate('Kaydet') : translate('Grubu ekle')}
           </Button>
         </DialogActions>
       </form>
@@ -807,7 +807,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                   key={picker}
                   options={candidates}
                   getOptionLabel={(i) => `${i.name} · ${fmtMoney(i.price)}`}
-                  groupBy={(i) => menu.categories.find((c) => c.id === i.menuCategoryId)?.name ?? 'Kategorisiz'}
+                  groupBy={(i) => menu.categories.find((c) => c.id === i.menuCategoryId)?.name ?? translate('Kategorisiz')}
                   onChange={(_, v) => {
                     if (!v) return;
                     setRows((prev) => [...prev, { key: v.id, menuItemId: v.id, name: v.name, listPrice: v.price, archived: false, price: '', isDefault: false, active: true }]);
@@ -830,7 +830,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            {slot ? 'Kaydet' : translate('Bölümü ekle')}
+            {slot ? translate('Kaydet') : translate('Bölümü ekle')}
           </Button>
         </DialogActions>
       </form>

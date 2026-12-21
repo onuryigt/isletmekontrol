@@ -91,7 +91,7 @@ export function checkCustomerFile(sheet: ReturnType<typeof customerSheet>) {
       else if (!row.address && (row.note || row.label || row.location || contact)) issue(t('Adres ayrıntıları için açık adres gerekli.'));
       else {
         const known = people.get(phone);
-        const person = known ?? { line, name: compare(row.name), kind: compare(row.kind || 'Bireysel'), addresses: new Map() };
+        const person = known ?? { line, name: compare(row.name), kind: compare(row.kind || 'Bireysel'), addresses: new Map() }; // i18n-ignore içe aktarılan dosyadaki tür değeriyle karşılaştırma
         if (known && (compare(row.name) !== known.name || (row.kind && compare(row.kind) !== known.kind))) {
           issue(t('Aynı telefon için ad veya müşteri tipi farklı. Satır {satir} ile karşılaştırın.', { satir: known.line }));
           continue;

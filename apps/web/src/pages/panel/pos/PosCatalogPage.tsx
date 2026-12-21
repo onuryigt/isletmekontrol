@@ -279,7 +279,7 @@ export function PosCatalogPage() {
               )}
               <Tabs data-tour="menu-katalog-sekmeler" value={view} onChange={(_, v: View) => setView(v)} aria-label={translate('Katalog görünümü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {views.map((v) => (
-                  <Tab key={v.value} value={v.value} label={v.label} id={`pos-cat-tab-${v.value}`} aria-controls={`pos-cat-panel-${v.value}`} />
+                  <Tab key={v.value} value={v.value} label={translate(v.label)} id={`pos-cat-tab-${v.value}`} aria-controls={`pos-cat-panel-${v.value}`} />
                 ))}
               </Tabs>
               {view === 'toplu' && (
@@ -882,7 +882,7 @@ function CategoryDialog({
       },
     });
   };
-  const title = category ? translate('Kategoriyi düzenle') : defaultParent ? 'Alt kategori ekle' : 'Kategori ekle';
+  const title = category ? translate('Kategoriyi düzenle') : defaultParent ? translate('Alt kategori ekle') : translate('Kategori ekle');
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-title">
       <form onSubmit={submit} noValidate>
@@ -936,7 +936,7 @@ function CategoryDialog({
               endpoint={category ? `/pos/menu/categories/${category.id}/image` : undefined}
               onPending={(b) => (pendingImage.current = b)}
               label={translate('Kategori görseli')}
-              noun="Kategori"
+              noun={translate('Kategori')}
             />
             <TextField
               select
@@ -965,7 +965,7 @@ function CategoryDialog({
           )}
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
-            {category ? 'Kaydet' : 'Kategoriyi ekle'}
+            {category ? translate('Kaydet') : translate('Kategoriyi ekle')}
           </Button>
         </DialogActions>
       </form>
@@ -1114,11 +1114,11 @@ function ItemList({
         </IconButton>
       </Tooltip>
     ) : i.favorite ? (
-      <StarIcon fontSize="small" sx={{ color: 'warning.main', flex: 'none' }} titleAccess="Favori" />
+      <StarIcon fontSize="small" sx={{ color: 'warning.main', flex: 'none' }} titleAccess={translate('Favori')} />
     ) : null;
   const unitSuffix = (i: PosMenuItem) => (i.saleUnit === 'KG' ? ' / kg' : i.saleUnit === 'LODGING' ? ' / gece' : '');
   const [copied, setCopied] = useState<PosMenuItem | null>(null);
-  const catName = (id: string | null) => (id && menu.categories.some((c) => c.id === id) ? categoryPath(menu.categories, id) : 'Kategorisiz');
+  const catName = (id: string | null) => (id && menu.categories.some((c) => c.id === id) ? categoryPath(menu.categories, id) : translate('Kategorisiz'));
   const own = (i: PosMenuItem) => i.branchPrices.filter((p) => p.price !== null || !p.available).length;
   const detail = (i: PosMenuItem) => itemPath(i.id, menu.business.id);
   const share = (id: string) => {
@@ -1522,8 +1522,8 @@ export function ItemDialog({
 
   const choices: LinkChoice[] = useMemo(
     () => [
-      ...(links.data?.recipes ?? []).map((r) => ({ key: r.productKey, label: r.name + (r.category ? ` (${r.category})` : ''), group: 'Reçeteler' as const, price: r.salePrice })),
-      ...(links.data?.soldProducts ?? []).map((s) => ({ key: s.productKey, label: translate('{urun} · son fiyat {fiyat}', { urun: s.name, fiyat: fmtMoney(s.lastPrice) }), group: 'Kasadan gelen ürünler' as const, price: s.lastPrice })),
+      ...(links.data?.recipes ?? []).map((r) => ({ key: r.productKey, label: r.name + (r.category ? ` (${r.category})` : ''), group: 'Reçeteler' as const, price: r.salePrice })), // i18n-ignore grup kimliği, görünen yazı t() ile ayrı
+      ...(links.data?.soldProducts ?? []).map((s) => ({ key: s.productKey, label: translate('{urun} · son fiyat {fiyat}', { urun: s.name, fiyat: fmtMoney(s.lastPrice) }), group: 'Kasadan gelen ürünler' as const, price: s.lastPrice })), // i18n-ignore grup kimliği, görünen yazı t() ile ayrı
     ],
     [links.data],
   );
@@ -1922,7 +1922,7 @@ export function ItemDialog({
           )}
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            {item ? 'Kaydet' : translate('Ürünü ekle')}
+            {item ? translate('Kaydet') : translate('Ürünü ekle')}
           </Button>
         </DialogActions>
       </form>
@@ -2018,7 +2018,7 @@ function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin
       )}
       {saved && !dirty && (
         <Typography variant="body2" role="status" sx={{ mt: 1, color: drafted ? 'info.main' : 'success.main' }}>
-          {drafted ? translate('Yeni fiyat açık taslağa yazıldı; Fiyat versiyonları sayfasından yayınlanınca geçer.') : 'Kaydedildi.'}
+          {drafted ? translate('Yeni fiyat açık taslağa yazıldı; Fiyat versiyonları sayfasından yayınlanınca geçer.') : translate('Kaydedildi.')}
         </Typography>
       )}
       <Box sx={{ mt: save.error ? 1 : 0 }}>

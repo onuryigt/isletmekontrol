@@ -82,7 +82,7 @@ function Branch({id}:{id:string}) {
       <Button onClick={()=>void q.refetch()}>{translate('Yenile')}</Button>
     </Stack>
     <Tabs data-tour="pos-mali-sekmeler" variant="scrollable" scrollButtons="auto" value={tab} onChange={(_,v)=>{setTab(v);setNotice(undefined);}}>
-      {['Cihazlar','TSM',translate('KDV grupları'),'Belgeler','Muhasebe',translate('Eşleme')].map(label=><Tab key={label} label={label}/>)}
+      {[translate('Cihazlar'),'TSM',translate('KDV grupları'),translate('Belgeler'),translate('Muhasebe'),translate('Eşleme')].map(label=><Tab key={label} label={label}/>)}
     </Tabs>
     {notice && <Alert severity={notice.error?'error':'success'} onClose={()=>setNotice(undefined)}>{notice.text}</Alert>}
     <Stack component="fieldset" disabled={busy} spacing={2} sx={{border:0,minWidth:0,m:0,p:0}}>
@@ -115,7 +115,7 @@ function Devices({d,save}:Props) {
       <Typography variant="body2">{translate('Son sinyal {tarih}',{tarih:date(x.lastSeenAt)})}<br/>{translate('Son işlem {tarih}',{tarih:date(x.lastActionAt)})}<br/>{translate('Son fiş {fis} · Son Z {z}',{fis:x.lastReceipt || '—',z:x.lastZ || '—'})}</Typography>
       <Stack direction="row" flexWrap="wrap">
         <Button onClick={()=>choose(x)}>{translate('Düzenle')}</Button>
-        {Object.entries({PAIR:translate('Bağlantıyı sına'),LAST:translate('Son fiş'),X:'X raporu'}).map(([command,text])=>
+        {Object.entries({PAIR:translate('Bağlantıyı sına'),LAST:translate('Son fiş'),X:translate('X raporu')}).map(([command,text])=>
           <Button key={command} onClick={()=>void save('device/'+x.id,{command},'post')}>{text}</Button>)}
       </Stack>
     </Section>)}</Box>
@@ -171,7 +171,7 @@ function Settings({d,save,accounting=false}:Props & {accounting?:boolean}) {
               <TextField label={translate('Kasa veya banka')} name={'account'+m.id} defaultValue={map?.account}/></Box>;
           })}
         </> : <Box sx={grid}>
-          <Select name="integration" label={translate('POS entegrasyon tipi')} values={{NONE:'Yok',AUTO:translate('Terminal eşlemesi'),...options(brands)}} value={cfg?.integration ?? 'NONE'}/>
+          <Select name="integration" label={translate('POS entegrasyon tipi')} values={{NONE:translate('Yok'),AUTO:translate('Terminal eşlemesi'),...options(brands)}} value={cfg?.integration ?? 'NONE'}/>
           <Select name="send" label={translate('Kayda geçerken')} values={modes} value={cfg?.fiscalOnSend ?? 'skip'}/>
           <TextField label={translate('Eşlenmemiş fiş uyarı eşiği')} type="number" name="threshold" defaultValue={cfg?.threshold ?? 3}/>
           {d.profiles.map(p=><Select key={p.id} label={p.name} name={p.id} values={{'':translate('Şubeden al'),...modes}} value={cfg?.profiles[p.id] ?? ''}/>)}
@@ -241,7 +241,7 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
         <TextField name="dept" type="number" label={translate('ÖKC departman sırası')} defaultValue={edit?.fiscalDepartment}/>
         {edit && <TextField name="from" type="date" label={translate('Oran geçerlilik tarihi')} helperText={translate('Boş: hemen. İleri tarih: oran o gün değişir.')}
           slotProps={{inputLabel:{shrink:true}}}/>}
-        <Button variant="contained" type="submit">{edit?translate('Güncelle'):'Grup ekle'}</Button>
+        <Button variant="contained" type="submit">{edit?translate('Güncelle'):translate('Grup ekle')}</Button>
         {edit && <Button onClick={()=>{setEdit(undefined);setPreview(undefined);}}>{translate('Vazgeç')}</Button>}
       </Box></form>
       {previewError && <Alert severity="error">{previewError}</Alert>}

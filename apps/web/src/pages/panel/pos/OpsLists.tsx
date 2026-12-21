@@ -88,7 +88,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
   const [archiving, setArchiving] = useState<OpsDiscount | null>(null);
   const patch = useAccountMutation((api, v: { id: string; body: Record<string, unknown> }) => api.patch(`/pos/ops/discounts/${v.id}`, v.body), POS_OPS_INVALIDATE);
   const [sort, setSort] = useState('default');
-  const typeLabel = (d: OpsDiscount) => d.type === 'PERCENT' ? translate('Yüzde') : 'Tutar';
+  const typeLabel = (d: OpsDiscount) => d.type === 'PERCENT' ? translate('Yüzde') : translate('Tutar');
   const all = [...data.discounts].sort((a, b) => {
     if (sort === 'default') return bySort(a, b);
     const type = sort.startsWith('type') ? typeLabel(a).localeCompare(typeLabel(b), 'tr') : 0;
@@ -359,7 +359,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
               />
             )}
-            <TextField select label={translate('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={SCOPE_HINT[scope]}>
+            <TextField select label={translate('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={translate(SCOPE_HINT[scope])}>
               {(Object.keys(DISCOUNT_SCOPE_LABEL) as DiscountScope[]).map((k) => (
                 <MenuItem key={k} value={k}>
                   {DISCOUNT_SCOPE_LABEL[k]}
@@ -375,7 +375,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
               disableCloseOnSelect
               filterSelectedOptions
               onChange={(_, v) => setRoleIds(v.map((r) => r.id))}
-              noOptionsText="Rol yok"
+              noOptionsText={translate('Rol yok')}
               renderInput={(params) => (
                 <TextField {...params} label={translate('Uygulayabilecek roller')} helperText={translate('Boş: herkes. Listede olmayan rol bu türü seçerse yöneticinin onayı gerekir.')} slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': translate('Uygulayabilecek roller') } }} />
               )}
@@ -393,7 +393,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            {discount ? 'Kaydet' : 'Ekle'}
+            {discount ? translate('Kaydet') : translate('Ekle')}
           </Button>
         </DialogActions>
       </form>

@@ -149,7 +149,7 @@ export function removeItem(d: Draft, sel: Sel): Draft {
 const fold = (s: string) => s.trim().toLocaleLowerCase('tr');
 
 /** "Masa 7" gibi: önekte kalınan numaradan devam eder, kullanılan adı atlar. */
-export function nextTableName(names: string[], prefix = 'Masa'): string {
+export function nextTableName(names: string[], prefix = 'Masa'): string { // i18n-ignore kaydedilen masa adı öneki (veri)
   const esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`^${esc}\\s*(\\d+)$`, 'i');
   const used = new Set(names.map(fold));
@@ -218,7 +218,7 @@ export function duplicateItem(d: Draft, sel: Sel, grid: Grid): { draft: Draft; s
   if (sel.kind === 'table') {
     const src = it as DraftTable;
     const key = newKey('t');
-    const prefix = /^(.*?)\s*\d+$/.exec(src.name.trim())?.[1] || 'Masa';
+    const prefix = /^(.*?)\s*\d+$/.exec(src.name.trim())?.[1] || 'Masa'; // i18n-ignore kaydedilen masa adı öneki (veri)
     const copy: DraftTable = { ...src, id: undefined, key, x: spot.x, y: spot.y, name: nextTableName(d.tables.map((x) => x.name), prefix) };
     delete copy.id;
     return { draft: { ...d, tables: [...d.tables, copy] }, sel: { kind: 'table', key } };

@@ -110,7 +110,7 @@ export function OptionGroupLinks({
       setNotice(
         lost
           .map((id) => {
-            const name = byId.get(id)?.name ?? 'Grup';
+            const name = byId.get(id)?.name ?? t('Grup');
             if (ids.indexOf(id) === 0) return t('{ad} artık ilk sırada; koşulu kaldırıldı.', { ad: name });
             return next[id]?.length ? t('{ad}: koşuldaki bazı seçenekler artık önceki gruplarda değil; çıkarıldı.', { ad: name }) : t('{ad}: koşuldaki seçenekler artık önceki gruplarda değil; koşul kaldırıldı.', { ad: name });
           })

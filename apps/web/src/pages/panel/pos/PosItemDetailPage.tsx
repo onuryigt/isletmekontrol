@@ -138,7 +138,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
             </Typography>
           </Stack>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            {[...parents.map((c) => c.name), category?.name ?? 'Kategorisiz'].join(' › ')}
+            {[...parents.map((c) => c.name), category?.name ?? t('Kategorisiz')].join(' › ')}
             {item.code ? ` · Kod ${item.code}` : ''}
           </Typography>
           <Stack direction="row" spacing={0.75} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>

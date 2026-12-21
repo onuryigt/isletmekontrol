@@ -410,7 +410,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     cancelPlacement();
     set(r.draft);
     select(r.sel, true);
-    announce(r.draft, r.sel, 'Eklendi: ');
+    announce(r.draft, r.sel, translate('Eklendi: '));
   };
 
   const queue = (table?: DraftTable) => {
@@ -502,7 +502,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     cancelPlacement();
     set(r.draft);
     select(r.sel, true);
-    announce(r.draft, r.sel, 'Eklendi: ');
+    announce(r.draft, r.sel, translate('Eklendi: '));
   };
 
   const cell = (n: number, of: number) => `${(n / of) * 100}%`;
@@ -566,7 +566,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
           {translate('Vazgeç')}
         </Button>
         <Button variant="contained" disabled={!dirty || !!problem || !!waiting.length || !!placement || save.isPending} onClick={doSave} aria-describedby={problem ? problemId : undefined} data-tour="salon-save">
-          {save.isPending ? 'Kaydediliyor' : 'Kaydet'}
+          {save.isPending ? translate('Kaydediliyor') : translate('Kaydet')}
         </Button>
       </Stack>
 
@@ -1167,7 +1167,7 @@ function AreaSummary({ area, draft, dirty, seats, onAdopt }: { area: AreaAdmin; 
 
 function BulkDialog({ areaId, onClose, onDone }: { areaId: string; onClose(): void; onDone(a: AreaAdmin & { created?: string[] }, asked: number): void }) {
   const [count, setCount] = useState('6');
-  const [prefix, setPrefix] = useState('Masa');
+  const [prefix, setPrefix] = useState('Masa'); // i18n-ignore kaydedilen masa adı öneki (veri)
   const [seats, setSeats] = useState('4');
   const bulk = useAccountMutation((api, body: { count: number; prefix?: string; seats: number }) => api.post<AreaAdmin & { created?: string[] }>(`/pos/areas/${areaId}/tables`, body), POS_FLOOR_INVALIDATE);
   const n = Number(count);

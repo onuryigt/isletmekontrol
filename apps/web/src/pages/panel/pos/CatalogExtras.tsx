@@ -602,8 +602,8 @@ export const allergenText = (codes: readonly string[] | undefined) => (codes ?? 
 export function VisibilityBadges({ category }: { category: Pick<MenuCategory, 'showOnQr' | 'showOnKiosk'> & Partial<Pick<MenuCategory, 'visibleFrom' | 'visibleTo'>> }) {
   const ds = useDs();
   const tags = [
-    category.showOnQr === false ? 'QR gizli' : null,
-    category.showOnKiosk === false ? 'Kiosk gizli' : null,
+    category.showOnQr === false ? translate('QR gizli') : null,
+    category.showOnKiosk === false ? translate('Kiosk gizli') : null,
     // M10: QR/kiosk görünme saatleri.
     category.visibleFrom && category.visibleTo ? `QR ${category.visibleFrom}–${category.visibleTo}` : null,
   ].filter(Boolean) as string[];

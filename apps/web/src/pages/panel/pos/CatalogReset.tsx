@@ -113,7 +113,7 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
                 <TableBody>
                   {ROWS.map((r) => (
                     <TableRow key={r.key}>
-                      <TableCell component="th" scope="row">{r.label}</TableCell>
+                      <TableCell component="th" scope="row">{translate(r.label)}</TableCell>
                       <TableCell align="right">{plan[r.key].remove}</TableCell>
                       <TableCell align="right">{plan[r.key].archive}</TableCell>
                     </TableRow>

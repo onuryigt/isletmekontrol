@@ -242,7 +242,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
 /** Ürün bazında sadakat indirimi: hangi ürünler ödül ya da indirimle verildi. */
 function Products({ report }: { report?: ProductReport }) {
   const items = report?.items ?? [];
-  if (!items.length) return <Typography>{empty.products}</Typography>;
+  if (!items.length) return <Typography>{t(empty.products)}</Typography>;
   return <TableContainer>
     <Table size="small" aria-label={t('Ürün bazında sadakat indirimi')}>
       <TableHead><TableRow>
@@ -331,7 +331,7 @@ function Wallet({ row, businessId, close }: { row: Row; businessId: string; clos
     <DialogTitle>{t('{uye} · Üye cüzdanı', { uye: row.name })}</DialogTitle>
     <DialogContent>
       <Stack spacing={1.5} sx={{ mt: 1 }}>
-        <TextField label="E-posta" type="email" value={email} onChange={(e) => { setEmail(e.target.value); allow(false); }} />
+        <TextField label={t('E-posta')} type="email" value={email} onChange={(e) => { setEmail(e.target.value); allow(false); }} />
         <FormControlLabel label={t('Üye kampanya iletilerine izin verdi')} control={<Checkbox checked={consent} disabled={!email.trim()} onChange={(_, v) => allow(v)} />} />
         <Alert severity="info">{t('Adres değişince önceki izin ve doğrulama kaldırılır.')}</Alert>
         {result && <Alert severity="success">{result}</Alert>}
@@ -339,7 +339,7 @@ function Wallet({ row, businessId, close }: { row: Row; businessId: string; clos
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{result ? 'Kapat' : t('İptal')}</Button>
+      <Button onClick={close}>{result ? t('Kapat') : t('İptal')}</Button>
       <Button variant="contained" disabled={save.isPending || !!result} onClick={() => save.mutate(undefined, {
         onSuccess: (r) => { const text = verifyText(r.verification); if (text) setResult(text); else close(); },
       })}>{t('Kaydet')}</Button>

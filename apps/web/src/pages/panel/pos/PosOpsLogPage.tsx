@@ -49,7 +49,7 @@ export function PosOpsLogPage() {
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
   const data = log.data;
-  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? PIN_FAILED_LABEL : (data?.typeLabels[t] ?? EXTRA_TYPE_LABEL[t] ?? t));
+  const typeLabel = (t: string) => (t === 'PIN_FAILED' ? translate(PIN_FAILED_LABEL) : (data?.typeLabels[t] ?? (EXTRA_TYPE_LABEL[t] ? translate(EXTRA_TYPE_LABEL[t]) : t)));
   const types = data ? [...new Set(data.events.map((e) => e.type))].sort((a, b) => typeLabel(a).localeCompare(typeLabel(b), 'tr')) : [];
   const rows = data ? (values.tur ? data.events.filter((e) => e.type === values.tur) : data.events) : [];
 

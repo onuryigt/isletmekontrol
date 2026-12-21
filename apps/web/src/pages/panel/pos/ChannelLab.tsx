@@ -18,7 +18,7 @@ const accessGuide: Record<string,string> = {
   YEMEKSEPETI: tx('Türkiye restoran entegrasyon ekibinden test restoranı ile POS üzerinden kabul ve ret yetkisi isteyin. Market siparişi testi bu adım için yeterli olmaz.'),
   MIGROS: tx('Migros Yemek entegrasyon ekibinden test restoranı ve onay senaryoları isteyin. Herkese açık bir deneme ortamı doğrulanmadı.'),
 };
-const labels = { pending: 'Bekliyor', unused: tx('Kullanılmıyor'), passed: tx('Başarılı'), failed: 'Sorun var' };
+const labels = { pending: tx('Bekliyor'), unused: tx('Kullanılmıyor'), passed: tx('Başarılı'), failed: tx('Sorun var') };
 type Status = keyof typeof labels;
 type Action = 'run' | 'stagePassed' | 'stageFailed' | 'reset';
 type Channel = {
@@ -54,7 +54,7 @@ function valid(report: Report | undefined, branch: string): report is Report {
 function Result({ title, status, at }: { title: string; status: Status; at: string | null }) {
   return <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
     <Typography component="h4" fontWeight={700}>{title}</Typography>
-    <Chip size="small" label={labels[status]} color={status === 'passed' ? 'success' : status === 'failed' ? 'error' : 'default'} />
+    <Chip size="small" label={t(labels[status])} color={status === 'passed' ? 'success' : status === 'failed' ? 'error' : 'default'} />
     {at && <Typography variant="caption" color="text.secondary">{fmtDateTime(at)}</Typography>}
   </Stack>;
 }
@@ -176,7 +176,7 @@ function Lab({ branch }: Props) {
         </Typography>
         <details>
           <summary style={{cursor:'pointer',paddingBlock:10}}>{t('Test erişimi ve kontrol adımları')}</summary>
-          <Typography variant="body2">{accessGuide[row.platform]}</Typography>
+          <Typography variant="body2">{t(accessGuide[row.platform] ?? '')}</Typography>
           <Typography variant="body2" sx={{mt:1}}>
             {t('Test mağazasında ürün, not ve tutarı karşılaştırın. Kabul, ret ve iptali ayrı siparişlerde deneyin. Aynı bildirim tekrarlanınca ikinci adisyon açılmadığını ve teslim durumunun sağlayıcıya döndüğünü doğrulayın. Test paketi sorgusu yalnızca yetkili test mağazasından okuma yapar. Canlı anahtar veya müşteri bilgisi kullanmayın.')}
           </Typography>
@@ -199,7 +199,7 @@ function Lab({ branch }: Props) {
       </Stack>
     </Stack>
     {prompt && !view && !blockedPrompt && !(localOnly && prompt.action === 'stagePassed') && <Dialog open aria-labelledby="channel-confirm-title" onClose={close} maxWidth="xs" fullWidth>
-      <DialogTitle id="channel-confirm-title">{row.label} · {stageAction ? 'Resmî test sonucu' : prompt.action === 'run' ? 'Yerel testi tekrarla' : t('Sonuçları sıfırla')}</DialogTitle>
+      <DialogTitle id="channel-confirm-title">{row.label} · {stageAction ? t('Resmî test sonucu') : prompt.action === 'run' ? t('Yerel testi tekrarla') : t('Sonuçları sıfırla')}</DialogTitle>
       <DialogContent>
         {prompt.channel !== row ? <Alert severity="warning">{t('Kanal değişti. Güncel sonuçları kontrol edin.')}</Alert> :
           stageAction ? <Stack gap={1}>
@@ -211,7 +211,7 @@ function Lab({ branch }: Props) {
       <DialogActions>
         <Button onClick={close}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={disabled || prompt.channel !== row || (stageAction && !checked)} onClick={() => void save(prompt.action)}>
-          {stageAction ? 'Sonucu kaydet' : prompt.action === 'run' ? 'Testi tekrarla' : t('Sıfırla')}
+          {stageAction ? t('Sonucu kaydet') : prompt.action === 'run' ? t('Testi tekrarla') : t('Sıfırla')}
         </Button>
       </DialogActions>
     </Dialog>}

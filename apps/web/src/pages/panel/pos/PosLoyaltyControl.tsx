@@ -98,7 +98,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
       {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'ALL'].map((s) => <MenuItem key={s} value={s}>{STATUS[s] ? translate(STATUS[s]) : translate('Tümü')}</MenuItem>)}
     </TextField>}>
     <ErrorAlert error={list.error ?? act.error} />
-    {list.isPending ? <Loading /> : !rows.length ? <Typography>{status === 'PENDING' ? translate('Onay bekleyen düzeltme yok.') : 'Bu durumda talep yok.'}</Typography> : <TableContainer>
+    {list.isPending ? <Loading /> : !rows.length ? <Typography>{status === 'PENDING' ? translate('Onay bekleyen düzeltme yok.') : translate('Bu durumda talep yok.')}</Typography> : <TableContainer>
       <Table size="small" aria-label={translate('Bakiye düzeltme talepleri')}>
         <TableHead><TableRow>
           <TableCell>{translate('Tarih')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell align="right">{translate('Düzeltme')}</TableCell><TableCell>{translate('Gerekçe')}</TableCell>
@@ -113,7 +113,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
           <TableCell>{STATUS[r.status] ? translate(STATUS[r.status]) : r.status}{r.decidedByName && <Typography variant="caption" display="block">{r.decidedByName}{r.decisionNote ? ' · ' + r.decisionNote : ''}</Typography>}</TableCell>
           <TableCell>{r.status === 'PENDING' && <Stack direction="row" gap={0.5} flexWrap="wrap">
             {!r.mine && <Button size="small" onClick={() => { setNote(''); setDecide({ row: r, approve: true }); }}>{translate('Onayla')}</Button>}
-            <Button size="small" color="warning" onClick={() => { setNote(''); setDecide({ row: r, approve: false }); }}>{r.mine ? translate('Geri çek') : 'Reddet'}</Button>
+            <Button size="small" color="warning" onClick={() => { setNote(''); setDecide({ row: r, approve: false }); }}>{r.mine ? translate('Geri çek') : translate('Reddet')}</Button>
           </Stack>}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
@@ -128,7 +128,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
         <Button onClick={() => setDecide(null)}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={decide.approve ? 'primary' : 'warning'} disabled={act.isPending}
           onClick={() => act.mutate({ id: decide.row.id, approve: decide.approve, note: note.trim() }, { onSuccess: () => setDecide(null) })}>
-          {decide.approve ? 'Onayla' : decide.row.mine ? translate('Geri çek') : 'Reddet'}
+          {decide.approve ? translate('Onayla') : decide.row.mine ? translate('Geri çek') : translate('Reddet')}
         </Button>
       </DialogActions>
     </Dialog>}
@@ -158,7 +158,7 @@ function Flags({ businessId }: { businessId: string }) {
           <TableCell>{f.ruleLabel}</TableCell>
           <TableCell align="right">{f.count}</TableCell>
           <TableCell>{f.review ? <><Chip size="small" color={f.review.status === 'SUSPICIOUS' ? 'error' : 'success'} label={f.review.status === 'SUSPICIOUS' ? translate('Şüpheli') : translate('Sorun yok')} />
-            <Typography variant="caption" display="block">{f.review.by}{f.review.note ? ' · ' + f.review.note : ''}</Typography></> : 'Bekliyor'}</TableCell>
+            <Typography variant="caption" display="block">{f.review.by}{f.review.note ? ' · ' + f.review.note : ''}</Typography></> : translate('Bekliyor')}</TableCell>
           <TableCell><Button size="small" onClick={() => setOpen(f)}>{translate('İncele')}</Button></TableCell>
         </TableRow>)}</TableBody>
       </Table>
