@@ -806,6 +806,10 @@ export const AUDIT_ACTIONS = {
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',
   'training.need_updated': 'Eğitim ihtiyacı güncellendi',
+  // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi, personel indirimi aylık limiti.
+  'sales.budgets_saved': 'Aylık ciro bütçesi girildi veya değişti',
+  'sales.budgets_imported': 'Aylık ciro bütçesi dosyadan içe aktarıldı',
+  'pos.staff_monthly_limit_set': 'Personel indiriminin aylık limiti değişti',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

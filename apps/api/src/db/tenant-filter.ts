@@ -453,6 +453,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TrainingSession: 'accountId',
   TrainingSessionAttendee: 'accountId',
   TrainingNeed: 'accountId',
+  // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi.
+  BranchRevenueBudget: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

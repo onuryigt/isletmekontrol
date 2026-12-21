@@ -58,6 +58,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION sales_api_key_lookup(text), api_key_resolve(text), api_logs_prune(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
+      // u-rapor-isletme: aylık ciro bütçesi sapma kontrolü.
+      `GRANT EXECUTE ON FUNCTION revenue_budget_account_ids(integer, integer) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION stock_lot_expiry_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_hub_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_delivery_due_accounts() TO ${r}`,
