@@ -223,6 +223,10 @@ model Account {
   stockLots               StockLot[]
   stockLotAllocations     StockLotAllocation[]
   stockRecalls            StockRecall[]
+  accountingPeriods       AccountingPeriod[]
+  accountingAccountMaps   AccountingAccountMap[]
+  fixedAssets             FixedAsset[]
+  fixedAssetAssignments   FixedAssetAssignment[]
   stockTransferLines      StockTransferLine[]
   einvoiceSettings        EInvoiceSettings[]
   incomingEInvoices       IncomingEInvoice[]
@@ -10381,4 +10385,130 @@ model LoyaltyFraudReview {
   @@unique([accountId, memberId, rule, windowKey], map: "loyalty_fraud_reviews_flag_key")
   @@index([businessId, createdAt], map: "loyalty_fraud_reviews_business_idx")
   @@map("loyalty_fraud_reviews")
+}
+
+/// Ay sonu maliyet kapanışı (kapanış ekibi). Kapanan ayda fatura, gider ve stok hareketi
+/// yazılamaz; yetkiyle geri açılır (satır kalır, durum REOPENED olur).
+model AccountingPeriod {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  /// YYYY-MM
+  period          String
+  periodStart     DateTime  @map("period_start") @db.Date
+  periodEnd       DateTime  @map("period_end") @db.Date
+  /// CLOSED | REOPENED
+  status          String    @default("CLOSED")
+  /// Kuruş: dönem başı stok değeri, alış, satılan malın maliyeti, zayi, sayım farkı, elle düzeltme, değerleme/diğer, dönem sonu.
+  openingValue    Int       @default(0) @map("opening_value")
+  purchasesValue  Int       @default(0) @map("purchases_value")
+  cogsValue       Int       @default(0) @map("cogs_value")
+  wasteValue      Int       @default(0) @map("waste_value")
+  countDiffValue  Int       @default(0) @map("count_diff_value")
+  adjustmentValue Int       @default(0) @map("adjustment_value")
+  otherValue      Int       @default(0) @map("other_value")
+  closingValue    Int       @default(0) @map("closing_value")
+  /// Şube kırılımı, en değerli ürünler ve dönemin yevmiye özeti (donmuş).
+  snapshot        Json      @default("{}")
+  note            String?
+  closedById      String?   @map("closed_by_id") @db.Uuid
+  closedByName    String    @map("closed_by_name")
+  closedAt        DateTime  @default(now()) @map("closed_at")
+  reopenedById    String?   @map("reopened_by_id") @db.Uuid
+  reopenedByName  String?   @map("reopened_by_name")
+  reopenedAt      DateTime? @map("reopened_at")
+  reopenReason    String?   @map("reopen_reason")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, status, periodEnd])
+  @@map("accounting_periods")
+}
+
+/// Muhasebe hesap planı eşlemesi: kaynak → hesap kodu (muhasebeciye aktarım dosyası için).
+model AccountingAccountMap {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  /// SYSTEM | TAG | EXPENSE_CATEGORY | PAYMENT_METHOD | VAT_IN | VAT_OUT
+  sourceType    String   @map("source_type")
+  sourceKey     String   @map("source_key")
+  accountCode   String   @map("account_code")
+  accountName   String?  @map("account_name")
+  updatedByName String   @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([businessId, sourceType, sourceKey])
+  @@index([accountId])
+  @@map("accounting_account_maps")
+}
+
+/// Demirbaş kartı: alış faturasından ya da elle; amortisman tablosu hesaplanır, saklanmaz.
+model FixedAsset {
+  id                  String    @id @default(uuid()) @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  businessId          String    @map("business_id") @db.Uuid
+  branchId            String    @map("branch_id") @db.Uuid
+  code                String
+  name                String
+  category            String
+  serialNo            String?   @map("serial_no")
+  acquisitionDate     DateTime  @map("acquisition_date") @db.Date
+  /// Kuruş, KDV hariç.
+  cost                Int
+  salvageValue        Int       @default(0) @map("salvage_value")
+  usefulLifeYears     Int       @map("useful_life_years")
+  /// STRAIGHT_LINE | DECLINING_BALANCE
+  method              String    @default("STRAIGHT_LINE")
+  accountCode         String?   @map("account_code")
+  sourceInvoiceId     String?   @map("source_invoice_id") @db.Uuid
+  sourceInvoiceLineId String?   @unique @map("source_invoice_line_id") @db.Uuid
+  /// ACTIVE | DISPOSED
+  status              String    @default("ACTIVE")
+  disposedAt          DateTime? @map("disposed_at") @db.Date
+  disposalAmount      Int?      @map("disposal_amount")
+  disposalNote        String?   @map("disposal_note")
+  note                String?
+  createdById         String?   @map("created_by_id") @db.Uuid
+  createdByName       String    @map("created_by_name")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  account     Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  assignments FixedAssetAssignment[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, code])
+  @@index([accountId])
+  @@index([businessId, status])
+  @@map("fixed_assets")
+}
+
+/// Zimmet geçmişi.
+model FixedAssetAssignment {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  assetId        String    @map("asset_id") @db.Uuid
+  membershipId   String?   @map("membership_id") @db.Uuid
+  assigneeName   String    @map("assignee_name")
+  assignedAt     DateTime  @map("assigned_at") @db.Date
+  returnedAt     DateTime? @map("returned_at") @db.Date
+  note           String?
+  assignedByName String    @map("assigned_by_name")
+  returnedByName String?   @map("returned_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  account Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  asset   FixedAsset @relation(fields: [accountId, assetId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([assetId, assignedAt])
+  @@map("fixed_asset_assignments")
 }

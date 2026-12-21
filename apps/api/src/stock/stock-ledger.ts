@@ -22,6 +22,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { noticeRecipients } from '../access/notice-access';
 import { applyLotMovement, LotInput } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
+import { assertStockPeriodsOpen } from '../accounting/period-lock';
 
 export interface MovementInput {
   warehouseId: string;
@@ -103,6 +104,12 @@ export class StockLedger {
     ]);
     const productOf = new Map(products.map((p) => [p.id, p]));
     const warehouseOf = new Map(warehouses.map((w) => [w.id, w]));
+    // Dönem kilidi: maliyet kapanışı yapılmış aya hareket yazılmaz. Satış ekranından
+    // gelen otomatik düşüm (SALE) geç gelse de alınır; kapanış tablosu donmuş kalır.
+    await assertStockPeriodsOpen(
+      tx,
+      inputs.filter((i) => i.sourceType !== 'SALE').map((i) => ({ businessId: warehouseOf.get(i.warehouseId)?.businessId ?? '', businessDate: i.businessDate })),
+    );
 
     const posted: (PostedMovement | null)[] = [];
     /** Şube + ürün başına bu işlemdeki net değişim. */

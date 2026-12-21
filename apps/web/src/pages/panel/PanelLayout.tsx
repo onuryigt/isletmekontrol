@@ -321,6 +321,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
       { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
+      { to: '/panel/finans/muhasebe-kapanisi', label: 'Muhasebe kapanışı', icon: <CalculateIcon />, anyOf: FINANCE_READERS },
     ],
   },
   {

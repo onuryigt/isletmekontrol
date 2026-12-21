@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -227,6 +228,7 @@ export class ExpensesService {
       const day = mustDay(dto.businessDate);
       const today = businessToday(branch, this.now());
       if (day > today) throw new BadRequestException('İleri tarihli gider girilemez. Beklenen ödemeler için sabit maliyet tanımlayın.');
+      await assertPeriodOpen(tx, branch.businessId, day);
       const manager = access.coversBranch('FINANCE_MANAGE', branch);
       if (!manager) {
         if (dto.paymentMethod !== 'CASH_REGISTER') throw new ForbiddenException('Yalnızca kasadan ödenen gideri girebilirsiniz.');
@@ -301,6 +303,7 @@ export class ExpensesService {
       const manager = access.coversBranch('FINANCE_MANAGE', branch);
       const oldDay = dayOf(e.businessDate);
       const day = dto.businessDate ? mustDay(dto.businessDate) : oldDay;
+      await assertPeriodOpen(tx, e.businessId, oldDay, day);
       const method = dto.paymentMethod ?? e.paymentMethod;
       if (!manager && (method !== 'CASH_REGISTER' || day !== oldDay)) throw new ForbiddenException('Yalnızca tutarı, kategoriyi ve açıklamayı değiştirebilirsiniz.');
       if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli gider girilemez.');
@@ -359,6 +362,7 @@ export class ExpensesService {
       if (e.source === 'INVOICE') throw new ConflictException('Bu gider onaylı bir faturadan oluştu. Silmek için faturanın onayını kaldırın ya da faturayı iptal edin.');
       await this.assertCanChange(tx, access, e);
       if (e.occurrence) throw new ConflictException('Bu gider bir sabit maliyet ödemesinden oluştu. Silmek için sabit maliyetler sayfasında ödemeyi geri alın.');
+      await assertPeriodOpen(tx, e.businessId, dayOf(e.businessDate));
       if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
       const name = await actorName(tx, access);
       await tx.expense.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: name } });

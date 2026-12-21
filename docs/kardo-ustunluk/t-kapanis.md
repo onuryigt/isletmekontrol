@@ -1,0 +1,39 @@
+# İkinci tur: kapanış ekibi (`kardo/t-kapanis`)
+
+Kapsam: denetim-b 7 (maliyet kapanışı), 10 (demirbaşlar), 15 (muhasebe entegrasyonu). Kaynak yalnız `denetim-b.md`, `00-rea-harita.md` ve ilk tur raporları; Kardo'ya girilmedi.
+
+Tek yeni sayfa: **Cari ve fatura › Muhasebe kapanışı** (`/panel/finans/muhasebe-kapanisi`), dört sekme: Dönem kapanışı, Hesap planı, Muhasebe aktarımı, Demirbaşlar. Sunucu modülü `apps/api/src/accounting/`, göç `20270301125000_accounting_close`.
+
+| Kardo sayfası | Kardo'da daha iyi olan | Bizde durum (önce) | Yapılan (dosya) | Sonuç: kim iyi |
+|---|---|---|---|---|
+| 7 · Maliyet kapanışı (`cost_closes[journal]`) | Dönem maliyet kapanışı ve yevmiye kaydı | Yok | Ay sonu kapanışı işletme düzeyinde: dönem başı (önceki kapanıştan zincirlenir), alış, satılan malın maliyeti, zayi, sayım farkı, elle düzeltme, diğer (transfer/değerleme) ve dönem sonu stok değeri hesaplanıp dondurulur; şube kırılımı, en değerli 20 ürün, maliyeti eksik ürün sayısı, onay bekleyen belge uyarısı ve dönemin yevmiye özeti (hesap bazında borç/alacak) anlık görüntüye yazılır. Kapanan aya fatura girişi/düzeltmesi/onayı/onay geri alması, gider girişi/düzeltmesi/silmesi ve stok hareketi (giriş, zayi, sayım, transfer, düzeltme) 409 ile reddedilir. Geri açma işletmenin tamamını kapsayan `FINANCE_APPROVE` ister, en az 10 karakter gerekçe ister, sonraki ay kapalıysa önce onun açılmasını ister; kapanış ve geri açma denetim kaydına düşer (`accounting.period_closed/reopened`). Kapanış geçmişi silinmez (geri açılan satır `REOPENED` olarak kalır). Excel dökümü 4 sayfa. Satış ekranından geç gelen otomatik stok düşümü kilitlenmez, kapalı dönem ekranında "kapanıştan sonra N hareket düştü" diye gösterilir. (`accounting.service.ts`, `period-lock.ts`, `journal.ts`, `stock-ledger.ts`, `invoices.service.ts`, `expenses.service.ts`, `PeriodsTab.tsx`) | kapandı · biz (zincirli dönem başı, şube kırılımı, geç hareket uyarısı, gerekçeli ve denetimli geri açma, geçmişin korunması, Excel) |
+| 10 · Demirbaşlar (`fixed_assets`) | Demirbaş kaydı | Yok | Demirbaş kartı (otomatik `DMR-0001` kodu, tür, seri no, şube, hesap kodu, hurda değeri, faydalı ömür, normal ya da azalan bakiyeler amortismanı). Onaylı alış faturasının stok ürününe bağlanmamış kaleminden tek tıkla açılır (maliyet KDV hariç + ÖTV, tarih faturadan; bir kalemden ikinci demirbaş açılamaz, veritabanında tekil). Yıllık amortisman tablosu (aylık tutarla), net defter değeri bugüne göre ay ay. Zimmet: kişiye zimmet, devir (öncekini otomatik kapatır), teslim alma, tam geçmiş; elden çıkarma (neden zorunlu, satış tutarı ve kâr/zarar). Kapalı döneme tarihli demirbaş eklenemez/değiştirilemez. Yıl sonu amortismanı yevmiyeye fiş olarak girer. Excel dökümü. Tüm işlemler denetim kaydında. (`fixed-assets.service.ts`, `AssetsTab.tsx`) | kapandı · biz (faturadan açma, iki yöntemli amortisman, zimmet geçmişi, elden çıkarma kârı/zararı, yevmiyeye bağlı) |
+| 15 · Muhasebe entegrasyonu (`erp_accounts`, `receipts[sap_excel]`, `/accounting/central-office`) | ERP hesap planı eşlemesi, SAP biçiminde Excel, merkez ofis muhasebesi | Kısmen (yalnız rapor gruplarında muhasebe kodu) | Hesap planı eşlemesi işletme başına: temel hesaplar (kasa, banka, alacaklar, satıcılar, stok, SMM, zayi, amortisman…), ödeme yöntemleri, alış ve satış KDV oranları (%0/1/10/20 için ayrı alt hesap önerisi), gider kategorileri ve gelir/gider etiketleri. Boş bırakılan satırda Tek Düzen Hesap Planı önerisi kullanılır. Hesap bulma sırası: kalem etiketi → belge etiketi → stok ürünü (153) → gider kategorisi → varsayılan. Yevmiye: onaylı satış/alış faturaları ve iadeleri, ödeme/tahsilat, faturasız giderler, kapanmış dönemlerin maliyet kapanışı ve yıl sonu amortismanı; her fiş borç=alacak dengelenir (kuruş yuvarlama farkı ayrı satıra). Dosya düzeni seçilebilir: Genel, Luca, Logo, Mikro sütun düzeni; CSV ya da Excel (Excel'de ikinci sayfa hesap özeti). Eşlenmemiş etiket/kategori uyarısı. Eşleme değişikliği denetim kaydında. (`accounting.ts`, `journal.ts`, `MapsTab.tsx`, `JournalTab.tsx`) | kapandı · biz (seçilebilir program düzeni, etiket düzeyinde eşleme, KDV oranına göre alt hesap, dengeli fiş garantisi). Canlı program bağlantısı yok (aşağıda) |
+
+Kapanan: 3 / 3. Açık: 0.
+
+## Yapılmayanlar
+
+- **Canlı muhasebe programı bağlantısı** (Luca, Logo, Mikro, Paraşüt, DIA, SAP): dış hesap ve sözleşme ister. Yerine dosya aktarımı yapıldı.
+- **Program düzenleri gerçek programla doğrulanmadı.** Luca/Logo/Mikro sütun düzenleri bu programların yaygın fiş aktarım şablonlarına göre hazırlandı; elimizde bu programlar ve örnek içe aktarım dosyaları yok. Ekranda "ilk aktarımda programınızın şablonuyla sütunları karşılaştırın" uyarısı var. Genel düzen her programda sütun eşlemesiyle alınır.
+- **SAP biçimi** ayrıca yapılmadı (Türkiye'deki küçük işletmelerde yaygın değil); Genel düzen SAP'nin Excel yüklemesine sütun eşlemesiyle uyar.
+- **Merkez ofis muhasebesi** (şubeler arası mahsup fişleri) yapılmadı: kapanış ve yevmiye işletme düzeyinde, şube adı her fişte ve dökümde var.
+- **Dönem kapanışı şube bazında değil, işletme bazında.** Muhasebe dönemi işletmenin vergi kimliğine bağlı olduğu için bilinçli seçim; şube kırılımı tabloda var.
+- **Satış ekranından gelen otomatik stok düşümü (SALE)** kapalı döneme düşebilir: çevrim dışı kasanın geç senkronu satışı kaybettirmesin diye. Donmuş tablo değişmez; ekranda uyarı çıkar.
+- **Yeni izin adı açılmadı.** Kapatma/geri açma `FINANCE_APPROVE` (işletmenin tamamı), eşleme ve demirbaş yazma `FINANCE_MANAGE`, okuma `FINANCE_VIEW`.
+- Demirbaşın zimmet kişisi serbest metin (isteğe bağlı üyelik bağlantısı sunucuda var, ekranda kişi seçici yok).
+- Taslak faturanın silinmesi kilitlenmedi (taslak muhasebe kaydı değil).
+
+## Sınama
+
+- Sunucu tip denetimi (`apps/api`, `npx tsc --noEmit`): temiz.
+- Web tip denetimi (`apps/web`, `npx tsc --noEmit`): temiz.
+- `src/accounting/accounting.spec.ts` (birim: dönem aralığı, fiş dengeleme ve yuvarlama, kapanış mutabakatı, normal ve azalan bakiyeler amortismanı, defter değeri, hesap kodu, dosya düzenleri, hesap özeti) + `test/accounting-close.e2e-spec.ts` (veritabanlı: stok girişi ve zayiyle önizleme değerleri, sürmekte olan ay kapatılamaz, onay bekleyen belge uyarısı, kapanış sonrası fatura girişi/onayı, stok girişi ve gider 409, açık ay etkilenmez, denetim kaydı, Excel; başka hesap göremez/kapatamaz/geri açamaz; geri açma gerekçesi, sıra ve kilidin kalkması, yeniden kapatma geçmişi; eşleme kaydı ve hatalı kod/başka hesap reddi; her fişin dengeli olması, eşlemenin fişe yansıması, Luca CSV ve Logo Excel; demirbaş faturadan açma, ikinci kez açılamaz, elle ekleme ve hurda değeri kuralı, zimmet devri, amortisman tablosu, elden çıkarma, hesap ayrımı, Excel): **15/15 geçti**.
+- Kilit değişikliğinden etkilenen mevcut testler: `finance`, `ledger`, `ledger-tag-filter`, `stock`, `cila-5` hepsi geçti; `rls-coverage` bir testte düşüyor: eksik listesinde yalnız `PosPriceVersion`, `PosPriceVersionItem`, `AiOwnKey`, `ShiftDraft` var. Bu dört model başka ekiplerin, dalın çıktığı `283ded41`'de süzgeçte değildi; ortak dalın güncel ucunda eklenmiş. Bu dalın dört yeni tablosu süzgeçte tanınıyor. (6 dosya, 125/126.)
+- Web: `pages/panel/accounting/accounting.test.tsx` 7/7 geçti (yardımcılar, eşleme değişikliği, açık ay önizleme ve onay kutulu kapatma, kapalı ay geç hareket uyarısı ve 10 karakter gerekçeli geri açma, yevmiye dengesi ve uyarısı, demirbaş boş durumu).
+
+## Bizde zaten daha iyi olanlar
+
+- Stok hareketleri tek merkezden (`StockLedger.post`) geçtiği için kilit tek noktaya kondu; Kardo'da olmayan sayım farkı, transfer ve değerleme farkı kapanış tablosunda ayrı satır.
+- Rapor gruplarındaki muhasebe kodu (`ReportGroupsPage`) olduğu gibi bırakıldı.
+- Fatura/gider tarafındaki etiketler, KDV grupları ve onay akışı zaten vardı; yevmiye bunların üzerine kuruldu, yeni veri girişi istemiyor.
