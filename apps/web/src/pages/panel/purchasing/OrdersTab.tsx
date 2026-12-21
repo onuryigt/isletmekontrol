@@ -15,6 +15,7 @@ import { OrderDialog } from './OrderDetail';
 import { OrderFormDialog } from './OrderForm';
 import { type Column, OrderStatusChip, ResponsiveTable, SectionBar, SupplierSelect } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { t } from '../../../i18n';
 
 export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
@@ -35,10 +36,10 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
   const columns: Column<PurchaseOrder>[] = [
     {
       id: 'no',
-      header: 'Sipariş',
+      header: t('Sipariş'),
       primary: true,
       cell: (o) => (
-        <Link component="button" type="button" onClick={() => setOpenId(o.id)} aria-label={`${o.no} siparişinin ayrıntısı`} sx={{ fontWeight: 600 }}>
+        <Link component="button" type="button" onClick={() => setOpenId(o.id)} aria-label={t('{no} siparişinin ayrıntısı', { no: o.no })} sx={{ fontWeight: 600 }}>
           {o.no}
         </Link>
       ),
@@ -50,16 +51,16 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
       cell: (o) => (
         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
           <OrderStatusChip status={o.status} label={o.statusLabel} />
-          {o.overdue && <Chip size="small" color="error" variant="outlined" label="Gecikti" />}
-          {o.matches.some((m) => m.quantityDiff || m.priceDiff) && <Chip size="small" color="warning" variant="outlined" label="Fatura farkı" />}
+          {o.overdue && <Chip size="small" color="error" variant="outlined" label={t('Gecikti')} />}
+          {o.matches.some((m) => m.quantityDiff || m.priceDiff) && <Chip size="small" color="warning" variant="outlined" label={t('Fatura farkı')} />}
         </Stack>
       ),
     },
-    { id: 'supplier', header: 'Tedarikçi', cell: (o) => o.supplier.name },
-    { id: 'date', header: 'Sipariş tarihi', cell: (o) => fmtDate(o.orderDate) },
+    { id: 'supplier', header: t('Tedarikçi'), cell: (o) => o.supplier.name },
+    { id: 'date', header: t('Sipariş tarihi'), cell: (o) => fmtDate(o.orderDate) },
     { id: 'expected', header: 'Beklenen teslim', cell: (o) => (o.expectedDate ? fmtDate(o.expectedDate) : '–') },
     { id: 'warehouse', header: 'Teslim yeri', cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
-    ...(prices ? [{ id: 'total', header: 'Tutar (KDV hariç)', align: 'right' as const, cell: (o: PurchaseOrder) => (o.totalAmount === null ? '–' : fmtMoney(o.totalAmount)) }] : []),
+    ...(prices ? [{ id: 'total', header: t('Tutar (KDV hariç)'), align: 'right' as const, cell: (o: PurchaseOrder) => (o.totalAmount === null ? '–' : fmtMoney(o.totalAmount)) }] : []),
     { id: 'invoice', header: 'Fatura', cell: (o) => (o.matches.length ? o.matches.map((m) => m.documentNo).join(', ') : '–') },
   ];
 
@@ -78,50 +79,50 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
 
   return (
     <Box>
-      <SectionBar title="Siparişler">
+      <SectionBar title={t('Siparişler')}>
         {meta.can.manage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-            Yeni sipariş
+            {t('Yeni sipariş')}
           </Button>
         )}
         <ExportButtons path={`/purchasing/orders/export${stockQs(f)}`} name="satin-alma-siparisleri" disabled={!q.data?.items.length} />
       </SectionBar>
       <Filters>
-        <TextField select size="small" label="Durum" value={filter} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 190 }}>
+        <TextField select size="small" label={t('Durum')} value={filter} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 190 }}>
           {ORDER_FILTERS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
               {o.label}
             </MenuItem>
           ))}
         </TextField>
-        <SupplierSelect suppliers={suppliers} value={supplierId} onChange={setSupplierId} allLabel="Bütün tedarikçiler" />
-        <SearchField value={text} onChange={setText} placeholder="Sipariş no ya da not" />
-        <DayField label="Başlangıç" value={from} onChange={setFrom} />
-        <DayField label="Bitiş" value={to} onChange={setTo} />
+        <SupplierSelect suppliers={suppliers} value={supplierId} onChange={setSupplierId} allLabel={t('Bütün tedarikçiler')} />
+        <SearchField value={text} onChange={setText} placeholder={t('Sipariş no ya da not')} />
+        <DayField label={t('Başlangıç')} value={from} onChange={setFrom} />
+        <DayField label={t('Bitiş')} value={to} onChange={setTo} />
       </Filters>
       {counts && (
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Sipariş sayaçları">
-          {chip('OPEN', 'Açık', counts.open)}
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Sipariş sayaçları')}>
+          {chip('OPEN', t('Açık'), counts.open)}
           {chip('OVERDUE', 'Geciken', counts.overdue, 'error')}
-          {chip('UNMATCHED', 'Faturası eşlenmemiş', counts.unmatched, 'warning')}
+          {chip('UNMATCHED', t('Faturası eşlenmemiş'), counts.unmatched, 'warning')}
           {chip('DRAFT', 'Taslak', counts.drafts)}
         </Stack>
       )}
       {q.isPending ? (
-        <Loading label="Siparişler yükleniyor" />
+        <Loading label={t('Siparişler yükleniyor')} />
       ) : q.isError || !q.data ? (
         <ErrorAlert error={q.error} />
       ) : !q.data.items.length ? (
         filtered ? (
-          <EmptyState title="Bu süzgeçte sipariş yok" text="Süzgeçleri değiştirin ya da temizleyin." />
+          <EmptyState title={t('Bu süzgeçte sipariş yok')} text={t('Süzgeçleri değiştirin ya da temizleyin.')} />
         ) : (
           <EmptyState
-            title="Henüz satın alma siparişi yok"
-            text="Siparişi elle açabilir, onaylı taleplerden ya da sipariş önerisinden oluşturabilirsiniz."
+            title={t('Henüz satın alma siparişi yok')}
+            text={t('Siparişi elle açabilir, onaylı taleplerden ya da sipariş önerisinden oluşturabilirsiniz.')}
             action={
               meta.can.manage ? (
                 <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-                  Yeni sipariş
+                  {t('Yeni sipariş')}
                 </Button>
               ) : undefined
             }
@@ -129,10 +130,10 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
         )
       ) : (
         <>
-          <ResponsiveTable label="Satın alma siparişleri" rows={q.data.items} columns={columns} rowKey={(o) => o.id} />
+          <ResponsiveTable label={t('Satın alma siparişleri')} rows={q.data.items} columns={columns} rowKey={(o) => o.id} />
           {q.data.items.length >= 500 && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-              İlk 500 sipariş gösteriliyor; süzgeçle daraltın.
+              {t('İlk 500 sipariş gösteriliyor; süzgeçle daraltın.')}
             </Typography>
           )}
         </>

@@ -14,6 +14,7 @@ import { DayField, ExportButtons, Filters, kurusOf, MoneyField, tlInput, useUrlP
 import { type Column, ResponsiveTable, SectionBar, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { GradeChip } from './SummaryTab';
+import { t } from '../../../i18n';
 
 export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
@@ -27,7 +28,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
   const supplierOf = (id: string) => meta.suppliers.find((s) => s.id === id);
 
   const columns: Column<ScoreRow>[] = [
-    { id: 'name', header: 'Tedarikçi', primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography> },
+    { id: 'name', header: t('Tedarikçi'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography> },
     {
       id: 'score',
       header: 'Puan',
@@ -35,18 +36,18 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
       cell: (r) => (
         <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
           <GradeChip grade={r.grade} score={r.score} />
-          {r.belowAlert && <Chip size="small" color="error" variant="outlined" label={`Eşiğin altında (${q.data?.scoreAlert ?? ''})`} />}
+          {r.belowAlert && <Chip size="small" color="error" variant="outlined" label={t('Eşiğin altında ({esik})', { esik: q.data?.scoreAlert ?? '' })} />}
         </Stack>
       ),
     },
-    { id: 'orders', header: 'Sipariş', align: 'right', cell: (r) => r.orders },
-    { id: 'onTime', header: 'Zamanında', align: 'right', cell: (r) => `${rateText(r.onTimeRate)}${r.late ? ` (${r.late} geç)` : ''}` },
-    { id: 'fill', header: 'Karşılama', align: 'right', cell: (r) => rateText(r.fillRate) },
+    { id: 'orders', header: t('Sipariş'), align: 'right', cell: (r) => r.orders },
+    { id: 'onTime', header: t('Zamanında'), align: 'right', cell: (r) => `${rateText(r.onTimeRate)}${r.late ? t(' ({late} geç)', { late: r.late }) : ''}` },
+    { id: 'fill', header: t('Karşılama'), align: 'right', cell: (r) => rateText(r.fillRate) },
     { id: 'short', header: 'Eksik teslim', align: 'right', cell: (r) => r.shortOrders },
-    { id: 'price', header: 'Fiyat sapması', align: 'right', cell: (r) => permilleText(r.avgPriceDeviationPermille) },
-    { id: 'lead', header: 'Ort. teslim', align: 'right', cell: (r) => (r.avgLeadDays === null ? '–' : `${r.avgLeadDays.toLocaleString('tr-TR')} gün`) },
-    { id: 'open', header: 'Açık / geciken / eşlenmemiş', align: 'right', cell: (r) => `${r.openOrders} / ${r.overdueOrders} / ${r.unmatchedOrders}` },
-    ...(q.data?.rows.some((r) => r.orderedAmount !== null) ? [{ id: 'amount', header: 'Sipariş tutarı', align: 'right' as const, cell: (r: ScoreRow) => (r.orderedAmount === null ? '–' : fmtMoney(r.orderedAmount)) }] : []),
+    { id: 'price', header: t('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.avgPriceDeviationPermille) },
+    { id: 'lead', header: 'Ort. teslim', align: 'right', cell: (r) => (r.avgLeadDays === null ? '–' : t('{toLocaleString} gün', { toLocaleString: r.avgLeadDays.toLocaleString('tr-TR') })) },
+    { id: 'open', header: t('Açık / geciken / eşlenmemiş'), align: 'right', cell: (r) => `${r.openOrders} / ${r.overdueOrders} / ${r.unmatchedOrders}` },
+    ...(q.data?.rows.some((r) => r.orderedAmount !== null) ? [{ id: 'amount', header: t('Sipariş tutarı'), align: 'right' as const, cell: (r: ScoreRow) => (r.orderedAmount === null ? '–' : fmtMoney(r.orderedAmount)) }] : []),
     {
       id: 'schedule',
       header: 'Teslim takvimi',
@@ -56,8 +57,8 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
           <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
             <Typography variant="caption">{scheduleText(s?.schedule)}</Typography>
             {s && canManage(s.businessId) && (
-              <Button size="small" onClick={() => setEditing(s)} aria-label={`${r.supplier.name} teslim takvimini düzenle`}>
-                Düzenle
+              <Button size="small" onClick={() => setEditing(s)} aria-label={t('{name} teslim takvimini düzenle', { name: r.supplier.name })}>
+                {t('Düzenle')}
               </Button>
             )}
           </Stack>
@@ -67,17 +68,17 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
   ];
 
   const scheduleColumns: Column<PurchaseSupplier>[] = [
-    { id: 'name', header: 'Tedarikçi', primary: true, cell: (s) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{s.name}</Typography> },
-    { id: 'days', header: 'Teslim günleri', cell: (s) => scheduleText(s.schedule) },
-    { id: 'min', header: 'En az sipariş', align: 'right', cell: (s) => (s.schedule?.minOrderAmount ? fmtMoney(s.schedule.minOrderAmount) : '–') },
-    { id: 'email', header: 'Sipariş e-postası', cell: (s) => s.email ?? '–' },
+    { id: 'name', header: t('Tedarikçi'), primary: true, cell: (s) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{s.name}</Typography> },
+    { id: 'days', header: t('Teslim günleri'), cell: (s) => scheduleText(s.schedule) },
+    { id: 'min', header: t('En az sipariş'), align: 'right', cell: (s) => (s.schedule?.minOrderAmount ? fmtMoney(s.schedule.minOrderAmount) : '–') },
+    { id: 'email', header: t('Sipariş e-postası'), cell: (s) => s.email ?? '–' },
     {
       id: 'edit',
-      header: 'İşlem',
+      header: t('İşlem'),
       cell: (s) =>
         canManage(s.businessId) ? (
-          <Button size="small" onClick={() => setEditing(s)} aria-label={`${s.name} teslim takvimini düzenle`}>
-            Teslim takvimi
+          <Button size="small" onClick={() => setEditing(s)} aria-label={t('{name} teslim takvimini düzenle', { name: s.name })}>
+            {t('Teslim takvimi')}
           </Button>
         ) : (
           '–'
@@ -88,39 +89,39 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
   return (
     <Stack spacing={3}>
       <Box>
-        <SectionBar title="Tedarikçi karnesi">
+        <SectionBar title={t('Tedarikçi karnesi')}>
           <ExportButtons path={`/purchasing/scorecard/export${stockQs(f)}`} name="tedarikci-karnesi" disabled={!q.data?.rows.length} />
         </SectionBar>
         <Filters>
-          <DayField label="Başlangıç" value={from} onChange={setFrom} />
-          <DayField label="Bitiş" value={to} onChange={setTo} />
+          <DayField label={t('Başlangıç')} value={from} onChange={setFrom} />
+          <DayField label={t('Bitiş')} value={to} onChange={setTo} />
           {q.data && (
             <Typography variant="caption" color="text.secondary">
-              Dönem: {fmtDate(q.data.range.from)} – {fmtDate(q.data.range.to)}
+              {t('Dönem:')}{' '}{fmtDate(q.data.range.from)} – {fmtDate(q.data.range.to)}
             </Typography>
           )}
         </Filters>
         {q.isPending ? (
-          <Loading label="Karne yükleniyor" />
+          <Loading label={t('Karne yükleniyor')} />
         ) : q.isError || !q.data ? (
           <ErrorAlert error={q.error} />
         ) : !q.data.rows.length ? (
-          <EmptyState title="Bu dönemde onaylanmış sipariş yok" text="Karne, onaylanan siparişlerin teslim ve fatura bilgilerinden hesaplanır." />
+          <EmptyState title={t('Bu dönemde onaylanmış sipariş yok')} text={t('Karne, onaylanan siparişlerin teslim ve fatura bilgilerinden hesaplanır.')} />
         ) : (
           <>
-            <ResponsiveTable label="Tedarikçi karnesi" rows={q.data.rows} columns={columns} rowKey={(r) => r.supplier.id} />
+            <ResponsiveTable label={t('Tedarikçi karnesi')} rows={q.data.rows} columns={columns} rowKey={(r) => r.supplier.id} />
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-              Puan: zamanında teslim %40, karşılama %40, fiyat istikrarı %20. Not A ≥ 90, B ≥ 75, C ≥ 60, D altı.
+              {t('Puan: zamanında teslim %40, karşılama %40, fiyat istikrarı %20. Not A ≥ 90, B ≥ 75, C ≥ 60, D altı.')}
             </Typography>
           </>
         )}
       </Box>
       <Box>
-        <SectionBar title="Teslim takvimleri" />
+        <SectionBar title={t('Teslim takvimleri')} />
         {suppliers.length ? (
-          <ResponsiveTable label="Teslim takvimleri" rows={suppliers} columns={scheduleColumns} rowKey={(s) => s.id} />
+          <ResponsiveTable label={t('Teslim takvimleri')} rows={suppliers} columns={scheduleColumns} rowKey={(s) => s.id} />
         ) : (
-          <EmptyState title="Tedarikçi yok" text="Cari hesaplarda tedarikçi olarak işaretlenen kişi ve firmalar burada görünür." />
+          <EmptyState title={t('Tedarikçi yok')} text={t('Cari hesaplarda tedarikçi olarak işaretlenen kişi ve firmalar burada görünür.')} />
         )}
       </Box>
       {editing && <ScheduleDialog supplier={editing} onClose={() => setEditing(null)} />}
@@ -140,19 +141,19 @@ function ScheduleDialog({ supplier, onClose }: { supplier: PurchaseSupplier; onC
   const submit = () => {
     setFormError(null);
     const leadDays = Number(lead);
-    if (!Number.isInteger(leadDays) || leadDays < 0 || leadDays > 60) return setFormError('Kaç gün önceden sipariş verileceği 0 ile 60 arasında olmalı.');
+    if (!Number.isInteger(leadDays) || leadDays < 0 || leadDays > 60) return setFormError(t('Kaç gün önceden sipariş verileceği 0 ile 60 arasında olmalı.'));
     const minOrderAmount = min.trim() ? kurusOf(min) : null;
-    if (min.trim() && minOrderAmount === null) return setFormError('En az sipariş tutarı geçersiz.');
+    if (min.trim() && minOrderAmount === null) return setFormError(t('En az sipariş tutarı geçersiz.'));
     save.mutate({ businessId: supplier.businessId, weekdays: [...days].sort(), leadDays, minOrderAmount, email: email.trim() || null, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Teslim takvimi: {supplier.name}</DialogTitle>
+      <DialogTitle>{t('Teslim takvimi:')}{' '}{supplier.name}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Box>
             <FormLabel component="legend" sx={{ fontSize: 13 }}>
-              Teslim günleri (hiçbiri seçilmezse her gün)
+              {t('Teslim günleri (hiçbiri seçilmezse her gün)')}
             </FormLabel>
             <FormGroup row>
               {WEEKDAYS.map((d) => (
@@ -165,19 +166,19 @@ function ScheduleDialog({ supplier, onClose }: { supplier: PurchaseSupplier; onC
             </FormGroup>
           </Box>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-            <TextField size="small" type="number" label="Kaç gün önceden sipariş" value={lead} onChange={(e) => setLead(e.target.value)} slotProps={{ htmlInput: { min: 0, max: 60 } }} />
-            <MoneyField label="En az sipariş tutarı" value={min} onChange={setMin} placeholder="Yok" />
+            <TextField size="small" type="number" label={t('Kaç gün önceden sipariş')} value={lead} onChange={(e) => setLead(e.target.value)} slotProps={{ htmlInput: { min: 0, max: 60 } }} />
+            <MoneyField label={t('En az sipariş tutarı')} value={min} onChange={setMin} placeholder={t('Yok')} />
           </Box>
-          <TextField size="small" type="email" label="Sipariş e-postası" value={email} onChange={(e) => setEmail(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} multiline slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" type="email" label={t('Sipariş e-postası')} value={email} onChange={(e) => setEmail(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
+          <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline slotProps={{ htmlInput: { maxLength: 300 } }} />
           {formError && <Alert severity="warning">{formError}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

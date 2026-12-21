@@ -48,6 +48,7 @@ import { DayField, kurusOf, MoneyField, QtyField, ReasonDialog, tlInput, todayKe
 import { OrderFormDialog } from './OrderForm';
 import { type Column, OrderStatusChip, ResponsiveTable, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { t, tx } from '../../../i18n';
 
 type Panel = null | 'edit' | 'send' | 'receive' | 'close' | 'match';
 
@@ -82,7 +83,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
   const lineColumns: Column<OrderLine>[] = [
     {
       id: 'product',
-      header: 'Ürün',
+      header: t('Ürün'),
       primary: true,
       cell: (l) => (
         <Box>
@@ -97,8 +98,8 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
         </Box>
       ),
     },
-    { id: 'flag', header: 'Durum', primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label="Fazla teslim" /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label="Tamam" /> : null), wideOnly: false },
-    { id: 'ordered', header: 'Sipariş', align: 'right', cell: (l) => `${fmtQty(l.quantity)} ${l.unit.abbreviation}` },
+    { id: 'flag', header: 'Durum', primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label={t('Fazla teslim')} /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label={t('Tamam')} /> : null), wideOnly: false },
+    { id: 'ordered', header: t('Sipariş'), align: 'right', cell: (l) => `${fmtQty(l.quantity)} ${l.unit.abbreviation}` },
     { id: 'received', header: 'Teslim', align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
     { id: 'remaining', header: 'Kalan', align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
@@ -114,33 +115,33 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
 
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="siparis-baslik">
-      <DialogTitle id="siparis-baslik">{o ? `Sipariş ${o.no}` : 'Sipariş'}</DialogTitle>
+      <DialogTitle id="siparis-baslik">{o ? t('Sipariş {no}', { no: o.no }) : t('Sipariş')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
-          <Loading label="Sipariş yükleniyor" rows={3} />
+          <Loading label={t('Sipariş yükleniyor')} rows={3} />
         ) : q.isError || !o ? (
           <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
         ) : (
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <OrderStatusChip status={o.status} label={o.statusLabel} />
-              {o.overdue && <Chip size="small" color="error" variant="outlined" label="Gecikti" />}
+              {o.overdue && <Chip size="small" color="error" variant="outlined" label={t('Gecikti')} />}
               <Chip size="small" variant="outlined" label={o.sourceLabel} />
               {o.requests.map((r) => (
-                <Chip key={r.id} size="small" variant="outlined" label={`Talep ${r.no}`} />
+                <Chip key={r.id} size="small" variant="outlined" label={t('Talep {no}', { no: r.no })} />
               ))}
             </Stack>
             <Box component="dl" sx={{ m: 0, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' } }}>
               {[
-                ['Tedarikçi', o.supplier.name],
+                [t('Tedarikçi'), o.supplier.name],
                 ['Teslim yeri', `${o.branch.name} · ${o.warehouse.name}`],
-                ['Sipariş tarihi', fmtDate(o.orderDate)],
+                [t('Sipariş tarihi'), fmtDate(o.orderDate)],
                 ['Beklenen teslim', o.expectedDate ? fmtDate(o.expectedDate) : 'Belirtilmedi'],
-                ...(o.totalAmount !== null ? [['Tutar (KDV hariç)', fmtMoney(o.totalAmount)]] : []),
-                ...(o.receivedAmount !== null && activeReceipts.length ? [['Teslim alınan', fmtMoney(o.receivedAmount)]] : []),
-                ['Oluşturan', o.createdByName],
+                ...(o.totalAmount !== null ? [[t('Tutar (KDV hariç)'), fmtMoney(o.totalAmount)]] : []),
+                ...(o.receivedAmount !== null && activeReceipts.length ? [[t('Teslim alınan'), fmtMoney(o.receivedAmount)]] : []),
+                [t('Oluşturan'), o.createdByName],
                 ...(o.approvedByName ? [['Onaylayan', o.approvedByName]] : []),
-                ...(o.sentAt ? [['Gönderildi', `${fmtDateTime(o.sentAt)}${o.sentByName ? ` · ${o.sentByName}` : ''}`]] : []),
+                ...(o.sentAt ? [[t('Gönderildi'), `${fmtDateTime(o.sentAt)}${o.sentByName ? ` · ${o.sentByName}` : ''}`]] : []),
               ].map(([k, v]) => (
                 <Box key={k}>
                   <Typography component="dt" variant="caption" color="text.secondary">
@@ -152,17 +153,17 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                 </Box>
               ))}
             </Box>
-            {o.note && <Alert severity="info" icon={false}>Not: {o.note}</Alert>}
+            {o.note && <Alert severity="info" icon={false}>{t('Not:')}{' '}{o.note}</Alert>}
             {o.closeReason && (
               <Alert severity={o.status === 'CANCELLED' ? 'error' : 'warning'}>
-                {o.status === 'CANCELLED' ? 'İptal' : 'Eksikle kapatıldı'}: {o.closeReason}
+                {o.status === 'CANCELLED' ? t('İptal') : t('Eksikle kapatıldı')}: {o.closeReason}
                 {o.closedByName ? ` (${o.closedByName})` : ''}
               </Alert>
             )}
             {o.status === 'DRAFT' && o.approvalNeedsSecondPerson && (
               <Alert severity="warning">
-                Tutar onay sınırının üstünde: siparişi açan kişi onaylayamaz, başka bir yetkili onaylamalı.
-                {!o.can.approve && ' Bu siparişi siz açtığınız için onay düğmesi gösterilmiyor.'}
+                {t('Tutar onay sınırının üstünde: siparişi açan kişi onaylayamaz, başka bir yetkili onaylamalı.')}
+                {!o.can.approve && t(' Bu siparişi siz açtığınız için onay düğmesi gösterilmiyor.')}
               </Alert>
             )}
             {notice && (
@@ -173,50 +174,50 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             {fourEyes ? <Alert severity="warning">{(approve.error as Error).message}</Alert> : <ErrorAlert error={actionError} />}
             <ErrorAlert error={pdf.error} />
 
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label="Sipariş işlemleri">
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label={t('Sipariş işlemleri')}>
               {o.can.edit && (
                 <Button variant="outlined" onClick={() => setPanel('edit')}>
-                  Düzenle
+                  {t('Düzenle')}
                 </Button>
               )}
               {o.can.approve && (
-                <Button variant="contained" disabled={approve.isPending} onClick={() => approve.mutate(undefined, { onSuccess: () => setNotice('Sipariş onaylandı.') })}>
-                  Onayla
+                <Button variant="contained" disabled={approve.isPending} onClick={() => approve.mutate(undefined, { onSuccess: () => setNotice(t('Sipariş onaylandı.')) })}>
+                  {t('Onayla')}
                 </Button>
               )}
               {o.can.send && (
                 <Button variant="contained" onClick={() => setPanel('send')}>
-                  Tedarikçiye gönder
+                  {t('Tedarikçiye gönder')}
                 </Button>
               )}
               {o.can.receive && (
                 <Button variant="contained" color="success" onClick={() => setPanel('receive')}>
-                  Teslim al
+                  {t('Teslim al')}
                 </Button>
               )}
               {o.can.match && (
                 <Button variant="outlined" onClick={() => setPanel(panel === 'match' ? null : 'match')} aria-expanded={panel === 'match'}>
-                  Fatura eşle
+                  {t('Fatura eşle')}
                 </Button>
               )}
               <Button variant="outlined" startIcon={<PictureAsPdfOutlinedIcon />} disabled={pdf.busy} onClick={() => void downloadPdf()}>
-                PDF indir
+                {t('PDF indir')}
               </Button>
               {o.can.close && (
                 <Button color="error" onClick={() => setPanel('close')}>
-                  {activeReceipts.length ? 'Eksikle kapat' : 'Siparişi iptal et'}
+                  {activeReceipts.length ? 'Eksikle kapat' : t('Siparişi iptal et')}
                 </Button>
               )}
             </Stack>
 
-            <ResponsiveTable label="Sipariş satırları" rows={o.lines} columns={lineColumns} rowKey={(l) => l.id} />
+            <ResponsiveTable label={t('Sipariş satırları')} rows={o.lines} columns={lineColumns} rowKey={(l) => l.id} />
 
             {panel === 'match' && <MatchSection order={o} onNotice={setNotice} />}
 
             {o.matches.length > 0 && (
-              <Box component="section" aria-label="Eşlenen faturalar">
+              <Box component="section" aria-label={t('Eşlenen faturalar')}>
                 <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
-                  Eşlenen faturalar
+                  {t('Eşlenen faturalar')}
                 </Typography>
                 <Stack spacing={1}>
                   {o.matches.map((m) => (
@@ -224,18 +225,18 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
                         <Box>
                           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                            Fatura {m.documentNo}
+                            {t('Fatura')}{' '}{m.documentNo}
                             {m.documentDate ? ` · ${fmtDate(m.documentDate)}` : ''}
                             {m.total !== null ? ` · ${fmtMoney(m.total)}` : ''}
                           </Typography>
                           <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
-                            {m.quantityDiff && <Chip size="small" color="warning" label="Miktar farkı" />}
-                            {m.priceDiff && <Chip size="small" color="error" label="Fiyat farkı" />}
-                            {!m.quantityDiff && !m.priceDiff && <Chip size="small" color="success" variant="outlined" label="Fark yok" />}
+                            {m.quantityDiff && <Chip size="small" color="warning" label={t('Miktar farkı')} />}
+                            {m.priceDiff && <Chip size="small" color="error" label={t('Fiyat farkı')} />}
+                            {!m.quantityDiff && !m.priceDiff && <Chip size="small" color="success" variant="outlined" label={t('Fark yok')} />}
                           </Stack>
                           {m.note && (
                             <Typography variant="caption" color="text.secondary" display="block">
-                              Not: {m.note}
+                              {t('Not:')}{' '}{m.note}
                             </Typography>
                           )}
                           <Typography variant="caption" color="text.secondary" display="block">
@@ -243,8 +244,8 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                           </Typography>
                         </Box>
                         {o.can.match && (
-                          <Button size="small" color="error" onClick={() => setUnmatch(m.id)} aria-label={`${m.documentNo} eşlemesini kaldır`}>
-                            Eşlemeyi kaldır
+                          <Button size="small" color="error" onClick={() => setUnmatch(m.id)} aria-label={t('{documentNo} eşlemesini kaldır', { documentNo: m.documentNo })}>
+                            {t('Eşlemeyi kaldır')}
                           </Button>
                         )}
                       </Stack>
@@ -255,9 +256,9 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             )}
 
             {o.receipts.length > 0 && (
-              <Box component="section" aria-label="Teslim geçmişi">
+              <Box component="section" aria-label={t('Teslim geçmişi')}>
                 <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
-                  Teslim geçmişi
+                  {t('Teslim geçmişi')}
                 </Typography>
                 <Stack spacing={1}>
                   {o.receipts.map((r) => (
@@ -268,27 +269,27 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                             <Typography variant="body2" sx={{ fontWeight: 600 }}>
                               {fmtDate(r.receiptDate)} · {r.receivedByName}
                             </Typography>
-                            {r.late && <Chip size="small" color="warning" variant="outlined" label="Geç teslim" />}
-                            {r.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="Geri alındı" />}
-                            {r.status === 'ACTIVE' && !r.stockEntryId && <Chip size="small" variant="outlined" label="Stok faturadan girdi" />}
+                            {r.late && <Chip size="small" color="warning" variant="outlined" label={t('Geç teslim')} />}
+                            {r.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={t('Geri alındı')} />}
+                            {r.status === 'ACTIVE' && !r.stockEntryId && <Chip size="small" variant="outlined" label={t('Stok faturadan girdi')} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" display="block">
                             {r.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}${l.unitPrice !== null ? ` × ${fmtUnitCost(l.unitPrice)}` : ''}`).join(' · ')}
                           </Typography>
                           {r.note && (
                             <Typography variant="caption" color="text.secondary" display="block">
-                              Not: {r.note}
+                              {t('Not:')}{' '}{r.note}
                             </Typography>
                           )}
                           {r.cancelledAt && (
                             <Typography variant="caption" color="text.secondary" display="block">
-                              Geri alan: {r.cancelledByName} · {fmtDateTime(r.cancelledAt)}
+                              {t('Geri alan:')}{' '}{r.cancelledByName} · {fmtDateTime(r.cancelledAt)}
                             </Typography>
                           )}
                         </Box>
                         {o.can.cancelReceipt && r.status === 'ACTIVE' && (
-                          <Button size="small" color="error" onClick={() => setCancelReceipt(r.id)} aria-label={`${fmtDate(r.receiptDate)} teslimini geri al`}>
-                            Teslimi geri al
+                          <Button size="small" color="error" onClick={() => setCancelReceipt(r.id)} aria-label={t('{tarih} teslimini geri al', { tarih: fmtDate(r.receiptDate) })}>
+                            {t('Teslimi geri al')}
                           </Button>
                         )}
                       </Stack>
@@ -297,7 +298,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                 </Stack>
                 {!o.can.cancelReceipt && o.matches.length > 0 && activeReceipts.length > 0 && (
                   <Typography variant="caption" color="text.secondary">
-                    Faturayla eşlenmiş siparişin teslimi geri alınamaz; önce eşlemeyi kaldırın.
+                    {t('Faturayla eşlenmiş siparişin teslimi geri alınamaz; önce eşlemeyi kaldırın.')}
                   </Typography>
                 )}
               </Box>
@@ -306,26 +307,26 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
 
-      {o && panel === 'edit' && <OrderFormDialog ctx={ctx} order={o} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); setNotice('Sipariş güncellendi.'); }} />}
-      {o && panel === 'send' && <SendDialog order={o} onClose={() => setPanel(null)} onSent={() => { setPanel(null); setNotice('Sipariş tedarikçiye gönderildi olarak işaretlendi.'); }} />}
+      {o && panel === 'edit' && <OrderFormDialog ctx={ctx} order={o} onClose={() => setPanel(null)} onSaved={() => { setPanel(null); setNotice(t('Sipariş güncellendi.')); }} />}
+      {o && panel === 'send' && <SendDialog order={o} onClose={() => setPanel(null)} onSent={() => { setPanel(null); setNotice(t('Sipariş tedarikçiye gönderildi olarak işaretlendi.')); }} />}
       {o && panel === 'receive' && (
         <ReceiveDialog
           order={o}
           onClose={() => setPanel(null)}
           onDone={(skipped) => {
             setPanel(null);
-            setNotice(skipped ? 'Teslim kaydedildi. Faturası stoğa girmiş olduğu için stok hareketi ayrıca yazılmadı.' : 'Teslim kaydedildi ve depoya stok girişi yazıldı.');
+            setNotice(skipped ? t('Teslim kaydedildi. Faturası stoğa girmiş olduğu için stok hareketi ayrıca yazılmadı.') : t('Teslim kaydedildi ve depoya stok girişi yazıldı.'));
           }}
         />
       )}
       {o && panel === 'close' && (
         <ReasonDialog
-          title={activeReceipts.length ? 'Siparişi eksikle kapat' : 'Siparişi iptal et'}
-          text={activeReceipts.length ? 'Kalan miktar artık beklenmeyecek; sipariş "eksikle kapatıldı" olur.' : 'Sipariş iptal edilir. Talepten geldiyse talepler yeniden siparişe dönüştürülebilir.'}
-          confirmLabel={activeReceipts.length ? 'Eksikle kapat' : 'İptal et'}
+          title={activeReceipts.length ? t('Siparişi eksikle kapat') : t('Siparişi iptal et')}
+          text={activeReceipts.length ? t('Kalan miktar artık beklenmeyecek; sipariş "eksikle kapatıldı" olur.') : t('Sipariş iptal edilir. Talepten geldiyse talepler yeniden siparişe dönüştürülebilir.')}
+          confirmLabel={activeReceipts.length ? t('Eksikle kapat') : t('İptal et')}
           busy={close.isPending}
           error={close.error}
           onClose={() => setPanel(null)}
@@ -334,13 +335,13 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
       )}
       {cancelReceipt && (
         <ReasonDialog
-          title="Teslimi geri al"
-          text="Bu teslimle yazılan stok girişi iptal edilir ve sipariş satırlarının teslim miktarı düşer."
-          confirmLabel="Teslimi geri al"
+          title={t('Teslimi geri al')}
+          text={t('Bu teslimle yazılan stok girişi iptal edilir ve sipariş satırlarının teslim miktarı düşer.')}
+          confirmLabel={t('Teslimi geri al')}
           busy={undoReceipt.isPending}
           error={undoReceipt.error}
           onClose={() => setCancelReceipt(null)}
-          onConfirm={(reason) => undoReceipt.mutate({ receiptId: cancelReceipt, reason }, { onSuccess: () => { setCancelReceipt(null); setNotice('Teslim geri alındı.'); } })}
+          onConfirm={(reason) => undoReceipt.mutate({ receiptId: cancelReceipt, reason }, { onSuccess: () => { setCancelReceipt(null); setNotice(t('Teslim geri alındı.')); } })}
         />
       )}
       {unmatch && (
@@ -355,7 +356,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
               {
                 onSuccess: (r) => {
                   setUnmatch(null);
-                  setNotice(r.stockGuard ? 'Eşleme kaldırıldı. Fatura onaylansa da mal ikinci kez stoğa girmez (stok koruması).' : 'Eşleme kaldırıldı.');
+                  setNotice(r.stockGuard ? t('Eşleme kaldırıldı. Fatura onaylansa da mal ikinci kez stoğa girmez (stok koruması).') : t('Eşleme kaldırıldı.'));
                 },
               },
             )
@@ -374,28 +375,28 @@ function UnmatchDialog({ received, busy, error, onClose, onConfirm }: { received
   const [release, setRelease] = useState(false);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Eşlemeyi kaldır</DialogTitle>
+      <DialogTitle>{t('Eşlemeyi kaldır')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <Typography variant="body2">Fatura ile sipariş arasındaki bağ kaldırılır. Eşleme sırasında iptal edilen stok girişi kendiliğinden geri gelmez.</Typography>
+          <Typography variant="body2">{t('Fatura ile sipariş arasındaki bağ kaldırılır. Eşleme sırasında iptal edilen stok girişi kendiliğinden geri gelmez.')}</Typography>
           {received && (
             <Alert severity="warning">
-              Bu siparişin malı teslimle stoğa girdi. Eşleme kalkınca fatura onaylanır ya da onayı kaldırılıp yeniden onaylanırsa mal ikinci kez stoğa girebilir. Stok koruması açık kalırsa girmez.
+              {t('Bu siparişin malı teslimle stoğa girdi. Eşleme kalkınca fatura onaylanır ya da onayı kaldırılıp yeniden onaylanırsa mal ikinci kez stoğa girebilir. Stok koruması açık kalırsa girmez.')}
             </Alert>
           )}
           {received && (
             <FormControlLabel
               control={<Checkbox checked={release} onChange={(e) => setRelease(e.target.checked)} />}
-              label="Fatura bu siparişin malı değil; onaylanınca stoğa girsin (korumayı kaldır)"
+              label={t('Fatura bu siparişin malı değil; onaylanınca stoğa girsin (korumayı kaldır)')}
             />
           )}
           <ErrorAlert error={error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={busy} onClick={() => onConfirm(release ? 'RELEASE' : 'KEEP')}>
-          Eşlemeyi kaldır
+          {t('Eşlemeyi kaldır')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -422,31 +423,31 @@ function SendDialog({ order, onClose, onSent }: { order: PurchaseOrder; onClose(
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Tedarikçiye gönder: {order.no}</DialogTitle>
+      <DialogTitle>{t('Tedarikçiye gönder:')}{' '}{order.no}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
-          <Loading label="Metin hazırlanıyor" rows={2} />
+          <Loading label={t('Metin hazırlanıyor')} rows={2} />
         ) : q.isError || !m ? (
           <ErrorAlert error={q.error} />
         ) : (
           <Stack spacing={2} sx={{ mt: 0.5 }}>
-            <Alert severity="info">Sistem e-posta göndermez. Metni kopyalayıp kendi e-postanızdan tedarikçiye gönderin, sonra siparişi "gönderildi" olarak işaretleyin.</Alert>
-            <TextField size="small" label="Alıcı" value={m.to ?? ''} placeholder="Tedarikçinin e-posta adresi kayıtlı değil" slotProps={{ input: { readOnly: true } }} helperText={m.to ? undefined : 'Adresi tedarikçinin teslim takviminden ekleyebilirsiniz.'} />
-            <TextField size="small" label="Konu" value={m.subject} slotProps={{ input: { readOnly: true } }} />
-            <TextField size="small" label="E-posta metni" value={m.body} multiline minRows={8} slotProps={{ input: { readOnly: true } }} />
-            {copied === 'ok' && <Alert severity="success">Metin panoya kopyalandı.</Alert>}
-            {copied === 'fail' && <Alert severity="warning">Kopyalanamadı; metni seçip elle kopyalayın.</Alert>}
+            <Alert severity="info">{t('Sistem e-posta göndermez. Metni kopyalayıp kendi e-postanızdan tedarikçiye gönderin, sonra siparişi "gönderildi" olarak işaretleyin.')}</Alert>
+            <TextField size="small" label={t('Alıcı')} value={m.to ?? ''} placeholder={t('Tedarikçinin e-posta adresi kayıtlı değil')} slotProps={{ input: { readOnly: true } }} helperText={m.to ? undefined : t('Adresi tedarikçinin teslim takviminden ekleyebilirsiniz.')} />
+            <TextField size="small" label={t('Konu')} value={m.subject} slotProps={{ input: { readOnly: true } }} />
+            <TextField size="small" label={t('E-posta metni')} value={m.body} multiline minRows={8} slotProps={{ input: { readOnly: true } }} />
+            {copied === 'ok' && <Alert severity="success">{t('Metin panoya kopyalandı.')}</Alert>}
+            {copied === 'fail' && <Alert severity="warning">{t('Kopyalanamadı; metni seçip elle kopyalayın.')}</Alert>}
             <ErrorAlert error={send.error} />
           </Stack>
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="outlined" startIcon={<ContentCopyIcon />} disabled={!m} onClick={() => void copy()}>
-          Metni kopyala
+          {t('Metni kopyala')}
         </Button>
         <Button variant="contained" disabled={!m || send.isPending || !order.can.send} onClick={() => send.mutate(undefined, { onSuccess: onSent })}>
-          Gönderildi olarak işaretle
+          {t('Gönderildi olarak işaretle')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -481,32 +482,32 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
     for (const r of rows) {
       const l = order.lines.find((x) => x.id === r.orderLineId)!;
       const qty = r.qty.trim() ? parseQty(r.qty) : 0;
-      if (qty === null) return setFormError(`${l.product.name}: miktar geçersiz.`);
+      if (qty === null) return setFormError(t('{name}: miktar geçersiz.', { name: l.product.name }));
       if (!qty) continue;
       let unitPrice: number | null = null;
       if (l.unitPrice !== null && r.price.trim()) {
         const k = kurusOf(r.price);
-        if (k === null) return setFormError(`${l.product.name}: fiyat geçersiz.`);
+        if (k === null) return setFormError(t('{name}: fiyat geçersiz.', { name: l.product.name }));
         if (k !== Math.round(l.unitPrice)) unitPrice = k;
       }
-      if (l.product.trackLots && !r.lotNo.trim()) return setFormError(`${l.product.name} parti takipli; parti numarasını yazın.`);
+      if (l.product.trackLots && !r.lotNo.trim()) return setFormError(t('{name} parti takipli; parti numarasını yazın.', { name: l.product.name }));
       lines.push({ orderLineId: l.id, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
     }
-    if (!lines.length) return setFormError('Teslim alınan en az bir satır girin.');
+    if (!lines.length) return setFormError(t('Teslim alınan en az bir satır girin.'));
     save.mutate({ receiptDate: day, note: note.trim() || null, lines }, { onSuccess: (res) => onDone(!!res.receipt?.stockSkipped) });
   };
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Teslim al: {order.no}</DialogTitle>
+      <DialogTitle>{t('Teslim al:')}{' '}{order.no}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Typography variant="body2" color="text.secondary">
-            Her satırda kalan miktar hazır yazılı; gelmeyen ürünü 0 yapın. Teslim, {order.warehouse.name} deposuna stok girişi olarak yazılır.
+            {t('Her satırda kalan miktar hazır yazılı; gelmeyen ürünü 0 yapın. Teslim, {depo} deposuna stok girişi olarak yazılır.', { depo: order.warehouse.name })}
           </Typography>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 2fr' } }}>
-            <DayField label="Teslim tarihi" value={day} onChange={setDay} min={order.orderDate} max={todayKey()} required />
-            <TextField size="small" label="Not (irsaliye no vb.)" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
+            <DayField label={t('Teslim tarihi')} value={day} onChange={setDay} min={order.orderDate} max={todayKey()} required />
+            <TextField size="small" label={t('Not (irsaliye no vb.)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
           </Box>
           <Divider />
           {order.lines.map((l) => {
@@ -515,22 +516,22 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
             const over = qty !== null && qty > l.remaining + 1e-9;
             const priceChanged = l.unitPrice !== null && r.price.trim() !== '' && kurusOf(r.price) !== null && kurusOf(r.price) !== Math.round(l.unitPrice);
             return (
-              <Box key={l.id} role="group" aria-label={`${l.product.name} teslimi`}>
+              <Box key={l.id} role="group" aria-label={t('{name} teslimi', { name: l.product.name })}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   {l.product.name}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                  Sipariş {fmtQty(l.quantity)} · teslim alınan {fmtQty(l.receivedQuantity)} · kalan {fmtQty(l.remaining)} {l.unit.abbreviation}
+                  {t('Sipariş {siparis} · teslim alınan {alinan} · kalan {kalan}', { siparis: fmtQty(l.quantity), alinan: fmtQty(l.receivedQuantity), kalan: fmtQty(l.remaining) })} {l.unit.abbreviation}
                 </Typography>
                 <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', sm: `repeat(${2 + (l.product.trackLots ? 2 : 0)}, 1fr)` } }}>
-                  <QtyField label={`${l.product.name} alınan miktar`} value={r.qty} onChange={(v) => set(l.id, { qty: v })} unit={l.unit.abbreviation} error={over} helperText={over ? 'Siparişten fazla' : undefined} />
+                  <QtyField label={t('{name} alınan miktar', { name: l.product.name })} value={r.qty} onChange={(v) => set(l.id, { qty: v })} unit={l.unit.abbreviation} error={over} helperText={over ? t('Siparişten fazla') : undefined} />
                   {l.unitPrice !== null && (
-                    <MoneyField label={`${l.product.name} birim fiyat`} value={r.price} onChange={(v) => set(l.id, { price: v })} helperText={priceChanged ? 'Sipariş fiyatından farklı' : undefined} />
+                    <MoneyField label={t('{name} birim fiyat', { name: l.product.name })} value={r.price} onChange={(v) => set(l.id, { price: v })} helperText={priceChanged ? t('Sipariş fiyatından farklı') : undefined} />
                   )}
                   {l.product.trackLots && (
                     <>
-                      <TextField size="small" label={`${l.product.name} parti no`} value={r.lotNo} onChange={(e) => set(l.id, { lotNo: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} required />
-                      <DayField label={`${l.product.name} son kullanma`} value={r.expiry} onChange={(v) => set(l.id, { expiry: v })} />
+                      <TextField size="small" label={t('{name} parti no', { name: l.product.name })} value={r.lotNo} onChange={(e) => set(l.id, { lotNo: e.target.value })} slotProps={{ htmlInput: { maxLength: 60 } }} required />
+                      <DayField label={t('{name} son kullanma', { name: l.product.name })} value={r.expiry} onChange={(v) => set(l.id, { expiry: v })} />
                     </>
                   )}
                 </Box>
@@ -542,9 +543,9 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" color="success" onClick={submit} disabled={save.isPending}>
-          Teslimi kaydet
+          {t('Teslimi kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -556,7 +557,7 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
 // ---------------------------------------------------------------------------
 
 export function FlagChips({ flags }: { flags: CompareRow['flags'] }) {
-  if (!flags.length) return <Chip size="small" color="success" variant="outlined" label="Uyumlu" />;
+  if (!flags.length) return <Chip size="small" color="success" variant="outlined" label={t('Uyumlu')} />;
   return (
     <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
       {flags.map((f) => (
@@ -567,14 +568,14 @@ export function FlagChips({ flags }: { flags: CompareRow['flags'] }) {
 }
 
 const compareColumns: Column<CompareRow>[] = [
-  { id: 'name', header: 'Ürün', primary: true, cell: (r) => r.name },
+  { id: 'name', header: tx('Ürün'), primary: true, cell: (r) => r.name },
   { id: 'flags', header: 'Fark', primary: true, cell: (r) => <FlagChips flags={r.flags} /> },
-  { id: 'ordered', header: 'Sipariş', align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
+  { id: 'ordered', header: tx('Sipariş'), align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
   { id: 'received', header: 'Teslim', align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
   { id: 'invoiced', header: 'Fatura', align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
-  { id: 'orderPrice', header: 'Sipariş fiyatı', align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
-  { id: 'invoicePrice', header: 'Fatura fiyatı', align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },
-  { id: 'priceDiff', header: 'Fiyat sapması', align: 'right', cell: (r) => permilleText(r.priceDiffPermille) },
+  { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
+  { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },
+  { id: 'priceDiff', header: tx('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.priceDiffPermille) },
 ];
 
 export function ComparisonTable({ label, cmp }: { label: string; cmp: Comparison }) {
@@ -590,34 +591,34 @@ function CandidateCard({ order, c, onNotice }: { order: PurchaseOrder; c: MatchC
   );
   const needNote = diff || apiCode(match.error) === 'DIFF_NOTE_REQUIRED';
   return (
-    <Card variant="outlined" sx={{ p: 1.5 }} component="section" aria-label={`Fatura ${c.documentNo}`}>
+    <Card variant="outlined" sx={{ p: 1.5 }} component="section" aria-label={t('Fatura {documentNo}', { documentNo: c.documentNo })}>
       <Stack spacing={1}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
           <Box>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              Fatura {c.documentNo} · {fmtDate(c.documentDate)} · {fmtMoney(c.total)}
+              {t('Fatura')}{' '}{c.documentNo} · {fmtDate(c.documentDate)} · {fmtMoney(c.total)}
             </Typography>
             <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
-              <Chip size="small" color={c.score >= 80 ? 'success' : c.score >= 50 ? 'warning' : 'default'} label={`Uyum puanı ${c.score}`} />
-              <Chip size="small" variant="outlined" label={`Kalem kapsaması ${rateText(c.coverage)}`} />
-              {!c.sameBranch && <Chip size="small" variant="outlined" label="Başka şubenin faturası" />}
-              {c.quantityDiff && <Chip size="small" color="warning" label="Miktar farkı" />}
-              {c.priceDiff && <Chip size="small" color="error" label="Fiyat farkı" />}
-              {!diff && <Chip size="small" color="success" variant="outlined" label="Fark yok" />}
+              <Chip size="small" color={c.score >= 80 ? 'success' : c.score >= 50 ? 'warning' : 'default'} label={t('Uyum puanı {score}', { score: c.score })} />
+              <Chip size="small" variant="outlined" label={t('Kalem kapsaması {rateText}', { rateText: rateText(c.coverage) })} />
+              {!c.sameBranch && <Chip size="small" variant="outlined" label={t('Başka şubenin faturası')} />}
+              {c.quantityDiff && <Chip size="small" color="warning" label={t('Miktar farkı')} />}
+              {c.priceDiff && <Chip size="small" color="error" label={t('Fiyat farkı')} />}
+              {!diff && <Chip size="small" color="success" variant="outlined" label={t('Fark yok')} />}
             </Stack>
           </Box>
           <Button size="small" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-            {open ? 'Karşılaştırmayı gizle' : 'Satır karşılaştırması'}
+            {open ? t('Karşılaştırmayı gizle') : t('Satır karşılaştırması')}
           </Button>
         </Stack>
-        {open && <ComparisonTable label={`${c.documentNo} karşılaştırması`} cmp={c} />}
+        {open && <ComparisonTable label={t('{documentNo} karşılaştırması', { documentNo: c.documentNo })} cmp={c} />}
         <TextField
           size="small"
-          label={`${c.documentNo} eşleme notu`}
+          label={t('{documentNo} eşleme notu', { documentNo: c.documentNo })}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           required={needNote}
-          helperText={needNote ? 'Faturada miktar ya da fiyat farkı var; nedenini yazın (ör. eksik teslim, fiyat artışı).' : 'İsteğe bağlı'}
+          helperText={needNote ? t('Faturada miktar ya da fiyat farkı var; nedenini yazın (ör. eksik teslim, fiyat artışı).') : t('İsteğe bağlı')}
           multiline
           slotProps={{ htmlInput: { maxLength: 500 } }}
         />
@@ -627,7 +628,7 @@ function CandidateCard({ order, c, onNotice }: { order: PurchaseOrder; c: MatchC
             variant="contained"
             size="small"
             disabled={match.isPending || (needNote && !note.trim())}
-            aria-label={`${c.documentNo} faturasını eşle`}
+            aria-label={t('{documentNo} faturasını eşle', { documentNo: c.documentNo })}
             onClick={() =>
               match.mutate(
                 { invoiceId: c.invoiceId, note: note.trim() || null },
@@ -635,14 +636,14 @@ function CandidateCard({ order, c, onNotice }: { order: PurchaseOrder; c: MatchC
                   onSuccess: (res) =>
                     onNotice(
                       res.match.stockEntryCancelled
-                        ? `Fatura ${c.documentNo} eşlendi. Mal teslimle stoğa girdiği için faturanın mükerrer stok girişi iptal edildi.`
-                        : `Fatura ${c.documentNo} eşlendi.`,
+                        ? t('Fatura {documentNo} eşlendi. Mal teslimle stoğa girdiği için faturanın mükerrer stok girişi iptal edildi.', { documentNo: c.documentNo })
+                        : t('Fatura {documentNo} eşlendi.', { documentNo: c.documentNo }),
                     ),
                 },
               )
             }
           >
-            Eşle
+            {t('Eşle')}
           </Button>
         </Box>
       </Stack>
@@ -653,22 +654,22 @@ function CandidateCard({ order, c, onNotice }: { order: PurchaseOrder; c: MatchC
 function MatchSection({ order, onNotice }: { order: PurchaseOrder; onNotice(text: string): void }) {
   const q = useMatchCandidates(order.id, true);
   return (
-    <Box component="section" aria-label="Fatura eşleme adayları">
+    <Box component="section" aria-label={t('Fatura eşleme adayları')}>
       <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
-        Fatura eşleme adayları
+        {t('Fatura eşleme adayları')}
       </Typography>
       {q.isPending ? (
-        <Loading label="Faturalar aranıyor" rows={2} />
+        <Loading label={t('Faturalar aranıyor')} rows={2} />
       ) : q.isError || !q.data ? (
         <ErrorAlert error={q.error} />
       ) : !q.data.items.length ? (
         <Alert severity="info">
-          {order.supplier.name} tedarikçisinden, sipariş tarihinden en çok 15 gün önce başlayan ve henüz eşlenmemiş, bu siparişin ürünlerini içeren alış faturası yok.
+          {t('{tedarikci} tedarikçisinden, sipariş tarihinden en çok 15 gün önce başlayan ve henüz eşlenmemiş, bu siparişin ürünlerini içeren alış faturası yok.', { tedarikci: order.supplier.name })}
         </Alert>
       ) : (
         <Stack spacing={1}>
           <Typography variant="caption" color="text.secondary">
-            Fiyat toleransı {permilleText(q.data.tolerance).replace('+', '±')}; üstündeki sapmalar fiyat farkı sayılır.
+            {t('Fiyat toleransı {oran}; üstündeki sapmalar fiyat farkı sayılır.', { oran: permilleText(q.data.tolerance).replace('+', '±') })}
           </Typography>
           {q.data.items.map((c) => (
             <CandidateCard key={c.invoiceId} order={order} c={c} onNotice={onNotice} />

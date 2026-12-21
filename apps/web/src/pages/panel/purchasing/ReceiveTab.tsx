@@ -14,6 +14,7 @@ import { useUrlParam } from '../stock/common';
 import { OrderDialog } from './OrderDetail';
 import { type Column, OrderStatusChip, ResponsiveTable, SectionBar } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { t } from '../../../i18n';
 
 const todayIso = () => {
   const d = new Date();
@@ -28,7 +29,7 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
   const when = (o: PurchaseOrder) => (!o.expectedDate ? 'none' : o.expectedDate < today ? 'late' : o.expectedDate === today ? 'today' : 'later');
 
   const columns: Column<PurchaseOrder>[] = [
-    { id: 'no', header: 'Sipariş', primary: true, cell: (o) => <strong>{o.no}</strong> },
+    { id: 'no', header: t('Sipariş'), primary: true, cell: (o) => <strong>{o.no}</strong> },
     {
       id: 'when',
       header: 'Beklenen teslim',
@@ -36,13 +37,13 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
       cell: (o) => (
         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ alignItems: 'center' }}>
           <span>{o.expectedDate ? fmtDate(o.expectedDate) : '–'}</span>
-          {when(o) === 'late' && <Chip size="small" color="error" variant="outlined" label="Gecikti" />}
-          {when(o) === 'today' && <Chip size="small" color="primary" label="Bugün" />}
+          {when(o) === 'late' && <Chip size="small" color="error" variant="outlined" label={t('Gecikti')} />}
+          {when(o) === 'today' && <Chip size="small" color="primary" label={t('Bugün')} />}
         </Stack>
       ),
     },
     { id: 'status', header: 'Durum', cell: (o) => <OrderStatusChip status={o.status} label={o.statusLabel} /> },
-    { id: 'supplier', header: 'Tedarikçi', cell: (o) => o.supplier.name },
+    { id: 'supplier', header: t('Tedarikçi'), cell: (o) => o.supplier.name },
     { id: 'warehouse', header: 'Teslim yeri', cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
     { id: 'lines', header: 'Kalem', cell: (o) => `${o.lines.filter((l) => l.remaining > 0).length} kalem bekliyor` },
     {
@@ -50,8 +51,8 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
       header: '',
       align: 'right',
       cell: (o) => (
-        <Button size="small" variant={when(o) === 'today' || when(o) === 'late' ? 'contained' : 'outlined'} onClick={() => setOpenId(o.id)} aria-label={`${o.no} siparişini teslim al`}>
-          Teslim al
+        <Button size="small" variant={when(o) === 'today' || when(o) === 'late' ? 'contained' : 'outlined'} onClick={() => setOpenId(o.id)} aria-label={t('{no} siparişini teslim al', { no: o.no })}>
+          {t('Teslim al')}
         </Button>
       ),
     },
@@ -61,31 +62,31 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
 
   return (
     <Box>
-      <SectionBar title="Teslim alınacak siparişler" />
+      <SectionBar title={t('Teslim alınacak siparişler')} />
       <ErrorAlert error={q.error} />
       {q.isLoading ? (
         <Loading />
       ) : items.length === 0 ? (
-        <EmptyState title="Teslim bekleyen sipariş yok" text="Onaylanan ya da tedarikçiye gönderilen siparişler burada beklenen güne göre görünür." />
+        <EmptyState title={t('Teslim bekleyen sipariş yok')} text={t('Onaylanan ya da tedarikçiye gönderilen siparişler burada beklenen güne göre görünür.')} />
       ) : (
-        <ResponsiveTable label="Teslim alınacak siparişler" rows={items} columns={columns} rowKey={(o) => o.id} />
+        <ResponsiveTable label={t('Teslim alınacak siparişler')} rows={items} columns={columns} rowKey={(o) => o.id} />
       )}
       {suppliers.length > 0 && (
         <Box sx={{ mt: 3 }}>
-          <SectionBar title="Tedarikçi teslim günleri" />
+          <SectionBar title={t('Tedarikçi teslim günleri')} />
           <ResponsiveTable
-            label="Tedarikçi teslim günleri"
+            label={t('Tedarikçi teslim günleri')}
             rows={suppliers}
             rowKey={(s) => s.id}
             columns={[
-              { id: 'name', header: 'Tedarikçi', primary: true, cell: (s) => s.name },
+              { id: 'name', header: t('Tedarikçi'), primary: true, cell: (s) => s.name },
               { id: 'days', header: 'Teslim takvimi', primary: true, cell: (s) => scheduleText(s.schedule) },
-              { id: 'contact', header: 'İletişim', cell: (s) => [s.phone, s.email].filter(Boolean).join(' · ') || '–' },
+              { id: 'contact', header: t('İletişim'), cell: (s) => [s.phone, s.email].filter(Boolean).join(' · ') || '–' },
               { id: 'note', header: 'Not', cell: (s) => s.schedule?.note || '–' },
             ]}
           />
           <Typography variant="caption" color="text.secondary">
-            Tutar ve tedarikçi karnesi yalnız fiyat görme izni olana gösterilir.
+            {t('Tutar ve tedarikçi karnesi yalnız fiyat görme izni olana gösterilir.')}
           </Typography>
         </Box>
       )}

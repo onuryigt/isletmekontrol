@@ -14,6 +14,7 @@ import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
 import { SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { t } from '../../../i18n';
 
 interface SuggestionPick {
   checked: boolean;
@@ -29,27 +30,27 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
   return (
     <Box sx={{ py: 1.25, borderTop: 1, borderColor: 'divider' }} role="group" aria-label={i.product.name}>
       <Stack direction="row" spacing={1} alignItems="flex-start">
-        {props.canOrder && <Checkbox size="small" checked={pick.checked} onChange={(e) => props.onPick({ checked: e.target.checked })} slotProps={{ input: { 'aria-label': `${i.product.name} seç` } }} sx={{ p: 0.5, mt: 0.25 }} />}
+        {props.canOrder && <Checkbox size="small" checked={pick.checked} onChange={(e) => props.onPick({ checked: e.target.checked })} slotProps={{ input: { 'aria-label': t('{name} seç', { name: i.product.name }) } }} sx={{ p: 0.5, mt: 0.25 }} />}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
               {i.product.name}
             </Typography>
-            <Chip size="small" color={i.urgency === 'CRITICAL' ? 'error' : 'warning'} label={i.urgency === 'CRITICAL' ? 'Kritik' : 'Yakında'} />
+            <Chip size="small" color={i.urgency === 'CRITICAL' ? 'error' : 'warning'} label={i.urgency === 'CRITICAL' ? t('Kritik') : t('Yakında')} />
             {i.product.code && (
               <Typography variant="caption" color="text.secondary">
                 {i.product.code}
               </Typography>
             )}
-            {!!i.requested && <Chip size="small" variant="outlined" label={`Talep: ${(i.requestNos ?? []).join(', ') || 'onaylı'}`} />}
+            {!!i.requested && <Chip size="small" variant="outlined" label={t('Talep: {talepler}', { talepler: (i.requestNos ?? []).join(', ') || t('onaylı') })} />}
           </Stack>
           <Box component="dl" sx={{ m: 0, mt: 0.5, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' } }}>
             {[
               ['Mevcut', `${fmtQty(i.stock)} ${u}`],
               ['Yolda', `${fmtQty(i.incoming)} ${u}`],
               ...(i.requested ? [['Talep bekliyor', `${fmtQty(i.requested)} ${u}`]] : []),
-              ['Günlük tüketim', `${fmtQty(i.dailyUse)} ${u}`],
-              ['Teslim günü', fmtDate(i.deliveryDate)],
+              [t('Günlük tüketim'), `${fmtQty(i.dailyUse)} ${u}`],
+              [t('Teslim günü'), fmtDate(i.deliveryDate)],
               ...(i.estimatedAmount !== null ? [['Tahmini tutar', fmtMoney(qty !== null && i.unitCost !== null ? Math.round(i.unitCost * qty) : i.estimatedAmount)]] : []),
             ].map(([k, v]) => (
               <Box key={k}>
@@ -64,7 +65,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
           </Box>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ mt: 1 }} alignItems={{ sm: 'center' }}>
             <QtyField
-              label={`${i.product.name} önerilen miktar`}
+              label={t('{name} önerilen miktar', { name: i.product.name })}
               value={pick.qty}
               onChange={(v) => props.onPick({ qty: v })}
               unit={u}
@@ -74,18 +75,18 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
             />
             {!i.supplier && props.canOrder && (
               <SupplierSelect
-                label={`${i.product.name} tedarikçisi`}
+                label={t('{name} tedarikçisi', { name: i.product.name })}
                 suppliers={props.ctx.meta.suppliers.filter((s) => s.businessId === props.businessId)}
                 value={pick.supplierId}
                 onChange={(id) => props.onPick({ supplierId: id })}
               />
             )}
             <Button size="small" onClick={() => setWhy((v) => !v)} aria-expanded={why} aria-controls={`neden-${i.product.id}`}>
-              {why ? 'Gerekçeyi gizle' : 'Neden?'}
+              {why ? t('Gerekçeyi gizle') : 'Neden?'}
             </Button>
           </Stack>
           <Collapse in={why} unmountOnExit>
-            <Box component="ul" id={`neden-${i.product.id}`} aria-label={`${i.product.name} öneri gerekçesi`} sx={{ m: 0, mt: 1, pl: 2.5 }}>
+            <Box component="ul" id={`neden-${i.product.id}`} aria-label={t('{name} öneri gerekçesi', { name: i.product.name })} sx={{ m: 0, mt: 1, pl: 2.5 }}>
               {i.why.map((w) => (
                 <Typography key={w} component="li" variant="body2" color="text.secondary">
                   {w}
@@ -142,12 +143,12 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
     for (const i of items) {
       const p = picks[i.product.id];
       const quantity = p ? parseQty(p.qty) : null;
-      if (quantity === null || quantity <= 0) return setFormError(`${i.product.name}: miktar geçersiz.`);
+      if (quantity === null || quantity <= 0) return setFormError(t('{name}: miktar geçersiz.', { name: i.product.name }));
       const supplierId = i.supplier?.id ?? p?.supplierId;
-      if (!supplierId) return setFormError(`${i.product.name} için tedarikçi seçin.`);
+      if (!supplierId) return setFormError(t('{name} için tedarikçi seçin.', { name: i.product.name }));
       lines.push({ productId: i.product.id, supplierId, quantity });
     }
-    if (!lines.length) return setFormError('En az bir öneri seçin.');
+    if (!lines.length) return setFormError(t('En az bir öneri seçin.'));
     create.mutate({ warehouseId, lines }, { onSuccess: (res) => setCreated(res.orders) });
   };
 
@@ -155,10 +156,10 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
 
   return (
     <Box>
-      <SectionBar title="Sipariş önerisi">
+      <SectionBar title={t('Sipariş önerisi')}>
         {data?.canOrder && (
           <Button variant="contained" disabled={!selected.length || create.isPending} onClick={() => order(selected)}>
-            Seçilenlerden sipariş oluştur{selected.length ? ` (${selected.length})` : ''}
+            {t('Seçilenlerden sipariş oluştur')}{selected.length ? ` (${selected.length})` : ''}
           </Button>
         )}
       </SectionBar>
@@ -167,18 +168,18 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
         <TextField
           size="small"
           type="number"
-          label="Kaç günlük"
+          label={t('Kaç günlük')}
           value={days}
           placeholder={data ? String(data.coverDays) : ''}
           onChange={(e) => setDays(e.target.value)}
-          helperText="Takvimi olmayan tedarikçide"
+          helperText={t('Takvimi olmayan tedarikçide')}
           slotProps={{ htmlInput: { min: 1, max: 90 }, inputLabel: { shrink: true } }}
           sx={{ width: 150 }}
         />
       </Filters>
       {created && (
         <Alert severity="success" onClose={() => setCreated(null)} sx={{ mb: 2 }}>
-          {created.length} taslak sipariş oluşturuldu:{' '}
+          {t('{n} taslak sipariş oluşturuldu:', { n: created.length })}{' '}
           {created.map((o, idx) => (
             <span key={o.id}>
               {idx > 0 && ', '}
@@ -187,7 +188,7 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
               </Button>
             </span>
           ))}
-          . Onaylayıp tedarikçiye gönderin.
+          {t('. Onaylayıp tedarikçiye gönderin.')}
         </Alert>
       )}
       {formError && (
@@ -197,24 +198,24 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
       )}
       <ErrorAlert error={create.error} />
       {!warehouseId ? (
-        <EmptyState title="Depo seçin" text="Öneri, seçilen deponun şubesindeki bütün depoların stoğuna ve tüketimine göre hesaplanır." />
+        <EmptyState title={t('Depo seçin')} text={t('Öneri, seçilen deponun şubesindeki bütün depoların stoğuna ve tüketimine göre hesaplanır.')} />
       ) : q.isPending ? (
-        <Loading label="Öneriler hesaplanıyor" />
+        <Loading label={t('Öneriler hesaplanıyor')} />
       ) : q.isError || !data ? (
         <ErrorAlert error={q.error} />
       ) : !data.items.length ? (
         <EmptyState
-          title="Şu an sipariş önerisi yok"
-          text={`${data.branch.name} şubesinde stoklar, bir sonraki teslime kadar kritik seviyenin üstünde kalıyor. Öneri için ürün kartlarında kritik ya da azami seviye tanımlı olmalı.`}
+          title={t('Şu an sipariş önerisi yok')}
+          text={t('{name} şubesinde stoklar, bir sonraki teslime kadar kritik seviyenin üstünde kalıyor. Öneri için ürün kartlarında kritik ya da azami seviye tanımlı olmalı.', { name: data.branch.name })}
         />
       ) : (
         <Stack spacing={2}>
           <Typography variant="caption" color="text.secondary">
-            Son {data.historyDays} günün tüketimine göre; takvimi olmayan tedarikçide {data.coverDays} günlük ihtiyaç. Taslak siparişler hesaba katılmaz.
+            {t('Son {gecmisGun} günün tüketimine göre; takvimi olmayan tedarikçide {kapsamGun} günlük ihtiyaç. Taslak siparişler hesaba katılmaz.', { gecmisGun: data.historyDays, kapsamGun: data.coverDays })}
           </Typography>
-          {!data.canOrder && <Alert severity="info">Sipariş oluşturmak için bu şubede stok yönetimi izni gerekir.</Alert>}
+          {!data.canOrder && <Alert severity="info">{t('Sipariş oluşturmak için bu şubede stok yönetimi izni gerekir.')}</Alert>}
           {groups.map((g) => {
-            const name = g.supplier?.name ?? 'Tedarikçisi belli olmayan ürünler';
+            const name = g.supplier?.name ?? t('Tedarikçisi belli olmayan ürünler');
             return (
               <Card key={g.supplier?.id ?? 'none'} variant="outlined" sx={{ p: 1.5 }} component="section" aria-label={name}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
@@ -223,21 +224,21 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                       {name}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {g.count} ürün
+                      {t('{n} ürün', { n: g.count })}
                       {g.deliveryDate ? ` · ilk teslim ${fmtDate(g.deliveryDate)}` : ''}
                       {g.amount !== null ? ` · tahmini ${fmtMoney(g.amount)}` : ''}
-                      {g.minOrderAmount !== null ? ` · en az sipariş ${fmtMoney(g.minOrderAmount)}` : ''}
+                      {g.minOrderAmount !== null ? t(' · en az sipariş {tutar}', { tutar: fmtMoney(g.minOrderAmount) }) : ''}
                     </Typography>
                   </Box>
                   {data.canOrder && (
-                    <Button variant="outlined" size="small" disabled={create.isPending} onClick={() => order(g.items)} aria-label={`${name} için sipariş oluştur`}>
-                      Sipariş oluştur
+                    <Button variant="outlined" size="small" disabled={create.isPending} onClick={() => order(g.items)} aria-label={t('{name} için sipariş oluştur', { name })}>
+                      {t('Sipariş oluştur')}
                     </Button>
                   )}
                 </Stack>
                 {g.belowMinimum && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
-                    Tahmini tutar tedarikçinin en az sipariş tutarının altında; ürün ekleyin ya da miktarı artırın.
+                    {t('Tahmini tutar tedarikçinin en az sipariş tutarının altında; ürün ekleyin ya da miktarı artırın.')}
                   </Alert>
                 )}
                 <Box sx={{ mt: 1 }}>

@@ -14,6 +14,7 @@ import { fmtQty, useProductLookup } from '../../../lib/stock';
 import { DayField, Filters, ReasonDialog, todayKey, useUrlParam, WarehouseSelect } from '../stock/common';
 import { buildLines, type Column, type LineDraft, LinesEditor, newLine, RequestStatusChip, ResponsiveTable, SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { t } from '../../../i18n';
 
 export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
@@ -63,33 +64,33 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
       ? [
           {
             id: 'pick',
-            header: 'Seç',
+            header: t('Seç'),
             primary: true,
             cell: (r: PurchaseRequest) =>
-              r.can.order ? <Checkbox size="small" checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} slotProps={{ input: { 'aria-label': `${r.no} talebini seç` } }} sx={{ p: 0.5 }} /> : null,
+              r.can.order ? <Checkbox size="small" checked={chosen.includes(r.id)} onChange={() => toggle(r.id)} slotProps={{ input: { 'aria-label': t('{no} talebini seç', { no: r.no }) } }} sx={{ p: 0.5 }} /> : null,
           },
         ]
       : []),
     { id: 'no', header: 'Talep', primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.no}</Typography> },
     { id: 'status', header: 'Durum', primary: true, cell: (r) => <RequestStatusChip status={r.status} label={r.statusLabel} /> },
-    { id: 'where', header: 'Şube · depo', cell: (r) => `${r.branch.name} · ${r.warehouse.name}` },
+    { id: 'where', header: t('Şube · depo'), cell: (r) => `${r.branch.name} · ${r.warehouse.name}` },
     {
       id: 'lines',
-      header: 'Ürünler',
+      header: t('Ürünler'),
       cell: (r) => (
         <Box>
           {r.lines.map((l) => (
             <Typography key={l.id} variant="body2" component="div">
               {l.product.name}: {fmtQty(l.quantity)} {l.unit.abbreviation}
               {l.order && (
-                <Chip size="small" variant="outlined" label={l.order.no} onClick={() => ctx.openOrder(l.order!.id)} sx={{ ml: 0.5 }} aria-label={`${l.order.no} siparişini aç`} />
+                <Chip size="small" variant="outlined" label={l.order.no} onClick={() => ctx.openOrder(l.order!.id)} sx={{ ml: 0.5 }} aria-label={t('{no} siparişini aç', { no: l.order.no })} />
               )}
             </Typography>
           ))}
         </Box>
       ),
     },
-    { id: 'needed', header: 'İhtiyaç tarihi', cell: (r) => (r.neededBy ? fmtDate(r.neededBy) : '–') },
+    { id: 'needed', header: t('İhtiyaç tarihi'), cell: (r) => (r.neededBy ? fmtDate(r.neededBy) : '–') },
     {
       id: 'by',
       header: 'Talep eden',
@@ -101,7 +102,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
           </Typography>
           {r.note && (
             <Typography variant="caption" color="text.secondary" display="block">
-              Not: {r.note}
+              {t('Not:')}{' '}{r.note}
             </Typography>
           )}
           {r.decidedByName && (
@@ -115,29 +116,29 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
     },
     {
       id: 'actions',
-      header: 'İşlemler',
+      header: t('İşlemler'),
       cell: (r) =>
         r.can.decide || r.can.cancel ? (
           <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
             {r.can.decide && (
-              <Button size="small" variant="outlined" color="success" disabled={approve.isPending} onClick={() => approve.mutate(r.id, { onSuccess: () => setNotice(`${r.no} onaylandı.`) })} aria-label={`${r.no} talebini onayla`}>
-                Onayla
+              <Button size="small" variant="outlined" color="success" disabled={approve.isPending} onClick={() => approve.mutate(r.id, { onSuccess: () => setNotice(t('{no} onaylandı.', { no: r.no })) })} aria-label={t('{no} talebini onayla', { no: r.no })}>
+                {t('Onayla')}
               </Button>
             )}
             {r.can.decide && (
-              <Button size="small" color="error" onClick={() => setRejecting(r)} aria-label={`${r.no} talebini reddet`}>
-                Reddet
+              <Button size="small" color="error" onClick={() => setRejecting(r)} aria-label={t('{no} talebini reddet', { no: r.no })}>
+                {t('Reddet')}
               </Button>
             )}
             {r.can.cancel && (
-              <Button size="small" onClick={() => setCancelling(r)} aria-label={`${r.no} talebini geri çek`}>
-                Geri çek
+              <Button size="small" onClick={() => setCancelling(r)} aria-label={t('{no} talebini geri çek', { no: r.no })}>
+                {t('Geri çek')}
               </Button>
             )}
           </Stack>
         ) : r.status === 'SUBMITTED' ? (
           <Typography variant="caption" color="text.secondary">
-            Başka bir yetkili onaylamalı
+            {t('Başka bir yetkili onaylamalı')}
           </Typography>
         ) : (
           '–'
@@ -147,20 +148,20 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
 
   return (
     <Box>
-      <SectionBar title="Talepler">
+      <SectionBar title={t('Talepler')}>
         {meta.can.manage && (
           <Button variant="outlined" disabled={!chosen.length || toOrders.isPending} onClick={() => convert()}>
-            Siparişe dönüştür{chosen.length ? ` (${chosen.length})` : ''}
+            {t('Siparişe dönüştür')}{chosen.length ? ` (${chosen.length})` : ''}
           </Button>
         )}
         {meta.can.request && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-            Yeni talep
+            {t('Yeni talep')}
           </Button>
         )}
       </SectionBar>
       <Filters>
-        <TextField select size="small" label="Durum" value={filter} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
+        <TextField select size="small" label={t('Durum')} value={filter} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
           {REQUEST_FILTERS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
               {o.label}
@@ -170,7 +171,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
         </TextField>
         {meta.can.manage && (
           <Typography variant="caption" color="text.secondary">
-            Onaylı talepleri seçip siparişe dönüştürün; satırlar tedarikçi ve depoya göre taslak siparişlere ayrılır.
+            {t('Onaylı talepleri seçip siparişe dönüştürün; satırlar tedarikçi ve depoya göre taslak siparişlere ayrılır.')}
           </Typography>
         )}
       </Filters>
@@ -181,7 +182,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
       )}
       {created && (
         <Alert severity="success" onClose={() => setCreated(null)} sx={{ mb: 2 }}>
-          {created.length} taslak sipariş oluşturuldu:{' '}
+          {t('{n} taslak sipariş oluşturuldu:', { n: created.length })}{' '}
           {created.map((o, i) => (
             <span key={o.id}>
               {i > 0 && ', '}
@@ -195,31 +196,31 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
       {toOrders.error && apiCode(toOrders.error) !== 'SUPPLIER_REQUIRED' ? <ErrorAlert error={toOrders.error} /> : null}
       <ErrorAlert error={approve.error} />
       {q.isPending ? (
-        <Loading label="Talepler yükleniyor" />
+        <Loading label={t('Talepler yükleniyor')} />
       ) : q.isError || !q.data ? (
         <ErrorAlert error={q.error} />
       ) : !items.length ? (
         <EmptyState
-          title={filter === 'OPEN' ? 'Açık talep yok' : 'Bu durumda talep yok'}
-          text="Şube ihtiyacını talep olarak açar; yetkili onaylar ve onaylı talepler siparişe dönüştürülür."
+          title={filter === 'OPEN' ? t('Açık talep yok') : t('Bu durumda talep yok')}
+          text={t('Şube ihtiyacını talep olarak açar; yetkili onaylar ve onaylı talepler siparişe dönüştürülür.')}
           action={
             meta.can.request ? (
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-                Yeni talep
+                {t('Yeni talep')}
               </Button>
             ) : undefined
           }
         />
       ) : (
-        <ResponsiveTable label="Satın alma talepleri" rows={items} columns={columns} rowKey={(r) => r.id} />
+        <ResponsiveTable label={t('Satın alma talepleri')} rows={items} columns={columns} rowKey={(r) => r.id} />
       )}
 
-      {creating && <RequestDialog ctx={ctx} onClose={() => setCreating(false)} onSaved={(r) => { setCreating(false); setNotice(`${r.no} talebi açıldı; onay bekliyor.`); }} />}
+      {creating && <RequestDialog ctx={ctx} onClose={() => setCreating(false)} onSaved={(r) => { setCreating(false); setNotice(t('{no} talebi açıldı; onay bekliyor.', { no: r.no })); }} />}
       {rejecting && (
         <ReasonDialog
-          title={`${rejecting.no} talebini reddet`}
-          text="Ret gerekçesi talebi açan kişiye görünür."
-          confirmLabel="Reddet"
+          title={t('{no} talebini reddet', { no: rejecting.no })}
+          text={t('Ret gerekçesi talebi açan kişiye görünür.')}
+          confirmLabel={t('Reddet')}
           minLength={1}
           busy={reject.isPending}
           error={reject.error}
@@ -229,9 +230,9 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
       )}
       <ConfirmDialog
         open={!!cancelling}
-        title="Talebi geri çek"
-        text={cancelling ? `${cancelling.no} talebi geri çekilir ve onaya düşmez.` : ''}
-        confirmLabel="Geri çek"
+        title={t('Talebi geri çek')}
+        text={cancelling ? t('{no} talebi geri çekilir ve onaya düşmez.', { no: cancelling.no }) : ''}
+        confirmLabel={t('Geri çek')}
         danger
         busy={cancel.isPending}
         error={cancel.error}
@@ -268,11 +269,11 @@ function SupplierStepDialog(props: {
   const missing = lines.some((l) => !picked[l.id]);
   return (
     <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Tedarikçi seçin</DialogTitle>
+      <DialogTitle>{t('Tedarikçi seçin')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Typography variant="body2" color="text.secondary">
-            Bu ürünler daha önce hiçbir tedarikçiden alınmamış. Her satır için tedarikçi seçin; aynı tedarikçiye giden satırlar tek siparişte toplanır.
+            {t('Bu ürünler daha önce hiçbir tedarikçiden alınmamış. Her satır için tedarikçi seçin; aynı tedarikçiye giden satırlar tek siparişte toplanır.')}
           </Typography>
           {lines.map((l) => (
             <Box key={l.id}>
@@ -280,7 +281,7 @@ function SupplierStepDialog(props: {
                 {l.product.name}: {fmtQty(l.quantity)} {l.unit.abbreviation} ({l.request.no})
               </Typography>
               <SupplierSelect
-                label={`${l.product.name} tedarikçisi`}
+                label={t('{name} tedarikçisi', { name: l.product.name })}
                 suppliers={props.ctx.meta.suppliers.filter((s) => s.businessId === l.request.businessId)}
                 value={picked[l.id] ?? ''}
                 onChange={(id) => setPicked((p) => ({ ...p, [l.id]: id }))}
@@ -293,9 +294,9 @@ function SupplierStepDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={missing || props.busy} onClick={() => props.onConfirm(lines.map((l) => ({ requestLineId: l.id, supplierId: picked[l.id] })))}>
-          Siparişleri oluştur
+          {t('Siparişleri oluştur')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -315,40 +316,40 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
   const save = usePurchaseMutation((api, body: unknown) => api.post<PurchaseRequest>('/purchasing/requests', body));
   const submit = () => {
     setFormError(null);
-    if (!warehouseId) return setFormError('Depoyu seçin.');
+    if (!warehouseId) return setFormError(t('Depoyu seçin.'));
     const built = buildLines(lines, false);
     if (built.error) return setFormError(built.error);
     save.mutate({ warehouseId, neededBy: neededBy || null, note: note.trim() || null, lines: built.lines }, { onSuccess: onSaved });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Yeni talep</DialogTitle>
+      <DialogTitle>{t('Yeni talep')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-            <WarehouseSelect label="İhtiyaç olan depo" warehouses={warehouses} value={warehouseId} onChange={setWarehouseId} required fullWidth />
-            <DayField label="İhtiyaç tarihi" value={neededBy} onChange={setNeededBy} min={todayKey()} fullWidth />
+            <WarehouseSelect label={t('İhtiyaç olan depo')} warehouses={warehouses} value={warehouseId} onChange={setWarehouseId} required fullWidth />
+            <DayField label={t('İhtiyaç tarihi')} value={neededBy} onChange={setNeededBy} min={todayKey()} fullWidth />
           </Box>
           {!businessId ? (
             <Typography variant="body2" color="text.secondary">
-              Ürün eklemek için önce depoyu seçin.
+              {t('Ürün eklemek için önce depoyu seçin.')}
             </Typography>
           ) : lookup.isError ? (
             <ErrorAlert error={lookup.error} />
           ) : lookup.isPending ? (
-            <Loading label="Ürünler yükleniyor" rows={1} />
+            <Loading label={t('Ürünler yükleniyor')} rows={1} />
           ) : (
             <LinesEditor products={lookup.data?.items ?? []} units={lookup.data?.units ?? []} lines={lines} onChange={setLines} />
           )}
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+          <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
           {formError && <Alert severity="warning">{formError}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Talebi gönder
+          {t('Talebi gönder')}
         </Button>
       </DialogActions>
     </Dialog>

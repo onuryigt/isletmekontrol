@@ -603,7 +603,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
                       <Typography variant="caption" color="text.secondary">
                         {fmtDateTime(e.at)}
                         {e.byName ? ` · ${e.byName}` : ''}
-                        {e.day ? translate(' · iş günü {fmtDate}', { fmtDate: fmtDate(e.day) }) : ''}
+                        {e.day ? translate(' · iş günü {tarih}', { tarih: fmtDate(e.day) }) : ''}
                         {e.note ? ` · ${e.note}` : ''}
                       </Typography>
                     </Box>

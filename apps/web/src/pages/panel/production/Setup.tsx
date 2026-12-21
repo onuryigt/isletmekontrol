@@ -103,7 +103,7 @@ export function LinesTab({ scope, canManage }: { scope: StockScope; canManage: b
                             {t('Düzenle')}
                           </Button>
                         )}
-                        <Button size="small" color={l.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: l.id, archived: !l.archived })} disabled={archive.isPending} aria-label={t('{name} hattını {v}', { name: l.name, v: l.archived ? 'arşivden çıkar' : 'arşive al' })}>
+                        <Button size="small" color={l.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: l.id, archived: !l.archived })} disabled={archive.isPending} aria-label={t('{name} hattını {deger}', { name: l.name, deger: l.archived ? 'arşivden çıkar' : 'arşive al' })}>
                           {l.archived ? 'Geri al' : t('Arşive al')}
                         </Button>
                       </>
@@ -234,7 +234,7 @@ export function CategoriesTab({ businessId }: { businessId: string | undefined }
                             {t('Düzenle')}
                           </Button>
                         )}
-                        <Button size="small" color={c.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: c.id, archived: !c.archived })} disabled={archive.isPending} aria-label={t('{name} kategorisini {v}', { name: c.name, v: c.archived ? 'arşivden çıkar' : 'arşive al' })}>
+                        <Button size="small" color={c.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: c.id, archived: !c.archived })} disabled={archive.isPending} aria-label={t('{name} kategorisini {deger}', { name: c.name, deger: c.archived ? 'arşivden çıkar' : 'arşive al' })}>
                           {c.archived ? 'Geri al' : t('Arşive al')}
                         </Button>
                       </>

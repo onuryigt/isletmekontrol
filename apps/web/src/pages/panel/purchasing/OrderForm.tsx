@@ -10,6 +10,7 @@ import { qtyInput, useProductLookup } from '../../../lib/stock';
 import { DayField, tlInput, todayKey, WarehouseSelect } from '../stock/common';
 import { buildLines, type LineDraft, LinesEditor, newLine, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
+import { t } from '../../../i18n';
 
 // ---------------------------------------------------------------------------
 // Yeni sipariş ve taslak düzenleme
@@ -36,8 +37,8 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
 
   const submit = () => {
     setFormError(null);
-    if (!warehouseId) return setFormError('Teslim deposunu seçin.');
-    if (!supplierId) return setFormError('Tedarikçiyi seçin.');
+    if (!warehouseId) return setFormError(t('Teslim deposunu seçin.'));
+    if (!supplierId) return setFormError(t('Tedarikçiyi seçin.'));
     const built = buildLines(lines, meta.can.prices);
     if (built.error) return setFormError(built.error);
     const body = { ...(order ? {} : { warehouseId }), supplierId, expectedDate: expected || null, note: note.trim() || null, lines: built.lines };
@@ -46,12 +47,12 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{order ? `Sipariş ${order.no}: düzenle` : 'Yeni sipariş'}</DialogTitle>
+      <DialogTitle>{order ? t('Sipariş {no}: düzenle', { no: order.no }) : t('Yeni sipariş')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' } }}>
             <WarehouseSelect
-              label="Teslim deposu"
+              label={t('Teslim deposu')}
               warehouses={order ? meta.warehouses.filter((w) => w.id === order.warehouse.id) : warehouses}
               value={warehouseId}
               onChange={(id) => {
@@ -63,17 +64,17 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
               disabled={!!order}
             />
             <SupplierSelect suppliers={suppliers} value={supplierId} onChange={setSupplierId} required fullWidth />
-            <DayField label="Beklenen teslim" value={expected} onChange={setExpected} min={todayKey()} fullWidth />
+            <DayField label={t('Beklenen teslim')} value={expected} onChange={setExpected} min={todayKey()} fullWidth />
           </Box>
           {schedule && !expected && (
             <Typography variant="caption" color="text.secondary">
-              Tarih boş bırakılırsa tedarikçinin teslim takviminden ilk teslim günü yazılır.
+              {t('Tarih boş bırakılırsa tedarikçinin teslim takviminden ilk teslim günü yazılır.')}
             </Typography>
           )}
           {lookup.isError ? (
             <ErrorAlert error={lookup.error} />
           ) : businessId && lookup.isPending ? (
-            <Loading label="Ürünler yükleniyor" rows={1} />
+            <Loading label={t('Ürünler yükleniyor')} rows={1} />
           ) : (
             <LinesEditor
               products={products}
@@ -81,18 +82,18 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
               lines={lines}
               onChange={setLines}
               withPrice={meta.can.prices}
-              priceHelp={meta.can.prices ? 'Fiyat boş bırakılırsa ürünün son alış fiyatı yazılır (KDV hariç).' : undefined}
+              priceHelp={meta.can.prices ? t('Fiyat boş bırakılırsa ürünün son alış fiyatı yazılır (KDV hariç).') : undefined}
             />
           )}
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+          <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
           {formError && <Alert severity="warning">{formError}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          {order ? 'Değişiklikleri kaydet' : 'Taslak sipariş oluştur'}
+          {order ? t('Değişiklikleri kaydet') : t('Taslak sipariş oluştur')}
         </Button>
       </DialogActions>
     </Dialog>

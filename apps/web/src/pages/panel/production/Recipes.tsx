@@ -403,7 +403,7 @@ function SettingsDialog({ recipe, businessId, onClose }: { recipe: ProductionRec
             label={t('Seferlik hazırlık süresi (dakika)')}
             value={minutes}
             onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ''))}
-            helperText={t('Bir seferde {fmtQty} {unit} üretimin süresi; hat kapasitesi bununla hesaplanır.', { fmtQty: fmtQty(recipe.yieldQuantity), unit: recipe.unit })}
+            helperText={t('Bir seferde {miktar} {unit} üretimin süresi; hat kapasitesi bununla hesaplanır.', { miktar: fmtQty(recipe.yieldQuantity), unit: recipe.unit })}
             fullWidth
             slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }}
           />
