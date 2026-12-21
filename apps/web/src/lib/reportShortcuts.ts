@@ -1,0 +1,90 @@
+/**
+ * Kişinin kendi rapor kısayolları (rapor3). Sunucuda kişi başına saklanır;
+ * panodaki Kısayollar ızgarasında önce gelir. Ayrıca şube royalty oranları.
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { useSession } from './session';
+
+export interface ReportShortcut {
+  id: string;
+  path: string;
+  title: string;
+  createdAt: string;
+}
+
+export const MAX_SHORTCUTS = 24;
+
+/** Sayfanın adresi (yol + süzgeçler); sayfalama ofseti ve boş değerler atılır. */
+export function shortcutPath(pathname: string, search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('offset');
+  for (const [k, v] of [...params.entries()]) if (!v) params.delete(k);
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
+}
+
+export function useReportShortcuts(enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['report-shortcuts', accountId],
+    queryFn: () => api.get<ReportShortcut[]>('/report-shortcuts'),
+    enabled: !!accountId && enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useShortcutMutations() {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['report-shortcuts'] });
+  const add = useMutation({
+    mutationFn: (v: { path: string; title: string }) => api.post<ReportShortcut>('/report-shortcuts', v),
+    onSettled: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/report-shortcuts/${id}`),
+    onSettled: refresh,
+  });
+  return { add, remove };
+}
+
+export interface RoyaltyRate {
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  percent: number | null;
+  updatedAt: string | null;
+  canManage: boolean;
+}
+
+export function useRoyaltyRates(enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: ['royalty-rates', accountId],
+    queryFn: () => api.get<RoyaltyRate[]>('/sales-reports-network/royalty-rates'),
+    enabled: !!accountId && enabled,
+  });
+}
+
+export function useSetRoyaltyRate() {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { branchId: string; percent: number | null }) => api.put<{ branchId: string; percent: number | null }>(`/sales-reports-network/royalty-rates/${v.branchId}`, { percent: v.percent }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['royalty-rates'] });
+      void qc.invalidateQueries({ queryKey: ['sales-report'] });
+    },
+  });
+}
+
+/** Rapor sonucunun üretildiği saat: "Güncel · 14:05". */
+export function freshnessLabel(generatedAt: string | undefined, now = new Date()): string | null {
+  if (!generatedAt) return null;
+  const at = new Date(generatedAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const time = at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const sameDay = at.toDateString() === now.toDateString();
+  return sameDay ? `Güncel · ${time}` : `Güncel · ${String(at.getDate()).padStart(2, '0')}.${String(at.getMonth() + 1).padStart(2, '0')} ${time}`;
+}
