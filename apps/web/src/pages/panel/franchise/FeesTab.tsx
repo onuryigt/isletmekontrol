@@ -28,15 +28,16 @@ import { parseMoney } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { FEE_KIND_LABEL, type FeeBasis, type FeeItem, type FeeKind, type FeesResponse, MERKEZ_INVALIDATE, todayLocal, useFees } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
+import { currentLocale, t } from '../../../i18n';
 
 function rateText(i: FeeItem, branches: FeesResponse['branches']) {
   if (i.basis === 'FIXED') return `${fmtMoney(i.amount ?? 0)} / ay`;
-  if (i.percent !== null) return `%${i.percent.toLocaleString('tr-TR')} net ciro`;
+  if (i.percent !== null) return `%${i.percent.toLocaleString(currentLocale())} net ciro`;
   const br = branches.find((b) => b.id === i.branchId);
-  return br?.royaltyPercent !== null && br?.royaltyPercent !== undefined ? `Şube oranı (%${br.royaltyPercent.toLocaleString('tr-TR')})` : 'Şube oranı (tanımsız)';
+  return br?.royaltyPercent !== null && br?.royaltyPercent !== undefined ? t('Şube oranı (%{oran})', { oran: br.royaltyPercent.toLocaleString(currentLocale()) }) : t('Şube oranı (tanımsız)');
 }
 
-const validity = (i: FeeItem) => `${fmtDate(i.validFrom)} – ${i.validTo ? fmtDate(i.validTo) : 'süresiz'}`;
+const validity = (i: FeeItem) => `${fmtDate(i.validFrom)} – ${i.validTo ? fmtDate(i.validTo) : t('süresiz')}`;
 
 export function FeesTab() {
   const [archived, setArchived] = useState(false);
@@ -49,54 +50,54 @@ export function FeesTab() {
   return (
     <Stack spacing={2}>
       <Alert severity="info">
-        Kalemler tarihlidir. Oran değişince eski kalemin bitiş tarihini girip yeni kalemi ertesi günden başlatın; dönem faturası her oranı kendi günlerinin cirosuna uygular. Yüzde kalemde aylık asgari tutar verilebilir.
+        {t('Kalemler tarihlidir. Oran değişince eski kalemin bitiş tarihini girip yeni kalemi ertesi günden başlatın; dönem faturası her oranı kendi günlerinin cirosuna uygular. Yüzde kalemde aylık asgari tutar verilebilir.')}
       </Alert>
       <Stack direction="row" spacing={2} alignItems="center">
         {branches.some((b) => b.canManage) && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            Ücret kalemi ekle
+            {t('Ücret kalemi ekle')}
           </Button>
         )}
-        <FormControlLabel control={<Switch checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label="Arşivlenenleri göster" />
+        <FormControlLabel control={<Switch checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label={t('Arşivlenenleri göster')} />
       </Stack>
       <ErrorAlert error={archive.error} />
       <ResponsiveTable
-        label="Ücret kalemleri"
+        label={t('Ücret kalemleri')}
         rows={items}
         rowKey={(i) => i.id}
         loading={q.isPending}
         error={q.error}
         onRetry={() => void q.refetch()}
-        empty={<EmptyState title="Ücret kalemi yok" text="Şubeye royalty, hizmet bedeli ya da pazarlama payı ekleyin." />}
+        empty={<EmptyState title={t('Ücret kalemi yok')} text={t('Şubeye royalty, hizmet bedeli ya da pazarlama payı ekleyin.')} />}
         card={(i) => ({
           title: i.name,
           subtitle: `${i.branchName} · ${FEE_KIND_LABEL[i.kind]}`,
           amount: rateText(i, branches),
-          badge: i.archived ? <Chip size="small" label="Arşiv" /> : undefined,
-          fields: [{ label: 'Geçerlilik', value: validity(i) }, i.minAmount ? { label: 'Asgari', value: fmtMoney(i.minAmount) } : null],
+          badge: i.archived ? <Chip size="small" label={t('Arşiv')} /> : undefined,
+          fields: [{ label: t('Geçerlilik'), value: validity(i) }, i.minAmount ? { label: t('Asgari'), value: fmtMoney(i.minAmount) } : null],
           actions:
             !i.archived && canManage(i.branchId) ? (
               <Stack direction="row" spacing={1}>
-                <Button size="small" onClick={() => setEditing(i)} aria-label={`${i.name} düzenle`}>
-                  Düzenle
+                <Button size="small" onClick={() => setEditing(i)} aria-label={t('{name} düzenle', { name: i.name })}>
+                  {t('Düzenle')}
                 </Button>
-                <Button size="small" color="error" onClick={() => archive.mutate(i.id)} aria-label={`${i.name} arşivle`}>
-                  Arşivle
+                <Button size="small" color="error" onClick={() => archive.mutate(i.id)} aria-label={t('{name} arşivle', { name: i.name })}>
+                  {t('Arşivle')}
                 </Button>
               </Stack>
             ) : undefined,
         })}
       >
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Ücret kalemleri">
+          <Table size="small" aria-label={t('Ücret kalemleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Şube</TableCell>
-                <TableCell>Tür</TableCell>
-                <TableCell>Kalem</TableCell>
-                <TableCell>Oran / tutar</TableCell>
-                <TableCell align="right">Asgari</TableCell>
-                <TableCell>Geçerlilik</TableCell>
+                <TableCell>{t('Şube')}</TableCell>
+                <TableCell>{t('Tür')}</TableCell>
+                <TableCell>{t('Kalem')}</TableCell>
+                <TableCell>{t('Oran / tutar')}</TableCell>
+                <TableCell align="right">{t('Asgari')}</TableCell>
+                <TableCell>{t('Geçerlilik')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -112,11 +113,11 @@ export function FeesTab() {
                   <TableCell align="right">
                     {!i.archived && canManage(i.branchId) && (
                       <>
-                        <Button size="small" onClick={() => setEditing(i)} aria-label={`${i.name} düzenle`}>
-                          Düzenle
+                        <Button size="small" onClick={() => setEditing(i)} aria-label={t('{name} düzenle', { name: i.name })}>
+                          {t('Düzenle')}
                         </Button>
-                        <Button size="small" color="error" onClick={() => archive.mutate(i.id)} aria-label={`${i.name} arşivle`}>
-                          Arşivle
+                        <Button size="small" color="error" onClick={() => archive.mutate(i.id)} aria-label={t('{name} arşivle', { name: i.name })}>
+                          {t('Arşivle')}
                         </Button>
                       </>
                     )}
@@ -132,7 +133,7 @@ export function FeesTab() {
   );
 }
 
-const money = (k: number | null) => (k === null ? '' : (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const money = (k: number | null) => (k === null ? '' : (k / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches: FeesResponse['branches']; onClose(): void }) {
   const [branchId, setBranchId] = useState(item?.branchId ?? branches[0]?.id ?? '');
@@ -152,11 +153,11 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
   const ok = branchId && name.trim() && validFrom && pctOk && (basis !== 'FIXED' || amt !== null) && (!minAmount.trim() || min !== null);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{item ? 'Ücret kalemini düzenle' : 'Ücret kalemi ekle'}</DialogTitle>
+      <DialogTitle>{item ? t('Ücret kalemini düzenle') : t('Ücret kalemi ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <ErrorAlert error={m.error} />
-          <TextField select size="small" label="Şube" value={branchId} disabled={!!item} onChange={(e) => setBranchId(e.target.value)}>
+          <TextField select size="small" label={t('Şube')} value={branchId} disabled={!!item} onChange={(e) => setBranchId(e.target.value)}>
             {branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -166,7 +167,7 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
           <TextField
             select
             size="small"
-            label="Tür"
+            label={t('Tür')}
             value={kind}
             onChange={(e) => {
               const k = e.target.value as FeeKind;
@@ -180,27 +181,27 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Kalem adı" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
-          <TextField select size="small" label="Hesap biçimi" value={basis} onChange={(e) => setBasis(e.target.value as FeeBasis)}>
-            <MenuItem value="PERCENT_NET">Net cironun yüzdesi</MenuItem>
-            <MenuItem value="FIXED">Sabit aylık tutar</MenuItem>
+          <TextField size="small" label={t('Kalem adı')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField select size="small" label={t('Hesap biçimi')} value={basis} onChange={(e) => setBasis(e.target.value as FeeBasis)}>
+            <MenuItem value="PERCENT_NET">{t('Net cironun yüzdesi')}</MenuItem>
+            <MenuItem value="FIXED">{t('Sabit aylık tutar')}</MenuItem>
           </TextField>
           {basis === 'PERCENT_NET' ? (
             <>
-              <TextField size="small" label="Oran (%)" value={percent} onChange={(e) => setPercent(e.target.value)} error={!pctOk} helperText={kind === 'ROYALTY' ? 'Boş bırakılırsa şubenin royalty oranı kullanılır.' : '0 ile 50 arası, en çok iki ondalık.'} />
-              <TextField size="small" label="Aylık asgari tutar (TL, isteğe bağlı)" value={minAmount} onChange={(e) => setMinAmount(e.target.value)} helperText="Hesaplanan pay bunun altında kalırsa bu tutar yazılır." />
+              <TextField size="small" label={t('Oran (%)')} value={percent} onChange={(e) => setPercent(e.target.value)} error={!pctOk} helperText={kind === 'ROYALTY' ? t('Boş bırakılırsa şubenin royalty oranı kullanılır.') : t('0 ile 50 arası, en çok iki ondalık.')} />
+              <TextField size="small" label={t('Aylık asgari tutar (TL, isteğe bağlı)')} value={minAmount} onChange={(e) => setMinAmount(e.target.value)} helperText={t('Hesaplanan pay bunun altında kalırsa bu tutar yazılır.')} />
             </>
           ) : (
-            <TextField size="small" label="Aylık tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && amt === null} />
+            <TextField size="small" label={t('Aylık tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && amt === null} />
           )}
           <Stack direction="row" spacing={1}>
-            <TextField size="small" type="date" label="Geçerlilik başlangıcı" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
-            <TextField size="small" type="date" label="Bitiş (isteğe bağlı)" value={validTo} onChange={(e) => setValidTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+            <TextField size="small" type="date" label={t('Geçerlilik başlangıcı')} value={validFrom} onChange={(e) => setValidFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+            <TextField size="small" type="date" label={t('Bitiş (isteğe bağlı)')} value={validTo} onChange={(e) => setValidTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
           </Stack>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!ok || m.isPending}
@@ -211,7 +212,7 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
             )
           }
         >
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

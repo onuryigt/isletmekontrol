@@ -818,6 +818,8 @@ export const AUDIT_ACTIONS = {
   'finance.vat_period_locked': 'KDV beyanname dönemi kilitlendi',
   'finance.vat_period_unlocked': 'KDV beyanname kilidi kaldırıldı',
   'ledger.invoice_price_deviation_acknowledged': 'Fiyat sapması görülerek fatura onaylandı',
+  // t-onarim: onay penceresinden geçmeyen (sistemin kestiği) alış faturasında sapma kaydı.
+  'ledger.invoice_price_deviation_recorded': 'Onay penceresi dışında kesilen alış faturasında fiyat sapması',
   'ledger.invoice_dispute_emailed': 'Fatura itirazı tedarikçiye gönderildi',
   'ledger.invoice_dispute_link_answered': 'Tedarikçi fatura itirazını cevapladı',
   'line_match.bulk_accepted': 'Eşleşme önerileri toplu kabul edildi',

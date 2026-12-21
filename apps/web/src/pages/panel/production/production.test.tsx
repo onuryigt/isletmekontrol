@@ -257,6 +257,25 @@ describe('reçete sürümleri', () => {
     await user.click(within(other).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(api.find('POST', '/production/versions/v-3/approve')).toHaveLength(1));
   });
+
+  it('karar notu isteyen sürüm onay listesinden onaylanınca not alanının olduğu sürümler penceresi açılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&sekme=onay`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': recipeList,
+        'GET /production/recipes/r-1/versions': versions(version()),
+        'GET /production/versions/pending': {
+          items: [{ id: 'v-3', recipeId: 'r-1', recipeName: 'Pizza hamuru', versionNo: 3, changeNote: 'Un oranı arttı', submittedByName: 'Ali', submittedAt: '2026-12-20T10:00:00Z', canDecide: true }],
+        },
+        'POST /production/versions/v-3/approve': reply(400, { statusCode: 400, code: 'COST_NOTE_REQUIRED', message: 'Bu sürüm birim maliyeti %40 artırıyor (eşik %20); onaylamak için karar notu yazın.' }),
+      }),
+    });
+    const card = await screen.findByRole('group', { name: 'Pizza hamuru 3. sürüm' });
+    await user.click(within(card).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', '/production/versions/v-3/approve')).toHaveLength(1));
+    expect(await screen.findByRole('dialog', { name: 'Pizza hamuru: sürümler' })).toBeInTheDocument();
+  });
 });
 
 describe('rota (adımlar)', () => {

@@ -35,6 +35,7 @@ import { posAppRoute, posPanelRoutes } from './pages/pos/routes';
 import { pos6AppRoutes, pos6PanelRoutes } from './pages/pos/pos6Routes';
 import { LandingPage, sitePaths } from './pages/site/LandingPage';
 import { PricingPage } from './pages/site/PricingPage';
+import { t } from './i18n';
 
 // Panel ve personel ekranları ayrı dosyalarda yüklenir: tanıtım sayfası ve giriş hızlı açılsın.
 const ApprovalsPage = lazy(() => import('./pages/panel/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
@@ -267,7 +268,7 @@ function RequireAccount({ children, manager }: { children: ReactNode; manager?: 
           {errorText(access.error)}
         </Alert>
         <Button variant="contained" onClick={() => selectAccount(null)}>
-          Başka hesap seç
+          {t('Başka hesap seç')}
         </Button>
       </Box>
     );
@@ -357,10 +358,10 @@ function ModuleOff({ label, canManage, need }: { label: string; canManage: boole
     <Box sx={{ maxWidth: 560 }}>
       <Alert
         severity="info"
-        action={canManage && <Button color="inherit" size="small" component={Link} to={MODULES_PATH}>Modüller</Button>}
+        action={canManage && <Button color="inherit" size="small" component={Link} to={MODULES_PATH}>{t('Modüller')}</Button>}
       >
-        {label} modülü bu hesapta kapalı.{' '}
-        {canManage ? 'Ayarlar > Modüller sayfasından açabilirsiniz.' : 'Açılması için hesap sahibiyle görüşün.'}
+        {t('{modul} modülü bu hesapta kapalı.', { modul: label })}{' '}
+        {canManage ? t('Ayarlar > Modüller sayfasından açabilirsiniz.') : t('Açılması için hesap sahibiyle görüşün.')}
         {!canManage && need && <Suspense fallback={null}><AccessRequestButton need={need} /></Suspense>}
       </Alert>
     </Box>
@@ -447,7 +448,7 @@ function AdminElsewhere({ enabled, children }: { enabled: boolean; children: Rea
   useEffect(() => {
     if (target) siteNavigation.go(target);
   }, [target]);
-  if (target) return <Loading label="Yönetim paneline yönlendiriliyor" />;
+  if (target) return <Loading label={t('Yönetim paneline yönlendiriliyor')} />;
   return <>{children}</>;
 }
 
@@ -465,15 +466,15 @@ function StaffSiteOnly() {
   return (
     <Box sx={{ p: 3, maxWidth: 520, mx: 'auto', mt: { xs: 2, sm: 8 } }}>
       <Alert severity="info" sx={{ mb: 2 }}>
-        Bu adres yalnız platform ekibi içindir; yönetim paneli burada açılır. İşletme paneli, kayıt ve satış ekranı müşteri adresindedir.
+        {t('Bu adres yalnız platform ekibi içindir; yönetim paneli burada açılır. İşletme paneli, kayıt ve satış ekranı müşteri adresindedir.')}
       </Alert>
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button variant="contained" component={Link} to={STAFF_ADMIN_BASE}>
-          Yönetim paneline git
+          {t('Yönetim paneline git')}
         </Button>
         {customer && (
           <Button component="a" href={customer}>
-            Müşteri adresine git
+            {t('Müşteri adresine git')}
           </Button>
         )}
       </Box>

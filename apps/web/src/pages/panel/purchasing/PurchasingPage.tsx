@@ -17,6 +17,7 @@ import { SettingsTab } from './SettingsTab';
 import { SuggestionsTab } from './SuggestionsTab';
 import { SummaryTab } from './SummaryTab';
 import { SuppliersTab } from './SuppliersTab';
+import { t as translate, tx } from '../../../i18n';
 
 export type TabKey = 'ozet' | 'teslim' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'ayarlar';
 
@@ -32,13 +33,13 @@ export interface PurchasingCtx {
 }
 
 const TAB_LABELS: Record<TabKey, string> = {
-  ozet: 'Özet',
-  teslim: 'Teslim alınacaklar',
-  talepler: 'Talepler',
-  siparisler: 'Siparişler',
-  oneri: 'Sipariş önerisi',
-  tedarikciler: 'Tedarikçiler',
-  ayarlar: 'Ayarlar',
+  ozet: tx('Özet'),
+  teslim: tx('Teslim alınacaklar'),
+  talepler: tx('Talepler'),
+  siparisler: tx('Siparişler'),
+  oneri: tx('Sipariş önerisi'),
+  tedarikciler: tx('Tedarikçiler'),
+  ayarlar: tx('Ayarlar'),
 };
 
 /** Sekmeye özgü adres süzgeçleri: sekme değişince temizlenir. */
@@ -106,13 +107,13 @@ export default function PurchasingPage() {
       { replace: true },
     );
 
-  const header = <PageHeader title="Satın alma" subtitle="Talep, sipariş, teslim alma, fatura eşleme, sipariş önerisi ve tedarikçi karnesi" />;
+  const header = <PageHeader title={translate('Satın alma')} subtitle={translate('Talep, sipariş, teslim alma, fatura eşleme, sipariş önerisi ve tedarikçi karnesi')} />;
 
   if (q.isPending) {
     return (
       <Box>
         {header}
-        <Loading label="Satın alma yükleniyor" />
+        <Loading label={translate('Satın alma yükleniyor')} />
       </Box>
     );
   }
@@ -128,7 +129,7 @@ export default function PurchasingPage() {
     return (
       <Box>
         {header}
-        <EmptyState title="Görebildiğiniz şube yok" text="Satın alma kayıtları şubelere bağlıdır; şube yetkisi verildiğinde burada görünür." />
+        <EmptyState title={translate('Görebildiğiniz şube yok')} text={translate('Satın alma kayıtları şubelere bağlıdır; şube yetkisi verildiğinde burada görünür.')} />
       </Box>
     );
   }
@@ -143,10 +144,10 @@ export default function PurchasingPage() {
   return (
     <Box>
       {header}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }} role="group" aria-label="Kapsam">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }} role="group" aria-label={translate('Kapsam')}>
         {meta.businesses.length > 1 && (
-          <TextField select size="small" label="İşletme" value={businessId ?? ''} onChange={(e) => setScope('isletme', e.target.value)} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Bütün işletmeler</MenuItem>
+          <TextField select size="small" label={translate('İşletme')} value={businessId ?? ''} onChange={(e) => setScope('isletme', e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
             {meta.businesses.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -155,7 +156,7 @@ export default function PurchasingPage() {
           </TextField>
         )}
         {branches.length > 1 && (
-          <BranchTextField branches={branches} allLabel="Bütün şubeler" size="small" label="Şube" value={branchId ?? ''} onChange={(e) => setScope('sube', e.target.value)} sx={{ minWidth: 170 }} />
+          <BranchTextField branches={branches} allLabel={translate('Bütün şubeler')} size="small" label={translate('Şube')} value={branchId ?? ''} onChange={(e) => setScope('sube', e.target.value)} sx={{ minWidth: 170 }} />
         )}
       </Stack>
       <Tabs
@@ -164,11 +165,11 @@ export default function PurchasingPage() {
         variant="scrollable"
         scrollButtons="auto"
         allowScrollButtonsMobile
-        aria-label="Satın alma bölümleri"
+        aria-label={translate('Satın alma bölümleri')}
         sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
       >
         {tabs.map((t) => (
-          <Tab key={t} value={t} label={TAB_LABELS[t]} id={`satin-alma-sekme-${t}`} aria-controls={`satin-alma-panel-${t}`} />
+          <Tab key={t} value={t} label={translate(TAB_LABELS[t])} id={`satin-alma-sekme-${t}`} aria-controls={`satin-alma-panel-${t}`} />
         ))}
       </Tabs>
       <Box role="tabpanel" id={`satin-alma-panel-${tab}`} aria-labelledby={`satin-alma-sekme-${tab}`}>

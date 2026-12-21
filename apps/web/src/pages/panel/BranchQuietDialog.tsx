@@ -7,6 +7,7 @@ import { ErrorAlert, Loading } from '../../components/common';
 import { describeRange, QuietModeField, QuietRangeFields } from '../../components/QuietHours';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { t } from '../../i18n';
 
 type Form = Pick<BranchQuietHours, 'enabled' | 'useOpenHours' | 'start' | 'end' | 'mode'>;
 
@@ -23,11 +24,11 @@ export function BranchQuietDialog({ branch, onClose }: { branch: Branch; onClose
 
   const data = q.data;
   const noOpenHours = !!f?.useOpenHours && !data?.openHours;
-  const error = f?.enabled && !f.useOpenHours && f.start === f.end ? 'Başlangıç ve bitiş saati aynı olamaz.' : null;
+  const error = f?.enabled && !f.useOpenHours && f.start === f.end ? t('Başlangıç ve bitiş saati aynı olamaz.') : null;
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{branch.name} · sessiz saatler</DialogTitle>
+      <DialogTitle>{t('{sube} · sessiz saatler', { sube: branch.name })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={q.error} />
         <ErrorAlert error={save.error} />
@@ -36,25 +37,25 @@ export function BranchQuietDialog({ branch, onClose }: { branch: Branch; onClose
         ) : (
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              Bu şubeyle ilgili bildirimler sessiz saatlerde telefona ve e-postaya gitmez, uygulamada yine görünür. Saatler şubenin saat diliminde ({data.timeZone}).
+              {t('Bu şubeyle ilgili bildirimler sessiz saatlerde telefona ve e-postaya gitmez, uygulamada yine görünür. Saatler şubenin saat diliminde ({saatDilimi}).', { saatDilimi: data.timeZone })}
             </Typography>
-            <FormControlLabel control={<Switch checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />} label="Şubede sessiz saatler" />
+            <FormControlLabel control={<Switch checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />} label={t('Şubede sessiz saatler')} />
             {f.enabled && (
               <>
                 <RadioGroup
                   value={f.useOpenHours ? 'open' : 'fixed'}
                   onChange={(e) => setF({ ...f, useOpenHours: e.target.value === 'open' })}
-                  aria-label="Sessiz saatlerin kaynağı"
+                  aria-label={t('Sessiz saatlerin kaynağı')}
                 >
                   <FormControlLabel
                     value="open"
                     control={<Radio size="small" />}
-                    label={data.openHours ? `Şube kapalıyken (çalışma saatleri ${describeRange(data.openHours.open, data.openHours.close)})` : 'Şube kapalıyken'}
+                    label={data.openHours ? t('Şube kapalıyken (çalışma saatleri {describeRange})', { describeRange: describeRange(data.openHours.open, data.openHours.close) }) : t('Şube kapalıyken')}
                   />
-                  <FormControlLabel value="fixed" control={<Radio size="small" />} label="Belirli saatlerde" />
+                  <FormControlLabel value="fixed" control={<Radio size="small" />} label={t('Belirli saatlerde')} />
                 </RadioGroup>
                 {noOpenHours && (
-                  <Alert severity="warning">Bu şubenin çalışma saatleri girilmemiş. Önce Satışlar sayfasındaki ciro hedefinde açılış ve kapanış saatini girin.</Alert>
+                  <Alert severity="warning">{t('Bu şubenin çalışma saatleri girilmemiş. Önce Satışlar sayfasındaki ciro hedefinde açılış ve kapanış saatini girin.')}</Alert>
                 )}
                 {f.useOpenHours ? (
                   <QuietModeField mode={f.mode} onChange={(mode) => setF({ ...f, mode })} />
@@ -62,7 +63,7 @@ export function BranchQuietDialog({ branch, onClose }: { branch: Branch; onClose
                   <QuietRangeFields start={f.start} end={f.end} mode={f.mode} onChange={(v) => setF({ ...f, ...v })} />
                 )}
                 {f.useOpenHours && data.closedWindow && (
-                  <Typography variant="body2">Sessiz: {describeRange(data.closedWindow.start, data.closedWindow.end)}</Typography>
+                  <Typography variant="body2">{t('Sessiz: {aralik}', { aralik: describeRange(data.closedWindow.start, data.closedWindow.end) })}</Typography>
                 )}
                 {error && <Alert severity="error">{error}</Alert>}
               </>
@@ -71,9 +72,9 @@ export function BranchQuietDialog({ branch, onClose }: { branch: Branch; onClose
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!f || !!error || noOpenHours || save.isPending} onClick={() => f && save.mutate(f, { onSuccess: onClose })}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

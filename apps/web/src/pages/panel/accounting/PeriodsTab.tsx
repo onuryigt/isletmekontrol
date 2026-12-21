@@ -46,6 +46,7 @@ import {
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DownloadButton, TrialTable } from './shared';
+import { currentLocale, t } from '../../../i18n';
 
 function CostTable({ f, label }: { f: CostFigures; label: string }) {
   return (
@@ -72,51 +73,51 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
     <Stack spacing={2}>
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Dönem sonu stok" value={fmtMoney(f.closing)} />
+          <StatTile label={t('Dönem sonu stok')} value={fmtMoney(f.closing)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Satılan malın maliyeti" value={fmtMoney(f.cogs)} />
+          <StatTile label={t('Satılan malın maliyeti')} value={fmtMoney(f.cogs)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Zayi ve fire" value={fmtMoney(f.waste)} />
+          <StatTile label={t('Zayi ve fire')} value={fmtMoney(f.waste)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Alışlar" value={fmtMoney(f.purchases)} />
+          <StatTile label={t('Alışlar')} value={fmtMoney(f.purchases)} />
         </Grid>
       </Grid>
-      <CostTable f={f} label="Maliyet kapanışı tablosu" />
+      <CostTable f={f} label={t('Maliyet kapanışı tablosu')} />
       {s.byBranch.length > 1 && (
         <>
-          <Typography variant="subtitle2">Şube kırılımı</Typography>
+          <Typography variant="subtitle2">{t('Şube kırılımı')}</Typography>
           <ResponsiveTable
-            label="Şube kırılımı"
+            label={t('Şube kırılımı')}
             rows={s.byBranch}
             rowKey={(b) => b.branchId}
             card={(b) => ({
               label: b.branchName,
               title: b.branchName,
               amount: fmtMoney(b.closing),
-              amountLabel: 'Dönem sonu',
+              amountLabel: t('Dönem sonu'),
               fields: [
-                { label: 'Dönem başı', value: fmtMoney(b.opening) },
+                { label: t('Dönem başı'), value: fmtMoney(b.opening) },
                 { label: 'SMM', value: fmtMoney(b.cogs) },
-                { label: 'Zayi', value: fmtMoney(b.waste) },
+                { label: t('Zayi'), value: fmtMoney(b.waste) },
               ],
             })}
           >
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Şube kırılımı">
+            <Table size="small" aria-label={t('Şube kırılımı')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Şube</TableCell>
+                  <TableCell>{t('Şube')}</TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                    Dönem başı
+                    {t('Dönem başı')}
                   </TableCell>
-                  <TableCell align="right">SMM</TableCell>
+                  <TableCell align="right">{t('SMM')}</TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                    Zayi
+                    {t('Zayi')}
                   </TableCell>
-                  <TableCell align="right">Dönem sonu</TableCell>
+                  <TableCell align="right">{t('Dönem sonu')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -141,27 +142,27 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
       )}
       {s.topProducts.length > 0 && (
         <>
-          <Typography variant="subtitle2">Stok değerinin en büyük kalemleri</Typography>
+          <Typography variant="subtitle2">{t('Stok değerinin en büyük kalemleri')}</Typography>
           <ResponsiveTable
-            label="Stok değerinin en büyük kalemleri"
+            label={t('Stok değerinin en büyük kalemleri')}
             rows={s.topProducts}
             rowKey={(p) => p.productId}
             card={(p) => ({
               label: p.name,
               title: p.name,
-              subtitle: `${p.code} · ${p.quantity.toLocaleString('tr-TR')} ${p.unit}`,
+              subtitle: `${p.code} · ${p.quantity.toLocaleString(currentLocale())} ${p.unit}`,
               amount: fmtMoney(p.value),
             })}
           >
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Stok değerinin en büyük kalemleri">
+            <Table size="small" aria-label={t('Stok değerinin en büyük kalemleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ürün</TableCell>
+                  <TableCell>{t('Ürün')}</TableCell>
                   <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                    Miktar
+                    {t('Miktar')}
                   </TableCell>
-                  <TableCell align="right">Değer</TableCell>
+                  <TableCell align="right">{t('Değer')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -174,7 +175,7 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
                       </Typography>
                     </TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>
-                      {p.quantity.toLocaleString('tr-TR')} {p.unit}
+                      {p.quantity.toLocaleString(currentLocale())} {p.unit}
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {fmtMoney(p.value)}
@@ -187,13 +188,13 @@ function SnapshotView({ s, f }: { s: CostSnapshot; f: CostFigures }) {
           </ResponsiveTable>
         </>
       )}
-      <Typography variant="subtitle2">Dönemin yevmiye özeti ({s.journal.entries} fiş)</Typography>
+      <Typography variant="subtitle2">{t('Dönemin yevmiye özeti ({n} fiş)', { n: s.journal.entries })}</Typography>
       {s.journal.warnings.map((w) => (
         <Alert key={w} severity="info">
           {w}
         </Alert>
       ))}
-      <TrialTable rows={s.journal.trial} label="Dönemin yevmiye özeti" />
+      <TrialTable rows={s.journal.trial} label={t('Dönemin yevmiye özeti')} />
     </Stack>
   );
 }
@@ -205,32 +206,31 @@ function CloseDialog({ preview, businessId, onClose, onDone }: { preview: Period
   const close = useAccountMutation((api, body: object) => api.post<PeriodDetail>('/accounting/periods/close', body), ACCOUNTING_INVALIDATE);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{preview.label} dönemini kapat</DialogTitle>
+      <DialogTitle>{t('{donem} dönemini kapat', { donem: preview.label })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Typography variant="body2">
-            Stok değeri, satılan malın maliyeti ve zayi bu tablodaki değerlerle dondurulur. Kapanınca bu aya tarihli fatura, gider ve stok hareketi girilemez, düzeltilemez ya da onaylanamaz. Satış ekranından geç gelen otomatik stok düşümü
-            alınır ama tabloyu değiştirmez.
+            {t('Stok değeri, satılan malın maliyeti ve zayi bu tablodaki değerlerle dondurulur. Kapanınca bu aya tarihli fatura, gider ve stok hareketi girilemez, düzeltilemez ya da onaylanamaz. Satış ekranından geç gelen otomatik stok düşümü alınır ama tabloyu değiştirmez.')}
           </Typography>
           {pending > 0 && (
             <>
-              <Alert severity="warning">Bu dönemde onay bekleyen {pending} belge var. Kapattıktan sonra onaylanamazlar.</Alert>
-              <FormControlLabel control={<Checkbox checked={accept} onChange={(e) => setAccept(e.target.checked)} />} label="Onay bekleyen belgeler varken bilerek kapat" />
+              <Alert severity="warning">{t('Bu dönemde onay bekleyen {n} belge var. Kapattıktan sonra onaylanamazlar.', { n: pending })}</Alert>
+              <FormControlLabel control={<Checkbox checked={accept} onChange={(e) => setAccept(e.target.checked)} />} label={t('Onay bekleyen belgeler varken bilerek kapat')} />
             </>
           )}
-          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 500 }} />
+          <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 500 }} />
           <ErrorAlert error={close.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           startIcon={<LockIcon />}
           disabled={close.isPending || (pending > 0 && !accept)}
           onClick={() => close.mutate({ businessId, period: preview.period, note: note.trim() || null, acceptPending: accept }, { onSuccess: (d) => onDone(d.id) })}
         >
-          Dönemi kapat
+          {t('Dönemi kapat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -243,27 +243,27 @@ function ReopenDialog({ detail, onClose }: { detail: PeriodDetail; onClose(): vo
   const short = reason.trim().length < 10;
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{detail.label} dönemini geri aç</DialogTitle>
+      <DialogTitle>{t('{donem} dönemini geri aç', { donem: detail.label })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          <Alert severity="warning">Geri açılan döneme yeniden kayıt girilebilir. Donmuş tablo geçmişte kalır; yeniden kapatınca yeni tablo hesaplanır. Bu işlem gerekçesiyle işlem kaydına yazılır.</Alert>
+          <Alert severity="warning">{t('Geri açılan döneme yeniden kayıt girilebilir. Donmuş tablo geçmişte kalır; yeniden kapatınca yeni tablo hesaplanır. Bu işlem gerekçesiyle işlem kaydına yazılır.')}</Alert>
           <TextField
-            label="Gerekçe"
+            label={t('Gerekçe')}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             multiline
             minRows={2}
             required
             inputProps={{ maxLength: 500 }}
-            helperText={short ? 'En az 10 karakter yazın.' : ' '}
+            helperText={short ? t('En az 10 karakter yazın.') : ' '}
           />
           <ErrorAlert error={reopen.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" color="warning" startIcon={<LockOpenIcon />} disabled={short || reopen.isPending} onClick={() => reopen.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
-          Geri aç
+          {t('Geri aç')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -277,22 +277,22 @@ function PreviewPanel({ businessId, month, onClosed }: { businessId: string; mon
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
-        <Typography variant="h6">{month.label} · önizleme</Typography>
+        <Typography variant="h6">{month.label} · {t('önizleme')}</Typography>
         {p?.closable && p.canClose && (
           <Button variant="contained" startIcon={<LockIcon />} onClick={() => setClosing(true)}>
-            Dönemi kapat
+            {t('Dönemi kapat')}
           </Button>
         )}
       </Stack>
-      {month.status === 'RUNNING' && <Alert severity="info">Ay bitmedi: tablo bugüne kadarki hareketlerle hesaplandı. Ay bitince kapatılabilir.</Alert>}
-      {p && !p.canClose && p.closable && <Alert severity="info">Dönemi kapatmak işletmenin tamamını kapsayan onay yetkisi ister.</Alert>}
-      {preview.isPending && <Loading label="Tablo hesaplanıyor" />}
+      {month.status === 'RUNNING' && <Alert severity="info">{t('Ay bitmedi: tablo bugüne kadarki hareketlerle hesaplandı. Ay bitince kapatılabilir.')}</Alert>}
+      {p && !p.canClose && p.closable && <Alert severity="info">{t('Dönemi kapatmak işletmenin tamamını kapsayan onay yetkisi ister.')}</Alert>}
+      {preview.isPending && <Loading label={t('Tablo hesaplanıyor')} />}
       <ErrorAlert error={preview.error} />
       {p && (
         <>
-          {p.snapshot.pendingInvoices > 0 && <Alert severity="warning">Bu dönemde onay bekleyen {p.snapshot.pendingInvoices} belge var. Kapatmadan önce onaylamanız önerilir.</Alert>}
-          {p.snapshot.missingCost > 0 && <Alert severity="warning">{p.snapshot.missingCost} ürün-depo bakiyesinin birim maliyeti yok; değeri sıfır sayıldı. Stok girişinde ya da birim maliyetlerde fiyat verin.</Alert>}
-          {!p.snapshot.previousClosed && <Alert severity="info">Önceki ay kapalı değil: dönem başı değeri hareketlerden hesaplandı. Ayları sırayla kapatmak zinciri sağlamlaştırır.</Alert>}
+          {p.snapshot.pendingInvoices > 0 && <Alert severity="warning">{t('Bu dönemde onay bekleyen {n} belge var. Kapatmadan önce onaylamanız önerilir.', { n: p.snapshot.pendingInvoices })}</Alert>}
+          {p.snapshot.missingCost > 0 && <Alert severity="warning">{t('{n} ürün-depo bakiyesinin birim maliyeti yok; değeri sıfır sayıldı. Stok girişinde ya da birim maliyetlerde fiyat verin.', { n: p.snapshot.missingCost })}</Alert>}
+          {!p.snapshot.previousClosed && <Alert severity="info">{t('Önceki ay kapalı değil: dönem başı değeri hareketlerden hesaplandı. Ayları sırayla kapatmak zinciri sağlamlaştırır.')}</Alert>}
           <SnapshotView s={p.snapshot} f={p} />
         </>
       )}
@@ -313,28 +313,28 @@ function DetailPanel({ id }: { id: string }) {
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
         <Box>
           <Typography variant="h6">
-            {d.label} · {d.status === 'CLOSED' ? 'kapalı' : 'geri açıldı'}
+            {d.label} · {d.status === 'CLOSED' ? t('kapalı') : t('geri açıldı')}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {d.closedByName} kapattı, {fmtDateTime(d.closedAt)}
+            {t('{kisi} kapattı, {zaman}', { kisi: d.closedByName, zaman: fmtDateTime(d.closedAt) })}
             {d.note ? ` · ${d.note}` : ''}
           </Typography>
         </Box>
         <Stack direction="row" gap={1} flexWrap="wrap">
-          <DownloadButton path={`/accounting/periods/${d.id}/export`} name={`maliyet-kapanisi-${d.period}.xlsx`} label="Excel" />
+          <DownloadButton path={`/accounting/periods/${d.id}/export`} name={`maliyet-kapanisi-${d.period}.xlsx`} label={t('Excel')} />
           {d.status === 'CLOSED' && d.canClose && (
             <Button variant="outlined" color="warning" startIcon={<LockOpenIcon />} onClick={() => setReopening(true)}>
-              Geri aç
+              {t('Geri aç')}
             </Button>
           )}
         </Stack>
       </Stack>
       {d.status === 'REOPENED' && (
         <Alert severity="warning">
-          {d.reopenedByName} {d.reopenedAt ? fmtDateTime(d.reopenedAt) : ''} tarihinde geri açtı. Gerekçe: {d.reopenReason}
+          {t('{kisi} {zaman} tarihinde geri açtı. Gerekçe: {gerekce}', { kisi: d.reopenedByName ?? '', zaman: d.reopenedAt ? fmtDateTime(d.reopenedAt) : '', gerekce: d.reopenReason ?? '' })}
         </Alert>
       )}
-      {d.lateMovements > 0 && <Alert severity="info">Kapanıştan sonra bu aya {d.lateMovements} stok hareketi düştü (satış ekranından geç gelen düşüm). Donmuş tablo değişmedi; farkı görmek için dönemi geri açıp yeniden kapatın.</Alert>}
+      {d.lateMovements > 0 && <Alert severity="info">{t('Kapanıştan sonra bu aya {n} stok hareketi düştü (satış ekranından geç gelen düşüm). Donmuş tablo değişmedi; farkı görmek için dönemi geri açıp yeniden kapatın.', { n: d.lateMovements })}</Alert>}
       <SnapshotView s={d.snapshot} f={d} />
       {reopening && <ReopenDialog detail={d} onClose={() => setReopening(false)} />}
     </Stack>
@@ -356,20 +356,20 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        Ay bitince dönemi kapatın: stok değeri, satılan malın maliyeti ve zayi dondurulur, o aya geriye dönük kayıt girilemez. Yanlışlık olursa işletme onay yetkisiyle ve gerekçe yazarak geri açılır.
+        {t('Ay bitince dönemi kapatın: stok değeri, satılan malın maliyeti ve zayi dondurulur, o aya geriye dönük kayıt girilemez. Yanlışlık olursa işletme onay yetkisiyle ve gerekçe yazarak geri açılır.')}
       </Typography>
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} />
       {data && (
-        <Grid container spacing={1.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Aylar">
+        <Grid container spacing={1.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={t('Aylar')}>
           {data.months.map((m) => (
             <Grid key={m.period} size={{ xs: 6, sm: 4, md: 3, lg: 2 }} component="li">
               <Card variant="outlined" sx={{ height: '100%', borderColor: selected === m.period ? 'primary.main' : undefined, borderWidth: selected === m.period ? 2 : 1 }}>
-                <CardActionArea onClick={() => select(m.period)} sx={{ p: 1.5, height: '100%' }} aria-pressed={selected === m.period} aria-label={`${m.label}, ${MONTH_STATUS[m.status].label}`}>
+                <CardActionArea onClick={() => select(m.period)} sx={{ p: 1.5, height: '100%' }} aria-pressed={selected === m.period} aria-label={`${m.label}, ${t(MONTH_STATUS[m.status].label)}`}>
                   <Typography variant="subtitle2">{m.label}</Typography>
-                  <Chip size="small" label={MONTH_STATUS[m.status].label} color={MONTH_STATUS[m.status].color} sx={{ my: 0.5 }} />
+                  <Chip size="small" label={t(MONTH_STATUS[m.status].label)} color={MONTH_STATUS[m.status].color} sx={{ my: 0.5 }} />
                   <Typography variant="caption" color="text.secondary" display="block">
-                    {m.closingValue !== null ? `Stok ${fmtMoney(m.closingValue)}` : m.status === 'OPEN' ? 'Kapatılmayı bekliyor' : 'Ay sürüyor'}
+                    {m.closingValue !== null ? t('Stok {tutar}', { tutar: fmtMoney(m.closingValue) }) : m.status === 'OPEN' ? t('Kapatılmayı bekliyor') : t('Ay sürüyor')}
                   </Typography>
                 </CardActionArea>
               </Card>
@@ -377,38 +377,38 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
           ))}
         </Grid>
       )}
-      {data && !month && <EmptyState title="Bir ay seçin" text="Açık aylarda tablo önizlenir ve kapatılabilir; kapalı aylarda donmuş tablo, Excel dökümü ve geri açma görünür." />}
+      {data && !month && <EmptyState title={t('Bir ay seçin')} text={t('Açık aylarda tablo önizlenir ve kapatılabilir; kapalı aylarda donmuş tablo, Excel dökümü ve geri açma görünür.')} />}
       {data && month && (month.closeId ? <DetailPanel key={month.closeId} id={month.closeId} /> : <PreviewPanel key={month.period} businessId={businessId} month={month} onClosed={() => list.refetch()} />)}
       {data && data.history.length > 0 && (
         <>
           <Typography variant="subtitle2" sx={{ pt: 1 }}>
-            Kapanış geçmişi
+            {t('Kapanış geçmişi')}
           </Typography>
           <ResponsiveTable
-            label="Kapanış geçmişi"
+            label={t('Kapanış geçmişi')}
             rows={data.history}
             rowKey={(h) => h.id}
             card={(h) => ({
               label: h.label,
               title: h.label,
               amount: fmtMoney(h.closing),
-              amountLabel: 'Dönem sonu',
-              badge: <Chip size="small" label={h.status === 'CLOSED' ? 'Kapalı' : 'Geri açıldı'} color={h.status === 'CLOSED' ? 'success' : 'warning'} />,
+              amountLabel: t('Dönem sonu'),
+              badge: <Chip size="small" label={h.status === 'CLOSED' ? t('Kapalı') : t('Geri açıldı')} color={h.status === 'CLOSED' ? 'success' : 'warning'} />,
               fields: [
-                { label: 'Kapatan', value: `${h.closedByName} · ${fmtDate(h.closedAt.slice(0, 10))}` },
-                h.reopenedByName ? { label: 'Geri açma', value: `${h.reopenedByName}: ${h.reopenReason}` } : null,
+                { label: t('Kapatan'), value: `${h.closedByName} · ${fmtDate(h.closedAt.slice(0, 10))}` },
+                h.reopenedByName ? { label: t('Geri açma'), value: `${h.reopenedByName}: ${h.reopenReason}` } : null,
               ],
             })}
           >
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Kapanış geçmişi">
+            <Table size="small" aria-label={t('Kapanış geçmişi')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Dönem</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kapatan</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Geri açma</TableCell>
-                  <TableCell align="right">Dönem sonu</TableCell>
+                  <TableCell>{t('Dönem')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Kapatan')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Geri açma')}</TableCell>
+                  <TableCell align="right">{t('Dönem sonu')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -416,7 +416,7 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
                   <TableRow key={h.id}>
                     <TableCell>{h.label}</TableCell>
                     <TableCell>
-                      <Chip size="small" label={h.status === 'CLOSED' ? 'Kapalı' : 'Geri açıldı'} color={h.status === 'CLOSED' ? 'success' : 'warning'} />
+                      <Chip size="small" label={h.status === 'CLOSED' ? t('Kapalı') : t('Geri açıldı')} color={h.status === 'CLOSED' ? 'success' : 'warning'} />
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                       {h.closedByName} · {fmtDate(h.closedAt.slice(0, 10))}

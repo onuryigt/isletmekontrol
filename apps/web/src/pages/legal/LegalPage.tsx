@@ -4,6 +4,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { BRAND } from '../../config';
 import { Logo } from '../auth/AuthShell';
 import { LEGAL_VERSION, type LegalText, PRIVACY_NOTICE, TERMS } from './texts';
+import { t } from '../../i18n';
 
 /** Herkese açık yasal metin sayfası. Metinler TASLAK; avukat incelemesi gerekiyor. */
 export function LegalPage({ doc }: { doc: LegalText }) {
@@ -18,14 +19,13 @@ export function LegalPage({ doc }: { doc: LegalText }) {
           </Typography>
         </Stack>
         <Alert severity="warning" sx={{ mb: 3 }}>
-          <strong>TASLAK.</strong> Bu metin henüz avukat incelemesinden geçmedi; köşeli parantezli yerler şirket bilgileriyle doldurulacak. Yayına alınmadan önce
-          güncellenecek.
+          <strong>{t('TASLAK.')}</strong>{' '}{t('Bu metin henüz avukat incelemesinden geçmedi; köşeli parantezli yerler şirket bilgileriyle doldurulacak. Yayına alınmadan önce güncellenecek.')}
         </Alert>
         <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
           {doc.title}
         </Typography>
         <Typography color="text.secondary" sx={{ mb: 4 }}>
-          Sürüm: {LEGAL_VERSION}
+          {t('Sürüm:')}{' '}{LEGAL_VERSION}
         </Typography>
         <Stack spacing={3}>
           {doc.sections.map((s) => (
@@ -42,7 +42,7 @@ export function LegalPage({ doc }: { doc: LegalText }) {
           ))}
         </Stack>
         <Typography sx={{ mt: 4 }} color="text.secondary">
-          Ayrıca bakın:{' '}
+          {t('Ayrıca bakın:')}{' '}
           <Link component={RouterLink} to={other.path}>
             {other.title}
           </Link>

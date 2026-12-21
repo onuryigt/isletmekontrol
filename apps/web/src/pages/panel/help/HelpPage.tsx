@@ -18,6 +18,7 @@ import { supportLink } from '../../../lib/phase54';
 import { useReleaseUnread } from '../../../lib/releaseNotes';
 import { useAccess } from '../../../lib/session';
 import { fold } from '../../../lib/shellIndex';
+import { t, tx } from '../../../i18n';
 
 interface Faq {
   q: string;
@@ -30,51 +31,51 @@ export const SUPPORT_PATH = '/panel/destek';
 
 export const FAQS: Faq[] = [
   {
-    q: 'Ekip arkadaşımı nasıl eklerim?',
-    a: 'Kişiler sayfasında "Davet et" ile telefon numarası ya da e-posta girin. Kişi gelen bağlantıyla kendi telefonundan katılır; rolünü ve şubesini davette seçersiniz.',
-    link: { to: '/panel/kisiler', label: 'Kişiler', permission: 'MEMBER_VIEW' },
+    q: tx('Ekip arkadaşımı nasıl eklerim?'),
+    a: tx('Kişiler sayfasında "Davet et" ile telefon numarası ya da e-posta girin. Kişi gelen bağlantıyla kendi telefonundan katılır; rolünü ve şubesini davette seçersiniz.'),
+    link: { to: '/panel/kisiler', label: tx('Kişiler'), permission: 'MEMBER_VIEW' },
   },
   {
-    q: 'Bir yönetici neden bazı şubeleri göremiyor?',
-    a: 'Rollerde her iznin bir kapsamı vardır: hesap, işletme, şube ya da yalnızca kendi kayıtları. Şube kapsamlı yönetici yalnız atandığı şubeleri görür; menü, kartlar ve arama buna göre süzülür.',
-    link: { to: '/panel/roller', label: 'Roller ve izinler', permission: 'ROLE_VIEW' },
+    q: tx('Bir yönetici neden bazı şubeleri göremiyor?'),
+    a: tx('Rollerde her iznin bir kapsamı vardır: hesap, işletme, şube ya da yalnızca kendi kayıtları. Şube kapsamlı yönetici yalnız atandığı şubeleri görür; menü, kartlar ve arama buna göre süzülür.'),
+    link: { to: '/panel/roller', label: tx('Roller ve izinler'), permission: 'ROLE_VIEW' },
   },
   {
-    q: 'Giriş-çıkış saati yanlış girilmiş, nasıl düzeltirim?',
-    a: 'Giriş-çıkış sayfasında kaydı açıp saati düzeltin ve kısa bir gerekçe yazın. Eski ve yeni saat kayıt geçmişinde kalır; puantaj kendiliğinden güncellenir.',
-    link: { to: '/panel/giris-cikis', label: 'Giriş-çıkış', permission: 'ATTENDANCE_MANAGE' },
+    q: tx('Giriş-çıkış saati yanlış girilmiş, nasıl düzeltirim?'),
+    a: tx('Giriş-çıkış sayfasında kaydı açıp saati düzeltin ve kısa bir gerekçe yazın. Eski ve yeni saat kayıt geçmişinde kalır; puantaj kendiliğinden güncellenir.'),
+    link: { to: '/panel/giris-cikis', label: tx('Giriş-çıkış'), permission: 'ATTENDANCE_MANAGE' },
   },
   {
-    q: 'Genel bakıştaki "önceki döneme göre" farkı nasıl hesaplanıyor?',
-    a: 'Seçtiğiniz dönem aynı uzunluktaki bir önceki dönemle karşılaştırılır (bu hafta için geçen hafta, bu ay için geçen ayın aynı günleri). Dönem bugünü içeriyorsa önceki dönemin son günü de aynı saate kadar sayılır, böylece yarım gün tam günle karşılaştırılmaz.',
-    link: { to: '/panel', label: 'Genel bakış' },
+    q: tx('Genel bakıştaki "önceki döneme göre" farkı nasıl hesaplanıyor?'),
+    a: tx('Seçtiğiniz dönem aynı uzunluktaki bir önceki dönemle karşılaştırılır (bu hafta için geçen hafta, bu ay için geçen ayın aynı günleri). Dönem bugünü içeriyorsa önceki dönemin son günü de aynı saate kadar sayılır, böylece yarım gün tam günle karşılaştırılmaz.'),
+    link: { to: '/panel', label: tx('Genel bakış') },
   },
   {
-    q: 'Kasadan veri gelmiyor uyarısı ne demek?',
-    a: 'Satış kaynağından beklenen sürede yeni satış gelmediğinde ya da bağlantı hata verdiğinde çıkar. Uyarı süresi Kasa bağlantı merkezinde kaynak kaynak ayarlanır; süre girilmemişse bir gün kabul edilir.',
-    link: { to: '/panel/kasa-merkezi', label: 'Kasa bağlantı merkezi', permission: 'POS_HUB_MANAGE' },
+    q: tx('Kasadan veri gelmiyor uyarısı ne demek?'),
+    a: tx('Satış kaynağından beklenen sürede yeni satış gelmediğinde ya da bağlantı hata verdiğinde çıkar. Uyarı süresi Kasa bağlantı merkezinde kaynak kaynak ayarlanır; süre girilmemişse bir gün kabul edilir.'),
+    link: { to: '/panel/kasa-merkezi', label: tx('Kasa bağlantı merkezi'), permission: 'POS_HUB_MANAGE' },
   },
   {
-    q: 'Listeyi Excel ya da PDF olarak nasıl alırım?',
-    a: 'Dışa aktarma düğmesi olan listelerde Excel, CSV, PDF ve yazdır seçenekleri vardır. Liste ekranda nasıl süzüldüyse dosya da öyle çıkar. PDF için yazdırma penceresinde "PDF olarak kaydet"i seçin.',
+    q: tx('Listeyi Excel ya da PDF olarak nasıl alırım?'),
+    a: tx('Dışa aktarma düğmesi olan listelerde Excel, CSV, PDF ve yazdır seçenekleri vardır. Liste ekranda nasıl süzüldüyse dosya da öyle çıkar. PDF için yazdırma penceresinde "PDF olarak kaydet"i seçin.'),
   },
   {
-    q: 'Bir kaydı sildim, geri alabilir miyim?',
-    a: 'Çoğu kayıt silinmez, arşivlenir. Listenin üstündeki "Arşiv" görünümünden kaydı bulup geri alabilirsiniz. Kalıcı silme yalnızca hiç kullanılmamış kayıtlarda ve onayla yapılır.',
+    q: tx('Bir kaydı sildim, geri alabilir miyim?'),
+    a: tx('Çoğu kayıt silinmez, arşivlenir. Listenin üstündeki "Arşiv" görünümünden kaydı bulup geri alabilirsiniz. Kalıcı silme yalnızca hiç kullanılmamış kayıtlarda ve onayla yapılır.'),
   },
   {
-    q: 'Bir modülü (satış, stok, cari) nasıl açarım?',
-    a: 'Modüller sayfasından açıp kapatabilirsiniz. Kapalı modülün ekranları menüde "Paketinizde yok" altında görünür ve verileriniz silinmez.',
-    link: { to: '/panel/ayarlar/moduller', label: 'Modüller', permission: 'ACCOUNT_MANAGE' },
+    q: tx('Bir modülü (satış, stok, cari) nasıl açarım?'),
+    a: tx('Modüller sayfasından açıp kapatabilirsiniz. Kapalı modülün ekranları menüde "Paketinizde yok" altında görünür ve verileriniz silinmez.'),
+    link: { to: '/panel/ayarlar/moduller', label: tx('Modüller'), permission: 'ACCOUNT_MANAGE' },
   },
   {
-    q: 'Verilerimi nasıl dışa aktarırım ya da hesabı nasıl kapatırım?',
-    a: 'Verilerim ve gizlilik sayfasında hesabın bütün verilerini indirebilir, hesap sahibiyseniz kapatma talebi verebilirsiniz. Kapatma bir süre geri alınabilir.',
-    link: { to: '/panel/gizlilik', label: 'Verilerim ve gizlilik' },
+    q: tx('Verilerimi nasıl dışa aktarırım ya da hesabı nasıl kapatırım?'),
+    a: tx('Verilerim ve gizlilik sayfasında hesabın bütün verilerini indirebilir, hesap sahibiyseniz kapatma talebi verebilirsiniz. Kapatma bir süre geri alınabilir.'),
+    link: { to: '/panel/gizlilik', label: tx('Verilerim ve gizlilik') },
   },
   {
-    q: 'Bildirimleri nasıl azaltırım?',
-    a: 'Bildirim zilindeki ayarlar düğmesinden türlere göre uygulama içi, e-posta ve telefon bildirimlerini açıp kapatabilir, sessiz saat belirleyebilirsiniz. Hesapla ilgili zorunlu bildirimler kapatılamaz.',
+    q: tx('Bildirimleri nasıl azaltırım?'),
+    a: tx('Bildirim zilindeki ayarlar düğmesinden türlere göre uygulama içi, e-posta ve telefon bildirimlerini açıp kapatabilir, sessiz saat belirleyebilirsiniz. Hesapla ilgili zorunlu bildirimler kapatılamaz.'),
   },
 ];
 
@@ -92,83 +93,83 @@ export function HelpPage() {
   const tours = toursFor(access);
   const faqs = useMemo(() => {
     const term = fold(q);
-    return term ? FAQS.filter((f) => fold(`${f.q} ${f.a}`).includes(term)) : FAQS;
+    return term ? FAQS.filter((f) => fold(`${t(f.q)} ${t(f.a)}`).includes(term)) : FAQS;
   }, [q]);
 
   return (
     <>
       <PageHeader
-        title="Yardım"
-        subtitle="Sık sorulanlar, ekran turları ve yenilikler."
+        title={t('Yardım')}
+        subtitle={t('Sık sorulanlar, ekran turları ve yenilikler.')}
         action={
           <Button variant="contained" startIcon={<SearchIcon />} onClick={openPalette}>
-            Panelde ara ({modKey()}+K)
+            {t('Panelde ara ({kisayol}+K)', { kisayol: modKey() })}
           </Button>
         }
       />
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Rehberler" subtitle={`${tours.length} ekran turu ve kurulum adımları`}>
+          <SectionCard title={t('Rehberler')} subtitle={t('{length} ekran turu ve kurulum adımları', { length: tours.length })}>
             <Button component={RouterLink} to="/panel/rehberler" variant="outlined" size="small">
-              Rehberleri aç
+              {t('Rehberleri aç')}
             </Button>
           </SectionCard>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Yenilikler" subtitle={unread > 0 ? `${unread} okunmamış yenilik var` : 'Son eklenen özellikler ve düzeltmeler'}>
+          <SectionCard title={t('Yenilikler')} subtitle={unread > 0 ? t('{unread} okunmamış yenilik var', { unread }) : t('Son eklenen özellikler ve düzeltmeler')}>
             <Button component={RouterLink} to="/panel/yenilikler" variant="outlined" size="small">
-              Yenilikleri gör
+              {t('Yenilikleri gör')}
             </Button>
           </SectionCard>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Destek" subtitle={canSupport ? 'Sorunuzu yazın, yanıtı bildirim ve e-postayla alın.' : 'Sorunuz burada yoksa hesap sahibinize ya da yöneticinize yazın.'}>
+          <SectionCard title={t('Destek')} subtitle={canSupport ? t('Sorunuzu yazın, yanıtı bildirim ve e-postayla alın.') : t('Sorunuz burada yoksa hesap sahibinize ya da yöneticinize yazın.')}>
             {canSupport ? (
               <Stack direction="row" spacing={1}>
                 <Button component={RouterLink} to={supportLink('/panel/yardim')} variant="outlined" size="small">
-                  Destek talebi aç
+                  {t('Destek talebi aç')}
                 </Button>
                 <Button component={RouterLink} to={SUPPORT_PATH} size="small">
-                  Taleplerim
+                  {t('Taleplerim')}
                 </Button>
               </Stack>
             ) : (
               <Typography variant="body2" color="text.secondary">
-                Destek talebini hesap sahibi ya da yöneticiler açabilir.
+                {t('Destek talebini hesap sahibi ya da yöneticiler açabilir.')}
               </Typography>
             )}
           </SectionCard>
         </Grid>
       </Grid>
       <SectionCard
-        title="Sık sorulanlar"
+        title={t('Sık sorulanlar')}
         action={
           <TextField
             size="small"
-            placeholder="Sorularda ara"
+            placeholder={t('Sorularda ara')}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            slotProps={{ htmlInput: { 'aria-label': 'Sık sorulanlarda ara' }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+            slotProps={{ htmlInput: { 'aria-label': t('Sık sorulanlarda ara') }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
           />
         }
       >
         {faqs.length === 0 ? (
-          <Typography color="text.secondary">Bu sözcükle eşleşen soru yok. {modKey()}+K ile panelin tamamında arayabilirsiniz.</Typography>
+          <Typography color="text.secondary">{t('Bu sözcükle eşleşen soru yok.')}{' '}{t('{kisayol}+K ile panelin tamamında arayabilirsiniz.', { kisayol: modKey() })}</Typography>
         ) : (
           <Box>
             {faqs.map((f) => (
               <Accordion key={f.q} disableGutters elevation={0} sx={{ '&:before': { display: 'none' }, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  <Typography sx={{ fontWeight: 500 }}>{f.q}</Typography>
+                  <Typography sx={{ fontWeight: 500 }}>{t(f.q)}</Typography>
                 </AccordionSummary>
                 <AccordionDetails>
                   <Typography variant="body2" color="text.secondary">
-                    {f.a}
+                    {t(f.a)}
                   </Typography>
                   {f.link && linkAllowed(access, f.link) && (
                     <Stack direction="row" sx={{ mt: 1 }}>
                       <Link component={RouterLink} to={f.link.to}>
-                        {f.link.label} sayfasına git
+                        {t('{sayfa} sayfasına git', { sayfa: t(f.link.label) })}
                       </Link>
                     </Stack>
                   )}

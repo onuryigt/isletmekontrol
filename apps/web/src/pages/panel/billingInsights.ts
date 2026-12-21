@@ -1,8 +1,9 @@
 /** Abonelik ekranı için saf hesaplar (derinlik turu): dönem ilerlemesi, şube kullanımı, ödeme özeti. */
 import type { BillingOverview, Payment } from '../../api/types';
+import { numberFormat, t } from '../../i18n';
 
 const DAY = 86_400_000;
-const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
+const money = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(n) };
 
 export interface PeriodProgress {
   total: number;
@@ -23,17 +24,17 @@ export function periodProgress(s: { currentPeriodStart: string; currentPeriodEnd
 /** "Dönemin 18. günü · yenilemeye 12 gün"; iptal edilmişse "bitişe". */
 export function periodText(p: PeriodProgress, cancelling: boolean): string {
   const day = Math.max(1, p.elapsed);
-  const tail = p.left === 0 ? (cancelling ? 'bugün sona eriyor' : 'yenileme bugün') : `${cancelling ? 'bitişe' : 'yenilemeye'} ${p.left} gün`;
-  return `Dönemin ${day}. günü · ${tail}`;
+  const tail = p.left === 0 ? (cancelling ? t('bugün sona eriyor') : t('yenileme bugün')) : cancelling ? t('bitişe {n} gün', { n: p.left }) : t('yenilemeye {n} gün', { n: p.left });
+  return t('Dönemin {gun}. günü · {kalan}', { gun: day, kalan: tail });
 }
 
 /** Şube hakkının ne kadarının kullanıldığı; sınırsızsa null. */
 export function branchUsageText(b: BillingOverview['branches']): string | null {
   if (b.limit === null) return null;
   const free = b.limit - b.active;
-  if (free > 0) return `${free} şube hakkınız boşta.`;
-  if (free === 0) return 'Şube hakkınızın hepsi kullanılıyor; yeni şube eklemek için şube sayısını artırmanız gerekir.';
-  return `Etkin şube sayısı hakkınızı ${-free} şube aşıyor.`;
+  if (free > 0) return t('{free} şube hakkınız boşta.', { free });
+  if (free === 0) return t('Şube hakkınızın hepsi kullanılıyor; yeni şube eklemek için şube sayısını artırmanız gerekir.');
+  return t('Etkin şube sayısı hakkınızı {n} şube aşıyor.', { n: -free });
 }
 
 const paid = (p: Payment) => p.kind !== 'CARD_UPDATE';
@@ -45,11 +46,11 @@ export function paymentsSummary(payments: Payment[], now: Date): string[] {
   const out: string[] = [];
   if (thisYear.length) {
     const sum = thisYear.reduce((a, p) => a + p.totalKurus, 0);
-    out.push(`${year} yılında ${thisYear.length} ödeme, toplam ${money.format(sum / 100)} (KDV dahil).`);
+    out.push(t('{year} yılında {length} ödeme, toplam {format} (KDV dahil).', { year, length: thisYear.length, format: money.format(sum / 100) }));
   }
   const failed = payments.filter((p) => paid(p) && p.status === 'FAILED' && now.getTime() - new Date(p.createdAt).getTime() <= 90 * DAY).length;
-  if (failed) out.push(`Son 90 günde ${failed} ödeme alınamadı.`);
+  if (failed) out.push(t('Son 90 günde {failed} ödeme alınamadı.', { failed }));
   const waiting = payments.filter((p) => paid(p) && p.status === 'SUCCEEDED' && p.invoice && p.invoice.status !== 'ISSUED').length;
-  if (waiting) out.push(`${waiting} ödemenin faturası henüz kesilmedi.`);
+  if (waiting) out.push(t('{waiting} ödemenin faturası henüz kesilmedi.', { waiting }));
   return out;
 }

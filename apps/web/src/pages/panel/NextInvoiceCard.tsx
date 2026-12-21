@@ -10,11 +10,11 @@
 import { Alert, Box, Stack, Table, TableBody, TableCell, TableRow, Typography } from '@mui/material';
 
 import type { NextInvoice } from '../../api/types';
+import { dateFormat, numberFormat, t } from '../../i18n';
 // BillingPage ile aynı biçim; döngüsel içe aktarmayı önlemek için burada tanımlı.
-const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
-const tl = (kurus: number) => money.format(kurus / 100);
+const tl = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(kurus / 100);
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+const day = (iso: string) => dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
 
 export function NextInvoiceCard({ invoice }: { invoice: NextInvoice }) {
   const diff = invoice.previousTotalKurus === null ? null : invoice.totalKurus - invoice.previousTotalKurus;
@@ -22,9 +22,9 @@ export function NextInvoiceCard({ invoice }: { invoice: NextInvoice }) {
   return (
     <Box component="section" aria-labelledby="sonraki-fatura" sx={{ mt: 2, border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
       <Typography id="sonraki-fatura" component="h3" variant="subtitle1" fontWeight={700}>
-        Sonraki fatura · {day(invoice.dueAt)}
+        {t('Sonraki fatura ·')}{' '}{day(invoice.dueAt)}
       </Typography>
-      <Table size="small" aria-label="Sonraki fatura dökümü" sx={{ mt: 1 }}>
+      <Table size="small" aria-label={t('Sonraki fatura dökümü')} sx={{ mt: 1 }}>
         <TableBody>
           {invoice.lines.map((l) => (
             <TableRow key={l.key}>
@@ -33,11 +33,11 @@ export function NextInvoiceCard({ invoice }: { invoice: NextInvoice }) {
             </TableRow>
           ))}
           <TableRow>
-            <TableCell sx={{ pl: 0 }}>KDV (%{invoice.vatPercent})</TableCell>
+            <TableCell sx={{ pl: 0 }}>{t('KDV (%{oran})', { oran: invoice.vatPercent })}</TableCell>
             <TableCell align="right" sx={{ pr: 0, whiteSpace: 'nowrap' }}>{tl(invoice.taxKurus)}</TableCell>
           </TableRow>
           <TableRow>
-            <TableCell sx={{ pl: 0, fontWeight: 700, borderBottom: 0 }}>Toplam</TableCell>
+            <TableCell sx={{ pl: 0, fontWeight: 700, borderBottom: 0 }}>{t('Toplam')}</TableCell>
             <TableCell align="right" sx={{ pr: 0, fontWeight: 700, borderBottom: 0, whiteSpace: 'nowrap' }}>{tl(invoice.totalKurus)}</TableCell>
           </TableRow>
         </TableBody>
@@ -46,13 +46,13 @@ export function NextInvoiceCard({ invoice }: { invoice: NextInvoice }) {
         {diff !== null && (
           <Typography variant="body2" color="text.secondary">
             {diff === 0
-              ? 'Son abonelik ödemenizle aynı tutar.'
-              : `Son abonelik ödemenize (${tl(invoice.previousTotalKurus!)}) göre ${tl(Math.abs(diff))} ${diff > 0 ? 'fazla' : 'az'}.`}
+              ? t('Son abonelik ödemenizle aynı tutar.')
+              : (diff > 0 ? t('Son abonelik ödemenize ({onceki}) göre {fark} fazla.', { onceki: tl(invoice.previousTotalKurus!), fark: tl(Math.abs(diff)) }) : t('Son abonelik ödemenize ({onceki}) göre {fark} az.', { onceki: tl(invoice.previousTotalKurus!), fark: tl(Math.abs(diff)) }))}
           </Typography>
         )}
         {invoice.changes.length > 0 && (
           <Alert severity="info">
-            <Typography variant="body2" fontWeight={600}>Bu faturada değişenler</Typography>
+            <Typography variant="body2" fontWeight={600}>{t('Bu faturada değişenler')}</Typography>
             <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
               {invoice.changes.map((c) => (
                 <Typography component="li" variant="body2" key={c}>{c}</Typography>
@@ -62,9 +62,12 @@ export function NextInvoiceCard({ invoice }: { invoice: NextInvoice }) {
         )}
         {oneOff > 0 && (
           <Typography variant="caption" color="text.secondary">
-            Bu dönem ayrıca{invoice.oneOff.aiCreditsKurus > 0 ? ` ${tl(invoice.oneOff.aiCreditsKurus)} yapay zekâ kredisi` : ''}
-            {invoice.oneOff.aiCreditsKurus > 0 && invoice.oneOff.upgradesKurus > 0 ? ' ve' : ''}
-            {invoice.oneOff.upgradesKurus > 0 ? ` ${tl(invoice.oneOff.upgradesKurus)} yükseltme farkı` : ''} ödendi; bunlar tek seferliktir, sonraki faturaya eklenmez.
+            {t('Bu dönem ayrıca {kalemler} ödendi; bunlar tek seferliktir, sonraki faturaya eklenmez.', {
+              kalemler: [
+                invoice.oneOff.aiCreditsKurus > 0 ? t('{tutar} yapay zekâ kredisi', { tutar: tl(invoice.oneOff.aiCreditsKurus) }) : null,
+                invoice.oneOff.upgradesKurus > 0 ? t('{tutar} yükseltme farkı', { tutar: tl(invoice.oneOff.upgradesKurus) }) : null,
+              ].filter(Boolean).join(' ' + t('ve') + ' '),
+            })}
           </Typography>
         )}
       </Stack>

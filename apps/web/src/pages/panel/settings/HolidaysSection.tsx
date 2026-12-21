@@ -14,20 +14,21 @@ import type { BranchWorkingHours, ResolvedDay } from '../../../api/phase54';
 import { ErrorAlert } from '../../../components/common';
 import { minuteToTime, SETTINGS_KEYS, timeToMinute } from '../../../lib/phase54';
 import { useAccountMutation } from '../../../lib/queries';
+import { currentLocale, t } from '../../../i18n';
 
 const dayLabel = (date: string) =>
-  new Date(`${date}T12:00:00Z`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
+  new Date(`${date}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
 
 /** Günün geçerli saatinin kısa açıklaması. */
 export function describeDay(d: ResolvedDay): string {
-  if (d.source === 'ALWAYS') return 'Saat tanımlı değil (açık sayılır)';
+  if (d.source === 'ALWAYS') return t('Saat tanımlı değil (açık sayılır)');
   if (d.closed) {
-    if (d.source === 'HOLIDAY_CLOSED') return 'Kapalı (resmi tatil)';
-    if (d.source === 'SPECIAL_CLOSED') return 'Kapalı (şube istisnası)';
-    return 'Kapalı';
+    if (d.source === 'HOLIDAY_CLOSED') return t('Kapalı (resmi tatil)');
+    if (d.source === 'SPECIAL_CLOSED') return t('Kapalı (şube istisnası)');
+    return t('Kapalı');
   }
-  const hours = d.openMinute === d.closeMinute ? 'gün boyu' : `${minuteToTime(d.openMinute)} - ${minuteToTime(d.closeMinute)}`;
-  return d.source === 'SPECIAL_OPEN' ? `Açık ${hours} (istisna)` : `Açık ${hours}`;
+  const hours = d.openMinute === d.closeMinute ? t('gün boyu') : `${minuteToTime(d.openMinute)} - ${minuteToTime(d.closeMinute)}`;
+  return d.source === 'SPECIAL_OPEN' ? t('Açık {hours} (istisna)', { hours }) : t('Açık {hours}', { hours });
 }
 
 type Draft = { date: string; open: boolean; from: string; to: string; note: string };
@@ -48,21 +49,21 @@ export function HolidaysSection({ data, onSaved }: { data: BranchWorkingHours; o
 
   function submit() {
     if (!draft) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return setError('Günü seçin.');
-    if (draft.open && (!!draft.from !== !!draft.to)) return setError('Özel saat için açılış ve kapanışı birlikte girin ya da ikisini de boş bırakın.');
-    if (draft.open && draft.from && draft.from === draft.to) return setError('Açılış ve kapanış aynı olamaz.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return setError(t('Günü seçin.'));
+    if (draft.open && (!!draft.from !== !!draft.to)) return setError(t('Özel saat için açılış ve kapanışı birlikte girin ya da ikisini de boş bırakın.'));
+    if (draft.open && draft.from && draft.from === draft.to) return setError(t('Açılış ve kapanış aynı olamaz.'));
     setError(null);
     save.mutate(draft, { onSuccess: (r) => { setDraft(null); onSaved(r); } });
   }
 
   return (
-    <Box component="section" aria-label="Resmi tatil ve özel günler" sx={{ mt: 2 }}>
+    <Box component="section" aria-label={t('Resmi tatil ve özel günler')} sx={{ mt: 2 }}>
       <Typography variant="subtitle2" gutterBottom>
-        Resmi tatil ve özel günler
+        {t('Resmi tatil ve özel günler')}
       </Typography>
       <Alert severity={data.today.closed ? 'warning' : 'info'} sx={{ mb: 1 }}>
-        Bugün geçerli saat: <b>{describeDay(data.today)}</b>
-        {data.today.holidayName ? ` · ${data.today.holidayName}` : ''}. QR menü, paket, kiosk ve müşteri uygulamasındaki "şu an açık" bu saati kullanır.
+        {t('Bugün geçerli saat:')}{' '}<b>{describeDay(data.today)}</b>
+        {data.today.holidayName ? ` · ${data.today.holidayName}` : ''}. {t('QR menü, paket, kiosk ve müşteri uygulamasındaki "şu an açık" bu saati kullanır.')}
       </Alert>
       <ErrorAlert error={policy.error ?? save.error ?? remove.error} />
       {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
@@ -74,13 +75,13 @@ export function HolidaysSection({ data, onSaved }: { data: BranchWorkingHours; o
             onChange={(e) => policy.mutate(e.target.checked, { onSuccess: onSaved })}
           />
         }
-        label="Resmi tatillerde kendiliğinden kapalı"
+        label={t('Resmi tatillerde kendiliğinden kapalı')}
       />
       <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>
-        Tatil listesi işletmenin puantaj ayarındaki listedir. Açık bir tatil için aşağıdan "bu tatilde açığız" istisnası yazın.
+        {t('Tatil listesi işletmenin puantaj ayarındaki listedir. Açık bir tatil için aşağıdan "bu tatilde açığız" istisnası yazın.')}
       </Typography>
       {days.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">Önümüzdeki bir yılda tatil ya da özel gün yok.</Typography>
+        <Typography variant="body2" color="text.secondary">{t('Önümüzdeki bir yılda tatil ya da özel gün yok.')}</Typography>
       ) : (
         <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {days.map((d) => {
@@ -90,19 +91,19 @@ export function HolidaysSection({ data, onSaved }: { data: BranchWorkingHours; o
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={500}>{dayLabel(d.date)}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {d.holidayName ?? 'Özel gün'}{d.note ? ` · ${d.note}` : ''}
+                    {d.holidayName ?? t('Özel gün')}{d.note ? ` · ${d.note}` : ''}
                   </Typography>
                 </Box>
                 <Chip size="small" color={d.closed ? 'default' : 'success'} label={describeDay(d)} />
                 {data.canEdit && (special ? (
-                  <Tooltip title="İstisnayı kaldır">
-                    <IconButton size="small" aria-label={`${dayLabel(d.date)} istisnasını kaldır`} disabled={remove.isPending} onClick={() => remove.mutate(d.date, { onSuccess: onSaved })}>
+                  <Tooltip title={t('İstisnayı kaldır')}>
+                    <IconButton size="small" aria-label={t('{dayLabel} istisnasını kaldır', { dayLabel: dayLabel(d.date) })} disabled={remove.isPending} onClick={() => remove.mutate(d.date, { onSuccess: onSaved })}>
                       <DeleteOutlineIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
                 ) : (
                   <Button size="small" onClick={() => setDraft({ date: d.date, open: d.closed, from: '', to: '', note: '' })}>
-                    {d.closed ? 'Bu tatilde açığız' : 'Bu gün kapalıyız'}
+                    {d.closed ? t('Bu tatilde açığız') : t('Bu gün kapalıyız')}
                   </Button>
                 ))}
               </Stack>
@@ -112,28 +113,28 @@ export function HolidaysSection({ data, onSaved }: { data: BranchWorkingHours; o
       )}
       {data.canEdit && !draft && (
         <Button size="small" sx={{ mt: 1 }} onClick={() => setDraft({ date: '', open: false, from: '', to: '', note: '' })}>
-          Özel gün ekle
+          {t('Özel gün ekle')}
         </Button>
       )}
       {draft && (
         <Box sx={{ mt: 1, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
-            <TextField size="small" type="date" label="Gün" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-            <FormControlLabel control={<Switch checked={draft.open} onChange={(e) => setDraft({ ...draft, open: e.target.checked })} />} label={draft.open ? 'Açık' : 'Kapalı'} />
+            <TextField size="small" type="date" label={t('Gün')} value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            <FormControlLabel control={<Switch checked={draft.open} onChange={(e) => setDraft({ ...draft, open: e.target.checked })} />} label={draft.open ? t('Açık') : t('Kapalı')} />
             {draft.open && (
               <>
-                <TextField size="small" type="time" label="Açılış" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': 'Özel gün açılış' } }} />
-                <TextField size="small" type="time" label="Kapanış" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': 'Özel gün kapanış' } }} />
+                <TextField size="small" type="time" label={t('Açılış')} value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('Özel gün açılış') } }} />
+                <TextField size="small" type="time" label={t('Kapanış')} value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('Özel gün kapanış') } }} />
               </>
             )}
-            <TextField size="small" label="Not" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <TextField size="small" label={t('Not')} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
           </Stack>
           {draft.open && (
-            <Typography variant="caption" color="text.secondary" component="p">Saat boş kalırsa o günün haftalık saati geçerlidir.</Typography>
+            <Typography variant="caption" color="text.secondary" component="p">{t('Saat boş kalırsa o günün haftalık saati geçerlidir.')}</Typography>
           )}
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-            <Button size="small" variant="contained" onClick={submit} disabled={save.isPending}>İstisnayı kaydet</Button>
-            <Button size="small" onClick={() => { setDraft(null); setError(null); }}>Vazgeç</Button>
+            <Button size="small" variant="contained" onClick={submit} disabled={save.isPending}>{t('İstisnayı kaydet')}</Button>
+            <Button size="small" onClick={() => { setDraft(null); setError(null); }}>{t('Vazgeç')}</Button>
           </Stack>
         </Box>
       )}
