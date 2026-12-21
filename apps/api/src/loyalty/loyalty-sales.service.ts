@@ -47,7 +47,7 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       const codeRefs = sales.filter((s) => s.customerRef?.startsWith('c:')).map((s) => (s.customerRef as string).slice(2));
       const members = phoneRefs.length || codeRefs.length
         ? await tx.loyaltyMember.findMany({
-            where: { deletedAt: null, archivedAt: null, OR: [{ phoneHash: { in: phoneRefs } }, { code: { in: codeRefs } }] },
+            where: { deletedAt: null, archivedAt: null, frozenAt: null, OR: [{ phoneHash: { in: phoneRefs } }, { code: { in: codeRefs } }] },
           })
         : [];
       const memberOf = (businessId: string, ref: string | null) => {

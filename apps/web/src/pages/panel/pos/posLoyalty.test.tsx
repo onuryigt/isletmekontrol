@@ -58,8 +58,9 @@ describe('Kasada sadakat', () => {
       businessId, productMode: true, type: 'POINTS', qrTopUp: true, excluded: ['y'],
       earn: [{ itemId: 'u0', points: 100 }, { itemId: 'u1', points: 100 }], rewards: [{ itemId: 'u0', points: 500 }],
     });
-    await user.click(screen.getByText('Kurulumu sıfırla'));
-    await user.click(screen.getByText('İptal'));
+    // Kayıtlı kurulum yokken sıfırlanacak bir şey yok; sıfırlama sunucuda yapılır.
+    expect(screen.getByRole('button', { name: 'Kurulumu sıfırla' })).toBeDisabled();
+    expect(screen.getByText('Sadakat programı henüz kurulmadı')).toBeVisible();
     expect(api.find('PUT', '/pos-admin/loyalty')).toHaveLength(1);
   }, 20000);
 
@@ -75,7 +76,7 @@ describe('Kasada sadakat', () => {
     await user.click(await screen.findByText('Kart görünümü'));
     expect(screen.getByLabelText('Samsung arka planı')).toHaveValue(POS_LOYALTY_COLORS['Gece Yarısı']);
     await user.click(screen.getByLabelText('Tema'));
-    expect(screen.getAllByRole('option')).toHaveLength(7);
+    expect(screen.getAllByRole('option')).toHaveLength(12);
     await user.click(screen.getByRole('option', { name: 'Nane' }));
     await user.click(screen.getByLabelText('Damga simgesi'));
     expect(screen.getAllByRole('option')).toHaveLength(6);

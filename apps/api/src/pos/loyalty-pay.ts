@@ -203,6 +203,7 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id = $1::uuid AND id = $2::uuid FOR UPDATE', ctx.accountId, lockedId);
   member = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
   if (!member || member.id !== lockedId) throw new BadRequestException('Üye artık etkin değil.');
+  if (member.frozenAt) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_MEMBER_FROZEN', message: 'Üyenin sadakat hesabı donduruldu. Başka bir ödeme yöntemi seçin.' });
   // Doğrulama: kart kodu = kart okutuldu; telefonla tanınanda SMS kodu ya da yetkili personel.
   let verifiedBy: string;
   if (ticket.customerRef?.startsWith('c:')) verifiedBy = 'CARD';

@@ -56,6 +56,7 @@ const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'c
   expiryDays: null,
   codeFormat: 'QR',
   cardTitle: null,
+  adjustApprovalLimit: null,
 };
 
 const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp' | 'minSpend' | 'discountRateBp' | 'discountCap' | 'discountFrequency'>): ProgramRules => ({
@@ -277,6 +278,8 @@ export class LoyaltyService {
       expiresAt: program?.expiryDays && m.lastActivityAt && m.balance > 0 ? new Date(m.lastActivityAt.getTime() + program.expiryDays * 86_400_000).toISOString() : null,
       note: full ? m.note : null,
       archivedAt: m.archivedAt?.toISOString() ?? null,
+      frozenAt: m.frozenAt?.toISOString() ?? null,
+      frozenReason: full ? m.frozenReason : null,
       deleted: !!m.deletedAt,
       createdByName: m.createdByName,
       createdAt: m.createdAt.toISOString(),
@@ -492,6 +495,7 @@ export class LoyaltyService {
   private async operateContext(tx: Tx, access: Access, memberId: string, branchId: string) {
     const m = await this.loadMember(tx, access, memberId);
     if (m.archivedAt) throw new ConflictException('Üye arşivde.');
+    if (m.frozenAt) throw new ConflictException({ statusCode: 409, code: 'MEMBER_FROZEN', message: 'Üyenin hesabı donduruldu; puan verilemez ve ödül kullanılamaz.' });
     const branch = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
     if (branch.businessId !== m.businessId) throw new BadRequestException('Şube bu üyenin işletmesinde değil.');
     const program = await this.programOf(tx, m.businessId);
@@ -613,6 +617,16 @@ export class LoyaltyService {
       if (dto.points === 0) throw new BadRequestException('Düzeltme sıfır olamaz.');
       if (m.balance + dto.points < 0) throw new BadRequestException('Bakiye eksiye düşemez.');
       const actor = await actorName(tx, access);
+      const program = await this.programOf(tx, m.businessId);
+      // Eşik üstü düzeltme hemen işlenmez: ikinci bir yöneticinin onayını bekler.
+      if (program?.adjustApprovalLimit && Math.abs(dto.points) >= program.adjustApprovalLimit) {
+        if (await tx.loyaltyAdjustRequest.count({ where: { memberId, status: 'PENDING' } })) throw new ConflictException('Bu üyenin onay bekleyen bir düzeltmesi var.');
+        const request = await tx.loyaltyAdjustRequest.create({
+          data: { accountId: access.accountId, businessId: m.businessId, memberId, points: dto.points, note: dto.note.trim(), requestedById: access.membershipId, requestedByName: actor },
+        });
+        await audit(tx, access, { action: 'loyalty.adjust_requested', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, requestId: request.id } });
+        return { ...this.memberView(access, m, program), adjustRequest: { id: request.id, status: request.status, points: request.points } };
+      }
       await applyTx(tx, m, { kind: 'ADJUST', points: dto.points, note: dto.note.trim(), createdById: access.membershipId, createdByName: actor });
       await audit(tx, access, { action: 'loyalty.points_adjusted', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, note: dto.note.trim() } });
       return this.memberView(access, (await tx.loyaltyMember.findUnique({ where: { id: memberId } })) as LoyaltyMember, await this.programOf(tx, m.businessId));
@@ -632,6 +646,8 @@ export class LoyaltyService {
     const toDay = to ?? dayIn(new Date(), 'Europe/Istanbul');
     const fromDay = from ?? new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
     if (fromDay > toDay) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
+    // Kasa kayıtlarıyla aynı sınır: en çok bir yıl (aşırı sorguya karşı).
+    if (Date.parse(toDay) - Date.parse(fromDay) > 366 * 86_400_000) throw new BadRequestException('Tarih aralığı en çok bir yıl olabilir.');
     // İstanbul günü (UTC+3) sınırları.
     return { fromDay, toDay, gte: new Date(new Date(`${fromDay}T00:00:00.000Z`).getTime() - 3 * 3_600_000), lt: new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() + 21 * 3_600_000) };
   }

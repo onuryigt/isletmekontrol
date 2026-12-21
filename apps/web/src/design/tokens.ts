@@ -130,6 +130,7 @@ export const POS_TIMER_COLORS = { warn: '#E6A700', crit: '#D14343' } as const;
 export const POS_LOYALTY_COLORS = {
   Kahve: '#50342b', Latte: '#896142', Espresso: '#301e1a', Nane: '#0b655b',
   'Gece Yarısı': '#172444', 'Viva Magenta': '#a61748', 'Cloud Dancer': '#e8ebed',
+  Zeytin: '#4b5320', Kiremit: '#9c3d22', Lavanta: '#5d4a8c', Okyanus: '#0d4f7a', Kömür: '#262626',
 } as const;
 
 /** İşletmenin seçtiği özel zeminde de en az 4,5:1 karşıtlık sağla. */

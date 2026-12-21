@@ -109,6 +109,8 @@ import { FiscalEnd } from './drawer/fiscal';
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';
 (POS_CONTROLLERS as unknown[]).push(PosLoyaltyController);
+import { LoyaltyEmailController, PosLoyaltyControlController } from './pos-loyalty-control.controller';
+(POS_CONTROLLERS as unknown[]).push(PosLoyaltyControlController, LoyaltyEmailController);
 
 import { MobilePosController } from './mobile.controller';
 (POS_CONTROLLERS as unknown[]).push(MobilePosController);

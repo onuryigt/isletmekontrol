@@ -3,14 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { Barcode128 } from '../../../components/Barcode128';
+import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { loyaltyCardInk, POS_LOYALTY_COLORS as themes } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
-import { LOYALTY_INVALIDATE, type LoyaltyProgram, useLoyaltyProgram } from '../../../lib/loyalty';
+import { LOYALTY_INVALIDATE, type LoyaltyProgram, useLoyaltyProgram, useLoyaltyReport } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from '../loyalty/common';
+import { CONTROL_KEYS, PosLoyaltyControl, TierDistribution, unitText, useLoyaltyInsights } from './PosLoyaltyControl';
 import { PosLoyaltyRecords } from './PosLoyaltyRecords';
 
 type Rule = { itemId: string; points: number };
@@ -48,6 +50,8 @@ interface Setup {
   methods: { id: string; name: string; loyaltyAllowed: boolean }[];
   balance: number;
   count: number;
+  /** Bakiyesi sıfır olmayan üye: program birimi değiştirilemez. */
+  withBalance: number;
   canEdit: boolean;
   qr: string;
   qrTopUp: boolean;
@@ -73,18 +77,19 @@ export function PosLoyaltyProgramPage() {
     <Tabs variant="scrollable" value={view} onChange={(_, v) => setView(v)} aria-label="Sadakat bölümleri">
       <Tab value="setup" label="Genel bakış" /><Tab value="tickets" label="Sadakat adisyonları" />
       <Tab value="history" label="Hareketler" /><Tab value="cards" label="Kartlar" />
-      <Tab value="products" label="Ürünler" />
+      <Tab value="products" label="Ürünler" /><Tab value="control" label="Denetim" />
     </Tabs>
     <ErrorAlert error={units.scope.error ?? program.error ?? setup.error} />
     {!businessId && !units.scope.isPending && <Alert severity="info">Yetkili olduğunuz işletme bulunamadı.</Alert>}
-    {businessId && view !== 'setup' && <PosLoyaltyRecords key={accountId + businessId + view} businessId={businessId} view={view} />}
+    {businessId && view === 'control' && <PosLoyaltyControl key={accountId + businessId} businessId={businessId} />}
+    {businessId && view !== 'setup' && view !== 'control' && <PosLoyaltyRecords key={accountId + businessId + view} businessId={businessId} view={view} />}
     {view === 'setup' && (units.scope.isPending || !!businessId && (program.isPending || setup.isPending)) && <Loading />}
     {view === 'setup' && businessId && program.data?.businessId === businessId && setup.data &&
-      <Program key={accountId + businessId} program={program.data} data={setup.data} />}
+      <Program key={accountId + businessId} program={program.data} data={setup.data} openControl={() => setView('control')} />}
   </Stack>;
 }
 
-function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup }) {
+function Program({ program: p, data, openControl }: { program: LoyaltyProgram; data: Setup; openControl(): void }) {
   const initial = {
     ...(data.rules ?? empty), productMode: p.type === 'POINTS' && !!data.rules?.productMode,
     businessId: p.businessId, name: p.name, cardTitle: p.cardTitle ?? '', codeFormat: p.codeFormat,
@@ -96,9 +101,14 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
   const [guide, guideTo] = useState(-1);
   const [code, setCode] = useState('00000001');
   const [preview, show] = useState(0);
-  const save = useAccountMutation((api, body: typeof f) => api.put('/pos-admin/loyalty', body), ['pos-loyalty', 'pos-methods', ...LOYALTY_INVALIDATE]);
+  const save = useAccountMutation((api, body: typeof f) => api.put('/pos-admin/loyalty', body), ['pos-loyalty', 'pos-methods', ...CONTROL_KEYS, ...LOYALTY_INVALIDATE]);
+  const [confirmReset, askReset] = useState(false);
+  const reset = useAccountMutation((api) => api.post('/pos-admin/loyalty/control/reset', { businessId: p.businessId }), ['pos-loyalty', 'pos-methods', ...CONTROL_KEYS, ...LOYALTY_INVALIDATE]);
   const patch = (v: Partial<typeof f>) => { save.reset(); set((prev) => ({ ...prev, ...v })); };
   const mode = f.productMode ? 'PRODUCT' : f.type;
+  const savedMode = initial.productMode ? 'PRODUCT' : initial.type;
+  // Sunucu bakiyeli üye varken birim değişikliğini reddeder; kullanıcı kaydetmeden önce bilsin.
+  const unitLocked = !!data.rules && data.withBalance > 0 && (mode === 'PRODUCT' || savedMode === 'PRODUCT' ? mode !== savedMode : f.type !== initial.type);
   const incomplete = f.productMode && (!f.earn.length || !f.rewards.length);
   const invalid = [...f.earn, ...f.rewards].some((r) => !Number.isInteger(r.points) || r.points < 1 || r.points > 1_000_000);
   const thresholdOk = Number.isInteger(f.stampThreshold) && f.stampThreshold >= 2 && f.stampThreshold <= 100;
@@ -114,6 +124,8 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
   const caption = f.productMode ? 'İlk üründen ' + example + ' puan' : f.type === 'STAMP' ? 'Her uygun satışta bir damga'
     : '100 TL alışverişte ' + fmtMoney(f.type === 'POINTS' ? f.earnRateBp : f.discountRateBp) + (f.type === 'POINTS' ? ' puan' : ' indirim');
   return <Stack spacing={2}>
+    {!data.rules && <SetupEmpty start={() => go(0)} />}
+    {data.rules && <Summary businessId={p.businessId} type={p.type} openControl={openControl} />}
     <SectionCard title={data.count + ' etkin üye'} subtitle={'Toplam bakiye ' + data.balance.toLocaleString('tr') + ' · ' + (p.active ? 'Program etkin' : 'Program kapalı')}
       action={<Button onClick={() => guideTo(0)}>Nasıl kullanılır?</Button>}>
       {guide >= 0 && <Alert severity="info">
@@ -152,7 +164,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
           {step === 1 && <>
             <TextField label="Kart başlığı" value={f.cardTitle} onChange={(e) => patch({ cardTitle: e.target.value })} />
             <TextField select label="Kod biçimi" value={f.codeFormat} onChange={(e) => patch({ codeFormat: e.target.value as LoyaltyProgram['codeFormat'] })}>
-              <MenuItem value="QR">Karekod</MenuItem><MenuItem value="BARCODE">Barkod</MenuItem>
+              <MenuItem value="QR">Karekod</MenuItem><MenuItem value="BARCODE">Barkod (Code 128)</MenuItem>
             </TextField>
             <TextField select label="Tema" value={f.theme} onChange={(e) => patch({ theme: e.target.value as Rules['theme'] })}>
               {Object.keys(themes).map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
@@ -165,7 +177,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
             <CardLogo brand="Samsung" value={f.samsungLogo} change={(samsungLogo) => patch({ samsungLogo })} />
             <TextField label="Samsung arka planı" type="color" value={f.samsungColor} onChange={(e) => patch({ samsungColor: e.target.value })} />
             <FormControlLabel control={<Switch checked={f.verifyEmail} onChange={(_, verifyEmail) => patch({ verifyEmail })} />} label="E-posta doğrulaması iste" />
-            <Typography variant="caption">Doğrulama iletisi ve cihaz cüzdanına aktarım bağlı değil.</Typography>
+            <Typography variant="caption">Açıkken üyenin yeni e-postasına doğrulama bağlantısı gider. Doğrulanmayan adres kampanya listesine, e-posta aramasına ve dışa aktarmaya girmez. Apple ve Samsung cüzdanına aktarım için ilgili geliştirici hesabı gerekir.</Typography>
           </>}
           {step >= 2 && <Products key={step} items={data.items} rows={step === 2 ? f.earn : f.rewards}
             change={(rows) => patch({ ...(step === 2 ? { earn: rows } : { rewards: rows }), productMode: true, type: 'POINTS' })} />}
@@ -186,6 +198,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
               : <Typography fontWeight={700}>{logo || f.cardTitle || f.name}</Typography>}
             <Typography variant="caption">{f.location}</Typography>
             <Typography sx={{ mt: 2 }}>ÜYE · {code}</Typography>
+            {f.codeFormat === 'BARCODE' && code.length > 0 && <Box sx={{ my: 1 }}><Barcode128 value={code} height={48} label={'Örnek kart barkodu ' + code} /></Box>}
             <Typography>ÖDÜL · {example} / {target}</Typography>
             <Box aria-label="Damga ızgarası" sx={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 1, my: 1 }}>
               {Array.from({ length: Math.max(1, Math.min(10, target)) }, (_, i) => <Box key={i} sx={{ textAlign: 'center', border: '1px solid', borderRadius: 2 }}>{i < example ? icons[f.icon] : '·'}</Box>)}
@@ -193,6 +206,7 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
           </Box>
           <TextField fullWidth size="small" label="Örnek kart kodu" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))} />
           <Button href={data.qr} download="sadakat-katilim.png">İşletme QR kodunu indir</Button>
+          {preview > 0 && <Alert severity="info" sx={{ mb: 1 }}>Bu bir önizlemedir. Cüzdan kartı üretimi için {preview === 1 ? 'Apple Developer' : 'Samsung Wallet'} hesabı gerekir; müşteri kartı web ve kasa kodu olarak çalışır.</Alert>}
           {data.joinUrl && <Button href={data.joinUrl} target="_blank" rel="noopener">Müşteri katılım bağlantısı</Button>}
           <Typography variant="caption" display="block">Müşteri kendi kartını oluşturabilir. Bağlantı yalnız etkin programda çalışır.</Typography>
         </SectionCard>
@@ -205,15 +219,61 @@ function Program({ program: p, data }: { program: LoyaltyProgram; data: Setup })
       {incomplete && <Alert severity="warning">Kazanım ve ödül için en az birer ürün seçin.</Alert>}
       {invalid && <Alert severity="warning">Ürün puanı 1 ile 1.000.000 arasında tam sayı olmalı.</Alert>}
       {!data.canEdit && <Alert severity="info">Kaydetmek için satış ekranı yönetme yetkisi gerekli.</Alert>}
+      {unitLocked && <Alert severity="warning">{data.withBalance} üyenin bakiyesi var. Bakiyeler korunsun diye program birimi (mod) değiştirilemez; önceki moda dönün.</Alert>}
       <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
-        <Button variant="contained" disabled={!data.canEdit || !firstOk || !cardOk || incomplete || invalid || save.isPending} onClick={() => save.mutate(f)}>{data.rules ? 'Kaydet' : 'Kurulumu tamamla'}</Button>
+        <Button variant="contained" disabled={!data.canEdit || !firstOk || !cardOk || incomplete || invalid || unitLocked || save.isPending} onClick={() => save.mutate(f)}>{data.rules ? 'Kaydet' : 'Kurulumu tamamla'}</Button>
         <Button onClick={() => { patch(initial); go(0); }}>İptal</Button>
-        <Button color="warning" onClick={() => { patch({ ...empty, active: false, excluded: [], qrTopUp: false, type: 'POINTS', cardTitle: '' }); go(0); }}>Kurulumu sıfırla</Button>
+        <Button color="warning" disabled={!data.canEdit || !data.rules} onClick={() => { reset.reset(); askReset(true); }}>Kurulumu sıfırla</Button>
       </Stack>
+      <ConfirmDialog open={confirmReset} danger title="Kurulum sıfırlansın mı?" confirmLabel="Sıfırla" busy={reset.isPending} error={reset.error}
+        text="Program kapanır; ürün listeleri, kart görünümü ve ödeme yöntemi kısıtları silinir. Üyeler ve bakiyeleri korunur. İşlem denetim kaydına yazılır."
+        onClose={() => askReset(false)} onConfirm={() => reset.mutate(undefined, { onSuccess: () => { askReset(false); go(0); } })} />
+      {reset.isSuccess && <Alert severity="success">Kurulum sıfırlandı. Program kapalı; yeniden kurabilirsiniz.</Alert>}
       {save.isSuccess && <Alert severity="success">Program kaydedildi.</Alert>}
       <ErrorAlert error={save.error} />
     </SectionCard>
   </Stack>;
+}
+
+/** Kurulum bitmeden yönlendiren boş durum. */
+function SetupEmpty({ start }: { start(): void }) {
+  const todo = ['Program türünü ve oranı seçin', 'Kart görünümünü ve kod biçimini belirleyin', 'Kazanım ve ödül ürünlerini ekleyin (ürün puanında)', 'Programı etkinleştirip kaydedin'];
+  return <SectionCard title="Sadakat programı henüz kurulmadı" subtitle="Dört adımda kurulur; kaydedene kadar kasada görünmez.">
+    <Stack component="ol" spacing={0.5} sx={{ pl: 3, my: 1 }}>{todo.map((t) => <Typography component="li" key={t}>{t}</Typography>)}</Stack>
+    <Button variant="contained" onClick={start}>Kuruluma başla</Button>
+  </SectionCard>;
+}
+
+/** Program özeti: son 30 günün ölçüleri, kademe dağılımı ve denetim sayaçları. */
+function Summary({ businessId, type, openControl }: { businessId: string; type: string; openControl(): void }) {
+  const report = useLoyaltyReport({ businessId });
+  const insights = useLoyaltyInsights(businessId);
+  const r = report.data;
+  const i = insights.data;
+  const tiles = r && i ? [
+    ['Etkin üye', i.totals.members.toLocaleString('tr-TR')],
+    ['Son 30 gün yeni üye', i.totals.newMembers30.toLocaleString('tr-TR')],
+    ['Ziyaret (30 gün)', r.visits.toLocaleString('tr-TR')],
+    ['Geri gelme oranı', r.returnRate === null ? '—' : '%' + Math.round(r.returnRate * 100)],
+    ['Kazanılan (30 gün)', unitText(r.earned, type)],
+    ['Kullanılan (30 gün)', unitText(r.redeemed, type)],
+    ['Bekleyen bakiye', unitText(i.totals.balance, type)],
+    ['Doğrulanmış e-posta', i.totals.verified + ' / ' + i.totals.withEmail],
+  ] : [];
+  return <SectionCard title="Program özeti" subtitle="Son 30 gün"
+    action={i && (i.openFlags || i.totals.pendingAdjust) ? <Button color="warning" onClick={openControl}>{i.openFlags} uyarı · {i.totals.pendingAdjust} onay bekliyor</Button> : undefined}>
+    <ErrorAlert error={report.error ?? insights.error} />
+    {(report.isPending || insights.isPending) && !report.error && !insights.error ? <Loading /> : r && i && <Stack spacing={2}>
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' } }}>
+        {tiles.map(([label, value]) => <Box key={label} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 2 }}>
+          <Typography variant="caption" color="text.secondary">{label}</Typography>
+          <Typography fontWeight={700}>{value}</Typography>
+        </Box>)}
+      </Box>
+      {i.totals.members > 0 && <TierDistribution data={i} />}
+      {i.notes.slice(0, 2).map((n) => <Alert key={n.text} severity={n.tone}>{n.text}</Alert>)}
+    </Stack>}
+  </SectionCard>;
 }
 
 function Products({ items, rows, change }: { items: Item[]; rows: Rule[]; change(rows: Rule[]): void }) {

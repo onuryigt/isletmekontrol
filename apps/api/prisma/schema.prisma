@@ -6867,6 +6867,8 @@ model LoyaltyProgram {
   /// QR ya da BARCODE.
   codeFormat        String             @default("QR") @map("code_format")
   cardTitle         String?            @map("card_title")
+  /// Mutlak değeri bu eşiğe ulaşan elle düzeltme ikinci yöneticinin onayını bekler. Boş: onaysız.
+  adjustApprovalLimit Int?             @map("adjust_approval_limit")
   updatedById       String?            @map("updated_by_id") @db.Uuid
   updatedByName     String?            @map("updated_by_name")
   createdAt         DateTime           @default(now()) @map("created_at")
@@ -6905,6 +6907,10 @@ model LoyaltyMember {
   lastActivityAt DateTime? @map("last_activity_at")
   note           String?
   archivedAt     DateTime? @map("archived_at")
+  /// Donduruldu: kazanım ve harcama durur, bakiye korunur (inceleme sürerken).
+  frozenAt       DateTime? @map("frozen_at")
+  frozenReason   String?   @map("frozen_reason")
+  frozenByName   String?   @map("frozen_by_name")
   /// Silindi: ad, telefon ve not silinip kayıt anonimleşti.
   deletedAt      DateTime? @map("deleted_at")
   createdById    String?   @map("created_by_id") @db.Uuid
@@ -6916,6 +6922,8 @@ model LoyaltyMember {
   transactions LoyaltyTransaction[]
   redeemCodes  LoyaltyRedeemCode[]
   emailConsent PosLoyaltyEmailConsent?
+  adjustRequests LoyaltyAdjustRequest[]
+  fraudReviews   LoyaltyFraudReview[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -10084,6 +10092,8 @@ model PosMemberWallet {
   email      String?
   verifiedAt DateTime? @map("verified_at")
   consentAt  DateTime? @map("consent_at")
+  /// Son doğrulama iletisi (tekrar gönderim beklemesi için).
+  verifySentAt DateTime? @map("verify_sent_at")
   createdAt  DateTime @default(now()) @map("created_at")
   member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
 
@@ -10324,4 +10334,51 @@ model ShiftDraft {
   @@index([branchId, startsAt])
   @@index([membershipId, startsAt])
   @@map("shift_drafts")
+}
+
+/// Eşik üstü sadakat bakiye düzeltmesi: ikinci yöneticinin onayını bekler (dört göz).
+model LoyaltyAdjustRequest {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  memberId        String    @map("member_id") @db.Uuid
+  points          Int
+  note            String
+  /// PENDING, APPROVED, REJECTED, CANCELLED
+  status          String    @default("PENDING")
+  requestedById   String?   @map("requested_by_id") @db.Uuid
+  requestedByName String    @map("requested_by_name")
+  decidedById     String?   @map("decided_by_id") @db.Uuid
+  decidedByName   String?   @map("decided_by_name")
+  decidedAt       DateTime? @map("decided_at")
+  decisionNote    String?   @map("decision_note")
+  transactionId   String?   @map("transaction_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  member          LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_adjust_requests_member_fkey")
+
+  @@index([accountId])
+  @@index([businessId, status, createdAt], map: "loyalty_adjust_requests_business_status_idx")
+  @@index([memberId], map: "loyalty_adjust_requests_member_idx")
+  @@map("loyalty_adjust_requests")
+}
+
+/// Kural tabanlı sadakat uyarısının incelenmesi (üye × kural × dönem başına bir karar).
+model LoyaltyFraudReview {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  memberId       String   @map("member_id") @db.Uuid
+  rule           String
+  windowKey      String   @map("window_key")
+  /// CLEARED (sorun yok) ya da SUSPICIOUS (şüpheli)
+  status         String
+  note           String?
+  reviewedById   String?  @map("reviewed_by_id") @db.Uuid
+  reviewedByName String   @map("reviewed_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+  member         LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_fraud_reviews_member_fkey")
+
+  @@unique([accountId, memberId, rule, windowKey], map: "loyalty_fraud_reviews_flag_key")
+  @@index([businessId, createdAt], map: "loyalty_fraud_reviews_business_idx")
+  @@map("loyalty_fraud_reviews")
 }

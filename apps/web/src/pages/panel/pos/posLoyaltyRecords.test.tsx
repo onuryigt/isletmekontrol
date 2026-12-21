@@ -82,10 +82,12 @@ describe('Kasada sadakat kayıtları', () => {
     await user.click(within(await screen.findByRole('table', { name: 'Sadakat kartları' })).getByRole('button', { name: 'Ziyaret' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/loyalty/records').some((r) => r.query.get('sort') === 'visits' && r.query.get('dir') === 'asc')).toBe(true));
     expect(screen.getByText(/yalnız kampanya izni veren/)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Dışa aktar (Excel)' }));
+    await user.click(screen.getByRole('button', { name: 'Dışa aktar' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Excel (.xlsx)' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/loyalty/records/export')).toHaveLength(1));
     const exported = api.find('GET', '/pos-admin/loyalty/records/export')[0];
     expect(exported.query.get('view')).toBe('cards');
+    expect(exported.query.get('format')).toBe('xlsx');
     expect(exported.query.get('sort')).toBe('visits');
     expect(exported.query.get('offset')).toBeNull();
   }, 20000);
