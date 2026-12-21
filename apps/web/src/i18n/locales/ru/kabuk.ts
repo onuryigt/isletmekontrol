@@ -22,7 +22,7 @@ const dict: Dictionary = {
   '"{v}" konuşması ve bütün mesajları kalıcı olarak silinir.': 'Разговор «{v}» и все его сообщения будут удалены без возможности восстановления.',
   '(eşik %{n})': '(порог {n}%)',
   '{ad}, hangi hesapla devam etmek istersiniz?': '{ad}, с каким аккаунтом вы хотите продолжить?',
-  '{alinan} / {olasi} puan · geçme eşiği %{esik}': '{alinan} / {olasi} баллов · порог прохождения {esik}%',
+  '{alinan} / {olasi} puan · geçme eşiği %{esik}': 'Баллы: {alinan} / {olasi} · порог прохождения {esik}%',
   '{answered} / {total} soru yanıtlandı': 'Отвечено вопросов: {answered} / {total}',
   '{BRAND} ana sayfa': 'Главная {BRAND}',
   '{column} grafiği': 'График {column}',
