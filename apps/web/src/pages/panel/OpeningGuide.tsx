@@ -2,6 +2,7 @@ import { Alert, Box, Button, Divider, LinearProgress, Stack, Typography } from '
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
+import { openingOrigin, type OpeningOrigin } from './OpeningReturn';
 import type { MyAccess, OnboardingState } from '../../api/types';
 import { t } from '../../i18n';
 import { AI_PATH } from '../../lib/ai';
@@ -9,7 +10,6 @@ import { moduleOn } from '../../lib/modules';
 import { can, isOwner } from '../../lib/permissions';
 import { POS_PATHS } from '../../lib/posPanel';
 import { useSession } from '../../lib/session';
-import { openingOrigin, type OpeningOrigin } from './OpeningReturn';
 
 type Check = {
   key: string;
