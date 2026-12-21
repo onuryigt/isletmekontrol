@@ -3,7 +3,8 @@
  *
  * Kimlik oturumla değil, kişiye özel bağlantı jetonuyla (Bearer ikm_...)
  * doğrulanır. Her çağrıda kişinin güncel yetkisi yüklenir; jeton kendi
- * başına yetki taşımaz. Yalnızca okuma araçları vardır, kredi harcanmaz.
+ * başına yetki taşımaz. Okuma araçları her zaman; yazma araçları yalnız
+ * bağlantıda yazma açıksa ve kişinin izni yetiyorsa görünür. Kredi harcanmaz.
  */
 import { Body, Controller, Delete, Get, HttpStatus, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -18,7 +19,10 @@ import { loadAiSettings } from './ai.service';
 import { CATEGORY_LABEL } from './catalog';
 import { AiConnectionsService } from './connections.service';
 import { handleMcp, McpContext, McpToolOutput } from './mcp';
+import { resourceMetadataUrl } from './oauth.controller';
 import { AiToolsService, ToolResult } from './tools';
+import { AiWriteActionsService } from './write-actions.service';
+import { WRITE_TOOL_NAMES } from './write-tools';
 
 export function mcpRatePerMinute(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.AI_MCP_RATE_PER_MINUTE);
@@ -29,6 +33,18 @@ export const MCP_INSTRUCTIONS =
   'İşletme Kontrol paneline bağlanan kişinin yetkisiyle işletme verisini okuyan araçlar. ' +
   'Bütün araçlar salt okunurdur; kayıt oluşturamaz, değiştiremez, silemez. ' +
   'Yanıtları Türkçe ver; veride olmayanı uydurma ve kişiler hakkında tahminde bulunma.';
+
+export const MCP_WRITE_INSTRUCTIONS =
+  'İşletme Kontrol paneline bağlanan kişinin yetkisiyle çalışan araçlar. Okuma araçlarına ek olarak bu bağlantıda yazma açık: ' +
+  'fatura ve tahsilatı yalnız TASLAK olarak, vardiyayı taslak plana yazabilirsin; cari kart açma ve güncelleme ise panelde onaylanana kadar öneri olarak bekler. ' +
+  'Hiçbir şeyi silemez, onaylayamaz ya da kesinleştiremezsin. Yazmadan önce kişiye ne yazacağını özetle ve onayını al; kimlikleri kayit_ara ile bul, tahmin etme. ' +
+  'Yanıtları Türkçe ver; veride olmayanı uydurma ve kişiler hakkında tahminde bulunma.';
+
+/** Bağlantı başına yazma araçları sınırı (dakikada). */
+export function mcpWritePerMinute(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.AI_MCP_WRITE_PER_MINUTE);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 10;
+}
 
 function bearer(req: Request): string | null {
   const h = req.headers.authorization;
@@ -54,11 +70,16 @@ export class McpController {
     private readonly accessService: AccessService,
     private readonly connections: AiConnectionsService,
     private readonly tools: AiToolsService,
+    private readonly writes: AiWriteActionsService,
     @Inject(RATE_LIMITER) private readonly limiter: RateLimiter,
   ) {}
 
-  private deny(res: Response, status: number, code: string, message: string) {
-    if (status === HttpStatus.UNAUTHORIZED) res.setHeader('WWW-Authenticate', 'Bearer realm="isletmekontrol", error="invalid_token"');
+  private deny(res: Response, status: number, code: string, message: string, req?: Request) {
+    if (status === HttpStatus.UNAUTHORIZED) {
+      // Bağlayıcılar onay ekranını bu üst veriden bulur (RFC 9728).
+      const meta = req ? `, resource_metadata="${resourceMetadataUrl(req)}"` : '';
+      res.setHeader('WWW-Authenticate', `Bearer realm="isletmekontrol", error="invalid_token"${meta}`);
+    }
     res.status(status).json({ statusCode: status, code, message });
   }
 
@@ -78,9 +99,9 @@ export class McpController {
   async post(@Req() req: Request, @Res() res: Response, @Body() body: unknown) {
     const started = Date.now();
     const conn = await this.connections.resolve(bearer(req));
-    if (!conn) return this.deny(res, 401, 'AI_CONNECTION_INVALID', 'Geçersiz ya da iptal edilmiş bağlantı jetonu.');
+    if (!conn) return this.deny(res, 401, 'AI_CONNECTION_INVALID', 'Geçersiz ya da iptal edilmiş bağlantı jetonu.', req);
     const now = this.connections.now();
-    if (new Date(conn.expires_at) <= now) return this.deny(res, 401, 'AI_CONNECTION_EXPIRED', 'Bağlantı jetonunun süresi doldu. Panelden yeni bir bağlantı oluşturun.');
+    if (new Date(conn.expires_at) <= now) return this.deny(res, 401, 'AI_CONNECTION_EXPIRED', 'Bağlantı jetonunun süresi doldu. Panelden yeni bir bağlantı oluşturun.', req);
     const rate = mcpRatePerMinute();
     const hit = this.limiter.hit(`mcp:${conn.connection_id}`, rate, 60_000);
     if (!hit.allowed) {
@@ -89,7 +110,7 @@ export class McpController {
     }
     const loaded = await this.accessService.load(conn.user_id, conn.account_id);
     if (!loaded.ok || loaded.access.membershipId !== conn.membership_id) {
-      return this.deny(res, 401, 'AI_CONNECTION_INVALID', 'Bu bağlantının sahibi artık hesapta değil.');
+      return this.deny(res, 401, 'AI_CONNECTION_INVALID', 'Bu bağlantının sahibi artık hesapta değil.', req);
     }
     const access: Access = loaded.access;
     if (loaded.accountStatus === 'SUSPENDED') return this.deny(res, 403, 'ACCOUNT_SUSPENDED', 'Hesap askıya alınmış.');
@@ -100,18 +121,30 @@ export class McpController {
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.connectionsEnabled) return this.deny(res, 403, 'AI_FEATURE_OFF', 'Dış asistan bağlantıları yapay zekâ ayarlarında kapalı.');
 
-    const categories = await this.connections.categoriesOf(conn.account_id, conn.connection_id);
-    const available = this.tools.available(access, categories);
+    const info = await this.connections.infoOf(conn.account_id, conn.connection_id);
+    const available = this.tools.available(access, info.categories);
+    const writeTools = info.writeEnabled ? this.writes.toolsFor(access) : [];
     const ctx: McpContext = {
       serverVersion: process.env.APP_RELEASE || '1.0.0',
-      instructions: MCP_INSTRUCTIONS,
-      listTools: () =>
-        available.map((t) => ({
+      instructions: writeTools.length ? MCP_WRITE_INSTRUCTIONS : MCP_INSTRUCTIONS,
+      listTools: () => [
+        ...available.map((t) => ({
           name: t.key,
           title: t.question,
           description: `${t.description} (Grup: ${CATEGORY_LABEL[t.category]}. Salt okunur.)`,
         })),
-      callTool: async (name): Promise<McpToolOutput> => {
+        ...writeTools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, readOnly: t.kind === null })),
+      ],
+      callTool: async (name, args): Promise<McpToolOutput> => {
+        if (WRITE_TOOL_NAMES.has(name)) {
+          const wl = this.limiter.hit(`mcp-write:${conn.connection_id}`, mcpWritePerMinute(), 60_000);
+          if (!wl.allowed) return { text: `Bu bağlantıyla dakikada en çok ${mcpWritePerMinute()} yazma yapılabilir. ${wl.retryAfterSec} saniye sonra yeniden deneyin.`, structured: { tool: name, error: 'RATE_LIMITED' }, isError: true };
+          try {
+            return await this.writes.runTool(access, { id: conn.connection_id, name: info.name }, name, args);
+          } catch {
+            return { text: 'Yazma sırasında beklenmeyen bir hata oluştu; hiçbir şey kesinleşmedi.', structured: { tool: name, error: true }, isError: true };
+          }
+        }
         try {
           const r = await this.tools.run(name, access, this.connections.now());
           return {

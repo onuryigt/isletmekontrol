@@ -1,0 +1,473 @@
+/**
+ * Yapay zekâ yazma işlemleri (ai2): dış asistanın taslak yazmaları ve onay
+ * bekleyen önerileri; panelde onay, ret, geri alma ve günlük.
+ *
+ *  - Yazma, bağlantı sahibinin GÜNCEL yetkisiyle ilgili servis üzerinden
+ *    yapılır (şube kapsamı, modül ve iş kuralları orada denetlenir).
+ *  - Fatura, tahsilat ve vardiya yalnız taslak olarak yazılır. Cari kart açma
+ *    ve güncelleme öneridir; panelde, ilgili izni olan bir kişi onaylayınca
+ *    uygulanır. Bağlantının sahibi de onaylayabilir: onay adımı yapay zekâ ile
+ *    kayıt arasındaki insan denetimidir (küçük işletmede ikinci kişi şartı
+ *    özelliği kullanılamaz kılar). Onaylayan ayrıca denetim kaydına geçer.
+ *  - Her yazma ai_write_actions'a ve denetim kaydına düşer. Denetim kaydına
+ *    tutar, ad, telefon gibi veriler yazılmaz.
+ */
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { InvoicesService } from '../finance/invoices.service';
+import { PartiesService } from '../finance/parties.service';
+import { CsvColumn } from '../reports/csv';
+import { exportFile, ExportFile } from '../stock/stock-products.service';
+import { ShiftDraftsService } from '../workforce/shift-drafts.service';
+import {
+  canUseWriteTool,
+  INVOICE_PERMS,
+  PARTY_EDITABLE,
+  PARTY_PERMS,
+  parseWrite,
+  SHIFT_PERMS,
+  WRITE_KIND_LABEL,
+  WRITE_STATUS_LABEL,
+  WRITE_TOOLS,
+  WriteInputError,
+  WriteKind,
+  WriteStatus,
+  writeTool,
+  WriteToolDef,
+} from './write-tools';
+
+export interface WriteToolOutput {
+  text: string;
+  structured: Record<string, unknown>;
+  isError: boolean;
+}
+
+export interface WriteListQuery {
+  all?: string;
+  status?: string;
+  connectionId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+type ActionRow = Prisma.AiWriteActionGetPayload<object>;
+
+const ENTITY: Record<WriteKind, string> = {
+  INVOICE_DRAFT: 'INVOICE',
+  COLLECTION_DRAFT: 'INVOICE',
+  PARTY_CREATE: 'LEDGER_PARTY',
+  PARTY_UPDATE: 'LEDGER_PARTY',
+  SHIFT_DRAFT: 'SHIFT_DRAFT',
+};
+
+/** Panelde nereye gidilir. */
+export function entityPath(kind: string, id: string | null): string | null {
+  if (!id) return null;
+  if (kind === 'INVOICE_DRAFT' || kind === 'COLLECTION_DRAFT') return `/panel/finans/faturalar/${id}/duzenle`;
+  if (kind === 'PARTY_CREATE' || kind === 'PARTY_UPDATE') return `/panel/finans/cariler/${id}`;
+  if (kind === 'SHIFT_DRAFT') return '/panel/vardiya';
+  return null;
+}
+
+const errText = (e: unknown): string => {
+  if (e instanceof WriteInputError) return e.message;
+  const r = (e as { getResponse?: () => unknown })?.getResponse?.();
+  if (r && typeof r === 'object') {
+    const m = (r as { message?: unknown }).message;
+    if (typeof m === 'string') return m;
+    if (Array.isArray(m) && typeof m[0] === 'string') return m.slice(0, 3).join(' ');
+  }
+  if (typeof r === 'string') return r;
+  return 'İşlem yapılamadı.';
+};
+
+const isHttp = (e: unknown) => typeof (e as { getStatus?: unknown })?.getStatus === 'function' || e instanceof WriteInputError;
+
+@Injectable()
+export class AiWriteActionsService {
+  now: () => Date = () => new Date();
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly invoices: InvoicesService,
+    private readonly parties: PartiesService,
+    private readonly shiftDrafts: ShiftDraftsService,
+  ) {}
+
+  /** Bağlantıda görünecek yazma araçları (yazma açıksa). */
+  toolsFor(access: Access): WriteToolDef[] {
+    return WRITE_TOOLS.filter((t) => canUseWriteTool(t, (p) => access.has(p)));
+  }
+
+  // -------------------------------------------------------------------------
+  // MCP: araç çağrısı
+  // -------------------------------------------------------------------------
+
+  async runTool(access: Access, conn: { id: string; name: string }, name: string, args: unknown): Promise<WriteToolOutput> {
+    const t = writeTool(name);
+    if (!t || !canUseWriteTool(t, (p) => access.has(p))) return { text: 'Bu aracı kullanma yetkiniz yok.', structured: { tool: name, error: 'FORBIDDEN' }, isError: true };
+    if (t.kind === null) {
+      try {
+        return await this.lookup(access, args);
+      } catch (e) {
+        if (!isHttp(e)) throw e;
+        return { text: errText(e), structured: { tool: name, error: 'INVALID_INPUT' }, isError: true };
+      }
+    }
+    let parsed;
+    try {
+      parsed = await parseWrite(t, args);
+    } catch (e) {
+      if (!isHttp(e)) throw e;
+      return { text: errText(e), structured: { tool: name, error: 'INVALID_INPUT' }, isError: true };
+    }
+
+    if (t.needsApproval) {
+      let before: Record<string, unknown> | null = null;
+      if (parsed.kind === 'PARTY_UPDATE') {
+        try {
+          before = await this.partySnapshot(access, parsed.targetId!);
+        } catch (e) {
+          if (!isHttp(e)) throw e;
+          return { text: errText(e), structured: { tool: name, error: 'NOT_FOUND' }, isError: true };
+        }
+      }
+      const row = await this.db.run(access, async (tx) => {
+        const r = await tx.aiWriteAction.create({
+          data: {
+            accountId: access.accountId,
+            connectionId: conn.id,
+            membershipId: access.membershipId,
+            source: 'MCP',
+            tool: name,
+            kind: parsed.kind,
+            status: 'PENDING',
+            summary: parsed.summary,
+            payload: parsed.payload as Prisma.InputJsonValue,
+            before: before ? (before as Prisma.InputJsonValue) : Prisma.JsonNull,
+            entityType: ENTITY[parsed.kind],
+            entityId: parsed.targetId ?? null,
+            createdAt: this.now(),
+          },
+        });
+        await audit(tx, access, { action: 'ai.write_proposed', entityType: 'AI_WRITE_ACTION', entityId: r.id, meta: { connection: conn.name, tool: name, kind: parsed.kind } });
+        return r;
+      });
+      return {
+        text: `${WRITE_KIND_LABEL[parsed.kind]} önerisi kaydedildi; panelde onaylanınca uygulanacak. Öneri no: ${row.id}`,
+        structured: { tool: name, actionId: row.id, status: 'PENDING' },
+        isError: false,
+      };
+    }
+
+    try {
+      const { entityId, warnings } = await this.apply(access, parsed.kind, parsed.payload, parsed.targetId);
+      const row = await this.record(access, conn, name, parsed.kind, parsed.summary, parsed.payload, 'APPLIED', entityId, null);
+      const warn = warnings.length ? ` Uyarılar: ${warnings.join(' ')}` : '';
+      return {
+        text: `${WRITE_KIND_LABEL[parsed.kind]} yazıldı (kesinleşmedi; panelden kontrol edilip onaylanmalı).${warn} Kayıt no: ${entityId}`,
+        structured: { tool: name, actionId: row.id, status: 'APPLIED', entityId, warnings, path: entityPath(parsed.kind, entityId) },
+        isError: false,
+      };
+    } catch (e) {
+      if (!isHttp(e)) throw e;
+      const message = errText(e);
+      await this.record(access, conn, name, parsed.kind, parsed.summary, parsed.payload, 'FAILED', null, message);
+      return { text: `Yazılamadı: ${message}`, structured: { tool: name, status: 'FAILED', error: message }, isError: true };
+    }
+  }
+
+  private async record(access: Access, conn: { id: string; name: string } | null, tool: string, kind: WriteKind, summary: string, payload: Record<string, unknown>, status: WriteStatus, entityId: string | null, error: string | null) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.aiWriteAction.create({
+        data: {
+          accountId: access.accountId,
+          connectionId: conn?.id ?? null,
+          membershipId: access.membershipId,
+          source: conn ? 'MCP' : 'ASSISTANT',
+          tool,
+          kind,
+          status,
+          summary,
+          payload: payload as Prisma.InputJsonValue,
+          entityType: ENTITY[kind],
+          entityId,
+          error: error?.slice(0, 300) ?? null,
+          createdAt: this.now(),
+        },
+      });
+      if (status === 'APPLIED') {
+        await audit(tx, access, { action: 'ai.write_applied', entityType: 'AI_WRITE_ACTION', entityId: r.id, meta: { connection: conn?.name ?? null, tool, kind, target: entityId } });
+      }
+      return r;
+    });
+  }
+
+  /** Taslağı ilgili servisle yazar; o servisin yetki ve kurallarıyla. */
+  private async apply(access: Access, kind: WriteKind, payload: Record<string, unknown>, targetId?: string | null): Promise<{ entityId: string; warnings: string[] }> {
+    switch (kind) {
+      case 'INVOICE_DRAFT':
+      case 'COLLECTION_DRAFT': {
+        const r = (await this.invoices.create(access, payload as never)) as unknown as { id: string };
+        return { entityId: r.id, warnings: [] };
+      }
+      case 'SHIFT_DRAFT': {
+        const r = (await this.shiftDrafts.create(access, payload as never)) as unknown as { id: string; warnings?: unknown[] };
+        const warnings = (r.warnings ?? []).map((w) => (typeof w === 'string' ? w : typeof (w as { message?: unknown })?.message === 'string' ? (w as { message: string }).message : '')).filter(Boolean);
+        return { entityId: r.id, warnings };
+      }
+      case 'PARTY_CREATE': {
+        const r = (await this.parties.create(access, payload as never)) as unknown as { id: string };
+        return { entityId: r.id, warnings: [] };
+      }
+      case 'PARTY_UPDATE': {
+        await this.parties.update(access, targetId!, payload as never);
+        return { entityId: targetId!, warnings: [] };
+      }
+    }
+  }
+
+  private async partySnapshot(access: Access, id: string): Promise<Record<string, unknown>> {
+    const d = (await this.parties.detail(access, id)) as unknown as Record<string, unknown>;
+    const src = (d.party && typeof d.party === 'object' ? d.party : d) as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const k of PARTY_EDITABLE) if (k in src) out[k] = src[k] ?? null;
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Kimlik arama (salt okunur)
+  // -------------------------------------------------------------------------
+
+  private async lookup(access: Access, raw: unknown): Promise<WriteToolOutput> {
+    const a = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+    const extra = Object.keys(a).filter((k) => k !== 'tur' && k !== 'ara');
+    if (extra.length) throw new WriteInputError(`Tanınmayan alan: ${extra.join(', ')}.`);
+    const tur = a.tur;
+    const ara = typeof a.ara === 'string' ? a.ara.trim().slice(0, 60) : '';
+    const writePerms = [...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS];
+    return this.db.run(access, async (tx) => {
+      if (tur === 'sube') {
+        const rows = await tx.branch.findMany({
+          where: { archivedAt: null, ...(ara ? { name: { contains: ara, mode: 'insensitive' } } : {}) },
+          select: { id: true, name: true, businessId: true, business: { select: { name: true } } },
+          orderBy: { name: 'asc' },
+          take: 200,
+        });
+        const items = rows.filter((b) => writePerms.some((p) => access.coversBranch(p, { id: b.id, businessId: b.businessId }))).slice(0, 20);
+        const lines = items.map((b) => `${b.name} (işletme: ${b.business.name}) — subeId: ${b.id}, isletmeId: ${b.businessId}`);
+        return { text: lines.length ? lines.join('\n') : 'Yetkinizde şube bulunamadı.', structured: { tur, items: items.map((b) => ({ subeId: b.id, sube: b.name, isletmeId: b.businessId, isletme: b.business.name })) }, isError: false };
+      }
+      if (tur === 'cari') {
+        if (!PARTY_PERMS.some((p) => access.has(p)) && !access.has('INVOICE_CREATE')) throw new WriteInputError('Cari kartları arama yetkiniz yok.');
+        const scopes = PARTY_PERMS.map((p) => access.visibleBusinessIds(p));
+        const all = scopes.includes('ALL');
+        const ids = [...new Set(scopes.flatMap((s) => (Array.isArray(s) ? s : [])))];
+        const rows = await tx.ledgerParty.findMany({
+          where: {
+            archivedAt: null,
+            ...(all ? {} : { businessId: { in: ids } }),
+            ...(ara ? { OR: [{ name: { contains: ara, mode: 'insensitive' } }, { taxId: ara }] } : {}),
+          },
+          select: { id: true, name: true, businessId: true, isSupplier: true, isCustomer: true, taxId: true },
+          orderBy: { name: 'asc' },
+          take: 20,
+        });
+        const role = (r: { isSupplier: boolean; isCustomer: boolean }) => [r.isSupplier ? 'tedarikçi' : null, r.isCustomer ? 'müşteri' : null].filter(Boolean).join(', ');
+        const mask = (t: string | null) => (t ? `…${t.slice(-4)}` : '');
+        return {
+          text: rows.length ? rows.map((r) => `${r.name} (${role(r)}${r.taxId ? `, VKN ${mask(r.taxId)}` : ''}) — cariId: ${r.id}`).join('\n') : 'Eşleşen cari kart yok.',
+          structured: { tur, items: rows.map((r) => ({ cariId: r.id, ad: r.name, isletmeId: r.businessId, rol: role(r), vkn: mask(r.taxId) })) },
+          isError: false,
+        };
+      }
+      if (tur === 'personel') {
+        if (!access.has('SHIFT_MANAGE')) throw new WriteInputError('Personel arama yetkiniz yok.');
+        const rows = await tx.membership.findMany({
+          where: { status: 'ACTIVE', ...(ara ? { user: { fullName: { contains: ara, mode: 'insensitive' } } } : {}) },
+          select: { id: true, user: { select: { fullName: true } } },
+          orderBy: { user: { fullName: 'asc' } },
+          take: 20,
+        });
+        return {
+          text: rows.length ? rows.map((r) => `${r.user.fullName} — personelId: ${r.id}`).join('\n') : 'Eşleşen personel yok.',
+          structured: { tur, items: rows.map((r) => ({ personelId: r.id, ad: r.user.fullName })) },
+          isError: false,
+        };
+      }
+      throw new WriteInputError('"tur" sube, cari ya da personel olmalı.');
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Panel
+  // -------------------------------------------------------------------------
+
+  private scopeWhere(access: Access, all: boolean): Prisma.AiWriteActionWhereInput {
+    if (all) {
+      if (!access.has('AI_MANAGE')) throw new ForbiddenException('Hesaptaki bütün yazma işlemlerini görmek için yapay zekâ yönetimi yetkisi gerekir.');
+      return {};
+    }
+    return { membershipId: access.membershipId };
+  }
+
+  private async view(tx: Tx, rows: ActionRow[]) {
+    const connIds = [...new Set(rows.map((r) => r.connectionId).filter((x): x is string => !!x))];
+    const memberIds = [...new Set(rows.flatMap((r) => [r.membershipId, r.decidedById, r.undoneById]).filter((x): x is string => !!x))];
+    const conns = connIds.length ? await tx.aiConnection.findMany({ where: { id: { in: connIds } }, select: { id: true, name: true } }) : [];
+    const people = memberIds.length ? await tx.membership.findMany({ where: { id: { in: memberIds } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
+    const cn = new Map(conns.map((c) => [c.id, c.name]));
+    const pn = new Map(people.map((p) => [p.id, p.user.fullName]));
+    return rows.map((r) => ({
+      id: r.id,
+      source: r.source,
+      connectionId: r.connectionId,
+      connectionName: r.connectionId ? (cn.get(r.connectionId) ?? '') : 'Panel asistanı',
+      personName: pn.get(r.membershipId) ?? 'Ayrılan kişi',
+      membershipId: r.membershipId,
+      tool: r.tool,
+      kind: r.kind,
+      kindLabel: WRITE_KIND_LABEL[r.kind as WriteKind] ?? r.kind,
+      status: r.status,
+      statusLabel: WRITE_STATUS_LABEL[r.status as WriteStatus] ?? r.status,
+      summary: r.summary,
+      payload: r.payload,
+      before: r.before,
+      entityId: r.entityId,
+      path: r.status === 'APPLIED' ? entityPath(r.kind, r.entityId) : null,
+      error: r.error,
+      decidedBy: r.decidedById ? (pn.get(r.decidedById) ?? '') : null,
+      decidedAt: r.decidedAt,
+      undoneBy: r.undoneById ? (pn.get(r.undoneById) ?? '') : null,
+      undoneAt: r.undoneAt,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  private where(access: Access, q: WriteListQuery): Prisma.AiWriteActionWhereInput {
+    return {
+      ...this.scopeWhere(access, q.all === 'true'),
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.connectionId ? { connectionId: q.connectionId } : {}),
+    };
+  }
+
+  async list(access: Access, q: WriteListQuery) {
+    const page = Math.max(1, q.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, q.pageSize ?? 20));
+    return this.db.run(access, async (tx) => {
+      const where = this.where(access, q);
+      const [rows, total, pending] = await Promise.all([
+        tx.aiWriteAction.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+        tx.aiWriteAction.count({ where }),
+        tx.aiWriteAction.count({ where: { ...this.scopeWhere(access, q.all === 'true'), status: 'PENDING' } }),
+      ]);
+      return { items: await this.view(tx, rows), total, page, pageSize, pending, canManage: access.has('AI_MANAGE') };
+    });
+  }
+
+  async export(access: Access, q: WriteListQuery & { format?: 'csv' | 'xlsx' }): Promise<ExportFile> {
+    const items = await this.db.run(access, async (tx) => this.view(tx, await tx.aiWriteAction.findMany({ where: this.where(access, q), orderBy: { createdAt: 'desc' }, take: 5000 })));
+    type V = (typeof items)[number];
+    const columns: CsvColumn<V>[] = [
+      { header: 'Tarih', value: (r) => r.createdAt.toISOString() },
+      { header: 'Kaynak', value: (r) => r.connectionName },
+      { header: 'Kişi', value: (r) => r.personName },
+      { header: 'İşlem', value: (r) => r.kindLabel },
+      { header: 'Durum', value: (r) => r.statusLabel },
+      { header: 'Özet', value: (r) => r.summary },
+      { header: 'Karar veren', value: (r) => r.decidedBy ?? r.undoneBy ?? '' },
+      { header: 'Hata', value: (r) => r.error ?? '' },
+    ];
+    return exportFile('yapay-zeka-yazma-islemleri', 'Yazma işlemleri', q.format, columns, items);
+  }
+
+  private async load(access: Access, id: string): Promise<ActionRow> {
+    const r = await this.db.run(access, (tx) => tx.aiWriteAction.findUnique({ where: { id } }));
+    if (!r) throw new NotFoundException('Yazma işlemi bulunamadı.');
+    if (r.membershipId !== access.membershipId && !access.has('AI_MANAGE')) throw new NotFoundException('Yazma işlemi bulunamadı.');
+    return r;
+  }
+
+  /** Durumu yalnız beklenen durumdaysa değiştirir (yarış koşuluna karşı). */
+  private async transition(access: Access, id: string, from: WriteStatus, data: Prisma.AiWriteActionUncheckedUpdateManyInput) {
+    const { count } = await this.db.run(access, (tx) => tx.aiWriteAction.updateMany({ where: { id, status: from }, data }));
+    if (!count) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_STATE', message: 'İşlemin durumu bu arada değişti; listeyi yenileyin.' });
+  }
+
+  async approve(access: Access, id: string) {
+    const r = await this.load(access, id);
+    if (r.status !== 'PENDING') throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_STATE', message: 'Yalnız onay bekleyen öneri onaylanabilir.' });
+    const now = this.now();
+    // Önce sahiplenilir: aynı öneri iki kez uygulanmaz.
+    await this.transition(access, id, 'PENDING', { status: 'APPLIED', decidedById: access.membershipId, decidedAt: now });
+    let entityId: string;
+    let before = r.before as Record<string, unknown> | null;
+    try {
+      if (r.kind === 'PARTY_UPDATE' && r.entityId) before = await this.partySnapshot(access, r.entityId);
+      ({ entityId } = await this.apply(access, r.kind as WriteKind, r.payload as Record<string, unknown>, r.entityId));
+    } catch (e) {
+      await this.db.run(access, (tx) => tx.aiWriteAction.update({ where: { id }, data: { status: 'PENDING', decidedById: null, decidedAt: null } }));
+      throw e;
+    }
+    await this.db.run(access, async (tx) => {
+      await tx.aiWriteAction.update({ where: { id }, data: { entityId, before: before ? (before as Prisma.InputJsonValue) : Prisma.JsonNull } });
+      await audit(tx, access, { action: 'ai.write_approved', entityType: 'AI_WRITE_ACTION', entityId: id, meta: { kind: r.kind, target: entityId, proposer: r.membershipId, ownProposal: r.membershipId === access.membershipId } });
+    });
+    return { ok: true, entityId, path: entityPath(r.kind, entityId) };
+  }
+
+  async reject(access: Access, id: string, reason?: string) {
+    const r = await this.load(access, id);
+    if (r.status !== 'PENDING') throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_STATE', message: 'Yalnız onay bekleyen öneri reddedilebilir.' });
+    await this.transition(access, id, 'PENDING', { status: 'REJECTED', decidedById: access.membershipId, decidedAt: this.now(), error: reason?.slice(0, 300) || null });
+    await this.db.run(access, (tx) => audit(tx, access, { action: 'ai.write_rejected', entityType: 'AI_WRITE_ACTION', entityId: id, meta: { kind: r.kind } }));
+    return { ok: true };
+  }
+
+  async undo(access: Access, id: string) {
+    const r = await this.load(access, id);
+    if (r.status !== 'APPLIED' || !r.entityId) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_STATE', message: 'Yalnız yazılmış bir işlem geri alınabilir.' });
+    const kind = r.kind as WriteKind;
+    const target = r.entityId;
+    if (kind === 'INVOICE_DRAFT' || kind === 'COLLECTION_DRAFT') {
+      const inv = await this.db.run(access, (tx) => tx.ledgerInvoice.findUnique({ where: { id: target }, select: { status: true, deletedAt: true } }));
+      if (!inv || inv.deletedAt) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_GONE', message: 'Belge zaten silinmiş.' });
+      if (inv.status !== 'DRAFT') throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Belge artık taslak değil (onaya gönderilmiş ya da onaylanmış). Geri almak için belgeyi kendi ekranından yönetin.' });
+      await this.invoices.remove(access, target);
+    } else if (kind === 'SHIFT_DRAFT') {
+      const d = await this.db.run(access, (tx) => tx.shiftDraft.findUnique({ where: { id: target }, select: { id: true } }));
+      if (!d) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Vardiya taslağı artık yok: plan onaylanmış ya da taslak silinmiş.' });
+      await this.shiftDrafts.remove(access, target);
+    } else if (kind === 'PARTY_CREATE') {
+      await this.parties.setArchived(access, target, true);
+    } else if (kind === 'PARTY_UPDATE') {
+      const before = r.before as Record<string, unknown> | null;
+      if (!before || !Object.keys(before).length) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Önceki değerler kayıtlı değil; geri alınamaz.' });
+      const changed = Object.keys(r.payload as Record<string, unknown>);
+      const restore: Record<string, unknown> = {};
+      for (const k of changed) if (k in before) restore[k] = before[k];
+      await this.parties.update(access, target, restore as never);
+    }
+    await this.transition(access, id, 'APPLIED', { status: 'UNDONE', undoneById: access.membershipId, undoneAt: this.now() });
+    await this.db.run(access, (tx) => audit(tx, access, { action: 'ai.write_undone', entityType: 'AI_WRITE_ACTION', entityId: id, meta: { kind, target } }));
+    return { ok: true };
+  }
+
+  /** Bağlantıda yazma iznini açar/kapatır (sahibi ya da yapay zekâ yöneticisi). */
+  async setWrite(access: Access, connectionId: string, enabled: boolean) {
+    return this.db.run(access, async (tx) => {
+      const c = await tx.aiConnection.findUnique({ where: { id: connectionId } });
+      if (!c || (c.membershipId !== access.membershipId && !access.has('AI_MANAGE'))) throw new NotFoundException('Bağlantı bulunamadı.');
+      if (enabled && (c.revokedAt || c.expiresAt <= this.now())) throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_INACTIVE', message: 'Etkin olmayan bağlantıda yazma açılamaz.' });
+      if (c.writeEnabled === enabled) return { ok: true, writeEnabled: enabled };
+      await tx.aiConnection.update({ where: { id: connectionId }, data: { writeEnabled: enabled } });
+      await audit(tx, access, { action: 'ai.connection_write_toggled', entityType: 'AI_CONNECTION', entityId: connectionId, meta: { name: c.name, enabled, byManager: c.membershipId !== access.membershipId } });
+      return { ok: true, writeEnabled: enabled };
+    });
+  }
+}

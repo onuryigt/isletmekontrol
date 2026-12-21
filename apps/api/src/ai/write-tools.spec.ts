@@ -1,0 +1,70 @@
+import 'reflect-metadata';
+
+import { canUseWriteTool, parseWrite, toKurus, WRITE_TOOLS, WriteInputError, writeTool } from './write-tools';
+
+const B = '11111111-1111-4111-8111-111111111111';
+const P = '22222222-2222-4222-8222-222222222222';
+const M = '33333333-3333-4333-8333-333333333333';
+const tool = (n: string) => writeTool(n)!;
+
+describe('yazma araçları', () => {
+  it('her yazma aracı girdi şeması taşır; kayıt yazan hiçbir araç kesinleştirmez', () => {
+    for (const t of WRITE_TOOLS) {
+      expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
+      expect(t.description).not.toMatch(/onaylar\b|kesinleştirir|siler/);
+    }
+    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner']);
+  });
+
+  it('izin denetimi: yalnız izni olan araç görünür', () => {
+    const has = (ps: string[]) => (p: string) => ps.includes(p);
+    expect(canUseWriteTool(tool('fatura_taslagi_yaz'), has(['FINANCE_MANAGE']))).toBe(false);
+    expect(canUseWriteTool(tool('fatura_taslagi_yaz'), has(['INVOICE_CREATE']))).toBe(true);
+    expect(canUseWriteTool(tool('cari_kart_oner'), has(['FINANCE_MANAGE']))).toBe(true);
+    expect(canUseWriteTool(tool('vardiya_taslagi_yaz'), has(['INVOICE_CREATE']))).toBe(false);
+  });
+
+  it('TL kuruşa çevrilir; üç ondalık ve eksi reddedilir', () => {
+    expect(toKurus(12.5, 'x')).toBe(1250);
+    expect(toKurus(0.1 + 0.2, 'x')).toBe(30);
+    expect(() => toKurus(1.234, 'x')).toThrow(WriteInputError);
+    expect(() => toKurus(-1, 'x')).toThrow(WriteInputError);
+  });
+
+  it('fatura taslağı: servis gövdesine çevrilir, özet kişisel veri taşımaz', async () => {
+    const out = await parseWrite(tool('fatura_taslagi_yaz'), {
+      tur: 'alis',
+      subeId: B,
+      cariId: P,
+      belgeNo: 'A-1',
+      belgeTarihi: '2027-03-01',
+      satirlar: [{ urun: 'Domates', miktar: 2, birim: 'kg', birimFiyat: 12.5, kdvOrani: 1 }],
+    });
+    expect(out.kind).toBe('INVOICE_DRAFT');
+    expect(out.payload).toMatchObject({ branchId: B, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: P, documentNo: 'A-1', lines: [{ productName: 'Domates', quantity: 2, unitPrice: 1250, vatRate: 1 }] });
+    expect(out.summary).toContain('1 satır');
+    expect(out.summary).not.toContain('Domates');
+  });
+
+  it('tanınmayan alan, eksik alan ve yanlış tür reddedilir', async () => {
+    await expect(parseWrite(tool('fatura_taslagi_yaz'), { tur: 'alis', subeId: B, belgeNo: 'x', belgeTarihi: '2027-03-01', satirlar: [], durum: 'APPROVED' })).rejects.toThrow('Tanınmayan alan: durum');
+    await expect(parseWrite(tool('fatura_taslagi_yaz'), { tur: 'iade', subeId: B, belgeNo: 'x', belgeTarihi: '2027-03-01', satirlar: [{}] })).rejects.toThrow('"tur"');
+    await expect(parseWrite(tool('tahsilat_taslagi_yaz'), { subeId: B, cariId: P, tutar: 0, tarih: '2027-03-01', odemeYontemi: 'nakit' })).rejects.toThrow(WriteInputError);
+    await expect(parseWrite(tool('tahsilat_taslagi_yaz'), [1, 2])).rejects.toThrow('nesne');
+    await expect(parseWrite(tool('vardiya_taslagi_yaz'), { subeId: 'sube-1', personelId: M, baslangic: 'a', bitis: 'b' })).rejects.toThrow('Girdi geçersiz');
+  });
+
+  it('tahsilat: kuruş ve ödeme yöntemi eşlenir', async () => {
+    const out = await parseWrite(tool('tahsilat_taslagi_yaz'), { subeId: B, cariId: P, tutar: 150, tarih: '2027-03-01', odemeYontemi: 'havale' });
+    expect(out.payload).toMatchObject({ kind: 'COLLECTION', partyType: 'CUSTOMER', amount: 15000, paymentMethod: 'BANK_TRANSFER' });
+  });
+
+  it('cari önerisi ve güncelleme önerisi', async () => {
+    const c = await parseWrite(tool('cari_kart_oner'), { isletmeId: B, ad: 'Hal Sebze', isSupplier: true });
+    expect(c).toMatchObject({ kind: 'PARTY_CREATE', payload: { businessId: B, name: 'Hal Sebze', isSupplier: true } });
+    expect(c.summary).not.toContain('Hal Sebze');
+    const u = await parseWrite(tool('cari_kart_guncelleme_oner'), { cariId: P, paymentTermDays: 30 });
+    expect(u).toMatchObject({ kind: 'PARTY_UPDATE', targetId: P, payload: { paymentTermDays: 30 } });
+    await expect(parseWrite(tool('cari_kart_guncelleme_oner'), { cariId: P })).rejects.toThrow('en az bir alan');
+  });
+});

@@ -4,7 +4,8 @@
  * Elle yazıldı (SDK yok): yalnızca "Streamable HTTP" taşımasının durumsuz
  * kullanımı. Her istek tek bir JSON-RPC mesajıdır; yanıt düz JSON'dur
  * (SSE akışı açılmaz). Desteklenen yöntemler: initialize, ping, tools/list,
- * tools/call ve bildirimler. Bütün araçlar salt okunurdur.
+ * tools/call ve bildirimler. Okuma araçları argümansızdır; yazma araçları
+ * (bağlantıda yazma açıksa) girdi şeması taşır ve yalnız taslak/öneri yazar.
  */
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -22,6 +23,10 @@ export interface McpTool {
   name: string;
   title: string;
   description: string;
+  /** JSON şeması; yoksa argümansız araç. */
+  inputSchema?: Record<string, unknown>;
+  /** false: kayıt yazar (taslak ya da öneri). Varsayılan true. */
+  readOnly?: boolean;
 }
 
 export interface McpToolOutput {
@@ -34,7 +39,7 @@ export interface McpContext {
   serverVersion: string;
   instructions: string;
   listTools(): McpTool[];
-  callTool(name: string): Promise<McpToolOutput>;
+  callTool(name: string, args: Record<string, unknown>): Promise<McpToolOutput>;
 }
 
 type Id = string | number | null;
@@ -67,8 +72,8 @@ export function toolDefinition(t: McpTool) {
     name: t.name,
     title: t.title,
     description: t.description,
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: t.inputSchema ?? { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { title: t.title, readOnlyHint: t.readOnly !== false, destructiveHint: false, idempotentHint: t.readOnly !== false, openWorldHint: false },
   };
 }
 
@@ -114,7 +119,7 @@ export async function handleMcp(body: unknown, ctx: McpContext): Promise<McpOutc
       const args = params.arguments;
       if (args !== undefined && !isObj(args)) return err(id, RPC.INVALID_PARAMS, 'Araç argümanları bir nesne olmalı.', method, name);
       if (!ctx.listTools().some((t) => t.name === name)) return err(id, RPC.INVALID_PARAMS, `Bilinmeyen ya da yetkinizin dışındaki araç: ${name}`, method, name);
-      const out = await ctx.callTool(name);
+      const out = await ctx.callTool(name, (args ?? {}) as Record<string, unknown>);
       return ok(
         id,
         {
