@@ -176,8 +176,8 @@ export function HqMessagesPage() {
                     </Link>
                     <Typography variant="caption" color="text.secondary" component="div">
                       {c.categoryLabel} · {c.createdByName}
-                      {c.taskId ? t(' · göreve çevrildi') : ''}
-                      {c.supportTicketId ? t(' · destek talebi açıldı') : ''}
+                      {c.taskId ? ' · ' + t('göreve çevrildi') : ''}
+                      {c.supportTicketId ? ' · ' + t('destek talebi açıldı') : ''}
                     </Typography>
                   </TableCell>
                   <TableCell>{c.branchName}</TableCell>

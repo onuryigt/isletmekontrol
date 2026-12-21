@@ -233,7 +233,7 @@ function FromInvoiceDialog({ businessId, list, onClose }: { businessId: string; 
               <Alert severity="info" action={<Button onClick={() => setPicked(null)}>{t('Değiştir')}</Button>}>
                 {picked.productName} · {fmtMoney(picked.cost)} · {picked.invoice.documentNo}
               </Alert>
-              <TextField select label={t('Tür')} value={category} onChange={(e) => setCategory(e.target.value)} helperText={t('Faydalı ömür {v} yıl önerilir; sonra değiştirilebilir.', { v: list.categories.find((c) => c.key === category)?.years ?? 5 })}>
+              <TextField select label={t('Tür')} value={category} onChange={(e) => setCategory(e.target.value)} helperText={t('Faydalı ömür {yil} yıl önerilir; sonra değiştirilebilir.', { yil: list.categories.find((c) => c.key === category)?.years ?? 5 })}>
                 {list.categories.map((c) => (
                   <MenuItem key={c.key} value={c.key}>
                     {c.label}

@@ -85,7 +85,7 @@ export function DayRulePage() {
         title={t('İş günü kuralı değişsin mi?')}
         text={
           pending
-            ? t('{branchName} şubesinin geçmiş fişleri yeni kurala göre yeniden günlenir ({v}). Raporlardaki günlük toplamlar buna göre değişir. İstediğiniz zaman eski kurala dönebilirsiniz.', { branchName: pending.rule.branchName, v: pending.cutoffHour === null ? t('çalışma saatlerinden belirlenir') : hourLabel(pending.cutoffHour) })
+            ? t('{branchName} şubesinin geçmiş fişleri yeni kurala göre yeniden günlenir ({kural}). Raporlardaki günlük toplamlar buna göre değişir. İstediğiniz zaman eski kurala dönebilirsiniz.', { branchName: pending.rule.branchName, kural: pending.cutoffHour === null ? t('çalışma saatlerinden belirlenir') : hourLabel(pending.cutoffHour) })
             : ''
         }
         confirmLabel={t('Değiştir')}

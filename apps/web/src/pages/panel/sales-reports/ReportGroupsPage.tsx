@@ -76,7 +76,7 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
           <TextField label={t('Muhasebe grup kodu')} value={draft.accountingCode} onChange={(e) => setDraft({ ...draft, accountingCode: e.target.value })} helperText={t('İsteğe bağlı. Ör. 600.01')} slotProps={{ htmlInput: { maxLength: 40 } }} />
           <TextField label={t('Açıklama')} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Box>
-            <Typography sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>{t('Gruptaki ürünler (')}{draft.items.length})</Typography>
+            <Typography sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>{t('Gruptaki ürünler ({n})', { n: draft.items.length })}</Typography>
             {draft.items.length > 0 && (
               <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
                 {draft.items.map((i) => (

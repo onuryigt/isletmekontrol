@@ -107,7 +107,7 @@ export function TwoFactorCard() {
                           </Button>
                         }
                       >
-                        <ListItemText primary={d.label ?? t('Bilinmeyen cihaz')} secondary={t('Son kullanım {fmtDateTime} · {fmtDateTime2} tarihine kadar{v}', { fmtDateTime: fmtDateTime(d.lastUsedAt), fmtDateTime2: fmtDateTime(d.expiresAt), v: d.ip ? ` · ${d.ip}` : '' })} />
+                        <ListItemText primary={d.label ?? t('Bilinmeyen cihaz')} secondary={t('Son kullanım {kullanim} · {bitis} tarihine kadar', { kullanim: fmtDateTime(d.lastUsedAt), bitis: fmtDateTime(d.expiresAt) }) + (d.ip ? ` · ${d.ip}` : '')} />
                       </ListItem>
                     ))}
                   </List>

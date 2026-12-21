@@ -211,7 +211,7 @@ export function StaffPaymentsPage() {
               {people.map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.personName}
-                  {p.left ? t(' (ayrıldı)') : ''}
+                  {p.left ? ' ' + t('(ayrıldı)') : ''}
                 </MenuItem>
               ))}
             </TextField>
@@ -242,7 +242,7 @@ export function StaffPaymentsPage() {
             <TextField size="small" label={t('Ara')} placeholder={t('Kişi, açıklama ya da banka')} value={params.get('ara') ?? ''} onChange={(e) => patch({ ara: e.target.value || null })} slotProps={{ htmlInput: { maxLength: 80 } }} />
             {activeCount > 0 && (
               <Button size="small" onClick={() => patch({ kisi: null, tur: null, kalem: null, sekil: null, ara: null, from: null, to: null, isletme: null })}>
-                {t('Süzgeçleri temizle (')}{activeCount})
+                {t('Süzgeçleri temizle ({n})', { n: activeCount })}
               </Button>
             )}
           </>

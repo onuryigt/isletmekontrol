@@ -151,7 +151,7 @@ export function JournalTab({ businessId }: { businessId: string }) {
               <Typography variant="subtitle2">{t('Hesap özeti')}</Typography>
               <TrialTable rows={j.trial} label={t('Hesap özeti')} />
               <Typography variant="subtitle2">
-                {t('Fişler')}{j.entryCount > j.entries.length ? t(' (ilk {length}; tamamı dosyada)', { length: j.entries.length }) : ''}
+                {t('Fişler')}{j.entryCount > j.entries.length ? ' ' + t('(ilk {length}; tamamı dosyada)', { length: j.entries.length }) : ''}
               </Typography>
               <Stack spacing={1.5}>
                 {j.entries.map((e) => (

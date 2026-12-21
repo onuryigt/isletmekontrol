@@ -324,7 +324,7 @@ function SubscriptionsTab() {
                   </Stack>
                   <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                     {s.scheduleLabel} · {scopeLabel(s)} · {translate('{n} alıcı · Kuran: {kisi}', { n: s.memberIds.length + s.emails.length, kisi: s.ownerName })}
-                    {s.nextRunAt ? translate(' · Sıradaki: {fmtDateTime}', { fmtDateTime: fmtDateTime(s.nextRunAt) }) : ''}
+                    {s.nextRunAt ? ' · ' + translate('Sıradaki: {fmtDateTime}', { fmtDateTime: fmtDateTime(s.nextRunAt) }) : ''}
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
@@ -506,7 +506,7 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
                   <Typography>{o.name}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {o.email} · {o.role}
-                    {!o.canSeeSales && translate(' · satışları göremez')}
+                    {!o.canSeeSales && ' · ' + translate('satışları göremez')}
                   </Typography>
                 </Box>
               </li>

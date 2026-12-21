@@ -252,7 +252,7 @@ function StatusDialog({ b, onClose }: { b: NetworkBranch; onClose(): void }) {
   };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" component="form" onSubmit={submit}>
-      <DialogTitle>{b.branchName}{translate(': durum değiştir')}</DialogTitle>
+      <DialogTitle>{translate('{sube}: durum değiştir', { sube: b.branchName })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {save.error && <ErrorAlert error={save.error} />}
@@ -277,7 +277,7 @@ function HistoryDialog({ b, onClose }: { b: NetworkBranch; onClose(): void }) {
   const rows = useMemo(() => q.data ?? [], [q.data]);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{b.branchName}{translate(': durum geçmişi')}</DialogTitle>
+      <DialogTitle>{translate('{sube}: durum geçmişi', { sube: b.branchName })}</DialogTitle>
       <DialogContent>
         {q.isLoading ? <LinearProgress /> : q.error ? <ErrorAlert error={q.error} /> : !rows.length ? (
           <Typography color="text.secondary">{translate('Henüz durum değişikliği yok.')}</Typography>

@@ -71,7 +71,7 @@ function Franchise() {
       await cache.invalidateQueries({ queryKey, refetchType: 'none' });
       await cache.invalidateQueries({ queryKey: ['franchise-requests', accountId] });
       cache.setQueryData([...queryKey, branchId], next);
-      setNotice(item.label + t(' için kural güncellendi. Karar önizlemesi güncellendi.'));
+      setNotice(t('{ad} için kural güncellendi. Karar önizlemesi güncellendi.', { ad: item.label }));
       edit(undefined);
     },
   });
@@ -139,7 +139,7 @@ function Franchise() {
               </Box>
               <Stack spacing={0.5}>
                 <Button variant="outlined" disabled={!writable || result.isFetching}
-                  aria-label={item.label + t(' kuralını düzenle')}
+                  aria-label={t('{ad} kuralını düzenle', { ad: item.label })}
                   onClick={() => { setNotice(''); save.reset(); edit({ item, rule: active }); }}>
                   {branchId && !custom ? t('Şubeye özel kural') : t('Kuralı düzenle')}
                 </Button>

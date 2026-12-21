@@ -170,7 +170,7 @@ export function StatementTab() {
                 <Alert severity={s.ack.status === 'CONFIRMED' ? 'success' : 'warning'}>
                   {s.ack.status === 'CONFIRMED' ? t('Onaylandı') : t('İtiraz edildi')} · {s.ack.userName} · {fmtDateTime(s.ack.at)} · {t('yanıttaki bakiye {tutar}', { tutar: fmtMoney(s.ack.closingBalance) })}
                   {s.ack.note ? ` · “${s.ack.note}”` : ''}
-                  {s.ack.changed && t(' · Yanıttan sonra bakiye değişti; yeniden yanıt isteyin.')}
+                  {s.ack.changed && ' · ' + t('Yanıttan sonra bakiye değişti; yeniden yanıt isteyin.')}
                 </Alert>
               ) : (
                 <Typography variant="body2" color="text.secondary">

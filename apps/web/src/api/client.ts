@@ -54,10 +54,10 @@ export function humanizeValidation(msg: string): string {
   const label = t(rawLabel);
   if (/must be an email/.test(msg)) return t('{label} geçerli bir e-posta adresi olmalı.', { label });
   if (/longer than or equal to (\d+)/.test(msg)) {
-    return t('{label} en az {v} karakter olmalı.', { label, v: msg.match(/longer than or equal to (\d+)/)![1] });
+    return t('{label} en az {n} karakter olmalı.', { label, n: msg.match(/longer than or equal to (\d+)/)![1] });
   }
   if (/shorter than or equal to (\d+)/.test(msg)) {
-    return t('{label} en fazla {v} karakter olmalı.', { label, v: msg.match(/shorter than or equal to (\d+)/)![1] });
+    return t('{label} en fazla {n} karakter olmalı.', { label, n: msg.match(/shorter than or equal to (\d+)/)![1] });
   }
   if (/must match/.test(msg)) return t('{label} biçimi hatalı.', { label });
   return t('{label} geçersiz.', { label });

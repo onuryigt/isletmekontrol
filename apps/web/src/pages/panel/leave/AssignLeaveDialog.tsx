@@ -187,7 +187,7 @@ function AssignLeaveForm({ onClose, membershipId: fixedPerson, personName, day, 
             ) : (
               <>
                 <strong>{p.hourly ? translate('{fmtDays} (günün bir bölümü)', { fmtDays: fmtDays(p.workDays) }) : translate('{fmtDays} iş günü', { fmtDays: fmtDays(p.workDays) })}</strong>
-                {!p.hourly && translate(' · {calendarDays} takvim günü', { calendarDays: p.calendarDays })}
+                {!p.hourly && ' · ' + translate('{calendarDays} takvim günü', { calendarDays: p.calendarDays })}
                 {p.paid !== null && ` · ${p.paid ? translate('ücretli') : translate('ücretsiz')}`}
                 {!!p.offDays.length && (
                   <Typography variant="body2" sx={{ mt: 0.5 }}>

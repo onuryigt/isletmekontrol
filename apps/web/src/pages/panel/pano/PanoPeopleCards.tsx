@@ -262,7 +262,7 @@ export function LeavesCard({ branchId }: { branchId?: string }) {
   return (
     <SectionCard
       title={translate('İzinler')}
-      subtitle={translate('Bu hafta ({fmtDate} – {fmtDate2}) {approvedCount} onaylı izin{v}', { fmtDate: fmtDate(l.weekFrom), fmtDate2: fmtDate(l.weekTo), approvedCount: l.approvedCount, v: l.onLeaveToday ? ` · bugün ${l.onLeaveToday} kişi izinli` : '' })}
+      subtitle={translate('Bu hafta ({bas} – {bit}) {n} onaylı izin', { bas: fmtDate(l.weekFrom), bit: fmtDate(l.weekTo), n: l.approvedCount }) + (l.onLeaveToday ? ' · ' + translate('bugün {n} kişi izinli', { n: l.onLeaveToday }) : '')}
       action={
         <Link component={RouterLink} to="/panel/izinler" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
           {translate('İzinlere git')}

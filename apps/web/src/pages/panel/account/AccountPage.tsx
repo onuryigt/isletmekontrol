@@ -493,7 +493,7 @@ function SessionsCard() {
                 <ListItemIcon>{deviceIcon(s.device)}</ListItemIcon>
                 <ListItemText
                   primary={s.device.label}
-                  secondary={translate('Son etkinlik {fmtDateTime} · Giriş {fmtDateTime2}{v}', { fmtDateTime: fmtDateTime(s.lastSeenAt), fmtDateTime2: fmtDateTime(s.createdAt), v: s.lastIp ?? s.ip ? ` · ${s.lastIp ?? s.ip}` : '' })}
+                  secondary={translate('Son etkinlik {etkinlik} · Giriş {giris}', { etkinlik: fmtDateTime(s.lastSeenAt), giris: fmtDateTime(s.createdAt) }) + (s.lastIp ?? s.ip ? ` · ${s.lastIp ?? s.ip}` : '')}
                 />
               </ListItem>
             ))}
@@ -504,7 +504,7 @@ function SessionsCard() {
       <ConfirmDialog
         open={!!closing}
         title={translate('Oturum kapatılsın mı?')}
-        text={translate('{v} cihazındaki oturum hemen kapanır; o cihazda yeniden giriş yapmak gerekir.', { v: closing?.device.label ?? '' })}
+        text={translate('{cihaz} cihazındaki oturum hemen kapanır; o cihazda yeniden giriş yapmak gerekir.', { cihaz: closing?.device.label ?? '' })}
         confirmLabel={translate('Oturumu kapat')}
         danger
         busy={revoke.isPending}

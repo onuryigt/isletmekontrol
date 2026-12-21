@@ -73,7 +73,7 @@ function CategoryChips({ chips, total, value, onChange }: {
       return <Chip key={c.name || '_all'} clickable
         label={c.label + ' (' + c.count + ')'}
         aria-pressed={selected}
-        aria-label={c.label + ', ' + c.count + t(' ürün')}
+        aria-label={t('{kategori}, {n} ürün', { kategori: c.label, n: c.count })}
         color={selected ? 'primary' : 'default'} variant={selected ? 'filled' : 'outlined'}
         onClick={() => onChange(selected && c.name ? '' : c.name)}
         sx={{ flexShrink: 0 }} />;
@@ -183,7 +183,7 @@ function Market() {
           <Typography fontWeight={700} sx={{ color: brandColors.mint }}>{t('Şube kurulumları')}</Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
             {!id ? t('Kurulumları görmek için bir şube seçin.') : snapshot
-              ? installed.size + ' kurulum · ' + updates.length + t(' güncelleme')
+              ? t('{kurulum} kurulum · {guncelleme} güncelleme', { kurulum: installed.size, guncelleme: updates.length })
               : loading ? 'Kurulumlar okunuyor…' : t('Kurulumlar doğrulanamadı.')}
           </Typography>
         </Box>
@@ -226,7 +226,7 @@ function Market() {
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{r.reason}</Typography>
           </Box>
           {items.some(i => i.key === r.key) && <Button size="small" variant="outlined" sx={{ flexShrink: 0 }}
-            aria-label={r.label + t(' ayrıntılarını aç')} onClick={() => open(r.key)}>{t('İncele')}</Button>}
+            aria-label={t('{ad} ayrıntılarını aç', { ad: r.label })} onClick={() => open(r.key)}>{t('İncele')}</Button>}
         </Stack>)}
       </Stack>
     </Box>}
@@ -238,7 +238,7 @@ function Market() {
         const Icon = icons[item.key] ?? ExtensionOutlined;
         const integration = item.kind === 'integration';
         return <Card key={item.key} variant="outlined" sx={{ display: 'flex', '&:focus-within': { borderColor: ds.accent }, '&:hover': { borderColor: ds.controlLine } }}>
-          <CardActionArea aria-label={item.label + t(' ayrıntıları')} onClick={() => open(item.key)} sx={{
+          <CardActionArea aria-label={t('{ad} ayrıntıları', { ad: item.label })} onClick={() => open(item.key)} sx={{
             display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', p: 2,
             minHeight: 226, gap: 1.5, overflowWrap: 'anywhere', '&.Mui-focusVisible': { outlineOffset: -3 } }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>

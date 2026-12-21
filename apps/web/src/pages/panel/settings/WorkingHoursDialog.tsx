@@ -86,7 +86,7 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
         )}
         {result && (
           <Alert severity="success" sx={{ mb: 2 }}>
-            {t('Çalışma saatleri kaydedildi.')}{result.salesTargetSynced ? t(' Ciro hedefinin açılış ve kapanış saati de güncellendi.') : ''}
+            {t('Çalışma saatleri kaydedildi.')}{result.salesTargetSynced ? ' ' + t('Ciro hedefinin açılış ve kapanış saati de güncellendi.') : ''}
           </Alert>
         )}
         {!data.configured && !result && (
@@ -132,7 +132,7 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
           <Typography variant="body2">
             {t('İş günü kesim saati:')}{' '}<b>{view.dayCutoffHour === null ? t('otomatik (ciro hedefi saatlerinden)') : `${String(view.dayCutoffHour).padStart(2, '0')}:00`}</b>
             {view.suggestedCutoffHour !== null && view.suggestedCutoffHour !== view.dayCutoffHour && (
-              <>{' '}{t('· Bu saatlere göre önerilen:')}{' '}{String(view.suggestedCutoffHour).padStart(2, '0')}:00</>
+              <>{' · '}{t('Bu saatlere göre önerilen: {saat}', { saat: `${String(view.suggestedCutoffHour).padStart(2, '0')}:00` })}</>
             )}
           </Typography>
           <Typography variant="body2" color="text.secondary">

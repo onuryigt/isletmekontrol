@@ -95,8 +95,8 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
   const request = pending?.action;
   const consequence = request === 'pause' ? pause ?? t('Yalnızca Market kaydı duraklatılır. Sağlayıcı bağlantısı değişmez.')
     : request === 'resume' ? (pause ? t('Mevcut ayarlarınızla kullanım yeniden mümkün olur.') : t('Yalnızca Market kaydı yeniden açılır.'))
-    : request === 'rollback' ? t('Kurulum kaydı ') + record?.previousVersion + t(' sürümüne döner. Önceki sürüm kaydı temizlenir.')
-    : t('Kurulum kaydında ') + pending?.version + t(' sürümü kullanılacak. Sağlayıcı anahtarları ve bağlantı ayarları değişmez.');
+    : request === 'rollback' ? t('Kurulum kaydı {surum} sürümüne döner. Önceki sürüm kaydı temizlenir.', { surum: record?.previousVersion ?? '' })
+    : t('Kurulum kaydında {surum} sürümü kullanılacak. Sağlayıcı anahtarları ve bağlantı ayarları değişmez.', { surum: pending?.version ?? '' });
   const purchase = missing ?? item.key;
   const closed = item.open === false || keys.some(k => module(k)?.open === false && !module(k)?.entitled);
   const canBuy = !closed && owner && catalog.purchasePath === '/panel/abonelik' &&
@@ -111,7 +111,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
             {item.category} · {t(labels[item.status])} · {t('Katalog sürümü {surum}', { surum: item.version })}
           </Typography>
           {item.descriptionRevision != null && branch && <Typography variant="caption" color="text.secondary">
-            {branchLabel(branch)}{' '}{t('· Açıklama sürümü')}{' '}{item.descriptionRevision}
+            {branchLabel(branch)} · {t('Açıklama sürümü {surum}', { surum: item.descriptionRevision })}
           </Typography>}
           <Typography sx={{ mt: 1, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.description}</Typography>
         </Box>
@@ -148,7 +148,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
         {!closed && missing && !owner && <Alert severity="info">{t('Gerekli modülü hesap sahibi aboneliğe ekleyebilir.')}</Alert>}
         {canBuy && <Box>
           <Button component={Link} variant="contained" to={'/panel/abonelik?modul=' + encodeURIComponent(purchase)}>
-            {integration ? (module(purchase)?.label ?? purchase) + t(' modülünü aboneliğe ekle') : t('Aboneliğe ekle')}
+            {integration ? t('{modul} modülünü aboneliğe ekle', { modul: module(purchase)?.label ?? purchase }) : t('Aboneliğe ekle')}
           </Button>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {t('Seçili modülü ve toplam tutarı abonelik ekranında kontrol edin. Bu adımda ödeme alınmaz.')}

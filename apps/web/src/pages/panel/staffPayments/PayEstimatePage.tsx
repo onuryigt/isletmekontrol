@@ -186,7 +186,7 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
                       </TableCell>
                       <TableCell>
                         {day.status === 'LEAVE' && day.leaveType ? translate(LEAVE_LABEL[day.leaveType] ?? 'İzin') : day.holiday ? day.holiday : STATUS_LABEL[day.status] ? translate(STATUS_LABEL[day.status]) : ''}
-                        {day.open ? translate(' · çıkış yok') : ''}
+                        {day.open ? ' · ' + translate('çıkış yok') : ''}
                       </TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {hours(day.netMinutes)}

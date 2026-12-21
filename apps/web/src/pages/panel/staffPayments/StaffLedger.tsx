@@ -268,7 +268,7 @@ export function StaffEntryDialog(props: {
             {choices.map((p) => (
               <MenuItem key={p.membershipId} value={p.membershipId}>
                 {p.personName}
-                {p.left ? t(' (ayrıldı)') : ''}
+                {p.left ? ' ' + t('(ayrıldı)') : ''}
               </MenuItem>
             ))}
           </TextField>
@@ -486,7 +486,7 @@ export function StaffLedgerList(props: {
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ my: 1.5 }} spacing={2}>
             <Typography variant="body2" color="text.secondary">
               {t('{n} kayıt', { n: data.totals.count })}
-              {data.truncated ? t(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
+              {data.truncated ? ' · ' + t('Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
             <ExportButtons path={staffListPath(filter)} name={props.exportName} disabled={data.items.length === 0} />
           </Stack>

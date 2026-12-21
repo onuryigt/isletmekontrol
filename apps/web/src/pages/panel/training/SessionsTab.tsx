@@ -368,7 +368,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
                     {t('Kodu ekrana yansıtın ya da söyleyin. Davetliler Eğitimlerim ekranına yazarak yoklamaya girer; kod oturumdan bir saat önce açılır, bittikten bir saat sonra kapanır.')}
-                    {!s.checkInOpen && t(' Şu an kapalı.')}
+                    {!s.checkInOpen && ' ' + t('Şu an kapalı.')}
                   </Typography>
                   <Button size="small" onClick={() => code.mutate()} disabled={code.isPending}>
                     {t('Yeni kod')}

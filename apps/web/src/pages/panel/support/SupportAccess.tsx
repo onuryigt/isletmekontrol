@@ -62,7 +62,7 @@ function AccessBanner({ id }: { id: string }) {
     position: 'fixed', zIndex: t => t.zIndex.drawer + 1, bottom: 'max(12px,env(safe-area-inset-bottom))', right: 12,
     maxWidth: 'calc(100vw - 24px)', boxShadow: 4, alignItems: 'center', overflowWrap: 'anywhere',
   }} action={<Button color="inherit" component={RouterLink} to="/panel/destek">{translate('Yönet')}</Button>}>
-    {session ? session.staffName + translate(' panelinizi görüntülüyor.') : translate('Destek kodunuz kullanım bekliyor.')}
+    {session ? translate('{gorevli} panelinizi görüntülüyor.', { gorevli: session.staffName }) : translate('Destek kodunuz kullanım bekliyor.')}
   </Alert>;
 }
 

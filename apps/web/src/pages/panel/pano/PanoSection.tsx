@@ -174,7 +174,7 @@ function LaborCard({ d }: { d: PanoPeriod }) {
     <Grid size={{ xs: 12, md: d.sales && d.sales.branches.length > 1 ? 6 : 12 }}>
       <SectionCard
         title={translate('Personel maliyeti')}
-        subtitle={translate('{fmtMoneyWhole} · {fmtDuration}{v} · önceki döneme göre {fmtChange}', { fmtMoneyWhole: fmtMoneyWhole(l.total.cost), fmtDuration: fmtDuration(l.total.minutes), v: l.total.ratio !== null ? ' · ' + translate('cironun {oran}\'i', { oran: fmtPct(l.total.ratio) }) : '', fmtChange: fmtChange(l.total.changePct) })}
+        subtitle={[fmtMoneyWhole(l.total.cost), fmtDuration(l.total.minutes), ...(l.total.ratio !== null ? [translate('cironun {oran}\'i', { oran: fmtPct(l.total.ratio) })] : []), translate('önceki döneme göre {degisim}', { degisim: fmtChange(l.total.changePct) })].join(' · ')}
         action={
           <Link component={RouterLink} to="/panel/personel-maliyeti" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
             {translate('Ayrıntı')}
@@ -347,7 +347,7 @@ function InvoiceSummaryStrip({ branchId }: { branchId?: string }) {
   return (
     <Box aria-label={translate('Fatura durumu')} role="group" sx={{ mb: 1.5 }}>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
-        {translate('Ödenecek')}{' '}<Box component="span" sx={num}>{fmtMoneyWhole(s.payable)}</Box>{' '}{translate('· tahsil edilecek')}{' '}<Box component="span" sx={num}>{fmtMoneyWhole(s.receivable)}</Box>
+        {translate('Ödenecek')}{' '}<Box component="span" sx={num}>{fmtMoneyWhole(s.payable)}</Box>{' · '}{translate('tahsil edilecek')}{' '}<Box component="span" sx={num}>{fmtMoneyWhole(s.receivable)}</Box>
       </Typography>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         {s.overduePayable.count > 0 && (
