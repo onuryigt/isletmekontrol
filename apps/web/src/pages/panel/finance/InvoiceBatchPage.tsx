@@ -449,7 +449,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
               amount: i.draftTotal !== null ? fmtMoney(i.draftTotal) : undefined,
-              fields: [{ label: 'Sıra', value: String(index + 1) }, (i.duplicate || i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: 'Uyarı', value: <Flags item={i} /> }],
+              fields: [{ label: 'Sıra', value: String(index + 1) }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: 'Uyarı', value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
             })}
