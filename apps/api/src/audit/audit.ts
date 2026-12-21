@@ -806,6 +806,9 @@ export const AUDIT_ACTIONS = {
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',
   'training.need_updated': 'Eğitim ihtiyacı güncellendi',
+  // Üstünlük turu (u-personel).
+  'inspection.survey_answered': 'Günlük anket dolduruldu',
+  'shift_list.sent': 'Vardiya listesi personele gönderildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -682,6 +682,10 @@ model Invitation {
   /// Davet e-postasının kaç kez gönderildiği (ilk gönderim dahil) ve son gönderim.
   sendCount   Int       @default(1) @map("send_count")
   lastSentAt  DateTime? @map("last_sent_at")
+  /// Üstünlük turu (u-personel): bağlantının ilk ve son açılışı ve açılış sayısı ("görüldü").
+  firstOpenedAt DateTime? @map("first_opened_at")
+  lastOpenedAt  DateTime? @map("last_opened_at")
+  openCount     Int       @default(0) @map("open_count")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
@@ -5403,6 +5407,8 @@ model InspectionForm {
   autoTasks   Boolean   @default(true) @map("auto_tasks")
   /// Düzeltici görevin son günü: tamamlanmadan kaç gün sonra.
   taskDueDays Int       @default(3) @map("task_due_days")
+  /// Üstünlük turu (u-personel): personelin vardiya başında doldurduğu günlük evet/hayır anketi.
+  dailySurvey Boolean   @default(false) @map("daily_survey")
   archivedAt  DateTime? @map("archived_at")
   createdById String    @map("created_by_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at")
@@ -13393,9 +13399,34 @@ model TrainingSession {
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
   @@unique([accountId, id])
+  /// Üstünlük turu (u-personel): bir gün önce hatırlatmanın gönderildiği an.
+  reminderSentAt      DateTime? @map("reminder_sent_at")
+
   @@index([accountId, startsAt])
   @@index([courseId])
   @@map("training_sessions")
+}
+
+/// Üstünlük turu (u-personel): günlük anket yanıtı. Kişi başına form ve gün için tek kayıt;
+/// sorular soru bankasından gelir, yanıtlar o anki soru metniyle kopyalanır.
+model InspectionSurveyResponse {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  formId       String   @map("form_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  personName   String   @map("person_name")
+  /// Şubenin yerel günü.
+  day          DateTime @db.Date
+  /// [{ questionId, text, yes }]
+  answers      Json     @default("[]")
+  yesCount     Int      @map("yes_count")
+  total        Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([formId, membershipId, day])
+  @@index([accountId, formId, day])
+  @@map("inspection_survey_responses")
 }
 
 model TrainingSessionAttendee {
