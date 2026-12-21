@@ -7,7 +7,7 @@ import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
 import { Reconcile } from './Reconcile';
-import { AddressBook } from './AddressBook';
+import { PanelAddressBook } from './PanelAddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
@@ -46,7 +46,7 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
   if (section === 'rapor') return <Reports api={client} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <AddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={card => download('codes', card)} upload={async file => {
+    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={card => download('codes', card)} upload={async file => {
         const form = new FormData();
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;

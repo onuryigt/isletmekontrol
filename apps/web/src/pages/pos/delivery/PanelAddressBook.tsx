@@ -1,0 +1,385 @@
+/**
+ * Panel adres defteri (Paket ve QR › Adres defteri).
+ *
+ * Satış ekranındaki `AddressBook` kasiyer içindir; panelde yönetici her adresi
+ * ayrı satırda görür (müşteri, adres adı, açık adres, irtibat telefonu, saklama
+ * süresi), yeni müşteriyi birden çok adresle tek seferde kaydeder, tek adresi
+ * düzenler ve silmeyi onay penceresiyle yapar. Kayıt `/import` ucundan geçer:
+ * aynı cep telefonu tek karta bağlanır, her satır bir adres ekler ya da günceller.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { readSheetFile } from '../../../lib/sheet';
+import type { Address, Client, Customer } from './types';
+
+const KINDS = ['Bireysel', 'Kurumsal'];
+const LIMIT = 30;
+const touch = { minHeight: 44 };
+
+type AddressDraft = { key: number; id?: string; label: string; address: string; note: string; location: string; contact: string };
+type CustomerDraft = { name: string; kind: string; phone: string; addresses: AddressDraft[] };
+type Row = { customer: Customer; address: Address | null };
+
+let seq = 0;
+const blankAddress = (a?: Address): AddressDraft => ({
+  key: ++seq,
+  id: a?.id,
+  label: a?.label ?? '',
+  address: a?.address ?? '',
+  note: a?.note ?? '',
+  location: a?.location ?? '',
+  contact: a?.contact ?? '',
+});
+
+/** Sunucunun kabul ettiği cep biçimi: 05XX…, 5XX… ya da 905XX… (boşluk, tire, parantez serbest). */
+export function validMobile(raw: string): boolean {
+  if (!/^[\d\s+()-]+$/.test(raw.trim())) return false;
+  let d = raw.replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) d = `90${d.slice(1)}`;
+  else if (d.length === 10 && d.startsWith('5')) d = `90${d}`;
+  return /^905\d{9}$/.test(d);
+}
+
+/** Taslağın hatalarını alan anahtarıyla döndürür; boş nesne geçerli demektir. */
+export function draftErrors(d: CustomerDraft): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!d.name.trim()) e.name = 'Ad gerekli.';
+  if (!d.kind.trim()) e.kind = 'Müşteri tipi gerekli.';
+  if (!validMobile(d.phone)) e.phone = 'Geçerli bir cep telefonu girin (05XX XXX XX XX).';
+  d.addresses.forEach((a, i) => {
+    const touched = [a.label, a.note, a.location, a.contact].some((v) => v.trim());
+    if ((touched || a.id) && !a.address.trim()) e[`address.${i}`] = 'Açık adres gerekli.';
+    if (a.contact.trim() && !validMobile(a.contact)) e[`contact.${i}`] = 'Geçerli bir cep telefonu girin.';
+  });
+  return e;
+}
+
+/** Taslağı `/import` satırlarına çevirir: her dolu adres bir satır; adres yoksa yalnız müşteri kartı. */
+export function draftRows(d: CustomerDraft) {
+  const base = { name: d.name.trim(), kind: d.kind.trim(), phone: d.phone.trim() };
+  const filled = d.addresses.filter((a) => a.address.trim());
+  if (!filled.length) return [base];
+  return filled.map((a) => ({
+    ...base,
+    ...(a.id ? { addressId: a.id } : {}),
+    address: a.address.trim(),
+    note: a.note.trim(),
+    location: a.location.trim(),
+    label: a.label.trim(),
+    contact: a.contact.trim(),
+  }));
+}
+
+const retention = (iso: string) => {
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+export function PanelAddressBook({ api, download }: { api: Client; download?: () => void }) {
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const [query, setQuery] = useState('');
+  const [list, setList] = useState<Customer[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [message, setMessage] = useState('');
+  const [draft, setDraft] = useState<CustomerDraft | null>(null);
+  const [mode, setMode] = useState<'new' | 'add' | 'edit'>('new');
+  const [showErrors, setShowErrors] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const [removing, setRemoving] = useState<Row | null>(null);
+  const [removeError, setRemoveError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const n = useRef(0);
+
+  async function load(q: string) {
+    const mine = ++n.current;
+    try {
+      const rows = await api.post<Customer[]>('/customers', { query: q });
+      if (mine === n.current) { setList(rows); setError(null); }
+    } catch (e) {
+      if (mine === n.current) setError(e);
+    }
+  }
+  useEffect(() => {
+    const t = setTimeout(() => void load(query), query ? 300 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, api]);
+
+  const rows = useMemo<Row[]>(
+    () => (list ?? []).flatMap((c): Row[] => (c.addresses.length ? c.addresses.map((a) => ({ customer: c, address: a })) : [{ customer: c, address: null }])),
+    [list],
+  );
+
+  const open = (m: typeof mode, d: CustomerDraft) => { setMode(m); setDraft(d); setShowErrors(false); setSaveError(null); };
+  const openNew = () => open('new', { name: '', kind: KINDS[0], phone: /^[\d\s+()-]{10,}$/.test(query.trim()) ? query.trim() : '', addresses: [blankAddress()] });
+  const openAdd = (c: Customer) => open('add', { name: c.name, kind: c.kind, phone: c.phone, addresses: [blankAddress()] });
+  const openEdit = (c: Customer, a: Address) => open('edit', { name: c.name, kind: c.kind, phone: c.phone, addresses: [blankAddress(a)] });
+
+  const errors = draft ? draftErrors(draft) : {};
+  const shown = (k: string) => (showErrors ? errors[k] : undefined);
+
+  async function save() {
+    if (!draft) return;
+    if (Object.keys(errors).length) { setShowErrors(true); return; }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const body = draftRows(draft);
+      await api.post('/import', { rows: body });
+      setDraft(null);
+      setMessage(mode === 'edit' ? 'Adres güncellendi.' : body.length > 1 ? `${body.length} adres kaydedildi.` : 'Müşteri kaydedildi.');
+      await load(query);
+    } catch (e) {
+      setSaveError(e);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!removing?.address) return;
+    setBusy(true);
+    setRemoveError(null);
+    try {
+      await api.post(`/address/${removing.address.id}/remove`, {});
+      setRemoving(null);
+      setMessage('Adres silindi.');
+      await load(query);
+    } catch (e) {
+      setRemoveError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function upload(file: File) {
+    setMessage('');
+    try {
+      const table = await readSheetFile(file);
+      if (table[0]?.slice(0, 6).join('|') !== 'Ad|Tip|Telefon|Adres|Not|Konum') throw new Error('İndirilen adres şablonunu kullanın.');
+      const body = table.slice(1).map((row) => {
+        const [name, kind, phone, address, note, location, label, contact] = Array.from({ length: 8 }, (_, i) => String(row[i] ?? ''));
+        return { name, kind, phone, address: address || undefined, note, location, ...(table[0].length >= 8 ? { label, contact } : {}) };
+      });
+      if (!body.length) throw new Error('Dosyada satır yok.');
+      await api.post('/import', { rows: body });
+      setMessage(`${body.length} satır içe aktarıldı.`);
+      await load(query);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  const setAddr = (i: number, patch: Partial<AddressDraft>) =>
+    setDraft((d) => (d ? { ...d, addresses: d.addresses.map((a, j) => (j === i ? { ...a, ...patch } : a)) } : d));
+
+  const actions = (r: Row) => (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+      {r.address && (
+        <Button size="small" sx={touch} onClick={() => openEdit(r.customer, r.address!)} aria-label={`${r.customer.name} ${r.address.label || 'adresini'} düzenle`}>
+          Düzenle
+        </Button>
+      )}
+      <Button size="small" sx={touch} onClick={() => openAdd(r.customer)} aria-label={`${r.customer.name} için adres ekle`}>
+        Adres ekle
+      </Button>
+      {r.address && (
+        <Button size="small" color="error" sx={touch} onClick={() => { setRemoveError(null); setRemoving(r); }} aria-label={`${r.customer.name} ${r.address.label || 'adresini'} sil`}>
+          Sil
+        </Button>
+      )}
+    </Stack>
+  );
+
+  return (
+    <Stack spacing={2} component="section" aria-labelledby="address-book-title">
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
+        <Box>
+          <Typography id="address-book-title" component="h2" variant="h6">Adres defteri</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Paket servis müşterileri ve adresleri. Aynı cep telefonu tek müşteri kartıdır; adresler saklama süresi dolunca silinir.
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Button variant="contained" sx={touch} onClick={openNew}>Yeni müşteri</Button>
+          {download && (
+            <>
+              <Button variant="outlined" sx={touch} onClick={download}>XLSX indir</Button>
+              <Button variant="outlined" sx={touch} component="label">
+                XLSX yükle
+                <input hidden type="file" accept=".xlsx" aria-label="XLSX dosyası seç" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+              </Button>
+            </>
+          )}
+        </Stack>
+      </Stack>
+
+      <TextField
+        label="Müşteri ara"
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Telefon, ad ya da müşteri tipi"
+        inputProps={{ 'aria-label': 'Müşteri ara', enterKeyHint: 'search' }}
+        size="small"
+        fullWidth
+      />
+
+      {message && <Typography role="status" variant="body2" color="success.main">{message}</Typography>}
+      <ErrorAlert error={error} onRetry={() => void load(query)} />
+
+      {list === null && !error ? (
+        <Loading label="Adresler yükleniyor" />
+      ) : list && !rows.length ? (
+        <EmptyState
+          title={query.trim() ? 'Eşleşen müşteri yok' : 'Henüz paket müşterisi yok'}
+          text={query.trim() ? 'Aramayı değiştirin ya da bu numarayla yeni müşteri ekleyin.' : 'İlk müşteriyi ekleyin ya da adres şablonunu XLSX olarak yükleyin.'}
+          action={<Button variant="contained" sx={touch} onClick={openNew}>Yeni müşteri</Button>}
+        />
+      ) : (
+        <>
+          {narrow ? (
+            <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Adresler">
+              {rows.map((r) => (
+                <Box component="li" key={r.address?.id ?? r.customer.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
+                  <Typography fontWeight={600}>{r.customer.name} <Typography component="span" variant="body2" color="text.secondary">· {r.customer.kind}</Typography></Typography>
+                  <Typography variant="body2">{r.customer.phone}</Typography>
+                  {r.address ? (
+                    <>
+                      <Typography variant="body2" sx={{ mt: 0.5 }}><strong>{r.address.label || 'Adres'}</strong> · {r.address.address}</Typography>
+                      {r.address.note && <Typography variant="body2" color="text.secondary">{r.address.note}</Typography>}
+                      {r.address.contact && <Typography variant="body2">İrtibat: {r.address.contact}</Typography>}
+                    </>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Kayıtlı adres yok (gel-al müşterisi).</Typography>
+                  )}
+                  {actions(r)}
+                </Box>
+              ))}
+            </Stack>
+          ) : (
+            <Box sx={{ overflowX: 'auto' }}>
+              <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', '& th, & td': { textAlign: 'left', verticalAlign: 'top', p: 1, borderBottom: 1, borderColor: 'divider' }, '& th': { fontWeight: 600, fontSize: 13, color: 'text.secondary' } }}>
+                <caption style={{ position: 'absolute', left: -9999 }}>Paket servis adresleri</caption>
+                <thead>
+                  <tr><th scope="col">Müşteri</th><th scope="col">Adres adı</th><th scope="col">Adres</th><th scope="col">İrtibat telefonu</th><th scope="col">Saklama</th><th scope="col">İşlemler</th></tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.address?.id ?? r.customer.id}>
+                      <td>
+                        <Typography fontWeight={600} fontSize={14}>{r.customer.name}</Typography>
+                        <Typography variant="body2" color="text.secondary">{r.customer.phone} · {r.customer.kind}</Typography>
+                      </td>
+                      <td>{r.address ? r.address.label || '—' : '—'}</td>
+                      <td>
+                        {r.address ? (
+                          <>
+                            <Typography fontSize={14}>{r.address.address}</Typography>
+                            {(r.address.note || r.address.location) && <Typography variant="body2" color="text.secondary">{[r.address.note, r.address.location].filter(Boolean).join(' · ')}</Typography>}
+                          </>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">Kayıtlı adres yok</Typography>
+                        )}
+                      </td>
+                      <td>{r.address?.contact || '—'}</td>
+                      <td>{r.address ? retention(r.address.expiresAt) : '—'}</td>
+                      <td>{actions(r)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Box>
+            </Box>
+          )}
+          {(list?.length ?? 0) >= LIMIT && (
+            <Typography variant="body2" color="text.secondary" role="note">
+              İlk {LIMIT} müşteri gösteriliyor. Daraltmak için ad ya da telefonla arayın; tüm liste için XLSX indirin.
+            </Typography>
+          )}
+        </>
+      )}
+
+      <Dialog open={!!draft} onClose={() => !saving && setDraft(null)} fullWidth maxWidth="sm" fullScreen={narrow} aria-labelledby="address-dialog-title">
+        <DialogTitle id="address-dialog-title">{mode === 'new' ? 'Yeni müşteri' : mode === 'add' ? 'Adres ekle' : 'Adresi düzenle'}</DialogTitle>
+        {draft && (
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }} component="form" id="address-form" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
+              <ErrorAlert error={saveError} />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <TextField label="Ad soyad" required value={draft.name} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, name: e.target.value })} error={!!shown('name')} helperText={shown('name')} inputProps={{ maxLength: 80 }} fullWidth />
+                <TextField select label="Müşteri tipi" required value={draft.kind} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} sx={{ minWidth: 160 }}>
+                  {[...new Set([...KINDS, draft.kind])].map((k) => <MenuItem key={k} value={k}>{k}</MenuItem>)}
+                </TextField>
+              </Stack>
+              <TextField label="Cep telefonu" required type="tel" value={draft.phone} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} error={!!shown('phone')} helperText={shown('phone') ?? (mode === 'new' ? 'Bu numara daha önce kayıtlıysa adresler o müşteriye eklenir.' : undefined)} inputProps={{ inputMode: 'tel', maxLength: 24 }} />
+
+              {draft.addresses.map((a, i) => (
+                <Box key={a.key} component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5, m: 0 }}>
+                  <Stack direction="row" alignItems="center" justifyContent="space-between">
+                    <Typography component="legend" fontWeight={600} fontSize={14}>{draft.addresses.length > 1 ? `Adres ${i + 1}` : 'Adres'}</Typography>
+                    {mode === 'new' && draft.addresses.length > 1 && (
+                      <IconButton size="small" aria-label={`Adres ${i + 1} satırını kaldır`} onClick={() => setDraft({ ...draft, addresses: draft.addresses.filter((_, j) => j !== i) })} sx={touch}>
+                        <span aria-hidden>×</span>
+                      </IconButton>
+                    )}
+                  </Stack>
+                  <Stack spacing={1.5} sx={{ mt: 1 }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                      <TextField label="Adres adı" placeholder="Ev, iş…" value={a.label} onChange={(e) => setAddr(i, { label: e.target.value })} inputProps={{ maxLength: 60 }} fullWidth />
+                      <TextField label="İrtibat telefonu" type="tel" value={a.contact} onChange={(e) => setAddr(i, { contact: e.target.value })} error={!!shown(`contact.${i}`)} helperText={shown(`contact.${i}`) ?? 'Bu adrese özel; boşsa müşterinin numarası aranır.'} inputProps={{ inputMode: 'tel', maxLength: 24 }} fullWidth />
+                    </Stack>
+                    <TextField label="Açık adres" required={mode !== 'new' || i > 0} multiline minRows={2} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} error={!!shown(`address.${i}`)} helperText={shown(`address.${i}`)} inputProps={{ maxLength: 300 }} />
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                      <TextField label="Teslim notu" placeholder="Kat, daire, tarif" value={a.note} onChange={(e) => setAddr(i, { note: e.target.value })} inputProps={{ maxLength: 140 }} fullWidth />
+                      <TextField label="Konum" placeholder="Semt ya da harita bağlantısı" value={a.location} onChange={(e) => setAddr(i, { location: e.target.value })} inputProps={{ maxLength: 120 }} fullWidth />
+                    </Stack>
+                  </Stack>
+                </Box>
+              ))}
+              {mode === 'new' && draft.addresses.length < 10 && (
+                <Button sx={{ ...touch, alignSelf: 'flex-start' }} onClick={() => setDraft({ ...draft, addresses: [...draft.addresses, blankAddress()] })}>
+                  Başka adres ekle
+                </Button>
+              )}
+              {mode === 'new' && <Typography variant="body2" color="text.secondary">Adres yazmadan kaydederseniz müşteri gel-al için kaydedilir.</Typography>}
+            </Stack>
+          </DialogContent>
+        )}
+        <DialogActions>
+          <Button onClick={() => setDraft(null)} disabled={saving} sx={touch}>Vazgeç</Button>
+          <Button type="submit" form="address-form" variant="contained" disabled={saving} sx={touch}>{saving ? 'Kaydediliyor…' : 'Kaydet'}</Button>
+        </DialogActions>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!removing}
+        title="Adres silinsin mi?"
+        text={removing?.address ? `${removing.customer.name} müşterisinin "${removing.address.label || removing.address.address}" adresi silinecek. Açık siparişte kullanılan adres silinemez.` : ''}
+        confirmLabel="Sil"
+        danger
+        busy={busy}
+        error={removeError}
+        onConfirm={() => void remove()}
+        onClose={() => setRemoving(null)}
+      />
+    </Stack>
+  );
+}
