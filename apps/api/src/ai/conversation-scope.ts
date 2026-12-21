@@ -15,8 +15,13 @@ export function conversationScope(access: Access): string {
   }
   return createHash('sha256').update(JSON.stringify([
     access.accountId, access.membershipId, access.roleId, access.isOwner,
-    units.branchIds.sort(), units.businessIds.sort(), permissions, [...byModule],
-  ])).digest('hex');
+    units.branchIds, units.businessIds, permissions, [...byModule],
+  ], sortedIds)).digest('hex');
+}
+
+/** Kimlik listeleri veritabanından sırasız gelir; aynı kapsam her zaman aynı özeti vermeli. */
+function sortedIds(_key: string, value: unknown) {
+  return Array.isArray(value) && value.every((v) => typeof v === 'string') ? [...value].sort() : value;
 }
 
 export function savedScope(data: unknown): string | undefined {

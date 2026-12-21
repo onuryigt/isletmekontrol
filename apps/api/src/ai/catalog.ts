@@ -108,7 +108,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     question: 'Dünkü ciro ne kadar?',
     description: 'Dünün net cirosu, fiş sayısı ve ortalama sepet; önceki gün ve geçen haftanın aynı günüyle karşılaştırma, şube kırılımı.',
     category: 'SALES',
-    match: [['dun', 'ciro'], ['dun', 'satis'], ['dun', 'hasilat']],
+    match: [['dun', 'ciro'], ['dun', 'satis'], ['dun', 'hasilat'], ['dun', 'fis']],
   },
   {
     key: 'revenue_week',
@@ -304,6 +304,16 @@ export function normalizeTr(text: string): string {
     .trim();
 }
 
+const MONTHS = 'ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik';
+const WEEKDAYS = 'pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar';
+/** Bugünden başka bir dönemi soran sözcükler (normalizeTr sonrası). */
+const OTHER_PERIOD = new RegExp(
+  `\\b(dun\\w*|yarin\\w*|hafta\\w*|aylik|aylar\\w*|yillik|sene\\w*|yil|yilin|yilki|gecen (ay|yil|gun)\\w*|(bu|onceki) (ay|yil)\\w*|onceki gun\\w*|evvelsi|evvelki` +
+  `|(${MONTHS})(ta|da|tan|dan|in|un|taki|daki)?|(${WEEKDAYS})(ye|ya|yi|nin|leri|lari|ki| gunu)?|ramazan\\w*|bayram\\w*|son \\d+|\\d{1,2} \\d{1,2} \\d{2,4})\\b`,
+);
+/** "En çok satan garson / şube" ürün sorusu değildir; "ürün" geçiyorsa öyledir. */
+const NOT_PRODUCT = /\b(garson|kasiyer|personel|calisan|sube)\w*/;
+
 /**
  * Serbest metni bir araca eşler. Hazır sorunun kendisi her zaman eşleşir;
  * değilse en çok sözcüğü tutan anahtar grubu kazanır. Eşleşme yoksa null.
@@ -313,10 +323,11 @@ export function matchTool(text: string): string | null {
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
   // Sabit bir iş gününe bakan araç, farklı dönem için yanlış rakam vermesin.
-  const otherPeriod = /\b(dun\w*|yarin\w*|hafta\w*|aylik|gecen ay|bu ay|gecen yil|bu yil|son \d+|\d{1,2} \d{1,2} \d{2,4})\b/.test(n);
+  const otherPeriod = OTHER_PERIOD.test(n);
   let best: { key: string; score: number } | null = null;
   for (const t of TOOL_CATALOG) {
     if (otherPeriod && (t.key === 'daily_priorities' || (t.category === 'SALES' && t.key.endsWith('_today')))) continue;
+    if (t.key === 'top_products_today' && NOT_PRODUCT.test(n) && !n.includes('urun')) continue;
     // k5-kapanis (78): tek kayıt aracı ancak metinde numara/ad varsa eşleşir; varsa daha özgüldür.
     if (t.input && !toolQuery(t.key, text)) continue;
     for (const group of t.match) {

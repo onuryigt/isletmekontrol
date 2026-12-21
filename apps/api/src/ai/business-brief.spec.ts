@@ -31,6 +31,32 @@ describe('İşletme asistanı', () => {
     ['Bugün kim çalışıyor?', 'working_now'],
   ])('%s', (q, key) => expect(matchTool(q as string)).toBe(key));
 
+  it.each([
+    'Mart ayında ciro ne kadar?', '15 Mart şube cirosu', 'Ekim şube ciroları', 'Ocak ayında en çok satan ürünler', 'Aralıkta ciro ne kadardı?',
+    'Geçen sene ciro ne kadardı?', 'Bu sene ciro ne kadar?', 'Geçen ay ciro ne kadar?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
+    'Önceki gün ciro ne kadar?', 'Evvelsi gün ciro ne kadardı?', 'Ramazanda ciro ne kadardı?',
+    'En çok satış yapan garson kim?', 'En çok satan şube hangisi?',
+  ])('bugünün rakamını başka dönem ya da konu için vermez: %s', (q) => expect(matchTool(q)).toBeNull());
+
+  it.each([
+    ['Dünkü ciro ne kadar?', 'revenue_yesterday'], ['Dünkü fiş sayısı', 'revenue_yesterday'], ['Bugün en çok ne sattık?', 'top_products_today'],
+    ['En çok satan ürün hangisi?', 'top_products_today'], ['Bu şubede en çok satan ürün hangisi?', 'top_products_today'], ['Şube cirolarını karşılaştır', 'revenue_today'], ['Bugünkü satış nasıl?', 'revenue_today'],
+    ['1234 numaralı fiş', 'find_sale'],
+  ])('dönem denetimi doğru soruyu engellemez: %s', (q, key) => expect(matchTool(q)).toBe(key));
+
+  it('kapsam özeti şubelerin veritabanından geliş sırasına bağlı değildir', () => {
+    const member = (ids: string[], blocked: string[]) => new Access({
+      userId: 'user', accountId: 'account', membershipId: 'member', roleId: 'role', isOwner: false,
+      permissions: [{ permission: 'AI_USE', scope: 'BRANCH' }, { permission: 'SALES_VIEW', scope: 'BUSINESS' }],
+      unitBusinessIds: [], unitBranches: ids.map((id) => ({ branchId: id, businessId: 'i-' + id })),
+      branchBlocks: blocked.map((branchId) => ({ branchId, blocked: ['SALES' as const] })),
+    });
+    const scope = conversationScope(member(['a', 'b'], ['c', 'd']));
+    expect(conversationScope(member(['b', 'a'], ['d', 'c']))).toBe(scope);
+    expect(conversationScope(member(['a'], ['c', 'd']))).not.toBe(scope);
+    expect(conversationScope(member(['a', 'b'], ['c']))).not.toBe(scope);
+  });
+
   it('rol sınırını, dar kapsamı ve iki modülün engellerini birleştirir, özgün yetkileri değiştirmez', () => {
     const scoped = access.withScopeCeiling('AI_USE');
     expect(access.scopeOf('SALES_VIEW')).toBe('ACCOUNT');
