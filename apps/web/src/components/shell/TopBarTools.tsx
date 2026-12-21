@@ -70,7 +70,7 @@ const SHORTCUTS: [string, string][] = [
   ['← →', 'Turda önceki ve sonraki adım'],
 ];
 
-export function HelpMenuButton({ access, en }: { access: MyAccess | undefined; en?: boolean }) {
+export function HelpMenuButton({ access, en, bubbleHidden, onShowBubble }: { access: MyAccess | undefined; en?: boolean; bubbleHidden?: boolean; onShowBubble?(): void }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -118,6 +118,16 @@ export function HelpMenuButton({ access, en }: { access: MyAccess | undefined; e
           </MenuItem>
         )}
         <Divider />
+        {bubbleHidden && onShowBubble && (
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              onShowBubble();
+            }}
+          >
+            <ListItemText primary={en ? 'Show help bubble' : 'Yardım balonunu göster'} secondary={en ? 'Bottom-right help button' : 'Sağ alttaki yardım düğmesi'} />
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             setAnchor(null);
