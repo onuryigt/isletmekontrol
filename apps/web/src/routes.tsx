@@ -46,6 +46,7 @@ const KioskPage = lazy(() => import('./pages/kiosk/KioskPage').then((m) => ({ de
 const ConfirmTerminalPage = lazy(() => import('./pages/pos/TerminalQr').then(m => ({ default: m.ConfirmTerminalPage })));
 const QrScanPage = lazy(() => import('./pages/staff/QrScanPage').then((m) => ({ default: m.QrScanPage })));
 const BillingPage = lazy(() => import('./pages/panel/BillingPage').then((m) => ({ default: m.BillingPage })));
+const NetworkPage = lazy(() => import('./pages/panel/network/NetworkPage').then((m) => ({ default: m.NetworkPage })));
 const BranchesPage = lazy(() => import('./pages/panel/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const BusinessesPage = lazy(() => import('./pages/panel/BusinessesPage').then((m) => ({ default: m.BusinessesPage })));
 const LeavesPanelPage = lazy(() => import('./pages/panel/LeavesPanelPage').then((m) => ({ default: m.LeavesPanelPage })));
@@ -520,6 +521,7 @@ export function AppRoutes() {
           <Route index element={<OverviewPage />} />
           <Route path="isletmeler" element={<BusinessesPage />} />
           <Route path="subeler" element={<BranchesPage />} />
+          <Route path="sube-agi" element={<RequirePermission permission="BRANCH_VIEW"><NetworkPage /></RequirePermission>} />
           <Route path="kisiler" element={<PeoplePage />} />
           <Route path="kisiler/:id" element={<RequirePermission permission="MEMBER_VIEW"><PersonDetailPage /></RequirePermission>} />
           <Route path="belgeler" element={<RequirePermission permission="PERSONNEL_VIEW"><PersonnelDocumentsPage /></RequirePermission>} />

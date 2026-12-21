@@ -484,6 +484,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/isletmeler', label: 'İşletme bilgileri', icon: <StoreIcon />, permission: 'BUSINESS_VIEW', models: SINGLE_ONLY, keywords: 'işletme şube adres vergi' },
       { to: '/panel/isletmeler', label: 'İşletmeler', icon: <StoreIcon />, permission: 'BUSINESS_VIEW', models: WITH_BRANCHES },
       { to: '/panel/subeler', label: 'Şubeler', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW', models: WITH_BRANCHES },
+      { to: '/panel/sube-agi', label: 'Şube ağı', icon: <AccountTreeIcon />, permission: 'BRANCH_VIEW', models: WITH_BRANCHES },
       { to: '/panel/roller', label: 'Roller ve izinler', icon: <BadgeIcon />, permission: 'ROLE_VIEW' },
       { to: MODULES_PATH, label: 'Modüller', icon: <ExtensionIcon />, permission: 'ACCOUNT_MANAGE' },
       { to: '/panel/abonelik', label: 'Abonelik', icon: <CardIcon />, ownerOnly: true },
