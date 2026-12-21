@@ -3,7 +3,7 @@
  * ürün ve seçenek düzeyinde aç/kapa. Değişiklik bütün terminallere anında
  * yayılır (sunucu `menu` olayı, paket yeniden okunur).
  */
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, Stack, Switch, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, MenuItem, Stack, Switch, Tab, Tabs, TextField, Typography } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import { useEffect, useId, useMemo, useState } from 'react';
 
@@ -11,6 +11,7 @@ import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import type { SalePackage } from '../../lib/pos';
 import { stockOutWhen } from '../../lib/posFloor';
+import { STOCK_OUT_REASON_CHOICES, type StockOutReason } from '../../lib/stockOutReasons';
 import type { StockOutRow } from './posApi';
 import { searchKey } from './ui';
 
@@ -19,6 +20,8 @@ const OUT = '__out__';
 
 // Günlük sınır satışa engel olur. Bu pencerede yalnız elle konan işaret değiştirilebilir.
 const marked = (item: SalePackage['items'][number]) => item.dailyLimits ? !!item.manualSoldOut : !!item.soldOut;
+
+const markMap = (rows: StockOutRow[]) => new Map(rows.flatMap((r) => [...(r.menuItemId ? [[r.menuItemId, r] as const] : []), ...(r.optionId ? [[r.optionId, r] as const] : [])]));
 
 export function StockOutDialog({
   open,
@@ -30,8 +33,11 @@ export function StockOutDialog({
   open: boolean;
   pkg: SalePackage | null;
   onClose(): void;
-  /** Sunucuya gönderir; hata fırlatırsa satırda gösterilir. `remaining`: ürüne kalan adet sayacı (null: sayaç yok). */
-  onToggle(target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null): Promise<void>;
+  /**
+   * Sunucuya gönderir; hata fırlatırsa satırda gösterilir. `remaining`: ürüne kalan adet sayacı (null: sayaç yok).
+   * `reason`: kapatma sebebi (P1); verilmezse sunucu eskisini korur.
+   */
+  onToggle(target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null): Promise<void>;
   /** D3-8: işaretleri kim, ne zaman koydu (GET /pos/stock-outs). Verilmezse gösterilmez. */
   loadMarks?(): Promise<StockOutRow[]>;
 }) {
@@ -47,7 +53,7 @@ export function StockOutDialog({
     if (!open || !loadMarks) return;
     let live = true;
     loadMarks()
-      .then((rows) => live && setMarks(new Map(rows.flatMap((r) => [...(r.menuItemId ? [[r.menuItemId, r] as const] : []), ...(r.optionId ? [[r.optionId, r] as const] : [])]))))
+      .then((rows) => live && setMarks(markMap(rows)))
       .catch(() => undefined);
     return () => {
       live = false;
@@ -86,11 +92,14 @@ export function StockOutDialog({
     return (pkg?.items ?? []).filter(marked).length + groups.filter(g => used.has(g.id)).reduce((n, g) => n + g.options.filter(o => o.soldOut).length, 0);
   }, [pkg, groups]);
 
-  const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
+  const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) => {
     setBusy(key);
     setError(null);
     try {
-      await onToggle(target, out, remaining);
+      // Sebep yalnız verildiğinde gönderilir; eski çağıranlar üç bağımsız değişkenle aynı kalır.
+      await (reason === undefined ? onToggle(target, out, remaining) : onToggle(target, out, remaining, reason));
+      // Sebep pakette yok; kim/ne zaman ve sebep yeniden okunur (okunamazsa eski hali kalır).
+      if (reason !== undefined && loadMarks) await loadMarks().then((rows) => setMarks(markMap(rows)), () => undefined);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -148,6 +157,8 @@ export function StockOutDialog({
                     remaining={i.remaining ?? null}
                     onRemaining={(n) => void toggle(i.id, { menuItemId: i.id }, n !== null, n)}
                     mark={markText(i.id)}
+                    reason={loadMarks ? (marks.get(i.id)?.reason ?? '') : undefined}
+                    onReason={(r) => void toggle(i.id, { menuItemId: i.id }, true, i.remaining ?? null, r)}
                   />
                 ))}
               </Box>
@@ -159,7 +170,7 @@ export function StockOutDialog({
                 </Typography>
                 <Box component="ul" aria-label="Seçenekler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                   {options.map(({ g, o }) => (
-                    <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy !== null} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} mark={markText(o.id)} />
+                    <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy !== null} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} mark={markText(o.id)} reason={loadMarks ? (marks.get(o.id)?.reason ?? '') : undefined} onReason={(r) => void toggle(o.id, { optionId: o.id }, true, undefined, r)} />
                   ))}
                 </Box>
               </Box>
@@ -191,6 +202,8 @@ function Row({
   remaining,
   onRemaining,
   mark,
+  reason,
+  onReason,
 }: {
   name: string;
   group?: string;
@@ -205,6 +218,9 @@ function Row({
   onRemaining?(n: number | null): void;
   /** D3-8: işareti koyan ve zamanı. */
   mark?: string;
+  /** P1: kapatma sebebi ('' sebepsiz). Verilmezse seçim gösterilmez. */
+  reason?: StockOutReason | '';
+  onReason?(r: StockOutReason | null): void;
 }) {
   const id = useId();
   const saved = remaining == null ? '' : String(remaining).replace('.', ',');
@@ -230,6 +246,23 @@ function Row({
           <Typography variant="caption" color="text.secondary" noWrap component="p" aria-label={`İşaretleyen: ${mark}`}>
             {out ? 'Tükendi' : 'Sayaç'}: {mark}
           </Typography>
+        )}
+        {out && onReason && reason !== undefined && (
+          <TextField
+            select
+            size="small"
+            value={reason}
+            disabled={busy}
+            onChange={(e) => onReason((e.target.value || null) as StockOutReason | null)}
+            slotProps={{ htmlInput: { 'aria-label': `${group ? `${group}: ` : ''}${name} kapatma sebebi` } }}
+            sx={{ mt: 0.5, minWidth: 180, maxWidth: '100%' }}
+          >
+            {STOCK_OUT_REASON_CHOICES.map((c) => (
+              <MenuItem key={c.value || 'none'} value={c.value}>
+                {c.label}
+              </MenuItem>
+            ))}
+          </TextField>
         )}
       </Box>
       {onRemaining && !out && (
