@@ -3,7 +3,7 @@
 //  - sarılmamış metin: arayüzde görünen Türkçe metin (JSX metni, metin
 //    öznitelikleri, Türkçe harf içeren dizgiler) t()/tx() dışında kalmışsa.
 // Hem `scripts/i18n-denetim.mjs` betiği hem `src/i18n/i18n.test.ts` kullanır.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
 
@@ -190,3 +190,66 @@ export function readDictionary(path) {
 }
 
 export const placeholders = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+
+/**
+ * Sözlük parçaları: `src/i18n/locales/<dil>/<alan>.ts`. Her alan ekibi kendi
+ * parçasına yazar; çalışma anında seçilen dilin bütün parçaları birleşir.
+ * Çevrilecek (henüz çevirisi yazılmamış) anahtarlar `src/i18n/cevrilecek/<alan>.json`.
+ */
+export const localesDir = (src) => join(src, 'i18n', 'locales');
+export const pendingDir = (src) => join(src, 'i18n', 'cevrilecek');
+
+/** Bir dilin parça adları (dosya adı, uzantısız), sıralı. */
+export function partsOf(src, lang) {
+  const dir = join(localesDir(src), lang);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => /^[a-z0-9-]+\.ts$/.test(f)).map((f) => f.replace(/\.ts$/, '')).sort();
+}
+
+/**
+ * Bir dilin bütün parçalarını okur ve birleştirir.
+ * @returns {{ merged: Map<string,string>, parts: Map<string, Map<string,string>>, conflicts: { key: string, parts: string[] }[] }}
+ * `conflicts`: aynı anahtar iki parçada farklı çevrilmiş.
+ */
+export function readLanguage(src, lang) {
+  const parts = new Map();
+  for (const name of partsOf(src, lang)) parts.set(name, readDictionary(join(localesDir(src), lang, `${name}.ts`)));
+  const merged = new Map();
+  const owner = new Map();
+  const conflicts = new Map();
+  for (const [name, dict] of parts) {
+    for (const [k, v] of dict) {
+      if (merged.has(k) && merged.get(k) !== v) {
+        const c = conflicts.get(k) ?? new Set([owner.get(k)]);
+        c.add(name);
+        conflicts.set(k, c);
+        continue;
+      }
+      if (!merged.has(k)) { merged.set(k, v); owner.set(k, name); }
+    }
+  }
+  return { merged, parts, conflicts: [...conflicts].map(([key, ps]) => ({ key, parts: [...ps] })) };
+}
+
+/** Çevrilecekler listesi (yoksa boş). */
+export function readPending(src, area) {
+  const f = join(pendingDir(src), `${area}.json`);
+  return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : [];
+}
+
+/** Sözlük parçasını TS dosyası olarak yazar (anahtarlar sıralı, tek tırnaklı). */
+export function renderPart(lang, area, dict) {
+  const q = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+  const keys = [...dict.keys()].sort((a, b) => a.localeCompare(b, 'tr'));
+  const body = keys.map((k) => `  ${q(k)}: ${q(dict.get(k))},`).join('\n');
+  return `// Panel dili: ${lang} sözlüğü, "${area}" parçası. Anahtar Türkçe kaynak metindir; eksik anahtar Türkçe görünür.
+// Ayrıntı: docs/kardo-ustunluk/06-dil-ikinci-asama.md. Elle düzenlenebilir; \`node scripts/i18n-parca.mjs\` sıralı yazar.
+import type { Dictionary } from '../../languages';
+
+const dict: Dictionary = {
+${body}
+};
+
+export default dict;
+`;
+}

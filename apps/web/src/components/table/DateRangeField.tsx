@@ -13,10 +13,10 @@ import { useMemo, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { type DayRange, daysInRange, matchPreset, monthGrid, parseDay, presetRange, RANGE_PRESET_LABEL, type RangePreset, rangeError, rangeText } from '../../lib/dateRange';
 import { dayKey } from '../../lib/format';
-import { t, tx } from '../../i18n';
+import { currentLocale, dateFormat, t, tx } from '../../i18n';
 
 const WEEKDAYS = [tx('Pt'), tx('Sa'), tx('Ça'), tx('Pe'), tx('Cu'), tx('Ct'), tx('Pz')];
-const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+const monthTitle = (d: Date) => dateFormat({ month: 'long', year: 'numeric' }).format(d);
 
 export const DEFAULT_PRESETS: RangePreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'last60', 'last90'];
 
@@ -63,8 +63,8 @@ function MonthView({
   const end = draft.to ?? (hover && hover >= draft.from ? hover : draft.from);
   return (
     <Box sx={{ width: 252 }}>
-      <Typography sx={{ textAlign: 'center', fontWeight: 600, fontSize: 14, mb: 1, textTransform: 'capitalize' }}>{monthFmt.format(new Date(year, month, 1))}</Typography>
-      <Box role="grid" aria-label={monthFmt.format(new Date(year, month, 1))} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 36px)', rowGap: 0.25 }}>
+      <Typography sx={{ textAlign: 'center', fontWeight: 600, fontSize: 14, mb: 1, textTransform: 'capitalize' }}>{monthTitle(new Date(year, month, 1))}</Typography>
+      <Box role="grid" aria-label={monthTitle(new Date(year, month, 1))} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 36px)', rowGap: 0.25 }}>
         {WEEKDAYS.map((w) => (
           <Box key={w} role="columnheader" sx={{ textAlign: 'center', fontSize: 11.5, color: 'text.secondary', py: 0.5 }}>
             {t(w)}
@@ -82,7 +82,7 @@ function MonthView({
               type="button"
               role="gridcell"
               aria-selected={inRange}
-              aria-label={parseDay(day).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}
+              aria-label={parseDay(day).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', year: 'numeric' })}
               disabled={disabled}
               onClick={() => onPick(day)}
               onMouseEnter={() => onHover(day)}

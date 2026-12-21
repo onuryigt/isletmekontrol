@@ -9,6 +9,7 @@
  * (`rememberedMapping`); hangi alanların eşlemeden geldiği gösterilir.
  */
 import { Alert, Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { t } from '../i18n';
 
 export type MapCell = string | number | null;
 /** Alan anahtarı → dosyadaki sütun sırası (0'dan). */
@@ -113,16 +114,16 @@ export function ColumnMapper({ headers, sample, fields, mapping, onChange, remem
   const duplicates = duplicateColumns(fields, mapping);
   const label = (i: number) => {
     const h = headers[i];
-    return h === null || String(h).trim() === '' ? `${i + 1}. sütun (başlıksız)` : `${i + 1}. ${String(h).trim()}`;
+    return h === null || String(h).trim() === '' ? t('{v}. sütun (başlıksız)', { v: i + 1 }) : `${i + 1}. ${String(h).trim()}`;
   };
   return (
-    <Box component="fieldset" aria-label="Sütun eşleme" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, m: 0, minWidth: 0 }}>
+    <Box component="fieldset" aria-label={t('Sütun eşleme')} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, m: 0, minWidth: 0 }}>
       <Typography component="legend" variant="subtitle2" sx={{ px: 0.5 }}>
-        Sütun eşleme
+        {t('Sütun eşleme')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Her alan için dosyadaki sütunu seçin. Başlıklar adından tahmin edildi; yanlışsa değiştirin.
-        {remembered ? ' Bu başlık düzeni için son kullandığınız eşleme uygulandı.' : ' Seçiminiz aynı düzendeki sonraki dosyalar için bu tarayıcıda hatırlanır.'}
+        {t('Her alan için dosyadaki sütunu seçin. Başlıklar adından tahmin edildi; yanlışsa değiştirin.')}
+        {' '}{remembered ? t('Bu başlık düzeni için son kullandığınız eşleme uygulandı.') : t('Seçiminiz aynı düzendeki sonraki dosyalar için bu tarayıcıda hatırlanır.')}
       </Typography>
       <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
         {fields.map((f) => {
@@ -136,11 +137,11 @@ export function ColumnMapper({ headers, sample, fields, mapping, onChange, remem
               label={f.required ? `${f.label} *` : f.label}
               value={i === undefined ? '' : String(i)}
               error={!!f.required && i === undefined}
-              helperText={i !== undefined && example !== undefined && example !== null && String(example).trim() ? `Örnek: ${String(example).slice(0, 40)}` : f.hint ?? (f.required ? 'Zorunlu' : 'İsteğe bağlı')}
+              helperText={i !== undefined && example !== undefined && example !== null && String(example).trim() ? t('Örnek: {slice}', { slice: String(example).slice(0, 40) }) : f.hint ?? (f.required ? t('Zorunlu') : t('İsteğe bağlı'))}
               onChange={(e) => onChange({ ...mapping, [f.key]: e.target.value === '' ? undefined : Number(e.target.value) })}
             >
               <MenuItem value="">
-                <em>Kullanma</em>
+                <em>{t('Kullanma')}</em>
               </MenuItem>
               {headers.map((_, idx) => (
                 <MenuItem key={idx} value={String(idx)}>
@@ -152,12 +153,12 @@ export function ColumnMapper({ headers, sample, fields, mapping, onChange, remem
         })}
       </Box>
       <Stack spacing={1} sx={{ mt: 1 }}>
-        {missing.length > 0 && <Alert severity="warning">Zorunlu alan seçilmedi: {missing.join(', ')}.</Alert>}
-        {duplicates.length > 0 && <Alert severity="warning">Aynı sütun iki alana seçildi: {duplicates.join('; ')}.</Alert>}
+        {missing.length > 0 && <Alert severity="warning">{t('Zorunlu alan seçilmedi: {alanlar}.', { alanlar: missing.join(', ') })}</Alert>}
+        {duplicates.length > 0 && <Alert severity="warning">{t('Aynı sütun iki alana seçildi: {alanlar}.', { alanlar: duplicates.join('; ') })}</Alert>}
         {onReset && (
           <Box>
             <Button size="small" onClick={onReset}>
-              Başlıklardan yeniden tahmin et
+              {t('Başlıklardan yeniden tahmin et')}
             </Button>
           </Box>
         )}

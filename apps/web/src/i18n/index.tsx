@@ -11,17 +11,24 @@ export * from './languages';
 type Vars = Readonly<Record<string, string | number>>;
 
 /**
- * Dil başına ayrı dosya; Vite her birini ayrı parçaya böler, yalnız seçilen
- * dil indirilir. Türkçe kaynak dildir, dosyası yoktur.
+ * Sözlük dil ve alan parçalarına bölünür: `locales/<dil>/<alan>.ts`
+ * (ör. `en/kabuk.ts`, `en/finance.ts`). Her alan ekibi yalnız kendi parçasına
+ * yazar. Vite her parçayı ayrı dosyaya böler; yalnız seçilen dilin parçaları
+ * indirilir ve birleştirilir. Türkçe kaynak dildir, dosyası yoktur.
  */
-const loaders: Record<Exclude<PanelLanguage, 'tr'>, () => Promise<{ default: Dictionary }>> = {
-  en: () => import('./locales/en'),
-  de: () => import('./locales/de'),
-  fr: () => import('./locales/fr'),
-  es: () => import('./locales/es'),
-  ru: () => import('./locales/ru'),
-  ar: () => import('./locales/ar'),
-};
+const PARTS = import.meta.glob<{ default: Dictionary }>('./locales/*/*.ts');
+
+function partsOf(language: PanelLanguage): (() => Promise<{ default: Dictionary }>)[] {
+  const prefix = `./locales/${language}/`;
+  return Object.keys(PARTS).filter((p) => p.startsWith(prefix)).sort().map((p) => PARTS[p]);
+}
+
+async function loadParts(language: PanelLanguage): Promise<Dictionary> {
+  const parts = partsOf(language);
+  if (!parts.length) throw new Error(`Sözlük yok: ${language}`); // i18n-ignore (geliştirici hatası)
+  const mods = await Promise.all(parts.map((load) => load()));
+  return Object.assign({}, ...mods.map((m) => m.default)) as Dictionary;
+}
 
 /** Son seçilen dil bu cihazda saklanır: giriş ekranı ve erişim yanıtı gelene kadar. */
 export const LANGUAGE_STORAGE_KEY = 'ik.panel.dil';
@@ -46,9 +53,9 @@ function subscribe(l: () => void) {
 export function loadDictionary(language: PanelLanguage): Promise<Dictionary> {
   const hit = cache.get(language);
   if (hit) return Promise.resolve(hit);
-  return loaders[language as Exclude<PanelLanguage, 'tr'>]().then((m) => {
-    cache.set(language, m.default);
-    return m.default;
+  return loadParts(language).then((dict) => {
+    cache.set(language, dict);
+    return dict;
   });
 }
 
@@ -95,6 +102,35 @@ export function guessLanguage(): PanelLanguage {
 }
 
 export const currentLanguage = () => state.language;
+
+/** Etkin dilin yerel ayarı (tarih ve sayı biçimi): "tr-TR", "en-GB" … */
+export const currentLocale = () => LANGUAGE_LOCALES[state.language];
+
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Etkin dilin sayı biçimcisi; yerel ayar ve seçeneklere göre önbelleklenir.
+ * Para birimi seçilen dilden bağımsız TL kalır (`currency: 'TRY'`); simge
+ * her dilde ₺ görünsün diye `currencyDisplay: 'narrowSymbol'` varsayılır.
+ */
+export function numberFormat(opts: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
+  const locale = currentLocale();
+  const o = opts.style === 'currency' && !opts.currencyDisplay ? { ...opts, currencyDisplay: 'narrowSymbol' as const } : opts;
+  const key = locale + JSON.stringify(o);
+  let f = numberFormats.get(key);
+  if (!f) { f = new Intl.NumberFormat(locale, o); numberFormats.set(key, f); }
+  return f;
+}
+
+/** Etkin dilin tarih biçimcisi; yerel ayar ve seçeneklere göre önbelleklenir. */
+export function dateFormat(opts: Intl.DateTimeFormatOptions = {}): Intl.DateTimeFormat {
+  const locale = currentLocale();
+  const key = locale + JSON.stringify(opts);
+  let f = dateFormats.get(key);
+  if (!f) { f = new Intl.DateTimeFormat(locale, opts); dateFormats.set(key, f); }
+  return f;
+}
 
 function format(text: string, vars?: Vars): string {
   if (!vars) return text;

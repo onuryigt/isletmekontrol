@@ -1,23 +1,42 @@
 #!/usr/bin/env node
 // Panel dili: sarılmamış Türkçe metni otomatik sarar (son tur, s-dil).
-//   node scripts/i18n-sar.mjs <dosya> [<dosya>…]      dosyaları yerinde değiştirir
-//   node scripts/i18n-sar.mjs --kuru <dosya> …        yalnız ne yapacağını yazar
+//   node scripts/i18n-sar.mjs <dosya|klasör> […]                 dosyaları yerinde değiştirir
+//   node scripts/i18n-sar.mjs --kuru <dosya|klasör> …             yalnız ne yapacağını yazar
+//   node scripts/i18n-sar.mjs --alan <alan> <dosya|klasör> …      sarar; sözlükte eksik kalan
+//       anahtarları `src/i18n/cevrilecek/<alan>.json` listesine ekler (çevrilecekler listesi;
+//       çeviriler `node scripts/i18n-parca.mjs yaz <alan> <dil> <json>` ile parçaya yazılır).
+// Klasör verilirse içindeki .ts/.tsx dosyaları (test dosyaları hariç) taranır.
 // Kural: işlev içindeki metin `t('…')`, modül düzeyindeki (sabit listeler)
 // `tx('…')` olur; tx yalnız işaretler, çizildiği yerde ayrıca t() gerekir.
 // Şablon dizgi `t('… {ad} …', { ad: ifade })` olur. JSX metni `{t('…')}` olur.
 // Denetim betiğinin yakaladığı her yeri sarar; sonra tsc ve testlerle bakın.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-import { scanFile } from './i18n-lib.mjs';
+import { LANGS, listSources, pendingDir, readLanguage, readPending, scanFile } from './i18n-lib.mjs';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = resolve(web, 'src');
 const args = process.argv.slice(2);
-const dry = args[0] === '--kuru';
-const files = dry ? args.slice(1) : args;
+let dry = false;
+let area = null;
+const targets = [];
+for (let i = 0; i < args.length; i += 1) {
+  if (args[i] === '--kuru') dry = true;
+  else if (args[i] === '--alan') area = args[++i];
+  else targets.push(args[i]);
+}
+if (area !== null && !/^[a-z0-9-]+$/.test(area ?? '')) {
+  console.error('Alan adı küçük harf, rakam ve tire olmalı (ör. finance, pos-satis).');
+  process.exit(2);
+}
+const files = targets.flatMap((tgt) => {
+  const abs = resolve(process.cwd(), tgt);
+  if (!statSync(abs).isDirectory()) return [abs];
+  return listSources(abs).map((f) => resolve(abs, f));
+});
 
 const quote = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
 
@@ -127,18 +146,35 @@ function addImport(path, text, names) {
 }
 
 let total = 0;
+const newKeys = new Set();
 for (const f of files) {
-  const path = resolve(process.cwd(), f);
+  const path = f;
   const before = readFileSync(path, 'utf8');
   // Dosyada başka bir `t` adı varsa (ör. map((t) => …)) çeviri işlevi `translate` adıyla gelir.
   const clash = /\(\s*t\s*[,):]|[,(]\s*t\s*\)|\bconst t\b|\blet t\b|\bt\s*=>|\{\s*t\s*[,}]/.test(before);
   const T = clash ? 'translate' : 't';
   const r = rewrite(path, before, T);
-  if (!r.n) continue;
+  if (!r.n) {
+    for (const k of scanFile(relative(src, path).split(sep).join('/'), before).keys) newKeys.add(k);
+    continue;
+  }
   const names = [...(r.usedT ? [clash ? 't as translate' : 't'] : []), ...(r.usedTx ? ['tx'] : [])];
   const out = addImport(path, r.text, names);
   total += r.n;
-  console.log(`${f}: ${r.n} yer`);
+  console.log(`${relative(process.cwd(), f)}: ${r.n} yer`);
+  for (const k of scanFile(relative(src, path).split(sep).join('/'), out).keys) newKeys.add(k);
   if (!dry) writeFileSync(path, out);
 }
 console.log(`Toplam ${total} yer${dry ? ' (kuru)' : ''}.`);
+
+if (area) {
+  // Herhangi bir dilde çevirisi olmayan anahtarlar çevrilecekler listesine girer.
+  const dicts = LANGS.map((l) => readLanguage(src, l).merged);
+  const missing = [...newKeys].filter((k) => dicts.some((d) => !d.get(k)?.trim()));
+  const list = [...new Set([...readPending(src, area), ...missing])].sort((a, b) => a.localeCompare(b, 'tr'));
+  console.log(`Çevrilecek: ${missing.length} anahtar (liste toplamı ${list.length}) → src/i18n/cevrilecek/${area}.json${dry ? ' (kuru, yazılmadı)' : ''}`);
+  if (!dry) {
+    if (!existsSync(pendingDir(src))) mkdirSync(pendingDir(src), { recursive: true });
+    writeFileSync(resolve(pendingDir(src), `${area}.json`), JSON.stringify(list, null, 1) + '\n');
+  }
+}

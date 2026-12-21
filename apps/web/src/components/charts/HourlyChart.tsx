@@ -9,16 +9,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoneyWhole } from '../../lib/format';
-import { t } from '../../i18n';
+import { numberFormat, t } from '../../i18n';
 
 const HEIGHT = 168;
 const PAD_LEFT = 48;
 const PAD_BOTTOM = 22;
 const PAD_TOP = 8;
 
-const compactFmt = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
 /** Kuruş → "₺12 B" (eksen etiketi). */
-const axisMoney = (kurus: number) => `₺${compactFmt.format(kurus / 100)}`;
+const axisMoney = (kurus: number) => `₺${numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(kurus / 100)}`;
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
 /** Gösterilecek saat aralığı: verisi olan ilk ve son saat, en az 8 saat. */
