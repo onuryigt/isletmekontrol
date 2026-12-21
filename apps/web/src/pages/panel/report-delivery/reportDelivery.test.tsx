@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { parseEmails } from '../../../lib/reportDelivery';
-import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import { openingOrigin } from '../OpeningReturn';
 
 const signedIn = { token: 'oturum', accountId: ACCOUNT_ID };
 
@@ -243,6 +244,83 @@ describe('E-posta abonelikleri', () => {
 
   it('e-posta ayrıştırma', () => {
     expect(parseEmails('A@ornek.com; b@ornek.com\nyanlis, a@ornek.com')).toEqual({ valid: ['a@ornek.com', 'b@ornek.com'], invalid: ['yanlis'] });
+  });
+});
+
+describe('Kurulumdan gelen e-posta aboneliği', () => {
+  const second = { ...branch, id: 'second', name: 'Merkez' };
+  const summary = (subject: string) => ({ subject, text: 'metin', html: '<p>gövde</p>', period: { from: '2026-12-20', to: '2026-12-20' }, recipients: 1 });
+
+  function open(routes: Record<string, unknown> = {}, subs: unknown[] = []) {
+    const access = ownerAccess();
+    return renderApp({ pathname: '/panel/raporlar/dosyalar', search: '?sekme=abonelikler', state: openingOrigin(access, BUSINESS_ID, BRANCH_ID) }, {
+      ...signedIn,
+      routes: { ...signedInRoutes(access), ...subRoutes, 'GET /branches': [second, branch], 'GET /report-subscriptions': subs, ...routes },
+    });
+  }
+
+  async function pickOwner(dialog: HTMLElement) {
+    await userEvent.click(within(dialog).getByLabelText('İşletme kullanıcıları'));
+    await userEvent.click(await screen.findByRole('option', { name: /Ayşe Yılmaz/ }));
+  }
+
+  it('ilk aboneliği bütün şubelerle değil kurulum şubesiyle açar ve öyle kaydeder', async () => {
+    const { api } = open({ 'POST /report-subscriptions': reply(201, sub) });
+    await userEvent.click(await screen.findByRole('button', { name: 'İlk aboneliği kur' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: 'Şube kapsamı' })).toHaveTextContent('Kadıköy');
+    await pickOwner(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/report-subscriptions')).toHaveLength(1));
+    expect(api.find('POST', '/report-subscriptions')[0].body).toMatchObject({ branchId: BRANCH_ID, businessId: null, memberIds: ['m-owner'] });
+  });
+
+  it('var olan aboneliği düzenlerken kapsamını kurulum şubesine çevirmez', async () => {
+    const { api } = open({ 'PUT /report-subscriptions/s1': sub }, [{ ...sub, branchId: second.id }]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Günlük ciro aboneliğini düzenle' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/report-subscriptions/s1')).toHaveLength(1));
+    expect(api.find('PUT', '/report-subscriptions/s1')[0].body).toMatchObject({ branchId: second.id, businessId: null });
+  });
+
+  it.each([
+    ['görünmüyorsa', [second]],
+    ['arşivlendiyse', [second, { ...branch, archivedAt: '2026-12-20T00:00:00Z' }]],
+    ['başka işletmedeyse', [second, { ...branch, businessId: 'baska' }]],
+  ])('kurulum şubesi %s abonelik kurdurmaz', async (_, branches) => {
+    open({ 'GET /branches': branches });
+    expect(await screen.findByText(/Şube bilgileri doğrulanamadı/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Yeni abonelik|İlk aboneliği kur)$/ })).not.toBeInTheDocument();
+  });
+
+  it('şube değişince eski önizlemeyi kaldırır, geç gelen yanıtı da yeni şubede göstermez', async () => {
+    let finish!: (value: unknown) => void;
+    let turn = 0;
+    const { api } = open({
+      'POST /report-subscriptions/preview': () => turn++ ? new Promise((resolve) => { finish = resolve; }) : summary('Kadıköy özeti'),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeni abonelik' }));
+    const dialog = await screen.findByRole('dialog');
+    await pickOwner(dialog);
+    const scope = async (name: RegExp) => {
+      await userEvent.click(within(dialog).getByRole('combobox', { name: 'Şube kapsamı' }));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Önizle' }));
+    expect(await within(dialog).findByText('Kadıköy özeti')).toBeInTheDocument();
+    await scope(/Merkez/);
+    expect(within(dialog).queryByText('Kadıköy özeti')).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Önizle' }));
+    await waitFor(() => expect(api.find('POST', '/report-subscriptions/preview')).toHaveLength(2));
+    // Önizleme hazırlanırken kaydedilemez.
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await scope(/Kadıköy/);
+    finish(summary('Merkez özeti'));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeEnabled());
+    expect(within(dialog).queryByText('Merkez özeti')).not.toBeInTheDocument();
+    expect(api.find('POST', '/report-subscriptions/preview').map((c) => c.body.branchId)).toEqual([BRANCH_ID, second.id]);
   });
 });
 

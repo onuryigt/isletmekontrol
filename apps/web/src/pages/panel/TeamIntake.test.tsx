@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Role } from '../../api/types';
 import { SessionProvider } from '../../lib/session';
@@ -18,7 +18,7 @@ const owner: Role = { ...staff, id: 'owner', templateKey: 'OWNER', name: 'Sahip'
 const manager: Role = { ...staff, id: 'manager', templateKey: null, name: 'Kasiyer', permissions: [{ permission: 'MEMBER_MANAGE', scope: 'ACCOUNT' }] };
 const roles = [owner, manager, server, staff];
 
-function open(routes: Record<string, unknown> = {}) {
+function open(routes: Record<string, unknown> = {}, onSendingChange?: (sending: boolean) => void) {
   localStorage.setItem('ik.token', 'tok');
   localStorage.setItem('ik.account', ACCOUNT_ID);
   const api = fakeApi({
@@ -30,7 +30,7 @@ function open(routes: Record<string, unknown> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
   const result = render(
     <QueryClientProvider client={client}>
-      <SessionProvider fetchImpl={api.fetchImpl}><TeamIntake /></SessionProvider>
+      <SessionProvider fetchImpl={api.fetchImpl}><TeamIntake onSendingChange={onSendingChange} /></SessionProvider>
     </QueryClientProvider>,
   );
   return { ...result, api };
@@ -138,6 +138,19 @@ describe('kurulumda toplu davet', () => {
     unmount();
     await act(async () => { finish(); await gate; });
     expect(api.find('POST', '/invitations')).toHaveLength(1);
+  });
+
+  it('gönderim sürerken liste ekrandan kalkarsa üstteki kurulumun kilidini açar', async () => {
+    const sending = vi.fn();
+    const { unmount } = open({ 'POST /invitations': () => new Promise(() => undefined) }, sending);
+    await preview('Ali ali@ornek.com');
+    const confirm = screen.getByRole('checkbox');
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await userEvent.click(confirm);
+    await userEvent.click(screen.getByRole('button', { name: '1 daveti gönder' }));
+    expect(sending.mock.calls).toEqual([[true]]);
+    unmount();
+    expect(sending.mock.calls).toEqual([[true], [false]]);
   });
 
   it('mevcut davetler denetlenemiyorsa gönderimi kapatır', async () => {
