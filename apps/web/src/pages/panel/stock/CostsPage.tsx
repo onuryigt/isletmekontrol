@@ -185,11 +185,12 @@ export function StockCostsPage() {
   const [kind, setKind] = useUrlParam('tur');
   const [q, setQ] = useUrlParam('ara');
   const [archivedRaw, setArchived] = useUrlParam('arsiv');
+  const [jumpRaw, setJump] = useUrlParam('artis');
   const [open, setOpen] = useState<string | null>(null);
   const [recalc, setRecalc] = useState(false);
   const [done, setDone] = useState<number | null>(null);
   const [sort, onSort] = useSort(SORT_KEYS, { key: 'margin', dir: 'asc' });
-  const filter = { businessId: scope.businessId, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1' };
+  const filter = { businessId: scope.businessId, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1', jump: jumpRaw === '1' || undefined };
   const list = useCosts(filter);
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId: scope.businessId }), STOCK2_INVALIDATE);
   const data = list.data;
@@ -218,6 +219,7 @@ export function StockCostsPage() {
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder="Ürün ya da kategori" />
         <FormControlLabel control={<Checkbox checked={archivedRaw === '1'} onChange={(e) => setArchived(e.target.checked ? '1' : '')} />} label="Arşivdekiler" />
+        <FormControlLabel control={<Checkbox checked={jumpRaw === '1'} onChange={(e) => setJump(e.target.checked ? '1' : '')} />} label="Yalnız maliyeti sıçrayanlar" />
       </Filters>
       {done !== null && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
@@ -226,6 +228,11 @@ export function StockCostsPage() {
       )}
       {list.isPending && scope.businessId && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />
+      {data && !!data.total.costJump && jumpRaw !== '1' && (
+        <Alert severity="warning" sx={{ mb: 2 }} action={<Button size="small" onClick={() => setJump('1')}>Göster</Button>}>
+          {data.total.costJump} ürünün birim maliyeti önceki hesaplamaya göre %{data.total.costJumpPct} ya da daha fazla arttı. Eşik, Muhasebe › KDV raporları › Beyanname kilidi ekranındaki denetim eşiklerinden değişir.
+        </Alert>
+      )}
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
@@ -284,6 +291,7 @@ export function StockCostsPage() {
                           {r.kind === 'SEMI' ? `Yarı mamul · ${fmtQty(r.yieldQuantity)} ${r.yieldUnit ?? ''} verim` : (r.category ?? 'Menü ürünü')}
                           {r.incomplete ? ' · eksik fiyat' : ''}
                         </Typography>
+                        {r.costJump && <StatusBadge status="critical" label={`Maliyet %${r.costChangePct} arttı`} />}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         {fmtMoney(r.kind === 'SEMI' ? r.unitCost : r.cost)}
