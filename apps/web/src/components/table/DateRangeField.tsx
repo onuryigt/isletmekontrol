@@ -17,7 +17,13 @@ import { dayKey } from '../../lib/format';
 const WEEKDAYS = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
 const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
 
-export const DEFAULT_PRESETS: RangePreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30'];
+export const DEFAULT_PRESETS: RangePreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'last60', 'last90'];
+
+/** Sayfanın gün sınırından uzun hazır aralıklar listede hiç gösterilmez (soluk düğme yerine). */
+export function fittingPresets(presets: readonly RangePreset[], maxDays?: number, now = new Date()): RangePreset[] {
+  if (!maxDays) return [...presets];
+  return presets.filter((p) => p === 'custom' || daysInRange(presetRange(p, now)) <= maxDays);
+}
 
 export interface DateRangeFieldProps {
   value: DayRange;
@@ -171,7 +177,7 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
       >
         <Stack direction={{ xs: 'column', md: 'row' }}>
           <List dense sx={{ minWidth: 160, py: 1 }} aria-label="Hazır aralıklar">
-            {presets
+            {fittingPresets(presets, maxDays, now)
               .filter((p) => p !== 'custom')
               .map((p) => {
                 const r = presetRange(p as Exclude<RangePreset, 'custom'>, now);

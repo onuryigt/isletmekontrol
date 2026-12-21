@@ -5,7 +5,7 @@
  */
 import { addDays, dayKey, fmtDate, startOfWeek } from './format';
 
-export type RangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'custom';
+export type RangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'last60' | 'last90' | 'custom';
 
 export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
   today: 'Bugün',
@@ -16,6 +16,8 @@ export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
   lastMonth: 'Geçen ay',
   last7: 'Son 7 gün',
   last30: 'Son 30 gün',
+  last60: 'Son 60 gün',
+  last90: 'Son 90 gün',
   custom: 'Özel aralık',
 };
 
@@ -61,6 +63,10 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, now = new Da
       return { from: dayKey(addDays(today, -6)), to: dayKey(today) };
     case 'last30':
       return { from: dayKey(addDays(today, -29)), to: dayKey(today) };
+    case 'last60':
+      return { from: dayKey(addDays(today, -59)), to: dayKey(today) };
+    case 'last90':
+      return { from: dayKey(addDays(today, -89)), to: dayKey(today) };
   }
 }
 
