@@ -166,6 +166,7 @@ interface Draft {
   brand: string;
   notes: string;
   trackLots: boolean;
+  requestable: boolean;
 }
 
 export function ProductDialog({ product, businessId, onClose }: { product: Product | null; businessId: string; onClose(saved?: Product): void }) {
@@ -186,6 +187,7 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     brand: product?.brand ?? '',
     notes: product?.notes ?? '',
     trackLots: product?.trackLots ?? false,
+    requestable: product?.requestable ?? false,
   }));
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
@@ -220,6 +222,7 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
       brand: d.brand.trim() || null,
       notes: d.notes.trim() || null,
       trackLots: d.trackLots,
+      requestable: d.requestable,
     };
     if (d.code.trim()) body.code = d.code.trim();
     if (!product) Object.assign(body, { businessId, categoryId: d.categoryId, unitId: d.unitId });
@@ -308,6 +311,12 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
             />
             <Typography variant="body2" color="text.secondary">
               Açıkken stok girişinde parti numarası ve son kullanma tarihi sorulur; çıkışlar en yakın tarihli partiden düşer ve parti geri çağrılabilir.
+            </Typography>
+          </Grid>
+          <Grid size={12}>
+            <FormControlLabel control={<Switch checked={d.requestable} onChange={(e) => set({ requestable: e.target.checked })} />} label="Talep edilebilir" />
+            <Typography variant="body2" color="text.secondary">
+              Açıkken şubeler bu ürünü Ürün talepleri ekranından merkezden ya da başka depodan isteyebilir.
             </Typography>
           </Grid>
           <Grid size={12}>

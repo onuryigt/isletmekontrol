@@ -139,6 +139,7 @@ const FULL_STOCK_MENU = [
   'Ürün kartları',
   'Envanter sayımı',
   'Depo transferi',
+  'Ürün talepleri',
   'Reçeteler',
   'Birim maliyetler',
   'Satıştan düşüm',
@@ -293,6 +294,7 @@ describe('ürün kartları', () => {
       brand: null,
       notes: null,
       trackLots: false,
+      requestable: false,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

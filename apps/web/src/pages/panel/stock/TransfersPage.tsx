@@ -12,6 +12,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -22,12 +23,14 @@ import {
   IconButton,
   MenuItem,
   Stack,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
@@ -75,6 +78,7 @@ import {
   useUrlRange,
   WarehouseSelect,
 } from './common';
+import { ReceiptSummary, ReceiveDialog, ReceivedNote, TransferDifferencesView } from './TransferShipping';
 
 const TONE: Record<TransferStatus, 'behind' | 'ahead' | 'info'> = { IN_TRANSIT: 'behind', RECEIVED: 'ahead', CANCELLED: 'info' };
 
@@ -276,6 +280,9 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
               </Typography>
             </Stack>
             <Typography variant="caption" color="text.secondary">
+              Barkod okuyucuyla ürün kutusuna okutun ya da stok kodunu yazın: ürün seçilir ve yeni satır açılır.
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
               Birim fiyat boş bırakılırsa ürünün son alış fiyatı kullanılır. Hedef depoda maliyet bu fiyattan yazılır.
             </Typography>
           </Stack>
@@ -322,6 +329,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
   const t = transfer.data;
   const [cancelling, setCancelling] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [receiving, setReceiving] = useState(false);
   const act = useAccountMutation((api, v: { path: string; body?: unknown }) => api.post<TransferDetail>(`/stock/transfers/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
   if (editing && t) return <TransferDialog scope={scope} editing={t} onClose={() => setEditing(false)} />;
   return (
@@ -342,6 +350,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center">
               <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
+              {t.hasDifference && <Chip size="small" color="warning" label="Farklı teslim" />}
               <Typography variant="body2" color="text.secondary">
                 {fmtDate(t.transferDate)} · {t.sentByName}
               </Typography>
@@ -400,6 +409,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         {fmtQty(l.quantity)} {l.unit}
+                        <ReceivedNote line={l} />
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         <Money v={l.unitPrice} />
@@ -423,6 +433,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 </TableBody>
               </Table>
             </TableContainer>
+            <ReceiptSummary transfer={t} />
             {t.invoices.length > 0 && (
               <>
                 <Divider />
@@ -465,11 +476,12 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
           </Button>
         )}
         {t?.can.receive && (
-          <Button variant="contained" onClick={() => act.mutate({ path: 'receive' })} disabled={act.isPending}>
+          <Button variant="contained" onClick={() => setReceiving(true)} disabled={act.isPending}>
             Teslim al
           </Button>
         )}
       </DialogActions>
+      {receiving && t && <ReceiveDialog transfer={t} onClose={() => setReceiving(false)} />}
       {cancelling && t && (
         <ReasonDialog
           title="Transferi iptal et"
@@ -497,12 +509,14 @@ export function StockTransfersPage() {
   const [status, setStatus] = useUrlParam('durum');
   const [q, setQ] = useUrlParam('ara');
   const [group, setGroup] = useUrlParam('grup');
+  const [view, setView] = useUrlParam('gorunum');
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const validWarehouse = warehouses.some((w) => w.id === warehouseId) ? warehouseId : '';
   const filter = { branchId: scope.branchId, warehouseId: validWarehouse, direction, status, q, from: range.from, to: range.to, groupByProduct: group === '1' || undefined };
   const list = useTransfers(filter);
+  const differencesView = view === 'fark';
   const data = list.data;
   const side = (t: TransferRow, which: 'source' | 'target') =>
     which === 'source' ? `${t.sourceBranchId === t.targetBranchId ? '' : `${t.sourceBranchName} · `}${t.sourceWarehouseName}` : `${t.sourceBranchId === t.targetBranchId ? '' : `${t.targetBranchName} · `}${t.targetWarehouseName}`;
@@ -519,9 +533,14 @@ export function StockTransfersPage() {
           )
         }
       />
+      <Tabs value={differencesView ? 'fark' : ''} onChange={(_, v: string) => setView(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
+        <Tab value="" label="Transferler" />
+        <Tab value="fark" label="Teslim farkları" />
+      </Tabs>
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
+        {!differencesView && (<>
         <TextField select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 130 }}>
           <MenuItem value="">Hepsi</MenuItem>
           <MenuItem value="OUT">Giden</MenuItem>
@@ -537,6 +556,7 @@ export function StockTransfersPage() {
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder="Belge no ya da ürün ara" />
         <FormControlLabel control={<Checkbox checked={group === '1'} onChange={(e) => setGroup(e.target.checked ? '1' : '')} />} label="Ürüne göre grupla" />
+        </>)}
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
       {rangeError && (
@@ -544,9 +564,10 @@ export function StockTransfersPage() {
           {rangeError}
         </Alert>
       )}
-      {list.isPending && <Loading />}
-      <ErrorAlert error={list.error ?? scope.list.error} />
-      {data && (
+      {differencesView && <TransferDifferencesView filter={{ branchId: scope.branchId, warehouseId: validWarehouse, from: range.from, to: range.to }} onOpen={setOpenId} />}
+      {!differencesView && list.isPending && <Loading />}
+      <ErrorAlert error={differencesView ? scope.list.error : (list.error ?? scope.list.error)} />
+      {!differencesView && data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
@@ -637,6 +658,7 @@ export function StockTransfersPage() {
                       <TableCell>{side(t, 'target')}</TableCell>
                       <TableCell>
                         <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
+                        {t.hasDifference && <Chip size="small" color="warning" variant="outlined" label="Farklı teslim" sx={{ ml: 0.5 }} />}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         <Money v={t.totalAmount} />

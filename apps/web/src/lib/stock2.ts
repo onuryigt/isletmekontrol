@@ -416,6 +416,8 @@ export interface TransferRow {
   cancelledAt: string | null;
   cancelledByName: string | null;
   cancelReason: string | null;
+  /** Teslimde eksik, fazla ya da hasarlı satır var. */
+  hasDifference?: boolean;
 }
 
 export interface TransferList {
@@ -447,9 +449,73 @@ export interface TransferDetail extends TransferRow {
     discountBp: number;
     lineTotal: number;
     baseCost: number | null;
+    receivedQuantity?: number | null;
+    damagedQuantity?: number | null;
+    differenceReason?: DifferenceReason | null;
+    differenceReasonLabel?: string | null;
+    differenceNote?: string | null;
+    /** Kayıp değeri (kuruş): yolda kayıp sayılan eksik ve hasarlı kısım. */
+    lossAmount?: number;
   }[];
+  shortageAction?: ShortageAction | null;
+  shortageActionLabel?: string | null;
+  receiveNote?: string | null;
+  photos?: TransferPhoto[];
+  requests?: { id: string; documentNo: string }[];
   invoices: { id: string; kind: 'SALES' | 'PURCHASE' | 'DISPATCH'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
-  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean };
+  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean };
+}
+
+// Teslim farkı (satır satır teslim alma)
+export type DifferenceReason = 'SHORT' | 'OVER' | 'DAMAGED' | 'WRONG_ITEM' | 'OTHER';
+export type ShortageAction = 'RETURN_TO_SOURCE' | 'WRITE_OFF';
+export const DIFFERENCE_REASON_LABEL: Record<DifferenceReason, string> = { SHORT: 'Eksik geldi', OVER: 'Fazla geldi', DAMAGED: 'Hasarlı geldi', WRONG_ITEM: 'Yanlış ürün', OTHER: 'Diğer' };
+export const SHORTAGE_ACTION_LABEL: Record<ShortageAction, string> = { RETURN_TO_SOURCE: 'Kaynağa geri al', WRITE_OFF: 'Yolda kayıp say' };
+
+export interface TransferPhoto {
+  id: string;
+  lineId: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface ReceiveBody {
+  lines?: { lineId: string; receivedQuantity: number; damagedQuantity?: number; reason?: DifferenceReason; note?: string }[];
+  shortageAction?: ShortageAction;
+  note?: string;
+}
+
+export interface TransferDifferenceRow {
+  transferId: string;
+  lineId: string;
+  documentNo: string;
+  transferDate: string;
+  receivedAt: string | null;
+  receivedByName: string | null;
+  source: string;
+  target: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  unit: string;
+  sent: number;
+  received: number;
+  damaged: number;
+  difference: number;
+  reason: DifferenceReason | null;
+  reasonLabel: string;
+  note: string | null;
+  shortageAction: ShortageAction | null;
+  shortageActionLabel: string;
+  lossAmount: number;
+  photoCount: number;
+}
+
+export interface TransferDifferences {
+  from: string;
+  to: string;
+  items: TransferDifferenceRow[];
+  total: { transfers: number; lines: number; short: number; over: number; damaged: number; lossAmount: number };
 }
 
 export interface TransferTargets {
@@ -587,6 +653,9 @@ export const STOCK2_INVALIDATE = [
   'stock-count-check',
   'stock-transfers',
   'stock-transfer',
+  'stock-transfer-differences',
+  'stock-requests',
+  'stock-request',
   'stock-consumption',
   'stock-usage',
 ];
@@ -625,3 +694,5 @@ export const useConsumption = (f: { branchId?: string; warehouseId?: string; cat
   useQ<ConsumptionReport>('stock-consumption', `/stock/consumption${stockQs(f)}`, enabled, true);
 export const useUsage = (f: { branchId?: string; warehouseId?: string; q?: string; from?: string; to?: string; period?: UsagePeriod }, enabled = true) =>
   useQ<UsageReport>('stock-usage', `/stock/usage${stockQs(f)}`, enabled, true);
+export const useTransferDifferences = (f: { branchId?: string; warehouseId?: string; reason?: string; from?: string; to?: string }, enabled = true) =>
+  useQ<TransferDifferences>('stock-transfer-differences', `/stock/transfer-differences${stockQs(f)}`, enabled, true);
