@@ -500,6 +500,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const [attachError, setAttachError] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const [documentOpen, setDocumentOpen] = useState(false);
+  const [otherAnswer, setOtherAnswer] = useState(false);
   const [attachAnchor, setAttachAnchor] = useState<HTMLElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
@@ -700,6 +701,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     setAttachment(null);
     setAttachError(null);
     setInvoiceFile(null);
+    setOtherAnswer(false);
     setDocumentOpen(false);
     setAttachAnchor(null);
     setInvoiceBranch('');
@@ -905,6 +907,12 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
               onClose={() => setDocumentOpen(false)}
               onAnswer={(id, resumed) => {
                 setDocumentOpen(false);
+                // Önceki bir işlemin sonucu, yeni taslağın sohbetini değiştirmesin.
+                if (resumed && id !== conversationId && text.trim()) {
+                  setOtherAnswer(true);
+                  return;
+                }
+                setOtherAnswer(false);
                 setConversationId(id);
                 setPending([]);
                 if (!resumed) setText('');
@@ -923,6 +931,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
               {translate("Fatura fotoğrafı ya da PDF'inden taslak")}
             </MenuItem>}
           </Menu>}
+          {otherAnswer && <Alert severity="success" onClose={() => setOtherAnswer(false)}>
+            {translate('Belge yanıtı hazır. Taslağınız burada kaldı. Yanıtı konuşma geçmişinden açabilirsiniz.')}
+          </Alert>}
           <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
             {o.features.assistant && !supportView && !composingInvoice && !editing && !duplicateWithoutFile && (!!text.trim() || !!attachment) &&
               (inputTool || canFree || (attachment && canDoc)) && (
