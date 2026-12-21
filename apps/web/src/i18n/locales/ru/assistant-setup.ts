@@ -1,4 +1,5 @@
 const dict: Record<string, string> = {
+  "Kişisel sınırınız doldu. Hazır soruları ücretsiz kullanabilirsiniz.": "Личный лимит исчерпан. Готовые вопросы по-прежнему бесплатны.",
   "En çok ciro hangi kategoride?": "У какой категории самая высокая выручка?",
   "En yoğun saat hangisi?": "В какой час было больше всего чеков?",
   "Nakit ve kartla ne kadar tahsil edildi?": "Сколько получено наличными и по карте?",
@@ -45,6 +46,8 @@ const dict: Record<string, string> = {
   "Bildirimler ve e-posta": "Уведомления и почта",
   "Alış faturasında tedarikçi bulunamazsa yeni cari kart açılabilir.": "Если поставщик из входящего счёта не найден, может быть создана новая карточка поставщика.",
   "Masalar ve salonlar": "Столы и залы",
+  "{saglayici} hesabınız ücretlendirilebilir. Paket kredisi kullanılmaz.": "Возможно списание со счёта {saglayici}. Кредиты тарифа не расходуются.",
+  "Serbest sorular ortak paketinizden kredi harcayabilir.": "Произвольные вопросы могут расходовать кредиты общего тарифа.",
   "Öneri alınamadı. Elle kuruluma devam edebilirsiniz.": "Нет рекомендаций. Можно продолжить вручную.",
   "İşletmemi asistana anlat": "Рассказать помощнику о моём заведении",
   "İşletmenizi kısaca anlatın": "Кратко опишите своё заведение",
