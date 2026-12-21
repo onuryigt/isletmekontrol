@@ -10323,6 +10323,8 @@ model AiOwnKey {
   inputUnits    BigInt    @default(0) @map("input_units")
   outputUnits   BigInt    @default(0) @map("output_units")
   /// Görev başına model: { "invoice": "model-adi" } (ai2). Boşsa `model`.
+  /// Anahtar: ASSISTANT | INVOICE_READ | SHIFT_EXPLAIN; değer model adı.
+  taskModels    Json      @default("{}") @map("task_models")
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid
