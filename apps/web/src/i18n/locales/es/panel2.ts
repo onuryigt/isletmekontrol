@@ -514,7 +514,7 @@ const dict: Dictionary = {
   'Bu aralıkta gün sonu raporu yok.': 'No hay informes de cierre del día en este intervalo.',
   'Bu aralıkta indirimli fiş yok': 'No hay tiques con descuento en este intervalo',
   'Bu aralıkta kayıt yok': 'No hay registros en este intervalo',
-  'Bu aralıkta mesai kaydı yok': 'No hay registros de turno en este intervalo',
+  'Bu aralıkta mesai kaydı yok': 'No hay registros de jornada en este intervalo',
   'Bu aralıkta şüpheli işlem yok': 'No hay operaciones sospechosas en este intervalo',
   'Bu aralıkta tutarı hatalı fiş yok.': 'No hay tiques con importe erróneo en este intervalo.',
   'bu aralıkta yok': 'ninguno en este intervalo',

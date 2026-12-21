@@ -333,7 +333,7 @@ const dict: Dictionary = {
   'Ay sonu maliyet kapanışı, kapanan aya yazma kilidi, muhasebeci için hesap planı eşlemesi ve aktarım dosyası, demirbaş ve zimmet takibi.': 'Закрытие себестоимости на конец месяца, блокировка записи в закрытый месяц, сопоставление плана счетов и файл выгрузки для бухгалтера, учёт основных средств и закреплений.',
   'Ay sürüyor': 'Месяц продолжается',
   'Ayar ara': 'Поиск настроек',
-  'Ayar ara (ör. mola, logo, kesim saati, parola)': 'Поиск настроек (напр. перерыв, логотип, время закрытия суток, пароль)',
+  'Ayar ara (ör. mola, logo, kesim saati, parola)': 'Поиск настроек (напр. перерыв, логотип, время отсечки, пароль)',
   'Ayarlar > Modüller sayfasından açabilirsiniz.': 'Включить можно на странице «Настройки > Модули».',
   'Ayarlar kaydedildi. Yeni hesaplar bundan sonraki bakiye ve puantajda geçerlidir.': 'Настройки сохранены. Новые расчёты действуют для последующих остатков и табеля.',
   'Aylar': 'Месяцы',
