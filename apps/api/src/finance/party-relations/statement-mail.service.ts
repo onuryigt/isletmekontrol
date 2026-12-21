@@ -7,12 +7,12 @@
  * Tura toplu gönderimde gönderilemeyen her cari için neden yazılır.
  */
 import { Prisma } from '@prisma/client';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
-import { appUrl, MAIL_SENDER, MailSender } from '../../mail/mail';
+import { appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, MailSender } from '../../mail/mail';
 import { actorName, requireAny } from '../finance-common';
 import { dayOf, LedgerFile, PARTY_WRITERS } from '../ledger-common';
 import { letterReference, LETTER_RESPONSE_LABEL, LetterResponse } from './party-relations.calc';
@@ -60,15 +60,24 @@ export class StatementMailService {
   private async deliver(tx: Tx, access: Access, letter: LetterWithRound, businessName: string, to: string) {
     const cutoff = dayOf(letter.round.cutoffDate);
     const reference = letterReference(cutoff, letter.id);
-    const m = letterMail({ businessName, partyName: letter.partyName, cutoff, net: letter.balance, reference, link: this.link(access.accountId, letter.id) });
-    await this.mail.send({ to, subject: m.subject, text: m.text, html: m.html });
+    const attach = letter.round.emailAttachPdf;
+    const m = letterMail({ businessName, partyName: letter.partyName, cutoff, net: letter.balance, reference, link: this.link(access.accountId, letter.id) }, attach);
+    const file = attach ? await this.pdfFile(letter, businessName) : null;
+    const pdf = file ? { filename: file.filename, body: Buffer.isBuffer(file.body) ? file.body : Buffer.from(file.body) } : null;
+    await this.mail.send({
+      to,
+      subject: m.subject,
+      text: m.text,
+      html: m.html,
+      ...(pdf && pdf.body.length <= MAX_ATTACHMENT_BYTES ? { attachments: [{ filename: pdf.filename, contentType: 'application/pdf', content: pdf.body }] } : {}),
+    });
     const actor = await actorName(tx, access);
     const now = this.now();
     await tx.ledgerStatementLetter.update({
       where: { id: letter.id },
       data: { emailedAt: now, emailedTo: to, emailCount: { increment: 1 }, sentAt: letter.sentAt ?? now, sentByName: letter.sentByName ?? actor },
     });
-    await audit(tx, access, { action: 'ledger.statement_letter_emailed', entityType: 'LEDGER_STATEMENT_LETTER', entityId: letter.id, meta: { partyName: letter.partyName, to, count: letter.emailCount + 1 } });
+    await audit(tx, access, { action: 'ledger.statement_letter_emailed', entityType: 'LEDGER_STATEMENT_LETTER', entityId: letter.id, meta: { partyName: letter.partyName, to, count: letter.emailCount + 1, pdfAttached: !!pdf } });
   }
 
   /** Tek mektubu gönderir; `to` verilirse cari kartındaki adres yerine o kullanılır. */
@@ -84,6 +93,20 @@ export class StatementMailService {
       await this.deliver(tx, access, letter as LetterWithRound, businessName, target);
     });
     return this.relations.roundDetail(access, (await this.roundIdOf(access, id)) as string);
+  }
+
+  /** Tur e-posta ayarı: mektuba PDF eklensin mi. */
+  async roundEmailSettings(access: Access, roundId: string, attachPdf: boolean) {
+    requireAny(access, PARTY_WRITERS);
+    await this.db.run(access, async (tx) => {
+      const round = await tx.ledgerStatementRound.findUnique({ where: { id: roundId } });
+      if (!round) throw new NotFoundException('Mutabakat turu bulunamadı.');
+      if (!(await this.relations.canManageRounds(tx, access, round.businessId))) throw new ForbiddenException('Mutabakat turunu yönetme yetkiniz yok.');
+      if (round.emailAttachPdf === attachPdf) return;
+      await tx.ledgerStatementRound.update({ where: { id: roundId }, data: { emailAttachPdf: attachPdf } });
+      await audit(tx, access, { action: 'ledger.statement_round_mail_settings', entityType: 'LEDGER_STATEMENT_ROUND', entityId: roundId, meta: { attachPdf } });
+    });
+    return this.relations.roundDetail(access, roundId);
   }
 
   private roundIdOf(access: Access, letterId: string) {
@@ -167,6 +190,11 @@ export class StatementMailService {
   async publicPdf(token: string): Promise<LedgerFile> {
     const { accountId, letterId } = letterLinkScope(token);
     const { letter, businessName } = await this.db.run({ accountId }, (tx) => this.publicRow(tx, letterId));
+    return this.pdfFile(letter as LetterWithRound, businessName);
+  }
+
+  /** Mektubun PDF'i (e-posta eki ve bağlantıdan indirme aynı dosyayı verir). */
+  private async pdfFile(letter: LetterWithRound, businessName: string): Promise<LedgerFile> {
     const cutoff = dayOf(letter.round.cutoffDate);
     const input = {
       reference: letterReference(cutoff, letter.id),
@@ -180,7 +208,7 @@ export class StatementMailService {
       generatedAt: this.now(),
       timeZone: TZ,
     };
-    return { filename: letterPdfFilename(input), mime: 'application/pdf', body: await letterPdf(input), meta: { letterId } };
+    return { filename: letterPdfFilename(input), mime: 'application/pdf', body: await letterPdf(input), meta: { letterId: letter.id } };
   }
 
   /** Karşı tarafın cevabı. Tur açıkken ve cevap panelden yazılmamışken alınır; bağlantıdan verilen cevap değiştirilebilir. */

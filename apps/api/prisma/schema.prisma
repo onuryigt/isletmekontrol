@@ -11972,6 +11972,8 @@ model LedgerStatementRound {
   createdByName String    @map("created_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
+  /// E-postayla gönderilen mektuba PDF eklensin mi (bağlantı her durumda gider).
+  emailAttachPdf Boolean  @default(true) @map("email_attach_pdf")
 
   letters LedgerStatementLetter[]
 
@@ -12537,6 +12539,8 @@ model InvoiceReadBatch {
   createdByName String   @map("created_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  /// Onayda stoğa giriş için partinin varsayılan deposu.
+  defaultWarehouseId String? @map("default_warehouse_id") @db.Uuid
 
   items InvoiceReadItem[]
 
@@ -12578,6 +12582,10 @@ model InvoiceReadItem {
   readAt          DateTime? @map("read_at")
   readByName      String?   @map("read_by_name")
   invoiceId       String?   @map("invoice_id") @db.Uuid
+  /// Belgeye özel depo (boşsa partinin varsayılanı).
+  warehouseId     String?   @map("warehouse_id") @db.Uuid
+  /// Belgeye özel depo seçildi mi (seçildiyse boş depo "stoğa işleme" demektir).
+  warehouseSet    Boolean   @default(false) @map("warehouse_set")
   confirmedAt     DateTime? @map("confirmed_at")
   confirmedByName String?   @map("confirmed_by_name")
   createdAt       DateTime  @default(now()) @map("created_at")

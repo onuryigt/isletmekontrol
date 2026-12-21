@@ -750,6 +750,8 @@ export const AUDIT_ACTIONS = {
   'invoice_read.item_dismissed': 'Toplu okumadaki belge atlandı ya da geri alındı',
   'ledger.statement_letter_emailed': 'Mutabakat mektubu e-postayla gönderildi',
   'ledger.statement_letter_link_answered': 'Mutabakat mektubu karşı tarafça bağlantıdan cevaplandı',
+  'ledger.statement_round_mail_settings': 'Mutabakat turunun e-posta ayarı (PDF eki) değişti',
+  'invoice_read.warehouse_changed': 'Toplu okumada stoğa giriş deposu değişti',
   // Müşteri uygulaması (k-mobil).
   'mobile.content_created': 'Uygulama içeriği eklendi',
   'mobile.content_updated': 'Uygulama içeriği değişti',

@@ -51,11 +51,13 @@ export interface LetterMailInput {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-/** E-posta: konu, düz metin ve HTML. Ek gönderilmez; mektup bağlantıdan PDF olarak indirilir. */
-export function letterMail(t: LetterMailInput): { subject: string; text: string; html: string } {
+/** E-posta: konu, düz metin ve HTML. PDF eki turun ayarına bağlıdır; bağlantı her durumda gider. */
+export function letterMail(t: LetterMailInput, attached = false): { subject: string; text: string; html: string } {
   const subject = `Cari hesap mutabakatı – ${trDate(t.cutoff)} – ${t.businessName}`;
   const sentence = `Kayıtlarımıza göre ${trDate(t.cutoff)} tarihi itibarıyla ${balanceText(t.net)}`;
-  const ask = 'Aşağıdaki bağlantıdan mektubu görüp PDF olarak indirebilir, kayıtlarınızla karşılaştırarak "Mutabıkız" ya da "Mutabık değiliz" cevabını (kendi kayıtlarınızdaki bakiyeyle) doğrudan verebilirsiniz.';
+  const ask =
+    (attached ? 'Mutabakat mektubu bu e-postanın ekindedir. ' : '') +
+    'Aşağıdaki bağlantıdan mektubu görüp PDF olarak indirebilir, kayıtlarınızla karşılaştırarak "Mutabıkız" ya da "Mutabık değiliz" cevabını (kendi kayıtlarınızdaki bakiyeyle) doğrudan verebilirsiniz.';
   const text = [`Sayın ${t.partyName} yetkilisi,`, '', sentence, '', ask, '', t.link, '', `Başvuru no: ${t.reference}`, '', 'Saygılarımızla,', t.businessName].join('\n');
   const html = [
     `<p>Sayın ${esc(t.partyName)} yetkilisi,</p>`,

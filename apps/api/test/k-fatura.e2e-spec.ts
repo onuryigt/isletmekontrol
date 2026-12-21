@@ -293,6 +293,12 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
       const m = mail.sent[before];
       expect(m.to).toBe('muhasebe@postali.example');
       expect(m.subject).toContain('mutabakat');
+      // Tur ayarı varsayılan açık: mektubun PDF'i ekte, bağlantı da gövdede.
+      expect(round.emailAttachPdf).toBe(true);
+      expect(m.attachments).toHaveLength(1);
+      expect(m.attachments![0].contentType).toBe('application/pdf');
+      expect(m.attachments![0].content.subarray(0, 4).toString()).toBe('%PDF');
+      expect(m.text).toContain('ekindedir');
       const link = /\/mutabakat\/([^\s]+)/.exec(m.text)![1];
       token = link;
       await api(staff).post(`/finance/statement-letters/${letterId}/email`).send({}).expect(403);
@@ -305,6 +311,23 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
       expect(bulk.skipped.map((s: any) => s.reason).sort()).toEqual(['Cari kartında e-posta yok', 'Daha önce gönderildi']);
       const again = (await api(A).post(`/finance/statement-rounds/${roundId}/email`).send({ resend: true }).expect(200)).body;
       expect(again.sent.map((s: any) => s.partyName)).toEqual(['Postalı Toptancı']);
+    });
+
+    it('PDF eki tur ayarıyla kapanır; bağlantı yine gider', async () => {
+      await api(staff).post(`/finance/statement-rounds/${roundId}/email-settings`).send({ attachPdf: false }).expect(403);
+      await api(A).post(`/finance/statement-rounds/${roundId}/email-settings`).send({}).expect(400);
+      const off = (await api(A).post(`/finance/statement-rounds/${roundId}/email-settings`).send({ attachPdf: false }).expect(200)).body;
+      expect(off.emailAttachPdf).toBe(false);
+      const before = mail.sent.length;
+      await api(A).post(`/finance/statement-letters/${letterId}/email`).send({}).expect(200);
+      const m = mail.sent[before];
+      expect(m.attachments ?? []).toHaveLength(0);
+      expect(m.text).toContain('/mutabakat/');
+      expect(m.text).not.toContain('ekindedir');
+      const on = (await api(A).post(`/finance/statement-rounds/${roundId}/email-settings`).send({ attachPdf: true }).expect(200)).body;
+      expect(on.emailAttachPdf).toBe(true);
+      const log = await db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1 AND action = 'ledger.statement_round_mail_settings'`, [A.accountId]);
+      expect(log.rows[0].n).toBe(2);
     });
 
     it('karşı taraf bağlantıdan mektubu görür, PDF indirir ve cevap verir', async () => {
@@ -325,6 +348,76 @@ describe('k-fatura: toplu okuma, gelen kutusu dökümü, SAP düzeni, mutabakat 
       await api(A).post(`/finance/statement-letters/${letterId}/response`).send({ response: 'AGREED' }).expect(200);
       await pub().post(`/public/mutabakat/${token}/answer`).send({ response: 'AGREED', name: 'Ayşe' }).expect(409);
       expect((await pub().get(`/public/mutabakat/${token}`).expect(200)).body.answerable).toBe(false);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('toplu onayda stoğa giriş deposu', () => {
+    it('partinin varsayılan deposu, belgeye özel depo ve varsayılana dönüş', async () => {
+      await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+      await api(B, B).put('/modules/STOCK').send({ enabled: true }).expect(200);
+      const depo1 = (await api(A).post('/stock/warehouses').send({ branchId: A.branchId, name: 'Giriş deposu' }).expect(201)).body.id;
+      const depo2 = (await api(A).post('/stock/warehouses').send({ branchId: A.branchId, name: 'Soğuk oda' }).expect(201)).body.id;
+      const yabanci = (await api(B, B).post('/stock/warehouses').send({ branchId: B.branchId, name: 'Komşu depo' }).expect(201)).body.id;
+      const sup = vkn();
+      const xml = (no: string) => Buffer.from(ubl({ no, date: D2, sender: sup, senderName: 'Depo Toptan', receiver: ownVkn, lines: [{ name: 'Un', qty: 1, price: 100 }] }));
+      const batch = (
+        await api(A).post('/finance/invoice-reader/batches').query({ businessId: A.businessId }).attach('files', xml('DPO2027000000001'), 'd1.xml').attach('files', xml('DPO2027000000002'), 'd2.xml').attach('files', xml('DPO2027000000003'), 'd3.xml').expect(201)
+      ).body;
+      const b = await settled(batch.id);
+      const [i1, i2, i3] = b.items;
+      expect(b.defaultWarehouseId).toBeNull();
+
+      await api(A).post(`/finance/invoice-reader/batches/${batch.id}/warehouse`).send({ warehouseId: yabanci }).expect(400);
+      await api(staff).post(`/finance/invoice-reader/batches/${batch.id}/warehouse`).send({ warehouseId: depo1 }).expect(403);
+      const withDefault = (await api(A).post(`/finance/invoice-reader/batches/${batch.id}/warehouse`).send({ warehouseId: depo1 }).expect(200)).body;
+      expect(withDefault.defaultWarehouseId).toBe(depo1);
+
+      // Belge 2 soğuk odaya, belge 3 stoğa işlenmesin; belge 3 sonra varsayılana dönsün ve yine "stoğa işleme" seçilsin.
+      expect((await api(A).post(`/finance/invoice-reader/batches/items/${i2.id}/warehouse`).send({ warehouseId: depo2 }).expect(200)).body.items[1]).toMatchObject({ warehouseSet: true, warehouseId: depo2 });
+      await api(A).post(`/finance/invoice-reader/batches/items/${i3.id}/warehouse`).send({ warehouseId: yabanci }).expect(400);
+      await api(A).post(`/finance/invoice-reader/batches/items/${i3.id}/warehouse`).send({ warehouseId: depo2 }).expect(200);
+      expect((await api(A).post(`/finance/invoice-reader/batches/items/${i3.id}/warehouse`).send({ inherit: true }).expect(200)).body.items[2]).toMatchObject({ warehouseSet: false, warehouseId: null });
+      expect((await api(A).post(`/finance/invoice-reader/batches/items/${i3.id}/warehouse`).send({ warehouseId: null }).expect(200)).body.items[2]).toMatchObject({ warehouseSet: true, warehouseId: null });
+
+      const all = (await api(A).post(`/finance/invoice-reader/batches/${batch.id}/confirm-all`).send({ branchId: A.branchId, createParties: true }).expect(200)).body;
+      expect(all.confirmed).toHaveLength(3);
+      const wh = async (itemId: string) => {
+        const invoiceId = all.confirmed.find((c: any) => c.id === itemId).invoiceId;
+        return (await db.query(`SELECT stock_warehouse_id FROM ledger_invoices WHERE id = $1`, [invoiceId])).rows[0].stock_warehouse_id;
+      };
+      expect(await wh(i1.id)).toBe(depo1);
+      expect(await wh(i2.id)).toBe(depo2);
+      expect(await wh(i3.id)).toBeNull();
+      await api(A).post(`/finance/invoice-reader/batches/items/${i1.id}/warehouse`).send({ warehouseId: depo2 }).expect(409);
+    });
+
+    it('toplu onayda verilen depo partinin varsayılanı olur', async () => {
+      const depo = (await api(A).post('/stock/warehouses').send({ branchId: A.branchId, name: 'Arka depo' }).expect(201)).body.id;
+      const sup = vkn();
+      const batch = (
+        await api(A)
+          .post('/finance/invoice-reader/batches')
+          .query({ businessId: A.businessId })
+          .attach('files', Buffer.from(ubl({ no: 'ARK2027000000001', date: D2, sender: sup, senderName: 'Arka Toptan', receiver: ownVkn, lines: [{ name: 'Şeker', qty: 2, price: 50 }] })), 'a.xml')
+          .expect(201)
+      ).body;
+      await settled(batch.id);
+      const all = (await api(A).post(`/finance/invoice-reader/batches/${batch.id}/confirm-all`).send({ branchId: A.branchId, createParties: true, stockWarehouseId: depo }).expect(200)).body;
+      expect(all.batch.defaultWarehouseId).toBe(depo);
+      const row = await db.query(`SELECT stock_warehouse_id FROM ledger_invoices WHERE id = $1`, [all.confirmed[0].invoiceId]);
+      expect(row.rows[0].stock_warehouse_id).toBe(depo);
+    });
+
+    it('önizleme için dosya özgün türüyle döner (PDF)', async () => {
+      const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+      const batch = (await api(A).post('/finance/invoice-reader/batches').query({ businessId: A.businessId }).attach('files', pdf, 'fatura.pdf').expect(201)).body;
+      const b = await settled(batch.id);
+      expect(b.items[0]).toMatchObject({ mimeType: 'application/pdf', hasFile: true, via: 'READER' });
+      const f = await api(A).get(`/finance/invoice-reader/batches/items/${b.items[0].id}/file`).buffer(true).expect(200);
+      expect(f.headers['content-type']).toBe('application/pdf');
+      expect(Buffer.from(f.body).subarray(0, 4).toString()).toBe('%PDF');
+      await api(B, B).get(`/finance/invoice-reader/batches/items/${b.items[0].id}/file`).expect(404);
     });
   });
 });

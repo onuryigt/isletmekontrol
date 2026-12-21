@@ -24,6 +24,7 @@ import {
   Radio,
   RadioGroup,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -176,7 +177,7 @@ function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; c
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Alert severity="info">
-            "Sistemden gönder" mektubu e-postayla yollar; e-postadaki bağlantıdan cari mektubu PDF olarak indirir ve "Mutabıkız / Mutabık değiliz" cevabını kendi verir, cevap bu tura düşer. İsterseniz metni kopyalayıp kendi e-posta programınızdan da gönderebilirsiniz.
+            "Sistemden gönder" mektubu e-postayla yollar (tur ayarı açıksa PDF ekiyle); e-postadaki bağlantıdan cari mektubu PDF olarak indirir ve "Mutabıkız / Mutabık değiliz" cevabını kendi verir, cevap bu tura düşer. İsterseniz metni kopyalayıp kendi e-posta programınızdan da gönderebilirsiniz.
           </Alert>
           {!letter.mail.to && <Alert severity="warning">Cari kartında e-posta adresi yok; alıcıyı yazın.</Alert>}
           {!!letter.emailCount && (
@@ -322,6 +323,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
   const [filter, setFilter] = useState<LetterResponse | 'ALL'>('ALL');
   const close = useRelMutation((api) => api.post(`/finance/statement-rounds/${id}/close`, {}));
   const bulk = useRelMutation((api) => api.post<RoundEmailResult>(`/finance/statement-rounds/${id}/email`, {}));
+  const mailSettings = useRelMutation((api, body: { attachPdf: boolean }) => api.post(`/finance/statement-rounds/${id}/email-settings`, body));
   const [bulkResult, setBulkResult] = useState<RoundEmailResult | null>(null);
   const r = q.data;
   const letters = (r?.letters ?? []).filter((l) => filter === 'ALL' || l.response === filter);
@@ -344,6 +346,13 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
               </Typography>
             </Box>
             <ExportButtons path={`/finance/statement-rounds/${r.id}/export`} name={`mutabakat-${r.cutoffDate}`} disabled={r.letters.length === 0} />
+            {r.canManage && r.status === 'OPEN' && r.emailAttachPdf !== undefined && (
+              <FormControlLabel
+                data-tour="muh-mutabakat-pdf-eki"
+                control={<Switch checked={r.emailAttachPdf} disabled={mailSettings.isPending} onChange={(e) => mailSettings.mutate({ attachPdf: e.target.checked })} />}
+                label="E-postaya PDF ekle"
+              />
+            )}
             {r.canManage && r.status === 'OPEN' && (
               <Button variant="outlined" disabled={bulk.isPending} onClick={() => bulk.mutate(undefined, { onSuccess: (res) => setBulkResult(res) })}>
                 {bulk.isPending ? 'Gönderiliyor…' : 'Tümüne e-posta gönder'}
@@ -475,7 +484,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
               </DialogActions>
             </Dialog>
           )}
-          <ErrorAlert error={bulk.error} />
+          <ErrorAlert error={bulk.error ?? mailSettings.error} />
           <ConfirmDialog
             open={closing}
             title="Turu kapat"

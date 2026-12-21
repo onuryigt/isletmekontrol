@@ -331,6 +331,9 @@ export class InvoiceBatchService {
       totalGap: gap,
       duplicate: dup ?? null,
       invoiceId: i.invoiceId,
+      /** Belgeye özel depo seçildiyse (boş seçim "stoğa işleme" demektir); seçilmediyse partinin varsayılanı geçer. */
+      warehouseSet: i.warehouseSet,
+      warehouseId: i.warehouseId,
       confirmedAt: i.confirmedAt,
       confirmedByName: i.confirmedByName,
       readAt: i.readAt,
@@ -353,6 +356,7 @@ export class InvoiceBatchService {
         name: batch.name,
         createdAt: batch.createdAt,
         createdByName: batch.createdByName,
+        defaultWarehouseId: batch.defaultWarehouseId,
         counts,
         busy: counts.QUEUED + counts.READING > 0,
         items: (items as ItemRow[]).map((i) => this.view(i, dups.get(i.id))),
@@ -460,6 +464,41 @@ export class InvoiceBatchService {
     return this.detail(access, batchId);
   }
 
+  /** Depo bu işletmenin, arşivde olmayan bir deposu mu. */
+  private async checkWarehouse(tx: Tx, businessId: string, warehouseId: string | null) {
+    if (!warehouseId) return null;
+    const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true, name: true } });
+    if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+    if (w.archivedAt) throw new BadRequestException(`${w.name} deposu arşivde.`);
+    return w.name;
+  }
+
+  /** Partinin varsayılan stoğa giriş deposu (boş: stoğa işleme). */
+  async setBatchWarehouse(access: Access, batchId: string, warehouseId: string | null) {
+    requireAny(access, CONVERTERS);
+    await this.db.run(access, async (tx) => {
+      const b = await this.batchRow(tx, access, batchId, CONVERTERS);
+      const name = await this.checkWarehouse(tx, b.businessId, warehouseId);
+      await tx.invoiceReadBatch.update({ where: { id: batchId }, data: { defaultWarehouseId: warehouseId } });
+      await audit(tx, access, { action: 'invoice_read.warehouse_changed', entityType: 'INVOICE_READ_BATCH', entityId: batchId, meta: { warehouse: name } });
+    });
+    return this.detail(access, batchId);
+  }
+
+  /** Belgeye özel depo; `inherit` partinin varsayılanına döndürür. */
+  async setItemWarehouse(access: Access, id: string, warehouseId: string | null, inherit: boolean) {
+    requireAny(access, CONVERTERS);
+    const batchId = await this.db.run(access, async (tx) => {
+      const i = await this.itemRow(tx, access, id, CONVERTERS);
+      if (i.status === 'CONFIRMED') throw new ConflictException('Faturaya aktarılan belgenin deposu buradan değişmez; faturadan değiştirin.');
+      const name = inherit ? null : await this.checkWarehouse(tx, i.businessId, warehouseId);
+      await tx.invoiceReadItem.update({ where: { id }, data: { warehouseId: inherit ? null : warehouseId, warehouseSet: !inherit } });
+      await audit(tx, access, { action: 'invoice_read.warehouse_changed', entityType: 'INVOICE_READ_ITEM', entityId: id, meta: { fileName: i.fileName, warehouse: name, inherit } });
+      return i.batchId;
+    });
+    return this.detail(access, batchId);
+  }
+
   // -------------------------------------------------------------------------
   // Eşleşme onayı → taslak alış faturası
   // -------------------------------------------------------------------------
@@ -508,7 +547,15 @@ export class InvoiceBatchService {
       // Aynı anda iki kişi onaylamasın: belge önce ayrılır, fatura yazılamazsa geri bırakılır.
       const claimed = await tx.invoiceReadItem.updateMany({ where: { id, status: 'READ' }, data: { status: 'CONFIRMED', confirmedAt: new Date() } });
       if (!claimed.count) throw new ConflictException('Bu belge az önce aktarıldı.');
-      return { i, draft, partyId, stockOn, resolved, documentNo, documentDate, branchName: branch.name };
+      // Depo: istekte verilen > belgeye özel > partinin varsayılanı.
+      let warehouseId: string | null = null;
+      if (stockOn) {
+        if (dto.stockWarehouseId !== undefined) warehouseId = dto.stockWarehouseId;
+        else if (i.warehouseSet) warehouseId = i.warehouseId;
+        else warehouseId = (await tx.invoiceReadBatch.findUnique({ where: { id: i.batchId }, select: { defaultWarehouseId: true } }))?.defaultWarehouseId ?? null;
+        await this.checkWarehouse(tx, i.businessId, warehouseId);
+      }
+      return { i, draft, partyId, stockOn, resolved, documentNo, documentDate, branchName: branch.name, warehouseId };
     });
     const release = () => this.db.run(access, (tx) => tx.invoiceReadItem.updateMany({ where: { id, invoiceId: null }, data: { status: 'READ', confirmedAt: null } }));
     try {
@@ -548,7 +595,7 @@ export class InvoiceBatchService {
         isReturn: draft.isReturn,
         discount: draft.discount || undefined,
         rounding: draft.rounding || undefined,
-        stockWarehouseId: stockOn ? (dto.stockWarehouseId ?? undefined) : undefined,
+        stockWarehouseId: stockOn ? (prep.warehouseId ?? undefined) : undefined,
         lines,
       } as unknown as CreateInvoiceDto;
       const invoice = (await this.invoices.create(access, invoiceDto)) as { id: string; grandTotal: number };
@@ -575,7 +622,11 @@ export class InvoiceBatchService {
   async confirmAll(access: Access, batchId: string, dto: { branchId: string; createParties?: boolean; acceptSuggestions?: boolean; stockWarehouseId?: string | null }) {
     requireAny(access, CONVERTERS);
     const items = await this.db.run(access, async (tx) => {
-      await this.batchRow(tx, access, batchId, CONVERTERS);
+      const b = await this.batchRow(tx, access, batchId, CONVERTERS);
+      if (dto.stockWarehouseId !== undefined && dto.stockWarehouseId !== b.defaultWarehouseId) {
+        await this.checkWarehouse(tx, b.businessId, dto.stockWarehouseId);
+        await tx.invoiceReadBatch.update({ where: { id: batchId }, data: { defaultWarehouseId: dto.stockWarehouseId } });
+      }
       const rows = await tx.invoiceReadItem.findMany({ where: { batchId, status: 'READ' }, orderBy: { position: 'asc' } });
       const dups = await this.duplicates(tx, rows);
       return rows.map((r) => ({ id: r.id, fileName: r.fileName, duplicate: dups.get(r.id) ?? null }));
@@ -588,7 +639,7 @@ export class InvoiceBatchService {
         continue;
       }
       try {
-        const r = await this.confirmOne(access, it.id, { branchId: dto.branchId, createParty: dto.createParties === true, acceptSuggestions: dto.acceptSuggestions === true, stockWarehouseId: dto.stockWarehouseId ?? null });
+        const r = await this.confirmOne(access, it.id, { branchId: dto.branchId, createParty: dto.createParties === true, acceptSuggestions: dto.acceptSuggestions === true });
         confirmed.push({ id: it.id, fileName: it.fileName, invoiceId: r.invoiceId });
       } catch (e) {
         if (e instanceof HttpException && e.getStatus() === 403) throw e;
