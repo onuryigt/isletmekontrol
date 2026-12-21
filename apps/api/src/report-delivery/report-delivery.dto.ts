@@ -48,6 +48,7 @@ export class SaveReportSubscriptionDto {
   @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) memberIds!: string[];
   @IsArray() @ArrayMaxSize(30) @IsEmail({}, { each: true, message: 'Geçersiz e-posta adresi.' }) @MaxLength(254, { each: true }) emails!: string[];
   @IsOptional() @IsBoolean() active?: boolean;
+  @IsOptional() @IsBoolean() attachXlsx?: boolean;
 }
 
 export class ToggleReportSubscriptionDto {
