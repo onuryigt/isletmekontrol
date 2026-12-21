@@ -6,12 +6,13 @@ import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { JPEG_MATTE } from '../../../design/tokens';
 import { useSession } from '../../../lib/session';
+import { t as translate, tx } from '../../../i18n';
 
 type SetupProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchId: string; enabled: boolean; items: { id: string; name: string; category: string }[] };
 const templates = [
-  { id: 'studio', label: 'Stüdyo', position: '66.6667% 85%', filter: 'brightness(1.12) saturate(.78)' },
-  { id: 'natural', label: 'Gün ışığı', position: '0% 85%', filter: 'none' },
-  { id: 'dark', label: 'Koyu fon', position: '100% 14%', filter: 'brightness(.84) contrast(1.14)' },
+  { id: 'studio', label: tx('Stüdyo'), position: '66.6667% 85%', filter: 'brightness(1.12) saturate(.78)' },
+  { id: 'natural', label: tx('Gün ışığı'), position: '0% 85%', filter: 'none' },
+  { id: 'dark', label: tx('Koyu fon'), position: '100% 14%', filter: 'brightness(.84) contrast(1.14)' },
 ] as const;
 type Style = typeof templates[number]['id'];
 const formats = [...IMAGE_TYPES, 'image/heif', 'image/heic'];
@@ -83,11 +84,11 @@ function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
   async function pick(file?: File) {
     if (!file || busy || !item) return;
     reset();
-    if (!formats.includes(file.type)) return setError('JPEG, PNG, WebP veya HEIC fotoğraf seçin.');
-    if (file.size > 10 * 1024 * 1024) return setError('En fazla 10 MB boyutunda bir fotoğraf seçin.');
-    setBusy('Fotoğraf hazırlanıyor…');
+    if (!formats.includes(file.type)) return setError(translate('JPEG, PNG, WebP veya HEIC fotoğraf seçin.'));
+    if (file.size > 10 * 1024 * 1024) return setError(translate('En fazla 10 MB boyutunda bir fotoğraf seçin.'));
+    setBusy(translate('Fotoğraf hazırlanıyor…'));
     try { setSource(await compress(file)); }
-    catch { setError('Fotoğraf açılamadı. JPEG veya PNG olarak yeniden deneyin.'); }
+    catch { setError(translate('Fotoğraf açılamadı. JPEG veya PNG olarak yeniden deneyin.')); }
     finally { setBusy(''); }
   }
 
@@ -97,7 +98,7 @@ function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
     if (!order) return;
     onBusy?.(true);
     setError('');
-    setBusy('Ön izleme hazırlanıyor…');
+    setBusy(translate('Ön izleme hazırlanıyor…'));
     try {
       const { image } = await api.post<{ image: string }>('/pos/onboarding/' + encodeURIComponent(branchId) + '/ai/style', {
         image: source, name: item.name.slice(0, 100), ...order.charge, style,
@@ -105,7 +106,7 @@ function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
       jpegBlob(image);
       setResult(image);
     } catch {
-      setError('Ön izleme hazırlanamadı. Tekrar deneyebilir veya kendi fotoğrafınızı kaydedebilirsiniz.');
+      setError(translate('Ön izleme hazırlanamadı. Tekrar deneyebilir veya kendi fotoğrafınızı kaydedebilirsiniz.'));
     } finally {
       await order.finish();
       setBusy('');
@@ -120,43 +121,43 @@ function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
     try {
       await upload.mutateAsync({ id: item.id, photo: result || source });
       reset();
-      setNotice(item.name + ' için fotoğraf kaydedildi.');
-    } catch { setError('Fotoğraf kaydedilemedi. Bağlantınızı ve katalog yetkinizi kontrol edin.'); }
+      setNotice(item.name + translate(' için fotoğraf kaydedildi.'));
+    } catch { setError(translate('Fotoğraf kaydedilemedi. Bağlantınızı ve katalog yetkinizi kontrol edin.')); }
     finally { setBusy(''); }
   }
 
   return <Stack spacing={2}>
-    <Typography variant="h6" component="h2">Ürün fotoğrafları</Typography>
-    {!items.length ? <Typography color="text.secondary">Fotoğraf yüklemek için önce menüye bir ürün ekleyin.</Typography> : <>
-      <TextField select fullWidth size="small" label="Ürün" value={item?.id ?? ''} disabled={!!busy}
+    <Typography variant="h6" component="h2">{translate('Ürün fotoğrafları')}</Typography>
+    {!items.length ? <Typography color="text.secondary">{translate('Fotoğraf yüklemek için önce menüye bir ürün ekleyin.')}</Typography> : <>
+      <TextField select fullWidth size="small" label={translate('Ürün')} value={item?.id ?? ''} disabled={!!busy}
         slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
         onChange={e => { reset(); select(e.target.value); }}>
-        <option value="">Ürün seçin</option>
+        <option value="">{translate('Ürün seçin')}</option>
         {items.map(i => <option key={i.id} value={i.id}>{i.name} · {i.category}</option>)}
       </TextField>
       <Stack direction="row" flexWrap="wrap" gap={1}>
-        {['Fotoğraf çek', 'Dosya seç'].map((title, index) => <Button key={title} component="label" variant="outlined" disabled={!item || !!busy}>
+        {[translate('Fotoğraf çek'), translate('Dosya seç')].map((title, index) => <Button key={title} component="label" variant="outlined" disabled={!item || !!busy}>
           {title}
           <input hidden type="file" aria-label={title} accept={formats.join(',')} capture={index === 0 ? 'environment' : undefined}
             disabled={!item || !!busy} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
         </Button>)}
       </Stack>
       {enabled && !wallet?.demo && <>
-        <Box role="group" aria-label="Fotoğraf stili" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 1, maxWidth: 620 }}>
+        <Box role="group" aria-label={translate('Fotoğraf stili')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 1, maxWidth: 620 }}>
           {templates.map(t => <ButtonBase key={t.id} aria-pressed={style === t.id} disabled={!!busy}
             onClick={() => { if (style !== t.id) { setStyle(t.id); setConsent(false); setResult(''); setError(''); } }}
             sx={{ flexDirection: 'column', borderRadius: 2, border: '2px solid', borderColor: style === t.id ? 'primary.main' : 'divider',
               p: .5, '&.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: 2 } }}>
             <Box aria-hidden sx={{ width: '100%', aspectRatio: '1.45', borderRadius: 1, filter: t.filter,
               background: 'url(/demo-menu.webp) ' + t.position + ' / 400% auto no-repeat' }} />
-            <Typography variant="body2" fontWeight={600} sx={{ py: .75 }}>{t.label}</Typography>
+            <Typography variant="body2" fontWeight={600} sx={{ py: .75 }}>{translate(t.label)}</Typography>
           </ButtonBase>)}
         </Box>
         <ModelQuote quote={quote} busy={!!busy} onChange={() => { setResult(''); setError(''); }} />
         {enabled && source && item && <Stack alignItems="flex-start">
           <FormControlLabel control={<Checkbox checked={consent} disabled={!!busy || !!quote.problem} onChange={e => setConsent(e.target.checked)} />}
-            label="Fotoğrafın ve ürün adının OpenAI hizmetine gönderilmesini ve gösterilen kredi tutarını onaylıyorum." />
-          <Button disabled={!consent || !!busy} onClick={generate}>Ön izleme oluştur</Button>
+            label={translate('Fotoğrafın ve ürün adının OpenAI hizmetine gönderilmesini ve gösterilen kredi tutarını onaylıyorum.')} />
+          <Button disabled={!consent || !!busy} onClick={generate}>{translate('Ön izleme oluştur')}</Button>
         </Stack>}
       </>}
       {busy && <Typography role="status">{busy}</Typography>}
@@ -165,15 +166,15 @@ function Studio({ branchId, items, enabled, wallet, onBusy }: SetupProps) {
       {source && item && <>
         <Stack direction="row" gap={1} flexWrap="wrap">
           {[source, result].map((url, i) => url && <Box key={i} sx={{ flex: '1 1 160px', maxWidth: 320 }}>
-            <Typography variant="body2">{i ? 'Yapay zekâ önerisi' : 'Kendi fotoğrafınız'}</Typography>
-            <Box component="img" src={url} alt={item.name + (i ? ' öneri' : ' orijinal')} sx={{ width: '100%', aspectRatio: '4/3', objectFit: 'contain', borderRadius: 2 }} />
+            <Typography variant="body2">{i ? translate('Yapay zekâ önerisi') : translate('Kendi fotoğrafınız')}</Typography>
+            <Box component="img" src={url} alt={i ? translate('{urun} öneri', { urun: item.name }) : translate('{urun} orijinal', { urun: item.name })} sx={{ width: '100%', aspectRatio: '4/3', objectFit: 'contain', borderRadius: 2 }} />
           </Box>)}
         </Stack>
-        <Typography variant="body2">Onayladığınız fotoğraf katalogda {item.name} ürününün mevcut görselinin yerini alır.</Typography>
+        <Typography variant="body2">{translate('Onayladığınız fotoğraf katalogda {urun} ürününün mevcut görselinin yerini alır.', { urun: item.name })}</Typography>
         <Stack direction="row" flexWrap="wrap" gap={1}>
-          <Button variant="contained" disabled={!!busy} onClick={save}>{result ? 'Öneriyi onayla ve kaydet' : 'Fotoğrafımı onayla ve kaydet'}</Button>
-          {result && <Button disabled={!!busy} onClick={() => setResult('')}>Orijinale dön</Button>}
-          <Button disabled={!!busy} onClick={reset}>Vazgeç</Button>
+          <Button variant="contained" disabled={!!busy} onClick={save}>{result ? translate('Öneriyi onayla ve kaydet') : translate('Fotoğrafımı onayla ve kaydet')}</Button>
+          {result && <Button disabled={!!busy} onClick={() => setResult('')}>{translate('Orijinale dön')}</Button>}
+          <Button disabled={!!busy} onClick={reset}>{translate('Vazgeç')}</Button>
         </Stack>
       </>}
     </>}

@@ -87,7 +87,7 @@ function StatusChip({ p }: { p: Promotion }) {
 }
 
 type View = 'ALL' | PromoKind;
-const views = { ALL: tx('Tümü'), CAMPAIGN: 'Kampanyalar', HAPPY_HOUR: 'Happy Hour', TIMED: tx('Süreli indirimler') };
+const views = { ALL: tx('Tümü'), CAMPAIGN: tx('Kampanyalar'), HAPPY_HOUR: tx('Happy Hour'), TIMED: tx('Süreli indirimler') };
 const emptyTitles = { ALL: tx('Henüz promosyon yok'), CAMPAIGN: tx('Henüz kampanya yok'), HAPPY_HOUR: tx('Henüz Happy Hour yok'), TIMED: tx('Henüz süreli indirim yok') };
 
 function KindBadges({ p }: { p: Promotion }) {
@@ -312,7 +312,7 @@ export function PosPromotionsPage() {
           </Stack>
           <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
             <ToggleButtonGroup data-tour="pos-promo-gorunum" exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label={translate('Promosyon görünümü')} sx={{ flexWrap: 'wrap' }}>
-              {Object.entries(views).map(([key, label]) => <ToggleButton key={key} value={key}>{label}</ToggleButton>)}
+              {Object.entries(views).map(([key, label]) => <ToggleButton key={key} value={key}>{translate(label)}</ToggleButton>)}
             </ToggleButtonGroup>
             <TextField select size="small" label={translate('Liste sırası')} value={listing} onChange={e => setListing(e.target.value)} sx={{ minWidth: 210 }}>
               <MenuItem value="priority">{translate('Öncelik')}</MenuItem>
@@ -347,14 +347,14 @@ export function PosPromotionsPage() {
               )}
               {shown.length === 0 ? (
                 <EmptyState
-                  title={emptyTitles[view]}
+                  title={translate(emptyTitles[view])}
                   text={view === 'ALL' ? translate('Yukarıdaki şablonlardan biriyle başlayın.') : translate('Üstteki ekleme düğmesiyle ilk kaydı oluşturun.')}
                 />
               ) : (
                 <>
                   {sort.live}
                   {canReorder ? <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{translate('Yukarıdaki önce değerlendirilir. Sırayı tutamaktan sürükleyerek ya da tutamağa odaklanıp Boşluk ve oklarla değiştirin.')}</Typography> : <Typography variant="body2">{translate('Liste sırası uygulama önceliğini değiştirmez.')}</Typography>}
-                  <Stack component="ul" spacing={1.5} aria-label={view === 'ALL' ? translate('Promosyonlar') : views[view]} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                  <Stack component="ul" spacing={1.5} aria-label={view === 'ALL' ? translate('Promosyonlar') : translate(views[view])} sx={{ listStyle: 'none', p: 0, m: 0 }}>
                     {shown.map((p) => row(p, canReorder && live.length > 1))}
                   </Stack>
                 </>

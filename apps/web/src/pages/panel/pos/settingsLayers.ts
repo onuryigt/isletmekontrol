@@ -19,6 +19,7 @@ import {
   type TerminalRole,
 } from '../../../lib/posFloor';
 import { AFTER_PAYMENT_LABEL, COLOR_BASE_LABEL, staleText } from '../../../lib/posFloor';
+import { t, tx } from '../../../i18n';
 
 export type Layer = Partial<PosSettingsValues>;
 
@@ -59,8 +60,8 @@ export const overrideCount = (layer: Layer | null | undefined) => Object.keys(la
 
 /** Renk kuralı adları (önizleme ve ekran okuyucu). */
 const COLOR_NAMES: Record<string, string> = Object.fromEntries([
-  ...DEFAULT_SETTINGS.colorRules.map((r, i) => [r.color.toUpperCase(), i === 0 ? 'Sarı' : 'Kırmızı'] as const),
-  ...POS_TILE_COLORS.map((c, i) => [c.toUpperCase(), ['Mavi', 'Yeşil', 'Koyu kırmızı', 'Hardal', 'Mor', 'Turkuaz', 'Pembe', 'Gri'][i]] as const),
+  ...DEFAULT_SETTINGS.colorRules.map((r, i) => [r.color.toUpperCase(), i === 0 ? t('Sarı') : t('Kırmızı')] as const),
+  ...POS_TILE_COLORS.map((c, i) => [c.toUpperCase(), ['Mavi', t('Yeşil'), t('Koyu kırmızı'), 'Hardal', 'Mor', 'Turkuaz', 'Pembe', 'Gri'][i]] as const),
 ]);
 /** Renk kuralında seçilebilen hazır renkler (varsayılan sarı ve kırmızı başta). */
 export const RULE_COLORS: string[] = [...new Set([...DEFAULT_SETTINGS.colorRules.map((r) => r.color.toUpperCase()), ...POS_TILE_COLORS.map((c) => c.toUpperCase())])];
@@ -76,12 +77,12 @@ export function rulesText(rules: readonly ColorRule[]): string {
 
 /** Renk kurallarının sorunu (sunucudaki normalizeColorRules ile aynı kurallar); uygunsa null. */
 export function colorRulesProblem(rules: readonly ColorRule[]): string | null {
-  if (rules.length > 10) return 'En çok 10 renk kuralı tanımlanabilir.';
+  if (rules.length > 10) return t('En çok 10 renk kuralı tanımlanabilir.');
   const seen = new Set<number>();
   for (const r of rules) {
-    if (!Number.isInteger(r.minutes) || r.minutes < 0 || r.minutes > 1440) return 'Dakika 0 ile 1440 arasında tam sayı olmalı.';
-    if (!/^#[0-9A-Fa-f]{6}$/.test(r.color)) return 'Renk seçin.';
-    if (seen.has(r.minutes)) return `${r.minutes}. dakika için iki renk tanımlanmış.`;
+    if (!Number.isInteger(r.minutes) || r.minutes < 0 || r.minutes > 1440) return t('Dakika 0 ile 1440 arasında tam sayı olmalı.');
+    if (!/^#[0-9A-Fa-f]{6}$/.test(r.color)) return t('Renk seçin.');
+    if (seen.has(r.minutes)) return t('{minutes}. dakika için iki renk tanımlanmış.', { minutes: r.minutes });
     seen.add(r.minutes);
   }
   return null;
@@ -91,7 +92,7 @@ export const sortRules = (rules: readonly ColorRule[]) => [...rules].map((r) => 
 
 /** Ayarın okunur değeri: "Açık", "Masa planı", "30 sn". */
 export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues[K]): string {
-  if (typeof value === 'boolean') return value ? 'Açık' : 'Kapalı';
+  if (typeof value === 'boolean') return value ? t('Açık') : t('Kapalı');
   switch (key) {
     case 'languages':
       return (value as PosSettingsValues['languages']).map(code => languageNames[code]).join(', ');
@@ -122,10 +123,10 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
 
 /** Hazır profil önerileri (tek tıkla eklenir). */
 export const PROFILE_PRESETS: { name: string; role: TerminalRole; settings: Layer; hint: string }[] = [
-  { name: 'Kasa', role: 'CASHIER', settings: {}, hint: 'Sipariş ve ödeme; işletme ayarlarıyla çalışır.' },
-  { name: 'Salon el terminali', role: 'ORDER', settings: { startPage: 'TABLES', afterOrder: 'TABLES', autoLockSec: 30 }, hint: 'Garson: masa planıyla açılır, kaydedince masalara döner, 30 sn sonra kilitlenir.' },
-  { name: 'Bar', role: 'CASHIER', settings: { startPage: 'QUICK', tableSales: true }, hint: 'Hızlı satışla açılır; masalı satış da açık.' },
-  { name: 'Mutfak ekranı', role: 'KDS', settings: {}, hint: 'Sipariş kartları POS-6 ile gelir.' },
+  { name: tx('Kasa'), role: 'CASHIER', settings: {}, hint: tx('Sipariş ve ödeme; işletme ayarlarıyla çalışır.') },
+  { name: tx('Salon el terminali'), role: 'ORDER', settings: { startPage: 'TABLES', afterOrder: 'TABLES', autoLockSec: 30 }, hint: tx('Garson: masa planıyla açılır, kaydedince masalara döner, 30 sn sonra kilitlenir.') },
+  { name: tx('Bar'), role: 'CASHIER', settings: { startPage: 'QUICK', tableSales: true }, hint: tx('Hızlı satışla açılır; masalı satış da açık.') },
+  { name: tx('Mutfak ekranı'), role: 'KDS', settings: {}, hint: tx('Sipariş kartları POS-6 ile gelir.') },
 ];
 
 /** Terminal kartında gösterilen özet ayarlar. */
@@ -133,7 +134,7 @@ export const PREVIEW_KEYS: SettingKey[] = ['startPage', 'afterOrder', 'autoLockS
 
 // ---- POS-5: bahşiş yüzdeleri ----
 
-export const tipPresetsText = (v: readonly number[] | undefined) => (v?.length ? v.map((x) => `%${x}`).join(', ') : 'Hızlı yüzde yok');
+export const tipPresetsText = (v: readonly number[] | undefined) => (v?.length ? v.map((x) => `%${x}`).join(', ') : t('Hızlı yüzde yok'));
 
 /** "5, 10, %15" → [5, 10, 15]; sunucu kuralı: en çok 5, 1–100 tam sayı, tekil, sıralı. Hatalıysa metin. */
 export function parseTipPresets(text: string): number[] | string {
@@ -143,9 +144,9 @@ export function parseTipPresets(text: string): number[] | string {
     .filter(Boolean);
   const out: number[] = [];
   for (const p of parts) {
-    if (!/^\d{1,3}$/.test(p) || Number(p) < 1 || Number(p) > 100) return 'Her yüzde 1 ile 100 arasında tam sayı olmalı (ör. 5, 10, 15).';
+    if (!/^\d{1,3}$/.test(p) || Number(p) < 1 || Number(p) > 100) return t('Her yüzde 1 ile 100 arasında tam sayı olmalı (ör. 5, 10, 15).');
     if (!out.includes(Number(p))) out.push(Number(p));
   }
-  if (out.length > 5) return 'En çok 5 bahşiş yüzdesi tanımlanabilir.';
+  if (out.length > 5) return t('En çok 5 bahşiş yüzdesi tanımlanabilir.');
   return out.sort((a, b) => a - b);
 }

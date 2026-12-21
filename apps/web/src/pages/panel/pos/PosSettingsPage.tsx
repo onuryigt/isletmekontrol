@@ -238,7 +238,7 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
                 variant="outlined"
                 size="small"
                 disabled={exists || create.isPending}
-                title={p.hint}
+                title={t(p.hint)}
                 aria-label={exists ? t('{name} profili zaten var', { name: p.name }) : t('Hazır profil ekle: {name}', { name: p.name })}
                 onClick={() => create.mutate({ businessId: data.business.id, name: p.name, role: p.role, settings: p.settings })}
               >

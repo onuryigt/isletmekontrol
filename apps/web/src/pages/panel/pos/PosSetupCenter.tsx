@@ -38,7 +38,7 @@ type Readiness = {
   readyForLive: false;
   checks: Check[];
 };
-const statuses = { configured: tx('Tanımlı'), missing: 'Eksik', blocked: 'Engel var', optional: tx('İsteğe bağlı') };
+const statuses = { configured: tx('Tanımlı'), missing: tx('Eksik'), blocked: tx('Engel var'), optional: tx('İsteğe bağlı') };
 const core = ['business', 'catalog', 'staff', 'terminals', 'payments'];
 function validReadiness(r: Readiness | undefined, branch: PosUnitBranch): r is Readiness {
   if (!r || r.branchId !== branch.id || r.businessId !== branch.businessId || r.readyForLive !== false ||
@@ -208,8 +208,8 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
   function report(data:Readiness) {
     const content = [
       branch.businessName+' · '+branch.name, time, translate('Ayar kontrolü. Canlı satış onayı verilmedi.'),
-      ...data.checks.map(c => [c.title,statuses[c.status],c.detail].join(' — ')),
-      '', translate('Kullanıcı gözlemleri'), ...tests.map((t,i) => (marks[i]?'[x] ':'[ ] ')+t),
+      ...data.checks.map(c => [c.title,translate(statuses[c.status]),c.detail].join(' — ')),
+      '', translate('Kullanıcı gözlemleri'), ...tests.map((t,i) => (marks[i]?'[x] ':'[ ] ')+translate(t)),
     ].join('\n');
     saveBlob(new Blob(['\ufeff',content],{type:'text/plain;charset=utf-8'}),'kurulum-kontrolu.txt');
   }
@@ -258,7 +258,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
           {stageChecks(current).map(c => <Box key={c.key} sx={{py:1.5,borderTop:1,borderColor:'divider'}}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
               <Typography fontWeight={600}>{c.title}</Typography>
-              <Chip size="small" label={statuses[c.status]} color={c.status==='configured'?'success':c.status==='optional'?'default':'warning'} variant="outlined" />
+              <Chip size="small" label={translate(statuses[c.status])} color={c.status==='configured'?'success':c.status==='optional'?'default':'warning'} variant="outlined" />
             </Stack>
             <Typography variant="body2" sx={{mt:.5}}>{c.detail}</Typography>
           </Box>)}
@@ -286,7 +286,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
           <Stack spacing={1} sx={{my:2}}>
             {tests.map((t,i)=><FormControlLabel key={t} control={<Checkbox checked={!!marks[i]} onChange={e=>{
               const next=marks.slice(); next[i]=e.target.checked; updateMarks(next);
-            }}/>} label={t}/>)}
+            }}/>} label={translate(t)}/>)}
           </Stack>
           <Button variant="outlined" onClick={()=>report(r)}>{translate('Kontrol raporunu indir')}</Button>
           <Button disabled={!marks.some(Boolean)} onClick={()=>updateMarks([])}>{translate('İşaretleri temizle')}</Button>
