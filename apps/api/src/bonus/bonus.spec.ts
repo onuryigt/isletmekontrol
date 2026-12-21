@@ -2,7 +2,9 @@ import {
   attribute,
   attributeJoins,
   attributionLabel,
+  countsJoins,
   evaluateRewards,
+  isSalesMetric,
   evaluateTiers,
   matcher,
   normalizeRewards,
@@ -226,5 +228,25 @@ describe('prim: hedef türleri (38. aşama)', () => {
     // Şubesi bilinmeyen 1, şubesinde uygun kimse olmayan 1.
     expect(r.unattributed).toBe(2);
     expect(attributionLabel('TARGET', 'LOYALTY_MEMBERS', 'BRANCH')).toMatch(/açıldığı şubenin/);
+  });
+});
+
+describe('abonelik/üyelik satışı ölçütü (kapatma turu, P14)', () => {
+  it('abonelik ürünlerinin adedini sayar, iadeyi düşer; liste boşsa satıştan sayım yok', () => {
+    const m = targetMeasure('SUBSCRIPTIONS', ['Aylık kahve aboneliği', 'ABN10']);
+    expect(m(sale('b1', '2027-03-01T10:00:00Z', 900, [['Aylık kahve aboneliği', 2], ['Latte', 5]]))).toBe(2);
+    expect(m(sale('b1', '2027-03-01T10:00:00Z', 450, [['Aylık kahve aboneliği', 1]], 'RETURN'))).toBe(-1);
+    expect(targetMeasure('SUBSCRIPTIONS', [])(sale('b1', '2027-03-01T10:00:00Z', 900, [['Aylık kahve aboneliği', 2]]))).toBe(0);
+  });
+
+  it('satış verisi yalnız ürün listesi varsa gerekir; yeni üyeler her zaman sayılır', () => {
+    expect(isSalesMetric('SUBSCRIPTIONS', [])).toBe(false);
+    expect(isSalesMetric('SUBSCRIPTIONS', ['abonelik'])).toBe(true);
+    expect(isSalesMetric('LOYALTY_MEMBERS')).toBe(false);
+    expect(isSalesMetric('REVENUE')).toBe(true);
+    expect(countsJoins('SUBSCRIPTIONS')).toBe(true);
+    expect(countsJoins('LOYALTY_MEMBERS')).toBe(true);
+    expect(countsJoins('QUANTITY')).toBe(false);
+    expect(attributionLabel('TARGET', 'SUBSCRIPTIONS', 'SHIFT')).toMatch(/satana, üyeyi kaydeden/);
   });
 });

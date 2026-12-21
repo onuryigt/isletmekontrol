@@ -7,6 +7,7 @@ import { Box, Button, Card, CardContent, Chip, MenuItem, Stack, Tab, Tabs, TextF
 
 import type { BonusPlan } from '../../../api/types';
 import { ErrorAlert } from '../../../components/common';
+import { t } from '../../../i18n';
 import { BONUS_PAYMENT_LABEL, METRIC_LABEL, type PlanForm, SCOPE_METRICS, TARGET_KIND_LABEL, type TargetKind, targetKindOf, targetText } from '../../../lib/bonus';
 import { fmtDate } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -91,8 +92,8 @@ export function RangeFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanFo
 /** Plan formunda hedef türü, ölçü ve türe göre eşleşme alanı. */
 export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanForm>): void }) {
   const kind = targetKindOf(f);
-  const scope = kind === 'MEMBERS' ? 'ALL' : kind;
-  const metrics = kind === 'MEMBERS' ? (['LOYALTY_MEMBERS'] as const) : SCOPE_METRICS[scope];
+  const scope = kind === 'MEMBERS' || kind === 'SUBSCRIPTIONS' ? 'ALL' : kind;
+  const metrics = kind === 'MEMBERS' ? (['LOYALTY_MEMBERS'] as const) : kind === 'SUBSCRIPTIONS' ? (['SUBSCRIPTIONS'] as const) : SCOPE_METRICS[scope];
   return (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -104,6 +105,8 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
             const next = e.target.value as TargetKind;
             // Üyelik hedefi: genel kapsam, yeni üye ölçütü, kaydedene yazılır.
             if (next === 'MEMBERS') return set({ targetScope: 'ALL', metric: 'LOYALTY_MEMBERS', attribution: 'SHIFT' });
+            // Abonelik/üyelik satışı (P14): genel kapsam; ürün listesi abonelik ürünleridir.
+            if (next === 'SUBSCRIPTIONS') return set({ targetScope: 'ALL', metric: 'SUBSCRIPTIONS' });
             const allowed = next === 'ALL' ? (['REVENUE', 'RECEIPTS'] as const) : SCOPE_METRICS[next];
             set({ targetScope: next, metric: (allowed as readonly string[]).includes(f.metric) ? f.metric : allowed[0] });
           }}
@@ -111,7 +114,7 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
         >
           {(Object.keys(TARGET_KIND_LABEL) as TargetKind[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {TARGET_KIND_LABEL[k]}
+              {t(TARGET_KIND_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
@@ -125,7 +128,7 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
         >
           {metrics.map((k) => (
             <MenuItem key={k} value={k}>
-              {METRIC_LABEL[k]}
+              {t(METRIC_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
@@ -162,13 +165,28 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
           ))}
         </TextField>
       )}
+      {kind === 'SUBSCRIPTIONS' && (
+        <>
+          <TextField
+            label={t('Abonelik ürünleri')}
+            value={f.productMatch}
+            onChange={(e) => set({ productMatch: e.target.value })}
+            helperText={t('Virgülle ayırın; kasada abonelik ya da ön ödemeli paket olarak satılan ürünün adı ya da kodu (ör. Aylık kahve aboneliği). Boş bırakırsanız yalnız yeni sadakat üyeleri sayılır.')}
+          />
+          <Typography variant="body2" color="text.secondary">
+            {t(
+              'Sayılan: listedeki ürünlerin satış adedi (iade düşer, ikram sayılmaz) ve dönemde kaydedilen yeni sadakat üyeleri. Ürün satışı satışı yapana, üye kaydedene yazılır; takım hedefinde şubenin toplamı herkese sayılır.',
+            )}
+          </Typography>
+        </>
+      )}
       {kind === 'MEMBERS' && (
         <Typography variant="body2" color="text.secondary">
           Dönem içinde kişinin satış ekranında ya da panelde kaydettiği yeni sadakat üyeleri sayılır. Katılım bağlantısıyla kendi kaydolan üye kimseye yazılmaz; silinen
           (anonimleştirilen) üye sayımdan düşer. Üyenin şubesi tutulmadığından şube toplamı (takım hedefi) seçilemez.
         </Typography>
       )}
-      {kind !== 'MEMBERS' && scope !== 'ALL' && (
+      {kind !== 'MEMBERS' && kind !== 'SUBSCRIPTIONS' && scope !== 'ALL' && (
         <Box>
           <Typography variant="body2" color="text.secondary">
             {scope === 'PAYMENT'

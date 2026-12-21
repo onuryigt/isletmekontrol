@@ -2558,7 +2558,8 @@ export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
 export type BonusTargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
 export type BonusPlanState = 'ACTIVE' | 'PAST' | 'DELETED';
 /** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (SHIFT: kaydedene; BRANCH: üyeliğin açıldığı şubenin toplamı). */
-export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
+/** SUBSCRIPTIONS (kapatma turu, P14): plandaki abonelik ürünlerinin satış adedi + yeni sadakat üyesi. */
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS' | 'SUBSCRIPTIONS';
 export type BonusUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
 export type BonusAttribution = 'SHIFT' | 'BRANCH';
 

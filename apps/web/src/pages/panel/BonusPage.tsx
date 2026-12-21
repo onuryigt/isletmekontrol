@@ -73,6 +73,7 @@ import { DeletedPlanCard, PLAN_TAB_EMPTY, planRangeText, PlanStateTabs, type Pla
 import { useAccess } from '../../lib/session';
 import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
 import { BranchSelect } from './BranchFilter';
+import { t as translate } from '../../i18n';
 
 const INVALIDATE = ['bonus-plans', 'bonus-results', 'bonus-adjustments'];
 
@@ -367,7 +368,7 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
     return (
       <Stack spacing={0.5}>
         <Typography variant="body2">
-          <b>Ölçülen:</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' ? '' : ` · ${ATTRIBUTION_LABEL[p.attribution]}`}
+          <b>Ölçülen:</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' || p.metric === 'SUBSCRIPTIONS' ? '' : ` · ${ATTRIBUTION_LABEL[p.attribution]}`}
         </Typography>
         {p.tiers.map((t, i) => (
           <Typography variant="body2" key={i}>
@@ -933,6 +934,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
   const setReward = (i: number, patch: Partial<PlanForm['rewards'][number]>) => set({ rewards: f.rewards.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
   const unit = metricUnit(f.metric);
   const membersTarget = kind === 'TARGET' && f.metric === 'LOYALTY_MEMBERS';
+  const subsTarget = kind === 'TARGET' && f.metric === 'SUBSCRIPTIONS';
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -1002,18 +1004,28 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
 
             <TextField
               select
-              label={membersTarget ? 'Üye kime yazılır' : 'Satış kime yazılır'}
+              label={membersTarget ? 'Üye kime yazılır' : subsTarget ? translate('Abonelik satışı kime yazılır') : 'Satış kime yazılır'}
               value={f.attribution}
               onChange={(e) => set({ attribution: e.target.value as PlanForm['attribution'] })}
               helperText={
                 membersTarget
                   ? 'Kaydedene: yeni üye kaydı açan kişiye yazılır. Şube toplamı: üyeliğin açıldığı şubedeki üyeler o şubedeki herkese sayılır; şubesi bilinmeyen eski üyeler sayılmaz.'
-                  : 'Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.'
+                  : subsTarget
+                    ? translate('Kişiye: abonelik ürünü satışı satışı yapana, yeni üye kaydedene yazılır. Şube toplamı: şubenin abonelik satışı ve şubede açılan üyeler herkese sayılır.')
+                    : 'Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.'
               }
             >
               {(['SHIFT', 'BRANCH'] as const).map((k) => (
                 <MenuItem key={k} value={k}>
-                  {membersTarget ? (k === 'SHIFT' ? 'Üyeyi kaydeden kişiye' : 'Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)') : ATTRIBUTION_LABEL[k]}
+                  {membersTarget
+                    ? k === 'SHIFT'
+                      ? 'Üyeyi kaydeden kişiye'
+                      : 'Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)'
+                    : subsTarget
+                      ? k === 'SHIFT'
+                        ? translate('Satana ve üyeyi kaydedene')
+                        : translate('Şubenin toplamı herkese (takım hedefi)')
+                      : ATTRIBUTION_LABEL[k]}
                 </MenuItem>
               ))}
             </TextField>
