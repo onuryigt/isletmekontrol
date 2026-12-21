@@ -2,6 +2,8 @@
  * Partiler ve geri çağırma: parti takipli ürünlerin depo bazlı parti bakiyeleri,
  * son kullanma uyarıları (geçen / yaklaşan), parti hareket izi ve transferle
  * gittiği depolar; parti geri çağırma başlatma ve dört gözle kapatma.
+ * İkinci tur: parti karantinası, geri çağırma belgeleri, depo sayımı ve satış
+ * ekranında parti engeli (parçalar `LotsExtras.tsx` içinde).
  */
 import AddIcon from '@mui/icons-material/Add';
 import {
@@ -38,16 +40,14 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { StatTile } from '../../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { fmtQty, productPath, STOCK_INVALIDATE, useProductLookup } from '../../../lib/stock';
+import { fmtQty, productPath, useProductLookup } from '../../../lib/stock';
 import {
   DISPOSITION_OPTIONS,
   expiryText,
   fmtDay,
-  type Lot,
   LOT_STATE_OPTIONS,
   type LotState,
   RECALL_SOURCE_OPTIONS,
-  type RecallDetail,
   type RecallDisposition,
   type RecallSource,
   useLot,
@@ -56,9 +56,27 @@ import {
   useRecalls,
 } from '../../../lib/stock-lots';
 import { BranchSelect, BusinessSelect, Filters, numCell, ProductPicker, SearchField, useStockScope, useUrlParam, WarehouseSelect } from './common';
+import {
+  LotBlocksAlert,
+  type LotDetailX,
+  type LotListX,
+  LOTS_INVALIDATE,
+  type LotX,
+  PosBlocksSection,
+  QUARANTINE_OPTION,
+  QuarantineChip,
+  QuarantineDialog,
+  RecallCounts,
+  type RecallDetailX,
+  RecallDocuments,
+  unconfirmedCountText,
+} from './LotsExtras';
 
-function ExpiryChip({ lot }: { lot: Pick<Lot, 'expiryState' | 'daysLeft' | 'recalled'> }) {
+const STATE_OPTIONS = [...LOT_STATE_OPTIONS.slice(0, 4), QUARANTINE_OPTION, ...LOT_STATE_OPTIONS.slice(4)];
+
+function ExpiryChip({ lot }: { lot: Pick<LotX, 'expiryState' | 'daysLeft' | 'recalled' | 'quarantined'> }) {
   if (lot.recalled) return <Chip size="small" color="error" variant="outlined" label="Geri çağrıldı" />;
+  if (lot.quarantined) return <QuarantineChip lot={lot} />;
   const t = expiryText(lot);
   return <Chip size="small" color={t.tone} variant={t.tone === 'default' ? 'outlined' : 'filled'} label={t.label} />;
 }
@@ -69,7 +87,8 @@ function ExpiryChip({ lot }: { lot: Pick<Lot, 'expiryState' | 'daysLeft' | 'reca
 
 function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
   const q = useLot(id);
-  const d = q.data;
+  const d = q.data as LotDetailX | undefined;
+  const [quarantining, setQuarantining] = useState(false);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>{d ? `Parti ${d.lot.lotNo}` : 'Parti'}</DialogTitle>
@@ -94,6 +113,12 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
             {d.recall && (
               <Alert severity="error">
                 Bu parti geri çağrıldı ({d.recall.sourceLabel}): {d.recall.reason}. Satış, transfer ve sayım çıkışları bu partiden düşmez.
+              </Alert>
+            )}
+            {d.lot.quarantine && (
+              <Alert severity="warning">
+                Karantinada: {d.lot.quarantine.reason} ({d.lot.quarantine.byName}, {fmtDateTime(d.lot.quarantine.at)}). Satış, transfer ve sayım çıkışları bu partiden düşmez; imha için Zayi
+                ekranında partiyi seçin.
               </Alert>
             )}
             {d.transfers.length > 0 && (
@@ -155,14 +180,20 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
           </Stack>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         {d && (
           <Button component={RouterLink} to={productPath(d.lot.product.id, 'hareketler')}>
             Ürün kartı
           </Button>
         )}
+        {d?.canQuarantine && (
+          <Button color="warning" variant={d.lot.quarantined ? 'outlined' : 'contained'} onClick={() => setQuarantining(true)}>
+            {d.lot.quarantined ? 'Karantinadan çıkar' : 'Karantinaya al'}
+          </Button>
+        )}
         <Button onClick={onClose}>Kapat</Button>
       </DialogActions>
+      {quarantining && d && <QuarantineDialog lot={d.lot} onClose={() => setQuarantining(false)} />}
     </Dialog>
   );
 }
@@ -179,22 +210,24 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
   const [open, setOpen] = useState<string | null>(null);
   const validWarehouse = scope.warehouses.some((w) => w.id === warehouseId && (!scope.branchId || w.branchId === scope.branchId)) ? warehouseId : '';
   const lots = useLots({ branchId: scope.branchId || undefined, businessId: scope.branchId ? undefined : scope.businessId, warehouseId: validWarehouse || undefined, state: state as LotState, q: q.trim() || undefined, soonDays });
-  const data = lots.data;
+  const data = lots.data as LotListX | undefined;
   const s = data?.summary;
 
   return (
     <>
+      <LotBlocksAlert businessId={scope.businessId || undefined} branchId={scope.branchId || undefined} />
       {s && (
-        <Box sx={{ display: 'grid', gap: 1.5, mb: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
+        <Box sx={{ display: 'grid', gap: 1.5, mb: 2, gridTemplateColumns: { xs: '1fr 1fr', md: `repeat(${s.quarantined ? 5 : 4}, 1fr)` } }}>
           <StatTile label="Stokta parti" value={s.active} />
           <StatTile label={`${data!.soonDays} gün içinde bitecek`} value={s.soon} note={s.soonValue ? fmtMoney(s.soonValue) : undefined} />
           <StatTile label="Son kullanması geçen" value={s.expired} note={s.expiredValue ? fmtMoney(s.expiredValue) : undefined} />
           <StatTile label="Geri çağrılan" value={s.recalled} />
+          {!!s.quarantined && <StatTile label="Karantinada" value={s.quarantined} />}
         </Box>
       )}
       <Filters>
         <TextField select size="small" label="Durum" value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
-          {LOT_STATE_OPTIONS.map((o) => (
+          {STATE_OPTIONS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
               {o.label}
             </MenuItem>
@@ -322,7 +355,7 @@ function OpenRecallDialog({ businessId, onClose }: { businessId: string; onClose
   const [reason, setReason] = useState('');
   const [responsibleName, setResponsible] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetail>('/stock/recalls', body), STOCK_INVALIDATE);
+  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetailX>('/stock/recalls', body), LOTS_INVALIDATE);
   const submit = () => {
     if (!productId) return setError('Ürünü seçin.');
     if (!lotNo) return setError('Partiyi seçin.');
@@ -380,9 +413,11 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
   const [disposition, setDisposition] = useState<RecallDisposition>('WASTED');
   const [note, setNote] = useState('');
   const [closing, setClosing] = useState(false);
-  const close = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetail>(`/stock/recalls/${id}/close`, body), STOCK_INVALIDATE);
-  const d = q.data;
+  const close = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetailX>(`/stock/recalls/${id}/close`, body), LOTS_INVALIDATE);
+  const [closeWarning, setCloseWarning] = useState<string | null>(null);
+  const d = q.data as RecallDetailX | undefined;
   const r = d?.recall;
+  const countWarning = d ? unconfirmedCountText(d) : null;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>{r ? `Geri çağırma: ${r.product.name} · ${r.lotNo}` : 'Geri çağırma'}</DialogTitle>
@@ -451,6 +486,14 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                 </TableBody>
               </Table>
             </TableContainer>
+            {closeWarning && (
+              <Alert severity="warning" role="status">
+                {closeWarning}
+              </Alert>
+            )}
+            <RecallCounts recallId={id} detail={d} />
+            <RecallDocuments recallId={id} detail={d} />
+            <PosBlocksSection blocks={d.posBlocks ?? []} />
             {d.menuItems.length > 0 && (
               <Box>
                 <Typography variant="subtitle2">Bu malzemeyi kullanan reçeteler</Typography>
@@ -483,6 +526,11 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                   ))}
                 </RadioGroup>
                 <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
+                {countWarning && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    {countWarning}
+                  </Alert>
+                )}
                 {close.error && <ErrorAlert error={close.error} />}
               </Box>
             )}
@@ -497,7 +545,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
           </Button>
         )}
         {r?.status === 'OPEN' && r.canClose && closing && (
-          <Button variant="contained" onClick={() => close.mutate({ disposition, note: note.trim() || null })} disabled={close.isPending}>
+          <Button variant="contained" onClick={() => close.mutate({ disposition, note: note.trim() || null }, { onSuccess: (res) => setCloseWarning(res.warning ?? null) })} disabled={close.isPending}>
             Onayla ve kapat
           </Button>
         )}
