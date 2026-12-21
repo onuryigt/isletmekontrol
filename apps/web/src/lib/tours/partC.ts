@@ -16,7 +16,7 @@ const SADAKAT: TourDef[] = [
     title: 'Müşteri uygulaması',
     path: '/panel/sadakat/mobil-uygulama',
     section: 'Sadakat',
-    summary: 'Uygulama bağlantısı, hikâye, slider, açılış duyurusu ve bildirim kampanyaları.',
+    summary: 'Uygulama bağlantısı, hikâye, slider, duyuru, bildirim kampanyası, otomatik bildirim, hediye kataloğu, değerlendirme, şubeler ve raporlar.',
     permission: 'LOYALTY_MANAGE',
     steps: [
       { target: TITLE, title: 'Müşteri uygulaması', text: 'Müşteriler kartlarını, puanlarını, kampanyaları ve sipariş geçmişlerini telefondaki uygulamada görür; birbirine puan hediye eder.' },
@@ -24,6 +24,11 @@ const SADAKAT: TourDef[] = [
       { target: anchor('k-mobil-ozet'), optional: true, title: 'Kullanım', text: 'Üye sayısı, uygulamayı kullananlar ve bildirime izin verenler.' },
       { target: anchor('k-mobil-sekmeler'), optional: true, title: 'Bölümler', text: 'İçerik sekmesinde hikâye, slider ve açılış duyurusu; Bildirimler sekmesinde kampanya ve gönderim kaydı; Hediyeler ve Ödemeler sekmelerinde kayıtlar.' },
       { target: anchor('k-mobil-icerik'), optional: true, title: 'İçerik', text: 'Her içeriğe yayın başlangıcı ve bitişi verin. Hikâye ve duyurunun kaç kez açıldığı sayılır; aynı anda tek açılış duyurusu yayında olur.' },
+      { target: anchor('k-mobil-otomatik'), optional: true, title: 'Otomatik bildirim', text: 'Otomatik sekmesinde doğum günü (karta hediye puanla), uzun süredir gelmeyen ve puanı silinecek üyeye kendiliğinden gidecek bildirimleri açın. Üyeye haftada en çok iki otomatik bildirim gider.' },
+      { target: anchor('k-mobil-teslim'), optional: true, title: 'Hediye kataloğu', text: 'Hediye kataloğu sekmesinde puanla alınan hediyeleri tanımlayın; müşterinin gösterdiği 6 haneli kodu yazıp teslim edin. Süresi dolan kodun puanı kendiliğinden iade edilir.' },
+      { target: anchor('k-mobil-degerlendirme'), optional: true, title: 'Değerlendirmeler', text: 'Ziyaret ve uygulama siparişi yıldızları burada; yanıtınız üyenin telefonuna bildirim olarak gider.' },
+      { target: anchor('k-mobil-subeler'), optional: true, title: 'Şubeler', text: 'Çalışma saatini ve telefonu girin; uygulama şubenin açık olup olmadığını, kapanışa kalan süreyi ve yol tarifini gösterir.' },
+      { target: anchor('k-mobil-rapor'), optional: true, title: 'Raporlar', text: 'Etkin üye, kurulum, bildirim açılma oranı, hikâye görüntülenmesi ve uygulama siparişleri; önceki döneme göre değişimle.' },
     ],
   },
   {

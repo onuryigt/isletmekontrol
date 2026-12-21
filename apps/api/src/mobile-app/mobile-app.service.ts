@@ -25,6 +25,7 @@ import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { MOBILE_PAY_PROVIDER, MobilePayProvider } from './mobile-pay';
+import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 
 const SESSION_MS = 90 * 86_400_000;
@@ -34,6 +35,9 @@ const CODES_PER_HOUR = 5;
 const MAX_CODE_ATTEMPTS = 5;
 /** Hediye sınırları: üye başına günde en çok 3 hediye. */
 export const GIFTS_PER_DAY = 3;
+/** Kuyruktan bir seferde işlenen üye sayısı. */
+export const QUEUE_BATCH = 500;
+export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MANAGE = ['LOYALTY_MANAGE'] as const;
 
@@ -106,13 +110,13 @@ export class MobileAppService {
     private readonly db: PrismaService,
     @Inject(SMS_SENDER) private readonly sms: SmsSender,
     @Inject(MOBILE_PUSH_SENDER) readonly push: PushSender,
-    @Inject(MOBILE_PAY_PROVIDER) private readonly pay: MobilePayProvider,
+    @Inject(MOBILE_PAY_PROVIDER) readonly pay: MobilePayProvider,
   ) {}
 
   // ---------- Ortak ----------
 
   /** Hesap açık, sadakat modülü ve işletmenin programı etkin olmalı. */
-  private async open(tx: Tx, accountId: string, businessId: string) {
+  async open(tx: Tx, accountId: string, businessId: string) {
     const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true } });
     const closed = () => new NotFoundException({ statusCode: 404, code: 'APP_CLOSED', message: 'Uygulama şu anda açık değil.' });
     if (!account || !['TRIAL', 'ACTIVE'].includes(effectiveAccountState(account).status)) throw closed();
@@ -123,12 +127,24 @@ export class MobileAppService {
     return { business, program };
   }
 
+  /**
+   * Bildirim imza anahtarı. Özel anahtar veritabanında depodaki sır şifreleme yardımcısıyla
+   * (AES-256-GCM, hesaba bağlı ek doğrulama verisi) şifreli durur; ilk turdan kalan düz kayıt
+   * ilk kullanımda şifrelenir.
+   */
   private async keys(tx: Tx, accountId: string): Promise<PushKeys> {
-    const row = await tx.mobilePushKey.findUnique({ where: { accountId } });
-    if (row) return row;
-    const fresh = generatePushKeys();
-    await tx.mobilePushKey.createMany({ data: [{ accountId, ...fresh }], skipDuplicates: true });
-    return (await tx.mobilePushKey.findUnique({ where: { accountId } }))!;
+    const aad = 'mobil-push:' + accountId;
+    let row = await tx.mobilePushKey.findUnique({ where: { accountId } });
+    if (!row) {
+      const fresh = generatePushKeys();
+      await tx.mobilePushKey.createMany({ data: [{ accountId, publicKey: fresh.publicKey, privateKey: sealConnectionSecret(aad, fresh.privateKey) }], skipDuplicates: true });
+      row = (await tx.mobilePushKey.findUnique({ where: { accountId } }))!;
+    }
+    if (!row.privateKey.startsWith('p1.')) {
+      await tx.mobilePushKey.update({ where: { accountId }, data: { privateKey: sealConnectionSecret(aad, row.privateKey) } });
+      return { publicKey: row.publicKey, privateKey: row.privateKey };
+    }
+    return { publicKey: row.publicKey, privateKey: openConnectionSecret<string>(aad, row.privateKey) };
   }
 
   private async newSession(tx: Tx, member: { id: string; accountId: string; businessId: string }, method: 'JOIN' | 'SMS') {
@@ -139,7 +155,7 @@ export class MobileAppService {
   }
 
   /** Oturumu doğrular ve işi hesabın bağlamında çalıştırır. */
-  private member<T>(raw: string | undefined, work: (tx: Tx, ctx: Awaited<ReturnType<MobileAppService['memberCtx']>>) => Promise<T>) {
+  member<T>(raw: string | undefined, work: (tx: Tx, ctx: Awaited<ReturnType<MobileAppService['memberCtx']>>) => Promise<T>) {
     const s = parseSession(raw);
     return this.db.run({ accountId: s.accountId }, async (tx) => work(tx, await this.memberCtx(tx, s)));
   }
@@ -154,8 +170,12 @@ export class MobileAppService {
     const member = await tx.loyaltyMember.findUnique({ where: { id: session.memberId } });
     if (!member || member.deletedAt || member.archivedAt) throw invalid();
     const { business, program } = await this.open(tx, s.accountId, member.businessId);
-    if (!session.lastSeenAt || Date.now() - session.lastSeenAt.getTime() > 3_600_000) {
-      await tx.mobileMemberSession.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } });
+    const now = new Date();
+    const today = new Date(now.toISOString().slice(0, 10));
+    if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() > 3_600_000 || session.lastSeenAt < today) {
+      await tx.mobileMemberSession.update({ where: { id: session.id }, data: { lastSeenAt: now } });
+      // Rapor: günlük etkin üye.
+      await tx.mobileActivityDay.createMany({ data: [{ accountId: member.accountId, businessId: member.businessId, memberId: member.id, day: today }], skipDuplicates: true });
     }
     return { session, member, business, program };
   }
@@ -196,6 +216,12 @@ export class MobileAppService {
     return this.db.run({ accountId }, async (tx) => {
       await this.open(tx, accountId, businessId);
       const r = await tx.mobileContent.updateMany({ where: { id, businessId, kind: { in: ['STORY', 'POPUP'] } }, data: { viewCount: { increment: 1 } } });
+      if (r.count) {
+        // Rapor: günlük görüntülenme.
+        await tx.$executeRaw`INSERT INTO mobile_content_view_days (account_id, business_id, content_id, day, views)
+          VALUES (${accountId}::uuid, ${businessId}::uuid, ${id}::uuid, (now() AT TIME ZONE 'UTC')::date, 1)
+          ON CONFLICT (account_id, content_id, day) DO UPDATE SET views = mobile_content_view_days.views + 1`;
+      }
       return { counted: r.count > 0 };
     });
   }
@@ -389,13 +415,13 @@ export class MobileAppService {
   // ---------- Bildirim gönderimi ----------
 
   /** Üyelerin etkin aboneliklerine gönderir; gönderim kaydını yazar. */
-  async notifyMembers(accountId: string, businessId: string, memberIds: string[], message: { title: string; body: string; url?: string | null }, opts: { kind: 'CAMPAIGN' | 'GIFT'; campaignId?: string }) {
+  async notifyMembers(accountId: string, businessId: string, memberIds: string[], message: { title: string; body: string; url?: string | null }, opts: { kind: NotifyKind; campaignId?: string; ruleKind?: string }) {
     const prep = await this.db.run({ accountId }, async (tx) => {
       const keys = await this.keys(tx, accountId);
       const subs = await tx.mobilePushSubscription.findMany({ where: { businessId, memberId: { in: memberIds }, disabledAt: null } });
       const byMember = new Map<string, typeof subs>();
       for (const s of subs) byMember.set(s.memberId, [...(byMember.get(s.memberId) ?? []), s]);
-      const rows = memberIds.map((memberId) => ({ id: randomUUID(), accountId, businessId, campaignId: opts.campaignId ?? null, memberId, kind: opts.kind, status: byMember.has(memberId) ? 'SENT' : 'NO_DEVICE', devices: byMember.get(memberId)?.length ?? 0 }));
+      const rows = memberIds.map((memberId) => ({ id: randomUUID(), accountId, businessId, campaignId: opts.campaignId ?? null, memberId, kind: opts.kind, ruleKind: opts.ruleKind ?? null, status: byMember.has(memberId) ? 'SENT' : 'NO_DEVICE', devices: byMember.get(memberId)?.length ?? 0 }));
       if (rows.length) await tx.mobilePushDelivery.createMany({ data: rows });
       return { keys, rows, byMember };
     });
@@ -428,13 +454,13 @@ export class MobileAppService {
       if (gone.length) await tx.mobilePushSubscription.updateMany({ where: { id: { in: gone } }, data: { disabledAt: new Date() } });
       if (failedSubs.length) await tx.mobilePushSubscription.updateMany({ where: { id: { in: failedSubs } }, data: { failCount: { increment: 1 } } });
       const sent = prep.rows.filter((r) => r.status === 'SENT').length - failed.length;
-      return { targeted: prep.rows.length, delivered: sent, failed: failed.length, noDevice: prep.rows.filter((r) => r.status === 'NO_DEVICE').length };
+      return { targeted: prep.rows.length, delivered: sent, failed: failed.length, noDevice: prep.rows.filter((r) => r.status === 'NO_DEVICE').length, deliveryIds: new Map(prep.rows.map((r) => [r.memberId, r.id])) };
     });
   }
 
   // ---------- Panel ----------
 
-  private async business(tx: Tx, access: Access, businessId: string) {
+  async business(tx: Tx, access: Access, businessId: string) {
     requireLoyalty(access, MANAGE);
     if (!access.coversBusiness('LOYALTY_MANAGE', businessId)) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
     const b = await tx.business.findFirst({ where: { id: businessId, archivedAt: null }, select: { id: true, name: true } });
@@ -556,21 +582,52 @@ export class MobileAppService {
     });
   }
 
+  /**
+   * Kampanyayı kuyruğa alır: istek içinde üye sınırı yoktur. Zamanlayıcı (MobileClock) parça parça
+   * gönderir; yanıt beklemeden panel ilerlemeyi gösterir.
+   */
   async sendCampaign(access: Access, businessId: string, id: string) {
-    const prep = await this.db.run(access, async (tx) => {
+    const row = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
       const c = await tx.mobilePushCampaign.findFirst({ where: { id, businessId } });
       if (!c) throw new NotFoundException('Kampanya bulunamadı.');
       const name = await actorName(tx, access);
       // Çift gönderimi önler: yalnız taslaktan bir kez geçer.
-      const r = await tx.mobilePushCampaign.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'SENT', sentAt: new Date(), sentByName: name } });
+      const r = await tx.mobilePushCampaign.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'QUEUED', queuedAt: new Date(), sentByName: name } });
       if (!r.count) throw new ConflictException('Bu kampanya zaten gönderildi.');
-      const members = await tx.loyaltyMember.findMany({ where: this.audienceWhere(businessId, { audience: c.audience as CampaignInput['audience'], audienceValue: c.audienceValue }), select: { id: true }, take: 20_000 });
-      await audit(tx, access, { action: 'mobile.campaign_sent', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { members: members.length } });
-      return { c, memberIds: members.map((m) => m.id) };
+      const members = await tx.loyaltyMember.count({ where: this.audienceWhere(businessId, { audience: c.audience as CampaignInput['audience'], audienceValue: c.audienceValue }) });
+      await audit(tx, access, { action: 'mobile.campaign_sent', entityType: 'MOBILE_CAMPAIGN', entityId: id, meta: { members, queued: true } });
+      return tx.mobilePushCampaign.findUnique({ where: { id } });
     });
-    const result = await this.notifyMembers(access.accountId, businessId, prep.memberIds, prep.c, { kind: 'CAMPAIGN', campaignId: id });
-    return this.db.run(access, (tx) => tx.mobilePushCampaign.update({ where: { id }, data: { targeted: result.targeted, delivered: result.delivered, failed: result.failed } }));
+    if (process.env.NODE_ENV !== 'test') setImmediate(() => void this.processQueue(access.accountId).catch(() => undefined));
+    return row;
+  }
+
+  /** Hesabın kuyruktaki kampanyalarını işler; her kampanyadan en çok `batches` parça. */
+  async processQueue(accountId: string, batches = 20) {
+    let processed = 0;
+    const campaigns = await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.findMany({ where: { status: { in: ['QUEUED', 'SENDING'] } }, orderBy: { queuedAt: 'asc' } }));
+    for (const c of campaigns) {
+      for (let i = 0; i < batches; i++) {
+        const memberIds = await this.db.run({ accountId }, async (tx) => {
+          const where = this.audienceWhere(c.businessId, { audience: c.audience as CampaignInput['audience'], audienceValue: c.audienceValue });
+          const cur = await tx.mobilePushCampaign.findUnique({ where: { id: c.id }, select: { cursor: true } });
+          const rows = await tx.loyaltyMember.findMany({ where: { ...where, ...(cur?.cursor ? { id: { gt: cur.cursor } } : {}) }, orderBy: { id: 'asc' }, select: { id: true }, take: QUEUE_BATCH });
+          return rows.map((r) => r.id);
+        });
+        if (!memberIds.length) {
+          await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.update({ where: { id: c.id }, data: { status: 'SENT', sentAt: new Date() } }));
+          break;
+        }
+        const r = await this.notifyMembers(accountId, c.businessId, memberIds, c, { kind: 'CAMPAIGN', campaignId: c.id });
+        processed += memberIds.length;
+        await this.db.run({ accountId }, (tx) => tx.mobilePushCampaign.update({ where: { id: c.id }, data: {
+          status: 'SENDING', cursor: memberIds[memberIds.length - 1],
+          targeted: { increment: r.targeted }, delivered: { increment: r.delivered }, failed: { increment: r.failed }, noDevice: { increment: r.noDevice },
+        } }));
+      }
+    }
+    return processed;
   }
 
   deliveries(access: Access, businessId: string, q: { campaignId?: string; kind?: string }) {

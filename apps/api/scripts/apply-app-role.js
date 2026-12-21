@@ -58,6 +58,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION sales_api_key_lookup(text), api_key_resolve(text), api_logs_prune(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION stock_lot_expiry_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_hub_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_delivery_due_accounts() TO ${r}`,
       // Şikâyet süre aşımı devri zamanlayıcısı (qr2).
@@ -134,6 +135,8 @@ async function applyAppRole(databaseUrl, role) {
       // Muhasebe aktarımı: zamanlayıcı yalnız otomatik aktarımı açık hesapları görür; günlük ve aktarım kaydı silinmez.
       `GRANT EXECUTE ON FUNCTION pos_accounting_due_accounts() TO ${r}`,
       `REVOKE DELETE, TRUNCATE ON TABLE "pos_accounting_runs", "pos_accounting_transfers" FROM ${r}`,
+      // Müşteri uygulaması: zamanlayıcı yalnız kuyrukta kampanyası, etkin otomatik kuralı ya da süresi dolmuş hediye kodu olan hesapları görür.
+      `GRANT EXECUTE ON FUNCTION mobile_due_accounts() TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

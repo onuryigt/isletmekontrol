@@ -42,6 +42,7 @@ import { useSession } from '../../lib/session';
 import { shrinkPhoto } from '../../pages/staff/TaskPhotos';
 import { ErrorAlert } from '../common';
 import { Meter, StatusBadge } from '../ui';
+import { t as translate } from '../../i18n';
 
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
 const MAX_PHOTOS = 4;
@@ -79,18 +80,18 @@ export function PhotoThumb({ inspectionId, photoId, label, onRemove }: { inspect
   const [open, setOpen] = useState(false);
   return (
     <Box sx={{ position: 'relative', width: 72, height: 72 }}>
-      <ButtonBase onClick={() => setOpen(true)} aria-label={`${label}: büyüt`} sx={{ width: 72, height: 72, borderRadius: 1.5, overflow: 'hidden', bgcolor: 'action.hover' }}>
-        {loading ? <CircularProgress size={18} /> : url ? <img src={url} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <Typography variant="caption">Fotoğraf</Typography>}
+      <ButtonBase onClick={() => setOpen(true)} aria-label={translate('{label}: büyüt', { label })} sx={{ width: 72, height: 72, borderRadius: 1.5, overflow: 'hidden', bgcolor: 'action.hover' }}>
+        {loading ? <CircularProgress size={18} /> : url ? <img src={url} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <Typography variant="caption">{translate('Fotoğraf')}</Typography>}
       </ButtonBase>
       {onRemove && (
-        <IconButton size="small" aria-label={`${label}: kaldır`} onClick={onRemove} sx={{ position: 'absolute', top: -10, right: -10, bgcolor: 'background.paper', boxShadow: 1, '&:hover': { bgcolor: 'background.paper' } }}>
+        <IconButton size="small" aria-label={translate('{label}: kaldır', { label })} onClick={onRemove} sx={{ position: 'absolute', top: -10, right: -10, bgcolor: 'background.paper', boxShadow: 1, '&:hover': { bgcolor: 'background.paper' } }}>
           <DeleteIcon fontSize="small" />
         </IconButton>
       )}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md">
         <DialogContent sx={{ p: 1 }}>{url && <img src={url} alt={label} style={{ maxWidth: '100%', maxHeight: '80vh', display: 'block' }} />}</DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>Kapat</Button>
+          <Button onClick={() => setOpen(false)}>{translate('Kapat')}</Button>
         </DialogActions>
       </Dialog>
     </Box>
@@ -100,36 +101,36 @@ export function PhotoThumb({ inspectionId, photoId, label, onRemove }: { inspect
 /** Canlı puan: yüzde, yanıtlanan, kritik ve eşik. */
 export function LiveScoreCard({ live, passPct }: { live: LiveScore; passPct: number }) {
   return (
-    <Card component="section" aria-label="Anlık puan" sx={{ p: 2 }}>
+    <Card component="section" aria-label={translate('Anlık puan')} sx={{ p: 2 }}>
       <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
         <Box>
           <Typography variant="caption" color="text.secondary">
-            Anlık puan
+            {translate('Anlık puan')}
           </Typography>
           <Typography sx={{ fontSize: 28, fontWeight: 600, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{pctText(live.pct)}</Typography>
           <Typography variant="caption" color="text.secondary">
-            {live.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / {live.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} puan · geçme eşiği %{passPct}
+            {translate('{alinan} / {olasi} puan · geçme eşiği %{esik}', { alinan: live.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 }), olasi: live.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 }), esik: passPct })}
           </Typography>
         </Box>
         <Stack spacing={0.75} alignItems="flex-end">
           {live.criticalFailed > 0 ? (
-            <StatusBadge status="critical" label={`${live.criticalFailed} kritik uygunsuzluk`} />
+            <StatusBadge status="critical" label={translate('{criticalFailed} kritik uygunsuzluk', { criticalFailed: live.criticalFailed })} />
           ) : live.answered === 0 ? (
-            <StatusBadge status="ontrack" label="Henüz yanıt yok" />
+            <StatusBadge status="ontrack" label={translate('Henüz yanıt yok')} />
           ) : live.wouldPass ? (
-            <StatusBadge status="ahead" label="Şu an geçiyor" />
+            <StatusBadge status="ahead" label={translate('Şu an geçiyor')} />
           ) : (
-            <StatusBadge status="behind" label="Şu an eşiğin altında" />
+            <StatusBadge status="behind" label={translate('Şu an eşiğin altında')} />
           )}
           <Typography variant="caption" color="text.secondary">
-            {live.failedCount} uygunsuz madde
+            {translate('{n} uygunsuz madde', { n: live.failedCount })}
           </Typography>
         </Stack>
       </Stack>
       <Box sx={{ mt: 1.5 }}>
-        <Meter value={live.answered} max={live.total} label={`${live.answered} / ${live.total} soru yanıtlandı`} height={6} />
+        <Meter value={live.answered} max={live.total} label={translate('{answered} / {total} soru yanıtlandı', { answered: live.answered, total: live.total })} height={6} />
         <Typography variant="caption" color="text.secondary">
-          {live.answered} / {live.total} soru yanıtlandı
+          {translate('{answered} / {total} soru yanıtlandı', { answered: live.answered, total: live.total })}
         </Typography>
       </Box>
     </Card>
@@ -173,7 +174,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
     const raw = number.trim().replace(/\s/g, '').replace(',', '.');
     if (!raw) return;
     const n = Number(raw);
-    if (!Number.isFinite(n)) return setNumberError('Sayı girin (ör. 3,5).');
+    if (!Number.isFinite(n)) return setNumberError(translate('Sayı girin (ör. 3,5).'));
     setNumberError(null);
     if (n !== a.number || !a.answered || a.na) save.mutate({ number: n });
   };
@@ -202,54 +203,54 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
               </Typography>
             )}
             <Typography variant="caption" color="text.secondary">
-              {a.answerType === 'TEXT' ? 'Puansız' : `Ağırlık ${a.weight}`}
-              {a.answerType === 'NUMBER' && ` · Uygun aralık: ${rangeText(a.numberMin, a.numberMax, a.numberUnit)}`}
-              {a.photoRule === 'ALWAYS' && ' · Fotoğraf zorunlu'}
-              {a.photoRule === 'ON_FAIL' && ' · Uygunsuzsa fotoğraf'}
+              {a.answerType === 'TEXT' ? translate('Puansız') : translate('Ağırlık {weight}', { weight: a.weight })}
+              {a.answerType === 'NUMBER' && translate(' · Uygun aralık: {rangeText}', { rangeText: rangeText(a.numberMin, a.numberMax, a.numberUnit) })}
+              {a.photoRule === 'ALWAYS' && translate(' · Fotoğraf zorunlu')}
+              {a.photoRule === 'ON_FAIL' && translate(' · Uygunsuzsa fotoğraf')}
               {a.noteOnFail && ' · Uygunsuzsa not'}
-              {a.previousPassed === false && ' · Önceki denetimde uygunsuzdu'}
+              {a.previousPassed === false && translate(' · Önceki denetimde uygunsuzdu')}
             </Typography>
           </Box>
           <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
-            {a.critical && <StatusBadge status="critical" label="Kritik" />}
-            {a.answered && a.passed === false && <StatusBadge status="behind" label="Uygunsuz" />}
-            {a.answered && a.passed === true && <StatusBadge status="ahead" label="Uygun" />}
+            {a.critical && <StatusBadge status="critical" label={translate('Kritik')} />}
+            {a.answered && a.passed === false && <StatusBadge status="behind" label={translate('Uygunsuz')} />}
+            {a.answered && a.passed === true && <StatusBadge status="ahead" label={translate('Uygun')} />}
           </Stack>
         </Stack>
 
         {(a.answerType === 'YES_NO' || a.answerType === 'SCALE') && (
-          <ToggleButtonGroup exclusive size="medium" value={choice} onChange={(_, v: string | null) => pick(v)} disabled={busy} aria-label={`${label} yanıtı`} sx={{ flexWrap: 'wrap' }}>
+          <ToggleButtonGroup exclusive size="medium" value={choice} onChange={(_, v: string | null) => pick(v)} disabled={busy} aria-label={translate('{label} yanıtı', { label })} sx={{ flexWrap: 'wrap' }}>
             {a.answerType === 'YES_NO'
               ? [
                   <ToggleButton key="yes" value="yes" sx={{ minWidth: 88 }}>
-                    Evet
+                    {translate('Evet')}
                   </ToggleButton>,
                   <ToggleButton key="no" value="no" sx={{ minWidth: 88 }}>
-                    Hayır
+                    {translate('Hayır')}
                   </ToggleButton>,
                 ]
               : [1, 2, 3, 4, 5].map((n) => (
-                  <ToggleButton key={n} value={String(n)} aria-label={`${n} puan`} sx={{ minWidth: 48 }}>
+                  <ToggleButton key={n} value={String(n)} aria-label={translate('{n} puan', { n })} sx={{ minWidth: 48 }}>
                     {n}
                   </ToggleButton>
                 ))}
             {a.allowNa && (
               <ToggleButton value="na" sx={{ minWidth: 110 }}>
-                Uygulanmaz
+                {translate('Uygulanmaz')}
               </ToggleButton>
             )}
           </ToggleButtonGroup>
         )}
         {a.answerType === 'SCALE' && (
           <Typography variant="caption" color="text.secondary">
-            1 çok kötü, 5 çok iyi; 3 ve üstü uygun sayılır.
+            {translate('1 çok kötü, 5 çok iyi; 3 ve üstü uygun sayılır.')}
           </Typography>
         )}
         {a.answerType === 'NUMBER' && (
           <Stack direction="row" spacing={1} alignItems="flex-start">
             <TextField
               size="small"
-              label="Ölçülen değer"
+              label={translate('Ölçülen değer')}
               value={number}
               onChange={(e) => setNumber(e.target.value)}
               onBlur={saveNumber}
@@ -257,12 +258,12 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
               error={!!numberError}
               helperText={numberError ?? undefined}
               disabled={busy || a.na}
-              slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${label} değeri` }, input: { endAdornment: a.numberUnit ? <Typography variant="body2">{a.numberUnit}</Typography> : undefined } }}
+              slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{label} değeri', { label }) }, input: { endAdornment: a.numberUnit ? <Typography variant="body2">{a.numberUnit}</Typography> : undefined } }}
               sx={{ maxWidth: 200 }}
             />
             {a.allowNa && (
               <Button size="small" variant={a.na ? 'contained' : 'outlined'} onClick={() => save.mutate(a.na ? { clear: true } : { na: true })} disabled={busy} sx={{ mt: 0.5 }}>
-                Uygulanmaz
+                {translate('Uygulanmaz')}
               </Button>
             )}
           </Stack>
@@ -271,7 +272,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
           <Stack spacing={1}>
             <TextField
               size="small"
-              label="Yanıt"
+              label={translate('Yanıt')}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onBlur={saveText}
@@ -279,12 +280,12 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
               multiline
               minRows={2}
               fullWidth
-              slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': `${label} yanıtı` } }}
+              slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': translate('{label} yanıtı', { label }) } }}
             />
             {a.allowNa && (
               <Box>
                 <Button size="small" variant={a.na ? 'contained' : 'outlined'} onClick={() => save.mutate(a.na ? { clear: true } : { na: true })} disabled={busy}>
-                  Uygulanmaz
+                  {translate('Uygulanmaz')}
                 </Button>
               </Box>
             )}
@@ -294,7 +295,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
         {showNote ? (
           <TextField
             size="small"
-            label={a.noteOnFail && a.passed === false ? 'Not (uygunsuz madde için zorunlu)' : 'Not'}
+            label={a.noteOnFail && a.passed === false ? translate('Not (uygunsuz madde için zorunlu)') : translate('Not')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onBlur={saveNote}
@@ -302,19 +303,19 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
             minRows={2}
             fullWidth
             error={a.gap === 'NOTE'}
-            slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': `${label} notu` } }}
+            slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': translate('{label} notu', { label }) } }}
           />
         ) : (
           <Box>
             <Button size="small" onClick={() => setShowNote(true)}>
-              Not ekle
+              {translate('Not ekle')}
             </Button>
           </Box>
         )}
 
         <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
           {a.photos.map((p, i) => (
-            <PhotoThumb key={p.id} inspectionId={inspectionId} photoId={p.id} label={`${label} fotoğraf ${i + 1}`} onRemove={() => remove.mutate(p.id)} />
+            <PhotoThumb key={p.id} inspectionId={inspectionId} photoId={p.id} label={translate('{label} fotoğraf {v}', { label, v: i + 1 })} onRemove={() => remove.mutate(p.id)} />
           ))}
           {a.photos.length < MAX_PHOTOS && (
             <Button
@@ -325,7 +326,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
               disabled={upload.isPending}
               onClick={() => input.current?.click()}
             >
-              {photoNeeded && a.photos.length === 0 ? 'Fotoğraf çek (zorunlu)' : 'Fotoğraf ekle'}
+              {photoNeeded && a.photos.length === 0 ? translate('Fotoğraf çek (zorunlu)') : translate('Fotoğraf ekle')}
             </Button>
           )}
           <input
@@ -334,7 +335,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
             hidden
             accept={PHOTO_TYPES}
             capture="environment"
-            aria-label={`${label} fotoğrafı`}
+            aria-label={translate('{label} fotoğrafı', { label })}
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
@@ -343,13 +344,13 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
           />
           {a.answered && (
             <Button size="small" color="inherit" onClick={() => save.mutate({ clear: true })} disabled={busy} sx={{ ml: 'auto' }}>
-              Yanıtı temizle
+              {translate('Yanıtı temizle')}
             </Button>
           )}
         </Stack>
         {a.gap && a.answered && (
           <Typography variant="caption" color="warning.main">
-            Eksik: {a.gapText}
+            {translate('Eksik:')}{' '}{a.gapText}
           </Typography>
         )}
         <ErrorAlert error={save.error ?? upload.error ?? remove.error} />
@@ -398,13 +399,13 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
       {gaps.length > 0 && (
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Denetim tamamlanamadı: {gaps.length} soruda eksik var.
+            {translate('Denetim tamamlanamadı: {n} soruda eksik var.', { n: gaps.length })}
           </Typography>
           <Stack component="ul" sx={{ m: 0, pl: 2.5 }}>
             {gaps.map((g) => (
               <li key={g.answerId}>
                 <Button size="small" onClick={() => setFocus(g.answerId)} sx={{ textAlign: 'left', p: 0, minWidth: 0 }}>
-                  {g.sortOrder}. soru {g.gapText}
+                  {translate('{n}. soru', { n: g.sortOrder })}{' '}{g.gapText}
                 </Button>
               </li>
             ))}
@@ -435,37 +436,37 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
       })}
       <Card variant="outlined" sx={{ p: 2 }}>
         <Stack spacing={1.5}>
-          <TextField label="Genel not (isteğe bağlı)" value={summary} onChange={(e) => setSummary(e.target.value)} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 2000 } }} />
+          <TextField label={translate('Genel not (isteğe bağlı)')} value={summary} onChange={(e) => setSummary(e.target.value)} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 2000 } }} />
           {missing.length > 0 && (
             <Typography variant="body2" color="text.secondary">
-              {missing.length} soruda eksik var; tamamlamadan önce yanıtlayın.
+              {translate('{n} soruda eksik var; tamamlamadan önce yanıtlayın.', { n: missing.length })}
             </Typography>
           )}
           <ErrorAlert error={complete.error instanceof ApiError && complete.error.code === 'INSPECTION_INCOMPLETE' ? null : complete.error} />
           <Box>
             <Button variant="contained" size="large" onClick={() => setConfirm(true)} disabled={complete.isPending}>
-              Denetimi tamamla
+              {translate('Denetimi tamamla')}
             </Button>
           </Box>
         </Stack>
       </Card>
       <Dialog open={confirm} onClose={() => setConfirm(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Denetim tamamlansın mı?</DialogTitle>
+        <DialogTitle>{translate('Denetim tamamlansın mı?')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1}>
             <Typography variant="body2">
-              Puan: <strong>{pctText(live.pct)}</strong> (eşik %{inspection.passPct}) · {live.criticalFailed > 0 ? 'kritik uygunsuzluk var, denetim başarısız sayılacak' : live.wouldPass ? 'denetim geçiyor' : 'denetim eşiğin altında kalıyor'}.
+              {translate('Puan:')}{' '}<strong>{pctText(live.pct)}</strong>{' '}{translate('(eşik %{n})', { n: inspection.passPct })} · {live.criticalFailed > 0 ? translate('kritik uygunsuzluk var, denetim başarısız sayılacak') : live.wouldPass ? translate('denetim geçiyor') : translate('denetim eşiğin altında kalıyor')}.
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Tamamlandıktan sonra yanıtlar değiştirilemez; yalnızca işletme ya da hesap düzeyindeki yönetici gerekçeyle yeniden açabilir.
-              {live.failedCount > 0 && inspection.answers.length > 0 ? ' Uygunsuz maddeler için düzeltici görev açılabilir.' : ''}
+              {translate('Tamamlandıktan sonra yanıtlar değiştirilemez; yalnızca işletme ya da hesap düzeyindeki yönetici gerekçeyle yeniden açabilir.')}
+              {live.failedCount > 0 && inspection.answers.length > 0 ? translate(' Uygunsuz maddeler için düzeltici görev açılabilir.') : ''}
             </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirm(false)}>Vazgeç</Button>
+          <Button onClick={() => setConfirm(false)}>{translate('Vazgeç')}</Button>
           <Button variant="contained" onClick={submit} disabled={complete.isPending}>
-            Tamamla
+            {translate('Tamamla')}
           </Button>
         </DialogActions>
       </Dialog>

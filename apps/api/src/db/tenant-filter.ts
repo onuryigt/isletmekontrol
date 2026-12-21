@@ -423,6 +423,16 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   MobilePushDelivery: 'accountId',
   MobilePointGift: 'accountId',
   MobilePayment: 'accountId',
+  MobileGiftProduct: 'accountId',
+  MobileGiftRedemption: 'accountId',
+  MobileRating: 'accountId',
+  MobileMemberProfile: 'accountId',
+  MobileAutoRule: 'accountId',
+  MobileAutoSend: 'accountId',
+  MobileOrder: 'accountId',
+  MobileBranchInfo: 'accountId',
+  MobileActivityDay: 'accountId',
+  MobileContentViewDay: 'accountId',
   // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı.
   TrainingCourse: 'accountId',
   TrainingLesson: 'accountId',
@@ -433,6 +443,11 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TrainingCertificate: 'accountId',
   BonusShare: 'accountId',
   BonusShareLine: 'accountId',
+  // k-merkez: merkez ofis carisi, ekstre onayı, ücret çizelgesi ve dönem faturası.
+  FranchiseLedgerEntry: 'accountId',
+  FranchiseStatementAck: 'accountId',
+  FranchiseFeeItem: 'accountId',
+  FranchiseFeeBill: 'accountId',
   // Kapanış turu (k-egitim): yüz yüze oturum ve eğitim ihtiyacı.
   TrainingSession: 'accountId',
   TrainingSessionAttendee: 'accountId',

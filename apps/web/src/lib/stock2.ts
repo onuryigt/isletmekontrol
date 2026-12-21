@@ -463,7 +463,9 @@ export interface TransferDetail extends TransferRow {
   photos?: TransferPhoto[];
   requests?: { id: string; documentNo: string }[];
   invoices: { id: string; kind: 'SALES' | 'PURCHASE' | 'DISPATCH'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
-  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean };
+  /** Teslim farkından açılmış fark (iade) faturası taslakları. */
+  differenceInvoices?: { id: string; kind: 'SALES' | 'PURCHASE'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
+  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean; differenceInvoice?: boolean };
 }
 
 // Teslim farkı (satır satır teslim alma)

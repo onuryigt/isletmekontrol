@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoneyWhole } from '../../lib/format';
+import { t } from '../../i18n';
 
 const HEIGHT = 168;
 const PAD_LEFT = 48;
@@ -78,8 +79,8 @@ export function HourlyChart({
   day,
   lastWeek,
   currentHour,
-  dayLabel = 'Bugün',
-  compareLabel = 'Geçen hafta aynı gün',
+  dayLabel = t('Bugün'),
+  compareLabel = t('Geçen hafta aynı gün'),
 }: {
   day: number[];
   lastWeek: number[];
@@ -112,9 +113,9 @@ export function HourlyChart({
     <Box>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 1 }}>
         <Typography id={titleId} component="h3" sx={{ fontSize: 13, fontWeight: 600 }}>
-          Saatlere göre ciro
+          {t('Saatlere göre ciro')}
         </Typography>
-        <Stack direction="row" spacing={2} alignItems="center" sx={{ fontSize: 12, color: 'text.secondary' }} aria-label="Gösterim">
+        <Stack direction="row" spacing={2} alignItems="center" sx={{ fontSize: 12, color: 'text.secondary' }} aria-label={t('Gösterim')}>
           <Stack direction="row" spacing={0.75} alignItems="center">
             <Box component="span" sx={{ width: 10, height: 10, borderRadius: '3px', bgcolor: ds.series1 }} />
             <span>{dayLabel}</span>
@@ -124,15 +125,15 @@ export function HourlyChart({
             <span>{compareLabel}</span>
           </Stack>
           <Button size="small" onClick={() => setShowTable((v) => !v)} sx={{ minWidth: 0, px: 1 }}>
-            {showTable ? 'Grafiği göster' : 'Tabloyu göster'}
+            {showTable ? t('Grafiği göster') : t('Tabloyu göster')}
           </Button>
         </Stack>
       </Stack>
       {showTable ? (
-        <Table size="small" aria-label="Saatlere göre ciro">
+        <Table size="small" aria-label={t('Saatlere göre ciro')}>
           <TableHead>
             <TableRow>
-              <TableCell>Saat</TableCell>
+              <TableCell>{t('Saat')}</TableCell>
               <TableCell align="right">{dayLabel}</TableCell>
               <TableCell align="right">{compareLabel}</TableCell>
             </TableRow>
@@ -142,7 +143,7 @@ export function HourlyChart({
               <TableRow key={h}>
                 <TableCell>
                   {hh(h)}–{hh((h + 1) % 24)}
-                  {h === currentHour ? ' (sürüyor)' : ''}
+                  {h === currentHour ? t(' (sürüyor)') : ''}
                 </TableCell>
                 <TableCell align="right">{currentHour !== null && h > currentHour ? '–' : fmtMoneyWhole(day[h] ?? 0)}</TableCell>
                 <TableCell align="right">{fmtMoneyWhole(lastWeek[h] ?? 0)}</TableCell>
@@ -218,7 +219,7 @@ export function HourlyChart({
             >
               <Box sx={{ fontWeight: 600, mb: 0.5 }}>
                 {hh(hovered)}–{hh((hovered + 1) % 24)}
-                {hovered === currentHour ? ', sürüyor' : ''}
+                {hovered === currentHour ? t(', sürüyor') : ''}
               </Box>
               <Stack direction="row" justifyContent="space-between">
                 <span>{dayLabel}</span>

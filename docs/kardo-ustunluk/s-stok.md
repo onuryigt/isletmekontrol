@@ -22,27 +22,38 @@ Göç: `20270301141000_s_stok` (tek göç; aralık 141000–141999).
 8. **Satış düşümü parti engelini tetikler (denetim2-b C10).** `syncSales` stoğu değişen ürünlerde engelli partisi olan şubeleri bulur ve eşitler. İşaret değişirse olay gönderir. Son kullanma tarihi geçen parti de engel sayılır (karantina ve geri çağırmanın yanında).
 9. **Teslim farkından iade belgesi (denetim2-b D1, kısmen).** `GET /stock/transfers/:id/difference-note`, teslim alınmış ve farklı transfer için "Teslim farkı iade tutanağı" PDF'i üretir. Tutanakta eksik, hasarlı (iade) ve fazla satırlar, neden, kayıp değeri ve imza alanları bulunur. Farksız ya da teslim alınmamış transferde 409 döner.
 
+## İkinci geçiş (yapılmayanların kapatılması)
+
+1. **İade tutanağı web düğmesi:** transfer ayrıntısında farklı teslimde "İade tutanağı (PDF)" düğmesi (indirir).
+2. **Son kullanma için zamanlanmış iş:** `LotExpiryScheduler` (`LOT_EXPIRY_SYNC_INTERVAL_MINUTES`, önerilen 30; verilmezse kapalı; birden çok sunucuda yalnız birinde açılmalı). Var olan zamanlayıcı düzeniyle (setInterval + SECURITY DEFINER aday hesap fonksiyonu `stock_lot_expiry_account_ids()`) çalışır. "Bugün" artık **şubenin, yoksa işletmenin saat dilimine** göre hesaplanır (UTC değil); depo başına gruplanır.
+3. **Çoklu seçimde satır satır kısmi sevk:** sevk diyaloğunda "Satır satır miktar gir" seçilince seçili taleplerin satırları yüklenir, her satıra miktar girilir.
+4. **Satış düşümünün tetiklediği eşitleme için veritabanı testi:** `test/stock-lot-sync.e2e-spec.ts` (kasadan satış → düşüm → parti engeli).
+5. **Seçenek kapama riski doğrulandı ve daraltıldı:** işaret şube geneli seçenek başınadır (ürün başına değil). Aynı satış anahtarlı seçenek başka bir menü reçetesinde engelsiz malzemeyle tanımlıysa önceki kod onu da yanlışlıkla kapatıyordu (o üründe hâlâ satılabilir). Artık yalnız **bütün reçete tanımları engelliyse** kapanır; malzeme ortaksa (hepsi aynı engelli malzeme) kapanır. Testi var.
+6. **Faturalı transferde fark faturası taslağı:** `POST /stock/transfers/:id/difference-invoice` teslim alan şubede açılır; eksik + hasarlı miktar için iki taraflı **taslak iade faturası** (hedefte alış iadesi, kaynakta satış iadesi; KDV ve iskonto transferden) oluşturur, kendiliğinden onaylanmaz. Kalemler stok kartına bağlanmaz (stok teslimde düzeldi; onay ikinci stok hareketi yazmaz). Teslim farkı tutanağı PDF'i iki taslağa belge olarak eklenir. Transfer başına iptal edilmemiş bir taslak çifti; ikincisi 409 `DIFFERENCE_DRAFT_EXISTS`. Web: transfer ayrıntısında "Fark faturası taslağı" düğmesi ve taslak listesi. Fazla gelen kalem faturaya yansıtılmaz (yalnız tutanakta).
+
+Yeni göç: `20270301141100_s_stok_lot_expiry` (aday hesap fonksiyonu; `ledger_invoices.difference_of_transfer_id`).
+
+## Geriye dönük uyumsuz
+
+- **Dış API `/v1/stock/levels` → `criticalLevel`:** önceden ürün kartının kritik seviyesiydi; artık şubenin **etkin** eşiğidir (şube ezmesi varsa o, yoksa kart). Kart eşiği `cardCriticalLevel`, kaynağı `criticalLevelSource` (`BRANCH` | `CARD`) alanında. Kart eşiğini bekleyen entegrasyon `cardCriticalLevel`'a geçmeli.
+
 ## Açık kalan / yapılmayanlar
 
-- **Faturalı transferde otomatik fark faturası (D1'in ikinci yarısı) yapılmadı.** Tutanak dayanak belge olarak çıkıyor; fark faturası kendiliğinden kesilmiyor. Nedeni: fatura ve muhasebe akışına (KDV, onay, cari) dokunmak bu turun kapsamını ve çakışma riskini aşıyor. Belgenin alt notunda bu açıkça yazıyor.
-- **İade tutanağı web'den düğmeyle açılmıyor**, yalnız uç nokta var. Transfer detay ekranı başka ekiplerle çakışma riski taşıdığı için dokunulmadı.
-- **Son kullanma engeli gece kendiliğinden düşmüyor.** Yalnız bir eşitleme olduğunda (giriş, iptal, satış düşümü, karantina) değerlendirilir; gün UTC'ye göre hesaplanır. Gece işi eklenmedi.
-- **Kısmi sevk web'de yalnız tek talep detayından satır satır yapılıyor.** Çoklu seçimle sevkte kalanın tamamı gider.
-- **Satış düşümünün tetiklediği eşitlemenin veritabanı testi yok.** Kod yolu tip denetiminden geçti. Kasadan satış senkronu kurmak gerektiği için e2e yazılmadı; son kullanma ve seçenek engeli girişten sınandı.
+- Fark faturası taslağının onayı ve e-belgeye dönüşmesi olağan fatura akışındadır; gerçek e-fatura gönderimi kodla kapanmaz (dış hesap).
+- Zamanlayıcı ortam değişkeniyle açılır; canlıda açılması dağıtım işi.
 
 ## Testler
 
-- API tip denetimi: temiz.
-- Web tip denetimi: temiz.
-- API birim: 232 dosya, **2237/2237**.
-- Veritabanı (PG 54452), birleştirmeden sonra: 14 dosya, **180/180**. Dosyalar: stock-shipping, stock-lots2, stock-levels2, purchasing, api-access, stock-lots, stock, stock-recipes, pos-stock-out, pos-stock-out-panel, stock-timeline, rls-coverage, rls, notifications. rls-coverage yeni iki tabloyla geçiyor.
+İkinci geçiş (ortak dal birleştirildikten sonra):
+- Tip denetimi: API temiz, web temiz.
+- API birim: 237 dosya, **2272/2272**.
+- Veritabanı (PG 54452): 16 dosya, 192 test. İlk koşuda `pos-quick-sale` 8 testi "Unable to start a transaction in the given time" zaman aşımıyla düştü; bu koşu birim testleriyle eşzamanlıydı, makine yükü altındaydı. Ayrıca koşunca `pos-quick-sale` ve yeni `stock-lot-sync` birlikte **11/11** geçti. Kalan 14 dosya **181/181** geçti; içlerinde `rls-coverage`, `stock-shipping` (fark faturası taslağı dahil 21 test) ve `stock-lots2` var.
 - Yeni veritabanı testleri:
-  - stock-shipping'e 5 test: kısmi sevk, kısmi sevk iptali, ret bildirimi, eksikten sipariş, iade tutanağı.
-  - stock-lots2: seçenek ve son kullanma engeli.
-  - stock-levels2: alış birimiyle toplu düzeltme.
-  - purchasing: eşleme kaldırma uyarısı ve KEEP/RELEASE.
-  - api-access: şube eşiği.
-- Web vitest (`src/pages/panel/stock`, `src/pages/panel/purchasing`, `src/lib`): 30 dosya, **278/279**. Düşen tek test `rehber.test.tsx`'teki tur listesi testi; eksik tur `/panel/bildirimler` ve ödeme raporu sekmeleri için. Bu dal o sayfalara dokunmadı; ortak dalda bilinen hata.
+  - `stock-lot-sync`: satış düşümünün tetiklediği engel, saat dilimine göre son kullanma ve zamanlayıcı, ortak satış anahtarlı seçenek.
+  - `stock-shipping`: fark faturası taslağı.
+- Web vitest: `src/pages/panel/stock`, `src/pages/panel/purchasing`, `rehber.test.tsx` ve `design.test.tsx` birlikte 13 dosya, **120/120**.
+
+İlk geçiş: API birim 2237/2237, veritabanı 180/180, web 278/279 (rehber, o zaman ortak dalda düşüyordu).
 
 ## Riskler ve çakışma beklenen dosyalar
 

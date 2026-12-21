@@ -71,6 +71,7 @@ import {
   type ShipResult,
   shippableIds,
   usePendingDemands,
+  useProductRequestDetails,
   useProductRequest,
   useProductRequests,
   useRequestCatalog,
@@ -443,8 +444,12 @@ function isShortage(e: unknown) {
 function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; labels: string[]; lines?: RequestDetail['lines']; onClose(): void; onDone(): void }) {
   const narrow = useNarrow();
   const [transferDate, setTransferDate] = useState(todayKey());
-  // Kısmi sevk (tek talep): satır başına şimdi gönderilecek miktar; boş = kalanın tamamı.
-  const open = (lines ?? []).filter((l) => (l.remaining ?? 0) > 0);
+  // Kısmi sevk: satır başına şimdi gönderilecek miktar; boş = kalanın tamamı.
+  // Tek talepte satırlar verilir; çoklu seçimde istenirse ayrıntılar yüklenir.
+  const [perLine, setPerLine] = useState(false);
+  const details = useProductRequestDetails(lines ? [] : ids, perLine);
+  const loaded = details.flatMap((d) => (d.data ? d.data.lines.map((l) => ({ ...l, doc: d.data!.documentNo })) : []));
+  const open = (lines ? lines.map((l) => ({ ...l, doc: '' })) : perLine ? loaded : []).filter((l) => (l.remaining ?? 0) > 0);
   const [qty, setQty] = useState<Record<string, string>>({});
   const partialLines = open
     .filter((l) => qty[l.id] !== undefined && qty[l.id] !== '')
@@ -494,6 +499,10 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
             <Typography variant="body2" color="text.secondary">
               {labels.join(', ')}. Aynı tedarik deposundan aynı depoya gidenler tek transferde birleşir; onaylanan miktarlar gönderilir.
             </Typography>
+            {!lines && !result && (
+              <FormControlLabel control={<Checkbox checked={perLine} onChange={(e) => setPerLine(e.target.checked)} />} label="Satır satır miktar gir (kısmi sevk)" />
+            )}
+            {perLine && details.some((d) => d.isPending) && <Loading label="Talep satırları yükleniyor" />}
             {open.length > 0 && (
               <Stack spacing={1} aria-label="Sevk miktarları">
                 <Typography variant="subtitle2">Şimdi gönderilecek miktar</Typography>
@@ -503,6 +512,7 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
                 {open.map((l) => (
                   <Stack key={l.id} direction="row" spacing={1} alignItems="center">
                     <Typography variant="body2" sx={{ flex: 1 }}>
+                      {l.doc ? `${l.doc} · ` : ''}
                       {l.productName}
                       <Typography component="span" variant="caption" color="text.secondary">
                         {' '}

@@ -4,14 +4,15 @@ import { useContext, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
 import { useDs } from '../design/ds';
+import { t, tx } from '../i18n';
 
 /** Sunucuya hiç ulaşılamadığında (fetch'in kendisi düştüğünde) gösterilen metin. */
-export const OFFLINE_TEXT = 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.';
+export const OFFLINE_TEXT = tx('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
 
 export function errorText(err: unknown): string {
   if (err instanceof ApiError) return err.message;
-  if (err instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)) return OFFLINE_TEXT;
-  return 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  if (err instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)) return t(OFFLINE_TEXT);
+  return t('Bir sorun oluştu. Lütfen tekrar deneyin.');
 }
 
 /**
@@ -32,7 +33,7 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
       action={
         retry && (
           <Button color="inherit" size="small" onClick={retry} sx={{ fontWeight: 600 }}>
-            Tekrar dene
+            {t('Tekrar dene')}
           </Button>
         )
       }
@@ -46,7 +47,7 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
  * Yükleniyor durumu: dönen çember yerine içeriğin iskeleti. İlk 300 ms
  * görünmez; hızlı açılan ekranlarda yanıp sönme olmaz.
  */
-export function Loading({ label = 'Yükleniyor', rows = 3 }: { label?: string; rows?: number }) {
+export function Loading({ label = t('Yükleniyor'), rows = 3 }: { label?: string; rows?: number }) {
   return (
     <Box
       role="status"
@@ -128,7 +129,7 @@ export function ConfirmDialog(props: {
         <DialogContentText>{props.text}</DialogContentText>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={props.danger ? 'error' : 'primary'}
