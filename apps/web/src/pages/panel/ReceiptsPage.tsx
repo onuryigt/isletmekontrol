@@ -10,6 +10,7 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Chip,
   Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress,
   InputAdornment,
@@ -33,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { SaleListRow, SalesList } from '../../api/types';
+import { t } from '../../i18n';
 import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtPct, timeOf } from '../../lib/format';
@@ -346,6 +348,20 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         : 'eskiden yeniye'
       : `${sortLabel.toLocaleLowerCase('tr')} sütununa göre ${filters.dir === 'desc' ? 'büyükten küçüğe' : 'küçükten büyüğe'}`;
   const head = { filters, onSort };
+  // k4-muhasebe A1: e-Adisyon için satır seçimi. Yalnız kapanmış adisyon seçilebilir;
+  // sayfa ya da süzgeç değişince listede kalmayan seçimler düşer.
+  const selectable = useMemo(() => data.rows.filter(eAdisyonEligible).map((r) => r.id), [data.rows]);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const selected = useMemo(() => selectable.filter((id) => picked.has(id)), [selectable, picked]);
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allPicked = selectable.length > 0 && selected.length === selectable.length;
+  const togglePage = () => setPicked(allPicked ? new Set() : new Set(selectable));
   return (
     <Card sx={{ opacity: stale ? 0.6 : 1 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ px: 2, pt: 1.5 }}>
@@ -355,8 +371,8 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         <Button sx={{ display: { lg: 'none' } }} onClick={() => onSort('closedAt')}>
           Kapanışa göre sırala {filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
         </Button>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <EAdisyonButton rows={data.rows} />
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <EAdisyonButton rows={data.rows} selected={selected} onDone={() => setPicked(new Set())} />
           <ExportButtons path={salesListExportPath(filters)} name="fisler" disabled={data.total === 0} />
         </Stack>
       </Stack>
@@ -364,6 +380,16 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         <Table size="small" aria-label="Fişler">
           <TableHead>
             <TableRow>
+              <TableCell padding="checkbox">
+                <Checkbox
+                  size="small"
+                  checked={allPicked}
+                  indeterminate={selected.length > 0 && !allPicked}
+                  disabled={selectable.length === 0}
+                  onChange={togglePage}
+                  slotProps={{ input: { 'aria-label': t('Sayfadaki kapalı adisyonların hepsini seç') } }}
+                />
+              </TableCell>
               <SortHead sort="receipt" {...head}>
                 Fiş no
               </SortHead>
@@ -400,12 +426,12 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           </TableHead>
           <TableBody>
             {data.rows.map((r) => (
-              <ReceiptRow key={r.id} row={r} onOpen={onOpen} />
+              <ReceiptRow key={r.id} row={r} onOpen={onOpen} selectable={selectable.includes(r.id)} checked={picked.has(r.id)} onToggle={() => toggle(r.id)} />
             ))}
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={2} sx={{ fontWeight: 600, color: 'text.primary' }}>
+              <TableCell colSpan={3} sx={{ fontWeight: 600, color: 'text.primary' }}>
                 Toplam ({count(data.total)} fiş)
               </TableCell>
               <TableCell sx={MD} />
@@ -438,28 +464,43 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
   );
 }
 
+/** e-Adisyon arşivine girebilen satır: kapanmış (açık ya da iptal değil). */
+export const eAdisyonEligible = (r: SaleListRow) => r.status !== 'OPEN' && r.status !== 'CANCELLED';
+
 /**
- * u-muhasebe A1: sayfadaki kapanmış adisyonları e-Adisyon (UBL-TR) XML
- * arşivi olarak indirir. Yalnız arşiv: GİB'e iletim yapılmaz.
+ * u-muhasebe A1 + k4-muhasebe A1: kapanmış adisyonları e-Adisyon (UBL-TR) XML
+ * arşivi olarak indirir. Seçili satırlar varsa yalnız onlar; "sayfadaki hepsi"
+ * seçeneği de durur. Yalnız arşiv: GİB'e iletim yapılmaz.
  */
-function EAdisyonButton({ rows }: { rows: SaleListRow[] }) {
+export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleListRow[]; selected?: string[]; onDone?(): void }) {
   const { api } = useSession();
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: string | null }>({ busy: false, note: null, error: null });
-  const closed = rows.filter((r) => r.status !== 'OPEN' && r.status !== 'CANCELLED');
-  const run = async () => {
+  const closed = rows.filter(eAdisyonEligible).slice(0, E_ADISYON_MAX).map((r) => r.id);
+  const run = async (ids: string[], picked: boolean) => {
     setState({ busy: true, note: null, error: null });
     try {
-      const { blob, filename } = await api.download('/sales/receipts/e-adisyon', 'e-adisyon.zip', { postBody: { ids: closed.slice(0, 200).map((r) => r.id) } });
+      const { blob, filename } = await api.download('/sales/receipts/e-adisyon', 'e-adisyon.zip', { postBody: { ids } });
       saveBlob(blob, filename);
-      setState({ busy: false, note: `${closed.length > 200 ? 200 : closed.length} adisyon XML olarak indi.`, error: null });
+      setState({ busy: false, note: t('{n} adisyon XML olarak indi.', { n: ids.length }), error: null });
+      if (picked) onDone?.();
     } catch (e) {
       setState({ busy: false, note: null, error: errorText(e) });
     }
   };
+  const chosen = selected.slice(0, E_ADISYON_MAX);
   return (
     <>
-      <Button size="small" variant="outlined" disabled={!closed.length || state.busy} onClick={() => void run()} title="Bu sayfadaki kapanmış adisyonlar; GİB'e gönderilmez, arşiv içindir.">
-        e-Adisyon XML
+      <Button
+        size="small"
+        variant={chosen.length ? 'contained' : 'outlined'}
+        disabled={!chosen.length || state.busy}
+        onClick={() => void run(chosen, true)}
+        title={t('Seçtiğiniz kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}
+      >
+        {t('Seçilenleri e-Adisyon XML olarak indir ({n})', { n: chosen.length })}
+      </Button>
+      <Button size="small" variant="text" disabled={!closed.length || state.busy} onClick={() => void run(closed, false)} title={t('Bu sayfadaki kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}>
+        {t('Sayfadaki kapalı adisyonların hepsi ({n})', { n: closed.length })}
       </Button>
       {state.note && (
         <Typography variant="caption" color="text.secondary" role="status">
@@ -475,6 +516,9 @@ function EAdisyonButton({ rows }: { rows: SaleListRow[] }) {
   );
 }
 
+/** Sunucudaki üst sınırla aynı (`api/src/sales/e-adisyon.ts` E_ADISYON_MAX). */
+const E_ADISYON_MAX = 200;
+
 /** "11:40 – 12:30 (50 dk)"; açılış saati gelmemişse yalnızca kapanış. */
 function openCloseText(r: SaleListRow): string | null {
   if (!r.openedAt) return r.status === 'OPEN' ? null : r.closedAt ? `kapanış ${timeOf(r.closedAt)}` : null;
@@ -482,13 +526,18 @@ function openCloseText(r: SaleListRow): string | null {
   return r.openMinutes !== null && r.openMinutes !== undefined ? `${span} (${fmtDuration(r.openMinutes)})` : span;
 }
 
-function ReceiptRow({ row, onOpen }: { row: SaleListRow; onOpen(id: string): void }) {
+function ReceiptRow({ row, onOpen, selectable, checked, onToggle }: { row: SaleListRow; onOpen(id: string): void; selectable: boolean; checked: boolean; onToggle(): void }) {
   const badges = receiptBadges(row);
   // Açık adisyonda kısmi ödeme olağandır (POS-5); "toplamdan farklı" yalnız kapanmış fişte.
   const paidDiffers = row.paidTotal !== null && row.status !== 'CANCELLED' && row.status !== 'OPEN' && row.paidTotal !== row.total;
   const list = row.total + row.discountTotal;
   return (
-    <TableRow hover onClick={() => onOpen(row.id)} sx={{ cursor: 'pointer' }}>
+    <TableRow hover selected={checked} onClick={() => onOpen(row.id)} sx={{ cursor: 'pointer' }}>
+      <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
+        {selectable && (
+          <Checkbox size="small" checked={checked} onChange={onToggle} slotProps={{ input: { 'aria-label': t('Fiş {no} seç', { no: receiptTitle(row) }) } }} />
+        )}
+      </TableCell>
       <TableCell>
         <Link
           component="button"
