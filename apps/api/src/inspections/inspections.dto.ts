@@ -83,6 +83,8 @@ export class SaveFormDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) businessIds?: string[];
   @IsOptional() @IsBoolean() autoTasks?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(60) taskDueDays?: number;
+  /** u-personel: personelin vardiya başında doldurduğu günlük evet/hayır anketi (yalnız evet/hayır soruları). */
+  @IsOptional() @IsBoolean() dailySurvey?: boolean;
 }
 
 // --- Zamanlama ---
