@@ -5,7 +5,7 @@
 import { useAccountQuery } from './queries';
 
 export const MERKEZ_PATHS = { office: '/panel/finans/merkez-ofis', daily: '/panel/raporlar/franchise-gunluk' } as const;
-export const MERKEZ_INVALIDATE = ['merkez-balances', 'merkez-statement', 'merkez-fees', 'merkez-bills', 'merkez-bill-preview'];
+export const MERKEZ_INVALIDATE = ['merkez-balances', 'merkez-statement', 'merkez-fees', 'merkez-bills', 'merkez-bill-preview', 'merkez-settings'];
 
 export const KIND_LABEL: Record<string, string> = {
   CHARGE: 'Borç',
@@ -70,6 +70,8 @@ export interface Statement {
   lines: StatementLine[];
   ack: { status: 'CONFIRMED' | 'DISPUTED'; note: string | null; userName: string; at: string; closingBalance: number; changed: boolean } | null;
   canManage: boolean;
+  /** Ekstreye yalnız şubenin kendi yetkilisi yanıt verir; merkez kullanıcısında false. */
+  canAnswer: boolean;
 }
 
 export interface FeeItem {
@@ -125,6 +127,21 @@ export interface Bill {
   voidedAt: string | null;
   voidReason: string | null;
   canManage: boolean;
+  /** Taslakta güncel ayarla tahmin, kesilmişte kesimdeki değer. */
+  vatRate: number;
+  vatTotal: number;
+  grandTotal: number;
+  salesInvoiceId: string | null;
+  purchaseInvoiceId: string | null;
+}
+
+/** Merkez ofis ayarı: merkez şubesi (ücret faturasının satış tarafı) ve KDV. */
+export interface OfficeSettings {
+  hqBranchId: string | null;
+  hqBranchName: string | null;
+  vatRate: number;
+  canManage: boolean;
+  branches: { id: string; name: string; businessName: string }[];
 }
 
 export interface DailyRow {
@@ -169,6 +186,7 @@ export const useStatement = (branchId: string | undefined, from: string, to: str
   useAccountQuery<Statement>('merkez-statement', `/franchise-office/branches/${branchId}/statement${qs({ from, to })}`, !!branchId && !!from && !!to, [branchId, from, to]);
 export const useFees = (archived: boolean) => useAccountQuery<FeesResponse>('merkez-fees', `/franchise-office/fees${qs({ archived: archived ? '1' : undefined })}`, true, [archived]);
 export const useBills = (month: string, status: string) => useAccountQuery<Bill[]>('merkez-bills', `/franchise-office/bills${qs({ month, status: status || undefined })}`, true, [month, status]);
+export const useOfficeSettings = () => useAccountQuery<OfficeSettings>('merkez-settings', '/franchise-office/settings', true);
 export const useFranchiseDaily = (day: string) => useAccountQuery<DailyReport>('merkez-daily', `/franchise-daily${qs({ day })}`, !!day, [day]);
 
 /** YYYY-AA-GG; yerel saatle. */

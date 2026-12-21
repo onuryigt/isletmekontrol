@@ -7,6 +7,7 @@
  * ve varsayılana düşen kaynaklar uyarı olarak döner; dosya yine dengelidir.
  */
 import type { Tx } from '../db/prisma.service';
+import { feeInvoiceIds, franchiseJournalEntries } from '../franchise-office/franchise-journal';
 import {
   AccountRef,
   balanceEntry,
@@ -100,6 +101,8 @@ export async function buildJournal(
   });
   const truncated = invoices.length > JOURNAL_INVOICE_LIMIT;
   const docs = invoices.slice(0, JOURNAL_INVOICE_LIMIT);
+  // k-merkez: ücret faturası belgelerinin cari hesabı merkez–şube hesabıdır.
+  const feeDocs = await feeInvoiceIds(tx, docs.map((d) => d.id));
 
   // Etiketler: belge, kalem ve gider sahipleri.
   const expenses = await tx.expense.findMany({
@@ -176,7 +179,7 @@ export async function buildJournal(
         const va = vatAccount(buy ? 'IN' : 'OUT', d.shippingVatRate);
         lines.push(buy ? { account: va, debit: d.shippingVat, credit: 0, text: `KDV %${d.shippingVatRate}` } : { account: va, debit: 0, credit: d.shippingVat, text: `KDV %${d.shippingVatRate}` });
       }
-      const party = systemAccount(maps, buy ? 'PAYABLE' : 'RECEIVABLE');
+      const party = feeDocs.has(d.id) ? systemAccount(maps, buy ? 'FRANCHISE_PAYABLE' : 'FRANCHISE_RECEIVABLE') : systemAccount(maps, buy ? 'PAYABLE' : 'RECEIVABLE');
       lines.push(buy ? { account: party, debit: 0, credit: d.grandTotal, text: partyName ?? 'Cari' } : { account: party, debit: d.grandTotal, credit: 0, text: partyName ?? 'Cari' });
       // İade belgesi ters kayıttır.
       const signed = d.isReturn ? lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })) : lines;
@@ -213,6 +216,9 @@ export async function buildJournal(
     });
   }
 
+  // k-merkez: merkez–şube cari hareketleri (şube kırılımlı).
+  out.push(...(await franchiseJournalEntries(tx, businessId, from, to, maps)));
+
   if (!opts.skipCostClose) {
     const closes = await tx.accountingPeriod.findMany({
       where: { businessId, status: 'CLOSED', periodEnd: range },
@@ -242,7 +248,7 @@ export async function buildJournal(
     if (lines.length) out.push({ date: yearEnd, source: 'DEPRECIATION', documentNo: `AMR-${y}`, description: `${y} yılı amortismanı`, branchName: '', partyName: null, partyTaxId: null, lines: balanceEntry(lines, rounding) });
   }
 
-  const order = ['PURCHASE', 'SALES', 'EXPENSE', 'PAYMENT', 'COLLECTION', 'COST_CLOSE', 'DEPRECIATION'];
+  const order = ['PURCHASE', 'SALES', 'EXPENSE', 'PAYMENT', 'COLLECTION', 'FRANCHISE', 'COST_CLOSE', 'DEPRECIATION'];
   out.sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.source) - order.indexOf(b.source));
   const entries = out.map((e, i) => ({ ...e, no: i + 1 }));
   const warnings: string[] = [];

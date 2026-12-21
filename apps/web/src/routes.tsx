@@ -609,7 +609,7 @@ export function AppRoutes() {
           <Route path="finans/kdv-raporlari" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><VatReportsPage /></RequireAnyPermission>} />
           <Route path="finans/etiketler" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><LedgerTagsPage /></RequireAnyPermission>} />
           <Route path="finans/muhasebe-kapanisi" element={<RequireAnyPermission anyOf={FINANCE_READERS}><AccountingClosePage /></RequireAnyPermission>} />
-          <Route path="finans/merkez-ofis" element={<RequirePermission permission="FINANCE_VIEW"><FranchiseOfficePage /></RequirePermission>} />
+          <Route path="finans/merkez-ofis" element={<RequirePermission permission="FINANCE_VIEW" needsModule="FINANCE"><FranchiseOfficePage /></RequirePermission>} />
           <Route path="finans/banka" element={<RequireAnyPermission anyOf={TREASURY_READERS}><BankAccountsPage /></RequireAnyPermission>} />
           <Route path="finans/cekler" element={<RequireAnyPermission anyOf={TREASURY_READERS}><ChequesPage /></RequireAnyPermission>} />
           <Route path="finans/hazine" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TreasuryPage /></RequireAnyPermission>} />
