@@ -47,6 +47,7 @@ import { useOnboarding, useRoles } from '../../lib/queries';
 import { useSearchParams } from 'react-router-dom';
 import { can, isOwner } from '../../lib/permissions';
 import { BusinessIntake } from './BusinessIntake';
+import { ServicePicker, useOpeningServices } from './OpeningServices';
 import { OpeningGuide } from './OpeningGuide';
 import { TeamIntake } from './TeamIntake';
 import { isTeamRole } from './teamDraft';
@@ -95,6 +96,7 @@ interface StepProps {
 function BusinessStep({ state, onNext, actions }: StepProps) {
   const { data: access } = useAccess();
   const b = state.business;
+  const plan = useOpeningServices(b?.id, state.branch?.id);
   const [f, setF] = useState({ name: b?.name ?? '', sector: b?.sector ?? '', legalName: b?.legalName ?? '', taxNumber: b?.taxNumber ?? '', taxOffice: b?.taxOffice ?? '' });
   const save = useOnboardingSave((api) => api.put<OnboardingState>('/onboarding/business', f));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
@@ -111,7 +113,10 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
         </Typography>
       )}
       {state.branch && access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE')) && (
-        <BusinessIntake key={state.branch.id} branchId={state.branch.id} onApply={(draft) => setF(cur => ({ ...cur, ...draft }))} />
+        <BusinessIntake key={state.branch.id} branchId={state.branch.id} onApply={(draft, services) => {
+          setF(cur => ({ ...cur, ...draft }));
+          plan.suggest(services);
+        }} />
       )}
       <Box component="form" onSubmit={submit} noValidate>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -123,6 +128,7 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
         <Stack spacing={2}>
           <TextField label={t('İşletme adı')} value={f.name} onChange={set('name')} required error={nameError} helperText={nameError ? t('İşletme adını yazın.') : undefined} />
           <TextField label={t('Sektör')} value={f.sector} onChange={set('sector')} placeholder={t('Kafe, restoran, mağaza…')} />
+          {b && state.branch && access?.modules?.POS && can(access, 'POS_MANAGE') && <ServicePicker plan={plan} />}
           <TextField label={t('Ticari unvan')} value={f.legalName} onChange={set('legalName')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField label={t('Vergi numarası')} value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
@@ -305,7 +311,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
         {!state ? (
           onboarding.isError ? <Alert severity="error">{errorText(onboarding.error)}</Alert> : <LinearProgress aria-label={t('Yükleniyor')} />
         ) : Current && !summary ? (
-          <Current key={step} state={state} onNext={(s) => go(s, step)} actions={actions(step)} />
+          <Current key={JSON.stringify([step, access.account.id, access.membershipId, state.business?.id, state.branch?.id])} state={state} onNext={(s) => go(s, step)} actions={actions(step)} />
         ) : (
           <Stack spacing={2}>
             {step === 'DONE' && state.finished && (

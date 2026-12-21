@@ -10,7 +10,7 @@ import { ErrorAlert } from '../../../components/common';
 import { useDs } from '../../../design/ds';
 import { POS_TILE_COLORS } from '../../../design/tokens';
 import { pinProblem, type PosUnitBranch, usePosUnits } from '../../../lib/posPanel';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { readSharedBranch, useSharedBranch } from '../../../lib/sharedBranch';
 import { useSession } from '../../../lib/session';
 import { t as translate, tx } from '../../../i18n';
@@ -63,9 +63,28 @@ export function BusinessPicker({ businesses, value, onChange }: { businesses: { 
 /** Seçili şube: panelde seçilen şube korunur; boşsa ilk şube. */
 export function usePosBranch() {
   const units = usePosUnits();
-  const [stored, setBranchId] = useSharedBranch(units.query.data ? units.branches : undefined);
-  const branch = units.branches.find((b) => b.id === stored) ?? units.branches[0];
-  return { units, branch, setBranchId };
+  const [stored, remember] = useSharedBranch(units.query.data ? units.branches : undefined);
+  const [params, navigate] = useSearchParams();
+  const guided = params.has('rehber');
+  // Kurulumdan gelen bağlantı eski veya geçersizse ilk şubeyi açmayın.
+  const branch = guided
+    ? (params.getAll('rehber').length === 1 && params.get('rehber') === '1' &&
+        params.getAll('sube').length === 1 && params.getAll('isletme').length === 1
+        ? units.branches.find(b => b.id === params.get('sube') && b.businessId === params.get('isletme'))
+        : undefined)
+    : units.branches.find(b => b.id === stored) ?? units.branches[0];
+  const setBranchId: typeof remember = (id, opts) => {
+    if (guided) {
+      const next = units.branches.find(b => b.id === id);
+      if (!next) return;
+      const q = new URLSearchParams(params);
+      q.set('sube', next.id);
+      q.set('isletme', next.businessId);
+      navigate(q, { replace: true });
+    }
+    remember(id, opts);
+  };
+  return { units, branch, setBranchId: guided ? setBranchId : remember };
 }
 
 export function BranchPicker({ branches, value, onChange }: { branches: PosUnitBranch[]; value: string | undefined; onChange(id: string): void }) {
@@ -84,6 +103,12 @@ export function BranchPicker({ branches, value, onChange }: { branches: PosUnitB
 
 /** Yetkili şube yoksa gösterilir. */
 export function NoUnits() {
+  const [params] = useSearchParams();
+  if (params.has('rehber')) return (
+    <Alert severity="warning" action={<Button component={Link} to="/panel?kurulum=1">{translate('Kurulum rehberi')}</Button>}>
+      {translate('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}
+    </Alert>
+  );
   return (
     <Alert severity="info">
       {translate('Satış ekranını yönetebileceğiniz bir şube yok. Rolünüze "Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN\'lerini yönet" izni bir şube ya da işletme için verilmeli.')}

@@ -1,4 +1,10 @@
 const dict: Record<string, string> = {
+  "Hangi hizmetleri sunuyorsunuz?": "Which services do you offer?",
+  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "These choices tailor the guide until you refresh the page. Business settings stay unchanged.",
+  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "Check quick sale in the register profile and verify staff PINs.",
+  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "Review your delivery channels and courier preferences.",
+  "Hizmetleri düzenle": "Edit services",
+  "Hizmet seçin": "Select services",
   "En çok ciro hangi kategoride?": "Which category has the highest revenue?",
   "En yoğun saat hangisi?": "Which hour has the most receipts?",
   "Nakit ve kartla ne kadar tahsil edildi?": "How much was collected in cash and by card?",

@@ -9,12 +9,14 @@ import { moduleOn } from '../../lib/modules';
 import { can, isOwner } from '../../lib/permissions';
 import { POS_PATHS } from '../../lib/posPanel';
 import { useSession } from '../../lib/session';
+import { OpeningServices } from './OpeningServices';
 
 type Check = {
   key: string;
   title: string;
   detail: string;
   required: boolean;
+  marketPaused?: boolean;
   status: 'configured' | 'missing' | 'blocked' | 'optional';
 };
 
@@ -109,6 +111,7 @@ function BranchGuide({ branchId, businessId, label, withAi }: {
       {importMenu && <Button component={Link} sx={{ minHeight: 44 }} to={setup}>{t('Kurulum ve test')}</Button>}
       {refresh}
     </Stack>
+    {query.data && <OpeningServices key={branchId} branchId={branchId} businessId={businessId} checks={query.data.checks} />}
   </Stack>;
 }
 
