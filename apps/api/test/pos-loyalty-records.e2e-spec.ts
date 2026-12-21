@@ -1,0 +1,124 @@
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+
+import { createTestApp, signup, SignedUp } from './helpers';
+import { posKit } from './pos-helpers';
+
+jest.setTimeout(120_000);
+
+/** Kasada sadakat kayıtları: tarih aralığı, tür, sıralama, ürün raporu ve izne bağlı dışa aktarma. */
+describe('Kasada sadakat kayıt süzgeçleri ve ürün raporu', () => {
+  let app: INestApplication;
+  let a: SignedUp;
+  let b: SignedUp;
+  let device: string;
+  let session: string;
+  let item: string;
+  let gift: string;
+  let cash: string;
+  let points: string;
+  let category: string;
+  const { api, invite, pairedTerminal, terminal, login, cmd } = posKit(() => app, () => a);
+  const pos = () => terminal(device, session);
+  const root = '/pos-admin/loyalty';
+  const records = (query: Record<string, string>) => api(a).get(root + '/records').query({ businessId: a.businessId, ...query });
+  async function customer(name: string, balance = 0) {
+    const m = (await api(a).post('/loyalty/members').send({ businessId: a.businessId, name, consent: true }).expect(201)).body;
+    if (balance) await api(a).post('/loyalty/members/' + m.id + '/adjust').send({ points: balance, note: 'Başlangıç' }).expect(201);
+    return m as { id: string; code: string };
+  }
+  async function ticket(id: string, code: string) {
+    let t = (await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    t = (await cmd(pos(), t, { type: 'ADD_ITEM', menuItemId: id, quantity: 1 })).ticket;
+    t = (await cmd(pos(), t, { type: 'SET_CUSTOMER', customer: code })).ticket;
+    return (await pos().post('/pos/tickets/' + t.id + '/unlock').expect(200)).body.ticket;
+  }
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    a = await signup(app, 'Kayıt bir');
+    b = await signup(app, 'Kayıt iki');
+    for (const account of [a, b]) {
+      for (const key of ['POS', 'LOYALTY']) await api(account, account).put('/modules/' + key).send({ enabled: true }).expect(200);
+    }
+    const { businessId } = a;
+    const actor = await invite('Şube Müdürü', [{ branchId: a.branchId }], 'Deneme yetkilisi');
+    await api(a).put('/pos/staff/' + actor.membershipId + '/pin').send({ pin: '8642' }).expect(200);
+    const pair = await pairedTerminal(a, a.branchId);
+    device = pair.deviceToken;
+    session = await login(device, actor.membershipId, '8642');
+    category = (await api(a).post('/pos/menu/categories').send({ businessId, name: 'Tatlılar' }).expect(201)).body.id;
+    item = (await api(a).post('/pos/menu/items').send({ businessId, name: 'Çay', price: 2000, taxRateBp: 1000 }).expect(201)).body.id;
+    gift = (await api(a).post('/pos/menu/items').send({ businessId, name: 'Ödül tatlı', price: 3000, taxRateBp: 1000, menuCategoryId: category }).expect(201)).body.id;
+    await api(a).put(root).send({
+      businessId, name: 'Deneme kartı', active: true, type: 'POINTS', productMode: true, earnRateBp: 500,
+      earn: [{ itemId: item, points: 100 }], rewards: [{ itemId: gift, points: 300 }], excluded: [],
+      theme: 'Kahve', icon: 'Kahve', location: '', appleLogo: '', samsungLogo: '', samsungColor: '#abcdef', verifyEmail: false, qrTopUp: false,
+    }).expect(200);
+    const methods = (await api(a).get('/pos/payment-methods').query({ businessId }).expect(200)).body.methods;
+    cash = methods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    points = methods.find((m: { kind: string }) => m.kind === 'LOYALTY').id;
+  });
+  afterAll(async () => { await app?.close(); });
+
+  it('ürün raporu ödül indirimini ürün ve kategoriyle verir, süzgeçlere uyar', async () => {
+    const m = await customer('Rapor üyesi', 300);
+    const g = await ticket(gift, m.code);
+    await cmd(pos(), g, { type: 'PAY', paymentMethodId: points, mode: 'ITEMS', lines: [{ lineId: g.lines[0].id, quantity: 1 }] });
+    const all = (await records({ view: 'products' }).expect(200)).body;
+    expect(all.items).toEqual([expect.objectContaining({ itemId: gift, name: 'Ödül tatlı', category: 'Tatlılar', uses: 1, discount: 3000 })]);
+    expect(all.total).toBe(3000);
+    expect(all.categories).toEqual([expect.objectContaining({ id: category, name: 'Tatlılar' })]);
+    expect((await records({ view: 'products', categoryId: category }).expect(200)).body.total).toBe(3000);
+    await records({ view: 'products', categoryId: randomUUID() }).expect(404);
+    const future = new Date(Date.now() + 86_400_000);
+    const later = { from: future.toISOString(), to: new Date(future.getTime() + 86_400_000).toISOString() };
+    expect((await records({ view: 'products', ...later }).expect(200)).body.items).toEqual([]);
+    expect((await records({ view: 'tickets', ...later }).expect(200)).body.items).toEqual([]);
+    expect((await records({ view: 'tickets', q: 'Rapor' }).expect(200)).body.items).toHaveLength(1);
+  });
+
+  it('hareketler türe göre, kartlar sıralama ve kayıt tarihine göre süzülür; aralık denetlenir', async () => {
+    const m = await customer('Tür üyesi');
+    const t = await ticket(item, m.code);
+    await cmd(pos(), t, { type: 'PAY', paymentMethodId: cash });
+    const earn = (await records({ view: 'history', q: 'Tür üyesi', kind: 'EARN' }).expect(200)).body.items;
+    expect(earn.length).toBeGreaterThan(0);
+    expect(earn.every((r: { kind: string }) => r.kind === 'EARN')).toBe(true);
+    expect((await records({ view: 'history', q: 'Tür üyesi', kind: 'REDEEM' }).expect(200)).body.items).toEqual([]);
+    expect((await records({ view: 'history', q: 'Tür üyesi', kind: 'REDEEM', status: 'REJECTED' }).expect(200)).body.items).toEqual([]);
+
+    await customer('Zengin üye', 5000);
+    const byBalance = (await records({ view: 'cards', sort: 'balance', dir: 'desc' }).expect(200)).body.items;
+    expect(byBalance[0]).toMatchObject({ name: 'Zengin üye', balance: 5000 });
+    expect(byBalance[0]).toHaveProperty('visitCount');
+    expect(byBalance[0]).toHaveProperty('createdAt');
+    const visits = (await records({ view: 'cards', sort: 'visits', dir: 'desc' }).expect(200)).body.items;
+    expect(visits[0].visitCount).toBeGreaterThanOrEqual(visits[visits.length - 1].visitCount);
+    const past = { from: '2020-01-01T00:00:00.000Z', to: '2020-01-02T00:00:00.000Z' };
+    expect((await records({ view: 'cards', ...past }).expect(200)).body.items).toEqual([]);
+    await records({ view: 'cards', from: past.to, to: past.from }).expect(400);
+    await records({ view: 'cards', from: '2020-01-01T00:00:00.000Z', to: '2021-06-01T00:00:00.000Z' }).expect(400);
+    await records({ view: 'cards', sort: 'phone' }).expect(400);
+    await records({ view: 'history', kind: 'GIFT' }).expect(400);
+  });
+
+  it('kart dışa aktarımı izinsiz üyenin e-postasını yazmaz ve hesap dışına kapalıdır', async () => {
+    const quiet = await customer('İzinsiz üye');
+    const open = await customer('İzinli üye');
+    await api(a).put(root + '/wallet').send({ businessId: a.businessId, memberId: quiet.id, email: 'sessiz@ornek.test', consent: false }).expect(200);
+    await api(a).put(root + '/wallet').send({ businessId: a.businessId, memberId: open.id, email: 'acik@ornek.test', consent: true }).expect(200);
+    const res = await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'cards' }).expect(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    const text = res.text;
+    expect(text.split('\r\n')[0]).toContain('E-posta (izinli)');
+    expect(text).toContain('acik@ornek.test');
+    expect(text).not.toContain('sessiz@ornek.test');
+    expect(text).toContain('İzinsiz üye');
+    const consented = (await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'cards', consent: 'yes' }).expect(200)).text;
+    expect(consented).toContain('İzinli üye');
+    expect(consented).not.toContain('İzinsiz üye');
+    await api(b, b).get(root + '/records/export').query({ businessId: a.businessId, view: 'cards' }).expect([403, 404]);
+    await api(b, b).get(root + '/records').query({ businessId: a.businessId, view: 'products' }).expect([403, 404]);
+  });
+});
