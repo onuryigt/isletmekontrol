@@ -93,9 +93,9 @@ export function MyFilePage() {
               </Typography>
               <Stack spacing={2.5}>
                 {PROFILE_SECTIONS.map((s) => (
-                  <Box key={s.key} component="section" aria-label={s.title}>
+                  <Box key={s.key} component="section" aria-label={t(s.title)}>
                     <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                      {s.title}
+                      {t(s.title)}
                     </Typography>
                     <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.5, m: 0 }}>
                       {s.fields.map((f) => (
@@ -195,7 +195,7 @@ function Documents({ data }: { data: MyPersonnelFile }) {
             <Box key={d.id}>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <Typography sx={{ fontWeight: 600 }}>{d.typeName}</Typography>
-                <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={DOCUMENT_STATUS[d.status].label} />
+                <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={t(DOCUMENT_STATUS[d.status].label)} />
               </Stack>
               <Typography variant="body2" color="text.secondary">
                 {[
@@ -223,9 +223,9 @@ function Records({ data }: { data: MyPersonnelFile }) {
       </Typography>
       <Stack spacing={1.5} divider={<Box sx={{ borderTop: '1px solid', borderColor: 'divider' }} />}>
         {data.records.map((r) => (
-          <Box key={r.id} component="article" aria-label={`${RECORD_KIND[r.kind].label}: ${r.title}`}>
+          <Box key={r.id} component="article" aria-label={`${t(RECORD_KIND[r.kind].label)}: ${r.title}`}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-              <StatusBadge status={RECORD_KIND[r.kind].status} label={RECORD_KIND[r.kind].label} />
+              <StatusBadge status={RECORD_KIND[r.kind].status} label={t(RECORD_KIND[r.kind].label)} />
               <Typography variant="body2" color="text.secondary">
                 {fmtDate(r.occurredOn)}
               </Typography>

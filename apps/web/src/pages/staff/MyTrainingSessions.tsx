@@ -97,7 +97,7 @@ function MySessionCard({ s }: { s: MySession }) {
     s.status === 'PLANNED' ? (
       <StatusBadge status={s.checkedInAt ? 'ontrack' : rsvpTone(s.rsvp)} label={s.checkedInAt ? t('Yoklamada') : s.waitlistPosition ? t('Bekleme listesi {waitlistPosition}. sıra', { waitlistPosition: s.waitlistPosition }) : s.rsvpLabel} />
     ) : (
-      <StatusBadge status={s.status === 'DONE' && s.completedAt ? 'ontrack' : 'locked'} label={s.status === 'DONE' ? (s.completedAt ? t('Tamamladınız') : t('Katılmadınız')) : SESSION_STATUS_LABEL[s.status]} />
+      <StatusBadge status={s.status === 'DONE' && s.completedAt ? 'ontrack' : 'locked'} label={s.status === 'DONE' ? (s.completedAt ? t('Tamamladınız') : t('Katılmadınız')) : t(SESSION_STATUS_LABEL[s.status])} />
     );
   // u-personel: oturumu telefon takvimine ekleme (.ics; bir gün ve bir saat önce uyarır).
   async function addToCalendar() {
@@ -277,7 +277,7 @@ function MyNeedDialog({ onClose }: { onClose(): void }) {
           <TextField select label={t('Öncelik')} value={priority} onChange={(e) => setPriority(e.target.value as NeedPriority)}>
             {(Object.keys(NEED_PRIORITY_LABEL) as NeedPriority[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {NEED_PRIORITY_LABEL[k]}
+                {t(NEED_PRIORITY_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>

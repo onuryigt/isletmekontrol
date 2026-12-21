@@ -52,7 +52,7 @@ export const MEAL_PROVIDERS: { key: string; label: string }[] = [
   { key: 'METROPOL', label: tx('Metropol') },
   { key: 'TOKENFLEX', label: tx('Tokenflex') },
 ];
-export const providerText = (p: string | null | undefined) => (p ? (MEAL_PROVIDERS.find((x) => x.key === p)?.label ?? p) : null);
+export const providerText = (p: string | null | undefined) => (p ? translate(MEAL_PROVIDERS.find((x) => x.key === p)?.label ?? p) : null);
 
 
 /** POS ödeme tipleri (BANK_QR POS-5 ile). Satış ekranı tablosu önceliklidir. */
@@ -415,7 +415,7 @@ export const EVENT_TEXT: Record<string, string> = {
   SET_CUSTOMER: tx('Müşteri bağlandı'),
   UNPAID: tx('Ödenmez'),
 };
-export const eventText = (e: Pick<AdminTicketEvent, 'type' | 'label'>) => e.label || EVENT_TEXT[e.type] || e.type;
+export const eventText = (e: Pick<AdminTicketEvent, 'type' | 'label'>) => e.label || (EVENT_TEXT[e.type] ? translate(EVENT_TEXT[e.type]) : e.type);
 export const eventAt = (e: Pick<AdminTicketEvent, 'at' | 'createdAt'>) => e.at ?? e.createdAt ?? '';
 
 /** Panel hata kodlarının açıklaması (sunucu mesajı yoksa). */

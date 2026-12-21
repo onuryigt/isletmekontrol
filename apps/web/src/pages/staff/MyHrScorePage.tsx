@@ -22,7 +22,7 @@ export function MyHrScorePage() {
       <TextField select size="small" label={t('Dönem')} value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} sx={{ mb: 2, minWidth: 160 }}>
         {Object.entries(HR_PERIOD_LABEL).map(([k, v]) => (
           <MenuItem key={k} value={k}>
-            {v}
+            {t(v)}
           </MenuItem>
         ))}
       </TextField>

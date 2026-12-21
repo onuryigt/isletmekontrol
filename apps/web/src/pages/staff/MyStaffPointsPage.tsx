@@ -20,7 +20,7 @@ const pts = (n: number) => t('{n} puan', { n: n.toLocaleString(currentLocale()) 
 function txTitle(h: MyStaffPoints['transactions'][number]): string {
   const items = Array.isArray(h.items) ? (h.items as { name?: string; quantity?: number }[]).filter((i) => i.name) : [];
   if (items.length) return items.map((i) => (i.quantity && i.quantity > 1 ? `${i.quantity} × ${i.name}` : i.name)).join(', ');
-  return STAFF_TX_TEXT[h.kind] ?? h.kind;
+  return STAFF_TX_TEXT[h.kind] ? t(STAFF_TX_TEXT[h.kind]) : h.kind;
 }
 
 export function MyStaffPointsPage() {

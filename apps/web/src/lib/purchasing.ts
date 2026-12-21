@@ -383,7 +383,7 @@ export function permilleText(p: number | null | undefined): string {
 /** Teslim takvimi kısa metni: "Pzt, Per · 1 gün önceden". */
 export function scheduleText(s: SupplierSchedule | null | undefined): string {
   if (!s) return t('Takvim yok');
-  const days = s.weekdays.length ? WEEKDAYS.filter((d) => s.weekdays.includes(d.n)).map((d) => d.short).join(', ') : t('Her gün');
+  const days = s.weekdays.length ? WEEKDAYS.filter((d) => s.weekdays.includes(d.n)).map((d) => t(d.short)).join(', ') : t('Her gün');
   return t('{days} · {leadDays} gün önceden', { days, leadDays: s.leadDays });
 }
 

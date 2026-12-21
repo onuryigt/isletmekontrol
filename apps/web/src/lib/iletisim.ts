@@ -95,7 +95,7 @@ export const useHqBranches = () => useAccountQuery<{ items: { id: string; name: 
 export function waitText(c: Pick<HqConversation, 'status' | 'waitingOn' | 'waitingOnMe' | 'overdue' | 'mySide'>): string | null {
   if (c.status !== 'OPEN' || !c.waitingOn) return null;
   if (c.waitingOnMe) return c.overdue ? t('Yanıtınız gecikti') : t('Yanıtınızı bekliyor');
-  return t('{SIDE_LABEL} yanıtı bekleniyor{deger}', { SIDE_LABEL: SIDE_LABEL[c.waitingOn], deger: c.overdue ? ' (gecikti)' : '' });
+  return c.overdue ? t('{taraf} yanıtı bekleniyor (gecikti)', { taraf: t(SIDE_LABEL[c.waitingOn]) }) : t('{taraf} yanıtı bekleniyor', { taraf: t(SIDE_LABEL[c.waitingOn]) });
 }
 
 // ---- Öneri ve geri bildirim ----

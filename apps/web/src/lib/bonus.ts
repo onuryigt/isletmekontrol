@@ -58,11 +58,11 @@ export function targetText(
   p: Pick<BonusPlan, 'metric' | 'productMatch' | 'categoryMatch' | 'paymentMethods'> & { targetScope?: BonusTargetScope | null; attribution?: BonusPlan['attribution'] },
 ): string {
   const scope = p.targetScope ?? (p.metric === 'QUANTITY' ? 'PRODUCT' : 'ALL');
-  const metric = METRIC_LABEL[p.metric];
+  const metric = translate(METRIC_LABEL[p.metric]);
   if (p.metric === 'LOYALTY_MEMBERS') return `${metric} · ${p.attribution === 'BRANCH' ? translate('üyeliğin açıldığı şubenin toplamı herkese') : translate('üyeyi kaydeden kişiye')}`;
   if (scope === 'PRODUCT') return translate('{metric} · ürün: {liste}', { metric, liste: p.productMatch.join(', ') });
   if (scope === 'CATEGORY') return translate('{metric} · kategori: {liste}', { metric, liste: (p.categoryMatch ?? []).join(', ') });
-  if (scope === 'PAYMENT') return translate('{metric} · ödeme tipi: {liste}', { metric, liste: (p.paymentMethods ?? []).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ') });
+  if (scope === 'PAYMENT') return translate('{metric} · ödeme tipi: {liste}', { metric, liste: (p.paymentMethods ?? []).map((m) => (BONUS_PAYMENT_LABEL[m] ? translate(BONUS_PAYMENT_LABEL[m]) : m)).join(', ') });
   return metric;
 }
 export const METRIC_LABEL: Record<BonusMetric, string> = {

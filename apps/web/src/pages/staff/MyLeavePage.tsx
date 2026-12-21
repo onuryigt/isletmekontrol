@@ -13,7 +13,7 @@ import { currentLocale, t as translate } from '../../i18n';
 
 export function LeaveStatusChip({ leave }: { leave: Leave }) {
   const s = LEAVE_STATUS[leave.status];
-  return <Chip size="small" color={s.color} label={s.label} />;
+  return <Chip size="small" color={s.color} label={translate(s.label)} />;
 }
 
 export const leaveRange = (l: Pick<Leave, 'startDate' | 'endDate' | 'days'> & Partial<Pick<Leave, 'startTime' | 'endTime'>>) =>

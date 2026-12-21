@@ -131,7 +131,7 @@ export function birthdayText(b: { monthDay: string; inDays: number }): string {
   if (b.inDays === 0) return t('Bugün');
   if (b.inDays === 1) return t('Yarın');
   const [m, d] = b.monthDay.split('-').map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
+  return `${d} ${t(MONTHS[m - 1] ?? '')}`;
 }
 
 const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];

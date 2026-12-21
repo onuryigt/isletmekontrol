@@ -106,7 +106,7 @@ function DocCard({ doc }: { doc: MyAckDocument }) {
   const navigate = useNavigate();
   return (
     <Card>
-      <CardActionArea onClick={() => navigate(`${ACK_STAFF_PATH}/${doc.id}`)} sx={{ p: 2 }} aria-label={`${doc.title}: ${MY_ACK_STATE[doc.state]}`}>
+      <CardActionArea onClick={() => navigate(`${ACK_STAFF_PATH}/${doc.id}`)} sx={{ p: 2 }} aria-label={`${doc.title}: ${t(MY_ACK_STATE[doc.state])}`}>
         <Stack direction="row" spacing={1.5} alignItems="center">
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
@@ -116,7 +116,7 @@ function DocCard({ doc }: { doc: MyAckDocument }) {
               {[doc.type?.name, t('Sürüm {versionNumber}', { versionNumber: doc.versionNumber })].filter(Boolean).join(' · ')}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-              <StatusBadge status={ACK_STATE[doc.state].status} label={MY_ACK_STATE[doc.state]} />
+              <StatusBadge status={ACK_STATE[doc.state].status} label={t(MY_ACK_STATE[doc.state])} />
               <Typography variant="body2" color="text.secondary">
                 {docNote(doc)}
               </Typography>
@@ -223,7 +223,7 @@ function Reader({ doc, onChanged }: { doc: MyAckDocumentDetail; onChanged(): voi
           {v.title}
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
-          <StatusBadge status={state.status} label={MY_ACK_STATE[doc.state]} />
+          <StatusBadge status={state.status} label={t(MY_ACK_STATE[doc.state])} />
           <Typography variant="body2" color="text.secondary">
             {[doc.type?.name, t('Sürüm {number}', { number: v.number }), t('Yayın: {zaman}', { zaman: fmtDateTime(v.publishedAt) })].filter(Boolean).join(' · ')}
           </Typography>

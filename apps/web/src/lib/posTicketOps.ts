@@ -418,7 +418,7 @@ export function opsErrorText(err: unknown): string {
     case 'POS_COUPON_INVALID':
     case 'POS_PROMO_UNAVAILABLE': {
       // Sunucu metni tarih/sayı ayrıntısı taşır ("… 14 Haziran'da bitti"); yoksa nedene göre.
-      const r = typeof d.reason === 'string' ? COUPON_REASON_TEXT[d.reason] : undefined;
+      const r = typeof d.reason === 'string' && COUPON_REASON_TEXT[d.reason] ? translate(COUPON_REASON_TEXT[d.reason]) : undefined;
       return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : (r ?? translate('Kupon uygulanamadı.'));
     }
     case 'TABLE_OCCUPIED':

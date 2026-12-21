@@ -330,8 +330,8 @@ export function statusSummary(s: StatusParts, names: { bridge?: string | null } 
   const parts: StatusSummary['parts'] = [
     { key: 'internet', label: translate('İnternet'), state: s.internet, text: (s.internet === 'ok' ? translate('bağlı, canlı') : s.internet === 'degraded' ? translate('bağlı; canlı akış koptu, 5 sn\'de bir yenileniyor') : translate('bağlantı yok')) + (s.queued ? translate(' · kuyrukta {queued} işlem', { queued: s.queued }) : '') },
     // Köprü yeteneğini bildirmedikçe (POS-6 Y-1) "köprü yok" sayılır.
-    { key: 'bridge', label: translate('Yazıcı köprüsü'), state: s.bridge, text: s.bridge === 'ok' || s.bridge === 'down' ? `${names.bridge ? `${names.bridge}: ` : ''}${DEVICE_TEXT[s.bridge]}` : translate('köprü yok{deger}', { deger: names.bridge ? ` (${names.bridge} yetenek bildirmedi)` : '' }) },
-    { key: 'device', label: translate('Ödeme cihazı / ÖKC'), state: s.device, text: s.device === 'none' ? translate('tanımlı değil (POS-9)') : DEVICE_TEXT[s.device] },
+    { key: 'bridge', label: translate('Yazıcı köprüsü'), state: s.bridge, text: s.bridge === 'ok' || s.bridge === 'down' ? `${names.bridge ? `${names.bridge}: ` : ''}${translate(DEVICE_TEXT[s.bridge])}` : names.bridge ? translate('köprü yok ({ad} yetenek bildirmedi)', { ad: names.bridge }) : translate('köprü yok') },
+    { key: 'device', label: translate('Ödeme cihazı / ÖKC'), state: s.device, text: s.device === 'none' ? translate('tanımlı değil (POS-9)') : translate(DEVICE_TEXT[s.device]) },
   ];
   let alert: StatusSummary['alert'] = null;
   if (s.internet === 'offline') alert = { part: 'internet', severity: 'error', text: s.queued ? translate('Çevrimdışı · kuyrukta {queued} işlem', { queued: s.queued }) : translate('Çevrimdışı') };

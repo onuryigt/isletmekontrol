@@ -155,7 +155,7 @@ export function addMonths(month: string, n: number): string {
 }
 
 const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
-export const monthLabel = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+export const monthLabel = (month: string) => `${translate(MONTHS[Number(month.slice(5, 7)) - 1] ?? '')} ${month.slice(0, 4)}`;
 
 export function subsidyLabel(c: { subsidyType: SubsidyType; subsidyValue: number }, money: (k: number) => string): string {
   if (c.subsidyType === 'PERCENT') return translate('Şirket %{percentText} karşılar', { percentText: percentText(c.subsidyValue) });

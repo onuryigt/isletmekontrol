@@ -92,7 +92,7 @@ export const ADJUSTMENT_KIND_LABEL: Record<'OPENING' | 'CORRECTION' | 'PAID_OUT'
 };
 
 const WEEKDAY_LONG = ['', tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
-export const weekdayName = (isoWeekday: number) => WEEKDAY_LONG[isoWeekday] ?? '';
+export const weekdayName = (isoWeekday: number) => (WEEKDAY_LONG[isoWeekday] ? translate(WEEKDAY_LONG[isoWeekday]) : '');
 
 /** "Haftada 6 gün · günde 7,5 sa · hafta tatili ücretli". */
 export function conditionText(c: Pick<WorkConditionValue, 'weeklyDays' | 'dailyMinutes' | 'paidWeeklyOff'>): string {
@@ -178,7 +178,7 @@ export function typeTags(t: { paid: boolean; deductsBalance: boolean; requestabl
 
 export const leaveTypeOption = (t: LeaveType, settings?: LeaveSettings) => {
   const s = settings?.types.find((x) => x.type === t);
-  return s ? `${LEAVE_TYPE_LABEL[t]} · ${s.paid ? translate('Ücretli') : translate('Ücretsiz')}` : LEAVE_TYPE_LABEL[t];
+  return s ? `${translate(LEAVE_TYPE_LABEL[t])} · ${s.paid ? translate('Ücretli') : translate('Ücretsiz')}` : translate(LEAVE_TYPE_LABEL[t]);
 };
 
 /** Bakiye kartındaki kısa cümle. */

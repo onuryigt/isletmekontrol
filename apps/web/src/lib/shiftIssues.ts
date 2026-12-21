@@ -17,7 +17,7 @@ export const ISSUE_LABEL: Record<ShiftIssueKind, string> = {
 export type ShownIssue = Pick<ShiftIssue, 'severity' | 'message'> & { kind?: ShiftIssueKind };
 
 /** Türün kısa adı; tür bilinmiyorsa (ayrıntısız yanıt, yeni sunucu) null. */
-export const issueLabel = (issue: ShownIssue): string | null => (issue.kind && ISSUE_LABEL[issue.kind]) || null;
+export const issueLabel = (issue: ShownIssue): string | null => (issue.kind && ISSUE_LABEL[issue.kind] ? t(ISSUE_LABEL[issue.kind]) : null);
 
 export const blockingIssues = (issues: ShiftIssue[]) => issues.filter((i) => i.severity === 'BLOCK');
 export const warningIssues = (issues: ShiftIssue[]) => issues.filter((i) => i.severity === 'WARN');

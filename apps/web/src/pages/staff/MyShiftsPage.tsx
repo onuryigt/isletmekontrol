@@ -53,7 +53,7 @@ function IncomingOffer({ request, highlighted }: { request: ShiftRequest; highli
     <Card ref={ref} component="section" aria-label={t('{requesterName} teklifi', { requesterName: request.requesterName })} sx={frame(highlighted)}>
       <CardContent>
         <Typography fontWeight={700}>
-          {request.requesterName} · {SHIFT_REQUEST_TYPE_LABEL[request.type]}
+          {request.requesterName} · {t(SHIFT_REQUEST_TYPE_LABEL[request.type])}
         </Typography>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'IN')}</Typography>
         {request.note && (
@@ -94,14 +94,14 @@ function RequestRow({ request, highlighted }: { request: ShiftRequest; highlight
   const s = SHIFT_REQUEST_STATUS[request.status];
   const viewer = request.direction === 'IN' ? 'IN' : 'OUT';
   return (
-    <Card ref={ref} component="section" aria-label={t('{SHIFT_REQUEST_TYPE_LABEL} talebi', { SHIFT_REQUEST_TYPE_LABEL: SHIFT_REQUEST_TYPE_LABEL[request.type] })} sx={frame(highlighted)}>
+    <Card ref={ref} component="section" aria-label={t('{tur} talebi', { tur: t(SHIFT_REQUEST_TYPE_LABEL[request.type]) })} sx={frame(highlighted)}>
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography fontWeight={700} sx={{ flex: 1 }}>
-            {SHIFT_REQUEST_TYPE_LABEL[request.type]}
+            {t(SHIFT_REQUEST_TYPE_LABEL[request.type])}
             {viewer === 'IN' ? ` · ${request.requesterName}` : ''}
           </Typography>
-          <Chip size="small" color={s.color} label={s.label} />
+          <Chip size="small" color={s.color} label={t(s.label)} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, viewer)}</Typography>
         {crossBranchText(request) && (
@@ -278,7 +278,7 @@ export function MyShiftsPage() {
                       )}
                       {me && s.membershipId === me && new Date(s.endsAt).getTime() > now && <ConfirmShift shift={s} />}
                       {open ? (
-                        <Chip size="small" color="warning" variant="outlined" label={t('{SHIFT_REQUEST_TYPE_LABEL} talebi açık', { SHIFT_REQUEST_TYPE_LABEL: SHIFT_REQUEST_TYPE_LABEL[open.type] })} sx={{ mt: 0.5 }} />
+                        <Chip size="small" color="warning" variant="outlined" label={t('{tur} talebi açık', { tur: t(SHIFT_REQUEST_TYPE_LABEL[open.type]) })} sx={{ mt: 0.5 }} />
                       ) : canAsk ? (
                         <Button
                           size="small"

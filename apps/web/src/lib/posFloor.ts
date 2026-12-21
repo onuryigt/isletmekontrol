@@ -613,7 +613,7 @@ export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
 export const STALE_CHOICES = [120, 240, 360, 480, 720, 960, 1440, 2880] as const;
 export const staleText = (min: number) => (min % 60 ? durationText(min) : translate('{n} saat', { n: min / 60 }));
 /** Uyarı metni; uzun açık eşiği ayardan. */
-export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? TICKET_WARNING_LABEL[w] : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));
+export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? translate(TICKET_WARNING_LABEL[w]) : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));
 
 /** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam. */
 export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {

@@ -37,7 +37,7 @@ export function slotText(s: Pick<AvailabilitySlot, 'start' | 'end' | 'kind'>): s
  * denetimi. Hatalıysa kullanıcıya gösterilecek metin, değilse null.
  */
 export function dayRowsError(weekday: number, rows: { start: string; end: string }[]): string | null {
-  const day = WEEKDAY_LONG[weekday];
+  const day = t(WEEKDAY_LONG[weekday]);
   const ranges: [number, number][] = [];
   for (const r of rows) {
     const a = clockMinutes(r.start);

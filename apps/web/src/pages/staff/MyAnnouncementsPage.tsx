@@ -70,7 +70,7 @@ function AnnouncementCard({ item }: { item: MyAnnouncement }) {
   const navigate = useNavigate();
   return (
     <Card>
-      <CardActionArea onClick={() => navigate(`${MY_ANNOUNCEMENTS_PATH}/${item.id}`)} sx={{ p: 2 }} aria-label={`${item.title}: ${item.read ? 'okundu' : t('okunmadı')}`}>
+      <CardActionArea onClick={() => navigate(`${MY_ANNOUNCEMENTS_PATH}/${item.id}`)} sx={{ p: 2 }} aria-label={`${item.title}: ${item.read ? t('okundu') : t('okunmadı')}`}>
         <Stack direction="row" spacing={1.5} alignItems="center">
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography fontWeight={item.read ? 500 : 700} sx={{ overflowWrap: 'anywhere' }}>

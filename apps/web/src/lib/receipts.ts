@@ -275,7 +275,7 @@ export interface Badge {
 
 /** Kapanmış fişin sonradan iptali en ciddi tür: kritik. Öbürleri dikkat. */
 export function suspiciousBadge(kind: SuspiciousKind): Badge {
-  return { key: kind, status: kind === 'CANCELLED_AFTER_CLOSE' ? 'critical' : 'behind', label: SUSPICIOUS_LABEL[kind] };
+  return { key: kind, status: kind === 'CANCELLED_AFTER_CLOSE' ? 'critical' : 'behind', label: t(SUSPICIOUS_LABEL[kind]) };
 }
 
 export function reviewBadge(status: SaleReviewStatus | null | undefined): Badge {

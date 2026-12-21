@@ -195,7 +195,7 @@ function CourseView({ course: c }: { course: MyTrainingDetail }) {
               <Typography fontWeight={600} sx={{ flex: 1 }}>
                 {i + 1}. {l.title}
               </Typography>
-              <Chip size="small" variant="outlined" label={LESSON_KIND_LABEL[l.kind]} />
+              <Chip size="small" variant="outlined" label={t(LESSON_KIND_LABEL[l.kind])} />
               {l.done && <StatusBadge status="ahead" label={t('Bitti')} />}
             </Stack>
             {l.body && (

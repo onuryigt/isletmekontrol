@@ -18,7 +18,7 @@ import { t as translate } from '../../i18n';
 
 function scanErrorText(err: unknown): string {
   if (err instanceof ApiError && err.code && QR_ERROR_TEXT[err.code] && /^(Bilgileri|Bu işlem|Bu kayıt)/.test(err.message)) {
-    return QR_ERROR_TEXT[err.code];
+    return translate(QR_ERROR_TEXT[err.code]);
   }
   return errorText(err);
 }
@@ -59,7 +59,7 @@ export function QrScanPage() {
       }
       const token = extractQrToken(text);
       if (!token) {
-        setLocalError(QR_ERROR_TEXT.QR_INVALID);
+        setLocalError(translate(QR_ERROR_TEXT.QR_INVALID));
         return;
       }
       if (sent.current === token) return;

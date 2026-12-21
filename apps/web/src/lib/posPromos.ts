@@ -474,8 +474,8 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
     const on = d.days.map((x, i) => ({ ...x, weekday: i + 1 })).filter((x) => x.on);
     if (!on.length) return fail(translate('Programda en az bir gün seçin.'));
     for (const x of on) {
-      const name = WEEKDAYS[x.weekday - 1].long;
-      if ((x.start && !HHMM.test(x.start)) || (x.end && !HHMM.test(x.end))) return fail(`${name}: saatleri SS:DD olarak girin.`);
+      const name = translate(WEEKDAYS[x.weekday - 1].long);
+      if ((x.start && !HHMM.test(x.start)) || (x.end && !HHMM.test(x.end))) return fail(translate('{name}: saatleri SS:DD olarak girin.', { name }));
       if (!!x.start !== !!x.end) return fail(translate('{name}: saat aralığının iki ucunu da girin (tüm gün için ikisini de boş bırakın).', { name }));
       if (x.start && x.start === x.end) return fail(translate('{name}: saat aralığının başı ve sonu aynı olamaz (tüm gün için ikisini de boş bırakın).', { name }));
     }
@@ -588,7 +588,7 @@ export function weekdaysText(days: number[]): string {
   if (!s.length || s.length === 7) return translate('Her gün');
   if (s.join() === '1,2,3,4,5') return translate('Hafta içi');
   if (s.join() === '6,7') return translate('Hafta sonu');
-  return s.map((n) => WEEKDAYS[n - 1]?.short ?? String(n)).join(', ');
+  return s.map((n) => (WEEKDAYS[n - 1] ? translate(WEEKDAYS[n - 1].short) : String(n))).join(', ');
 }
 
 export function effectText(p: Pick<Promotion, 'effectType' | 'effectValue' | 'buyQty' | 'payQty' | 'scope' | 'conditions'>): string {

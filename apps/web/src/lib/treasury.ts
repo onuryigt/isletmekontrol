@@ -474,7 +474,7 @@ export const TAX_STATE_LABEL: Record<TaxState, string> = { OVERDUE: tx('Gecikti'
 export const TAX_STATE_BADGE: Record<TaxState, Status> = { OVERDUE: 'critical', SOON: 'behind', LATER: 'ontrack', DONE: 'ahead' };
 
 const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
-export const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym} ${ym.slice(0, 4)}`;
+export const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1] ? translate(MONTHS[Number(ym.slice(5, 7)) - 1]) : ym} ${ym.slice(0, 4)}`;
 
 /** Vade ayına göre gruplar (ay sırasıyla). */
 export function groupByMonth<T extends { dueDate: string }>(items: T[]): { month: string; label: string; items: T[] }[] {

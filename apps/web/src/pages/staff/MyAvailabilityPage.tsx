@@ -48,7 +48,7 @@ const wholeDayOff = (rows: Row[]) => rows.length === 1 && rows[0].kind === 'UNAV
 
 /** Bir günün aralıkları; "Tüm gün uygun değilim" seçiliyse saat kutuları gizlenir. */
 function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; onChange(rows: Row[]): void }) {
-  const name = WEEKDAY_LONG[weekday];
+  const name = t(WEEKDAY_LONG[weekday]);
   const off = wholeDayOff(rows);
   const label = dayLabel(dayState(rows));
   const patch = (key: number, p: Partial<Row>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...p } : r)));
@@ -106,10 +106,10 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
                     sx={{ flex: 1 }}
                   >
                     <ToggleButton value="AVAILABLE" color="success">
-                      {KIND_LABEL.AVAILABLE}
+                      {t(KIND_LABEL.AVAILABLE)}
                     </ToggleButton>
                     <ToggleButton value="UNAVAILABLE" color="error">
-                      {KIND_LABEL.UNAVAILABLE}
+                      {t(KIND_LABEL.UNAVAILABLE)}
                     </ToggleButton>
                   </ToggleButtonGroup>
                   <IconButton aria-label={t('{name} {deger}. aralığı sil', { name, deger: i + 1 })} onClick={() => onChange(rows.filter((x) => x.key !== r.key))}>
@@ -218,10 +218,10 @@ function DateSlotForm() {
           />
           <ToggleButtonGroup size="small" exclusive value={kind} onChange={(_, v: AvailabilityKind | null) => v && setKind(v)} aria-label={t('Tek seferlik kaydın durumu')}>
             <ToggleButton value="AVAILABLE" color="success">
-              {KIND_LABEL.AVAILABLE}
+              {t(KIND_LABEL.AVAILABLE)}
             </ToggleButton>
             <ToggleButton value="UNAVAILABLE" color="error">
-              {KIND_LABEL.UNAVAILABLE}
+              {t(KIND_LABEL.UNAVAILABLE)}
             </ToggleButton>
           </ToggleButtonGroup>
           <FormControlLabel control={<Checkbox size="small" checked={whole} onChange={(e) => setWhole(e.target.checked)} />} label={t('Tüm gün')} />
@@ -376,7 +376,7 @@ export function MyAvailabilityPage() {
                           </Typography>
                         )}
                       </Box>
-                      <Chip size="small" color={s.kind === 'AVAILABLE' ? 'success' : 'error'} variant="outlined" label={KIND_LABEL[s.kind]} />
+                      <Chip size="small" color={s.kind === 'AVAILABLE' ? 'success' : 'error'} variant="outlined" label={t(KIND_LABEL[s.kind])} />
                       <IconButton aria-label={t('{tarih} {rangeText} kaydını sil', { tarih: fmtDate(s.date!), rangeText: rangeText(s) })} onClick={() => remove.mutate(s.id)} disabled={remove.isPending}>
                         <DeleteIcon fontSize="small" />
                       </IconButton>
