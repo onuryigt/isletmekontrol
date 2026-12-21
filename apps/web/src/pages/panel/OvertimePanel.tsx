@@ -214,7 +214,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
               <TableCell align="right">{translate('Onaylanan')}</TableCell>
               <TableCell>{translate('Durum')}</TableCell>
               <TableCell>{translate('Not')}</TableCell>
-              {canManage && <TableCell align="right">{translate('İşlem')}</TableCell>}
+              {canManage && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -400,7 +400,7 @@ function DecideDialog({ row, mode, onClose }: { row: OvertimeRow; mode: 'approve
         <DialogActions>
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={decision === 'REJECTED' ? 'error' : 'primary'} disabled={save.isPending || !ready}>
-            {decision === 'REJECTED' ? 'Reddet' : 'Onayla'}
+            {decision === 'REJECTED' ? translate('Reddet') : translate('Onayla')}
           </Button>
         </DialogActions>
       </form>

@@ -18,7 +18,7 @@ type Action = 'preview' | 'apply' | 'undo';
 const path = '/modules/branch-batches/';
 const limit = 25;
 const name = (b: { businessName: string; name: string }) => b.businessName + ' · ' + b.name;
-const state = (value: boolean) => value ? t('Açık') : t('Kapalı');
+const state = (value: boolean) => value ? t('Açık|anahtar') : t('Kapalı|anahtar');
 const selectProps = { select: { native: true }, inputLabel: { shrink: true } };
 
 // Never trust a partial result as an undo list. A second branch with the same

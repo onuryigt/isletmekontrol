@@ -240,7 +240,7 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
 export function shiftsCsv(shifts: Shift[], people: StaffPerson[], summary?: WeekSummary): string {
   const role = new Map(people.map((p) => [p.membershipId, p.roleName]));
   const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const lines = [[translate('Kişi'), translate('Görev'), translate('Gün'), translate('Başlangıç'), translate('Bitiş'), 'Saat', 'Not'].join(';')];
+  const lines = [[translate('Kişi'), translate('Görev'), translate('Gün'), translate('Başlangıç'), translate('Bitiş'), translate('Saat'), translate('Not')].join(';')];
   const sorted = [...shifts].sort((a, b) => a.personName.localeCompare(b.personName, 'tr') || a.startsAt.localeCompare(b.startsAt));
   for (const s of sorted) {
     const hours = (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 3_600_000;

@@ -203,7 +203,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                           {k.scope === 'POS_READ' && k.branches.map(b => (
                             <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
                           ))}
-                          {k.expiresAt ? ` · ${fmtDateTime(k.expiresAt)} tarihine kadar` : ''}
+                          {k.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(k.expiresAt) })}` : ''}
                         </Typography>
                       </TableCell>
                       <TableCell>
@@ -478,7 +478,7 @@ function CreatedKeyDialog({ created, onClose }: { created: CreatedApiKey; onClos
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
           {created.name} · {translate(SCOPE_LABEL[created.scope])}
-          {created.expiresAt ? ` · ${fmtDateTime(created.expiresAt)} tarihine kadar` : ''}
+          {created.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(created.expiresAt) })}` : ''}
         </Typography>
       </DialogContent>
       <DialogActions>
@@ -757,7 +757,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
           <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(first?.filters.tools ?? []).map((t) => (
             <MenuItem key={t.keyId} value={t.keyId}>
-              {t.name} ({t.type === 'DATA_API' ? "veri API'si" : 'kasa'})
+              {t.name} ({t.type === 'DATA_API' ? translate("veri API'si") : translate('kasa')})
             </MenuItem>
           ))}
         </TextField>
@@ -795,7 +795,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
                     </Typography>
                   </TableCell>
                   <TableCell>{r.tool.type === 'DATA_API' ? translate('Veri API\'si') : translate('Kasa anahtarı')}</TableCell>
-                  <TableCell>{r.approvedByName ?? 'bilinmiyor'}</TableCell>
+                  <TableCell>{r.approvedByName ?? translate('bilinmiyor')}</TableCell>
                   <TableCell>
                     {r.branchName ?? translate('şube yok')}
                     <Typography variant="caption" color="text.secondary" component="div">

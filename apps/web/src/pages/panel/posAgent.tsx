@@ -172,7 +172,7 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
                       <TableCell>
                         <StatusBadge status={a.keyRevoked ? 'locked' : st.status} label={a.keyRevoked ? t('Anahtar iptal') : st.label} />
                       </TableCell>
-                      <TableCell>{a.lastHeartbeatAt ? <span title={fmtDateTime(a.lastHeartbeatAt)}>{ago(a.lastHeartbeatAt)}</span> : 'yok'}</TableCell>
+                      <TableCell>{a.lastHeartbeatAt ? <span title={fmtDateTime(a.lastHeartbeatAt)}>{ago(a.lastHeartbeatAt)}</span> : t('yok')}</TableCell>
                       <TableCell align="right">{fmtNumber(a.queueLength, 3)}</TableCell>
                       <TableCell align="right">
                         <Button size="small" color="error" onClick={() => setRemoving(a)}>
@@ -401,7 +401,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(OUTCOME_LABEL) as SourceEventOutcome[]).map((o) => (
             <MenuItem key={o} value={o}>
-              {OUTCOME_LABEL[o]}
+              {t(OUTCOME_LABEL[o])}
             </MenuItem>
           ))}
         </TextField>
@@ -409,7 +409,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {EVENT_KINDS.map((k) => (
             <MenuItem key={k} value={k}>
-              {EVENT_KIND_LABEL[k]}
+              {t(EVENT_KIND_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
@@ -484,9 +484,9 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
                           {[e.branchName, e.agentName ? t('ajan: {ajan}', { ajan: e.agentName }) : null, e.keyPrefix].filter(Boolean).join(' · ')}
                         </Typography>
                       </TableCell>
-                      <TableCell>{EVENT_KIND_LABEL[e.kind]}</TableCell>
+                      <TableCell>{t(EVENT_KIND_LABEL[e.kind])}</TableCell>
                       <TableCell>
-                        <StatusBadge status={OUTCOME_STATUS[e.outcome]} label={OUTCOME_LABEL[e.outcome]} />
+                        <StatusBadge status={OUTCOME_STATUS[e.outcome]} label={t(OUTCOME_LABEL[e.outcome])} />
                       </TableCell>
                       <TableCell>
                         {e.errorCode ? (

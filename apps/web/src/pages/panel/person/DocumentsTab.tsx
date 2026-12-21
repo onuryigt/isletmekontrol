@@ -126,7 +126,7 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
                   <TableCell>{translate('Bitiş')}</TableCell>
                   <TableCell>{translate('Durum')}</TableCell>
                   <TableCell>{translate('Dosya')}</TableCell>
-                  {canManage && <TableCell align="right" aria-label={translate('İşlemler')} />}
+                  {canManage && <TableCell align="right" aria-label={translate('İşlemler|eylem')} />}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -145,7 +145,7 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{d.issuedOn ? fmtDate(d.issuedOn) : ''}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{d.expiresOn ? fmtDate(d.expiresOn) : ''}</TableCell>
                     <TableCell>
-                      <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={DOCUMENT_STATUS[d.status].label} />
+                      <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={translate(DOCUMENT_STATUS[d.status].label)} />
                       {d.daysLeft !== null && d.status !== 'VALID' && (
                         <Typography variant="body2" color="text.secondary">
                           {daysLeftText(d.daysLeft)}

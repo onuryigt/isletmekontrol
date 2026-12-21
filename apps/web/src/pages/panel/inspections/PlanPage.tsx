@@ -205,7 +205,7 @@ export function PlanPage() {
         />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label={translate('Planlar')}>
+          <Table size="small" aria-label={translate('Planlar|takvim')}>
             <TableHead>
               <TableRow>
                 <SortCell id="branch" sort={sort} onSort={onSort}>
@@ -231,7 +231,7 @@ export function PlanPage() {
                 <SortCell id="last" sort={sort} onSort={onSort} align="right">
                   {translate('Son puan')}
                 </SortCell>
-                <TableCell align="right">{translate('İşlem')}</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>

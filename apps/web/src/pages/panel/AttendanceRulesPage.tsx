@@ -134,7 +134,7 @@ function RulesSection({ businessId, canEdit }: { businessId: string; canEdit: bo
               <TableCell align="right">{t('Üst sınır')}</TableCell>
               <TableCell align="right">{t('Mola süresi')}</TableCell>
               <TableCell align="right">{t('Mola adedi')}</TableCell>
-              {canEdit && <TableCell align="right">{t('İşlem')}</TableCell>}
+              {canEdit && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -311,7 +311,7 @@ function AllowancesSection({ businessId, canEdit, canPerson }: { businessId: str
                   <TableCell>{t('Düzey')}</TableCell>
                   <TableCell>{t('Kime')}</TableCell>
                   <TableCell>{t('Günlük hak')}</TableCell>
-                  <TableCell align="right">{t('İşlem')}</TableCell>
+                  <TableCell align="right">{t('İşlem|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>

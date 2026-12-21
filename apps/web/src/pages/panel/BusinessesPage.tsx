@@ -248,7 +248,7 @@ export function BusinessesPage() {
                           {c.done ? <CheckIcon fontSize="small" color="success" /> : <MissingIcon fontSize="small" color="warning" />}
                           <Typography variant="body2" color={c.done ? 'text.secondary' : 'text.primary'}>
                             {c.label}
-                            {c.done ? '' : ' eksik'}
+                            {c.done ? '' : ` ${t('eksik')}`}
                           </Typography>
                         </Stack>
                       ))}

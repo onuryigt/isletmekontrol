@@ -94,7 +94,7 @@ export function FeesTab() {
               <TableRow>
                 <TableCell>{t('Şube')}</TableCell>
                 <TableCell>{t('Tür')}</TableCell>
-                <TableCell>{t('Kalem')}</TableCell>
+                <TableCell>{t('Kalem|belge')}</TableCell>
                 <TableCell>{t('Oran / tutar')}</TableCell>
                 <TableCell align="right">{t('Asgari')}</TableCell>
                 <TableCell>{t('Geçerlilik')}</TableCell>
@@ -105,7 +105,7 @@ export function FeesTab() {
               {items.map((i) => (
                 <TableRow key={i.id} sx={{ opacity: i.archived ? 0.6 : 1 }}>
                   <TableCell>{i.branchName}</TableCell>
-                  <TableCell>{FEE_KIND_LABEL[i.kind]}</TableCell>
+                  <TableCell>{t(FEE_KIND_LABEL[i.kind])}</TableCell>
                   <TableCell>{i.name}</TableCell>
                   <TableCell>{rateText(i, branches)}</TableCell>
                   <TableCell align="right">{i.minAmount ? fmtMoney(i.minAmount) : '—'}</TableCell>
@@ -177,7 +177,7 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
           >
             {(Object.keys(FEE_KIND_LABEL) as FeeKind[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {FEE_KIND_LABEL[k]}
+                {t(FEE_KIND_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>

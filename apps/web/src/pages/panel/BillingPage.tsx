@@ -290,7 +290,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
         {!o.renewalError && o.nextInvoice && s && !s.cancelAtPeriodEnd && <NextInvoiceCard invoice={o.nextInvoice} />}
         {paid && !s?.paymentMethodLabel && !s?.cancelAtPeriodEnd && (
           <Alert severity="warning" sx={{ mt: 2 }}>
-            {t('Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.')}{canUpdateCard ? ' Kart ekleyin.' : ''}
+            {t('Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.')}{canUpdateCard ? ` ${t('Kart ekleyin.')}` : ''}
           </Alert>
         )}
         {notice && (

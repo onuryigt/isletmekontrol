@@ -153,7 +153,7 @@ export function workload(tasks: Task[], now = new Date()): WorkloadRow[] {
   const rows = new Map<string, WorkloadRow>();
   for (const t of tasks) {
     const key = t.assigneeId ?? 'TEAM';
-    const row = rows.get(key) ?? { id: t.assigneeId, name: t.assigneeName ?? 'Şubedeki herkes', open: 0, overdue: 0, done7: 0, lateDone7: 0 };
+    const row = rows.get(key) ?? { id: t.assigneeId, name: t.assigneeName ?? translate('Şubedeki herkes'), open: 0, overdue: 0, done7: 0, lateDone7: 0 };
     if (t.status === 'OPEN') {
       row.open++;
       if (isOverdue(t, now)) row.overdue++;

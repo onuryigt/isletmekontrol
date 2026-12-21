@@ -39,7 +39,7 @@ const FIELD_LABELS: Record<string, string> = {
   businessName: tx('İşletme adı'),
   accountName: tx('Hesap adı'),
   branchName: tx('Şube adı'),
-  name: 'Ad',
+  name: tx('Ad'),
   title: tx('Başlık'),
   description: tx('Açıklama'),
   note: tx('Not'),

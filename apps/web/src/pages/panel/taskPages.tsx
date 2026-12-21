@@ -107,10 +107,10 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
     <Stack spacing={1} alignItems="flex-end">
       <Stack direction="row" spacing={1}>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={disabled || busy !== null} onClick={() => run('xlsx')}>
-          {busy === 'xlsx' ? t('Hazırlanıyor') : 'Excel indir'}
+          {busy === 'xlsx' ? t('Hazırlanıyor') : t('Excel indir')}
         </Button>
         <Button size="small" disabled={disabled || busy !== null} onClick={() => run('csv')}>
-          {busy === 'csv' ? t('Hazırlanıyor') : 'CSV indir'}
+          {busy === 'csv' ? t('Hazırlanıyor') : t('CSV indir')}
         </Button>
       </Stack>
       {error && (

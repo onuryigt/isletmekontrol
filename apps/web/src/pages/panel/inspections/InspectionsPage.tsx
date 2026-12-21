@@ -245,7 +245,7 @@ export function InspectionsPage() {
         <TextField select size="small" label={translate('Sonuç')} value={result} onChange={(e) => setResult(e.target.value)} sx={{ minWidth: 150 }}>
           <MenuItem value="">{translate('Bütün sonuçlar')}</MenuItem>
           <MenuItem value="passed">{translate('Geçen')}</MenuItem>
-          <MenuItem value="failed">{translate('Kalan')}</MenuItem>
+          <MenuItem value="failed">{translate('Kalan|denetim')}</MenuItem>
           <MenuItem value="critical">{translate('Kritik uygunsuzluklu')}</MenuItem>
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder={translate('Form, şube ya da not')} />
@@ -322,7 +322,7 @@ export function InspectionsPage() {
                       </SortCell>
                       <TableCell>{translate('Durum')}</TableCell>
                       <SortCell id="score" sort={sort} onSort={toggleSort} align="right">
-                        {translate('Puan')}
+                        {translate('Puan|skor')}
                       </SortCell>
                       <SortCell id="failed" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                         {translate('Uygunsuz')}
@@ -338,7 +338,7 @@ export function InspectionsPage() {
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>
                           {fmtDate(r.plannedDay)}
                           <Typography variant="caption" color="text.secondary" display="block">
-                            {r.completedAt ? `Bitti ${fmtDateTime(r.completedAt)}` : r.dueAt ? `Son ${fmtDateTime(r.dueAt)}` : r.scheduled ? translate('Zamanlanmış') : ''}
+                            {r.completedAt ? translate('Bitti {tarih}', { tarih: fmtDateTime(r.completedAt) }) : r.dueAt ? translate('Son {tarih}', { tarih: fmtDateTime(r.dueAt) }) : r.scheduled ? translate('Zamanlanmış') : ''}
                           </Typography>
                         </TableCell>
                         <TableCell>{r.branchName}</TableCell>

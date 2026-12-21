@@ -178,7 +178,7 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
             }
           />
         ) : (
-          <SimpleTable label={archived ? translate('Arşivdeki şablonlar') : translate('Şablonlar')} head={[translate('Şablon'), translate('Madde'), translate('Fotoğraf isteyen'), translate('Kullanım'), translate('Son değişiklik'), translate('İşlem')]}>
+          <SimpleTable label={archived ? translate('Arşivdeki şablonlar') : translate('Şablonlar')} head={[translate('Şablon'), translate('Madde'), translate('Fotoğraf isteyen'), translate('Kullanım'), translate('Son değişiklik'), translate('İşlem|eylem')]}>
             {rows.map((t) => (
               <Row
                 key={t.id}
@@ -395,7 +395,7 @@ function Pool({ archived, query }: { archived: boolean; query: string }) {
             }
           />
         ) : (
-          <SimpleTable label={archived ? translate('Arşivdeki maddeler') : translate('Madde havuzu')} head={[translate('Madde'), translate('Kategori'), translate('Fotoğraf'), translate('Eklenme'), translate('İşlem')]} footer={[translate('{n} madde', { n: rows.length }), '', translate('{n} fotoğraf ister', { n: rows.filter((i) => i.photoRequired).length }), '', '']}>
+          <SimpleTable label={archived ? translate('Arşivdeki maddeler') : translate('Madde havuzu')} head={[translate('Madde'), translate('Kategori'), translate('Fotoğraf'), translate('Eklenme'), translate('İşlem|eylem')]} footer={[translate('{n} madde', { n: rows.length }), '', translate('{n} fotoğraf ister', { n: rows.filter((i) => i.photoRequired).length }), '', '']}>
             {rows.map((i) => (
               <Row
                 key={i.id}

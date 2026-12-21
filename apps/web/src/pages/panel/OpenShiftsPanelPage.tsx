@@ -41,7 +41,7 @@ type TabKey = 'OPEN' | 'DONE';
 
 const STATE: Record<OpenShiftState, { label: string; color: 'info' | 'success' | 'default' | 'warning' }> = {
   OPEN: { label: tx('Başvuruya açık'), color: 'info' },
-  FILLED: { label: tx('Verildi'), color: 'success' },
+  FILLED: { label: tx('Verildi|vardiya'), color: 'success' },
   CANCELLED: { label: tx('Kaldırıldı'), color: 'default' },
   PAST: { label: tx('Süresi geçti'), color: 'default' },
 };

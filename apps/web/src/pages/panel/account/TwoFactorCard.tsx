@@ -51,7 +51,7 @@ export function TwoFactorCard() {
           <Typography variant="h6" component="h2">
             {t('İki adımlı doğrulama')}
           </Typography>
-          {s && <Chip size="small" color={s.enabled ? 'success' : 'default'} label={s.enabled ? t('Açık') : t('Kapalı')} />}
+          {s && <Chip size="small" color={s.enabled ? 'success' : 'default'} label={s.enabled ? t('Açık|anahtar') : t('Kapalı|anahtar')} />}
         </Stack>
         <ErrorAlert error={status.error} />
         {status.isPending && <Loading />}

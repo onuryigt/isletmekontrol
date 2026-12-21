@@ -219,7 +219,7 @@ function Tiles({ t }: { t: SaleAlertCounts }) {
         <StatTile label={translate('Şüpheli işlem')} value={count(t.total)} note={t.total ? translate('{n} inceleme bekliyor', { n: count(t.pending) }) : translate('bu aralıkta yok')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('İptal')} value={count(t.cancelledCount)} note={money(t.cancelledCount, t.cancelledTotal)} />
+        <StatTile label={translate('İptal|sayı')} value={count(t.cancelledCount)} note={money(t.cancelledCount, t.cancelledTotal)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile label={translate('Kapandıktan sonra iptal')} value={count(t.lateCancelledCount)} note={money(t.lateCancelledCount, t.lateCancelledTotal)} />
@@ -346,7 +346,7 @@ function Breakdown({ title, subtitle, first, rows }: { title: string; subtitle: 
             <TableRow>
               <TableCell>{first}</TableCell>
               <TableCell align="right">{translate('Toplam')}</TableCell>
-              <TableCell align="right">{translate('İptal')}</TableCell>
+              <TableCell align="right">{translate('İptal|sayı')}</TableCell>
               <TableCell align="right">{translate('Sonradan iptal')}</TableCell>
               <TableCell align="right">{translate('İade')}</TableCell>
               <TableCell align="right">{translate('Yüksek indirim')}</TableCell>
@@ -493,7 +493,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
               {readOnly && <Alert severity="info">{translate('Kuralları görebilirsiniz; değiştirmek için bu şubede satış yönetimi yetkisi gerekir.')}</Alert>}
               {saved && <Alert severity="success">{saved}</Alert>}
 
-              <RuleGroup title={translate('İptal')} text={translate('İptal edilen fişler ve kasada kapandıktan sonra iptal edilenler.')}>
+              <RuleGroup title={translate('İptal|sayı')} text={translate('İptal edilen fişler ve kasada kapandıktan sonra iptal edilenler.')}>
                 <FormControlLabel
                   control={<Switch checked={form.cancelEnabled} onChange={(e) => set({ cancelEnabled: e.target.checked })} disabled={readOnly} />}
                   label={translate('İptalleri şüpheli işlem say')}

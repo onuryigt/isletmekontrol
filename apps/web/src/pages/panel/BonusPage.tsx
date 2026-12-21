@@ -527,7 +527,7 @@ function NearCard({ r, openPerson }: { r: BonusResults; openPerson?: (id: string
                 <PersonName id={m.membershipId} name={m.name} openPerson={openPerson} />
                 <Typography variant="body2" color="text.secondary">
                   {target
-                    ? `${m.next!.index + 1}. kademeye ${fmtMetric(r.plan.metric, m.next!.remaining)}`
+                    ? translate('{sira}. kademeye {kalan}', { sira: m.next!.index + 1, kalan: fmtMetric(r.plan.metric, m.next!.remaining) })
                     : translate('{label} için {fmtNum} puan', { label: m.nextReward!.label, fmtNum: fmtNum(m.nextReward!.remaining) })}
                 </Typography>
               </Stack>

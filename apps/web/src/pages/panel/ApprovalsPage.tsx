@@ -359,7 +359,7 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
   const name = (id: string) => items.find((i) => i.id === id)?.personName ?? '';
   return (
     <Dialog open onClose={() => onClose(!!result)} maxWidth="sm" fullWidth>
-      <DialogTitle>{approve ? `${items.length} talebi onayla` : `${items.length} talebi reddet`}</DialogTitle>
+      <DialogTitle>{approve ? translate('{n} talebi onayla', { n: items.length }) : translate('{n} talebi reddet', { n: items.length })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={m.error} />
         {result ? (

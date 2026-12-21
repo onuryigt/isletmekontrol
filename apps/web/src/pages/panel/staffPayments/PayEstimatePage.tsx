@@ -339,7 +339,7 @@ export function PayEstimatePage() {
       {result && (
         <Alert severity={result.created + result.restored > 0 ? 'success' : 'info'} onClose={() => setResult(null)} sx={{ mb: 2 }}>
           {result.created + result.restored > 0 ? translate('{n} hak ediş kaydı eklendi.', { n: result.created + result.restored }) : translate('Yeni hak ediş eklenmedi.')}
-          {result.skipped.length > 0 && ` Atlananlar: ${result.skipped.map((s) => `${s.personName} (${s.reason})`).join(', ')}.`}
+          {result.skipped.length > 0 && ` ${translate('Atlananlar: {liste}.', { liste: result.skipped.map((s) => `${s.personName} (${s.reason})`).join(', ') })}`}
         </Alert>
       )}
 

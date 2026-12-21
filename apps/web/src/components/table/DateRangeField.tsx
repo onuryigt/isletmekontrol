@@ -185,7 +185,7 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
                 const blocked = rangeError(r, maxDays, last);
                 return (
                   <ListItemButton key={p} selected={current === p} disabled={!!blocked} onClick={() => apply(r, p)}>
-                    <ListItemText primary={RANGE_PRESET_LABEL[p]} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
+                    <ListItemText primary={t(RANGE_PRESET_LABEL[p])} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
                   </ListItemButton>
                 );
               })}

@@ -571,8 +571,8 @@ export function AttendanceTab({ id }: PersonTabProps) {
               <TableHead>
                 <TableRow>
                   <TableCell>{translate('Gün')}</TableCell>
-                  <TableCell>{translate('Giriş')}</TableCell>
-                  <TableCell>{translate('Çıkış')}</TableCell>
+                  <TableCell>{translate('Giriş|mesai')}</TableCell>
+                  <TableCell>{translate('Çıkış|mesai')}</TableCell>
                   <TableCell>{translate('Şube')}</TableCell>
                   <TableCell align="right">{translate('Mola')}</TableCell>
                   <TableCell align="right">{translate('Net süre')}</TableCell>
@@ -785,7 +785,7 @@ export function TasksTab({ id }: PersonTabProps) {
                       </TableCell>
                       <TableCell>{t.branchName}</TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        {t.status === 'DONE' ? (t.completedAt ? fmtDateTime(t.completedAt) : '') : t.dueAt ? fmtDateTime(t.dueAt) : 'Tarihsiz'}
+                        {t.status === 'DONE' ? (t.completedAt ? fmtDateTime(t.completedAt) : '') : t.dueAt ? fmtDateTime(t.dueAt) : translate('Tarihsiz')}
                         {late && (
                           <Box component="span" sx={{ ml: 1 }}>
                             <StatusBadge status="critical" label={translate('Gecikti')} />

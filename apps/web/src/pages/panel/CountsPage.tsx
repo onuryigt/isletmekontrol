@@ -645,7 +645,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                     )}
                     {r.expectation !== 'NONE' && (
                       <TextField
-                        label={r.kind === 'CASH' ? translate('Tolerans (TL)') : `Tolerans${r.unit ? ` (${r.unit})` : ''}`}
+                        label={r.kind === 'CASH' ? translate('Tolerans (TL)') : r.unit ? translate('Tolerans ({birim})', { birim: r.unit }) : translate('Tolerans')}
                         value={r.tolerance}
                         onChange={(e) => setRow(r.key, { tolerance: e.target.value })}
                         helperText={translate('Bu kadarına kadar fark sayılmaz')}

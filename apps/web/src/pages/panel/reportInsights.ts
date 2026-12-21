@@ -223,7 +223,7 @@ export function taskTiles(d: TaskReport, prev?: TaskReport): TileSpec[] {
     changeTile(translate('Verilen görev'), String(t.created), t.created, p?.created, null),
     { label: translate('Geç tamamlanan'), value: String(t.doneLate), trend: t.doneLate > 0 ? 'bad' : 'neutral' },
     { label: translate('Açık'), value: String(t.open) },
-    changeTile(translate('Süresi geçen'), String(t.overdue), t.overdue, p?.overdue, false),
+    changeTile(translate('Süresi geçen|gecikme'), String(t.overdue), t.overdue, p?.overdue, false),
   ];
 }
 

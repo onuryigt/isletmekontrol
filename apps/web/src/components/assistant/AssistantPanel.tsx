@@ -756,7 +756,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
               <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label={translate('Yanıt ayrıntısı')}>
                 {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
                   <ToggleButton key={k} value={k}>
-                    {EFFORT_LABEL[k]}
+                    {translate(EFFORT_LABEL[k])}
                   </ToggleButton>
                 ))}
               </ToggleButtonGroup>

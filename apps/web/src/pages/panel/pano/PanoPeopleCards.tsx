@@ -456,7 +456,7 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
                   {multiBranch ? ` · ${e.branchName}` : ''}
                 </Typography>
               </Box>
-              <Box component="span" sx={{ ...num, ml: 1, color: e.direction === 'in' ? ds.good : 'text.primary' }} aria-label={`${e.direction === 'in' ? translate('Giriş') : e.direction === 'out' ? translate('Çıkış') : translate('Tutar')} ${fmtMoneyWhole(e.amount)}`}>
+              <Box component="span" sx={{ ...num, ml: 1, color: e.direction === 'in' ? ds.good : 'text.primary' }} aria-label={`${e.direction === 'in' ? translate('Giriş|mesai') : e.direction === 'out' ? translate('Çıkış|mesai') : translate('Tutar')} ${fmtMoneyWhole(e.amount)}`}>
                 {e.direction === 'in' ? '+' : e.direction === 'out' ? '−' : ''}
                 {fmtMoneyWhole(e.amount)}
               </Box>

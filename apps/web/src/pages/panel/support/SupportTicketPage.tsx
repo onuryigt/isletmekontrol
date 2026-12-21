@@ -91,7 +91,7 @@ export function SupportTicketPage() {
                   {t.closedAt && t.status !== 'CANCELLED' && (
                     <Typography variant="body2">
                       {translate('Kapanış:')}{' '}{fmtDateTime(t.closedAt)}
-                      {t.closedBySupport ? ' (destek ekibi)' : ''}
+                      {t.closedBySupport ? ` (${translate('destek ekibi')})` : ''}
                     </Typography>
                   )}
                 </Stack>

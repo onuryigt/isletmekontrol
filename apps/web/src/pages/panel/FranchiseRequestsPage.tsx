@@ -170,7 +170,7 @@ function Inbox({ branch, master, owner, writable }: {
             <option value="" disabled>{t('Modül seçin')}</option>
             {options.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
           </TextField>
-          <TextField {...noteProps} label={t('İhtiyaç gerekçesi')} helperText={noteHelp} value={reason} disabled={busy}
+          <TextField {...noteProps} label={t('İhtiyaç gerekçesi')} helperText={t(noteHelp)} value={reason} disabled={busy}
             onChange={e => setReason(e.target.value)} />
           <Button variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={!valid || !!action} onClick={() => void submit()}>
             {t('Merkeze gönder')}
@@ -222,7 +222,7 @@ function Inbox({ branch, master, owner, writable }: {
           <Typography sx={{ overflowWrap: 'anywhere' }}>{action.item.reason}</Typography>
           {action.decision === 'APPROVED' && <Alert severity="info">{t('Onay yalnızca kararı kaydeder. Ödeme alınmaz ve modül açılmaz.')}</Alert>}
           <ErrorAlert error={error} />
-          <TextField {...noteProps} label={t('Şubeye yanıt')} value={note} onChange={e => setNote(e.target.value)} disabled={busy} helperText={noteHelp} />
+          <TextField {...noteProps} label={t('Şubeye yanıt')} value={note} onChange={e => setNote(e.target.value)} disabled={busy} helperText={t(noteHelp)} />
         </Stack>
       </DialogContent>
       <DialogActions>

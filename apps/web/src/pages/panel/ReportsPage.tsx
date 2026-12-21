@@ -562,11 +562,11 @@ function TaskView({ data, prev, groupBy, onOpen }: { data: TaskReport; prev?: Ta
   const rows = groupBy === 'branch' ? data.byBranch : data.byAssignee;
   const cols: Column<TaskReportRow>[] = [
     { label: groupBy === 'branch' ? translate('Şube') : translate('Kişi'), value: (r) => r.name },
-    { label: translate('Verilen'), value: (r) => r.created },
+    { label: translate('Verilen|atama'), value: (r) => r.created },
     { label: translate('Tamamlanan'), value: (r) => r.done },
     { label: translate('Geç tamamlanan'), value: (r) => r.doneLate },
     { label: translate('Açık'), value: (r) => r.open },
-    { label: translate('Süresi geçen'), value: (r) => r.overdue, render: (r) => (r.overdue ? <StatusBadge status="critical" label={String(r.overdue)} /> : 0) },
+    { label: translate('Süresi geçen|gecikme'), value: (r) => r.overdue, render: (r) => (r.overdue ? <StatusBadge status="critical" label={String(r.overdue)} /> : 0) },
     { label: translate('Tamamlanma'), value: (r) => r.completionRate, render: (r) => <RateCell pct={r.completionRate} status={rateStatus(r.completionRate)} /> },
   ];
   if (rows.length === 0) return <ReportTable label={translate('Görev raporu')} rows={rows} columns={cols} rowKey={(r) => r.key ?? '-'} />;

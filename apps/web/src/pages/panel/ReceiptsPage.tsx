@@ -389,7 +389,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
               </TableCell>
               <TableCell sx={MD}>{translate('Personel')}</TableCell>
               <TableCell align="right" sx={LG}>
-                {translate('Kalem')}
+                {translate('Kalem|belge')}
               </TableCell>
               <SortHead sort="total" align="right" {...head}>
                 {translate('Toplam')}

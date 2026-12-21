@@ -212,7 +212,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                 <TableCell>{translate('Kaynak')}</TableCell>
                 <TableCell>{translate('Alan')}</TableCell>
                 <TableCell align="right">{translate('Tutar')}</TableCell>
-                <TableCell align="right">{translate('İşlem')}</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -277,7 +277,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                 <TableCell align="right">{translate('Adet')}</TableCell>
                 <TableCell align="right">{translate('Ödenen adet')}</TableCell>
                 <TableCell align="right">{translate('Tutar')}</TableCell>
-                <TableCell align="right">{translate('İşlem')}</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -343,7 +343,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                   <TableCell align="right">{translate('Tutar')}</TableCell>
                   <TableCell>{translate('Kaldıran')}</TableCell>
                   <TableCell>{translate('Sebep')}</TableCell>
-                  <TableCell align="right">{translate('İşlem')}</TableCell>
+                  <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>

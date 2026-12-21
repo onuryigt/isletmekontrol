@@ -136,7 +136,7 @@ function Editor({ branch, lock }: { branch: Branch; lock(value: boolean): void }
         const missing = m.requires.filter(key => !enabled.has(key)).map(key => labels.get(key) ?? key);
         const explicit = blocked.has(m.key);
         const active = enabled.has(m.key);
-        const state = !m.accountEnabled ? t('Hesapta kapalı') : explicit ? t('Şubede kapalı') : active ? t('Açık') : t('Bağımlı modül kapalı');
+        const state = !m.accountEnabled ? t('Hesapta kapalı') : explicit ? t('Şubede kapalı') : active ? t('Açık|anahtar') : t('Bağımlı modül kapalı');
         return <Stack key={m.key} direction="row" gap={1} alignItems="center"
           sx={{ p: 1.5, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
           <Box sx={{ flex: 1 }}>

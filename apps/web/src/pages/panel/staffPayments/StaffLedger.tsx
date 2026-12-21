@@ -358,7 +358,7 @@ function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): v
     [t('Banka'), e.bankName ?? '–'],
     [t('Açıklama'), e.description ?? '–'],
     [t('Kaynak'), t(SOURCE_LABEL[e.source] ?? e.source)],
-    [t('Giren'), `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
+    [t('Giren|kişi'), `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
   ];
   if (e.updatedByName) rows.push([t('Son düzelten'), `${e.updatedByName} · ${fmtDateTime(e.updatedAt)}`]);
   return (

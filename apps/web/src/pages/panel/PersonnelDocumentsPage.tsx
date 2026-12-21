@@ -126,7 +126,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
       {summary && (
         <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-belge-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={translate('Süresi dolan')} value={String(summary.expired)} />
+            <StatTile label={translate('Süresi dolan|durum')} value={String(summary.expired)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label={translate('Süresi yaklaşan')} value={String(summary.expiring)} />
@@ -285,7 +285,7 @@ function TypesTab() {
                   <TableCell>{translate('Bitiş tarihi')}</TableCell>
                   <TableCell>{translate('Zorunlu')}</TableCell>
                   <TableCell align="right">{translate('Kayıtlı belge')}</TableCell>
-                  {canManage && <TableCell align="right" aria-label={translate('İşlemler')} />}
+                  {canManage && <TableCell align="right" aria-label={translate('İşlemler|eylem')} />}
                 </TableRow>
               </TableHead>
               <TableBody>

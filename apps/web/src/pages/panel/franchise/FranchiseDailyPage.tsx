@@ -117,7 +117,7 @@ export function FranchiseDailyPage() {
                   <TableCell align="right">{t('Ort. hesap')}</TableCell>
                   <TableCell align="right">{t('İndirim')}</TableCell>
                   <TableCell align="right">{t('İkram')}</TableCell>
-                  <TableCell align="right">{t('İptal')}</TableCell>
+                  <TableCell align="right">{t('İptal|sayı')}</TableCell>
                   <TableCell align="right">{t('İade')}</TableCell>
                   <TableCell align="right">{t('Geçen hafta')}</TableCell>
                   <TableCell align="right">{t('Değişim')}</TableCell>

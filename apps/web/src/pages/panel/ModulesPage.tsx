@@ -44,7 +44,7 @@ export function moduleStatus(m: AccountModule): Status {
   if (!available) return { label: translate('Paketinizde yok'), color: 'default' };
   if (m.basis === 'SUBSCRIPTION' || m.purchased) return { label: translate('Aboneliğinizde'), color: 'success' };
   if (m.basis === 'TRIAL') return { label: translate('Denemede açık'), color: 'info' };
-  return { label: m.enabled ? translate('Açık') : translate('Kapalı'), color: m.enabled ? 'success' : 'default' };
+  return { label: m.enabled ? translate('Açık|anahtar') : translate('Kapalı|anahtar'), color: m.enabled ? 'success' : 'default' };
 }
 
 const label = (key: string) => MODULE_LABEL[key as ModuleKey] ?? key;
@@ -235,7 +235,7 @@ function AccountModules() {
                           onChange={(e) => change(m, e.target.checked)}
                           slotProps={{ input: { 'aria-label': translate('{modul} modülü', { modul: m.label }) } }}
                         />
-                        <Typography aria-hidden>{m.enabled ? translate('Açık') : translate('Kapalı')}</Typography>
+                        <Typography aria-hidden>{m.enabled ? translate('Açık|anahtar') : translate('Kapalı|anahtar')}</Typography>
                       </Stack>
                     ) : m.open === false ? (
                       <Typography variant="body2">{translate('Yeni satışlara kapalı')}</Typography>

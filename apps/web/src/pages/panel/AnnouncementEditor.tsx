@@ -268,7 +268,7 @@ export function AnnouncementEditor({
                 <Box key={a}>
                   <FormControlLabel value={a} control={<Radio />} label={translate(AUDIENCE_LABEL[a])} />
                   <Typography variant="body2" color="text.secondary" sx={{ ml: 4, mt: -0.75 }}>
-                    {AUDIENCE_HELP[a]}
+                    {translate(AUDIENCE_HELP[a])}
                   </Typography>
                 </Box>
               ))}

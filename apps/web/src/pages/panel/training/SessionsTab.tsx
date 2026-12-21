@@ -349,7 +349,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
           <Stack spacing={2}>
             <Typography color="text.secondary">
               {sessionWhen(s)} · {s.location} · {t('Eğitmen: {kisi}', { kisi: s.trainerName })}
-              {s.courseTitle ? ` · Kurs: ${s.courseTitle}` : ''}
+              {s.courseTitle ? ` · ${t('Kurs: {kurs}', { kurs: s.courseTitle })}` : ''}
               {s.branchName ? ` · ${s.branchName}` : ''}
             </Typography>
             {s.description && <Typography variant="body2">{s.description}</Typography>}
@@ -390,7 +390,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                     fields: [
                       !!a.checkedInAt && { label: t('Yoklama'), value: `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? t('kodla') : t('panelden')}` },
                       !!a.declineReason && { label: t('Neden'), value: a.declineReason },
-                      !!a.certificateId && { label: t('Sertifika'), value: 'Verildi' },
+                      !!a.certificateId && { label: t('Sertifika'), value: t('Verildi') },
                     ],
                     actions: manage ? (
                       <Stack direction="row" spacing={1}>
@@ -414,7 +414,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                           <TableCell>{t('Yanıt')}</TableCell>
                           <TableCell>{t('Yoklama')}</TableCell>
                           <TableCell>{t('Sertifika')}</TableCell>
-                          {manage && <TableCell align="right">{t('İşlem')}</TableCell>}
+                          {manage && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
                         </TableRow>
                       </TableHead>
                       <TableBody>

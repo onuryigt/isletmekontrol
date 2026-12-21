@@ -242,6 +242,7 @@ function Examples() {
         <Box key={scope}>
           <Typography variant="subtitle2">{t(labels[scope])} · {scope}</Typography>
           <Box component="pre" sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5, fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {/* i18n-ignore-next-line: komut örneği çevrilmez */}
             {`printf 'Authorization: Bearer %s\\n' "$SUBE_API_KEY" | curl --fail-with-body -H @- '${base}/external/v1/${route}'`}
           </Box>
           <Typography variant="body2" color="text.secondary">{description}</Typography>

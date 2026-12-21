@@ -265,8 +265,8 @@ export function AttendancePanelPage() {
                   <TableCell>{translate('Kişi')}</TableCell>
                   <TableCell>{translate('Şube')}</TableCell>
                   {hasPlanInfo && <TableCell>{translate('Vardiya')}</TableCell>}
-                  <TableCell>{translate('Giriş')}</TableCell>
-                  <TableCell>{translate('Çıkış')}</TableCell>
+                  <TableCell>{translate('Giriş|mesai')}</TableCell>
+                  <TableCell>{translate('Çıkış|mesai')}</TableCell>
                   <TableCell>{translate('Mola')}</TableCell>
                   <TableCell align="right">{translate('Net süre')}</TableCell>
                   <TableCell />
@@ -574,11 +574,11 @@ function RecordDialog(props: {
             )}
             <TextField type="date" label={translate('Gün')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
             <Stack direction="row" spacing={2}>
-              <TextField fullWidth type="time" label={translate('Giriş')} value={inTime} onChange={(e) => setIn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField fullWidth type="time" label={translate('Giriş|mesai')} value={inTime} onChange={(e) => setIn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField
                 fullWidth
                 type="time"
-                label={translate('Çıkış')}
+                label={translate('Çıkış|mesai')}
                 value={outTime}
                 onChange={(e) => setOut(e.target.value)}
                 required={missing}

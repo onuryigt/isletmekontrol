@@ -185,7 +185,7 @@ function FilesTab() {
                 <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                   <Typography sx={{ fontWeight: 600 }}>{f.title}</Typography>
                   <Chip size="small" label={f.format === 'xlsx' ? translate('Excel') : 'CSV'} variant="outlined" />
-                  <Chip size="small" label={FILE_STATUS[f.status].label} color={FILE_STATUS[f.status].color} />
+                  <Chip size="small" label={translate(FILE_STATUS[f.status].label)} color={FILE_STATUS[f.status].color} />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                   {[periodText(f.params), fmtDateTime(f.createdAt), f.createdByName, f.status === 'READY' ? `${fmtBytes(f.sizeBytes)}${f.rowCount !== null ? ' · ' + translate('{n} satır', { n: f.rowCount.toLocaleString(currentLocale()) }) : ''}` : null]
@@ -319,7 +319,7 @@ function SubscriptionsTab() {
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                     <Typography sx={{ fontWeight: 600 }}>{s.name}</Typography>
-                    <Chip size="small" label={s.active ? translate('Etkin') : translate('Kapalı')} color={s.active ? 'success' : 'default'} />
+                    <Chip size="small" label={s.active ? translate('Etkin') : translate('Kapalı|anahtar')} color={s.active ? 'success' : 'default'} />
                     {s.lastStatus && <Chip size="small" variant="outlined" label={translate('Son gönderim: {durum}', { durum: LAST_STATUS[s.lastStatus] ? translate(LAST_STATUS[s.lastStatus]) : s.lastStatus })} color={s.lastStatus === 'SENT' ? 'default' : 'warning'} />}
                   </Stack>
                   <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
@@ -655,7 +655,7 @@ function DeliveriesDialog({ sub, onClose }: { sub: ReportSubscription; onClose()
                   {d.recipient}
                 </Typography>
                 {d.isTest && <Chip size="small" variant="outlined" label={translate('Deneme')} />}
-                <Chip size="small" label={DELIVERY_STATUS[d.status].label} color={DELIVERY_STATUS[d.status].color} />
+                <Chip size="small" label={translate(DELIVERY_STATUS[d.status].label)} color={DELIVERY_STATUS[d.status].color} />
                 {d.periodFrom && (
                   <Typography variant="body2" color="text.secondary">
                     {d.periodFrom === d.periodTo ? fmtDate(d.periodFrom) : `${fmtDate(d.periodFrom)} – ${fmtDate(d.periodTo!)}`}

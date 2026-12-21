@@ -62,7 +62,7 @@ export function BillsTab() {
           <MenuItem value="">{t('Hepsi')}</MenuItem>
           <MenuItem value="DRAFT">{t('Taslak')}</MenuItem>
           <MenuItem value="ISSUED">{t('Kesildi')}</MenuItem>
-          <MenuItem value="VOID">{t('İptal')}</MenuItem>
+          <MenuItem value="VOID">{t('İptal|durum')}</MenuItem>
         </TextField>
         <Button variant="contained" startIcon={<CalculateIcon />} disabled={!month || gen.isPending} onClick={() => gen.mutate({ month }, { onSuccess: (r) => setResult(r) })}>
           {t('Dönem taslaklarını hesapla')}
@@ -94,7 +94,7 @@ export function BillsTab() {
           fields: [
             { label: t('Net ciro'), value: fmtMoney(b.netRevenue) },
             { label: t('KDV hariç'), value: fmtMoney(b.total) },
-            { label: t('Kalem'), value: String(b.lines.length) },
+            { label: t('Kalem|belge'), value: String(b.lines.length) },
           ],
           onOpen: () => setOpen(b),
         })}
@@ -174,7 +174,7 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
             <Table size="small" aria-label={t('Fatura kalemleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>{t('Kalem')}</TableCell>
+                  <TableCell>{t('Kalem|belge')}</TableCell>
                   <TableCell>{t('Günler')}</TableCell>
                   <TableCell align="right">{t('Taban')}</TableCell>
                   <TableCell align="right">{t('Oran')}</TableCell>
@@ -185,7 +185,7 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
                 {bill.lines.map((l, i) => (
                   <TableRow key={`${l.itemId}-${i}`}>
                     <TableCell>
-                      {l.name} <Typography component="span" variant="caption" color="text.secondary">({FEE_KIND_LABEL[l.kind]})</Typography>
+                      {l.name} <Typography component="span" variant="caption" color="text.secondary">({t(FEE_KIND_LABEL[l.kind])})</Typography>
                       {l.note && (
                         <Typography variant="caption" display="block" color="text.secondary">
                           {l.note}

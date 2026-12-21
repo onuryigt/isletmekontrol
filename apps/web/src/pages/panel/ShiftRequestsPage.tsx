@@ -84,7 +84,7 @@ function RequestCard({
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography fontWeight={700} sx={{ flex: 1 }}>
-            {SHIFT_REQUEST_TYPE_LABEL[request.type]} · {request.branchName}
+            {translate(SHIFT_REQUEST_TYPE_LABEL[request.type])} · {request.branchName}
             {request.crossBranch ? ` ↔ ${request.targetBranchName}` : ''}
           </Typography>
           {left !== null && <StatusBadge status="critical" label={translate('{durationText} içinde kapanır', { durationText: durationText(left) })} />}
@@ -216,7 +216,7 @@ function RequestTiles({ stats }: { stats: ReturnType<typeof requestStats> }) {
           label={translate('Karar süresi')}
           value={stats.medianDecisionHours === null ? '—' : durationText(stats.medianDecisionHours)}
           trend={stats.expired ? 'bad' : 'neutral'}
-          note={stats.expired ? translate('{expired} talep karar verilmeden kapandı', { expired: stats.expired }) : 'talepten karara, ortanca'}
+          note={stats.expired ? translate('{expired} talep karar verilmeden kapandı', { expired: stats.expired }) : translate('talepten karara, ortanca')}
         />
       </Grid>
     </Grid>
@@ -326,7 +326,7 @@ export function ShiftRequestsPage() {
       {people.length > 1 && (
         <Box sx={{ mt: 3 }}>
           <SectionCard title={translate('Kim ne sıklıkla talep ediyor')} subtitle={translate('Açık talepler ve son 30 günde sonuçlananlar')}>
-            <SimpleTable head={[translate('Kişi'), 'Talep', translate('Açık'), 'Onaylanan', 'Reddedilen', translate('Süresi dolan')]} label={translate('Talep edenler')}>
+            <SimpleTable head={[translate('Kişi'), translate('Talep'), translate('Açık'), translate('Onaylanan'), translate('Reddedilen'), translate('Süresi dolan|durum')]} label={translate('Talep edenler')}>
               {people.slice(0, 8).map((p) => (
                 <Row
                   key={p.id}

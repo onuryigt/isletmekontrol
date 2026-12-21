@@ -360,7 +360,7 @@ function ChangeText({ value }: { value: number | null }) {
 type UnitRow = { key: string; name: string; gross: number; returns: number; net: number; receipts: number; avgBasket: number; cancelledCount: number; previousNet: number | null; change: number | null };
 
 function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; compare: boolean }) {
-  const head = [first, translate('Brüt'), translate('İade'), translate('Net'), translate('Fiş'), translate('Ort. sepet'), translate('İptal'), ...(compare ? [translate('Önceki net'), translate('Değişim')] : [])];
+  const head = [first, translate('Brüt'), translate('İade'), translate('Net'), translate('Fiş'), translate('Ort. sepet'), translate('İptal|sayı'), ...(compare ? [translate('Önceki net'), translate('Değişim')] : [])];
   return (
     <SimpleTable empty={rows.length === 0} head={head}>
       {rows.map((r) => (

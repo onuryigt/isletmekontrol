@@ -127,7 +127,7 @@ export function AgentFaultsSection() {
                 badge: <StatusBadge status={f.closedAt ? 'ahead' : 'behind'} label={f.closedAt ? t('Kapandı') : t('Açık')} />,
                 fields: [
                   { label: t('Süre'), value: minutesText(f.minutes) },
-                  { label: t('Kapanış'), value: f.closeLabel ?? 'Sürüyor' },
+                  { label: t('Kapanış'), value: f.closeLabel ?? t('Sürüyor') },
                 ],
               })}
             >

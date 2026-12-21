@@ -84,7 +84,7 @@ function CourseEditor({ course: c }: { course: TrainingCourseDetail }) {
       </Button>
       <PageHeader
         title={c.title}
-        subtitle={`${COURSE_STATUS_LABEL[c.status]} · ${c.audienceSummary} · ${c.lessons.length} ders · ${minutesText(c.lessons.reduce((s, l) => s + l.minutes, 0))}`}
+        subtitle={`${t(COURSE_STATUS_LABEL[c.status])} · ${c.audienceSummary} · ${t('{n} ders', { n: c.lessons.length })} · ${minutesText(c.lessons.reduce((s, l) => s + l.minutes, 0))}`}
         action={
           c.canManage ? (
             <Stack direction="row" spacing={1}>
@@ -284,7 +284,7 @@ function LessonsCard({ course: c, editable }: { course: TrainingCourseDetail; ed
                   <Typography fontWeight={600}>
                     {i + 1}. {l.title}
                   </Typography>
-                  <Chip size="small" variant="outlined" label={LESSON_KIND_LABEL[l.kind]} />
+                  <Chip size="small" variant="outlined" label={t(LESSON_KIND_LABEL[l.kind])} />
                   {l.minutes > 0 && (
                     <Typography variant="caption" color="text.secondary">
                       {minutesText(l.minutes)}
@@ -379,7 +379,7 @@ function LessonDialog({ courseId, onClose }: { courseId: string; onClose(): void
           <TextField select label={t('Ders türü')} value={kind} onChange={(e) => setKind(e.target.value as LessonKind)}>
             {(['TEXT', 'LINK', 'FILE'] as const).map((k) => (
               <MenuItem key={k} value={k}>
-                {LESSON_KIND_LABEL[k]}
+                {t(LESSON_KIND_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
@@ -509,7 +509,7 @@ function PeopleCard({ course: c }: { course: TrainingCourseDetail }) {
               {t('Sertifika')}
             </Button>
             <Button size="small" color="error" onClick={() => setRevoking(p)} aria-label={t('{name} sertifikasını iptal et', { name: p.name })}>
-              {t('İptal')}
+              {t('İptal|sertifika')}
             </Button>
           </>
         )}

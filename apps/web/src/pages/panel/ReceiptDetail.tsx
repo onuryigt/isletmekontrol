@@ -238,7 +238,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
         </Alert>
       )}
 
-      <SectionTitle>{translate('Kalemler')}</SectionTitle>
+      <SectionTitle>{translate('Kalemler|belge')}</SectionTitle>
       {sale.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
           {translate('Kasa bu fişin ürün satırlarını göndermedi.')}
@@ -253,7 +253,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                 <TableCell align="right">{translate('Miktar')}</TableCell>
                 <TableCell align="right">{translate('Birim fiyat')}</TableCell>
                 <TableCell align="right">{translate('KDV')}</TableCell>
-                {itemStaff && <TableCell>{translate('Giren')}</TableCell>}
+                {itemStaff && <TableCell>{translate('Giren|kişi')}</TableCell>}
                 <TableCell align="right">{translate('Tutar')}</TableCell>
               </TableRow>
             </TableHead>
