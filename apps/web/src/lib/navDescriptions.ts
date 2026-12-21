@@ -78,6 +78,8 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/kisiler': 'Personel kartları, roller ve davetler',
   '/panel/belgeler': 'Personel belgeleri ve süresi dolanlar',
   '/panel/egitim': 'Kurs, sınav, sertifika ve tamamlama raporu',
+  '/panel/egitim?sekme=oturumlar': 'Yüz yüze oturum: davet, yoklama, sertifika',
+  '/panel/egitim?sekme=ihtiyaclar': 'Eğitim ihtiyaçları ve şube özeti',
   '/panel/vardiya': 'Haftalık vardiya planı',
   '/panel/vardiya-sablonlari': 'Tekrar kullanılan vardiya kalıpları',
   '/panel/vardiya-talepleri': 'Değişim ve izin talepleri',

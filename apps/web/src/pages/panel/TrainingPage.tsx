@@ -1,6 +1,6 @@
 /**
- * Eğitimler (kapanış turu, k-egitim): kurs listesi, tamamlama raporu ve
- * sertifika doğrulama. Kursun içeriği `/panel/egitim/:id` sayfasında
+ * Eğitimler (kapanış turu, k-egitim): kurs listesi, yüz yüze oturumlar,
+ * eğitim ihtiyaçları, tamamlama raporu ve sertifika doğrulama. Kursun içeriği `/panel/egitim/:id` sayfasında
  * düzenlenir.
  */
 import AddIcon from '@mui/icons-material/Add';
@@ -50,9 +50,13 @@ import {
   useTrainingReport,
 } from '../../lib/training';
 import { useUrlParam } from './stock/common';
+import { NeedsTab } from './training/NeedsTab';
+import { SessionsTab } from './training/SessionsTab';
 
 const TABS = [
   { key: 'kurslar', label: 'Kurslar' },
+  { key: 'oturumlar', label: 'Oturumlar' },
+  { key: 'ihtiyaclar', label: 'İhtiyaçlar' },
   { key: 'rapor', label: 'Tamamlama raporu' },
   { key: 'dogrula', label: 'Sertifika doğrula' },
 ] as const;
@@ -83,6 +87,8 @@ export function TrainingPage() {
       </Tabs>
       <Box role="tabpanel">
         {current === 'kurslar' && <CoursesTab />}
+        {current === 'oturumlar' && <SessionsTab />}
+        {current === 'ihtiyaclar' && <NeedsTab />}
         {current === 'rapor' && <ReportTab />}
         {current === 'dogrula' && <VerifyTab />}
       </Box>

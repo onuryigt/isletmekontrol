@@ -1,6 +1,7 @@
 /**
  * Eğitimlerim (kapanış turu, k-egitim): personel kendisine atanan kursları
- * görür, dersleri bitirir, sınava girer, sertifikasını indirir.
+ * görür, dersleri bitirir, sınava girer, sertifikasını indirir; yüz yüze
+ * oturumlara yanıt verir, kodla yoklamaya girer ve eğitim ihtiyacını bildirir.
  */
 import {
   Alert,
@@ -37,6 +38,7 @@ import {
   useMyTrainingCourse,
   useTrainingMutation,
 } from '../../lib/training';
+import { CheckInCard, MyNeedsSection, MySessionsSection } from './MyTrainingSessions';
 import { StaffShell } from './StaffShell';
 
 function useCertificatePdf() {
@@ -61,10 +63,14 @@ export function MyTrainingPage() {
   return (
     <StaffShell title="Eğitimlerim">
       <ErrorAlert error={q.error ?? cert.error} />
+      <Stack spacing={2} sx={{ mb: 2 }}>
+        <CheckInCard />
+        <MySessionsSection />
+      </Stack>
       {q.isPending ? (
         <Loading />
       ) : !q.data || (!q.data.courses.length && !q.data.certificates.length) ? (
-        <EmptyState title="Size atanmış eğitim yok" text="Yöneticiniz bir eğitim atayınca burada görünür ve size bildirim gelir." />
+        <EmptyState title="Size atanmış kurs yok" text="Yöneticiniz bir kurs atayınca burada görünür ve size bildirim gelir." />
       ) : (
         <Stack spacing={2}>
           {q.data.courses.map((c) => (
@@ -99,6 +105,9 @@ export function MyTrainingPage() {
           )}
         </Stack>
       )}
+      <Box sx={{ mt: 2 }}>
+        <MyNeedsSection />
+      </Box>
     </StaffShell>
   );
 }
