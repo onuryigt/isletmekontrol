@@ -79,7 +79,7 @@ function Boards({ branchId, businessId }: BranchProps) {
         <Button onClick={() => show(undefined)}>Gizle</Button>
       </Row>
     </Section>}
-    <Section title="TV ekranları">
+    <Section tour="pos-numarator-liste" title="TV ekranları">
       {!q.data?.boards.length && <Alert severity="info" action={<Button onClick={() => document.getElementById('board-name')?.focus()}>Ekle</Button>}>Müşteriler sipariş numaralarını TV’den takip edebilir.</Alert>}
       <Row>{(['name', 'theme', 'active'] as const).map(key => <Button key={key}
         onClick={() => setSort({ key, desc: sort.key === key && !sort.desc })}>
@@ -99,7 +99,7 @@ function Boards({ branchId, businessId }: BranchProps) {
         <Button color="error" onClick={() => { if (window.confirm('Ekran silinsin mi?')) void save.run(async a => { await a.patch(path + '/' + b.id, { archived: true }); show(undefined); }); }}>Sil</Button>
       </Row>)}
     </Section>
-    <Section title={id ? 'Ekranı düzenle' : 'Numaratör ekle'}>
+    <Section tour="pos-numarator-form" title={id ? 'Ekranı düzenle' : 'Numaratör ekle'}>
       {id && <Button onClick={() => save.run(async a => show(await a.post<Address>(path + '/' + id + '/link')), 'TV bağlantısı açıldı.')}>TV bağlantısını oku</Button>}
       <Row>
         <TextField helperText={!draft.name.trim() ? 'Ekran adı zorunludur.' : ''} id="board-name" size="small" label="Ekran adı" value={draft.name} onChange={e => set({ ...draft, name: e.target.value })} />

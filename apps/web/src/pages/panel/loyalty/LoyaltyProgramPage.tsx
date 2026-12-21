@@ -94,7 +94,7 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
     <Stack spacing={2}>
       {ro && <Alert severity="info">Programı işletmenin tamamında sadakat yöneten kişi değiştirir.</Alert>}
       <SectionCard title="Program türü">
-        <RadioGroup value={f.type} onChange={(e) => set({ type: e.target.value as ProgramType })}>
+        <RadioGroup data-tour="c-sadakat-tur" value={f.type} onChange={(e) => set({ type: e.target.value as ProgramType })}>
           {(Object.keys(PROGRAM_TYPE_LABEL) as ProgramType[]).map((t) => (
             <FormControlLabel
               key={t}
@@ -141,14 +141,14 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
             </Stack>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="En az harcama (TL)" value={f.minSpend} onChange={(e) => set({ minSpend: e.target.value })} disabled={ro} helperText="Altındaki alışveriş sayılmaz. Boş: sınır yok." fullWidth slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
+            <TextField data-tour="c-sadakat-en-az" size="small" label="En az harcama (TL)" value={f.minSpend} onChange={(e) => set({ minSpend: e.target.value })} disabled={ro} helperText="Altındaki alışveriş sayılmaz. Boş: sınır yok." fullWidth slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
             <TextField size="small" label="Süre dolumu (gün)" value={f.expiryDays} onChange={(e) => set({ expiryDays: e.target.value.replace(/\D/g, '') })} disabled={ro} helperText="Son hareketten bu kadar gün sonra bakiye düşer. Boş: süresiz." fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }} />
           </Stack>
         </Stack>
       </SectionCard>
       <SectionCard title="Üye kartı" subtitle="Kart kodu ödül kullanımında doğrulama için de kullanılır.">
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField select size="small" label="Kod biçimi" value={f.codeFormat} onChange={(e) => set({ codeFormat: e.target.value as 'QR' | 'BARCODE' })} disabled={ro} sx={{ minWidth: 160 }}>
+          <TextField data-tour="c-sadakat-kart" select size="small" label="Kod biçimi" value={f.codeFormat} onChange={(e) => set({ codeFormat: e.target.value as 'QR' | 'BARCODE' })} disabled={ro} sx={{ minWidth: 160 }}>
             <MenuItem value="QR">Karekod</MenuItem>
             <MenuItem value="BARCODE">Barkod</MenuItem>
           </TextField>
@@ -160,7 +160,7 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
       </SectionCard>
       <Card sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
-          <FormControlLabel control={<Switch checked={f.active} onChange={(e) => set({ active: e.target.checked })} disabled={ro} />} label={f.active ? 'Program etkin: puan verilir ve ödül kullanılır' : 'Program kapalı'} />
+          <FormControlLabel data-tour="c-sadakat-etkin" control={<Switch checked={f.active} onChange={(e) => set({ active: e.target.checked })} disabled={ro} />} label={f.active ? 'Program etkin: puan verilir ve ödül kullanılır' : 'Program kapalı'} />
           {!ro && (
             <Button variant="contained" onClick={submit} disabled={save.isPending}>
               Programı kaydet

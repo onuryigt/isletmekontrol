@@ -390,7 +390,7 @@ export function StockEntriesPage() {
         subtitle="Satın alınan ürünlerin depoya girişi: miktar, birim fiyat, tedarikçi ve fatura numarasıyla."
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+            <Button data-tour="stok-giris-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
               Stok girişi yap
             </Button>
           )
@@ -399,7 +399,7 @@ export function StockEntriesPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Tedarikçi" value={!data || data.suppliers.includes(supplier) ? supplier : ''} onChange={(e) => setSupplier(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField data-tour="stok-giris-tedarikci" select size="small" label="Tedarikçi" value={!data || data.suppliers.includes(supplier) ? supplier : ''} onChange={(e) => setSupplier(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Bütün tedarikçiler</MenuItem>
           {(data?.suppliers ?? (supplier ? [supplier] : [])).map((s) => (
             <MenuItem key={s} value={s}>
@@ -436,7 +436,7 @@ export function StockEntriesPage() {
               <StatTile label="Satır" value={data.total.lineCount} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-giris-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {fmtDate(data.from)} – {fmtDate(data.to)} · {data.count} satır
             </Typography>
@@ -458,7 +458,7 @@ export function StockEntriesPage() {
           ) : (
             <>
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Stok girişleri">
+                <Table data-tour="stok-giris-tablo" size="small" aria-label="Stok girişleri">
                   <TableHead>
                     <TableRow>
                       <TableCell>Gün</TableCell>

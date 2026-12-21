@@ -367,7 +367,7 @@ export function StockProductsPage() {
         subtitle="Stokta izlenen ürünler: birim, kritik seviye, barkod ve son alış fiyatıyla."
         action={
           data?.canManage && (
-            <Stack direction="row" spacing={1}>
+            <Stack data-tour="stok-urun-islemler" direction="row" spacing={1}>
               <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImporting(true)}>
                 İçe aktar
               </Button>
@@ -378,7 +378,7 @@ export function StockProductsPage() {
           )
         }
       />
-      <Tabs value={archived ? 'arsiv' : 'acik'} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} aria-label="Ürün kartları">
+      <Tabs data-tour="stok-urun-sekmeler" value={archived ? 'arsiv' : 'acik'} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} aria-label="Ürün kartları">
         <Tab value="acik" label="Açık" />
         <Tab value="arsiv" label={data && data.total.archivedCount > 0 ? `Arşiv (${data.total.archivedCount})` : 'Arşiv'} />
       </Tabs>
@@ -402,7 +402,7 @@ export function StockProductsPage() {
           ))}
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder="Ad, stok kodu, marka ya da barkod" />
-        {!archived && <Chip label="Yalnızca kritik seviyedekiler" variant={critical === '1' ? 'filled' : 'outlined'} color={critical === '1' ? 'primary' : 'default'} onClick={() => setCritical(critical === '1' ? '' : '1')} />}
+        {!archived && <Chip data-tour="stok-urun-kritik" label="Yalnızca kritik seviyedekiler" variant={critical === '1' ? 'filled' : 'outlined'} color={critical === '1' ? 'primary' : 'default'} onClick={() => setCritical(critical === '1' ? '' : '1')} />}
       </Filters>
       {((list.isPending && !!scope.businessId) || scope.list.isPending) && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />
@@ -426,7 +426,7 @@ export function StockProductsPage() {
               </Grid>
             </Grid>
           )}
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-urun-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {rows.length} ürün{data.truncated ? ' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.' : ''}
             </Typography>
@@ -457,7 +457,7 @@ export function StockProductsPage() {
             )
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Ürün kartları">
+              <Table data-tour="stok-urun-tablo" size="small" aria-label="Ürün kartları">
                 <TableHead>
                   <TableRow>
                     <SortCell id="code" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>

@@ -268,11 +268,11 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         subtitle={copy.subtitle}
         action={
           <Stack direction="row" spacing={1}>
-            <Button variant="outlined" component={RouterLink} to={vatReportPath(role)}>
+            <Button data-tour="muh-cari-kdv" variant="outlined" component={RouterLink} to={vatReportPath(role)}>
               KDV raporu
             </Button>
             {data?.canCreate && scope.businessId && (
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+              <Button data-tour="muh-cari-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
                 {copy.add}
               </Button>
             )}
@@ -292,7 +292,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
             ))}
           </TextField>
         )}
-        <TextField select size="small" label="Bakiye" value={balance} onChange={(e) => setBalance(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField data-tour="muh-cari-bakiye" select size="small" label="Bakiye" value={balance} onChange={(e) => setBalance(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Hepsi</MenuItem>
           <MenuItem value="OPEN">Bakiyesi olanlar</MenuItem>
           <MenuItem value="OVERDUE">Vadesi geçenler</MenuItem>
@@ -319,7 +319,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
               Bakiyeler yalnızca yetki alanınızdaki şubelerin belgelerinden hesaplanır.
             </Alert>
           )}
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="muh-cari-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               Bakiye yalnızca onaylı belgelerden hesaplanır.{data.truncated ? ' Liste çok uzun: ilk kayıtlar gösteriliyor.' : ''}
             </Typography>
@@ -341,7 +341,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
             />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label={copy.title}>
+              <Table data-tour="muh-cari-tablo" size="small" aria-label={copy.title}>
                 <TableHead>
                   <TableRow>
                     <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>

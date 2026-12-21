@@ -32,7 +32,7 @@ export function StockOverviewPage() {
         subtitle="Depolardaki ürünlerin değeri, kritik seviyedekiler, zayi ve son hareketler."
         action={
           data && (data.can.entry || data.can.waste) ? (
-            <Stack direction="row" spacing={1}>
+            <Stack data-tour="stok-genel-islemler" direction="row" spacing={1}>
               {data.can.waste && (
                 <Button variant="outlined" component={RouterLink} to={STOCK_PATHS.wastes}>
                   Zayi kaydet
@@ -90,7 +90,7 @@ export function StockOverviewPage() {
 
       {data && data.productCount > 0 && (
         <>
-          <Grid container spacing={2} sx={{ mb: 2 }}>
+          <Grid data-tour="stok-genel-ozet" container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label="Stok değeri" value={fmtMoney(data.stockValue)} note={data.unpricedCount > 0 ? `${data.unpricedCount} ürünün alış fiyatı yok` : 'Son alış fiyatıyla'} />
             </Grid>
@@ -112,7 +112,7 @@ export function StockOverviewPage() {
           </Grid>
 
           <Grid container spacing={2}>
-            <Grid size={{ xs: 12, md: 6 }}>
+            <Grid data-tour="stok-genel-kritik" size={{ xs: 12, md: 6 }}>
               <SectionCard
                 title="Kritik seviyedeki ürünler"
                 action={
@@ -183,7 +183,7 @@ export function StockOverviewPage() {
               </SectionCard>
             </Grid>
 
-            <Grid size={{ xs: 12, md: data.branches.length > 1 ? 7 : 12 }}>
+            <Grid data-tour="stok-genel-hareketler" size={{ xs: 12, md: data.branches.length > 1 ? 7 : 12 }}>
               <SectionCard
                 title="Son hareketler"
                 action={

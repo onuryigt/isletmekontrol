@@ -125,7 +125,7 @@ export function AuditTrailPage() {
       />
       <ErrorAlert error={exportFile.error} />
       <ErrorAlert error={facets.error} />
-      <Card sx={{ p: 2, mb: 2 }}>
+      <Card sx={{ p: 2, mb: 2 }} data-tour="c-islem-gecmisi-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
           <TextField select size="small" label="Kişi" value={filters.actorUserId ?? ''} onChange={(e) => setFilter('actorUserId', e.target.value)} sx={{ minWidth: 180 }}>
             <MenuItem value="">Herkes</MenuItem>

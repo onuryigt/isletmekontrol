@@ -73,7 +73,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
     {q.data?.design && <DisplayDesigner businessId={businessId} name={menu.data?.business?.name ?? 'İşletme'}
       saved={q.data.design} hasLogo={q.data.hasLogo} logoUpdatedAt={q.data.logoUpdatedAt} onDirty={setDesignDirty}
       slides={current} pending={pending ? { id: 'preview', title, durationSec, ...pending } : undefined} />}
-    <Section title="Satış terminaline bağla">
+    <Section tour="pos-musteri-bagla" title="Satış terminaline bağla">
       {!displays?.length && <Alert severity="info">Terminaller sayfasında müşteri ekranı rolü verin. Eşleme kodunu arka ekranda girin ve burada kaynak kasayı seçin.</Alert>}
       {displays?.map(d => <Row key={d.terminalId}><strong>{d.name}</strong>
         <Pick label="Kaynak kasa" empty="Bağlı değil" value={d.sourceTerminalId} options={Object.fromEntries(q.data!.sources.filter(t => t.branchId === branchId).map(t => [t.terminalId, t.name]))}
@@ -81,7 +81,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
         Son bağlantı {date(d.lastSeenAt)}
       </Row>)}
     </Section>
-    <Section title="Yeni slayt">
+    <Section tour="pos-musteri-yeni-slayt" title="Yeni slayt">
       <Box component="fieldset" disabled={save.busy} sx={{ m: 0, p: 0, border: 0, minWidth: 0, display: 'grid', gap: 2 }}>
         <Row>
           <TextField label="Başlık" size="small" slotProps={{ htmlInput: { maxLength: 80 } }} value={title} onChange={e => name(e.target.value)} />
@@ -111,7 +111,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
         </Row>
       </Box>
     </Section>
-    <Section title="İşletme slaytları">
+    <Section tour="pos-musteri-slaytlar" title="İşletme slaytları">
       <Check label="Arşivi göster" value={archive} onChange={setArchive} />
       {order.live}
       {!order.ordered.length && 'Henüz slayt yok.'}

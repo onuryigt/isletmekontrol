@@ -97,7 +97,7 @@ export function ApiAccessPage() {
         title="API ve dış bağlantılar"
         subtitle="Muhasebe, raporlama ya da kendi yazılımlarınızın verilerinize erişmesi için anahtarlar. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada."
       />
-      <Tabs value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label="API bölümleri">
+      <Tabs data-tour="c-api-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label="API bölümleri">
         {TABS.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}
@@ -146,7 +146,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
             </Grid>
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-            <Button variant="contained" onClick={() => setCreating(true)}>
+            <Button data-tour="c-api-anahtar-olustur" variant="contained" onClick={() => setCreating(true)}>
               + Anahtar oluştur
             </Button>
             <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onArchived(e.target.checked)} />} label="Arşivlenenleri göster" />
@@ -167,7 +167,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
             />
           ) : (
             <TableContainer>
-              <Table size="small" aria-label="API anahtarları">
+              <Table data-tour="c-api-anahtarlar" size="small" aria-label="API anahtarları">
                 <TableHead>
                   <TableRow>
                     <TableCell>Ad</TableCell>

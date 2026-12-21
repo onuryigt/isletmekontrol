@@ -333,7 +333,7 @@ export function VatReportsPage() {
   return (
     <>
       <PageHeader title="KDV raporları" subtitle="Tedarikçi ve müşteri KDV raporları ile fatura kalemlerinde kullanılan ürün KDV grupları." />
-      <Tabs
+      <Tabs data-tour="muh-kdv-sekmeler"
         value={tab}
         onChange={(_, v: string) => {
           const next = new URLSearchParams(params);

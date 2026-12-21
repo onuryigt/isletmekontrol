@@ -88,7 +88,7 @@ export function ShiftTemplatesPage() {
         action={
           branchId ? (
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-              <Button variant="outlined" onClick={() => setFromHistory(true)}>
+              <Button data-tour="c-sablon-gecmis" variant="outlined" onClick={() => setFromHistory(true)}>
                 Geçmişten üret
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
@@ -114,7 +114,7 @@ export function ShiftTemplatesPage() {
           text='Örneğin "Normal hafta" ve "Yoğun hafta" diye iki şablon kurabilirsiniz. Planladığınız bir haftayı da Vardiya planı sayfasından şablon olarak kaydedebilirsiniz.'
         />
       ) : (
-        <Stack spacing={2}>
+        <Stack spacing={2} data-tour="c-sablon-liste">
           <TemplateTiles templates={templates.data!} />
           {templates.data!.map((t) => (
             <Card key={t.id} component="section" aria-label={`${t.name} şablonu`}>

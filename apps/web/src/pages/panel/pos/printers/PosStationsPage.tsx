@@ -19,7 +19,7 @@ function Stations({ businessId, branchId }: BranchProps) {
   const problem = stationProblem(draft);
   const reset = () => { setId(''); set(blank); };
   return <>
-    <Section title="Hazır istasyonlar">
+    <Section tour="pos-istasyon-hazir" title="Hazır istasyonlar">
       <Row>{Object.entries({ CAFE: 'Kafe', RESTAURANT: 'Restoran', BAR: 'Bar' }).map(([preset, name]) => <Button key={preset} onClick={() => save.run(a => a.post('/pos/stations/seed-defaults', { businessId, preset }))}>{name} setini kur</Button>)}</Row>
       <ErrorAlert error={stations.error} />
       {stations.data?.stations.map(s => <Row key={s.id}>
@@ -28,7 +28,7 @@ function Stations({ businessId, branchId }: BranchProps) {
         <Button onClick={() => save.run(a => a.post('/pos/stations/' + s.id + (s.archived ? '/restore' : '/archive')))}>{s.archived ? 'Geri al' : 'Arşivle'}</Button>
       </Row>)}
     </Section>
-    <Section title={id ? 'İstasyonu düzenle' : 'Yeni mutfak istasyonu'}>
+    <Section tour="pos-istasyon-yeni" title={id ? 'İstasyonu düzenle' : 'Yeni mutfak istasyonu'}>
       <Row>
         <TextField size="small" label="İstasyon adı" value={draft.name} onChange={e => set({ ...draft, name: e.target.value })} />
         <Pick label="Tür" value={draft.kind} options={kinds} onChange={kind => set({ ...draft, kind })} />
@@ -67,7 +67,7 @@ function Routing({ businessId, branchId, stations }: BranchProps & { stations: S
   const missingStations = current.stationIds.filter(id => !stations.some(s => s.id === id));
   const suggestion = !item && suggestions.data?.categories.find(c => c.menuCategoryId === id);
   const save = useSave();
-  return <Section title="Ürün ve kategori yönlendirmesi">
+  return <Section tour="pos-istasyon-yonlendirme" title="Ürün ve kategori yönlendirmesi">
     <ErrorAlert error={menu.error || printers.error || routes.error || suggestions.error} />
     <Row>
       <Pick label="Kaynak" options={{ item: 'Ürün', category: 'Kategori' }} value={item ? 'item' : 'category'} onChange={v => { setItem(v === 'item'); select(''); setDraft(undefined); }} />

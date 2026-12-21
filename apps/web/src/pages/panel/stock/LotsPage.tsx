@@ -193,7 +193,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
         </Box>
       )}
       <Filters>
-        <TextField select size="small" label="Durum" value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
+        <TextField data-tour="stok-parti-durum" select size="small" label="Durum" value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
           {LOT_STATE_OPTIONS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
               {o.label}
@@ -201,7 +201,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           ))}
         </TextField>
         <WarehouseSelect warehouses={scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId)} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Yaklaşan sayılır" value={soonDays} onChange={(e) => setSoonDays(Number(e.target.value))} sx={{ minWidth: 150 }}>
+        <TextField data-tour="stok-parti-yaklasan" select size="small" label="Yaklaşan sayılır" value={soonDays} onChange={(e) => setSoonDays(Number(e.target.value))} sx={{ minWidth: 150 }}>
           {[3, 7, 14, 30].map((n) => (
             <MenuItem key={n} value={n}>
               {n} gün kala
@@ -231,7 +231,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
         />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Partiler">
+          <Table data-tour="stok-parti-tablo" size="small" aria-label="Partiler">
             <TableHead>
               <TableRow>
                 <TableCell>Parti</TableCell>
@@ -603,7 +603,7 @@ export default function LotsPage() {
         <BusinessSelect scope={scope} />
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} />
       </Filters>
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
+      <Tabs data-tour="stok-parti-sekmeler" value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
         <Tab value="partiler" label="Partiler" />
         <Tab value="geri-cagirma" label={recalls.data?.openCount ? `Geri çağırmalar (${recalls.data.openCount})` : 'Geri çağırmalar'} />
       </Tabs>

@@ -106,7 +106,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
 
   return (
     <Box>
-      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır aralıklar">
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır aralıklar" data-tour="c-fazla-mesai-donem">
         {OVERTIME_PRESETS.map((p) => (
           <Chip
             key={p.value}
@@ -143,14 +143,14 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
           </Button>
         )}
         {canManage && (
-          <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+          <Button data-tour="c-fazla-mesai-ekle" size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
             Fazla mesai ekle
           </Button>
         )}
       </Stack>
       <ErrorAlert error={list.error} />
       {s && !pendingOnly && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-fazla-mesai-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="Onay bekleyen" value={s.pending.count} note={s.pending.count ? minutesLabel(s.pending.minutes) : 'Bekleyen yok'} trend={s.pending.count ? 'bad' : 'good'} />
           </Grid>

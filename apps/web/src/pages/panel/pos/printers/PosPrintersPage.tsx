@@ -35,7 +35,7 @@ function Printers({ branchId, businessId }: BranchProps) {
   const problem = deviceProblem(draft);
   const endpoint = '/pos/printers/';
   return <>
-    <Section title={id ? 'Cihazı düzenle' : 'Yeni cihaz'}>
+    <Section tour="pos-yazici-yeni" title={id ? 'Cihazı düzenle' : 'Yeni cihaz'}>
       <Row>
         <TextField required size="small" label="Cihaz adı" onBlur={() => touch(true)} error={touched && !draft.name.trim()} helperText={touched && !draft.name.trim() ? "Cihaz adı zorunludur." : undefined} value={draft.name} onChange={e => set({ ...draft, name: e.target.value })} />
         <Pick label="Tür" value={draft.kind} options={{ PRINTER: 'Yazıcı', KDS: 'Mutfak ekranı' }} onChange={kind => set({ ...draft, kind, isDefault: false })} />
@@ -76,7 +76,7 @@ function Printers({ branchId, businessId }: BranchProps) {
     </Section>
     {save.feedback}
     <TerminalPrinters branchId={branchId} printers={list} />
-    <Section title="Cihazlar">
+    <Section tour="pos-yazici-liste" title="Cihazlar">
       <Row><Check label="Arşivi göster" value={archive} onChange={setArchive} />
         {Object.entries({ name: 'Ad', kind: 'Tür', connection: 'Bağlantı' }).map(([k, v]) => <Button key={k} onClick={() => setSort(sort === k ? '-' + k : k)}>{v} {key === k ? sort === k ? '↑' : '↓' : ''}</Button>)}
         <Button onClick={() => { setSort(''); setArchive(false); }}>Elle sırala</Button>
@@ -133,7 +133,7 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
   const effective = current ?? bills.find(p => p.isDefault);
   const bridge = effective?.bridgeTerminalId || t?.printBridgeId;
   const options = names(terminals);
-  return <Section title="Terminale göre baskı">
+  return <Section tour="pos-yazici-terminal" title="Terminale göre baskı">
     <ErrorAlert error={q.error} />{save.feedback}
     {!t && q.data && 'Bu şubede etkin terminal yok.'}
     {t && <>

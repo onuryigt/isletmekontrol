@@ -115,14 +115,14 @@ export function PosHubPage() {
         subtitle="Kasanızı değiştirmeden satışları buraya alın. Bağlantıların durumu, kasadaki adların bizdeki karşılığı ve gün sonu raporlarıyla karşılaştırma burada."
         action={
           pullAdapters.length > 0 && (
-            <Button variant="contained" onClick={() => setConnecting(true)} disabled={!businesses.data?.length}>
+            <Button data-tour="c-kasa-merkezi-bagla" variant="contained" onClick={() => setConnecting(true)} disabled={!businesses.data?.length}>
               Kasa bağla
             </Button>
           )
         }
       />
       <ErrorAlert error={overview.error} />
-      <Tabs value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'kaynaklar' ? null : v })} sx={{ mb: 3 }} aria-label="Kasa bağlantı merkezi bölümleri">
+      <Tabs data-tour="c-kasa-merkezi-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'kaynaklar' ? null : v })} sx={{ mb: 3 }} aria-label="Kasa bağlantı merkezi bölümleri">
         {TABS.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}

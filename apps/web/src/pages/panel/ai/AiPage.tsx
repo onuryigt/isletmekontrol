@@ -36,7 +36,7 @@ export function AiPage() {
   return (
     <Box>
       <PageHeader title="Yapay zekâ" subtitle="Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz." />
-      <Tabs value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
+      <Tabs data-tour="c-yz-bolumler" value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
         {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}
@@ -44,7 +44,7 @@ export function AiPage() {
       {tab === 'asistan' && <AiPackage />}
       {tab === 'asistan' && (
         <SectionCard>
-          <Box sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
+          <Box data-tour="c-yz-asistan" sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
             <AssistantPanel />
           </Box>
         </SectionCard>

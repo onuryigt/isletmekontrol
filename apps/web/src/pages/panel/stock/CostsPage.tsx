@@ -203,7 +203,7 @@ export function StockCostsPage() {
         subtitle="Reçetedeki malzemelerin son alış fiyatıyla ürün başına maliyet, opsiyonlarla maliyet aralığı, brüt kâr ve marj."
         action={
           data?.canManage && (
-            <Button variant="outlined" onClick={() => setRecalc(true)}>
+            <Button data-tour="stok-maliyet-hesapla" variant="outlined" onClick={() => setRecalc(true)}>
               Yeniden hesapla
             </Button>
           )
@@ -211,7 +211,7 @@ export function StockCostsPage() {
       />
       <Filters>
         <BusinessSelect scope={scope} />
-        <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField data-tour="stok-maliyet-tur" select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">Hepsi</MenuItem>
           <MenuItem value="MENU">Menü ürünleri</MenuItem>
           <MenuItem value="SEMI">Yarı mamuller</MenuItem>
@@ -242,14 +242,14 @@ export function StockCostsPage() {
               <StatTile label="Eksik fiyatlı" value={data.total.incomplete} note="Alış fiyatı olmayan malzeme" />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-maliyet-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/stock/costs/export${stockQs(filter)}`} name="birim-maliyetler" disabled={rows.length === 0} />
           </Stack>
           {rows.length === 0 ? (
             <EmptyState title="Maliyeti hesaplanacak reçete yok" text="Reçeteler ekranından ürünlere reçete yazınca maliyetleri burada görünür." />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Birim maliyetler">
+              <Table data-tour="stok-maliyet-tablo" size="small" aria-label="Birim maliyetler">
                 <TableHead>
                   <TableRow>
                     <SortCell id="name" sort={sort} onSort={onSort}>

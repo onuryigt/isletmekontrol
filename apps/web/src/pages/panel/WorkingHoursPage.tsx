@@ -151,7 +151,7 @@ export function WorkingHoursPage() {
         title="Çalışma saatleri"
         subtitle="Planlanan vardiya ile gerçekleşen çalışmanın kişi bazında karşılaştırması."
         action={
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} data-tour="c-calisma-indir">
             <Button variant="outlined" startIcon={<DownloadIcon />} disabled={downloading || !rows.length} onClick={() => download('xlsx')}>
               Excel indir
             </Button>
@@ -161,7 +161,7 @@ export function WorkingHoursPage() {
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
+      <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap data-tour="c-calisma-donem">
         {HOURS_PRESETS.map((p) => (
           <Chip
             key={p.value}
@@ -177,7 +177,7 @@ export function WorkingHoursPage() {
           />
         ))}
       </Stack>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap data-tour="c-calisma-suzgec">
         <TextField type="date" label="Başlangıç" value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField
           type="date"

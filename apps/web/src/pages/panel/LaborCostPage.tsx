@@ -343,7 +343,7 @@ export function LaborCostPage() {
         title="Personel maliyeti"
         subtitle="Giriş-çıkış kayıtlarından ve girilen ücretlerden haftalık ya da aylık maliyet, şube ve kişi kırılımı."
         action={
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} data-tour="c-maliyet-indir">
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void download('branch')} disabled={!r || downloading}>
               Şubelere göre CSV
             </Button>
@@ -353,7 +353,7 @@ export function LaborCostPage() {
           </Stack>
         }
       />
-      <Card sx={{ p: 2, mb: 2 }}>
+      <Card sx={{ p: 2, mb: 2 }} data-tour="c-maliyet-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
           <ToggleButtonGroup
             exclusive

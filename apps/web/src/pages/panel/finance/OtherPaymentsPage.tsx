@@ -160,7 +160,7 @@ export function OtherPaymentsPage() {
         subtitle="Gider sayılmayan para hareketleri. Onaylananlar tahmini kâr görünümüne yansır."
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            <Button data-tour="muh-diger-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
               Kayıt ekle
             </Button>
           )
@@ -172,7 +172,7 @@ export function OtherPaymentsPage() {
           <MenuItem value="PAYMENT">Ödeme</MenuItem>
           <MenuItem value="COLLECTION">Tahsilat</MenuItem>
         </TextField>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField data-tour="muh-diger-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">Bütün durumlar</MenuItem>
           <MenuItem value="PENDING">Onay bekliyor</MenuItem>
           <MenuItem value="APPROVED">Onaylandı</MenuItem>
@@ -200,14 +200,14 @@ export function OtherPaymentsPage() {
               <StatTile label="Onay bekleyen" value={fmtMoney(data.totals.pending)} note={`${data.totals.pendingCount} kayıt`} trend={data.totals.pendingCount ? 'bad' : 'neutral'} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack data-tour="muh-diger-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/finance/other-payments/export${financeQs(filter)}`} name="diger-odemeler" disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState title="Bu aralıkta kayıt yok" text="Gider dışındaki ödeme ve tahsilatları buraya ekleyin." />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Diğer ödemeler ve tahsilatlar">
+              <Table data-tour="muh-diger-tablo" size="small" aria-label="Diğer ödemeler ve tahsilatlar">
                 <TableHead>
                   <TableRow>
                     <TableCell>Gün</TableCell>

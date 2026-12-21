@@ -137,14 +137,14 @@ export function BillingPage() {
         </Alert>
       )}
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 5 }}>
+        <Grid size={{ xs: 12, md: 5 }} data-tour="c-abonelik-durum">
           <StatusCard o={o} />
         </Grid>
-        <Grid size={{ xs: 12, md: 7 }}>{paid ? <ManageCard o={o} /> : <SubscribeCard key={o.account.id} o={o} />}</Grid>
-        <Grid size={12}>
+        <Grid size={{ xs: 12, md: 7 }} data-tour="c-abonelik-plan">{paid ? <ManageCard o={o} /> : <SubscribeCard key={o.account.id} o={o} />}</Grid>
+        <Grid size={12} data-tour="c-abonelik-fatura">
           <ProfileCard profile={o.profile} />
         </Grid>
-        <Grid size={12}>
+        <Grid size={12} data-tour="c-abonelik-odemeler">
           <PaymentsCard payments={o.payments} />
         </Grid>
       </Grid>

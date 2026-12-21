@@ -167,13 +167,13 @@ export function PosPaymentMethodsPage() {
         <NoUnits />
       ) : (
         <>
-          <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
+          <Stack data-tour="pos-odeme-arac" direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
             <Button aria-pressed={byName} onClick={() => setByName(!byName)}>{byName ? 'Kasa sırasına dön' : 'Ada göre sırala'}</Button>
             <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>
           <ErrorAlert error={methods.error ?? archive.error ?? reorder.error ?? install.error} />
-          {methods.data && view === 'active' && <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ mb: 1 }}>
+          {methods.data && view === 'active' && <Stack data-tour="pos-odeme-hazir" direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ mb: 1 }}>
             <Typography variant="body2">Hazır yöntemler</Typography>
             {Object.entries({ Multinet: 'MULTINET', Sodexo: 'PLUXEE', Ödenmez: null }).map(([name, provider]) => {
               const existing = all.find(m => m.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));

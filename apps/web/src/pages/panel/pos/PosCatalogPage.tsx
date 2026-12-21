@@ -267,7 +267,7 @@ export function PosCatalogPage() {
                   Kataloğu işletme düzeyinde yetkili kişiler düzenler. Siz yönettiğiniz şubelerin fiyatlarını ve satışa açık olup olmadığını değiştirebilirsiniz.
                 </Alert>
               )}
-              <Tabs value={view} onChange={(_, v: View) => setView(v)} aria-label="Katalog görünümü" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Tabs data-tour="menu-katalog-sekmeler" value={view} onChange={(_, v: View) => setView(v)} aria-label="Katalog görünümü" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {views.map((v) => (
                   <Tab key={v.value} value={v.value} label={v.label} id={`pos-cat-tab-${v.value}`} aria-controls={`pos-cat-panel-${v.value}`} />
                 ))}
@@ -317,7 +317,7 @@ export function PosCatalogPage() {
                     </Grid>
                   </Grid>
                   <Grid container spacing={2}>
-                    <Grid size={{ xs: 12, lg: 4 }}>
+                    <Grid size={{ xs: 12, lg: 4 }} data-tour="menu-katalog-kategoriler">
                       <CategoriesCard
                         menu={data}
                         canEdit={canEdit}
@@ -359,6 +359,7 @@ export function PosCatalogPage() {
                         )}
                         <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} alignItems="center" flexWrap="wrap" useFlexGap>
                           <TextField
+                            data-tour="menu-katalog-ara"
                             size="small"
                             label="Ara"
                             placeholder="Ürün, kod, barkod ya da kategori"

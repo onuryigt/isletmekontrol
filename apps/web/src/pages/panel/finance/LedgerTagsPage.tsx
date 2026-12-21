@@ -96,7 +96,7 @@ export function LedgerTagsPage() {
         action={
           data?.canManage &&
           scope.businessId && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            <Button data-tour="muh-etiket-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
               Etiket ekle
             </Button>
           )
@@ -105,7 +105,7 @@ export function LedgerTagsPage() {
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
         <TextField size="small" label="Ara" placeholder="Etiket adı" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 40 } }} />
-        <TextField select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value as TagDirectionFilter)} sx={{ minWidth: 150 }}>
+        <TextField data-tour="muh-etiket-yon" select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value as TagDirectionFilter)} sx={{ minWidth: 150 }}>
           <MenuItem value="">Bütün yönler</MenuItem>
           <MenuItem value="EXPENSE">Gider</MenuItem>
           <MenuItem value="INCOME">Gelir</MenuItem>
@@ -148,7 +148,7 @@ export function LedgerTagsPage() {
           />
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Etiketler">
+            <Table data-tour="muh-etiket-tablo" size="small" aria-label="Etiketler">
               <TableHead>
                 <TableRow>
                   <TableCell>Etiket</TableCell>

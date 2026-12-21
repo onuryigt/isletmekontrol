@@ -513,7 +513,7 @@ export function StockTransfersPage() {
         subtitle="Depolar, şubeler ve işletmeler arasında ürün gönderin; çıkış ve giriş tek belgede izlenir."
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+            <Button data-tour="stok-transfer-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
               Transfer yap
             </Button>
           )
@@ -522,12 +522,12 @@ export function StockTransfersPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 130 }}>
+        <TextField data-tour="stok-transfer-yon" select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 130 }}>
           <MenuItem value="">Hepsi</MenuItem>
           <MenuItem value="OUT">Giden</MenuItem>
           <MenuItem value="IN">Gelen</MenuItem>
         </TextField>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
+        <TextField data-tour="stok-transfer-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
           <MenuItem value="">Hepsi</MenuItem>
           {(Object.keys(TRANSFER_STATUS_LABEL) as TransferStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
@@ -559,7 +559,7 @@ export function StockTransfersPage() {
               <StatTile label="Tutar (KDV hariç)" value={fmtMoney(data.total.amount)} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-transfer-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/stock/transfers/export${stockQs(filter)}`} name="transferler" disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (
@@ -610,7 +610,7 @@ export function StockTransfersPage() {
             </TableContainer>
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Transferler">
+              <Table data-tour="stok-transfer-tablo" size="small" aria-label="Transferler">
                 <TableHead>
                   <TableRow>
                     <TableCell>Gün</TableCell>

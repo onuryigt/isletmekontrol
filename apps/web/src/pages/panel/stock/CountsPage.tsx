@@ -145,12 +145,12 @@ export function StockCountsPage() {
         action={
           <Stack direction="row" spacing={1}>
             {scope.branchId && (
-              <Button component={RouterLink} to={`${STOCK2_PATHS.countCheck}?sube=${scope.branchId}`}>
+              <Button data-tour="stok-sayim-kontrol" component={RouterLink} to={`${STOCK2_PATHS.countCheck}?sube=${scope.branchId}`}>
                 Sayım kontrolü
               </Button>
             )}
             {data?.canCreate && (
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+              <Button data-tour="stok-sayim-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
                 Sayım başlat
               </Button>
             )}
@@ -160,7 +160,7 @@ export function StockCountsPage() {
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
         <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField data-tour="stok-sayim-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">Hepsi</MenuItem>
           {(Object.keys(COUNT_STATUS_LABEL) as CountStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
@@ -194,7 +194,7 @@ export function StockCountsPage() {
               <StatTile label="Onaylı fark tutarı" value={fmtMoney(data.total.diffAmount)} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-sayim-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/stock/counts/export${stockQs(filter)}`} name="sayimlar" disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (

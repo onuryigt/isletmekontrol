@@ -222,7 +222,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
     }))}>
       <h2>QR ve mobil menü</h2>
       <small>Ürünler satış kataloğundan güncel okunur. Masadan siparişlerde varsayılan olarak garson onayı gerekir. Kiosk siparişleri doğrudan mutfağa gider. Yazdırma ayarlarında hızlı satışta mutfağa gönderimi açın.</small>
-      <div className="grid">
+      <div className="grid" data-tour="c-qr-secenekler">
         <Check name="published" label="Yayında" value={q.published} /><Check name="orders" label="Masadan sipariş" value={q.orders} />
         <Check name="direct" label="Masadan doğrudan mutfağa gönder" value={!!q.direct} />
         <Check name="kiosk" label="Kiosk siparişlerini aç" value={!!q.kiosk} />
@@ -278,7 +278,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
         info(added.length + ' ürün eklendi. Önceki etiketler ve görünürlük korundu.');
       }}>Satış kataloğundan içe aktar</button>
       {notice && <small role="status">{notice}</small>}
-      <details><summary>Ürün sırası, görünürlük ve alerjenler</summary>
+      <details data-tour="c-qr-urunler"><summary>Ürün sırası, görünürlük ve alerjenler</summary>
         {p.items.map((item, i) => {
           const r = products.find(x => x.itemId === item.id) ?? { itemId: item.id, hidden: false, rank: i, description: '', allergens: '', calories: undefined };
           return <div className="rule" key={item.id}><h3>{item.name}</h3><div className="grid">
@@ -291,9 +291,9 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
           </div></div>;
         })}
       </details>
-      <button className="go" disabled={busy}>Menüyü kaydet</button>
+      <button className="go" disabled={busy} data-tour="c-qr-kaydet">Menüyü kaydet</button>
     </form>
-    <section className="card stack"><div className="row spread"><h2>Kalıcı masa kodları</h2><button onClick={() => download()}>Toplu QR PDF indir</button></div>
+    <section className="card stack" data-tour="c-qr-masa-kodlari"><div className="row spread"><h2>Kalıcı masa kodları</h2><button onClick={() => download()}>Toplu QR PDF indir</button></div>
       <div className="row">{p.links.map(l => <div key={l.url} className="row"><a className="link" target="_blank" rel="noreferrer" href={l.url}>{l.name} ↗</a>
         <button onClick={() => download(l.id ?? 'branch')}>{l.name} QR indir</button></div>)}</div>
     </section>

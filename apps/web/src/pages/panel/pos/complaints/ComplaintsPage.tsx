@@ -37,15 +37,15 @@ function Complaints({ branchId }: BranchProps) {
   const list = useRead<List>('complaints/' + branchId + '?tab=' + tab + '&q=' + encodeURIComponent(query.trim()));
   return <>
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
-      <TextField size="small" type="search" label="Numara ya da özetle ara" value={query} onChange={e => setQuery(e.target.value)} sx={{ minWidth: 220, flex: 1 }} />
-      <Button variant="contained" onClick={() => create(true)}>Şikâyet kaydet</Button>
+      <TextField data-tour="c-sikayet-ara" size="small" type="search" label="Numara ya da özetle ara" value={query} onChange={e => setQuery(e.target.value)} sx={{ minWidth: 220, flex: 1 }} />
+      <Button data-tour="c-sikayet-kaydet" variant="contained" onClick={() => create(true)}>Şikâyet kaydet</Button>
     </Stack>
-    <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Şikâyet durumları">
+    <Tabs data-tour="c-sikayet-durum" value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Şikâyet durumları">
       {tabs.map(([key, label]) => <Tab key={key} value={key} label={`${label}${list.data ? ' · ' + (list.data.counts[key] ?? 0) : ''}`} />)}
     </Tabs>
     <ErrorAlert error={list.error} />
     {list.isPending ? <Loading /> : <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: selected ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
-      <Stack spacing={1} component="ul" aria-label="Şikâyet listesi" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      <Stack data-tour="c-sikayet-liste" spacing={1} component="ul" aria-label="Şikâyet listesi" sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {!list.data?.items.length && <Alert severity="info">{query || tab !== 'ALL' ? 'Bu süzgece uyan şikâyet yok.' : 'Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.'}</Alert>}
         {list.data?.items.map(r => <Card component="li" key={r.id} variant="outlined" sx={{ borderColor: selected === r.id ? 'primary.main' : undefined }}>
           <CardContent sx={{ cursor: 'pointer', '&:last-child': { pb: 2 } }} onClick={() => select(r.id)}>

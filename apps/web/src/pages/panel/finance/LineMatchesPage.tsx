@@ -197,7 +197,7 @@ export function LineMatchesPage() {
         subtitle="Tedarikçinin faturasındaki satırı stok kartına bağlayın. Eşleşme fatura formunda ve gelen e-Faturada kendiliğinden uygulanır; onaylanan faturalardan satır adıyla öğrenilir."
         action={
           canEdit && businessId ? (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing(emptyDraft)}>
+            <Button data-tour="muh-eslesme-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing(emptyDraft)}>
               Eşleşme ekle
             </Button>
           ) : undefined
@@ -217,7 +217,7 @@ export function LineMatchesPage() {
           Gelen e-Faturalar
         </Button>
       </Stack>
-      <Tabs value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label="Görünüm">
+      <Tabs data-tour="muh-eslesme-sekmeler" value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label="Görünüm">
         <Tab value="rules" label="Eşleşmeler" />
         <Tab value="unmatched" label={unmatched.data ? `Yalnızca eşlenmemiş (${unmatched.data.total})` : 'Yalnızca eşlenmemiş'} />
       </Tabs>
@@ -233,7 +233,7 @@ export function LineMatchesPage() {
           />
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Eşleşmeler">
+            <Table data-tour="muh-eslesme-tablo" size="small" aria-label="Eşleşmeler">
               <TableHead>
                 <TableRow>
                   <TableCell>Fatura satırı</TableCell>

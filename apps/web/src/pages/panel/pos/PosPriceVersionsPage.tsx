@@ -55,7 +55,7 @@ export function PosPriceVersionsPage() {
         action={
           businessId && (
             <Stack direction="row" spacing={1}>
-              <IconButton aria-label="Fiyat versiyonu ayarları" onClick={() => setDrawer(true)} sx={{ border: `1px solid ${ds.line}` }}>
+              <IconButton data-tour="menu-fiyat-ayar" aria-label="Fiyat versiyonu ayarları" onClick={() => setDrawer(true)} sx={{ border: `1px solid ${ds.line}` }}>
                 <SettingsOutlinedIcon />
               </IconButton>
               <Button variant="contained" onClick={openDraft} disabled={open.isPending || !data}>
@@ -77,7 +77,7 @@ export function PosPriceVersionsPage() {
               Fiyat versiyonu kapalı: panelde girilen fiyatlar kaydedildiği anda geçer. Açarsanız fiyatlar önce taslakta toplanır.
             </Alert>
           )}
-          <Stack direction="row" spacing={1} sx={{ mb: 2, overflowX: 'auto', pb: 0.5 }} role="group" aria-label="Durum süzgeci">
+          <Stack direction="row" spacing={1} sx={{ mb: 2, overflowX: 'auto', pb: 0.5 }} role="group" aria-label="Durum süzgeci" data-tour="menu-fiyat-durum">
             <Chip label="Tümü" color={status === '' ? 'primary' : 'default'} variant={status === '' ? 'filled' : 'outlined'} onClick={() => setStatus('')} aria-pressed={status === ''} />
             {VERSION_STATUSES.map((s) => (
               <Chip key={s} label={VERSION_STATUS_LABEL[s]} color={status === s ? 'primary' : 'default'} variant={status === s ? 'filled' : 'outlined'} onClick={() => setStatus(s)} aria-pressed={status === s} />

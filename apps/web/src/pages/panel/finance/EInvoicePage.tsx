@@ -545,7 +545,7 @@ export function EInvoicePage() {
         title="e-Belge"
         subtitle="Gelen e-Faturalar ve entegratör ayarları. Aktarılan fatura taslak açılır; stoğa, maliyete ve bakiyeye onaylanınca işler."
         action={
-          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+          <Stack data-tour="muh-ebelge-islemler" direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {matchesOk && (
               <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.matches}>
                 Satır eşleşmeleri
@@ -616,7 +616,7 @@ export function EInvoicePage() {
         </Grid>
       )}
 
-      <Tabs value={status} onChange={(_, v: string) => setParam('durum', v === 'NEW' ? '' : v)} variant="scrollable" sx={{ mb: 2 }} aria-label="e-Fatura durumu">
+      <Tabs data-tour="muh-ebelge-sekmeler" value={status} onChange={(_, v: string) => setParam('durum', v === 'NEW' ? '' : v)} variant="scrollable" sx={{ mb: 2 }} aria-label="e-Fatura durumu">
         {tabs.map((t) => (
           <Tab key={t.value} value={t.value} label={t.count ? `${t.label} (${t.count})` : t.label} />
         ))}
@@ -643,7 +643,7 @@ export function EInvoicePage() {
           />
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Gelen e-Faturalar">
+            <Table data-tour="muh-ebelge-tablo" size="small" aria-label="Gelen e-Faturalar">
               <TableHead>
                 <TableRow>
                   <TableCell>Tarih</TableCell>
@@ -690,7 +690,7 @@ export function EInvoicePage() {
         ))}
 
       {s?.canManage && (
-        <Box sx={{ mt: 3 }}>
+        <Box data-tour="muh-ebelge-ayarlar" sx={{ mt: 3 }}>
           <SettingsSection settings={s} />
         </Box>
       )}

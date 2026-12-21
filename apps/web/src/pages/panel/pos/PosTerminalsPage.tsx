@@ -94,7 +94,7 @@ export function PosTerminalsPage() {
         action={
           branch && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Button variant="outlined" onClick={() => readTerminalToken() ? setPairConflict('existing') : setCreating('here')}>
+              <Button data-tour="pos-terminal-bu-cihaz" variant="outlined" onClick={() => readTerminalToken() ? setPairConflict('existing') : setCreating('here')}>
                 Bu cihazı terminal yap
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating('code')}>
@@ -181,7 +181,7 @@ export function PosTerminalsPage() {
           <Box sx={{ mt: 3 }}>
             <HubSelectCard branchId={branch.id} branchName={branch.name} />
           </Box>
-          <Box sx={{ mt: 3 }}>
+          <Box data-tour="pos-terminal-pinler" sx={{ mt: 3 }}>
             <StaffPins branchId={branch.id} branchName={branch.name} narrow={narrow} />
           </Box>
         </>

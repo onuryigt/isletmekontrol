@@ -205,7 +205,7 @@ export function BranchesPage() {
       <ErrorAlert error={branches.error} />
       {rows.length > 0 && <BranchTiles rows={rows} businesses={new Set(rows.map((r) => r.branch.businessId)).size} />}
       {rows.length > 3 && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} data-tour="c-sube-ara">
           <TextField size="small" label="Şube ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
           <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as BranchSort)} sx={{ minWidth: 200 }}>
             {BRANCH_SORTS.map((o) => (
@@ -223,7 +223,7 @@ export function BranchesPage() {
       ) : list.length === 0 ? (
         <EmptyState title="Eşleşen şube yok" text="Aramayı değiştirin." />
       ) : (
-        <Grid container spacing={2}>
+        <Grid container spacing={2} data-tour="c-sube-kartlar">
           {list.map(({ branch: b, checks, pct }) => (
             <Grid key={b.id} size={{ xs: 12, sm: 6, lg: 4 }}>
               <Card sx={{ height: '100%' }}>

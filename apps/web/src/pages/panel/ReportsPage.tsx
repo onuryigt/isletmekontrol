@@ -191,7 +191,7 @@ export function ReportsPage() {
         title="Raporlar"
         subtitle="Yetkinizin kapsadığı şubeler için mesai, devam, izin ve görev özetleri."
         action={
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} data-tour="c-rapor-merkezi-indir">
             <Button
               variant="outlined"
               startIcon={<DownloadIcon />}
@@ -207,7 +207,7 @@ export function ReportsPage() {
           </Stack>
         }
       />
-      <Card sx={{ p: 2, mb: 2 }}>
+      <Card sx={{ p: 2, mb: 2 }} data-tour="c-rapor-merkezi-suzgec">
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label="Hazır aralıklar">
           {RANGE_PRESETS.map((p) => (
             <Chip
@@ -253,7 +253,7 @@ export function ReportsPage() {
           )}
         </Stack>
       </Card>
-      <Tabs value={kind} onChange={(_, v) => setKind(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
+      <Tabs data-tour="c-rapor-merkezi-tur" value={kind} onChange={(_, v) => setKind(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
         {TABS.map((t) => (
           <Tab key={t.value} value={t.value} label={t.label} />
         ))}
@@ -597,7 +597,7 @@ function OtherReports() {
   const items = OTHER.filter((o) => can(access, o.permission));
   if (items.length === 0) return null;
   return (
-    <Box component="section" aria-label="Diğer raporlar" sx={{ mt: 3 }}>
+    <Box component="section" aria-label="Diğer raporlar" sx={{ mt: 3 }} data-tour="c-rapor-merkezi-diger">
       <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
         Diğer raporlar
       </Typography>

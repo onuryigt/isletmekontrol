@@ -101,7 +101,7 @@ export function InvoiceLinesPage() {
           ))}
         </TextField>
         <PartySelect businessId={scope.businessId} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label="Cari" sx={{ width: 220 }} />
-        <TextField select size="small" label="KDV oranı" value={vatRate} onChange={(e) => setVatRate(e.target.value)} sx={{ minWidth: 130 }}>
+        <TextField data-tour="muh-kalem-kdv" select size="small" label="KDV oranı" value={vatRate} onChange={(e) => setVatRate(e.target.value)} sx={{ minWidth: 130 }}>
           <MenuItem value="">Bütün oranlar</MenuItem>
           {[20, 10, 1, 0].map((r) => (
             <MenuItem key={r} value={String(r)}>
@@ -121,7 +121,7 @@ export function InvoiceLinesPage() {
       <ErrorAlert error={scope.scope.error ?? list.error} />
       {data && (
         <>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="muh-kalem-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
               {data.totals.count} kalem · matrah {fmtMoney(data.totals.base)} · KDV {fmtMoney(data.totals.vat)} · toplam {fmtMoney(data.totals.total)}
               {data.truncated ? ' · Liste çok uzun: tamamı için dışa aktarın.' : ''}
@@ -132,7 +132,7 @@ export function InvoiceLinesPage() {
             <EmptyState title="Bu aralıkta onaylı fatura kalemi yok" text="Kalemler fatura onaylandıktan sonra burada görünür." />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Fatura kalemleri">
+              <Table data-tour="muh-kalem-tablo" size="small" aria-label="Fatura kalemleri">
                 <TableHead>
                   <TableRow>
                     <TableCell>Tarih</TableCell>
