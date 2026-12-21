@@ -108,7 +108,9 @@ describe('sadakat yardımcıları', () => {
 
   it('menü ve personel kartı izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Sadakat');
-    expect(group(managerAccess())?.items.map((i) => i.label)).toEqual(['Sadakat üyeleri', 'Sadakat programı', 'Sadakat hareketleri', 'Sadakat raporu']);
+    expect(group(managerAccess())?.items.map((i) => i.label)).toEqual(['Sadakat üyeleri', 'Sadakat programı', 'Sadakat hareketleri']);
+    // Sadakat raporu "Raporlar" grubunda.
+    expect(navFor(managerAccess()).groups.find((g) => g.id === 'raporlar')?.items.map((i) => i.label)).toContain('Sadakat raporu');
     expect(group(cashierAccess())).toBeUndefined();
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(managerAccess(false))).toBeUndefined();

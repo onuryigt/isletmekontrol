@@ -84,8 +84,8 @@ describe('satış raporları: yardımcılar', () => {
 });
 
 describe('satış raporları: giriş ve liste', () => {
-  it('menüde satış grubunda durur; yetkisi olmayan panele döner', async () => {
-    const group = navFor(ownerAccess()).groups.find((g) => g.label === 'Satış ve kasa')!;
+  it('menüde Raporlar grubunda durur; yetkisi olmayan panele döner', async () => {
+    const group = navFor(ownerAccess()).groups.find((g) => g.label === 'Raporlar')!;
     expect(group.items.map((i) => i.to)).toContain('/panel/satis-raporlari');
     const access = ownerAccess();
     access.role.isOwner = false;

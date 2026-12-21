@@ -14,6 +14,8 @@ export interface MenuItemLike {
   section?: string;
   /** Bu tarihe (dahil, YYYY-AA-GG) kadar "Yeni" etiketiyle görünür. */
   newUntil?: string;
+  /** Tek satırlık açıklama (yoksa `navDescriptions.ts`). */
+  desc?: string;
 }
 
 export interface MenuGroupLike<T extends MenuItemLike = MenuItemLike> {
@@ -27,21 +29,32 @@ export interface MenuGroupLike<T extends MenuItemLike = MenuItemLike> {
 
 export const groupKey = (g: { id?: string; label: string }) => g.id ?? g.label;
 
-/** Sayfa bu menü öğesine mi ait (alt sayfalar dahil, `end` öğeleri yalnız tam adreste). */
-export function itemMatches(item: Pick<MenuItemLike, 'to' | 'end'>, pathname: string): boolean {
+/**
+ * Sayfa bu menü öğesine mi ait (alt sayfalar dahil, `end` öğeleri yalnız tam
+ * adreste). Adresinde sorgu olan öğe (ör. `?sekme=gunluk-hesap`) yalnız o
+ * sorgu değerleri adreste de varsa eşleşir; böylece aynı sayfanın sekmeleri
+ * ayrı menü satırı olabilir.
+ */
+export function itemMatches(item: Pick<MenuItemLike, 'to' | 'end'>, pathname: string, search = ''): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
-  const to = item.to.split('?')[0]!;
+  const [to, query] = item.to.split('?') as [string, string | undefined];
+  if (query) {
+    const want = new URLSearchParams(query);
+    const have = new URLSearchParams(search);
+    for (const [k, v] of want) if (have.get(k) !== v) return false;
+    return path === to;
+  }
   if (path === to) return true;
   if (item.end || to === '/panel') return false;
   return path.startsWith(`${to}/`);
 }
 
-/** Etkin sayfanın menü öğesi: en uzun eşleşen yol kazanır. */
-export function activeItem<T extends MenuItemLike, G extends MenuGroupLike<T>>(groups: G[], pathname: string): { group: G; item: T } | undefined {
+/** Etkin sayfanın menü öğesi: en uzun eşleşen yol kazanır (sorgulu öğe sorgusuzdan önce gelir). */
+export function activeItem<T extends MenuItemLike, G extends MenuGroupLike<T>>(groups: G[], pathname: string, search = ''): { group: G; item: T } | undefined {
   let best: { group: G; item: T } | undefined;
   for (const group of groups) {
     for (const item of group.items) {
-      if (!itemMatches(item, pathname)) continue;
+      if (!itemMatches(item, pathname, search)) continue;
       if (!best || item.to.length > best.item.to.length) best = { group, item };
     }
   }

@@ -287,10 +287,14 @@ describe('cari ve fatura yardımcıları', () => {
 });
 
 describe('cari ve fatura menüsü', () => {
-  const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Cari ve fatura');
+  // "Cari ve fatura", Muhasebe grubunun alt başlığı.
+  const group = (a: MyAccess) => {
+    const items = navFor(a).groups.find((g) => g.id === 'muhasebe')?.items.filter((i) => i.section === 'Cari ve fatura') ?? [];
+    return items.length ? { items } : undefined;
+  };
 
   it('yalnızca fatura giren kişi menüyü görür; izni olmayan görmez', () => {
-    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Tedarikçiler', 'Müşteri işletmeler', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'KDV raporları', 'Etiketler']);
+    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Satış faturaları', 'Alış faturaları', 'Tedarikçiler', 'Müşteri işletmeler', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'Etiketler']);
     expect(group({ ...staffAccess(), modules: { FINANCE: true } } as MyAccess)).toBeUndefined();
   });
 

@@ -9,6 +9,9 @@ import GradingIcon from '@mui/icons-material/GradingOutlined';
 import AccountCircleIcon from '@mui/icons-material/AccountCircleOutlined';
 import CampaignIcon from '@mui/icons-material/CampaignOutlined';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActiveOutlined';
+import NotificationsIcon from '@mui/icons-material/NotificationsNoneOutlined';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import AccountBalanceIcon from '@mui/icons-material/AccountBalanceOutlined';
 import RunningLateIcon from '@mui/icons-material/RunCircleOutlined';
 import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import EventNoteIcon from '@mui/icons-material/EventNote';
@@ -142,12 +145,15 @@ import { AssistantButton } from '../../components/assistant/AssistantButton';
 import { usePanelLanguage } from './panelLanguage';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
+import { POS_PATHS } from '../../lib/posPanel';
 import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
 import { PulseStrip } from '../../components/shell/PulseStrip';
 import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
 import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
 import { HelpMenuButton, SearchButton } from '../../components/shell/TopBarTools';
+import { BUBBLE_EVENT, HelpBubble, readBubbleHidden, writeBubbleHidden } from '../../components/shell/HelpBubble';
+import { navDescription } from '../../lib/navDescriptions';
 import { TourHost } from '../../components/shell/TourHost';
 import { NavMenu, NavRail } from '../../components/shell/NavMenu';
 import { PageGuideChip } from '../../components/shell/PageGuideChip';
@@ -177,10 +183,26 @@ function writeCollapsed(scope: string, v: boolean) {
   }
 }
 
+/** Yardım balonu gizli mi (hesap üyeliğine göre; başka sekmede değişirse de izlenir). */
+function useBubbleHidden(scope: string) {
+  const [hidden, setHidden] = useState(() => readBubbleHidden(scope));
+  useEffect(() => {
+    const sync = () => setHidden(readBubbleHidden(scope));
+    sync();
+    window.addEventListener(BUBBLE_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(BUBBLE_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, [scope]);
+  return hidden;
+}
+
 /** Açılan menü sayfalarını komut paletinin "Son açılanlar" listesi için saklar. */
 function useRecentPages(scope: string, groups: NavView[]) {
-  const { pathname } = useLocation();
-  const hit = activeItem(groups, pathname);
+  const { pathname, search } = useLocation();
+  const hit = activeItem(groups, pathname, search);
   const to = hit?.item.to;
   useEffect(() => {
     if (to) pushRecent(scope, to);
@@ -211,6 +233,8 @@ interface NavItem {
   section?: string;
   /** Bu tarihe kadar (YYYY-AA-GG, dahil) "Yeni" etiketiyle görünür; süre dolunca etiket kendiliğinden kalkar. */
   newUntil?: string;
+  /** Tek satırlık açıklama (komut paleti). Yoksa `lib/navDescriptions.ts` kullanılır. */
+  desc?: string;
 }
 
 interface NavGroup {
@@ -221,8 +245,20 @@ interface NavGroup {
   icon?: ReactNode;
   /** Hep açık, daraltılamaz. */
   pinned?: boolean;
+  /**
+   * Çizimde bu kimlikli üst grubun içinde, grup adı alt başlık olarak
+   * gösterilir (ör. "Gider ve kasa" ile "Cari ve fatura" tek "Muhasebe"
+   * grubunda). Kaynak gruplar ve kimlikleri ayrı kalır; ekipler satırlarını
+   * yine `gider` / `cari` grubuna ekler.
+   */
+  within?: keyof typeof PARENT_GROUPS;
   items: NavItem[];
 }
+
+/** Birden çok kaynak grubu tek menü grubunda toplayan üst gruplar. */
+const PARENT_GROUPS = {
+  muhasebe: { label: 'Muhasebe', icon: <AccountBalanceIcon /> },
+} as const;
 
 /** Onay kutusunu gören izinler: izin onayı, vardiya yönetimi, mesai yönetimi. */
 const APPROVERS: PermissionKey[] = ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE'];
@@ -244,6 +280,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel', label: 'Genel bakış', icon: <DashboardIcon /> },
       { to: '/panel/onaylar', label: 'Onay kutusu', icon: <InboxIcon />, anyOf: APPROVERS, badge: 'approvals' },
       { to: '/panel/akis', label: 'Durum akışı', icon: <TimelineIcon />, keywords: 'işlem kaydı geçmiş kim ne yaptı log' },
+      { to: '/panel/bildirimler', label: 'Bildirimler', icon: <NotificationsIcon />, keywords: 'bildirim uyarı zil okundu sil' },
     ],
   },
   {
@@ -253,7 +290,6 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel/satislar', label: 'Satışlar', icon: <ReceiptIcon />, permission: 'SALES_VIEW' },
       { to: '/panel/fisler', label: 'Fişler', icon: <FindInPageIcon />, permission: 'SALES_VIEW' },
-      { to: '/panel/satis-raporlari', label: 'Satış raporları', icon: <QueryStatsIcon />, permission: 'SALES_VIEW' },
       { to: '/panel/satis-kaynaklari', label: 'Satış kaynakları', icon: <PointOfSaleIcon />, permission: 'SALES_MANAGE' },
       { to: '/panel/kasa-merkezi', label: 'Kasa bağlantı merkezi', icon: <HubIcon />, permission: 'POS_HUB_MANAGE' },
       { to: '/panel/sayim', label: 'Gün sonu sayım', icon: <FactCheckIcon />, permission: 'COUNT_MANAGE' },
@@ -295,16 +331,30 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Satış ekranının ödeme raporu sekmeleri muhasebe gözüyle ayrı satırlar (Muhasebe › Satış kayıtları).
+    id: 'satis-kayitlari',
+    label: 'Satış kayıtları',
+    icon: <ReceiptLongIcon />,
+    within: 'muhasebe',
+    items: [
+      { to: `${POS_PATHS.paymentReports}?sekme=gunluk-hesap`, label: 'Günlük hesap', icon: <EventNoteIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyonlar gün sonu ödeme yöntemi toplam' },
+      { to: `${POS_PATHS.paymentReports}?sekme=satilan-urunler`, label: 'Satılan ürünler', icon: <FormatListBulletedIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'adisyon satırları ürün satış' },
+      { to: `${POS_PATHS.paymentReports}?sekme=odemeler`, label: 'Ödemeler', icon: <PaymentsIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'tahsilat kart nakit ödeme listesi' },
+      { to: `${POS_PATHS.paymentReports}?sekme=tutar-hatali`, label: 'Tutar hatalı', icon: <ErrorOutlineIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'hatalı adisyon ödeme farkı uyuşmayan' },
+      { to: `${POS_PATHS.paymentReports}?sekme=cari`, label: 'Hesaplar', icon: <AccountBalanceIcon />, permission: 'SALES_VIEW', needsModule: 'POS', keywords: 'cari bakiye veresiye müşteri hesap' },
+    ],
+  },
+  {
     id: 'gider',
     label: 'Gider ve kasa',
     icon: <AccountBalanceWalletIcon />,
+    within: 'muhasebe',
     items: [
       { to: '/panel/finans/kasa-kapanisi', label: 'Kasa kapanışı', icon: <PriceCheckIcon />, anyOf: CLOSING_READERS },
       { to: '/panel/finans/giderler', label: 'Giderler', icon: <AccountBalanceWalletIcon />, anyOf: FINANCE_READERS },
       { to: '/panel/finans/sabit-maliyetler', label: 'Sabit maliyetler', icon: <EventRepeatIcon />, anyOf: FINANCE_READERS },
       { to: '/panel/finans/diger-odemeler', label: 'Diğer ödemeler', icon: <SavingsIcon />, anyOf: OTHER_PAYMENT_READERS },
       { to: '/panel/finans/elle-ciro', label: 'Elle günlük ciro', icon: <EditNoteIcon />, anyOf: FINANCE_READERS },
-      { to: '/panel/finans/raporlar', label: 'Gider ve kasa raporları', icon: <InsightsIcon />, permission: 'FINANCE_VIEW' },
       { to: '/panel/finans/ayarlar', label: 'Gider ve kasa ayarları', icon: <TuneIcon />, anyOf: FINANCE_READERS },
     ],
   },
@@ -312,14 +362,16 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'cari',
     label: 'Cari ve fatura',
     icon: <RequestQuoteIcon />,
+    within: 'muhasebe',
     items: [
       { to: '/panel/finans/faturalar', label: 'Faturalar', icon: <RequestQuoteIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/faturalar?tur=satis', label: 'Satış faturaları', icon: <RequestQuoteIcon />, anyOf: LEDGER_READERS, keywords: 'gelir faturası kesilen' },
+      { to: '/panel/finans/faturalar?tur=alis', label: 'Alış faturaları', icon: <RequestQuoteIcon />, anyOf: LEDGER_READERS, keywords: 'gider faturası gelen tedarikçi' },
       { to: '/panel/finans/tedarikciler', label: 'Tedarikçiler', icon: <LocalShippingIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/musteri-isletmeler', label: 'Müşteri işletmeler', icon: <BusinessCenterIcon />, anyOf: LEDGER_READERS },
       { to: '/panel/finans/fatura-kalemleri', label: 'Fatura kalemleri', icon: <FormatListBulletedIcon />, anyOf: LEDGER_READERS },
       { to: EBELGE_PATHS.incoming, label: 'e-Belge', icon: <MarkEmailReadIcon />, anyOf: EBELGE_READERS },
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
-      { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
     ],
   },
@@ -353,7 +405,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
-      { to: LOYALTY_PATHS.report, label: 'Sadakat raporu', icon: <InsightsIcon />, permission: 'LOYALTY_MANAGE' },
     ],
   },
   {
@@ -362,7 +413,6 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: <AssignmentTurnedInIcon />,
     items: [
       { to: INSPECTION_PATHS.list, label: 'Denetimler', icon: <AssignmentTurnedInIcon />, anyOf: INSPECTION_ANY, end: true },
-      { to: INSPECTION_PATHS.report, label: 'Denetim raporu', icon: <LeaderboardIcon />, anyOf: INSPECTION_REPORT },
       { to: INSPECTION_PATHS.plan, label: 'Denetim planı', icon: <EventNoteIcon />, permission: 'INSPECTION_MANAGE' },
       { to: INSPECTION_PATHS.forms, label: 'Denetim formları', icon: <ListAltIcon />, permission: 'INSPECTION_MANAGE' },
       { to: INSPECTION_PATHS.questions, label: 'Soru bankası', icon: <QuizIcon />, permission: 'INSPECTION_MANAGE' },
@@ -375,6 +425,11 @@ export const NAV_GROUPS: NavGroup[] = [
     // Rapor ekibinin sayfaları buraya eklenir; alt başlıklar: Satış, Ürün, Finans, Çalışan.
     items: [
       { to: '/panel/raporlar', label: 'Rapor merkezi', icon: <ReportIcon />, permission: 'REPORT_VIEW', keywords: 'raporlar özet karşılaştırma' },
+      { to: '/panel/satis-raporlari', label: 'Satış raporları', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', section: 'Satış' },
+      { to: LOYALTY_PATHS.report, label: 'Sadakat raporu', icon: <InsightsIcon />, permission: 'LOYALTY_MANAGE', section: 'Satış' },
+      { to: '/panel/finans/raporlar', label: 'Gider ve kasa raporları', icon: <InsightsIcon />, permission: 'FINANCE_VIEW', section: 'Finans' },
+      { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS, section: 'Finans' },
+      { to: INSPECTION_PATHS.report, label: 'Denetim raporu', icon: <LeaderboardIcon />, anyOf: INSPECTION_REPORT, section: 'Operasyon' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/ik-karnesi', label: 'İK karnesi', icon: <GradingIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
@@ -441,7 +496,23 @@ export function navFor(access: MyAccess | undefined): { groups: NavView[]; locke
   const owner = isOwner(access);
   const visible = (n: NavItem) =>
     modelAllows(access, n.models) && (!n.needsModule || moduleOn(access, n.needsModule)) && (n.ownerOnly ? owner : n.anyOf ? canAny(access, n.anyOf) : !n.permission || can(access, n.permission));
-  const groups = NAV_GROUPS.map((g) => ({ id: g.id, label: g.label, icon: g.icon, pinned: g.pinned, items: g.items.filter(visible) })).filter((g) => g.items.length > 0);
+  const groups: NavView[] = [];
+  for (const g of NAV_GROUPS) {
+    const items = g.items.filter(visible);
+    if (!items.length) continue;
+    if (!g.within) {
+      groups.push({ id: g.id, label: g.label, icon: g.icon, pinned: g.pinned, items });
+      continue;
+    }
+    // Üst grup ilk üyesinin yerinde durur; kaynak grubun adı alt başlık olur.
+    const parent = PARENT_GROUPS[g.within];
+    let view = groups.find((v) => v.id === g.within);
+    if (!view) {
+      view = { id: g.within, label: parent.label, icon: parent.icon, items: [] };
+      groups.push(view);
+    }
+    view.items.push(...items.map((i) => ({ ...i, section: i.section ?? g.label })));
+  }
   const canEnable = can(access, 'ACCOUNT_MANAGE');
   const seen = new Set<ModuleKey>();
   const locked = canEnable
@@ -520,6 +591,9 @@ function PanelShell({ pos }: { pos: boolean }) {
     ...g, label: label(g.label), items: g.items.map((n) => ({ ...n, section: n.section && label(n.section), label: n.to === AI_PATH ? 'Assistant' : label(n.label) })),
   })) : nav.groups;
   useRecentPages(menuScope, groups);
+  const bubbleHidden = useBubbleHidden(menuScope);
+  const hit = activeItem(groups, location.pathname, location.search);
+  const currentPage = hit && { label: hit.item.label, group: hit.item.section ? `${hit.group.label} › ${hit.item.section}` : hit.group.label, desc: en ? undefined : navDescription(hit.item) };
   const shiftRequests = useShiftRequestsToDecide('OPEN', can(access, 'SHIFT_MANAGE'));
   const badges = { shiftRequests: waitingCount(shiftRequests.data) };
   const status = access?.account.status;
@@ -653,7 +727,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             <SearchButton compact={!desktop || (tablet && !collapsed)} en={en} />
             {!compactTools && <Button color="inherit" size="small" sx={{ minWidth: 38, minHeight: 44 }} onClick={toggle}
               aria-label={en ? 'Menu language · Türkçe' : 'Menü dili · English'}>{en ? 'TR' : 'EN'}</Button>}
-            <HelpMenuButton access={access} en={en} />
+            <HelpMenuButton access={access} en={en} bubbleHidden={bubbleHidden && !pos} onShowBubble={() => writeBubbleHidden(menuScope, false)} />
             {!compactTools && <ColorModeButton />}
             <AssistantButton />
             <Box component="span" data-tour="notifications" sx={{ display: 'inline-flex' }}>
@@ -723,6 +797,7 @@ function PanelShell({ pos }: { pos: boolean }) {
 
       <CommandPalette groups={groups} access={access} recentScope={menuScope} />
       <TourHost access={access} />
+      {!pos && <HelpBubble access={access} scope={menuScope} page={currentPage} hidden={bubbleHidden} onHide={() => writeBubbleHidden(menuScope, true)} />}
       <Menu id="panel-accounts" anchorEl={accountMenu}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{ paper: { sx: { mt: 0.5, width: 288, maxWidth: 'calc(100vw - 32px)' } } }} open={!!accountMenu} onClose={() => setAccountMenu(null)}>
