@@ -564,10 +564,13 @@ export interface ExpenseChartReport {
   from: string;
   to: string;
   groupBy: FinanceBucket;
-  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null }[];
+  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null; revenueBySource?: { till: number; manual: number; collection: number } }[];
   categories: { categoryId: string; name: string; total: number; sharePct: number; byBucket: number[] }[];
   total: { amount: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null };
   sourceLabels: Record<string, string>;
+  /** s-finans: gelirin kaynağa göre toplamı (cari tahsilatı ciroya dahil değil). */
+  revenueSources?: { till: number; manual: number; collection: number };
+  revenueSourceLabels?: { till: string; manual: string; collection: string };
 }
 
 export interface ClosingExpensesReport {

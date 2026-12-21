@@ -499,6 +499,19 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
               { name: 'Ciro', values: d.buckets.map(b => b.revenue ?? Number.NaN) },
               { name: 'Gider', values: d.buckets.map(b => b.total) },
             ]}/>}
+          {d.revenueSources && d.revenueSourceLabels && (d.revenueSources.till + d.revenueSources.manual + d.revenueSources.collection) !== 0 && (
+            <>
+              <ReportComparison title="Gelir kaynağına göre" kind="money" stacked
+                labels={d.buckets.map(b => b.label)} series={[
+                  { name: d.revenueSourceLabels.till, values: d.buckets.map(b => b.revenueBySource?.till ?? 0) },
+                  { name: d.revenueSourceLabels.manual, values: d.buckets.map(b => b.revenueBySource?.manual ?? 0) },
+                  { name: d.revenueSourceLabels.collection, values: d.buckets.map(b => b.revenueBySource?.collection ?? 0) },
+                ]}/>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                Ciro bir gün için tek kaynaktan sayılır: satış ekranı verisi varsa o, yoksa elle girilen ciro. Cari tahsilatı (onaylı tahsilat belgeleri) ciroya eklenmez; cariye yazılan satışın sonradan kasaya giren kısmını ayrı katman olarak gösterir. Sistemde müşteriye abonelik satışı olmadığı için abonelik katmanı yoktur.
+              </Typography>
+            </>
+          )}
           {d.total.amount === 0 ? (
             <EmptyState title="Bu aralıkta gider yok" text="Tarih aralığını ya da şubeyi değiştirin." />
           ) : (
