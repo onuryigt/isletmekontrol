@@ -174,7 +174,8 @@ describe('satış kırılımları', () => {
     expect(veli.staffName).toBe('Veli');
     const d = await api(A).get(`/sales/${one.body.rows[0].id}`).expect(200);
     expect(d.body).toMatchObject({ staffMapped: true, discountTotal: 2000 });
-    expect(d.body.items.map((i: any) => [i.name, i.taxRateBp])).toEqual([
+    // Fiş ayrıntısı satır sırası taahhüt etmez. Ürün ve KDV çiftlerini tekrarlarıyla karşılaştır.
+    expect(d.body.items.map((i: any) => [i.name, i.taxRateBp]).sort()).toEqual([
       ['Latte', 1000],
       ['Tost', 2000],
     ]);

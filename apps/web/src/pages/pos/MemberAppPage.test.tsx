@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
+import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, PANEL_LANGUAGES } from '../../i18n';
 
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -263,4 +264,39 @@ it('eski deneme ödeme ve siparişleri gerçek tahsilattan ayırır', async () =
   expect(await screen.findByText(/Deneme · Ödendi/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Sipariş' }));
   expect(await screen.findByText(/Deneme · Mobil ödeme/)).toBeVisible();
+});
+
+it('üye dili değişirken açık sipariş ve kasada ödeme tercihi korunur, panel dili değişmez', async () => {
+  await setLanguage('fr');
+  signedIn();
+  localStorage.setItem('uye-dil', 'ar');
+  const { api, unmount } = renderApp('/uye', { routes: {
+    'GET /mobile-app/home': { ...home, payments: 'NONE' },
+    'GET /mobile-app/me': me,
+    'GET /mobile-app/extras': extras,
+    'GET /mobile-app/branches': { items: [] },
+  } });
+  try {
+    await waitFor(() => expect(document.documentElement.lang).toBe('ar'));
+    fireEvent.click(await screen.findByRole('button', { name: t('Sipariş') }));
+    fireEvent.change(await screen.findByLabelText(t('Masa bağlantısı')), { target: { value: 'table-url' } });
+    for (const lng of PANEL_LANGUAGES) {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: t('Dil') }));
+      fireEvent.click(await screen.findByRole('option', { name: LANGUAGE_NAMES[lng] }));
+      await waitFor(() => expect(document.documentElement.lang).toBe(lng));
+      expect(document.documentElement.dir).toBe(lng === 'ar' ? 'rtl' : 'ltr');
+      expect(screen.getByLabelText(t('Masa bağlantısı'))).toHaveValue('table-url');
+      expect(screen.getByRole('button', { name: t('Kasada öde') })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: t('Teslimde öde') })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByText(t('Uygulamadan öde'))).toBeNull();
+      expect(localStorage.getItem('uye-oturum:b1')).toBe('oturum');
+      expect(localStorage.getItem('ik.panel.dil')).toBe('fr');
+    }
+    expect(api.find('GET', '/mobile-app/me')).toHaveLength(1);
+    expect(localStorage.getItem('uye-dil')).toBe(PANEL_LANGUAGES.at(-1));
+  } finally {
+    unmount();
+    await waitFor(() => expect(currentLanguage()).toBe('fr'));
+    await setLanguage('tr');
+  }
 });
