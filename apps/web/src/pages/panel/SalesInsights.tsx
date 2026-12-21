@@ -249,7 +249,7 @@ export function StaffPanel({ filters, canManage }: { filters: SalesFilters; canM
               Satışların {fmtPct(noInfo.share)} kadarında garson bilgisi yok. Kasanız fişte garsonu gönderiyorsa bu tablo dolar.
             </Alert>
           )}
-          <SimpleTable label="Personele göre satış" head={['Personel', 'Net ciro', 'Pay', 'Fiş', 'Ort. sepet', 'Fiş başına ürün', 'İndirim']}>
+          <SimpleTable label="Personele göre satış" head={['Personel', 'Net ciro', 'Pay', 'Fiş', 'Ort. adisyon', 'Fiş başına ürün', 'İndirim', 'İkram', 'Silinen', 'Atık']}>
             {rows.map((r) => (
               <Row
                 key={`${r.membershipId ?? 'x'}-${r.name}`}
@@ -267,6 +267,9 @@ export function StaffPanel({ filters, canManage }: { filters: SalesFilters; canM
                   r.receipts ? fmtMoney(r.avgBasket) : '–',
                   r.receipts ? r.itemsPerReceipt.toLocaleString('tr-TR') : '–',
                   r.discount ? fmtMoney(r.discount) : '–',
+                  r.treatQty ? `${r.treatQty.toLocaleString('tr-TR')} adet · ${fmtMoney(r.treatValue)}` : '–',
+                  r.removedQty ? `${r.removedQty.toLocaleString('tr-TR')} adet · ${fmtMoney(r.removedValue)}` : '–',
+                  r.wasteValue ? fmtMoney(r.wasteValue) : '–',
                 ]}
               />
             ))}

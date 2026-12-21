@@ -486,7 +486,7 @@ export function pointsOf(text: string): number | null | undefined {
 
 // ---- Raporlar ----
 
-export type ReportTab = 'loyalty-cards' | 'loyalty-activity' | 'loyalty-tickets' | 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts' | 'daily-methods' | 'sold-lines' | 'mismatch-count';
+export type ReportTab = 'loyalty-cards' | 'loyalty-activity' | 'loyalty-tickets' | 'payments' | 'tips' | 'refunds' | 'unpaid' | 'pending' | 'cash-diffs' | 'point-sales' | 'loyalty-point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts' | 'daily-methods' | 'sold-lines' | 'mismatch-count';
 
 export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = [
   { value: 'payments', slug: 'odemeler', label: 'Ödemeler' },
@@ -499,6 +499,7 @@ export const REPORT_TABS: { value: ReportTab; slug: string; label: string }[] = 
   { value: 'pending', slug: 'bekleyen', label: 'Bekleyen' },
   { value: 'cash-diffs', slug: 'kasa-farki', label: 'Kasa farkı' },
   { value: 'point-sales', slug: 'puanla', label: 'Personel puanıyla satışlar' },
+  { value: 'loyalty-point-sales', slug: 'sadakat-puaniyla', label: 'Sadakat puanıyla satışlar' },
   { value: 'loyalty-cards', slug: 'sadakat-kartlari', label: 'Sadakat kartları' },
   { value: 'loyalty-activity', slug: 'sadakat-hareketleri', label: 'Sadakat hareketleri' },
   { value: 'loyalty-tickets', slug: 'sadakat-adisyonlari', label: 'Sadakat adisyonları' },
@@ -674,7 +675,7 @@ export function reportPath(f: ReportFilters, businessId: string | undefined, ext
         ? { methodId: f.method }
         : f.tab === 'staff-consumption'
           ? { groupBy: f.groupBy || undefined }
-          : f.tab === 'loyalty-products'
+          : f.tab === 'loyalty-products' || f.tab === 'loyalty-point-sales'
             ? { categoryId: f.categoryId }
             : f.tab === 'accounts'
               ? { overdue: f.overdue ? 'true' : undefined }

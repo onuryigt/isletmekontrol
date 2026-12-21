@@ -1896,6 +1896,12 @@ export interface StaffSalesRow {
   itemsPerReceipt: number;
   discount: number;
   share: number;
+  /** İkram adedi ve liste değeri; silinen kalem adedi, tutarı ve atık tutarı (kuruş). */
+  treatQty: number;
+  treatValue: number;
+  removedQty: number;
+  removedValue: number;
+  wasteValue: number;
 }
 
 /** Satış kırılımları (yoğunluk, garson, KDV, indirim). Tutarlar kuruş. */

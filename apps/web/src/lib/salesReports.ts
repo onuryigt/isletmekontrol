@@ -32,7 +32,9 @@ export interface ReportLink {
   params: Record<string, string>;
 }
 
-export type ReportRow = Record<string, unknown> & { _link?: ReportLink; _saleId?: string; _kind?: ColKind };
+export type ReportRow = Record<string, unknown> & { _link?: ReportLink; _saleId?: string; _kind?: ColKind;
+  /** Hücreye özel inme bağlantısı (sütun anahtarı → rapor), ör. silinenlerde personel × gün. */
+  _cells?: Record<string, ReportLink> };
 
 export interface ReportCard {
   key: string;
@@ -52,6 +54,8 @@ export interface ReportChart {
   labels: string[];
   series: { name: string; values: number[] }[];
   kind: ColKind;
+  /** Seriler üst üste (yığılmış) çizilir. */
+  stacked?: boolean;
 }
 
 export interface SalesReport {
@@ -182,6 +186,8 @@ export const FILTER_PARAMS = [
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
   'optionGroups', 'optionArchive',
+  // t-rapor2: çoklu personel ve cihaz süzgeci, seçim gruplarında dönem kullanımı.
+  'staffs', 'devices', 'usage',
   'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
 ] as const;
 
@@ -255,6 +261,7 @@ export const GROUP_BY: Record<string, Opt[]> = {
     { value: 'person', label: 'Silene göre' },
     { value: 'product', label: 'Ürüne göre' },
     { value: 'reason', label: 'Sebebe göre' },
+    { value: 'matrix', label: 'Personel × gün' },
   ],
   discounts: [
     { value: 'name', label: 'İndirim adına göre' },

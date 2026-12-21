@@ -152,7 +152,7 @@ describe('E14 rapor denetimleri', () => {
     expect(svg).toHaveTextContent('Ciro · sağ');
     await userEvent.click(screen.getByText('Çizgi'));
     expect(svg.querySelectorAll('polyline')).toHaveLength(2);
-    await userEvent.click(screen.getByText('Grafiği indir'));
+    await userEvent.click(screen.getByText('SVG'));
     await userEvent.click(screen.getByText('Çubuk'));
     expect(svg.querySelectorAll('rect')).toHaveLength(4);
   });

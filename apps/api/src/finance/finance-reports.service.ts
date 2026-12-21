@@ -494,6 +494,17 @@ export class FinanceReportsService {
         c.count++;
         byCategory.set(i.categoryName, c);
       }
+      // t-rapor2: açıklamaya göre dağılım (büyük/küçük harf ve boşluk farkı birleşir; açıklamasız ayrı satır).
+      const byDescription = new Map<string, { name: string; amount: number; count: number; categories: Set<string> }>();
+      for (const i of items) {
+        const text = (i.description ?? '').trim().replace(/\s+/g, ' ');
+        const key = text ? text.toLocaleLowerCase('tr') : '';
+        const d = byDescription.get(key) ?? { name: text || 'Açıklama yok', amount: 0, count: 0, categories: new Set<string>() };
+        d.amount += i.amount;
+        d.count++;
+        d.categories.add(i.categoryName);
+        byDescription.set(key, d);
+      }
       const total = items.reduce((a, i) => a + i.amount, 0);
       return {
         from: range.from,
@@ -501,6 +512,9 @@ export class FinanceReportsService {
         items,
         total: { amount: total, count: items.length },
         byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
+        byDescription: [...byDescription.values()]
+          .sort((a, b) => b.amount - a.amount)
+          .map((d) => ({ name: d.name, amount: d.amount, count: d.count, categories: [...d.categories].sort((a, b) => a.localeCompare(b, 'tr')), sharePct: ratioPct(d.amount, total) ?? 0 })),
       };
     });
   }

@@ -3,14 +3,23 @@ import { useTheme } from '@mui/material/styles';
 import { useRef, useState } from 'react';
 import { dsOf } from '../../../design/ds';
 import { extraSeriesColor } from '../../../design/tokens';
-import { saveBlob } from '../../../lib/download';
+import { ChartDownloads } from '../../../components/charts/chartExport';
 import { cellText, productKeys, productsParam, type ReportChart } from '../../../lib/salesReports';
 
 type Series = ReportChart['series'][number] & { axis?: 'right' };
 
-/** Aynı zaman diliminde tutar ve adedi, kendi ölçeklerinde gösterir. */
-export function ReportComparison({ title, labels, series, kind }: Omit<ReportChart, 'series'> & { title: string; series: Series[] }) {
+/** Serinin toplamı (yalnız sayılabilen değerler). */
+export function seriesTotal(values: number[]): number {
+  return values.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0);
+}
+
+/**
+ * Aynı zaman diliminde tutar ve adedi, kendi ölçeklerinde gösterir. `stacked` ile seriler
+ * üst üste (yığılmış) çizilir; lejantta her serinin toplamı yazar. PNG ve SVG indirilebilir.
+ */
+export function ReportComparison({ title, labels, series, kind, stacked = false }: Omit<ReportChart, 'series'> & { title: string; series: Series[] }) {
   const [line, setLine] = useState(false);
+  const stack = stacked && !line && !series.some(s => s.axis);
   const svg = useRef<SVGSVGElement>(null);
   const theme = useTheme();
   const ds = dsOf(theme);
@@ -21,23 +30,24 @@ export function ReportComparison({ title, labels, series, kind }: Omit<ReportCha
   const step = (width - 180) / Math.max(1, labels.length);
   const x = (i: number) => 90 + (i + 0.5) * step;
   const scale = (right: boolean) => {
-    const values = series.filter(s => !!s.axis === right).flatMap(s => s.values).filter(Number.isFinite);
+    const values = stack
+      ? labels.map((_, i) => series.reduce((a, s) => a + Math.max(0, Number.isFinite(s.values[i]) ? s.values[i] : 0), 0))
+      : series.filter(s => !!s.axis === right).flatMap(s => s.values).filter(Number.isFinite);
     const max = values.reduce((a,b) => Math.max(a,b), 1);
     const min = values.reduce((a,b) => Math.min(a,b), 0);
     return { max, min, y: (v: number) => 220 - 178 * (v-min)/(max-min) };
   };
   const left = scale(false), right = scale(true);
-  const download = () => {
-    if (!svg.current) return;
-    saveBlob(new Blob([new XMLSerializer().serializeToString(svg.current)], { type: 'image/svg+xml' }), 'satis-grafigi.svg');
-  };
+  // Yığılmış çizimde her serinin sütun tabanı, önceki serilerin toplamıdır.
+  const base = (j: number, i: number) => series.slice(0, j).reduce((a, s) => a + Math.max(0, Number.isFinite(s.values[i]) ? s.values[i] : 0), 0);
+  const grand = series.filter(s => !s.axis).reduce((a, s) => a + seriesTotal(s.values), 0);
   if (!labels.length || !series.length) return null;
   return <Box sx={{ mb: 2 }}>
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={1}>
       <Typography variant="subtitle2">{title}</Typography>
       <Button size="small" aria-pressed={!line} onClick={() => setLine(false)}>Çubuk</Button>
       <Button size="small" aria-pressed={line} onClick={() => setLine(true)}>Çizgi</Button>
-      <Button size="small" onClick={download}>Grafiği indir</Button>
+      <ChartDownloads svg={svg} title={title} background={ds.surface} />
     </Stack>
     <Box sx={{ overflowX: 'auto', bgcolor: ds.surface, borderRadius: 2 }}>
       <svg ref={svg} role="img" aria-label={title} width={width} height={302 + 20 * Math.ceil(series.length / 2)} fontSize={12} fontFamily="sans-serif" fill={ds.ink} style={{ backgroundColor: ds.surface }}>
@@ -55,13 +65,14 @@ export function ReportComparison({ title, labels, series, kind }: Omit<ReportCha
           const { y } = s.axis ? right : left;
           const size = Math.min(32, step*0.8/series.length);
           return <g key={j} fill={color}>
-            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ' · sağ' : ''}</text>
+            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ' · sağ' : ''} · Toplam {cellText(s.axis ? 'money' : kind, seriesTotal(s.values))}{!s.axis && stack && grand ? ` (%${(Math.round(seriesTotal(s.values) / grand * 1000) / 10).toLocaleString('tr-TR')})` : ''}</text>
             {line && complete && <polyline stroke={color} strokeWidth={2} fill="none" points={s.values.map((v,i) => x(i)+','+y(v)).join(' ')}/>}
             {s.values.map((v,i) => !Number.isFinite(v) ? null : <g key={i}>
               {line && i > 0 && !complete && Number.isFinite(s.values[i-1]) &&
                 <line x1={x(i-1)} x2={x(i)} y1={y(s.values[i-1])} y2={y(v)} stroke={color} strokeWidth={2}/>}
               <title>{labels[i]} · {s.name} · {cellText(s.axis ? 'money' : kind, v)}</title>
-              {line ? <circle cx={x(i)} cy={y(v)} r={3}/> :
+              {line ? <circle cx={x(i)} cy={y(v)} r={3}/> : stack ?
+                <rect x={x(i)-Math.min(32, step*0.7)/2} width={Math.min(32, step*0.7)} y={y(base(j,i)+Math.max(0,v))} height={Math.abs(y(base(j,i)+Math.max(0,v))-y(base(j,i)))}/> :
                 <rect x={x(i)+(j-series.length/2)*size} width={size-1} y={Math.min(y(v), y(0))} height={Math.abs(y(v)-y(0))}/>}
             </g>)}
           </g>;
