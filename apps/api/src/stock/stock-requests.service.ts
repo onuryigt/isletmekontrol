@@ -668,6 +668,16 @@ export class StockRequestsService {
       ? await tx.stockLevel.findMany({ where: { OR: [...groups.values()].map((g) => ({ warehouseId: g.supplyWarehouseId, productId: g.productId })) }, select: { warehouseId: true, productId: true, quantity: true } })
       : [];
     const levelOf = new Map(levels.map((l) => [`${l.warehouseId}:${l.productId}`, Number(l.quantity)]));
+    // Satın almaya geçiş için: ürünün son alındığı tedarikçi (son etkin stok girişinden).
+    const productIds = [...new Set([...groups.values()].map((g) => g.productId))];
+    const lastSupplier = productIds.length
+      ? await tx.$queryRaw<{ product_id: string; supplier_id: string }[]>(Prisma.sql`
+          SELECT DISTINCT ON (l."product_id") l."product_id"::text AS product_id, e."supplier_id"::text AS supplier_id
+          FROM "stock_entry_lines" l JOIN "stock_entries" e ON e."id" = l."entry_id"
+          WHERE l."product_id" = ANY(${productIds}::uuid[]) AND e."status" = 'ACTIVE' AND e."supplier_id" IS NOT NULL
+          ORDER BY l."product_id", l."created_at" DESC`)
+      : [];
+    const supplierOf = new Map(lastSupplier.map((r) => [r.product_id, r.supplier_id]));
     return [...groups.entries()]
       .map(([key, g]) => {
         const p = productOf.get(g.productId)!;
@@ -689,6 +699,7 @@ export class StockRequestsService {
           requestIds: [...g.requestIds],
           branches: [...g.branches].filter(Boolean).sort((a, b) => a.localeCompare(b, 'tr')),
           neededDate: g.neededDate,
+          lastSupplierId: supplierOf.get(g.productId) ?? null,
         };
       })
       .sort((a, b) => b.shortage - a.shortage || a.productName.localeCompare(b.productName, 'tr'));

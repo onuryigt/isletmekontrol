@@ -146,6 +146,12 @@ export class SuggestionOrderDto {
   @IsArray() @ArrayMinSize(1, { message: 'En az bir öneri seçin.' }) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SuggestionLineDto) lines!: SuggestionLineDto[];
 }
 
+/** Bekleyen ürün taleplerinin eksiğinden satın alma siparişi (tedarik deposuna). */
+export class StockRequestOrderDto extends SuggestionOrderDto {
+  /** Eksiğe yol açan ürün talepleri (siparişin notuna yazılır). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) requestIds?: string[];
+}
+
 /**
  * Eşlemeyi kaldırma. Sipariş teslimle stoğa girmişse kaldırma uyarı ister
  * (`confirm`). `stock`: KEEP (varsayılan) faturanın stoğa ikinci kez girmesini
