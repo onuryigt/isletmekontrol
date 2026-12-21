@@ -24,7 +24,7 @@ import { useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, COST_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
+import { AI_INVALIDATE, COST_LABEL, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
 import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -36,6 +36,11 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
   const [apiKey, setApiKey] = useState('');
   const [show, setShow] = useState(false);
   const [model, setModel] = useState(p.model ?? p.defaultModel);
+  const [tasks, setTasks] = useState<Record<OwnKeyTask, string>>({
+    ASSISTANT: p.taskModels?.ASSISTANT ?? '',
+    INVOICE_READ: p.taskModels?.INVOICE_READ ?? '',
+    SHIFT_EXPLAIN: p.taskModels?.SHIFT_EXPLAIN ?? '',
+  });
   const [live, setLive] = useState<string[] | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -43,7 +48,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
   const [testResult, setTestResult] = useState<OwnKeyTestResult | null>(null);
   const base = `/ai/own-keys/${p.provider}`;
 
-  const save = useAccountMutation((a, body: { apiKey?: string; model: string; activate?: boolean }) => a.put<OwnKeyList>(base, body), AI_INVALIDATE);
+  const save = useAccountMutation((a, body: { apiKey?: string; model: string; activate?: boolean; taskModels?: Record<OwnKeyTask, string | null> }) => a.put<OwnKeyList>(base, body), AI_INVALIDATE);
   const test = useAccountMutation((a, _: void) => a.post<OwnKeyTestResult>(`${base}/test`, {}), AI_INVALIDATE);
   const activate = useAccountMutation((a, _: void) => a.post<OwnKeyList>(`${base}/activate`, {}), AI_INVALIDATE);
   const deactivate = useAccountMutation((a, _: void) => a.post<OwnKeyList>('/ai/own-keys/deactivate', {}), AI_INVALIDATE);
@@ -51,8 +56,11 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
   const trimmed = model.trim();
   const modelBad = !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(trimmed);
-  const dirty = apiKey.trim() !== '' || (p.configured && trimmed !== p.model);
-  const canSave = !modelBad && (p.configured ? dirty : apiKey.trim() !== '');
+  const taskKeys = Object.keys(OWN_KEY_TASK_LABEL) as OwnKeyTask[];
+  const taskBad = taskKeys.some((t) => tasks[t].trim() !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(tasks[t].trim()));
+  const tasksDirty = taskKeys.some((t) => tasks[t].trim() !== (p.taskModels?.[t] ?? ''));
+  const dirty = apiKey.trim() !== '' || (p.configured && (trimmed !== p.model || tasksDirty));
+  const canSave = !modelBad && !taskBad && (p.configured ? dirty : apiKey.trim() !== '');
   const busy = save.isPending || test.isPending || activate.isPending || deactivate.isPending || remove.isPending;
   const options = [...new Set([...p.suggestions.map((s) => s.id), ...(live ?? [])])];
   const fieldId = `own-key-${p.provider}`;
@@ -72,7 +80,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
   async function onSave() {
     setTestResult(null);
-    await save.mutateAsync({ ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model: trimmed, ...(!anyActive ? { activate: true } : {}) });
+    await save.mutateAsync({ ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model: trimmed, taskModels: Object.fromEntries(taskKeys.map((t) => [t, tasks[t].trim() || null])) as Record<OwnKeyTask, string | null>, ...(!anyActive ? { activate: true } : {}) });
     setApiKey('');
     setShow(false);
   }
@@ -166,6 +174,23 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
         </Stack>
         {live && <Typography variant="caption" color="text.secondary">{live.length ? `Anahtarınızla ${live.length} model erişilebilir; listeye eklendi.` : 'Sağlayıcı bu anahtar için sohbet modeli döndürmedi.'}</Typography>}
         {liveError && <Alert severity="warning">{liveError}</Alert>}
+        <Box component="details" data-testid={`own-key-tasks-${p.provider}`}>
+          <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>Görev başına model (isteğe bağlı)</Typography>
+          <Stack gap={1} sx={{ mt: 1 }}>
+            <Typography variant="caption" color="text.secondary">Boş bırakılan görev yukarıdaki modeli kullanır. Kaydedince her model ayrıca sınanır.</Typography>
+            {taskKeys.map((t) => (
+              <TextField
+                key={t}
+                size="small"
+                label={OWN_KEY_TASK_LABEL[t]}
+                placeholder={trimmed || p.defaultModel}
+                value={tasks[t]}
+                onChange={(e) => setTasks((prev) => ({ ...prev, [t]: e.target.value }))}
+                error={tasks[t].trim() !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(tasks[t].trim())}
+              />
+            ))}
+          </Stack>
+        </Box>
         {!p.readsPdf && <Typography variant="caption" color="text.secondary">Fatura okumada yalnız fotoğraf (JPEG/PNG) okunur; PDF okunmaz.</Typography>}
 
         {p.configured && (

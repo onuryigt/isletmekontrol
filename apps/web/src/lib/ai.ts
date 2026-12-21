@@ -501,6 +501,9 @@ export interface OwnKeyActive {
   statusLabel?: string;
 }
 
+export type OwnKeyTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
+export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: 'Asistan soruları', INVOICE_READ: 'Fatura okuma', SHIFT_EXPLAIN: 'Vardiya açıklaması' };
+
 export interface OwnKeyProvider {
   provider: OwnKeyProviderId;
   label: string;
@@ -513,6 +516,8 @@ export interface OwnKeyProvider {
   configured: boolean;
   hint: string | null;
   model: string | null;
+  /** Görev başına model; boş görev ana modeli kullanır. */
+  taskModels?: Partial<Record<OwnKeyTask, string>>;
   active: boolean;
   status: OwnKeyStatus | null;
   statusLabel: string;
