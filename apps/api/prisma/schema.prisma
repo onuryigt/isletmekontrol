@@ -13450,3 +13450,36 @@ model TrainingNeed {
   @@index([sourceId])
   @@map("training_needs")
 }
+
+/// u-merkez F4: şubenin resmi tatil kuralı (tatil listesi işletmenin `business_holidays`).
+model BranchHolidayPolicy {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  branchId         String   @unique @map("branch_id") @db.Uuid
+  closedOnHolidays Boolean  @default(false) @map("closed_on_holidays")
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("branch_holiday_policies")
+}
+
+/// u-merkez F4: şubenin tek gün istisnası ("bu tatilde açığız" ya da "bu gün kapalıyız").
+model BranchSpecialDay {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  date        DateTime @db.Date
+  open        Boolean
+  openMinute  Int?     @map("open_minute")
+  closeMinute Int?     @map("close_minute")
+  note        String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([branchId, date])
+  @@index([accountId])
+  @@map("branch_special_days")
+}

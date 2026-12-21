@@ -1,4 +1,5 @@
 import { marketPaused } from '../../modules/market-runtime';
+import { branchWeekNow } from '../../settings/holiday-calendar';
 import { syncFeedbackComplaint } from '../complaints/complaints';
 import { formFeedback, guestForm, writeAnswers } from './feedback-forms';
 import { receiptStatus } from './receipt-tracking';
@@ -69,8 +70,10 @@ export class QrService {
     const table = tableId ? await tx.posTable.findFirst({ where: { id: tableId, branchId, archivedAt: null, area: { archivedAt: null } } }) : null;
     if (tableId && !table) throw closed();
     const timezone = branch.timezone ?? branch.business.timezone;
-    const week = await tx.branchWorkingHours.findMany({ where: { branchId } });
-    const open = kitchenOpen(new Date(), timezone, qr.start, qr.end, week);
+    // u-merkez F4: resmi tatil ve şube istisnası bugünün saatine uygulanır.
+    const now = new Date();
+    const { week } = await branchWeekNow(tx, { id: branchId, businessId: branch.businessId }, timezone, now);
+    const open = kitchenOpen(now, timezone, qr.start, qr.end, week);
     return { qr, branch, timezone, table, open, minimum };
   }
 

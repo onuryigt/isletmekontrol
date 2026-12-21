@@ -13,6 +13,7 @@ import type { BranchWorkingHours, WorkingDay } from '../../../api/phase54';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { minuteToTime, SETTINGS_KEYS, timeToMinute, useBranchWorkingHours, WEEKDAY_LABELS } from '../../../lib/phase54';
 import { useAccountMutation } from '../../../lib/queries';
+import { HolidaysSection } from './HolidaysSection';
 
 type Row = { weekday: number; closed: boolean; open: string; close: string };
 
@@ -59,6 +60,8 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
   const [rows, setRows] = useState<Row[]>(() => rowsFromDays(data.days));
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BranchWorkingHours | null>(null);
+  const [holiday, setHoliday] = useState<BranchWorkingHours | null>(null);
+  useEffect(() => setHoliday(null), [data]);
   useEffect(() => setRows(rowsFromDays(data.days)), [data]);
   const save = useAccountMutation<WorkingDay[], BranchWorkingHours>((api, days) => api.put(`/branches/${data.branchId}/working-hours`, { days }), SETTINGS_KEYS);
   const edit = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -138,6 +141,7 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
             </Link>
           </Typography>
         </Box>
+        <HolidaysSection data={holiday ?? data} onSaved={setHoliday} />
         {!data.canEdit && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             Bu şubenin saatlerini değiştirme yetkiniz yok.

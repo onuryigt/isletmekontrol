@@ -453,6 +453,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TrainingSession: 'accountId',
   TrainingSessionAttendee: 'accountId',
   TrainingNeed: 'accountId',
+  // u-merkez
+  BranchHolidayPolicy: 'accountId',
+  BranchSpecialDay: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

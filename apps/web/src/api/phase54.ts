@@ -80,6 +80,23 @@ export interface BranchWorkingHours {
   suggestedCutoffHour: number | null;
   canEdit: boolean;
   salesTargetSynced?: boolean;
+  /** u-merkez F4: resmi tatil kuralı, bugünün geçerli saati ve önümüzdeki tatil/istisna günleri. */
+  closedOnHolidays?: boolean;
+  today?: ResolvedDay;
+  specialDays?: ResolvedDay[];
+}
+
+export type DaySource = 'WEEK' | 'HOLIDAY_CLOSED' | 'SPECIAL_OPEN' | 'SPECIAL_CLOSED' | 'ALWAYS';
+
+export interface ResolvedDay {
+  date: string;
+  weekday: number;
+  closed: boolean;
+  openMinute: number;
+  closeMinute: number;
+  source: DaySource;
+  holidayName: string | null;
+  note: string | null;
 }
 
 export interface SettingsOverview {

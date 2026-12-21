@@ -4,6 +4,10 @@
  * ve panel raporları.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { formatHm } from '../common/clock';
+import { loadHolidayCalendar } from '../settings/holiday-calendar';
+import { overridden, resolveDay, ResolvedDay } from '../settings/holiday-hours';
+import type { WorkingDay } from '../settings/working-hours';
 import { randomInt } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -59,6 +63,28 @@ export function openState(hours: Hours[] | null | undefined, now: Date, timeZone
   return { known: true, open: false, closesInMin: null, opensAt: later ? later.open : (hours.find((h) => h.day === (t.weekday + 1) % 7)?.open ? `Yarın ${hours.find((h) => h.day === (t.weekday + 1) % 7)!.open}` : null) };
 }
 
+/**
+ * u-merkez F4: bugünün tatil/istisna sonucunu uygulamanın saat listesine uygular.
+ * Kapalı günde bugünün saatleri düşer; "bu tatilde açığız" özel saatle o günün saatini değiştirir.
+ */
+export function hoursForToday(hours: Hours[], today: ResolvedDay, jsWeekday: number): Hours[] {
+  if (!overridden(today)) return hours;
+  const rest = hours.filter((h) => h.day !== jsWeekday);
+  if (today.closed) return rest;
+  const whole = today.openMinute === today.closeMinute;
+  return [...rest, { day: jsWeekday, open: whole ? '00:00' : formatHm(today.openMinute), close: whole ? '23:59' : formatHm(today.closeMinute) }];
+}
+
+/** Uygulamanın saat listesini çalışma saati biçimine çevirir (0 = Pazartesi; gün başına ilk aralık). */
+export function hoursAsWeek(hours: Hours[]): WorkingDay[] {
+  const week: WorkingDay[] = [];
+  for (const h of hours) {
+    const weekday = (h.day + 6) % 7;
+    if (!week.some((w) => w.weekday === weekday)) week.push({ weekday, closed: false, openMinute: mins(h.open), closeMinute: mins(h.close) });
+  }
+  return week;
+}
+
 export function directionsUrl(b: { latitude: number | null; longitude: number | null; address: string | null; name: string }) {
   const dest = b.latitude != null && b.longitude != null ? `${b.latitude},${b.longitude}` : b.address ? `${b.name}, ${b.address}` : null;
   return dest ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}` : null;
@@ -112,13 +138,20 @@ export class MobileExtrasService {
   private async branchList(tx: Tx, businessId: string, now: Date) {
     const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, address: true, latitude: true, longitude: true, timezone: true } });
     const infos = new Map((await tx.mobileBranchInfo.findMany({ where: { businessId } })).map((i) => [i.branchId, i]));
-    return branches
-      .filter((b) => infos.get(b.id)?.visible !== false)
-      .map((b) => {
-        const info = infos.get(b.id);
-        const hours = (info?.hours as Hours[] | null) ?? [];
-        return { id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state: openState(hours, now, b.timezone), directionsUrl: directionsUrl(b) };
-      });
+    const out = [];
+    for (const b of branches.filter((x) => infos.get(x.id)?.visible !== false)) {
+      const info = infos.get(b.id);
+      const hours = (info?.hours as Hours[] | null) ?? [];
+      // u-merkez F4: resmi tatil ve şube istisnası "şu an açık" hesabına girer.
+      const local = localParts(now, b.timezone || undefined);
+      const cal = await loadHolidayCalendar(tx, { id: b.id, businessId }, local.date, local.date, hoursAsWeek(hours));
+      const today = resolveDay(local.date, cal);
+      const effective = hoursForToday(hours, today, local.weekday);
+      const state = { ...openState(effective, now, b.timezone), ...(overridden(today) ? { known: true } : {}), holiday: today.holidayName, special: overridden(today) ? today.source : null };
+      if (overridden(today) && today.closed) Object.assign(state, { open: false, closesInMin: null });
+      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state, directionsUrl: directionsUrl(b) });
+    }
+    return out;
   }
 
   /** Uygulamanın ikinci tur verisi: katalog, kodlarım, rozetler, öneriler, şubeler, profil, siparişler. */
