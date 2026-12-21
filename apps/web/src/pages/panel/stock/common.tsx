@@ -60,6 +60,7 @@ import {
   useWarehouses,
   type Warehouse,
 } from '../../../lib/stock';
+import { t as translate } from '../../../i18n';
 
 /** Çevrilmiş cümlede `{yer}` yerine `BOLD_MARK` verilir; parça kalın çizilir. */
 export const BOLD_MARK = '\u0000';
@@ -127,7 +128,7 @@ export function BranchSelect(props: { branches: StockBranch[]; value: string; on
     <TextField
       select
       size="small"
-      label={props.label ?? 'Şube'}
+      label={props.label ?? translate('Şube')}
       value={props.branches.some((b) => b.id === props.value) ? props.value : ''}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}
@@ -149,7 +150,7 @@ export function BranchSelect(props: { branches: StockBranch[]; value: string; on
 export function BusinessSelect({ scope }: { scope: StockScope }) {
   if (scope.businesses.length < 2) return null;
   return (
-    <TextField select size="small" label="İşletme" value={scope.businessId ?? ''} onChange={(e) => scope.setBusinessId(e.target.value)} sx={{ minWidth: 170 }}>
+    <TextField select size="small" label={translate('İşletme')} value={scope.businessId ?? ''} onChange={(e) => scope.setBusinessId(e.target.value)} sx={{ minWidth: 170 }}>
       {scope.businesses.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {b.name}
@@ -175,7 +176,7 @@ export function WarehouseSelect(props: {
     <TextField
       select
       size="small"
-      label={props.label ?? 'Depo'}
+      label={props.label ?? translate('Depo')}
       value={props.warehouses.some((w) => w.id === props.value) ? props.value : ''}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}
@@ -187,7 +188,7 @@ export function WarehouseSelect(props: {
       {props.warehouses.map((w) => (
         <MenuItem key={w.id} value={w.id}>
           {many ? `${w.branchName} · ${w.name}` : w.name}
-          {w.isSales ? ' (satış deposu)' : ''}
+          {w.isSales ? translate(' (satış deposu)') : ''}
         </MenuItem>
       ))}
     </TextField>
@@ -248,7 +249,7 @@ export function useUrlRange(defaultPreset: 'month' | 'last30' | 'week' = 'month'
     },
     [setParams],
   );
-  const error = range.from > range.to ? 'Başlangıç günü bitişten sonra olamaz.' : null;
+  const error = range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
   return { range, setRange, setFrom, setTo, error, today };
 }
 
@@ -272,9 +273,9 @@ export function DayField(props: { label: string; value: string; onChange(v: stri
 export function RangeFields({ range, onRange, today }: { range: { from: string; to: string }; onRange(r: { from: string; to: string }): void; today: string }) {
   return (
     <>
-      <DayField label="Başlangıç" value={range.from} onChange={(from) => from && onRange({ ...range, from })} />
-      <DayField label="Bitiş" value={range.to} onChange={(to) => to && onRange({ ...range, to })} />
-      <Stack direction="row" spacing={0.5} alignItems="center" role="group" aria-label="Hazır tarih aralıkları">
+      <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => from && onRange({ ...range, from })} />
+      <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => to && onRange({ ...range, to })} />
+      <Stack direction="row" spacing={0.5} alignItems="center" role="group" aria-label={translate('Hazır tarih aralıkları')}>
         {RANGE_PRESETS.map((p) => {
           const r = presetRange(p.key, today);
           const active = r.from === range.from && r.to === range.to;
@@ -287,14 +288,14 @@ export function RangeFields({ range, onRange, today }: { range: { from: string; 
 
 export function Filters({ children }: { children: ReactNode }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
       {children}
     </Stack>
   );
 }
 
 export function SearchField({ value, onChange, placeholder }: { value: string; onChange(v: string): void; placeholder: string }) {
-  return <TextField size="small" label="Ara" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ minWidth: 200 }} />;
+  return <TextField size="small" label={translate('Ara')} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ minWidth: 200 }} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -430,10 +431,10 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
     <Box>
       <Stack direction="row" spacing={1}>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('csv')}>
-          CSV
+          {translate('CSV')}
         </Button>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('xlsx')}>
-          Excel
+          {translate('Excel')}
         </Button>
       </Stack>
       {!!error && (
@@ -452,13 +453,13 @@ export function Pager({ page, pageSize, count, onPage }: { page: number; pageSiz
   return (
     <Stack direction="row" spacing={1.5} alignItems="center" justifyContent="flex-end" sx={{ mt: 1.5 }}>
       <Typography variant="body2" color="text.secondary">
-        Sayfa {page} / {pages}
+        {translate('Sayfa {sayfa} / {toplam}', { sayfa: page, toplam: pages })}
       </Typography>
       <Button size="small" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-        Önceki
+        {translate('Önceki')}
       </Button>
       <Button size="small" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-        Sonraki
+        {translate('Sonraki')}
       </Button>
     </Stack>
   );
@@ -493,13 +494,13 @@ export function ScanDialog({ onText, onClose }: { onText(text: string): void; on
     let stopped = false;
     async function start() {
       const BD = (globalThis as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
-      if (!BD) return setError('Bu tarayıcı kamerayla barkod okuyamıyor. Barkodu yazın ya da barkod okuyucu kullanın.');
+      if (!BD) return setError(translate('Bu tarayıcı kamerayla barkod okuyamıyor. Barkodu yazın ya da barkod okuyucu kullanın.'));
       let detector: Detector;
       try {
         detector = new BD({ formats: BARCODE_FORMATS });
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       } catch {
-        return setError('Kamera açılamadı. Tarayıcı ayarlarından kamera iznini açın ya da barkodu yazın.');
+        return setError(translate('Kamera açılamadı. Tarayıcı ayarlarından kamera iznini açın ya da barkodu yazın.'));
       }
       if (stopped || !videoRef.current) return;
       videoRef.current.srcObject = stream;
@@ -532,18 +533,18 @@ export function ScanDialog({ onText, onClose }: { onText(text: string): void; on
 
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Barkodu kameraya gösterin</DialogTitle>
+      <DialogTitle>{translate('Barkodu kameraya gösterin')}</DialogTitle>
       <DialogContent>
         {error ? (
           <Alert severity="warning">{error}</Alert>
         ) : (
           <Box sx={{ width: '100%', aspectRatio: '4 / 3', bgcolor: 'black', borderRadius: 2, overflow: 'hidden' }}>
-            <video ref={videoRef} muted playsInline aria-label="Kamera görüntüsü" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <video ref={videoRef} muted playsInline aria-label={translate('Kamera görüntüsü')} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           </Box>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -605,7 +606,7 @@ export function ProductPicker(props: {
         getOptionLabel={(p) => p.name}
         isOptionEqualToValue={(a, b) => a.id === b.id}
         filterOptions={(options, state) => options.filter((p) => matchProduct(p, state.inputValue)).slice(0, 50)}
-        noOptionsText="Eşleşen ürün yok"
+        noOptionsText={translate('Eşleşen ürün yok')}
         autoHighlight
         renderOption={(optionProps, p) => (
           <li {...optionProps} key={p.id}>
@@ -621,8 +622,8 @@ export function ProductPicker(props: {
         renderInput={(params) => (
           <TextField
             {...params}
-            label={props.label ?? 'Ürün'}
-            placeholder={props.allLabel ?? 'Ad, stok kodu ya da barkod'}
+            label={props.label ?? translate('Ürün')}
+            placeholder={props.allLabel ?? translate('Ad, stok kodu ya da barkod')}
             required={props.required}
             autoFocus={props.autoFocus}
             error={!!notFound}
@@ -638,7 +639,7 @@ export function ProductPicker(props: {
               } else if (/^\d{6,}$/.test(text.trim())) {
                 e.preventDefault();
                 (e as unknown as { defaultMuiPrevented?: boolean }).defaultMuiPrevented = true;
-                setNotFound(`"${text.trim()}" barkodlu ürün bulunamadı.`);
+                setNotFound(translate('"{trim}" barkodlu ürün bulunamadı.', { trim: text.trim() }));
               }
             }}
             slotProps={{
@@ -647,8 +648,8 @@ export function ProductPicker(props: {
                 endAdornment: (
                   <>
                     {camera && !props.disabled && (
-                      <Tooltip title="Barkodu kamerayla okut">
-                        <IconButton size="small" aria-label="Barkodu kamerayla okut" onClick={() => setScan(true)}>
+                      <Tooltip title={translate('Barkodu kamerayla okut')}>
+                        <IconButton size="small" aria-label={translate('Barkodu kamerayla okut')} onClick={() => setScan(true)}>
                           <CameraAltOutlinedIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -666,7 +667,7 @@ export function ProductPicker(props: {
           onClose={() => setScan(false)}
           onText={(text) => {
             setScan(false);
-            if (!pickCode(text)) setNotFound(`"${text}" barkodlu ürün bulunamadı.`);
+            if (!pickCode(text)) setNotFound(translate('"{text}" barkodlu ürün bulunamadı.', { text }));
           }}
         />
       )}
@@ -690,12 +691,12 @@ export function ReasonDialog(props: { title: string; text: string; confirmLabel:
           <Typography variant="body2" color="text.secondary">
             {props.text}
           </Typography>
-          <TextField size="small" label="Gerekçe" value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth multiline minRows={2} autoFocus slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={translate('Gerekçe')} value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth multiline minRows={2} autoFocus slotProps={{ htmlInput: { maxLength: 300 } }} />
           <ErrorAlert error={props.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color="error" disabled={props.busy || reason.trim().length < min} onClick={() => props.onConfirm(reason.trim())}>
           {props.confirmLabel}
         </Button>
@@ -738,7 +739,7 @@ export function ImportDialog(props: {
   const fields = useMemo<MapField[]>(() => props.columns.map((c) => ({ key: c.key, label: c.header, required: props.required.includes(c.key) })), [props.columns, props.required]);
   const mapBlocked = !table || missingRequired(fields, mapping).length > 0 || duplicateColumns(fields, mapping).length > 0;
   const rows = useMemo(() => (table && !mapBlocked ? mappedRows(table, mapping).map((r) => r.values) : null), [table, mapping, mapBlocked]);
-  const rowsProblem = rows && rows.length === 0 ? 'Dosyada dolu satır yok.' : rows && rows.length > 2000 ? 'Bir dosyada en çok 2.000 satır içe aktarılabilir. Dosyayı bölün.' : null;
+  const rowsProblem = rows && rows.length === 0 ? translate('Dosyada dolu satır yok.') : rows && rows.length > 2000 ? translate('Bir dosyada en çok 2.000 satır içe aktarılabilir. Dosyayı bölün.') : null;
   const guess = (head: MapCell[]) => {
     const { index } = guessImportColumns(head, props.columns);
     return Object.fromEntries(index) as ColumnMapping;
@@ -762,16 +763,16 @@ export function ImportDialog(props: {
     run.reset();
     try {
       const table = await readSheetFile(file);
-      if (table.length < 2) return setFileError('Dosyada dolu satır yok.');
+      if (table.length < 2) return setFileError(translate('Dosyada dolu satır yok.'));
       const head = table[0] ?? [];
       const saved = rememberedMapping(props.endpoint, head, fields);
       setRemembered(!!saved);
       setMapping(saved ?? guess(head));
       const { unknown } = guessImportColumns(head, props.columns);
-      if (unknown.length && !saved) setWarning(`Adından tanınmayan sütunlar: ${unknown.join(', ')}. Gerekirse aşağıdaki eşlemeden bir alana bağlayın.`);
+      if (unknown.length && !saved) setWarning(translate('Adından tanınmayan sütunlar: {liste}. Gerekirse aşağıdaki eşlemeden bir alana bağlayın.', { liste: unknown.join(', ') }));
       setTable(table);
     } catch (e) {
-      setFileError(e instanceof Error && e.message ? e.message : 'Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.');
+      setFileError(e instanceof Error && e.message ? e.message : translate('Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.'));
     }
   };
 
@@ -799,12 +800,12 @@ export function ImportDialog(props: {
           </Typography>
           <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap">
             <Button component="label" variant="outlined" size="small">
-              Dosya seç
+              {translate('Dosya seç')}
               <input
                 type="file"
                 hidden
                 accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                aria-label="İçe aktarılacak dosya"
+                aria-label={translate('İçe aktarılacak dosya')}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
@@ -813,10 +814,10 @@ export function ImportDialog(props: {
               />
             </Button>
             <Button size="small" startIcon={<DownloadIcon />} onClick={() => void template()}>
-              Şablonu indir
+              {translate('Şablonu indir')}
             </Button>
             <Typography variant="body2" color="text.secondary" noWrap>
-              {fileName ? `${fileName}${rows ? ` · ${rows.length} satır` : ''}` : 'Excel (.xlsx) ya da CSV'}
+              {fileName ? `${fileName}${rows ? translate(' · {n} satır', { n: rows.length }) : ''}` : translate('Excel (.xlsx) ya da CSV')}
             </Typography>
           </Stack>
           {fileError && <Alert severity="error">{fileError}</Alert>}
@@ -845,32 +846,32 @@ export function ImportDialog(props: {
             <>
               <Alert severity={done ? 'success' : result.summary.error > 0 ? 'warning' : 'info'}>
                 {done
-                  ? `İçe aktarma tamamlandı: ${done.summary.create} satır eklendi${done.summary.update ? `, ${done.summary.update} satır güncellendi` : ''}${done.summary.skip ? `, ${done.summary.skip} satır atlandı` : ''}${done.summary.error ? `, ${done.summary.error} hatalı satır işlenmedi` : ''}.`
-                  : `Ön izleme (henüz hiçbir şey kaydedilmedi): ${result.summary.total} satırdan ${result.summary.create} eklenecek${result.summary.update !== undefined ? `, ${result.summary.update} güncellenecek` : ''}${result.summary.skip !== undefined ? `, ${result.summary.skip} atlanacak` : ''}, ${result.summary.error} hatalı.`}
-                {!done && result.summary.newCategories?.length ? ` Yeni kategoriler: ${result.summary.newCategories.join(', ')}.` : ''}
+                  ? translate('İçe aktarma tamamlandı: {n} satır eklendi{guncellenen}{atlanan}{hatali}.', { n: done.summary.create, guncellenen: done.summary.update ? translate(', {n} satır güncellendi', { n: done.summary.update }) : '', atlanan: done.summary.skip ? translate(', {n} satır atlandı', { n: done.summary.skip }) : '', hatali: done.summary.error ? translate(', {n} hatalı satır işlenmedi', { n: done.summary.error }) : '' })
+                  : translate('Ön izleme (henüz hiçbir şey kaydedilmedi): {toplam} satırdan {eklenecek} eklenecek{guncellenecek}{atlanacak}, {hatali} hatalı.', { toplam: result.summary.total, eklenecek: result.summary.create, guncellenecek: result.summary.update !== undefined ? translate(', {n} güncellenecek', { n: result.summary.update }) : '', atlanacak: result.summary.skip !== undefined ? translate(', {n} atlanacak', { n: result.summary.skip }) : '', hatali: result.summary.error })}
+                {!done && result.summary.newCategories?.length ? translate(' Yeni kategoriler: {liste}.', { liste: result.summary.newCategories.join(', ') }) : ''}
               </Alert>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <Chip
                   size="small"
-                  label={`Yalnızca hatalı satırlar (${result.summary.error})`}
+                  label={translate('Yalnızca hatalı satırlar ({error})', { error: result.summary.error })}
                   variant={onlyErrors ? 'filled' : 'outlined'}
                   color={onlyErrors ? 'primary' : 'default'}
                   onClick={() => setOnlyErrors((v) => !v)}
                   disabled={result.summary.error === 0}
                 />
                 <Button size="small" startIcon={<DownloadIcon />} onClick={() => saveBlob(new Blob(['﻿', importReportCsv(result.rows)], { type: 'text/csv;charset=utf-8' }), 'ice-aktarma-raporu.csv')}>
-                  Raporu indir
+                  {translate('Raporu indir')}
                 </Button>
               </Stack>
               <TableContainer sx={{ maxHeight: 320, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-                <Table size="small" stickyHeader aria-label="İçe aktarma ön izlemesi">
+                <Table size="small" stickyHeader aria-label={translate('İçe aktarma ön izlemesi')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Satır</TableCell>
-                      <TableCell>{props.codeLabel ?? 'Stok kodu'}</TableCell>
-                      <TableCell>Ürün</TableCell>
-                      <TableCell>Sonuç</TableCell>
-                      <TableCell>Açıklama</TableCell>
+                      <TableCell>{translate('Satır')}</TableCell>
+                      <TableCell>{props.codeLabel ?? translate('Stok kodu')}</TableCell>
+                      <TableCell>{translate('Ürün')}</TableCell>
+                      <TableCell>{translate('Sonuç')}</TableCell>
+                      <TableCell>{translate('Açıklama')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -879,7 +880,7 @@ export function ImportDialog(props: {
                         <TableCell>{r.row}</TableCell>
                         <TableCell>{r.code || '–'}</TableCell>
                         <TableCell>{r.name || '–'}</TableCell>
-                        <TableCell sx={{ color: r.action === 'ERROR' ? 'error.main' : undefined, whiteSpace: 'nowrap' }}>{IMPORT_ACTION_LABEL[r.action]}</TableCell>
+                        <TableCell sx={{ color: r.action === 'ERROR' ? 'error.main' : undefined, whiteSpace: 'nowrap' }}>{translate(IMPORT_ACTION_LABEL[r.action])}</TableCell>
                         <TableCell>{r.messages.join(' ')}</TableCell>
                       </TableRow>
                     ))}
@@ -888,7 +889,7 @@ export function ImportDialog(props: {
               </TableContainer>
               {shown.length > 300 && (
                 <Typography variant="caption" color="text.secondary">
-                  İlk 300 satır gösteriliyor; tamamı raporda.
+                  {translate('İlk 300 satır gösteriliyor; tamamı raporda.')}
                 </Typography>
               )}
             </>
@@ -896,7 +897,7 @@ export function ImportDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{done ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={props.onClose}>{done ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!done && !preview && (
           <Button
             variant="contained"
@@ -906,12 +907,12 @@ export function ImportDialog(props: {
               run.mutate(true, { onSuccess: (r) => setPreview(r) });
             }}
           >
-            Ön izle
+            {translate('Ön izle')}
           </Button>
         )}
         {!done && preview && (
           <Button variant="contained" disabled={run.isPending || applicable === 0} onClick={() => run.mutate(false, { onSuccess: (r) => setDone(r) })}>
-            {preview.summary.error > 0 ? `Hatasız ${applicable} satırı içe aktar` : `${applicable} satırı içe aktar`}
+            {preview.summary.error > 0 ? translate('Hatasız {applicable} satırı içe aktar', { applicable }) : translate('{applicable} satırı içe aktar', { applicable })}
           </Button>
         )}
       </DialogActions>
