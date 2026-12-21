@@ -92,40 +92,80 @@ export function sumNet(daily: ReadonlyMap<string, number>, from: string, to: str
 
 const prorate = (monthly: number, days: number, periodDays: number) => (days >= periodDays ? monthly : Math.round((monthly * days) / periodDays));
 
+/** Şubenin tarihli royalty oranı (s-rapor `branch_royalty_rates.valid_from`). */
+export interface RoyaltyRate {
+  validFrom: string;
+  rateBp: number;
+}
+
 /**
- * Bir şubenin dönem faturası. `daily`: dönemdeki günlük net ciro (kuruş).
- * `royaltyBp`: şubenin royalty tablosundaki oranı (yoksa null).
+ * Tarihli royalty oranlarını [from, to] aralığında parçalara böler; her parça
+ * kendi oranını taşır. İlk oranın başlangıcından önceki günlerde oran yoktur.
  */
-export function computeBill(items: readonly FeeItemInput[], start: string, end: string, daily: ReadonlyMap<string, number>, royaltyBp: number | null): { lines: BillLine[]; total: number; netRevenue: number } {
-  const periodDays = spanDays(start, end);
-  const lines: BillLine[] = [];
-  const ordered = [...items].sort((a, b) => FEE_KINDS.indexOf(a.kind) - FEE_KINDS.indexOf(b.kind) || a.validFrom.localeCompare(b.validFrom) || a.name.localeCompare(b.name, 'tr'));
-  for (const item of ordered) {
-    const o = overlap(item, start, end);
-    if (!o) continue;
-    const partial = o.days < periodDays ? `${o.days}/${periodDays} gün` : null;
-    if (item.basis === 'FIXED') {
-      lines.push({ itemId: item.id, kind: item.kind, name: item.name, basis: item.basis, from: o.from, to: o.to, days: o.days, periodDays, base: null, rateBp: null, amount: prorate(item.amount ?? 0, o.days, periodDays), note: partial ? `Gün oranında: ${partial}` : null });
+export function royaltySegments(rates: readonly RoyaltyRate[], from: string, to: string): { from: string; to: string; bp: number | null }[] {
+  const sorted = [...rates].sort((a, b) => a.validFrom.localeCompare(b.validFrom));
+  const out: { from: string; to: string; bp: number | null }[] = [];
+  let cursor = from;
+  let current: number | null = null;
+  for (const r of sorted) {
+    if (r.validFrom <= cursor) {
+      current = r.rateBp;
       continue;
     }
-    const base = sumNet(daily, o.from, o.to);
-    const bp = item.rateBp ?? (item.kind === 'ROYALTY' ? royaltyBp : null);
+    if (r.validFrom > to) break;
+    out.push({ from: cursor, to: addDays(r.validFrom, -1), bp: current });
+    cursor = r.validFrom;
+    current = r.rateBp;
+  }
+  out.push({ from: cursor, to, bp: current });
+  return out;
+}
+
+/**
+ * Bir şubenin dönem faturası. `daily`: dönemdeki günlük net ciro (kuruş).
+ * `royalty`: şubenin royalty tablosundaki oranı (tek oran, tarihli oranlar ya
+ * da null). Oranı boş royalty kalemi bu orana düşer; oran dönem içinde
+ * değiştiyse her oran kendi günlerine uygulanır ve ayrı satır açılır.
+ */
+export function computeBill(items: readonly FeeItemInput[], start: string, end: string, daily: ReadonlyMap<string, number>, royalty: number | null | readonly RoyaltyRate[]): { lines: BillLine[]; total: number; netRevenue: number } {
+  const periodDays = spanDays(start, end);
+  const lines: BillLine[] = [];
+  const rates: readonly RoyaltyRate[] = royalty === null ? [] : typeof royalty === 'number' ? [{ validFrom: '0000-01-01', rateBp: royalty }] : royalty;
+  const ordered = [...items].sort((a, b) => FEE_KINDS.indexOf(a.kind) - FEE_KINDS.indexOf(b.kind) || a.validFrom.localeCompare(b.validFrom) || a.name.localeCompare(b.name, 'tr'));
+  const percentLine = (item: FeeItemInput, from: string, to: string, bp: number | null, fromBranch: boolean) => {
+    const days = spanDays(from, to);
+    const partial = days < periodDays ? `${days}/${periodDays} gün` : null;
+    const base = sumNet(daily, from, to);
     const notes: string[] = [];
     if (partial) notes.push(`Gün oranında: ${partial}`);
-    if (item.rateBp === null && item.kind === 'ROYALTY' && bp !== null) notes.push('Oran şubenin royalty oranından');
+    if (fromBranch && bp !== null) notes.push('Oran şubenin royalty oranından');
     if (bp === null) {
-      lines.push({ itemId: item.id, kind: item.kind, name: item.name, basis: item.basis, from: o.from, to: o.to, days: o.days, periodDays, base, rateBp: null, amount: 0, note: 'Oran tanımsız: tutar hesaplanmadı' });
-      continue;
+      lines.push({ itemId: item.id, kind: item.kind, name: item.name, basis: item.basis, from, to, days, periodDays, base, rateBp: null, amount: 0, note: 'Oran tanımsız: tutar hesaplanmadı' });
+      return;
     }
     let amount = Math.max(0, Math.round((base * bp) / 10_000));
     if (item.minAmount !== null && item.minAmount > 0) {
-      const floor = prorate(item.minAmount, o.days, periodDays);
+      const floor = prorate(item.minAmount, days, periodDays);
       if (amount < floor) {
         notes.push(`Asgari tutar uygulandı (hesaplanan ${(amount / 100).toFixed(2)})`);
         amount = floor;
       }
     }
-    lines.push({ itemId: item.id, kind: item.kind, name: item.name, basis: item.basis, from: o.from, to: o.to, days: o.days, periodDays, base, rateBp: bp, amount, note: notes.length ? notes.join(' · ') : null });
+    lines.push({ itemId: item.id, kind: item.kind, name: item.name, basis: item.basis, from, to, days, periodDays, base, rateBp: bp, amount, note: notes.length ? notes.join(' · ') : null });
+  };
+  for (const item of ordered) {
+    const o = overlap(item, start, end);
+    if (!o) continue;
+    if (item.basis === 'FIXED') {
+      const partial = o.days < periodDays ? `${o.days}/${periodDays} gün` : null;
+      lines.push({ itemId: item.id, kind: item.kind, name: item.name, basis: item.basis, from: o.from, to: o.to, days: o.days, periodDays, base: null, rateBp: null, amount: prorate(item.amount ?? 0, o.days, periodDays), note: partial ? `Gün oranında: ${partial}` : null });
+      continue;
+    }
+    if (item.rateBp === null && item.kind === 'ROYALTY') {
+      for (const seg of royaltySegments(rates, o.from, o.to)) percentLine(item, seg.from, seg.to, seg.bp, true);
+      continue;
+    }
+    percentLine(item, o.from, o.to, item.rateBp, false);
   }
   return { lines, total: lines.reduce((a, l) => a + l.amount, 0), netRevenue: sumNet(daily, start, end) };
 }

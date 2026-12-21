@@ -1,5 +1,5 @@
 import { alertsFor } from './franchise-daily';
-import { billNumber, computeBill, type FeeItemInput, monthBounds, overlap, splitAmount } from './franchise-fees';
+import { billNumber, computeBill, type FeeItemInput, monthBounds, overlap, royaltySegments, splitAmount } from './franchise-fees';
 
 const item = (p: Partial<FeeItemInput>): FeeItemInput => ({ id: p.id ?? 'i', kind: 'ROYALTY', name: 'Royalty', basis: 'PERCENT_NET', rateBp: 500, amount: null, minAmount: null, validFrom: '2027-01-01', validTo: null, ...p });
 
@@ -85,5 +85,25 @@ describe('franchise günlük rapor uyarıları', () => {
     expect(alertsFor({ ...fig, net: 60_000, receipts: 10 }, 100_000)).toEqual(['Ciro geçen haftanın %40 altında']);
     expect(alertsFor({ ...fig, net: 100_000, receipts: 20, cancelledCount: 3 }, 100_000)).toEqual(['İptal oranı yüksek (3 fiş)']);
     expect(alertsFor({ ...fig, net: 100_000, receipts: 40, cancelledCount: 3 }, 90_000)).toEqual([]);
+  });
+
+  it('tarihli şube royalty oranı: oran değiştiği gün satır bölünür, ilk orandan önceki günler oransız', () => {
+    expect(royaltySegments([{ validFrom: '2027-01-10', rateBp: 500 }, { validFrom: '2000-01-01', rateBp: 400 }], '2027-01-01', '2027-01-31')).toEqual([
+      { from: '2027-01-01', to: '2027-01-09', bp: 400 },
+      { from: '2027-01-10', to: '2027-01-31', bp: 500 },
+    ]);
+    expect(royaltySegments([{ validFrom: '2027-01-20', rateBp: 500 }], '2027-01-01', '2027-01-31')).toEqual([
+      { from: '2027-01-01', to: '2027-01-19', bp: null },
+      { from: '2027-01-20', to: '2027-01-31', bp: 500 },
+    ]);
+    const daily = new Map(Array.from({ length: 31 }, (_, i) => [`2027-01-${String(i + 1).padStart(2, '0')}`, 10_000] as [string, number]));
+    const r = computeBill([{ id: 'r', kind: 'ROYALTY', name: 'Royalty', basis: 'PERCENT_NET', rateBp: null, amount: null, minAmount: null, validFrom: '2026-01-01', validTo: null }], '2027-01-01', '2027-01-31', daily, [
+      { validFrom: '2000-01-01', rateBp: 400 },
+      { validFrom: '2027-01-10', rateBp: 500 },
+    ]);
+    expect(r.lines.map((l) => [l.days, l.rateBp, l.amount])).toEqual([
+      [9, 400, 3_600],
+      [22, 500, 11_000],
+    ]);
   });
 });

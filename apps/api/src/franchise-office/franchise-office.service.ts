@@ -20,7 +20,7 @@ import { Access } from '../access/access';
 import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { addDays, billNumber, type BillLine, computeBill, type FeeBasis, type FeeItemInput, type FeeKind, isDay, monthBounds, splitAmount } from './franchise-fees';
+import { addDays, billNumber, type BillLine, computeBill, type FeeBasis, type FeeItemInput, type FeeKind, isDay, monthBounds, type RoyaltyRate, splitAmount } from './franchise-fees';
 
 const READ = 'FINANCE_VIEW';
 const WRITE = 'FINANCE_MANAGE';
@@ -384,9 +384,10 @@ export class FranchiseOfficeService {
       const ids = q.branchId ? branches.filter((b) => b.id === q.branchId).map((b) => b.id) : branches.map((b) => b.id);
       const [items, rates] = await Promise.all([
         tx.franchiseFeeItem.findMany({ where: { branchId: { in: ids }, ...(q.archived ? {} : { archivedAt: null }) }, orderBy: [{ validFrom: 'desc' }, { createdAt: 'asc' }] }),
-        tx.branchRoyaltyRate.findMany({ where: { branchId: { in: ids } }, select: { branchId: true, rateBp: true } }),
+        tx.branchRoyaltyRate.findMany({ where: { branchId: { in: ids }, validFrom: { lte: new Date() } }, select: { branchId: true, rateBp: true }, orderBy: { validFrom: 'asc' } }),
       ]);
       const bname = new Map(branches.map((b) => [b.id, b]));
+      // Sıralı okunduğu için her şubede bugün geçerli (en son başlayan) oran kalır.
       const rate = new Map(rates.map((r) => [r.branchId, r.rateBp]));
       return {
         branches: branches.filter((b) => ids.includes(b.id)).map((b) => ({ id: b.id, name: b.name, businessName: b.businessName, royaltyPercent: rate.has(b.id) ? rate.get(b.id)! / 100 : null, canManage: canWrite(access, b) })),
@@ -461,16 +462,18 @@ export class FranchiseOfficeService {
   private async computeFor(tx: Tx, branchIds: string[], start: string, end: string) {
     const [items, rates, daily] = await Promise.all([
       tx.franchiseFeeItem.findMany({ where: { branchId: { in: branchIds }, archivedAt: null, validFrom: { lte: toDate(end) }, OR: [{ validTo: null }, { validTo: { gte: toDate(start) } }] } }),
-      tx.branchRoyaltyRate.findMany({ where: { branchId: { in: branchIds } }, select: { branchId: true, rateBp: true } }),
+      tx.branchRoyaltyRate.findMany({ where: { branchId: { in: branchIds } }, select: { branchId: true, rateBp: true, validFrom: true } }),
       this.dailyNet(tx, branchIds, start, end),
     ]);
-    const rate = new Map(rates.map((r) => [r.branchId, r.rateBp]));
+    // Şube royalty oranı tarihlidir (s-rapor): her oran kendi günlerine uygulanır.
+    const rate = new Map<string, RoyaltyRate[]>();
+    for (const r of rates) rate.set(r.branchId, [...(rate.get(r.branchId) ?? []), { validFrom: dayOf(r.validFrom), rateBp: r.rateBp }]);
     const out = new Map<string, { lines: BillLine[]; total: number; netRevenue: number; itemCount: number }>();
     for (const id of branchIds) {
       const mine: FeeItemInput[] = items
         .filter((i) => i.branchId === id)
         .map((i) => ({ id: i.id, kind: i.kind as FeeKind, name: i.name, basis: i.basis as FeeBasis, rateBp: i.rateBp, amount: i.amount, minAmount: i.minAmount, validFrom: dayOf(i.validFrom), validTo: i.validTo ? dayOf(i.validTo) : null }));
-      out.set(id, { ...computeBill(mine, start, end, daily.get(id) ?? new Map(), rate.get(id) ?? null), itemCount: mine.length });
+      out.set(id, { ...computeBill(mine, start, end, daily.get(id) ?? new Map(), rate.get(id) ?? []), itemCount: mine.length });
     }
     return out;
   }

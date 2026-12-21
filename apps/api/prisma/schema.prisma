@@ -12562,6 +12562,8 @@ model MobilePayment {
   @@index([businessId, createdAt])
   @@index([memberId, createdAt])
   @@map("mobile_payments")
+}
+
 // ---------------------------------------------------------------------------
 // k-merkez: merkez ofis muhasebesi ve şube ücret çizelgesi
 // ---------------------------------------------------------------------------

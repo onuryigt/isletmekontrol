@@ -126,6 +126,8 @@ describe('merkez ofis muhasebesi ve franchise günlük raporu', () => {
     await api(A).post('/franchise-office/fees').send({ branchId: kadikoyId, kind: 'MARKETING', name: 'Pazarlama', basis: 'FIXED', amount: 31_000, validFrom: '2027-01-22' }).expect(201);
     // Beşiktaş: royalty oranı boş → satış raporundaki şube oranı (%4); hizmet %1, asgari 50 TL.
     await api(A).put(`/sales-reports-network/royalty-rates/${besiktasId}`).send({ percent: 4 }).expect(200);
+    // Şube royalty oranı tarihli (s-rapor): 6 Ocak'tan %6.
+    await api(A).put(`/sales-reports-network/royalty-rates/${besiktasId}`).send({ percent: 6, validFrom: '2027-01-06' }).expect(200);
     await api(A).post('/franchise-office/fees').send({ branchId: besiktasId, kind: 'ROYALTY', name: 'Royalty', basis: 'PERCENT_NET', validFrom: '2027-01-01' }).expect(201);
     await api(A).post('/franchise-office/fees').send({ branchId: besiktasId, kind: 'SERVICE', name: 'Yazılım hizmeti', basis: 'PERCENT_NET', percent: 1, minAmount: 5_000, validFrom: '2027-01-01' }).expect(201);
     await api(A).post('/franchise-office/fees').send({ branchId: besiktasId, kind: 'SERVICE', name: 'Eksik', basis: 'PERCENT_NET', validFrom: '2027-01-01' }).expect(400);
@@ -144,12 +146,13 @@ describe('merkez ofis muhasebesi ve franchise günlük raporu', () => {
     ]);
     expect(k.total).toBe(27_100);
     expect(k.netRevenue).toBe(310_000);
-    // Beşiktaş: 3.000 TL × %4 = 120 TL; hizmet %1 = 30 TL < 50 TL asgari.
-    expect(b.lines.map((l: any) => [l.kind, l.rateBp, l.amount])).toEqual([
-      ['ROYALTY', 400, 12_000],
-      ['SERVICE', 100, 5_000],
+    // Beşiktaş: 1–5 Ocak 1.500 TL × %4 = 60 TL; 6–31 Ocak 1.500 TL × %6 = 90 TL; hizmet %1 = 30 TL < 50 TL asgari.
+    expect(b.lines.map((l: any) => [l.kind, l.rateBp, l.days, l.amount])).toEqual([
+      ['ROYALTY', 400, 5, 6_000],
+      ['ROYALTY', 600, 26, 9_000],
+      ['SERVICE', 100, 31, 5_000],
     ]);
-    expect(b.lines[1].note).toContain('Asgari tutar');
+    expect(b.lines[2].note).toContain('Asgari tutar');
 
     const issued = await api(A).post(`/franchise-office/bills/${k.id}/issue`).expect(200);
     expect(issued.body.number).toBe('MRK-202701-0001');
