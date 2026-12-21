@@ -10,7 +10,7 @@ import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../compone
 import { startTour } from '../../../components/shell/events';
 import { Meter, SectionCard, type Status, StatusBadge } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
-import { GUIDE_STATUS_TEXT, type GuideStatus, type TourDef, toursFor, useGuideMutations, useGuideProgress } from '../../../lib/guides';
+import { GUIDE_STATUS_TEXT, type GuideStatus, sectionProgress, type TourDef, TOURS, toursFor, useGuideMutations, useGuideProgress, useTeamGuides } from '../../../lib/guides';
 import { isOwner } from '../../../lib/permissions';
 import { useOnboarding } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
@@ -44,6 +44,81 @@ function SetupSection() {
   );
 }
 
+/** Yarıda kalan turlar: kaldığı adımdan devam. */
+function UnfinishedSection({ tours, rowOf }: { tours: TourDef[]; rowOf(t: TourDef): { status: GuideStatus; step: number; updatedAt: string } | undefined }) {
+  const list = tours.filter((t) => rowOf(t)?.status === 'STARTED').sort((a, b) => (rowOf(b)!.updatedAt > rowOf(a)!.updatedAt ? 1 : -1));
+  if (!list.length) return null;
+  return (
+    <SectionCard title="Yarıda kalan rehberler" subtitle={`${list.length} tur bitirilmedi. Kaldığınız adımdan sürdürün.`}>
+      <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Yarıda kalan rehberler">
+        {list.map((t) => {
+          const row = rowOf(t)!;
+          return (
+            <Stack key={t.key} component="li" direction="row" spacing={1} alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap">
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 500, fontSize: 14 }}>{t.title}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {t.section} · {row.step + 1}. adımda kaldı ({t.steps.length} adım)
+                </Typography>
+              </Box>
+              <Button size="small" variant="contained" onClick={() => startTour(t.key, row.step)} aria-label={`${t.title} turuna devam et`}>
+                Devam et
+              </Button>
+            </Stack>
+          );
+        })}
+      </Stack>
+    </SectionCard>
+  );
+}
+
+/** Hesap sahibi için ekibin rehber durumu (salt okunur). */
+function TeamSection({ total }: { total: number }) {
+  const team = useTeamGuides(true);
+  return (
+    <SectionCard title="Ekibin rehber durumu" subtitle="Kim hangi ekranı öğrendi. Herkes yalnız yetkisinin yettiği turları görür; bu yüzden tamamlanabilecek tur sayısı kişiden kişiye değişir.">
+      <ErrorAlert error={team.error} />
+      {team.isPending ? (
+        <Loading />
+      ) : !team.data?.length ? (
+        <Typography variant="body2" color="text.secondary">
+          Ekipte etkin üye yok.
+        </Typography>
+      ) : (
+        <TableContainer>
+          <Table size="small" aria-label="Ekibin rehber durumu">
+            <TableHead>
+              <TableRow>
+                <TableCell>Kişi</TableCell>
+                <TableCell align="right">Tamamlanan</TableCell>
+                <TableCell align="right">Yarıda</TableCell>
+                <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Atlanan</TableCell>
+                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Son etkinlik</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {team.data.map((m) => (
+                <TableRow key={m.membershipId}>
+                  <TableCell>
+                    <Typography sx={{ fontWeight: 500, fontSize: 14 }}>{m.name}</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {m.role}
+                    </Typography>
+                  </TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{`${m.done.length} / ${total}`}</TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{m.started.length}</TableCell>
+                  <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' }, fontVariantNumeric: 'tabular-nums' }}>{m.skipped}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{m.lastActivityAt ? fmtDateTime(m.lastActivityAt) : 'Başlamadı'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </SectionCard>
+  );
+}
+
 export function GuidesPage() {
   const { data: access } = useAccess();
   const progress = useGuideProgress(true);
@@ -52,7 +127,7 @@ export function GuidesPage() {
   const tours = toursFor(access);
   const rowOf = (t: TourDef) => progress.data?.items.find((i) => i.guideKey === t.key);
   const done = tours.filter((t) => rowOf(t)?.status === 'DONE').length;
-  const sections = [...new Set(tours.map((t) => t.section))];
+  const perSection = sectionProgress(tours, progress.data);
   const suggestionsOn = !progress.data?.suggestionsOff;
 
   return (
@@ -64,6 +139,11 @@ export function GuidesPage() {
         </Box>
       )}
       <ErrorAlert error={progress.error ?? set.error ?? reset.error} />
+      {!progress.isPending && (
+        <Box sx={{ mb: 3 }}>
+          <UnfinishedSection tours={tours} rowOf={rowOf} />
+        </Box>
+      )}
       {progress.isPending ? (
         <Loading />
       ) : (
@@ -89,11 +169,16 @@ export function GuidesPage() {
           }
         >
           <Meter value={done} max={Math.max(1, tours.length)} label="Tamamlanan turlar" />
-          {sections.map((sec) => (
+          {perSection.map(({ section: sec, done: secDone, total: secTotal }) => (
             <Box key={sec} sx={{ mt: 2.5 }}>
-              <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary', mb: 0.5 }}>
-                {sec}
-              </Typography>
+              <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary' }}>
+                  {sec}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {`${secDone} / ${secTotal} tamamlandı`}
+                </Typography>
+              </Stack>
               <TableContainer>
                 <Table size="small" aria-label={`${sec} turları`}>
                   <TableHead>
@@ -146,6 +231,11 @@ export function GuidesPage() {
             </Box>
           ))}
         </SectionCard>
+      )}
+      {isOwner(access) && (
+        <Box sx={{ mt: 3 }}>
+          <TeamSection total={TOURS.length} />
+        </Box>
       )}
       <ConfirmDialog
         open={confirm}
