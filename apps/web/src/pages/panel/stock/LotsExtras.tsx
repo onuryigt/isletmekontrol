@@ -15,7 +15,7 @@ import { fmtDateTime } from '../../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
-import type { Lot, LotDetail, LotList, LotState, RecallDetail } from '../../../lib/stock-lots';
+import { fmtDay, type Lot, type LotDetail, type LotList, type LotState, type RecallDetail } from '../../../lib/stock-lots';
 
 // ---------------------------------------------------------------------------
 // Tipler (sunucunun ikinci turda eklediği alanlar; eski yanıtlarda olmayabilir)
@@ -28,7 +28,17 @@ export interface LotQuarantine {
 }
 export type LotX = Lot & { quarantined?: boolean; quarantine?: LotQuarantine | null };
 export type LotListX = Omit<LotList, 'items' | 'summary'> & { items: LotX[]; summary: LotList['summary'] & { quarantined?: number } };
-export type LotDetailX = Omit<LotDetail, 'lot'> & { lot: LotX; canQuarantine?: boolean };
+export type LotDetailX = Omit<LotDetail, 'lot'> & { lot: LotX; canQuarantine?: boolean; canRecall?: boolean; businessId?: string };
+/** Geri çağrılan partilerin satış etkisi (parti izinden porsiyon tahmini). */
+export interface RecallSalesImpact {
+  saleCount: number;
+  soldQuantity: number;
+  portions: number;
+  items: { name: string; portions: number }[];
+  unmatchedQuantity: number;
+  firstDay: string | null;
+  lastDay: string | null;
+}
 export type LotStateX = LotState | 'QUARANTINE';
 
 export type CountStatus = 'NOT_COUNTED' | 'PENDING' | 'CONFIRMED';
@@ -62,6 +72,7 @@ export type RecallDetailX = Omit<RecallDetail, 'lots'> & {
   canRemoveDocuments?: boolean;
   posBlocks?: { branchId: string; branchName: string; items: { menuItemId: string | null; optionId?: string | null; name: string }[] }[];
   warning?: string | null;
+  salesImpact?: RecallSalesImpact;
 };
 export interface LotBlockList {
   items: { id: string; branchId: string; branchName: string; menuItemId: string | null; optionId?: string | null; name: string; since: string }[];
@@ -432,4 +443,39 @@ export function unconfirmedCountText(detail: RecallDetailX): string | null {
   if (!s || s.confirmed === s.total) return null;
   const parts = [s.pending ? `${s.pending} depoda sayım onay bekliyor` : '', s.notCounted ? `${s.notCounted} depo sayılmadı` : ''].filter(Boolean);
   return `Depo sayımı tamamlanmadı: ${parts.join(', ')}. Yine de kapatabilirsiniz; durum kayda geçer.`;
+}
+
+/** Geri çağırmanın satışa etkisi: partiden satışla düşen miktar ve tahmini porsiyon. */
+export function RecallSalesImpactCard({ impact, unit }: { impact: RecallSalesImpact; unit: string }) {
+  if (!impact.saleCount) {
+    return (
+      <Alert severity="success" variant="outlined">
+        Bu partiden satışla düşüm yok: müşteriye ulaşmış porsiyon görünmüyor.
+      </Alert>
+    );
+  }
+  return (
+    <Box component="section" aria-label="Satış etkisi">
+      <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+        Satış etkisi (tahmin)
+      </Typography>
+      <Alert severity="warning" sx={{ mb: 1 }}>
+        {impact.firstDay && impact.lastDay ? `${fmtDay(impact.firstDay)}${impact.firstDay !== impact.lastDay ? ` – ${fmtDay(impact.lastDay)}` : ''} arasında ` : ''}
+        {impact.saleCount} fişte bu partiden {fmtQty(impact.soldQuantity)} {unit} satışla düştü; tahminen <strong>{fmtQty(impact.portions)} porsiyon</strong> müşteriye ulaştı.
+      </Alert>
+      {impact.items.length > 0 && (
+        <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label="Ürün başına tahmini porsiyon">
+          {impact.items.map((i) => (
+            <Typography key={i.name} component="li" variant="body2">
+              {i.name}: {fmtQty(i.portions)} porsiyon
+            </Typography>
+          ))}
+        </Stack>
+      )}
+      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+        Fişteki reçeteli satırlar partiden düşen paya göre bölünür; aynı fişte ürünü içeren birden çok satır varsa pay aynı oranla dağıtılır.
+        {impact.unmatchedQuantity > 0 ? ` ${fmtQty(impact.unmatchedQuantity)} ${unit} reçetesi eşlenemeyen satıştan düştü.` : ''}
+      </Typography>
+    </Box>
+  );
 }

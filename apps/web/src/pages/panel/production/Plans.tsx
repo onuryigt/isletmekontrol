@@ -57,6 +57,37 @@ import { DayField, Filters, numCell, QtyField, ReasonDialog, type StockScope, to
 import { StatusChip } from './parts';
 import { WorkOrderDialog } from './WorkOrders';
 
+/** Kapasite aşımında kaydırma önerileri: tek tıkla kalem boş hatta alınır (sunucu hedef hattın o günkü boşluğunu yeniden denetler). */
+function RebalanceSection({ d }: { d: PlanDetail }) {
+  const move = useAccountMutation((api, v: { itemId: string; lineId: string }) => api.post<PlanDetail>(`/production/plans/${d.plan.id}/items/${v.itemId}/move`, { lineId: v.lineId }), PRODUCTION_INVALIDATE);
+  return (
+    <Box component="section" aria-label="Kaydırma önerileri">
+      <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
+        Kaydırma önerileri
+      </Typography>
+      <Stack spacing={1}>
+        {d.rebalance!.map((r) => (
+          <Stack key={r.itemId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} justifyContent="space-between" sx={{ p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+            <Typography variant="body2">
+              <strong>{r.name}</strong> ({fmtDate(r.day)}, {r.minutes} dk): {r.fromLineName} → {r.toLineName}
+              <Typography component="span" variant="caption" color="text.secondary">
+                {' '}
+                · sonra {r.toLineName} hattında {r.freeAfter} dk boş kalır
+              </Typography>
+            </Typography>
+            {d.canEdit && (
+              <Button size="small" variant="outlined" onClick={() => move.mutate({ itemId: r.itemId, lineId: r.toLineId })} disabled={move.isPending} aria-label={`${r.name} kalemini ${r.toLineName} hattına al`}>
+                {r.toLineName} hattına al
+              </Button>
+            )}
+          </Stack>
+        ))}
+      </Stack>
+      <ErrorAlert error={move.error} />
+    </Box>
+  );
+}
+
 const sticky = { position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.paper' } as const;
 
 export function PlansTab({ scope }: { scope: StockScope }) {
@@ -265,6 +296,7 @@ function PlanView({ id, scope, onBack }: { id: string; scope: StockScope; onBack
             <StatTile label="Hattı seçilmemiş" value={d.noLine} />
           </Box>
           {d.overloaded > 0 && <Alert severity="error">{d.overloaded} hat-gün kapasiteyi aşıyor. Kalemleri başka güne ya da hatta kaydırın veya hattın günlük süresini artırın.</Alert>}
+          {(d.rebalance?.length ?? 0) > 0 && <RebalanceSection d={d} />}
           {d.shortageCount > 0 && <Alert severity="warning">{d.shortageCount} malzeme depoda yetmiyor. Satın alma ya da transferle tamamlayın.</Alert>}
           {d.noLine > 0 && <Alert severity="info">{d.noLine} kalemin hattı seçilmemiş; kapasite hesabına girmez.</Alert>}
           <ErrorAlert error={lock.error} />

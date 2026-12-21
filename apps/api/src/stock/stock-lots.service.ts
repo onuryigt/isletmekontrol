@@ -231,6 +231,7 @@ export class StockLotsService {
          * genelinde stok yönetimi izni. Kural `open` içinde de denetlenir.
          */
         canRecall: !lot.recallId && !lot.parentLotId && access.coversBusiness('STOCK_MANAGE', lot.businessId),
+        businessId: lot.businessId,
       };
     });
   }

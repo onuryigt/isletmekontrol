@@ -46,10 +46,11 @@ import {
   useProductionLines,
   useProductionRecipes,
   useVersions,
+  type VersionCost,
   type VersionList,
 } from '../../../lib/production';
 import { useAccountMutation } from '../../../lib/queries';
-import { fmtQty, parseQty, useProductLookup } from '../../../lib/stock';
+import { fmtQty, fmtUnitCost, parseQty, useProductLookup } from '../../../lib/stock';
 import { Filters, numCell, QtyField, ReasonDialog, SearchField, useUrlParam } from '../stock/common';
 import { type LineDraft, LinesEditor, linesOut, newLine, newStep, sameSteps, type StepDraft, StepsEditor, StepsList, stepsOut, stepsTotal } from './parts';
 
@@ -423,7 +424,38 @@ function SettingsDialog({ recipe, businessId, onClose }: { recipe: ProductionRec
 // Sürümler
 // ---------------------------------------------------------------------------
 
-function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion; canApprove: boolean; onApprove(): void; onReject(): void }) {
+function CostPreview({ cost }: { cost: VersionCost }) {
+  const up = cost.diff !== null && cost.diff > 0;
+  return (
+    <Box sx={{ mt: 1, p: 1, borderRadius: 1, bgcolor: 'action.hover' }} role="group" aria-label="Birim maliyet farkı">
+      <Typography variant="body2">
+        Birim maliyet (yarı mamul birimi başına): {cost.current === null ? '–' : fmtUnitCost(cost.current)} → <strong>{cost.proposed === null ? '–' : fmtUnitCost(cost.proposed)}</strong>
+        {cost.diff !== null && (
+          <Box component="span" sx={{ ml: 1, color: up ? 'error.main' : 'success.main', fontWeight: 600 }}>
+            {up ? '+' : ''}
+            {fmtUnitCost(cost.diff)}
+            {cost.pct !== null ? ` (${up ? '+' : ''}%${fmtQty(cost.pct)})` : ''}
+          </Box>
+        )}
+      </Typography>
+      {cost.incomplete && (
+        <Typography variant="caption" color="text.secondary" display="block">
+          Bazı malzemelerin alış fiyatı yok; fark eksik hesaplandı.
+        </Typography>
+      )}
+      {cost.menuCount > 0 && (
+        <Typography variant="caption" color="text.secondary" display="block">
+          Etkilenen menü reçeteleri ({cost.menuCount}): {cost.menus.join(', ')}
+          {cost.menuCount > cost.menus.length ? '…' : ''}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion; canApprove: boolean; onApprove(note?: string): void; onReject(): void }) {
+  const [note, setNote] = useState('');
+  const needsNote = !!v.cost?.noteRequired;
   const tone = v.status === 'APPROVED' ? 'success' : v.status === 'PENDING' ? 'warning' : v.status === 'REJECTED' ? 'error' : 'default';
   return (
     <Card variant="outlined" sx={{ p: 1.5 }} aria-label={`${v.versionNo}. sürüm`} role="group">
@@ -470,9 +502,22 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
         {v.decidedAt && ` · Karar: ${v.decidedByName ?? '–'} · ${fmtDateTime(v.decidedAt)}`}
         {v.decisionNote ? ` · ${v.decisionNote}` : ''}
       </Typography>
+      {v.cost && <CostPreview cost={v.cost} />}
+      {v.status === 'PENDING' && v.canDecide && needsNote && (
+        <TextField
+          size="small"
+          fullWidth
+          sx={{ mt: 1 }}
+          label="Karar notu"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          helperText="Maliyet belirgin artıyor; onay için gerekçe yazın."
+          slotProps={{ htmlInput: { maxLength: 500 } }}
+        />
+      )}
       {v.status === 'PENDING' && v.canDecide && (
         <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-          <Button size="small" variant="contained" onClick={onApprove}>
+          <Button size="small" variant="contained" onClick={() => onApprove(note.trim() || undefined)} disabled={needsNote && note.trim().length < 3}>
             Onayla
           </Button>
           <Button size="small" color="error" variant="outlined" onClick={onReject}>
@@ -516,7 +561,15 @@ function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; b
             {d.items.length === 0 ? (
               <Alert severity="info">Bu reçetenin sürüm geçmişi yok. İlk değişiklik önerisinde mevcut içerik 1. sürüm olarak kaydedilir.</Alert>
             ) : (
-              d.items.map((v) => <VersionCard key={v.id} v={v} canApprove={d.canApprove} onApprove={() => decide.mutate({ id: v.id, action: 'approve', body: {} })} onReject={() => setRejecting(v)} />)
+              d.items.map((v) => (
+                <VersionCard
+                  key={v.id}
+                  v={v}
+                  canApprove={d.canApprove}
+                  onApprove={(note) => decide.mutate({ id: v.id, action: 'approve', body: note ? { note } : {} })}
+                  onReject={() => setRejecting(v)}
+                />
+              ))
             )}
           </Stack>
         )}

@@ -68,6 +68,7 @@ import {
   QuarantineChip,
   QuarantineDialog,
   RecallCounts,
+  RecallSalesImpactCard,
   type RecallDetailX,
   RecallDocuments,
   unconfirmedCountText,
@@ -90,6 +91,8 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
   const q = useLot(id);
   const d = q.data as LotDetailX | undefined;
   const [quarantining, setQuarantining] = useState(false);
+  const [recalling, setRecalling] = useState(false);
+  const [recallId, setRecallId] = useState<string | null>(null);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>{d ? `Parti ${d.lot.lotNo}` : 'Parti'}</DialogTitle>
@@ -201,6 +204,16 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
             Ürün kartı
           </Button>
         )}
+        {d?.recall && (
+          <Button color="error" onClick={() => setRecallId(d.recall!.id)}>
+            Geri çağırmayı aç
+          </Button>
+        )}
+        {d?.canRecall && d.businessId && (
+          <Button color="error" variant="outlined" onClick={() => setRecalling(true)}>
+            Geri çağırma başlat
+          </Button>
+        )}
         {d?.canQuarantine && (
           <Button color="warning" variant={d.lot.quarantined ? 'outlined' : 'contained'} onClick={() => setQuarantining(true)}>
             {d.lot.quarantined ? 'Karantinadan çıkar' : 'Karantinaya al'}
@@ -209,6 +222,17 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
         <Button onClick={onClose}>Kapat</Button>
       </DialogActions>
       {quarantining && d && <QuarantineDialog lot={d.lot} onClose={() => setQuarantining(false)} />}
+      {recalling && d?.businessId && (
+        <OpenRecallDialog
+          businessId={d.businessId}
+          initial={{ productId: d.lot.product.id, lotNo: d.lot.lotNo }}
+          onClose={(rid) => {
+            setRecalling(false);
+            if (rid) setRecallId(rid);
+          }}
+        />
+      )}
+      {recallId && <RecallDialog id={recallId} onClose={() => setRecallId(null)} />}
     </Dialog>
   );
 }
@@ -378,13 +402,13 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
 // Geri çağırma
 // ---------------------------------------------------------------------------
 
-function OpenRecallDialog({ businessId, onClose }: { businessId: string; onClose(id?: string): void }) {
+function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string; initial?: { productId: string; lotNo: string }; onClose(id?: string): void }) {
   const lookup = useProductLookup(businessId);
   const products = (lookup.data?.items ?? []).filter((p) => p.trackLots);
-  const [productId, setProductId] = useState('');
+  const [productId, setProductId] = useState(initial?.productId ?? '');
   const lots = useLots({ businessId, productId, state: 'ALL' }, !!productId);
   const lotNos = [...new Set((lots.data?.items ?? []).filter((l) => !l.transferred).map((l) => l.lotNo))];
-  const [lotNo, setLotNo] = useState('');
+  const [lotNo, setLotNo] = useState(initial?.lotNo ?? '');
   const [source, setSource] = useState<RecallSource>('SUPPLIER');
   const [reason, setReason] = useState('');
   const [responsibleName, setResponsible] = useState('');
@@ -543,6 +567,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                 {closeWarning}
               </Alert>
             )}
+            {d.salesImpact && <RecallSalesImpactCard impact={d.salesImpact} unit={r.product.unit} />}
             <RecallCounts recallId={id} detail={d} />
             <RecallDocuments recallId={id} detail={d} />
             <PosBlocksSection blocks={d.posBlocks ?? []} />
