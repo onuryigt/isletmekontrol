@@ -16,6 +16,8 @@ export interface VisibilityCategory {
   showOnQr: boolean;
   showOnKiosk: boolean;
   archivedAt?: Date | null;
+  /** Kategori adının çevirileri (misafir menüsü aramasında). */
+  nameI18n?: unknown;
 }
 
 const shown = (c: VisibilityCategory, channel: MenuChannel) => (channel === 'KIOSK' ? c.showOnKiosk : c.showOnQr);
@@ -32,6 +34,13 @@ export function hiddenCategoryIds(cats: readonly VisibilityCategory[], channel: 
 /** Ürün bu kanalda kategorisi yüzünden gizli mi? */
 export const hiddenByCategory = (hidden: ReadonlySet<string>, categoryId: string | null | undefined) => !!categoryId && hidden.has(categoryId);
 
+/** Kategori zincirindeki her adın çevirileri (kökten yaprağa; çevirisi olmayan boş nesne). */
+export function categoryNameTranslations(cats: readonly VisibilityCategory[], id: string | null | undefined, of: (v: unknown) => Record<string, string>): Record<string, string>[] {
+  if (!id) return [];
+  const self = cats.find((c) => c.id === id);
+  return self ? [...ancestors(cats, id), self].map((c) => of(c.nameI18n)) : [];
+}
+
 /** Kategori zincirinin adları (kökten yaprağa). */
 export function categoryNames(cats: readonly VisibilityCategory[], id: string | null | undefined): string[] {
   if (!id) return [];
@@ -43,6 +52,6 @@ export function loadVisibilityCategories(tx: Tx, businessId: string): Promise<Vi
   return tx.posMenuCategory.findMany({
     where: { businessId },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    select: { id: true, parentId: true, name: true, showOnQr: true, showOnKiosk: true, archivedAt: true },
+    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, archivedAt: true },
   });
 }

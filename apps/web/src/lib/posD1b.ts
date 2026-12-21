@@ -10,6 +10,7 @@ import { financeQs } from './finance';
 import type { CategoryKind, MenuCategory, MenuItem } from './pos';
 import { POS_PATHS } from './posPanel';
 import { useSession } from './session';
+import { ancestors } from './menuTree';
 
 // ---- Kategori tipi ----
 
@@ -44,8 +45,8 @@ export function matchesCatalogSearch(item: Pick<MenuItem, 'name' | 'code' | 'bar
   const cat = categories.find((c) => c.id === item.menuCategoryId);
   if (!cat) return false;
   if (has(cat.name)) return true;
-  const parent = cat.parentId ? categories.find((c) => c.id === cat.parentId) : undefined;
-  return has(parent?.name);
+  // Derin ağaçta bütün üstler (yalnız doğrudan üst değil).
+  return ancestors(categories, cat.id).some((c) => has(c.name));
 }
 
 // ---- Satış ekranı görünümü tercihleri ----

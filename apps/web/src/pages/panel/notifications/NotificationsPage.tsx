@@ -143,12 +143,12 @@ export function NotificationsPage() {
         title="Bildirimler"
         subtitle="Size gelen bütün bildirimler. Seçip okundu sayabilir ya da silebilirsiniz."
         action={
-          <Button startIcon={<SettingsIcon />} onClick={() => setSettingsOpen(true)}>
+          <Button data-tour="e-bildirim-ayar" startIcon={<SettingsIcon />} onClick={() => setSettingsOpen(true)}>
             Bildirim ayarları
           </Button>
         }
       />
-      <Tabs value={filter} onChange={(_, v: Filter) => setFilter(v)} sx={{ mb: 2 }} aria-label="Bildirim süzgeci">
+      <Tabs data-tour="e-bildirim-suzgec" value={filter} onChange={(_, v: Filter) => setFilter(v)} sx={{ mb: 2 }} aria-label="Bildirim süzgeci">
         <Tab value="tumu" label={total === undefined ? 'Tümü' : `Tümü (${total})`} />
         <Tab value="okunmamis" label={`Okunmamış (${unread})`} />
       </Tabs>
@@ -174,6 +174,7 @@ export function NotificationsPage() {
             sx={{ px: 1, py: 0.5, mb: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
             role="toolbar"
             aria-label="Toplu işlemler"
+            data-tour="e-bildirim-toplu"
           >
             <Checkbox
               checked={allChecked}
@@ -209,7 +210,7 @@ export function NotificationsPage() {
             )}
           </Card>
 
-          <Stack component="ul" aria-label="Bildirim listesi" spacing={narrow ? 1 : 0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <Stack component="ul" aria-label="Bildirim listesi" data-tour="e-bildirim-liste" spacing={narrow ? 1 : 0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {items.map((n) => (
               <NotificationRow
                 key={n.id}

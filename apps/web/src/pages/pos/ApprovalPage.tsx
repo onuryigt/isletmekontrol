@@ -111,7 +111,7 @@ export function ApprovalPage() {
       <Button onClick={refresh}>Yenile</Button>
     </Stack>
     {!get('id') && <>
-      <Stack direction="row" gap={1} flexWrap="wrap">
+      <Stack direction="row" gap={1} flexWrap="wrap" data-tour="f-onay-talep-olcum">
         <Chip label={'Medyan karar süresi · ' + (summary.seconds == null ? '—' : summary.seconds + ' sn')} />
         <Chip label={'Süresi dolan · %' + summary.expired} />
         {accountId && user?.id && <ApprovalNotices key={accountId + user.id} accountId={accountId} userId={user.id} />}
@@ -120,7 +120,7 @@ export function ApprovalPage() {
         <MenuItem value="">Tüm şubeler</MenuItem>
         {data?.branches.map(b => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
       </TextField>
-      {branch?.manage && <Button variant="outlined" onClick={() => setSettings(!settings)}>Onaycılar ve kanallar</Button>}
+      {branch?.manage && <Button variant="outlined" data-tour="f-onay-talep-onaycilar" onClick={() => setSettings(!settings)}>Onaycılar ve kanallar</Button>}
       {settings && branch?.manage && <ApprovalSettings key={branch.id} branchId={branch.id} />}
     </>}
     <Tabs value={history ? 1 : 0} onChange={(_, v) => {
@@ -132,7 +132,7 @@ export function ApprovalPage() {
       <Tab label="Bekleyenler" /><Tab label="Geçmiş" />
     </Tabs>
     {!get('id') && <>
-      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px,100%),1fr))' }}>
+      <Box data-tour="f-onay-talep-suzgec" sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px,100%),1fr))' }}>
         {([['durum', 'Durum', states], ['islem', 'İşlem', actions]] as const).map(([key, label, options]) =>
           <TextField select key={key} label={label} value={get(key)} onChange={e => {
             if (key === 'durum') {

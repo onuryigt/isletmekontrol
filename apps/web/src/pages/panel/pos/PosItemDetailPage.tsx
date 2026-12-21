@@ -65,6 +65,7 @@ import { type BranchDailyLimit, groupBody, inGroup, limitSummary, parseLimit, us
 import { REPORTS_PATH, useReportGroups } from '../../../lib/salesReports';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { BranchPricesDialog, ItemDialog } from './PosCatalogPage';
+import { ancestors } from '../../../lib/menuTree';
 
 export function PosItemDetailPage() {
   const { id = '' } = useParams();
@@ -113,7 +114,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
   const [editing, setEditing] = useState(false);
   const [prices, setPrices] = useState(false);
   const category = menu.categories.find((c) => c.id === item.menuCategoryId);
-  const parent = category?.parentId ? menu.categories.find((c) => c.id === category.parentId) : undefined;
+  const parents = category ? ancestors(menu.categories, category.id) : [];
   const copy = useAccountMutation((api) => api.post<PosMenuItem>(`/pos/menu/items/${item.id}/copy`, {}), POS_MENU_INVALIDATE);
   const confirm = useArchiveConfirm();
   const archive = useAccountMutation((api, archived: boolean) => api.patch(`/pos/menu/items/${item.id}`, { archived }), POS_MENU_INVALIDATE);
@@ -135,7 +136,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
             </Typography>
           </Stack>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            {[parent?.name, category?.name ?? 'Kategorisiz'].filter(Boolean).join(' › ')}
+            {[...parents.map((c) => c.name), category?.name ?? 'Kategorisiz'].join(' › ')}
             {item.code ? ` · Kod ${item.code}` : ''}
           </Typography>
           <Stack direction="row" spacing={0.75} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>

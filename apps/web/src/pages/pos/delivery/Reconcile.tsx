@@ -79,14 +79,14 @@ function ReportInput({ api }: { api: Client }) {
   if (!data) return <Loading />;
   const connections = data.platforms.filter(c => bridgeChannels.includes(c.platform) && c.configured && c.remoteBranch?.trim());
   const selected = connections.find(c => c.platform === platform) ?? connections[0];
-  return <section className="stack" aria-labelledby="reconcile-title">
+  return <section className="stack" aria-labelledby="reconcile-title" data-tour="f-siparis-karsilastir">
     <div>
       <h2 id="reconcile-title">Sipariş karşılaştırma</h2>
       <p className="hint">Bu işlem siparişleri, tahsilatları veya iadeleri değiştirmez.</p>
     </div>
     {!selected ? <p className="card">Bu şubede yapılandırılmış yemek platformu yok. Teslimat ayarlarını kontrol edin.</p> :
       <div className="stack card">
-        <div className="grid">
+        <div className="grid" data-tour="f-siparis-karsilastir-platform">
           <label>Yemek platformu
             <select value={selected.platform} onChange={e => setPlatform(e.target.value)}>
               {connections.map(c => <option key={c.platform} value={c.platform}>{data.labels[c.platform] ?? c.platform}</option>)}
@@ -103,7 +103,7 @@ function ReportInput({ api }: { api: Client }) {
 function CompareMode({ api, channel, bridgeAvailable }: { api: Client; channel: Platform; bridgeAvailable: boolean }) {
   const [mode, setMode] = useState<'csv' | 'daily' | 'settlement' | 'refunds'>('csv');
   return <>
-    <div role="group" aria-label="Karşılaştırma yöntemi" className="row">
+    <div role="group" aria-label="Karşılaştırma yöntemi" className="row" data-tour="f-siparis-karsilastir-yontem">
       <button type="button" aria-pressed={mode === 'csv'} onClick={() => setMode('csv')}>CSV ile karşılaştır</button>
       {bridgeAvailable && <button type="button" aria-pressed={mode === 'daily'} disabled={!channel.enabled}
         onClick={() => setMode('daily')}>Günlük rapor</button>}

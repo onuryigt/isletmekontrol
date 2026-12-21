@@ -503,6 +503,15 @@ export function usePayments(d: PaymentDeps) {
             request: APPROVAL('ACCOUNT_LIMIT', 'Cari limit aşımı', sp.intent.amount),
           } : undefined);
         }}
+        ticketId={t?.id ?? null}
+        onCorporate={async (r, code, payAmount, override) => {
+          // Şirket payı ödeme tutarından azsa yalnız şirket payı yazılır; kalan adisyonda açık kalır.
+          const intent: PayIntent = payAmount >= sp.intent.amount ? sp.intent : { mode: 'AMOUNT', amount: payAmount };
+          await pay(sp.method, intent, { partyId: r.partyId, employeeCode: code }, override ? {
+            label: `${r.company.title} · ${r.employee.fullName} · ${fmtMoney(payAmount)}`,
+            request: APPROVAL('ACCOUNT_LIMIT', 'Anlaşmalı şirket limit aşımı', payAmount),
+          } : undefined);
+        }}
       />
     );
   } else if (sp?.kind === 'loyalty') {

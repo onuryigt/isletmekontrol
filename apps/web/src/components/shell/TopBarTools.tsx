@@ -73,7 +73,7 @@ const SHORTCUTS: [string, string][] = [
 
 export function HelpMenuButton({ access, en, bubbleHidden, onShowBubble, groups }: { access: MyAccess | undefined; en?: boolean; bubbleHidden?: boolean; onShowBubble?(): void; groups?: readonly MenuGroupLike[] }) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [keys, setKeys] = useState(false);
   const unread = useReleaseUnread(true).data?.unread ?? 0;
@@ -81,7 +81,7 @@ export function HelpMenuButton({ access, en, bubbleHidden, onShowBubble, groups 
   const visible = new Set(toursFor(access).map((t) => t.key));
   const unfinished = progress?.items.filter((p) => visible.has(p.guideKey) && p.status === 'STARTED').length ?? 0;
   const hint = unfinished ? unfinished + (en ? ' unfinished' : ' yarım kalan rehber') : (en ? 'Tours and setup' : 'Turlar ve kurulum adımları');
-  const tour = pageTourFor(access, pathname, groups);
+  const tour = pageTourFor(access, pathname + search, groups);
   const go = (to: string) => {
     setAnchor(null);
     navigate(to);

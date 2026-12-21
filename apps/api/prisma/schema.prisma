@@ -10680,6 +10680,8 @@ model StockRecipeVersion {
   decidedByName   String?   @map("decided_by_name")
   decidedAt       DateTime? @map("decided_at")
   decisionNote    String?   @map("decision_note")
+  /// Son tur: [{ stepNo, name, lineId, minutes, setupMinutes, note }]; null = sürüm adımları değiştirmiyor.
+  steps           Json?
 
   @@unique([accountId, id])
   @@unique([recipeId, versionNo])
@@ -10804,7 +10806,7 @@ model ProductionWorkOrderEvent {
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
   workOrderId  String    @map("work_order_id") @db.Uuid
-  /// CREATE, START, RECORD, STOP, COMPLETE, REVERSE, CANCEL
+  /// CREATE, START, RECORD, STOP, COMPLETE, REVERSE, CANCEL, STEP_START, STEP_DONE, STEP_SKIP
   type         String
   quantity     Decimal?  @db.Decimal(18, 4)
   cost         Decimal?  @db.Decimal(18, 6)
@@ -10819,6 +10821,49 @@ model ProductionWorkOrderEvent {
   @@index([accountId])
   @@index([workOrderId, at])
   @@map("production_work_order_events")
+}
+
+/// Son tur: reçetenin operasyon rotası (sıralı adımlar). Hat boşsa iş emrinin/plan kaleminin hattı.
+model StockRecipeStep {
+  id           String  @id @default(uuid()) @db.Uuid
+  accountId    String  @map("account_id") @db.Uuid
+  recipeId     String  @map("recipe_id") @db.Uuid
+  stepNo       Int     @map("step_no")
+  name         String
+  lineId       String? @map("line_id") @db.Uuid
+  /// Bir sefer (verim kadar) için adım süresi, dakika.
+  minutes      Int
+  /// Sefer sayısından bağımsız hazırlık süresi (iş emri başına bir kez), dakika.
+  setupMinutes Int     @default(0) @map("setup_minutes")
+  note         String?
+
+  @@unique([accountId, id])
+  @@unique([recipeId, stepNo])
+  @@index([accountId])
+  @@index([lineId])
+  @@map("stock_recipe_steps")
+}
+
+/// Son tur: iş emrinin adımları (açılışta reçeteden kopyalanır). PENDING → IN_PROGRESS → DONE; ya da SKIPPED.
+model ProductionWorkOrderStep {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  workOrderId    String    @map("work_order_id") @db.Uuid
+  stepNo         Int       @map("step_no")
+  name           String
+  lineId         String?   @map("line_id") @db.Uuid
+  plannedMinutes Int       @map("planned_minutes")
+  status         String    @default("PENDING")
+  startedAt      DateTime? @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+  actualMinutes  Int?      @map("actual_minutes")
+  byName         String?   @map("by_name")
+  note           String?
+
+  @@unique([accountId, id])
+  @@unique([workOrderId, stepNo])
+  @@index([accountId])
+  @@map("production_work_order_steps")
 }
 
 // ---------------------------------------------------------------------------

@@ -96,7 +96,7 @@ export function PosApprovalsPage() {
             <Typography sx={{ fontSize: 13.5 }}>Bekleyen uzaktan onay taleplerini Onay talepleri sayfasında inceleyebilirsiniz.</Typography>
           </Alert>
           <SectionCard>
-            <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" component="form" aria-label="Onay süzgeçleri" onSubmit={(e) => e.preventDefault()}>
+            <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" component="form" aria-label="Onay süzgeçleri" data-tour="f-onay-gecmis-suzgec" onSubmit={(e) => e.preventDefault()}>
               <BusinessPicker
                 businesses={units.businesses}
                 value={businessId}
@@ -158,7 +158,7 @@ export function PosApprovalsPage() {
                       text={active > 0 ? 'Süzgeçlere uyan onay bulunmadı. Süzgeçleri değiştirin ya da temizleyin.' : 'Seçilen tarihlerde satış ekranında yönetici onayı istenmemiş.'}
                     />
                   ) : (
-                    <Stack component="ul" spacing={1} aria-label="Onay kayıtları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                    <Stack component="ul" spacing={1} aria-label="Onay kayıtları" data-tour="f-onay-gecmis-liste" sx={{ listStyle: 'none', p: 0, m: 0 }}>
                       {items.map((it) => (
                         <ApprovalRow key={it.id} it={it} />
                       ))}
@@ -190,7 +190,7 @@ function SummaryCards({ summary }: { summary: ApprovalSummary }) {
   return (
     <>
       {summary.truncated && <Alert severity="warning">Bu aralıkta çok kayıt var; özet ilk 20.000 kayıttan hesaplandı. Tarih aralığını daraltın.</Alert>}
-      <Grid container spacing={1.5}>
+      <Grid container spacing={1.5} data-tour="f-onay-gecmis-ozet">
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label="Toplam" value={summary.total.toLocaleString('tr-TR')} />
         </Grid>

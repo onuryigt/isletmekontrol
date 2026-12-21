@@ -46,6 +46,7 @@ import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { NO_REASON, STOCK_OUT_REASON_CHOICES, stockOutReasonLabel, type StockOutReason } from '../../../lib/stockOutReasons';
 import { searchKey } from '../../pos/ui';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
+import { categoryPath } from '../../../lib/menuTree';
 
 export interface BranchStockOut {
   id: string;
@@ -83,14 +84,13 @@ export const POS_STOCK_OUT_SUMMARY_KEY = 'pos-stock-out-summary';
 const NO_CATEGORY = 'Kategorisiz';
 const INVALIDATE = [POS_STOCK_OUTS_KEY, POS_STOCK_OUT_BOARD_KEY, POS_STOCK_OUT_SUMMARY_KEY];
 
-type Target = { kind: 'ITEM' | 'OPTION'; id: string; name: string; mark?: BranchStockOut };
-type SetBody = { branchId: string; out: boolean; reason?: StockOutReason | null } & ({ menuItemId: string } | { optionId: string });
+type Target = { kind: 'ITEM' | 'OPTION'; id: string; name: string; mark?: BranchStockOut; saleUnit?: string };
+type SetBody = { branchId: string; out: boolean; reason?: StockOutReason | null; remaining?: number | null } & ({ menuItemId: string } | { optionId: string });
 type Section = { title: string; rows: Target[] };
 
-/** "Üst / Alt" biçiminde kategori yolları. */
+/** "Kök / Üst / Alt" biçiminde tam kategori yolları (derin ağaçta bütün üstler). */
 export function categoryPaths(categories: StockOutBoard['categories']) {
-  const byId = new Map(categories.map((c) => [c.id, c]));
-  return new Map(categories.map((c) => [c.id, c.parentId && byId.has(c.parentId) ? `${byId.get(c.parentId)!.name} / ${c.name}` : c.name]));
+  return new Map(categories.map((c) => [c.id, categoryPath(categories, c.id, ' / ')]));
 }
 
 /** Ürünleri kategori yolu başlıkları altında toplar; kategorisizler en sonda. */
@@ -105,7 +105,7 @@ export function itemSections(board: StockOutBoard, query: string, onlyOut: boole
     if (onlyOut && !mark) continue;
     if (query && !searchKey(i.name).includes(query)) continue;
     const path = i.categoryId ? paths.get(i.categoryId) : undefined;
-    (path ? sections.get(path)! : none).push({ kind: 'ITEM', id: i.id, name: i.name, mark });
+    (path ? sections.get(path)! : none).push({ kind: 'ITEM', id: i.id, name: i.name, mark, saleUnit: i.saleUnit });
   }
   const out = [...sections].filter(([, rows]) => rows.length).map(([title, rows]) => ({ title, rows }));
   return none.length ? [...out, { title: NO_CATEGORY, rows: none }] : out;
@@ -174,7 +174,13 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
   const optionOut = data.marks.filter((m) => m.kind === 'OPTION').length;
   const catalogEmpty = tab === 'ITEM' ? !data.items.length : !data.optionGroups.length;
 
-  const body = (t: Target, out: boolean, reason?: StockOutReason | null): SetBody => ({ branchId, out, ...(reason !== undefined ? { reason } : {}), ...(t.kind === 'ITEM' ? { menuItemId: t.id } : { optionId: t.id }) });
+  const body = (t: Target, out: boolean, reason?: StockOutReason | null, remaining?: number | null): SetBody => ({
+    branchId,
+    out,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(t.kind === 'ITEM' && out && remaining !== undefined ? { remaining } : {}),
+    ...(t.kind === 'ITEM' ? { menuItemId: t.id } : { optionId: t.id }),
+  });
   const closeDialogs = () => {
     setClosing(null);
     setOpening(null);
@@ -222,7 +228,7 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
         busy={set.isPending}
         error={set.error}
         onClose={closeDialogs}
-        onSave={(reason) => closing && set.mutate(body(closing, true, reason), { onSuccess: closeDialogs })}
+        onSave={(reason, remaining) => closing && set.mutate(body(closing, true, reason, remaining), { onSuccess: closeDialogs })}
       />
       <ConfirmDialog
         open={!!opening}
@@ -263,8 +269,8 @@ function SectionList({ section, zone, busy, onClose, onOpen }: { section: Sectio
             </Box>
             {t.mark ? (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.75}>
-                <Button size="small" onClick={() => onClose(t)} disabled={busy} aria-label={`${t.name}: sebebi değiştir`} sx={{ minHeight: 40 }}>
-                  Sebep
+                <Button size="small" onClick={() => onClose(t)} disabled={busy} aria-label={t.kind === 'ITEM' ? `${t.name}: sebep ya da kalan adet` : `${t.name}: sebebi değiştir`} sx={{ minHeight: 40 }}>
+                  {t.kind === 'ITEM' ? 'Düzenle' : 'Sebep'}
                 </Button>
                 <Button size="small" variant="outlined" onClick={() => onOpen(t)} disabled={busy} aria-label={`${t.name}: satışa aç`} sx={{ minHeight: 40 }}>
                   Satışa aç
@@ -282,14 +288,31 @@ function SectionList({ section, zone, busy, onClose, onOpen }: { section: Sectio
   );
 }
 
-/** Kapatma ya da sebep değiştirme penceresi. */
-function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target | null; busy: boolean; error: unknown; onClose(): void; onSave(reason: StockOutReason | null): void }) {
+/** Kalan adet metni: boş → null (hemen tükendi); virgül ondalık; kesir yalnız kilogramda. */
+export function parseRemaining(text: string, fractional: boolean): { value: number | null; error: string | null } {
+  const t = text.trim().replace(',', '.');
+  if (!t) return { value: null, error: null };
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return { value: null, error: 'Sıfır ya da artı bir sayı girin.' };
+  const n = Number(t);
+  if (n > 99_999) return { value: null, error: 'En çok 99.999.' };
+  if (!fractional && !Number.isInteger(n)) return { value: null, error: 'Kesirli miktar yalnız kilogramla satılan üründe.' };
+  return { value: n, error: null };
+}
+
+/** Kapatma, sebep ya da kalan adet penceresi. */
+function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target | null; busy: boolean; error: unknown; onClose(): void; onSave(reason: StockOutReason | null, remaining?: number | null): void }) {
   const titleId = useId();
   const labelId = useId();
   const [picked, setPicked] = useState<{ for: string; value: StockOutReason | '' } | null>(null);
+  const [count, setCount] = useState<{ for: string; value: string } | null>(null);
   const current = (target?.mark?.reason ?? '') as StockOutReason | '';
   const value = picked && picked.for === target?.id ? picked.value : current;
   const editing = !!target?.mark;
+  const isItem = target?.kind === 'ITEM';
+  // Var olan sayaç korunur: sebep değiştirirken kalan adet sıfırlanmasın.
+  const currentCount = target?.mark && !target.mark.soldOut && target.mark.remaining !== null ? String(target.mark.remaining).replace('.', ',') : '';
+  const countText = count && count.for === target?.id ? count.value : currentCount;
+  const parsed = parseRemaining(countText, target?.saleUnit === 'KG');
   return (
     <Dialog open={!!target} onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
       <DialogTitle id={titleId}>{editing ? 'Kapatma sebebi' : 'Satışa kapat'}</DialogTitle>
@@ -299,6 +322,19 @@ function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target
           <Typography sx={{ mb: 1.5 }}>
             <b>{target.name}</b> {editing ? 'için sebebi seçin.' : 'bütün terminallerde satışa kapanır. Sebep seçmek isteğe bağlıdır.'}
           </Typography>
+        )}
+        {isItem && (
+          <TextField
+            label="Kalan adet"
+            value={countText}
+            onChange={(e) => target && setCount({ for: target.id, value: e.target.value })}
+            size="small"
+            fullWidth
+            error={!!parsed.error}
+            helperText={parsed.error ?? 'Boş: hemen tükendi. Sayı girilirse satıldıkça azalır, sıfırda satışa kapanır.'}
+            slotProps={{ htmlInput: { inputMode: target?.saleUnit === 'KG' ? 'decimal' : 'numeric', 'aria-label': 'Kalan adet' } }}
+            sx={{ mb: 2 }}
+          />
         )}
         <FormControl>
           <FormLabel id={labelId}>Sebep</FormLabel>
@@ -311,8 +347,8 @@ function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy} onClick={() => onSave(value || null)}>
-          {editing ? 'Kaydet' : 'Satışa kapat'}
+        <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy || !!parsed.error} onClick={() => (isItem ? onSave(value || null, parsed.value) : onSave(value || null))}>
+          {editing ? 'Kaydet' : isItem && parsed.value !== null ? 'Sayaç koy' : 'Satışa kapat'}
         </Button>
       </DialogActions>
     </Dialog>

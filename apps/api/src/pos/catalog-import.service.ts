@@ -27,6 +27,8 @@ import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';
 const PERM = 'POS_MANAGE';
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
 const DEFAULT_TAX_BP = 1000;
+/** Ürün formundaki açıklama sınırı. */
+const DESCRIPTION_MAX = 1000;
 
 export type ProductImportStatus = 'create' | 'exists' | 'error';
 
@@ -75,6 +77,8 @@ export interface PlannedItem {
   price: number;
   taxRateBp: number;
   saleUnit: 'PIECE' | 'KG' | 'LODGING';
+  /** Menü açıklaması (QR menü ve kiosk); boşsa yazılmaz. */
+  description: string | null;
   /** `id:<kimlik>` (var olan) ya da `new:…` (oluşturulacak). */
   categoryKey: string;
 }
@@ -321,11 +325,17 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       continue;
     }
 
+    const description = text(r.description);
+    if (description && description.length > DESCRIPTION_MAX) {
+      fail(`Açıklama en çok ${DESCRIPTION_MAX} karakter olabilir (${description.length}).`);
+      continue;
+    }
+
     out.status = 'create';
     seenKeys.set(productKey, r.row);
     if (code) seenCodes.set(foldName(code), r.row);
     for (const b of all) seenBarcodes.set(b, r.row);
-    items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, categoryKey });
+    items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, description, categoryKey });
   }
 
   // Yalnız yazılacak ürünlerin gerektirdiği kategoriler oluşturulur.
@@ -437,6 +447,7 @@ export class PosCatalogImportService {
           price: i.price,
           taxRateBp: i.taxRateBp,
           saleUnit: i.saleUnit,
+          ...(i.description ? { description: i.description } : {}),
           sortOrder,
           updatedByName: who,
         },
