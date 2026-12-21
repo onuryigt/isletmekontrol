@@ -1,0 +1,130 @@
+import 'reflect-metadata';
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Client } from 'pg';
+import request from 'supertest';
+import { defaults } from '../src/pos/delivery/settings';
+import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
+import { kitchenApp } from './pos6-kit';
+
+jest.setTimeout(120000);
+describe('QR menü ekleri · ad, ürün saati, görünüm, adres, PDF, çeviri', () => {
+  let app: INestApplication, db: Client, a: DeliveryKit, b: DeliveryKit;
+  let table: string, token: string, ticketToken: string, category: string, drink: string;
+  const session = randomUUID();
+  const menu = { ...defaults.qr, published: true, orders: true };
+  const http = () => request(app.getHttpServer());
+  const guestMenu = async (code = token) => (await http().get('/pos/qr').set('x-menu-token', code).expect(200)).body;
+  const order = (dto: object, status = 201, code = token) =>
+    http().post('/pos/qr/order').set('x-menu-token', code).send({ session, ticketToken, requestId: randomUUID(), lines: [a.line], ...dto }).expect(status);
+  const qrMenu = (k: DeliveryKit, branch = k.branchId) => '/pos/delivery/' + branch + '/qr-menu';
+  const audits = async (action: string) => (await db.query('SELECT 1 FROM audit_logs WHERE account_id=$1 AND action=$2', [a.accountId, action])).rowCount;
+  const view = (extra: object = {}) => ({ name: 'Öğle menüsü', active: true, categoryIds: [], itemIds: [], areaIds: [], tableIds: [], startTime: null, endTime: null, days: [], ...extra });
+
+  beforeAll(async () => {
+    ({ app, db } = await kitchenApp());
+    a = await deliveryKit(app, 'Örnek A'); b = await deliveryKit(app, 'Örnek B');
+    category = (await a.api.post('/pos/menu/categories').send({ businessId: a.businessId, name: 'İçecekler', nameI18n: { en: 'Drinks' } }).expect(201)).body.id;
+    drink = (await a.api.post('/pos/menu/items').send({ businessId: a.businessId, name: 'Çay', price: 500, taxRateBp: 1000, menuCategoryId: category, nameI18n: { en: 'Tea' } }).expect(201)).body.id;
+    table = await a.table();
+    await a.save('/menu', menu);
+    token = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === table).url.split('#')[1];
+    await a.t.post('/pos/tickets').send({ tableId: table, clientOpId: randomUUID() }).expect(200);
+    ticketToken = (await guestMenu()).ticketToken;
+  });
+  afterAll(async () => { await db?.end(); await app?.close(); });
+
+  it('ad zorunluysa sunucu doğrular; ad notta ve gelen kutusunda görünür', async () => {
+    await a.save('/menu', { ...menu, requireName: true });
+    expect((await guestMenu()).style.requireName).toBe(true);
+    expect((await order({}, 400)).body.message).toMatch(/adınızı yazın/);
+    await order({ guestName: '0532 111 22 33' }, 400);
+    const placed = (await order({ guestName: '  Ayşe ', lines: [{ ...a.line, note: 'Acısız' }] })).body;
+    const [request] = (await a.get('/inbox')).body.requests;
+    expect(request).toMatchObject({ guestName: 'Ayşe', lines: [expect.objectContaining({ note: 'Ad: Ayşe · Acısız' })] });
+    expect((await db.query('SELECT guest_name FROM pos_qr_requests WHERE id=$1', [placed.id])).rows[0].guest_name).toBe('Ayşe');
+    await a.post('/qr/' + placed.id, { approve: false });
+    await a.save('/menu', menu);
+    await order({ requestId: randomUUID() }).then(r => a.post('/qr/' + r.body.id, { approve: false }));
+    expect(await audits('pos.qr_menu_settings')).toBeGreaterThan(0);
+  });
+
+  it('saat dışındaki ürün “şu saatlerde” notuyla görünür, sipariş reddedilir', async () => {
+    const today = new Set([new Date().getUTCDay(), new Date(Date.now() + 3 * 3600_000).getUTCDay()].map(d => d === 0 ? 7 : d));
+    const days = [1, 2, 3, 4, 5, 6, 7].filter(d => !today.has(d));
+    await a.save('/menu', { ...menu, products: [{ itemId: a.item, hidden: false, rank: 0, description: '', allergens: '', days }] });
+    const item = (await guestMenu()).items.find((i: { id: string }) => i.id === a.item);
+    expect(item.availableAt).toBeTruthy();
+    expect((await order({}, 400)).body.message).toMatch(/yalnız şu saatlerde/);
+    // Yarım aralık (yalnız başlangıç) kısıt sayılmaz; ürün her saat açık kalır.
+    await a.save('/menu', { ...menu, products: [{ itemId: a.item, hidden: false, rank: 0, description: '', allergens: '', from: '08:00' }] });
+    expect((await guestMenu()).items.find((i: { id: string }) => i.id === a.item).availableAt).toBeUndefined();
+    await a.save('/menu', { ...menu, products: [{ itemId: a.item, hidden: false, rank: 0, description: '', allergens: '', from: '8:00', to: '12:00' }] }, 400);
+    await a.save('/menu', menu);
+    expect((await guestMenu()).items.find((i: { id: string }) => i.id === a.item).availableAt).toBeUndefined();
+  });
+
+  it('seçenek grubu sorusu ve seçenek adları misafir menüsünde çeviriyle gelir', async () => {
+    const group = (await a.api.post('/pos/option-groups').send({
+      businessId: a.businessId, name: 'Şeker', prompt: 'Şeker ister misiniz?', nameI18n: { en: 'Sugar' }, promptI18n: { en: 'Would you like sugar?' },
+      options: [{ name: 'Şekerli', nameI18n: { en: 'With sugar' } }, { name: 'Şekersiz' }],
+    }).expect(201)).body;
+    await a.api.put(`/pos/menu/items/${drink}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    const tea = (await guestMenu()).items.find((i: { id: string }) => i.id === drink);
+    expect(tea).toMatchObject({ names: { en: 'Tea' }, categoryNames: { en: 'Drinks' } });
+    expect(tea.groups[0]).toMatchObject({ nameI18n: { en: 'Sugar' }, promptI18n: { en: 'Would you like sugar?' } });
+    expect(tea.groups[0].options.find((o: { name: string }) => o.name === 'Şekerli').names).toEqual({ en: 'With sugar' });
+  });
+
+  it('masaya bağlı menü görünümü süzer; görünüm dışı ürün siparişi reddedilir', async () => {
+    await a.api.post(qrMenu(a) + '/views').send(view({ startTime: '08:00' })).expect(400);
+    await a.api.post(qrMenu(a) + '/views').send(view({ tableIds: [randomUUID()] })).expect(400);
+    const created = (await a.api.post(qrMenu(a) + '/views').send(view({ categoryIds: [category], tableIds: [table] })).expect(201)).body;
+    const overview = (await a.api.get(qrMenu(a)).expect(200)).body;
+    expect(overview.views).toEqual([expect.objectContaining({ id: created.id, itemCount: 1, categoryCount: 1 })]);
+    expect((await guestMenu()).items.map((i: { id: string }) => i.id)).toEqual([drink]);
+    expect((await order({}, 400)).body.message).toMatch(/bu menüde yok/);
+    await b.api.post(qrMenu(b, a.branchId) + '/views/' + created.id).send(view()).expect(404);
+    await b.api.post(qrMenu(b) + '/views/' + created.id).send(view()).expect(404);
+    await a.api.post(qrMenu(a) + '/views/' + created.id).send(view({ name: 'Pasif', active: false, categoryIds: [category], tableIds: [table] })).expect(200);
+    expect((await guestMenu()).items.length).toBeGreaterThan(1);
+    await a.api.post(qrMenu(a) + '/views/' + created.id + '/archive').expect(200);
+    expect((await a.api.get(qrMenu(a)).expect(200)).body.views).toEqual([]);
+    expect(await audits('pos.qr_view_created')).toBe(1);
+    expect(await audits('pos.qr_view_archived')).toBe(1);
+  });
+
+  it('özel menü adresi: kurallı, tekil, eskisi yönlendirir, siparişe kapalı', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const first = 'ornek-' + tag, next = 'yeni-' + tag;
+    expect((await a.api.get(qrMenu(a)).expect(200)).body.suggestion).toBeTruthy();
+    await a.api.post(qrMenu(a) + '/slug').send({ slug: 'Panel' }).expect(400);
+    await a.api.post(qrMenu(a) + '/slug').send({ slug: 'panel' }).expect(400);
+    await a.api.post(qrMenu(a) + '/slug').send({ slug: first }).expect(200);
+    await b.api.post(qrMenu(b) + '/slug').send({ slug: first }).expect(409);
+    const opened = (await http().get('/pos/qr/m/' + first).expect(200)).body;
+    expect(opened).toMatchObject({ slug: first, token: expect.any(String) });
+    expect(opened.items.length).toBeGreaterThan(0);
+    await http().post('/pos/qr/order').set('x-menu-token', opened.token)
+      .send({ session, ticketToken, requestId: randomUUID(), lines: [a.line] }).expect(403);
+    await a.api.post(qrMenu(a) + '/slug').send({ slug: next }).expect(200);
+    expect((await http().get('/pos/qr/m/' + first).expect(200)).body).toEqual({ redirect: next });
+    await http().get('/pos/qr/m/' + next).expect(200);
+    await http().get('/pos/qr/m/yok-' + tag).expect(404);
+    // Eski adres yalnız sahibi tarafından yeniden alınabilir.
+    await b.api.post(qrMenu(b) + '/slug').send({ slug: first }).expect(409);
+    expect(await audits('pos.qr_slug_changed')).toBe(2);
+    // Masa QR bağlantısı değişmez.
+    expect((await guestMenu()).table).toBeTruthy();
+  });
+
+  it('basılı menü PDF; yabancı hesap okuyamaz', async () => {
+    const res = await a.api.get(qrMenu(a) + '/pdf?lang=en&qr=1&calories=1').expect(200);
+    expect(res.headers['content-type']).toMatch(/pdf/);
+    expect(res.headers['content-disposition']).toMatch(/menu-.*-en\.pdf/);
+    await a.api.get(qrMenu(a) + '/pdf?lang=xx').expect(400);
+    await b.api.get(qrMenu(b, a.branchId) + '/pdf').expect(404);
+    await b.api.get(qrMenu(b, a.branchId)).expect(404);
+    expect(await audits('pos.qr_menu_printed')).toBe(1);
+  });
+});
