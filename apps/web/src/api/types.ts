@@ -2373,6 +2373,8 @@ export interface ShiftTemplatePlan {
   /** Yalnız taslağa yazma yanıtında: yazılan taslak sayısı ve atlanan satırlar. */
   target?: 'draft' | 'publish';
   drafted?: number;
+  /** Yazılan taslaklardan kişisi atanmamış olanlar. */
+  draftUnassigned?: number;
   draftSkipped?: { membershipId: string | null; personName: string | null; startsAt: string; endsAt: string; reason: string }[];
   draftWarnings?: number;
 }
@@ -2490,7 +2492,7 @@ export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
 /** Hedef türü (38. aşama): genel, ürün, kategori, ödeme tipi. */
 export type BonusTargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
 export type BonusPlanState = 'ACTIVE' | 'PAST' | 'DELETED';
-/** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (yalnız SHIFT atfı). */
+/** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (SHIFT: kaydedene; BRANCH: üyeliğin açıldığı şubenin toplamı). */
 export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
 export type BonusUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
 export type BonusAttribution = 'SHIFT' | 'BRANCH';

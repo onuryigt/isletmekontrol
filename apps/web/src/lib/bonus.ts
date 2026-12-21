@@ -53,10 +53,12 @@ export const TARGET_KIND_LABEL: Record<TargetKind, string> = {
 export const targetKindOf = (f: Pick<PlanForm, 'metric' | 'targetScope'>): TargetKind => (f.metric === 'LOYALTY_MEMBERS' ? 'MEMBERS' : (f.targetScope ?? 'ALL'));
 
 /** Planın neyi ölçtüğü: "Satılan ürün adedi · ürün: latte, mocha". */
-export function targetText(p: Pick<BonusPlan, 'metric' | 'productMatch' | 'categoryMatch' | 'paymentMethods'> & { targetScope?: BonusTargetScope | null }): string {
+export function targetText(
+  p: Pick<BonusPlan, 'metric' | 'productMatch' | 'categoryMatch' | 'paymentMethods'> & { targetScope?: BonusTargetScope | null; attribution?: BonusPlan['attribution'] },
+): string {
   const scope = p.targetScope ?? (p.metric === 'QUANTITY' ? 'PRODUCT' : 'ALL');
   const metric = METRIC_LABEL[p.metric];
-  if (p.metric === 'LOYALTY_MEMBERS') return `${metric} · üyeyi kaydeden kişiye`;
+  if (p.metric === 'LOYALTY_MEMBERS') return `${metric} · ${p.attribution === 'BRANCH' ? 'üyeliğin açıldığı şubenin toplamı herkese' : 'üyeyi kaydeden kişiye'}`;
   if (scope === 'PRODUCT') return `${metric} · ürün: ${p.productMatch.join(', ')}`;
   if (scope === 'CATEGORY') return `${metric} · kategori: ${(p.categoryMatch ?? []).join(', ')}`;
   if (scope === 'PAYMENT') return `${metric} · ödeme tipi: ${(p.paymentMethods ?? []).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ')}`;
@@ -251,10 +253,7 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
     if (scope === 'CATEGORY' && categories.length === 0) return { error: 'Kategori hedefinde hangi kategorilerin sayılacağını yazın.' };
     if (scope === 'PAYMENT' && methods.length === 0) return { error: 'Ödeme tipi hedefinde en az bir ödeme tipi seçin.' };
     if (scope === 'PAYMENT' && f.metric === 'QUANTITY') return { error: 'Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.' };
-    if (f.metric === 'LOYALTY_MEMBERS') {
-      if (scope !== 'ALL') return { error: 'Sadakat üyeliği hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.' };
-      if (f.attribution === 'BRANCH') return { error: 'Üyenin hangi şubede kaydedildiği tutulmadığı için üyelik hedefi yalnız kaydeden kişiye yazılır.' };
-    }
+    if (f.metric === 'LOYALTY_MEMBERS' && scope !== 'ALL') return { error: 'Sadakat üyeliği hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.' };
     body.targetScope = scope;
     body.productMatch = scope === 'PRODUCT' ? match : [];
     body.categoryMatch = scope === 'CATEGORY' ? categories : [];
