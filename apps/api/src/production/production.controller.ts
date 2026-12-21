@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -33,6 +33,7 @@ import {
   UpdateLineDto,
   WorkOrderNoteDto,
   WorkOrderQueryDto,
+  MovePlanItemDto,
 } from './production.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -253,6 +254,12 @@ export class ProductionController {
   @Put('plans/:id/items')
   setItems(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PlanItemsDto) {
     return this.orders.setItems(access, id, dto);
+  }
+
+  @Post('plans/:id/items/:itemId/move')
+  @HttpCode(200)
+  movePlanItem(@CurrentAccess() access: Access, @Id() id: string, @Id('itemId') itemId: string, @Body() dto: MovePlanItemDto) {
+    return this.orders.moveItem(access, id, itemId, dto);
   }
 
   @Post('plans/:id/lock')

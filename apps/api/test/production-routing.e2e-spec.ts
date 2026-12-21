@@ -188,7 +188,9 @@ describe('üretim: rota, adım ilerletme, başka şubeye üretim, menüden reçe
     // Adım içermeyen sürüm adımlara dokunmaz.
     const v2 = (await api(manager).post(`/production/recipes/${recipeId}/versions`).send({ yieldQuantity: 2, lines: [{ productId: un, quantity: 2, unitId: unit.kg }], note: 'Un arttı' }).expect(201)).body.items[0];
     expect(v2.steps).toBeNull();
-    const ok = await api(A).post(`/production/versions/${v2.id}/approve`).send({}).expect(201);
+    // Un iki katı: birim maliyet %100 artıyor, karar notu zorunlu.
+    await api(A).post(`/production/versions/${v2.id}/approve`).send({}).expect(400);
+    const ok = await api(A).post(`/production/versions/${v2.id}/approve`).send({ note: 'Un artışı onaylandı' }).expect(201);
     expect(ok.body.recipe.steps).toHaveLength(2);
   });
 

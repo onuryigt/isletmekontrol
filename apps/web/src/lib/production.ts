@@ -230,6 +230,20 @@ export interface RecipeVersion {
   decisionNote: string | null;
   submittedByMe: boolean;
   canDecide: boolean;
+  /** Bekleyen sürümde birim maliyet önizlemesi (kuruş, yarı mamul birimi başına). */
+  cost?: VersionCost | null;
+}
+
+export interface VersionCost {
+  current: number | null;
+  proposed: number | null;
+  diff: number | null;
+  pct: number | null;
+  incomplete: boolean;
+  /** Maliyet belirgin artıyor: onayda karar notu zorunlu. */
+  noteRequired: boolean;
+  menus: string[];
+  menuCount: number;
 }
 
 export interface VersionList {
@@ -393,6 +407,18 @@ export interface PlanMaterial {
   shortage: number;
 }
 
+export interface RebalanceSuggestion {
+  itemId: string;
+  name: string;
+  day: string;
+  fromLineId: string;
+  fromLineName: string;
+  toLineId: string;
+  toLineName: string;
+  minutes: number;
+  freeAfter: number;
+}
+
 export interface PlanDetail {
   plan: {
     id: string;
@@ -414,6 +440,8 @@ export interface PlanDetail {
   shortageCount: number;
   capacity: CapacityRow[];
   overloaded: number;
+  /** Kapasite aşımında kalemi başka hatta alma önerileri (sunucu hesaplar). */
+  rebalance?: RebalanceSuggestion[];
   noLine: number;
   canEdit: boolean;
   canLock: boolean;

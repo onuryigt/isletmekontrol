@@ -818,6 +818,9 @@ export const AUDIT_ACTIONS = {
   'shift_list.sent': 'Vardiya listesi personele gönderildi',
   // Üstünlük turu (u-kabuk): açamadığı sayfa için hesap sahibinden erişim isteği
   'access.requested': 'Kişi açamadığı sayfa için hesap sahibinden erişim istedi',
+  // Üstünlük turu (stok)
+  'stock.count_recounted': 'Sayımda ürün ikinci kez sayıldı',
+  'production.plan_item_moved': 'Üretim planı kalemi başka hatta alındı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

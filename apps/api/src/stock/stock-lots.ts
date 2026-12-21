@@ -232,3 +232,61 @@ export function expiryState(expiry: Date | null, today: Date, soonDays: number):
 }
 
 export { dec };
+
+// ---------------------------------------------------------------------------
+// Geri çağırmanın satışa etkisi (parti izinden porsiyon tahmini)
+// ---------------------------------------------------------------------------
+
+export interface RecallSaleInput {
+  saleId: string;
+  day: string | null;
+  /** Bu satışta geri çağrılan partilerden düşülen miktar (stok birimi, pozitif). */
+  lotQuantity: number;
+  /** Bu satışta ürünün toplam düşümü (bütün partiler; stok birimi, pozitif). */
+  productQuantity: number;
+  /** Satışın düşüm satırları: ad, adet, reçete. */
+  lines: { name: string; quantity: number; recipeId?: string | null }[];
+}
+
+/**
+ * Satılmış porsiyon tahmini. Her satışta ürünün düşümünün ne kadarının
+ * geri çağrılan partiden geldiği (pay) bulunur; ürünü (doğrudan ya da yarı
+ * mamul üzerinden) içeren reçeteli satırların adedi bu payla çarpılır.
+ * Tahmindir: aynı satışta ürünü içeren birden çok satır varsa pay hepsine
+ * aynı oranla dağıtılır.
+ */
+export function estimateRecallSales(sales: RecallSaleInput[], recipeIds: ReadonlySet<string>) {
+  const byItem = new Map<string, number>();
+  let soldQuantity = 0;
+  let unmatchedQuantity = 0;
+  let saleCount = 0;
+  let first: string | null = null;
+  let last: string | null = null;
+  for (const s of sales) {
+    if (s.lotQuantity <= 0) continue;
+    saleCount += 1;
+    soldQuantity += s.lotQuantity;
+    if (s.day) {
+      if (!first || s.day < first) first = s.day;
+      if (!last || s.day > last) last = s.day;
+    }
+    const share = s.productQuantity > 0 ? Math.min(1, s.lotQuantity / s.productQuantity) : 1;
+    const hits = s.lines.filter((l) => l.recipeId && recipeIds.has(l.recipeId) && l.quantity > 0);
+    if (!hits.length) {
+      unmatchedQuantity += s.lotQuantity;
+      continue;
+    }
+    for (const l of hits) byItem.set(l.name, (byItem.get(l.name) ?? 0) + l.quantity * share);
+  }
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const items = [...byItem.entries()].map(([name, portions]) => ({ name, portions: round1(portions) })).sort((a, b) => b.portions - a.portions || a.name.localeCompare(b.name, 'tr'));
+  return {
+    saleCount,
+    soldQuantity: Math.round(soldQuantity * 10000) / 10000,
+    portions: round1(items.reduce((s, i) => s + i.portions, 0)),
+    items,
+    unmatchedQuantity: Math.round(unmatchedQuantity * 10000) / 10000,
+    firstDay: first,
+    lastDay: last,
+  };
+}

@@ -239,6 +239,8 @@ export class CreateEntryDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) invoiceNo?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün satırı ekleyin.' }) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => EntryLineDto) lines!: EntryLineDto[];
+  /** Son alış fiyatından eşiği aşan sapma görüldü ve onaylandı (yoksa 409 `PRICE_DEVIATION`). */
+  @IsOptional() @IsBoolean() confirmPriceDeviation?: boolean;
 }
 
 export class CancelDto {

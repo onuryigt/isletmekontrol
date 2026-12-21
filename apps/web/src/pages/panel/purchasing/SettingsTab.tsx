@@ -1,6 +1,7 @@
 /**
  * Satın alma ayarları (işletme başına, yalnız işletmenin tamamında stok
- * yönetimi izni olan): onay sınırı, öneri gün sayıları ve fiyat toleransı.
+ * yönetimi izni olan): onay sınırı, öneri gün sayıları, fiyat toleransı,
+ * karne uyarı eşiği ve stok girişinde fiyat sapması eşiği.
  */
 import { Alert, Box, Button, Card, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
@@ -17,6 +18,8 @@ function SettingsForm({ business }: { business: PurchasingMeta['businesses'][num
   const [cover, setCover] = useState(String(s.coverDays));
   const [history, setHistory] = useState(String(s.historyDays));
   const [tolerance, setTolerance] = useState(String(s.priceTolerance / 10).replace('.', ','));
+  const [scoreAlert, setScoreAlert] = useState(s.scoreAlert ? String(s.scoreAlert) : '');
+  const [entryAlert, setEntryAlert] = useState(s.entryPriceAlert === undefined ? '20' : s.entryPriceAlert === null ? '' : String(s.entryPriceAlert));
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const save = usePurchaseMutation((api, body: unknown) => api.put<PurchaseSettings>('/purchasing/settings', body));
@@ -32,7 +35,11 @@ function SettingsForm({ business }: { business: PurchasingMeta['businesses'][num
     if (!Number.isInteger(historyDays) || historyDays < 7 || historyDays > 180) return setFormError('Tüketim geçmişi 7 ile 180 gün arasında olmalı.');
     const pct = Number(tolerance.replace(',', '.'));
     if (!Number.isFinite(pct) || pct < 0 || pct > 50) return setFormError('Fiyat toleransı %0 ile %50 arasında olmalı.');
-    save.mutate({ businessId: business.id, approvalLimit, coverDays, historyDays, priceTolerance: Math.round(pct * 10) }, { onSuccess: () => setSaved(true) });
+    const score = scoreAlert.trim() ? Number(scoreAlert) : null;
+    if (score !== null && (!Number.isInteger(score) || score < 1 || score > 100)) return setFormError('Karne uyarı eşiği 1 ile 100 arasında bir puan olmalı.');
+    const entry = entryAlert.trim() ? Number(entryAlert) : null;
+    if (entry !== null && (!Number.isInteger(entry) || entry < 1 || entry > 500)) return setFormError('Giriş fiyatı sapma eşiği %1 ile %500 arasında olmalı.');
+    save.mutate({ businessId: business.id, approvalLimit, coverDays, historyDays, priceTolerance: Math.round(pct * 10), scoreAlert: score, entryPriceAlert: entry }, { onSuccess: () => setSaved(true) });
   };
 
   return (
@@ -43,6 +50,8 @@ function SettingsForm({ business }: { business: PurchasingMeta['businesses'][num
           <TextField size="small" label="Fiyat toleransı (%)" value={tolerance} onChange={(e) => setTolerance(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} helperText="Faturadaki fiyat sipariş fiyatından bu orandan çok saparsa fiyat farkı sayılır." />
           <TextField size="small" type="number" label="Öneri: kaç günlük ihtiyaç" value={cover} onChange={(e) => setCover(e.target.value)} slotProps={{ htmlInput: { min: 1, max: 90 } }} helperText="Teslim takvimi olmayan tedarikçide bir sonraki teslime kadar geçecek gün." />
           <TextField size="small" type="number" label="Öneri: tüketim geçmişi (gün)" value={history} onChange={(e) => setHistory(e.target.value)} slotProps={{ htmlInput: { min: 7, max: 180 } }} helperText="Günlük ortalama tüketim bu kadar günden hesaplanır." />
+          <TextField size="small" type="number" label="Karne uyarı eşiği (puan)" value={scoreAlert} onChange={(e) => setScoreAlert(e.target.value)} placeholder="Kapalı" slotProps={{ htmlInput: { min: 1, max: 100 } }} helperText="Tedarikçinin son 90 günlük puanı bu eşiğin altına inince stok yöneticilerine bildirim gider. Boş: kapalı." />
+          <TextField size="small" type="number" label="Girişte fiyat sapması (%)" value={entryAlert} onChange={(e) => setEntryAlert(e.target.value)} placeholder="Kapalı" slotProps={{ htmlInput: { min: 1, max: 500 } }} helperText="Stok girişinde fiyat son alış fiyatından bu oranda ya da daha çok saparsa kayıttan önce onay istenir. Boş: kapalı." />
         </Box>
         {formError && <Alert severity="warning">{formError}</Alert>}
         {saved && <Alert severity="success">Ayarlar kaydedildi.</Alert>}

@@ -28,6 +28,21 @@ export interface EntryInput {
   lines: Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'unitPrice' | 'brand' | 'lotNo' | 'expiryDate'>[];
 }
 
+/** Girişte son alış fiyatından sapma: eşiği (yüzde) aşan satırlar. Fiyatı ya da önceki maliyeti olmayan satır sayılmaz. */
+export function priceDeviations(
+  lines: { index: number; productId: string; name: string; baseCost: Dec | null; lastCost: Dec | null; unit: string }[],
+  thresholdPct: number | null,
+) {
+  if (!thresholdPct) return [];
+  const out: { line: number; productId: string; name: string; unit: string; lastCost: number; newCost: number; pct: number }[] = [];
+  for (const l of lines) {
+    if (!l.baseCost || !l.lastCost || l.lastCost.lte(0)) continue;
+    const pct = Number(l.baseCost.sub(l.lastCost).div(l.lastCost).mul(100).toDecimalPlaces(1));
+    if (Math.abs(pct) >= thresholdPct) out.push({ line: l.index + 1, productId: l.productId, name: l.name, unit: l.unit, lastCost: Number(l.lastCost.toDecimalPlaces(2)), newCost: Number(l.baseCost.toDecimalPlaces(2)), pct });
+  }
+  return out;
+}
+
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
@@ -68,16 +83,49 @@ export class StockEntriesService {
     return this.db.run(access, async (tx) => {
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
       const entryDate = documentDay(dto.entryDate, branch.tz);
+      const deviations = await this.checkPrices(tx, warehouse.businessId, dto);
       const name = await actorName(tx, access);
       const entry = await this.createIn(tx, { accountId: access.accountId, userId: access.userId, name }, { warehouse, branchId: branch.id, entryDate, supplierName: dto.supplierName, invoiceNo: dto.invoiceNo, note: dto.note, lines: dto.lines });
       await audit(tx, access, {
         action: 'stock.entry_created',
         entityType: 'STOCK_ENTRY',
         entityId: entry.id,
-        meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: dto.lines.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo },
+        meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: dto.lines.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo, ...(deviations.length ? { priceDeviations: deviations } : {}) },
       });
       return this.detailIn(tx, access, entry.id);
     });
+  }
+
+  /**
+   * Son alış fiyatından sapma denetimi (satın alma ayarındaki yüzde eşiği).
+   * Eşiği aşan satır varsa giriş onaysız yazılmaz: 409 `PRICE_DEVIATION` ve
+   * satırlar döner; kullanıcı görüp `confirmPriceDeviation` ile yineler.
+   */
+  private async checkPrices(tx: Tx, businessId: string, dto: CreateEntryDto) {
+    const settings = await tx.purchaseSettings.findUnique({ where: { businessId }, select: { entryPriceAlert: true } });
+    const threshold = settings ? settings.entryPriceAlert : 20;
+    if (!threshold) return [];
+    const units = await unitMap(tx);
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: [...new Set(dto.lines.map((l) => l.productId))] }, businessId }, select: { id: true, name: true, unitId: true, lastCost: true } });
+    const cardOf = new Map(cards.map((c) => [c.id, c]));
+    const rows = dto.lines.flatMap((l, index) => {
+      const p = cardOf.get(l.productId);
+      const from = units.get(l.unitId);
+      const to = p ? units.get(p.unitId) : undefined;
+      if (!p || !from || !to || from.family !== to.family || l.unitPrice === null || l.unitPrice === undefined) return [];
+      return [{ index, productId: p.id, name: p.name, unit: to.abbreviation, baseCost: convertUnitPrice(l.unitPrice, from, to), lastCost: p.lastCost }];
+    });
+    const deviations = priceDeviations(rows, threshold);
+    if (deviations.length && !dto.confirmPriceDeviation) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'PRICE_DEVIATION',
+        message: `${deviations.length} satırda fiyat son alış fiyatından %${threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.`,
+        threshold,
+        deviations,
+      });
+    }
+    return deviations;
   }
 
   /**

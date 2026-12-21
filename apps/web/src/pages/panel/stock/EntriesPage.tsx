@@ -36,6 +36,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
+import { ApiError } from '../../../api/client';
 import {
   initialWarehouse,
   BranchSelect,
@@ -92,6 +93,8 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<LineDraft[]>(() => [emptyLine()]);
   const [error, setError] = useState<string | null>(null);
+  /** Sunucunun fiyat sapması uyarısı (409 PRICE_DEVIATION): onaylanırsa aynı gövde onayla yeniden gönderilir. */
+  const [deviation, setDeviation] = useState<{ body: Record<string, unknown>; message: string; rows: PriceDeviation[] } | null>(null);
   const warehouse = warehouses.find((w) => w.id === warehouseId);
   const lookup = useProductLookup(warehouse?.businessId);
   const products = lookup.data?.items ?? [];
@@ -126,8 +129,19 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
       out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice: price, brand: l.brand.trim() || null, ...(tracked ? { lotNo: l.lotNo.trim() || null, expiryDate: l.expiryDate || null } : {}) });
     }
     setError(null);
-    save.mutate({ warehouseId, entryDate, supplierName: supplierName.trim() || null, invoiceNo: invoiceNo.trim() || null, note: note.trim() || null, lines: out }, { onSuccess: onClose });
+    send({ warehouseId, entryDate, supplierName: supplierName.trim() || null, invoiceNo: invoiceNo.trim() || null, note: note.trim() || null, lines: out });
   };
+  const send = (body: Record<string, unknown>) =>
+    save.mutate(body, {
+      onSuccess: onClose,
+      onError: (err) => {
+        if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
+          const d = err.details as { deviations?: PriceDeviation[] } | undefined;
+          setDeviation({ body, message: err.message, rows: d?.deviations ?? [] });
+          save.reset();
+        }
+      },
+    });
 
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
@@ -259,8 +273,51 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
           Girişi kaydet
         </Button>
       </DialogActions>
+      {deviation && (
+        <Dialog open onClose={() => setDeviation(null)} maxWidth="sm" fullWidth aria-labelledby="fiyat-sapmasi-baslik">
+          <DialogTitle id="fiyat-sapmasi-baslik">Fiyat son alıştan sapıyor</DialogTitle>
+          <DialogContent>
+            <Alert severity="warning" sx={{ mb: 1.5 }}>
+              {deviation.message}
+            </Alert>
+            <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label="Sapan satırlar">
+              {deviation.rows.map((r) => (
+                <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
+                  <strong>{r.name}</strong>: son alış {fmtUnitCost(r.lastCost)} / {r.unit}, girilen {fmtUnitCost(r.newCost)} / {r.unit} ({r.pct > 0 ? '+' : ''}%{fmtQty(r.pct)})
+                </Typography>
+              ))}
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDeviation(null)}>Fiyatı düzelt</Button>
+            <Button
+              variant="contained"
+              color="warning"
+              disabled={save.isPending}
+              onClick={() => {
+                const body = { ...deviation.body, confirmPriceDeviation: true };
+                setDeviation(null);
+                send(body);
+              }}
+            >
+              Doğru, kaydet
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </Dialog>
   );
+}
+
+/** Sunucunun döndürdüğü fiyat sapması satırı (stok birimi başına kuruş). */
+interface PriceDeviation {
+  line: number;
+  productId: string;
+  name: string;
+  unit: string;
+  lastCost: number;
+  newCost: number;
+  pct: number;
 }
 
 function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {

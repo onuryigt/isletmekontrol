@@ -193,6 +193,10 @@ export class PlanItemsDto {
   @IsArray() @ArrayMaxSize(MAX_PLAN_ITEMS) @ValidateNested({ each: true }) @Type(() => PlanItemDto) items!: PlanItemDto[];
 }
 
+export class MovePlanItemDto {
+  @IsUUID() lineId!: string;
+}
+
 export class PlanQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;

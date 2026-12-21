@@ -41,11 +41,13 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
                 {i.product.code}
               </Typography>
             )}
+            {!!i.requested && <Chip size="small" variant="outlined" label={`Talep: ${(i.requestNos ?? []).join(', ') || 'onaylı'}`} />}
           </Stack>
           <Box component="dl" sx={{ m: 0, mt: 0.5, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' } }}>
             {[
               ['Mevcut', `${fmtQty(i.stock)} ${u}`],
               ['Yolda', `${fmtQty(i.incoming)} ${u}`],
+              ...(i.requested ? [['Talep bekliyor', `${fmtQty(i.requested)} ${u}`]] : []),
               ['Günlük tüketim', `${fmtQty(i.dailyUse)} ${u}`],
               ['Teslim günü', fmtDate(i.deliveryDate)],
               ...(i.estimatedAmount !== null ? [['Tahmini tutar', fmtMoney(qty !== null && i.unitCost !== null ? Math.round(i.unitCost * qty) : i.estimatedAmount)]] : []),

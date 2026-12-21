@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { BulkAdjustDto, CriticalQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
+import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { StockBranchLevelsService } from './stock-branch-levels.service';
 import { ExportFile } from './stock-products.service';
 
@@ -45,6 +45,18 @@ export class StockBranchLevelsController {
   @Get('levels/matrix/export')
   async matrixExport(@CurrentAccess() access: Access, @Query() q: MatrixQueryDto, @Res() res: Response) {
     await this.send(access, res, 'stock-branch-matrix', await this.levels.matrixExport(access, q));
+  }
+
+  /** Kritik hücre için sevk seçenekleri (fazlası olan şubeler, önerilen miktar). */
+  @Get('levels/matrix/transfer-options')
+  criticalTransferOptions(@CurrentAccess() access: Access, @Query() q: CriticalTransferQueryDto) {
+    return this.levels.criticalTransferOptions(access, q);
+  }
+
+  /** Kritik hücreden şubeler arası sevk talebi aç. */
+  @Post('levels/matrix/transfer-request')
+  criticalTransfer(@CurrentAccess() access: Access, @Body() dto: CriticalTransferDto) {
+    return this.levels.criticalTransfer(access, dto);
   }
 
   @Get('levels/critical')
