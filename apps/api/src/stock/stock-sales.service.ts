@@ -29,6 +29,7 @@ import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './stock-lot-blocks';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
+import { USAGE_DEVIATION_DEFAULT } from './stock-reports.service';
 
 const SALE_ACTOR_NAME = 'Satıştan düşüm';
 const CHUNK = 400;
@@ -426,6 +427,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       restockReturns: s?.restockReturns ?? false,
       deductSince: s?.deductSince ? iso(s.deductSince) : null,
       recountAmount: (s as { recountAmount?: number | null } | null)?.recountAmount ?? null,
+      usageDeviationAlert: s ? ((s as { usageDeviationAlert?: number | null }).usageDeviationAlert ?? null) : USAGE_DEVIATION_DEFAULT,
       updatedByName: s?.updatedByName ?? null,
       updatedAt: s?.updatedAt ?? null,
     };
@@ -461,6 +463,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         restockReturns: dto.restockReturns,
         deductSince: since ? dbDay(since) : null,
         recountAmount: dto.recountAmount === undefined ? (before?.recountAmount ?? null) : dto.recountAmount,
+        usageDeviationAlert: dto.usageDeviationAlert === undefined ? (before ? before.usageDeviationAlert : USAGE_DEVIATION_DEFAULT) : dto.usageDeviationAlert,
         updatedById: access.userId,
         updatedByName: name,
       };
