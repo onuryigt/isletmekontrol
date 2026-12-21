@@ -100,7 +100,7 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
         <Fab
           size="small"
           color="default"
-          aria-label="Bu sayfada yardım"
+          aria-label={translate('Bu sayfada yardım')}
           aria-haspopup="dialog"
           aria-expanded={!!anchor}
           onClick={(e) => setAnchor(e.currentTarget)}
@@ -112,9 +112,9 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
         <Drawer anchor="bottom" open={!!anchor} onClose={close} slotProps={{ paper: { role: 'dialog', 'aria-labelledby': titleId, sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12 } } as object }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1.5, pb: 0.5 }}>
             <Typography id={titleId} fontWeight={700} sx={{ flex: 1, minWidth: 0 }} noWrap>
-              {page?.label ?? 'Yardım'}
+              {page?.label ?? translate('Yardım')}
             </Typography>
-            <IconButton size="small" onClick={close} aria-label="Yardımı kapat">
+            <IconButton size="small" onClick={close} aria-label={translate('Yardımı kapat')}>
               <CloseIcon fontSize="small" />
             </IconButton>
           </Box>
@@ -124,7 +124,7 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
                 <ListItemIcon>
                   <PlayArrowIcon color="info" />
                 </ListItemIcon>
-                <ListItemText primary="Bu sayfayı göster" secondary={`~${tourMinutes(tour)} dk`} />
+                <ListItemText primary={translate('Bu sayfayı göster')} secondary={translate('~{tourMinutes} dk', { tourMinutes: tourMinutes(tour) })} />
               </ListItemButton>
             )}
             {can(access, 'SUPPORT_CREATE') && (
@@ -132,14 +132,14 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
                 <ListItemIcon>
                   <SupportAgentIcon />
                 </ListItemIcon>
-                <ListItemText primary="Destek talebi" />
+                <ListItemText primary={translate('Destek talebi')} />
               </ListItemButton>
             )}
             <ListItemButton onClick={() => go(feedbackLink)}>
               <ListItemIcon>
                 <LightbulbIcon />
               </ListItemIcon>
-              <ListItemText primary="Öneri gönder" />
+              <ListItemText primary={translate('Öneri gönder')} />
             </ListItemButton>
             <ListItemButton
               onClick={() => {
@@ -150,7 +150,7 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
               <ListItemIcon>
                 <SearchIcon />
               </ListItemIcon>
-              <ListItemText primary="Her yerde ara" />
+              <ListItemText primary={translate('Her yerde ara')} />
             </ListItemButton>
             <ListItemButton
               onClick={() => {
@@ -161,7 +161,7 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
               <ListItemIcon>
                 <VisibilityOffIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary="Balonu gizle" />
+              <ListItemText primary={translate('Balonu gizle')} />
             </ListItemButton>
           </List>
         </Drawer>
@@ -275,7 +275,7 @@ export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubblePr
             <ListItemIcon>
               <LightbulbIcon />
             </ListItemIcon>
-            <ListItemText primary="Öneri ya da geri bildirim" secondary="Ürün ekibine yazın; yanıtı burada izlersiniz" />
+            <ListItemText primary={translate('Öneri ya da geri bildirim')} secondary={translate('Ürün ekibine yazın; yanıtı burada izlersiniz')} />
           </ListItemButton>
           <ListItemButton
             onClick={() => {

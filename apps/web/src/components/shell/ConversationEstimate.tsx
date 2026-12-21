@@ -1,6 +1,6 @@
 import { Alert } from '@mui/material';
 import { useAiOverview, useConversations } from '../../lib/ai';
-import { t } from '../../i18n';
+import { currentLocale, t } from '../../i18n';
 
 export function estimateConversations(balance: number, used: number, limit: number | null, costs: number[]) {
   const paid = costs.filter((cost) => cost > 0);
@@ -17,7 +17,7 @@ export function ConversationEstimate() {
   const count = estimateConversations(data.balance.balance, data.me.used, data.me.limit, conversations.items.map((row) => row.creditsUsed));
   return <Alert severity="info" sx={{ mb: 2 }}>
     {count === null ? t('Konuşma tahmini için henüz kredili görüşme yok.') :
-      t('Tahmini konuşma sayısı {n} · Son kredili görüşmelerinizin ortalamasına ve kalan kullanım hakkınıza göre.', { n: count.toLocaleString('tr-TR') })}
+      t('Tahmini konuşma sayısı {n} · Son kredili görüşmelerinizin ortalamasına ve kalan kullanım hakkınıza göre.', { n: count.toLocaleString(currentLocale()) })}
     {' '}{t('Hazır sorular ücretsizdir.')}
   </Alert>;
 }

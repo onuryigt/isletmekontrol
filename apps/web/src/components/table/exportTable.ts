@@ -8,7 +8,7 @@
  * Formül yazılmaz: "=" ile başlayan metin Excel'de formül olarak çalışmaz,
  * CSV'de başına tek tırnak eklenir (CSV enjeksiyonu).
  */
-import { t as translate } from '../../i18n';
+import { currentLocale, t as translate } from '../../i18n';
 
 export type ExportCell = string | number | null | undefined;
 
@@ -223,10 +223,10 @@ export function buildXlsx(t: ExportTable): Uint8Array {
 
 /** Tarayıcının yazdırma penceresi için sade tablo sayfası (renksiz, sistem yazı tipi). */
 export function printHtml(t: ExportTable, printedAt = new Date()): string {
-  const fmt = (v: ExportCell) => (v === null || v === undefined ? '' : typeof v === 'number' ? v.toLocaleString('tr-TR') : String(v));
+  const fmt = (v: ExportCell) => (v === null || v === undefined ? '' : typeof v === 'number' ? v.toLocaleString(currentLocale()) : String(v));
   const head = t.headers.map((h) => `<th>${esc(h)}</th>`).join('');
   const body = t.rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === 'number' ? ' class="n"' : ''}>${esc(fmt(v))}</td>`).join('')}</tr>`).join('');
-  const when = printedAt.toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const when = printedAt.toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' });
   return (
     `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(t.title)}</title>` +
     '<style>body{font:12px system-ui,sans-serif;margin:24px}h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:GrayText}' +
