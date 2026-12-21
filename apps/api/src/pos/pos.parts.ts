@@ -152,3 +152,9 @@ import { PosPriceVersionsController } from './price-versions.controller';
 import { PosPriceVersionsService } from './price-versions.service';
 (POS_CONTROLLERS as unknown[]).push(PosPriceVersionsController);
 (POS_PROVIDERS as unknown[]).push(PosPriceVersionsService);
+
+// menu2 (M46): kataloğu temizleme (deneme verisi): önizleme ve uygulama.
+import { PosCatalogResetController } from './catalog-reset.controller';
+import { PosCatalogResetService } from './catalog-reset.service';
+(POS_CONTROLLERS as unknown[]).push(PosCatalogResetController);
+(POS_PROVIDERS as unknown[]).push(PosCatalogResetService);

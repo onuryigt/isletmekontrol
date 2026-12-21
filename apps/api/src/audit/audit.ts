@@ -494,6 +494,9 @@ export const AUDIT_ACTIONS = {
   'pos.menu_category_image_set': 'Kategori görseli yüklendi',
   'pos.menu_category_image_removed': 'Kategori görseli kaldırıldı',
   'pos.prices_bulk_undone': 'Toplu fiyat değişikliği geri alındı',
+  // menu2: kiosk görseli
+  'pos.item_kiosk_image_set': 'Ürünün kiosk görseli yüklendi',
+  'pos.item_kiosk_image_removed': 'Ürünün kiosk görseli kaldırıldı',
   // P2 (menü): fiyat versiyonları
   'pos.price_versioning_set': 'Fiyat versiyonu ayarı değişti',
   'pos.price_version_created': 'Fiyat versiyonu taslağı açıldı',
@@ -539,6 +542,11 @@ export const AUDIT_ACTIONS = {
   'pos.hub_relay_rejected': 'Ana kasa üzerinden aktarılan işlem reddedildi (cihazın erişimi kaldırılmıştı)',
   'pos.hub_pay_rebased': 'Ana kasa üzerinden alınan nakit, değişmiş kalanla adisyona işlendi',
   'pos.hub_pay_held': 'Ana kasa üzerinden alınan nakit kasa farkına yazıldı (iade/kontrol gerekli)',
+  // menu2 (M46)
+  'pos.catalog_reset': 'Satış kataloğu temizlendi (deneme verisi; satışlı ürünler arşivlendi)',
+  // menu2 (B): seçim grubunu kategoriden doldurma, fiyat versiyonunda kanal fiyatı
+  'pos.option_group_source_synced': 'Seçim grubu kaynak kategorisiyle eşitlendi',
+  'pos.channel_price_drafted': 'Kanal fiyatı fiyat versiyonu taslağına yazıldı',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
