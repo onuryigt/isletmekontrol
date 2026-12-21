@@ -33,7 +33,7 @@ import { BarChart } from '../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole } from '../../lib/format';
+import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole, fmtNumber } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
@@ -42,6 +42,7 @@ import { BranchSelect } from './BranchFilter';
 import { fmtRatio } from './DailyOverview';
 import { arrangePeople, gapText, hourlyCost, LABOR_PEOPLE_SORTS, type LaborPeopleSort, periodCompare, planDeviants, planGap, sharePct, signedPct } from './laborInsights';
 import { Row, SimpleTable } from './SalesInsights';
+import { dateFormat, t as translate } from '../../i18n';
 
 export interface LaborFilters {
   groupBy: 'week' | 'month';
@@ -69,7 +70,7 @@ export function laborQuery(f: LaborFilters, csv?: 'branch' | 'person'): string {
 }
 
 export function laborRangeError(f: LaborFilters): string | null {
-  if (f.from && f.to && f.from > f.to) return 'Başlangıç günü bitişten sonra olamaz.';
+  if (f.from && f.to && f.from > f.to) return translate('Başlangıç günü bitişten sonra olamaz.');
   return null;
 }
 
@@ -98,9 +99,9 @@ function CellRow({ name, c, sales, share }: { name: ReactNode; c: LaborCell; sal
         <TableCell align="right" sx={{ minWidth: 110 }}>
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
             <Box sx={{ width: 56 }}>
-              <Meter value={share} max={100} label={`Toplamdaki payı %${share.toLocaleString('tr-TR')}`} height={6} />
+              <Meter value={share} max={100} label={translate('Toplamdaki payı %{pay}', { pay: fmtNumber(share, 3) })} height={6} />
             </Box>
-            <span>%{share.toLocaleString('tr-TR')}</span>
+            <span>%{fmtNumber(share, 3)}</span>
           </Stack>
         </TableCell>
       )}
@@ -126,14 +127,14 @@ function CellTable({ label, head, sales, share, children }: { label: string; hea
         <TableHead>
           <TableRow>
             <TableCell>{head}</TableCell>
-            <TableCell align="right">Çalışılan</TableCell>
-            <TableCell align="right">Personel maliyeti</TableCell>
-            {share && <TableCell align="right">Pay</TableCell>}
-            <TableCell align="right">Saat başı</TableCell>
-            <TableCell align="right">Planlanan maliyet</TableCell>
-            <TableCell align="right">Plandan fark</TableCell>
-            {sales && <TableCell align="right">Net ciro</TableCell>}
-            {sales && <TableCell align="right">Oran</TableCell>}
+            <TableCell align="right">{translate('Çalışılan')}</TableCell>
+            <TableCell align="right">{translate('Personel maliyeti')}</TableCell>
+            {share && <TableCell align="right">{translate('Pay')}</TableCell>}
+            <TableCell align="right">{translate('Saat başı')}</TableCell>
+            <TableCell align="right">{translate('Planlanan maliyet')}</TableCell>
+            <TableCell align="right">{translate('Plandan fark')}</TableCell>
+            {sales && <TableCell align="right">{translate('Net ciro')}</TableCell>}
+            {sales && <TableCell align="right">{translate('Oran')}</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>{children}</TableBody>
@@ -163,36 +164,36 @@ function LaborTiles({ r }: { r: LaborCostReport }) {
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={size}>
         <StatTile
-          label="Personel maliyeti"
+          label={translate('Personel maliyeti')}
           value={fmtMoney(t.cost)}
-          change={cmp && cmp.costPct !== null ? `${signedPct(cmp.costPct)} geçen ${unit}a göre` : undefined}
+          change={cmp && cmp.costPct !== null ? (unit === 'hafta' ? translate('{oran} geçen haftaya göre', { oran: signedPct(cmp.costPct) }) : translate('{oran} geçen aya göre', { oran: signedPct(cmp.costPct) })) : undefined}
           trend={cmp && cmp.costPct !== null ? (cmp.costPct > 0 ? 'bad' : cmp.costPct < 0 ? 'good' : 'neutral') : 'neutral'}
-          note={`${fmtDuration(t.minutes)} çalışıldı`}
+          note={translate('{sure} çalışıldı', { sure: fmtDuration(t.minutes) })}
         />
       </Grid>
       {r.salesVisible && (
         <Grid size={size}>
           <StatTile
-            label="Ciroya oranı"
+            label={translate('Ciroya oranı')}
             value={fmtRatio(t.ratio)}
-            note={[`Net ciro ${t.net === null ? '–' : fmtMoney(t.net)}`, cmp && cmp.current.total.ratio !== null ? `son tam ${unit} ${fmtRatio(cmp.current.total.ratio)}` : null].filter(Boolean).join(' · ')}
+            note={[translate('Net ciro {tutar}', { tutar: t.net === null ? '–' : fmtMoney(t.net) }), cmp && cmp.current.total.ratio !== null ? (unit === 'hafta' ? translate('son tam hafta {oran}', { oran: fmtRatio(cmp.current.total.ratio) }) : translate('son tam ay {oran}', { oran: fmtRatio(cmp.current.total.ratio) })) : null].filter(Boolean).join(' · ')}
           />
         </Grid>
       )}
       <Grid size={size}>
         <StatTile
-          label="Plana göre"
+          label={translate('Plana göre')}
           value={!gap || gap.unplanned ? '–' : `${gap.cost > 0 ? '+' : gap.cost < 0 ? '−' : ''}${fmtMoney(Math.abs(gap.cost))}`}
           trend={gap && !gap.unplanned && gap.pct !== null ? (gap.pct >= 5 ? 'bad' : gap.pct <= -5 ? 'good' : 'neutral') : 'neutral'}
           note={
             t.plannedMinutes
-              ? `Planlanan ${fmtMoney(t.plannedCost)} (${fmtDuration(t.plannedMinutes)} vardiya)${gap?.pct !== null && gap?.pct !== undefined ? ` · süre ${signedPct(gap.pct)}` : ''}`
-              : 'Vardiya planı yok'
+              ? translate('Planlanan {tutar} ({sure} vardiya)', { tutar: fmtMoney(t.plannedCost), sure: fmtDuration(t.plannedMinutes) }) + (gap?.pct !== null && gap?.pct !== undefined ? ' · ' + translate('süre {oran}', { oran: signedPct(gap.pct) }) : '')
+              : translate('Vardiya planı yok')
           }
         />
       </Grid>
       <Grid size={size}>
-        <StatTile label="Saat başı maliyet" value={hourly === null ? '–' : fmtMoney(hourly)} note="çalışılan her saat için ortalama" />
+        <StatTile label={translate('Saat başı maliyet')} value={hourly === null ? '–' : fmtMoney(hourly)} note={translate('çalışılan her saat için ortalama')} />
       </Grid>
     </Grid>
   );
@@ -204,10 +205,10 @@ function DeviantsCard({ r, openPerson }: { r: LaborCostReport; openPerson?: (id:
   if (!r.total.plannedMinutes || list.length === 0) return null;
   return (
     <Box sx={{ mb: 2 }}>
-      <SectionCard title="Plandan sapanlar" subtitle="Vardiya planından %10'dan fazla az ya da çok çalışanlar ve plansız çalışanlar.">
+      <SectionCard title={translate('Plandan sapanlar')} subtitle={translate('Vardiya planından %10\'dan fazla az ya da çok çalışanlar ve plansız çalışanlar.')}>
         <SimpleTable
-          label="Plandan sapanlar"
-          head={['Kişi', 'Planlanan', 'Çalışılan', 'Fark', 'Maliyet farkı']}
+          label={translate('Plandan sapanlar')}
+          head={[translate('Kişi'), translate('Planlanan'), translate('Çalışılan'), translate('Fark'), translate('Maliyet farkı')]}
         >
           {list.map((p) => (
             <Row
@@ -236,29 +237,29 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 1 }}>
         <Typography variant="h6" sx={{ flex: 1 }}>
-          Kişilere göre
+          {translate('Kişilere göre')}
         </Typography>
-        <TextField size="small" label="Kişi ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 200 }} />
-        <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as LaborPeopleSort)} sx={{ minWidth: 200 }}>
+        <TextField size="small" label={translate('Kişi ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 200 }} />
+        <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as LaborPeopleSort)} sx={{ minWidth: 200 }}>
           {LABOR_PEOPLE_SORTS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
       </Stack>
       <TableContainer component={Card} sx={{ mb: 2 }}>
-        <Table size="small" aria-label="Kişilere göre">
+        <Table size="small" aria-label={translate('Kişilere göre')}>
           <TableHead>
             <TableRow>
-              <TableCell>Kişi</TableCell>
-              <TableCell>Şube</TableCell>
-              <TableCell align="right">Çalışılan</TableCell>
-              <TableCell align="right">Personel maliyeti</TableCell>
-              <TableCell align="right">Pay</TableCell>
-              <TableCell align="right">Saat başı</TableCell>
-              <TableCell align="right">Planlanan maliyet</TableCell>
-              <TableCell align="right">Plandan fark</TableCell>
+              <TableCell>{translate('Kişi')}</TableCell>
+              <TableCell>{translate('Şube')}</TableCell>
+              <TableCell align="right">{translate('Çalışılan')}</TableCell>
+              <TableCell align="right">{translate('Personel maliyeti')}</TableCell>
+              <TableCell align="right">{translate('Pay')}</TableCell>
+              <TableCell align="right">{translate('Saat başı')}</TableCell>
+              <TableCell align="right">{translate('Planlanan maliyet')}</TableCell>
+              <TableCell align="right">{translate('Plandan fark')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -266,7 +267,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
               <TableRow>
                 <TableCell colSpan={8}>
                   <Typography variant="body2" color="text.secondary">
-                    Aramaya uyan kişi yok.
+                    {translate('Aramaya uyan kişi yok.')}
                   </Typography>
                 </TableCell>
               </TableRow>
@@ -282,7 +283,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
                   <TableCell>{p.branchIds.map((id) => branchName.get(id)).filter(Boolean).join(', ')}</TableCell>
                   <TableCell align="right">{fmtDuration(p.minutes)}</TableCell>
                   <TableCell align="right">{fmtMoney(p.cost)}</TableCell>
-                  <TableCell align="right">%{share.toLocaleString('tr-TR')}</TableCell>
+                  <TableCell align="right">%{fmtNumber(share, 3)}</TableCell>
                   <TableCell align="right">{hourly === null ? '–' : fmtMoney(hourly)}</TableCell>
                   <TableCell align="right">{p.plannedMinutes ? fmtMoney(p.plannedCost) : '–'}</TableCell>
                   <TableCell align="right">
@@ -340,15 +341,15 @@ export function LaborCostPage() {
   return (
     <>
       <PageHeader
-        title="Personel maliyeti"
-        subtitle="Giriş-çıkış kayıtlarından ve girilen ücretlerden haftalık ya da aylık maliyet, şube ve kişi kırılımı."
+        title={translate('Personel maliyeti')}
+        subtitle={translate('Giriş-çıkış kayıtlarından ve girilen ücretlerden haftalık ya da aylık maliyet, şube ve kişi kırılımı.')}
         action={
           <Stack direction="row" spacing={1} data-tour="c-maliyet-indir">
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void download('branch')} disabled={!r || downloading}>
-              Şubelere göre CSV
+              {translate('Şubelere göre CSV')}
             </Button>
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void download('person')} disabled={!r || downloading || !r.people.length}>
-              Kişilere göre CSV
+              {translate('Kişilere göre CSV')}
             </Button>
           </Stack>
         }
@@ -360,16 +361,16 @@ export function LaborCostPage() {
             size="small"
             value={filters.groupBy}
             onChange={(_, v) => v && set({ groupBy: v, from: '', to: '' })}
-            aria-label="Dönem"
+            aria-label={translate('Dönem')}
           >
-            <ToggleButton value="week">Haftalık</ToggleButton>
-            <ToggleButton value="month">Aylık</ToggleButton>
+            <ToggleButton value="week">{translate('Haftalık')}</ToggleButton>
+            <ToggleButton value="month">{translate('Aylık')}</ToggleButton>
           </ToggleButtonGroup>
-          <TextField type="date" label="Başlangıç" value={filters.from || r?.from || ''} onChange={(e) => set({ from: e.target.value, to: filters.to || r?.to || '' })} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField type="date" label="Bitiş" value={filters.to || r?.to || ''} onChange={(e) => set({ to: e.target.value, from: filters.from || r?.from || '' })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Başlangıç')} value={filters.from || r?.from || ''} onChange={(e) => set({ from: e.target.value, to: filters.to || r?.to || '' })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Bitiş')} value={filters.to || r?.to || ''} onChange={(e) => set({ to: e.target.value, from: filters.from || r?.from || '' })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
-            <TextField select label="İşletme" value={filters.businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
-              <MenuItem value="">Bütün işletmeler</MenuItem>
+            <TextField select label={translate('İşletme')} value={filters.businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
               {businesses.data!.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -378,14 +379,14 @@ export function LaborCostPage() {
             </TextField>
           )}
           {branchList.length > 1 && (
-            <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
+            <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
           )}
         </Stack>
       </Card>
       {invalid && <Alert severity="warning" sx={{ mb: 2 }}>{invalid}</Alert>}
       <ErrorAlert error={downloadError} />
       <ErrorAlert error={q.error} />
-      {!invalid && q.isPending && <Loading label="Personel maliyeti yükleniyor" />}
+      {!invalid && q.isPending && <Loading label={translate('Personel maliyeti yükleniyor')} />}
       {r && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -399,7 +400,7 @@ export function LaborCostPage() {
               action={
                 can(access, 'PAYROLL_MANAGE') && (
                   <Button component={RouterLink} to="/panel/kisiler" size="small">
-                    Ücret gir
+                    {translate('Ücret gir')}
                   </Button>
                 )
               }
@@ -408,20 +409,20 @@ export function LaborCostPage() {
             </Alert>
           )}
           {r.total.minutes === 0 && r.total.plannedMinutes === 0 ? (
-            <EmptyState title="Bu aralıkta mesai kaydı yok" text="Personel giriş-çıkış yaptıkça maliyet burada görünür." />
+            <EmptyState title={translate('Bu aralıkta mesai kaydı yok')} text={translate('Personel giriş-çıkış yaptıkça maliyet burada görünür.')} />
           ) : (
             <>
               {r.periods.length > 1 && (
                 <Card sx={{ p: 2.5, mb: 2 }}>
                   <BarChart
-                    title={r.groupBy === 'week' ? 'Haftalara göre personel maliyeti' : 'Aylara göre personel maliyeti'}
+                    title={r.groupBy === 'week' ? translate('Haftalara göre personel maliyeti') : translate('Aylara göre personel maliyeti')}
                     axis={(v) => fmtMoneyWhole(v)}
                     points={r.periods.map((p) => ({
                       key: p.key,
                       label: periodAxisLabel(p.from, r.groupBy),
                       value: p.total.cost,
                       title: p.label,
-                      detail: [fmtMoneyWhole(p.total.cost), fmtDuration(p.total.minutes), r.salesVisible && p.total.ratio !== null ? `ciroya oranı ${fmtRatio(p.total.ratio)}` : null]
+                      detail: [fmtMoneyWhole(p.total.cost), fmtDuration(p.total.minutes), r.salesVisible && p.total.ratio !== null ? translate('ciroya oranı {oran}', { oran: fmtRatio(p.total.ratio) }) : null]
                         .filter(Boolean)
                         .join(' · '),
                     }))}
@@ -430,20 +431,20 @@ export function LaborCostPage() {
               )}
               <DeviantsCard r={r} openPerson={openPerson} />
               <Typography variant="h6" sx={{ mb: 1 }}>
-                {r.groupBy === 'week' ? 'Haftalara göre' : 'Aylara göre'}
+                {r.groupBy === 'week' ? translate('Haftalara göre') : translate('Aylara göre')}
               </Typography>
-              <CellTable label="Dönemlere göre" head={r.groupBy === 'week' ? 'Hafta' : 'Ay'} sales={r.salesVisible}>
+              <CellTable label={translate('Dönemlere göre')} head={r.groupBy === 'week' ? translate('Hafta') : translate('Ay')} sales={r.salesVisible}>
                 {r.periods.map((p) => (
                   <CellRow key={p.key} name={p.label} c={p.total} sales={r.salesVisible} />
                 ))}
-                <CellRow name={<b>Toplam</b>} c={r.total} sales={r.salesVisible} />
+                <CellRow name={<b>{translate('Toplam')}</b>} c={r.total} sales={r.salesVisible} />
               </CellTable>
               {r.branches.length > 1 && (
                 <>
                   <Typography variant="h6" sx={{ mb: 1 }}>
-                    Şubelere göre
+                    {translate('Şubelere göre')}
                   </Typography>
-                  <CellTable label="Şubelere göre" head="Şube" sales={r.salesVisible} share>
+                  <CellTable label={translate('Şubelere göre')} head={translate('Şube')} sales={r.salesVisible} share>
                     {[...r.branches]
                       .sort((a, b) => b.cost - a.cost)
                       .map((b) => (
@@ -456,10 +457,9 @@ export function LaborCostPage() {
             </>
           )}
           <Typography variant="caption" color="text.secondary" component="p">
-            Maliyet giriş-çıkış kayıtlarından ve o gün geçerli ücretten hesaplanır; aylık ücret saate bölünür. Gece yarısını geçen mesai iki güne bölünür.
-            Plandan fark, çalışılan süreden vardiyada planlanan süre çıkarılarak bulunur; 15 dakikanın altı plana uygun sayılır.
-            {r.salesVisible && ' Oran yalnızca cirosunu görebildiğiniz şubelerden hesaplanır.'}
-            {r.hiddenPeople > 0 && ` Şube toplamlarında ücretini göremediğiniz ${r.hiddenPeople} kişinin maliyeti de var; onlar kişi listesinde yok.`}
+            {translate('Maliyet giriş-çıkış kayıtlarından ve o gün geçerli ücretten hesaplanır; aylık ücret saate bölünür. Gece yarısını geçen mesai iki güne bölünür. Plandan fark, çalışılan süreden vardiyada planlanan süre çıkarılarak bulunur; 15 dakikanın altı plana uygun sayılır.')}
+            {r.salesVisible && ' ' + translate('Oran yalnızca cirosunu görebildiğiniz şubelerden hesaplanır.')}
+            {r.hiddenPeople > 0 && ' ' + translate('Şube toplamlarında ücretini göremediğiniz {n} kişinin maliyeti de var; onlar kişi listesinde yok.', { n: r.hiddenPeople })}
           </Typography>
         </>
       )}
@@ -470,10 +470,10 @@ export function LaborCostPage() {
 /** Eksen etiketi: hafta için "7 Ara", ay için "Ara". */
 export function periodAxisLabel(from: string, groupBy: 'week' | 'month'): string {
   const d = new Date(`${from}T12:00:00`);
-  return groupBy === 'week' ? d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) : d.toLocaleDateString('tr-TR', { month: 'short' });
+  return groupBy === 'week' ? dateFormat({ day: 'numeric', month: 'short' }).format(d) : dateFormat({ month: 'short' }).format(d);
 }
 
 export function missingText(names: string[]): string {
   const n = names.length;
-  return `${n} kişinin ücreti girilmemiş (${names.slice(0, 3).join(', ')}${n > 3 ? ' ve diğerleri' : ''}); onların çalıştığı saatler maliyete katılmadı.`;
+  return translate('{n} kişinin ücreti girilmemiş ({kisiler}); onların çalıştığı saatler maliyete katılmadı.', { n, kisiler: names.slice(0, 3).join(', ') + (n > 3 ? ' ' + translate('ve diğerleri') : '') });
 }
