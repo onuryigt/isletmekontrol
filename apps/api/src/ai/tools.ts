@@ -17,6 +17,7 @@ import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
+import { PartiesService } from '../finance/parties.service';
 import { getModule, moduleOfPermission } from '../modules/modules';
 import { formatShiftRange, LEAVE_TYPE_LABEL } from '../notifications/format';
 import { OverviewService } from '../overview/overview.service';
@@ -66,7 +67,17 @@ interface ToolBranch {
   timezone: string;
 }
 
-type Runner = (access: Access, now: Date) => Promise<RunnerResult>;
+/** k5-kapanis (78): tek kayıt araçlarının arama metni. */
+export interface ToolInput {
+  q?: string;
+}
+
+type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
+
+const SALE_STATUS: Record<string, string> = { COMPLETED: 'Kapandı', CANCELLED: 'İptal', OPEN: 'Açık' };
+const FIND_LIMIT = 6;
+/** Arama metni: boşluklar sadeleşir, en çok 80 karakter. */
+const cleanQuery = (q: unknown) => (typeof q === 'string' ? q.replace(/\s+/g, ' ').trim().slice(0, 80) : '');
 
 /** Yönetici kapsamındaki (OWN değil) izin. */
 const managerScope = (access: Access, perm: string) => {
@@ -96,6 +107,7 @@ export class AiToolsService {
     private readonly planning: PlanningService,
     private readonly expenses: ExpensesService,
     private readonly invoices: InvoicesService,
+    private readonly parties: PartiesService,
   ) {}
 
   /** Aracın gerektirdiği izinler (biri yeter). */
@@ -115,6 +127,10 @@ export class AiToolsService {
     overdue_tasks: (a) => managerScope(a, 'TASK_VIEW'),
     expenses_month: (a) => a.has('FINANCE_VIEW') || a.has('FINANCE_MANAGE'),
     overdue_invoices: (a) => LEDGER_READERS.some((p) => a.has(p)),
+    // k5-kapanis (78): tek kayıt araçları; şube/işletme kapsamı sorguda ve bağlantıda ayrıca denetlenir.
+    find_sale: (a) => managerScope(a, 'SALES_VIEW'),
+    find_invoice: (a) => LEDGER_READERS.some((p) => a.has(p)),
+    find_party: (a) => LEDGER_READERS.some((p) => a.has(p)),
   };
 
   /** Modül kapalı olduğu için yanıtlanamayan araç: hangi modül. */
@@ -124,6 +140,9 @@ export class AiToolsService {
     critical_stock: 'STOCK_VIEW',
     expenses_month: 'FINANCE_VIEW',
     overdue_invoices: 'FINANCE_VIEW',
+    find_sale: 'SALES_VIEW',
+    find_invoice: 'FINANCE_VIEW',
+    find_party: 'FINANCE_VIEW',
   };
 
   /** Kişinin kullanabildiği araçlar. */
@@ -131,13 +150,18 @@ export class AiToolsService {
     return TOOL_CATALOG.filter((t) => this.needs[t.key]?.(access) && (!categories.length || categories.includes(t.category)));
   }
 
-  async run(key: string, access: Access, now = new Date()): Promise<ToolResult> {
+  /** Hazır soru olarak gösterilenler: arama metni isteyen tek kayıt araçları hariç. */
+  presets(access: Access): ToolMeta[] {
+    return this.available(access).filter((t) => !t.input);
+  }
+
+  async run(key: string, access: Access, now = new Date(), input: ToolInput = {}): Promise<ToolResult> {
     const meta = TOOL_CATALOG.find((t) => t.key === key);
     const runner = this.runners[key];
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
     try {
-      const { records, ...out } = await runner(access, now);
+      const { records, ...out } = await runner(access, now, input);
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
       const linked = recordSources(access, await this.withBranches(access, records), out.data);
       return { tool: key, ...out, sources: [...out.sources, ...linked] };
@@ -550,6 +574,96 @@ export class AiToolsService {
         },
         sources,
         data: { overduePayable: s.overduePayable, overdueReceivable: s.overdueReceivable, awaitingApproval: s.awaitingApproval, unit: 'kuruş' },
+      };
+    },
+
+    // -----------------------------------------------------------------------
+    // k5-kapanis (78): tek kayıt araçları. Her biri yalnız soranın görebildiği
+    // şube/işletmede arar (hesap ayrımı db.run içinde), bulduğu kaydı kimliğiyle
+    // döndürür; bağlantı `run` içinde açma izni ve şube kapsamıyla verilir.
+    // -----------------------------------------------------------------------
+
+    find_sale: async (access, _now, input) =>
+      this.db.run(access, async (tx) => {
+        const q = cleanQuery(input.q);
+        const sources = [{ label: 'Fişler', path: '/panel/fisler' }];
+        if (!q) return { text: 'Hangi fişi arıyorsunuz? Fiş ya da adisyon numarasını yazın (ör. "1234 numaralı fiş").', sources, data: { query: '', sales: [] } };
+        const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
+        if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources, data: { query: q, sales: [] } };
+        const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true } as const;
+        const inBranches = { branchId: { in: branches.map((b) => b.id) } };
+        // Önce birebir numara; yoksa numarayı içeren fişler.
+        let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
+        if (!rows.length) rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { contains: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
+        const branch = new Map(branches.map((b) => [b.id, b]));
+        if (!rows.length) return { text: `"${q}" numaralı fiş görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, sales: [] } };
+        const when = (r: (typeof rows)[number]) => {
+          const tz = branch.get(r.branchId)?.timezone ?? DEFAULT_TZ;
+          return `${dmy(dayIn(r.soldAt, tz))} ${clock(r.soldAt, tz)}`;
+        };
+        const status = (r: (typeof rows)[number]) => `${SALE_STATUS[r.status] ?? r.status}${r.type === 'RETURN' ? ' (iade)' : ''}`;
+        const one = rows[0];
+        return {
+          text:
+            rows.length === 1
+              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${tl(one.total)}, ${status(one).toLocaleLowerCase('tr-TR')}.`
+              : `"${q}" ile eşleşen ${rows.length} fiş bulundu.`,
+          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), tl(r.total), status(r)]) } : undefined,
+          sources,
+          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, status: r.status, type: r.type, unit: 'kuruş' })) },
+          records: rows.map((r) => ({ kind: 'sale' as const, id: r.id, label: r.receiptNo ?? 'Fiş', branchId: r.branchId })),
+        };
+      }),
+
+    find_invoice: async (access, _now, input) => {
+      const q = cleanQuery(input.q);
+      const sources = [{ label: 'Faturalar', path: '/panel/finans/faturalar' }];
+      if (!q) return { text: 'Hangi faturayı arıyorsunuz? Belge numarasını yazın (ör. "ABC2026000000123 numaralı fatura").', sources, data: { query: '', invoices: [] } };
+      // Fatura listesiyle aynı kapsam: soranın görebildiği şubelerin silinmemiş belgeleri.
+      const l = await this.invoices.list(access, { q });
+      const exact = l.items.filter((i) => i.documentNo?.toLocaleLowerCase('tr-TR') === q.toLocaleLowerCase('tr-TR'));
+      const rows = (exact.length ? exact : l.items).slice(0, FIND_LIMIT);
+      if (!rows.length) return { text: `"${q}" ile eşleşen fatura görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, invoices: [] } };
+      const one = rows[0];
+      const openText = (i: (typeof rows)[number]) => (i.open === null ? '' : i.open > 0 ? `, açık ${tl(i.open)}` : ', kapandı');
+      return {
+        text:
+          rows.length === 1
+            ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase('tr-TR')}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase('tr-TR')}, ${one.branchName}).`
+            : `"${q}" ile eşleşen ${rows.length} belge bulundu.`,
+        table: rows.length > 1 ? { columns: ['Belge', 'Tür', 'Cari', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.grandTotal), i.statusLabel]) } : undefined,
+        sources,
+        data: {
+          query: q,
+          invoices: rows.map((i) => ({ invoiceId: i.id, documentNo: i.documentNo, kind: i.kind, party: i.partyName, documentDate: i.documentDate, dueDate: i.dueDate, total: i.grandTotal, open: i.open, status: i.status, branch: i.branchName, unit: 'kuruş' })),
+        },
+        records: rows.map((i) => ({ kind: 'invoice' as const, id: i.id, label: i.documentNo ?? i.partyName ?? 'Belge', branchId: i.branchId })),
+      };
+    },
+
+    find_party: async (access, _now, input) => {
+      const q = cleanQuery(input.q);
+      const sources = [{ label: 'Cariler', path: '/panel/finans/cariler' }];
+      if (!q) return { text: 'Hangi cariyi arıyorsunuz? Adını, vergi numarasını ya da telefonunu yazın.', sources, data: { query: '', parties: [] } };
+      // Cari listesiyle aynı kapsam: soranın görebildiği işletmeler; bakiye yalnız gördüğü şubelerden.
+      const l = await this.parties.list(access, { q });
+      const rows = l.items.slice(0, FIND_LIMIT);
+      if (!rows.length) return { text: `"${q}" ile eşleşen cari kart bulunamadı.`, sources, data: { query: q, parties: [] } };
+      const one = rows[0];
+      const balance = (p: (typeof rows)[number]) => `borç ${tl(p.payable)}, alacak ${tl(p.receivable)}`;
+      return {
+        text:
+          rows.length === 1
+            ? `${one.name} (${one.businessName}): ${balance(one)}${one.overduePayable || one.overdueReceivable ? `; vadesi geçen borç ${tl(one.overduePayable)}, alacak ${tl(one.overdueReceivable)}` : ''}.${l.partialScope ? ' Bakiye yalnız görebildiğiniz şubelerin belgelerinden hesaplandı.' : ''}`
+            : `"${q}" ile eşleşen ${rows.length} cari kart bulundu.`,
+        table: rows.length > 1 ? { columns: ['Cari', 'İşletme', 'Borç', 'Alacak'], rows: rows.map((p) => [p.name, p.businessName, tl(p.payable), tl(p.receivable)]) } : undefined,
+        sources,
+        data: {
+          query: q,
+          partialScope: l.partialScope,
+          parties: rows.map((p) => ({ partyId: p.id, name: p.name, business: p.businessName, payable: p.payable, receivable: p.receivable, overduePayable: p.overduePayable, overdueReceivable: p.overdueReceivable, unit: 'kuruş' })),
+        },
+        records: rows.map((p) => ({ kind: 'party' as const, id: p.id, label: p.name })),
       };
     },
   };
