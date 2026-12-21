@@ -56,9 +56,12 @@ export interface Inbox {
 }
 export interface QrReport {
   timezone: string;
-  feedback: { stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string }[];
-  hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null }[]; answerSeconds: number | null;
-  products: { name: string; views: number; bought: number; missedBp: number }[];
+  feedback: { id?: string; stars?: number; mood?: string; recommend?: boolean; comment?: string; createdAt: string; table?: string | null; complaint?: { id: string; number: number } | null }[];
+  hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null; shareBp?: number }[]; answerSeconds: number | null;
+  products: { name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
+  range?: { from: string; to: string };
+  totals?: { opens: number; clicks: number; sessions: number; feedback: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };
+  categories?: { name: string | null; clicks: number; shareBp: number }[];
 }
 export interface Client {
   get<T>(path: string): Promise<T>;

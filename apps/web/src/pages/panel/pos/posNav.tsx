@@ -7,6 +7,7 @@ import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import StarsIcon from '@mui/icons-material/Stars';
+import RateReviewIcon from '@mui/icons-material/RateReview';
 import GavelIcon from '@mui/icons-material/Gavel';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
@@ -46,6 +47,7 @@ export const POS_NAV_GROUP = {
     { to: '/panel/satis-ekrani/paket/ayarlar', label: 'Teslimat ayarları', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'platform bağlantı kurye teslimat sağlayıcı entegrasyon paket' },
     { to: '/panel/satis-ekrani/paket/fiyatlar', label: 'Kanal fiyatları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'teslimat platform ürün fiyatı gel al paket fiyat' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa kodları qr raporları garson çağırma' },
+    { to: '/panel/satis-ekrani/sikayetler', label: 'Şikâyetler', icon: <RateReviewIcon />, permission: 'POS_MANAGE' as const, keywords: 'müşteri şikayet geri bildirim qr görüş memnuniyet google yorum kvkk' },
     { to: POS_PATHS.paymentReports, label: 'Ödeme raporları', icon: <AssessmentIcon />, permission: 'SALES_VIEW' as const, needsModule: 'POS' as const, keywords: 'ödemeler bahşiş iade ödenmez bekleyen kart puan ile satış personel tüketimi loyalty sadakat ürünleri cari bakiye veresiye' },
     { to: '/panel/sadakat/kasa', label: 'Kasada sadakat', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' as const, needsModule: 'POS' as const, keywords: 'ödül ürün üyelik kart cüzdan puan' },
     { to: POS_PATHS.staffPoints, label: 'Personel ürün puanları', icon: <StarsIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puanı ürün puanla ücretsiz kategoriye uygula' },

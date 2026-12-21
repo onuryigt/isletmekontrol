@@ -1,4 +1,5 @@
 import { marketPaused } from '../../modules/market-runtime';
+import { syncFeedbackComplaint } from '../complaints/complaints';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -182,7 +183,9 @@ export class QrService {
       await this.context(tx, s);
       const key = { accountId, branchId, sessionHash: sessionOf(token, dto.session) };
       const data = { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null };
-      await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data }, update: data });
+      const row = await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data, tableId: s.tableId ?? null }, update: data });
+      // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
+      await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
       return { ok: true };
     });
   }
