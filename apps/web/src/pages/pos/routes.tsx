@@ -38,6 +38,7 @@ type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
 const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
+const AccountingTransferPage = lazy(() => import('../panel/pos/accounting/AccountingTransferPage').then((m) => ({ default: m.AccountingTransferPage })));
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
 const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
 export const deliveryRoutes = [
@@ -72,6 +73,7 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/secenekler/:id', permission: 'POS_MANAGE', Page: PosOptionGroupPage },
   { path: 'satis-ekrani/fiyat-versiyonlari', permission: 'POS_MANAGE', Page: PosPriceVersionsPage },
   { path: 'satis-ekrani/fiyat-versiyonlari/:id', permission: 'POS_MANAGE', Page: PosPriceVersionDetail },
+  { path: 'satis-ekrani/muhasebe-aktarimi', permission: 'POS_MANAGE', Page: AccountingTransferPage },
 ];
 
 /** `/panel` altındaki rotalar; izin ve "modül kapalı" denetimi kökteki `RequirePermission` ile. */
