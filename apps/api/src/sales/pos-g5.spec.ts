@@ -56,7 +56,8 @@ describe('G5 · satış raporları', () => {
   it.each(['category','product'] as const)('X-R04/16–17 %s için 201. seri ve CSV toplamı korunur', async dim => {
     const { query, service } = setup();
     const rows = Array.from({ length: 201 }, (_, n) => ({ d: 'Satır ' + n, k: '2024-03-03', v: 125, units: 1, revenue: 125 }));
-    query.mockResolvedValueOnce(rows).mockResolvedValueOnce([{}]).mockResolvedValueOnce(rows);
+    // Sıra: kırılım, fiş denetimi, bir hafta önceyle kıyas (iki sorgu), dışa aktarımda yeniden kırılım.
+    query.mockResolvedValueOnce(rows).mockResolvedValueOnce([{}]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
     const q = { dim, from: '2024-03-03', to: '2024-03-03' };
     const result = await service.run(access, 'matrix', q);
     expect(result.chart?.series[200]).toEqual({ name: 'Satır 200', values: [125] });
