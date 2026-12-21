@@ -66,7 +66,7 @@ describe('posta eki sağlayıcılara gider (sahte istekle)', () => {
     await new ResendMailSender({ apiKey: 'x', from }, r.impl).send(msg);
     expect(r.bodies[0].attachments).toEqual([expect.objectContaining({ filename: 'ozet.xlsx', content: Buffer.from('PK').toString('base64') })]);
     const p = fake();
-    await new PostmarkMailSender({ serverToken: 'x', from }, p.impl).send(msg);
+    await new PostmarkMailSender({ serverToken: 'x', stream: 'outbound', from }, p.impl).send(msg);
     expect(p.bodies[0].Attachments).toEqual([expect.objectContaining({ Name: 'ozet.xlsx', Content: 'UEs=' })]);
     const b = fake();
     await new BrevoMailSender({ apiKey: 'x', from }, b.impl).send(msg);
