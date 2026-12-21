@@ -921,6 +921,9 @@ const dict: Dictionary = {
   'Doğrulayıcı kodunu kullan': 'Utiliser le code d’authentification',
   'Telefonum yanımda değil: yedek kod kullan': 'Je n’ai pas mon téléphone : utiliser un code de secours',
   'Geri dön': 'Retour',
+  // k4-sadakat (78): asistan kayıt kaynakları
+  'Stok ürünü': 'Article de stock',
+  '{kind}: {label}': '{kind} : {label}',
 };
 
 export default dict;

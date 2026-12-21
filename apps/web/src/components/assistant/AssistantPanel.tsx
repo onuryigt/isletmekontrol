@@ -86,7 +86,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
-import { AnswerText, GroundingNote } from './AnswerSources';
+import { AnswerText, GroundingNote, sourceLabel } from './AnswerSources';
 
 type View = 'chat' | 'history';
 
@@ -191,7 +191,7 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
             .filter((s) => s.path)
             .map((s) => (
               <Button key={s.path + s.label} size="small" component={RouterLink} to={s.path} sx={{ px: 0.5, minWidth: 0, fontWeight: s.cited ? 700 : undefined }}>
-                {s.ref ? `${s.ref} · ${s.label}` : s.label}
+                {s.ref ? `${s.ref} · ${sourceLabel(s)}` : sourceLabel(s)}
               </Button>
             ))}
           <Typography variant="caption" color="text.secondary">
