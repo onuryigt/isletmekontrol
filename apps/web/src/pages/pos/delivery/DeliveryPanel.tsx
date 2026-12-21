@@ -7,13 +7,14 @@ import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
 import { Reconcile } from './Reconcile';
+import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
 
-const sections = { siparisler: 'Paket siparişler', mutabakat: 'Sipariş karşılaştırma', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
+const sections = { siparisler: 'Paket siparişler', gecmis: 'Geçmiş siparişler', mutabakat: 'Sipariş karşılaştırma', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları' };
 export default function DeliveryPanel() {
   const { units, branch, setBranchId } = usePosBranch();
   const { accountId, user } = useSession();
@@ -42,6 +43,7 @@ function Section({ branchId, section }: { branchId: string; section: string }) {
     } catch (e) { setError(errorText(e)); }
   }
   if (section === 'siparisler') return <OrdersPanel api={client} download={(from, to) => api.download(base + '/orders/export?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), `teslimat_kanal_${from}_${to}.csv`)} />;
+  if (section === 'gecmis') return <OrderHistory api={client} download={query => api.download(base + '/history/export?' + query, 'paket_gecmisi.xlsx')} />;
   if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>

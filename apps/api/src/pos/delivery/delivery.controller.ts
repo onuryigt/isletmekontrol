@@ -2,6 +2,7 @@ import { RefundQueryDto, prepareRefunds, compareRefunds } from './marketplace-re
 import { settlement, SettlementDto } from './settlement';
 import { HistoryDto, prepareHistory, compareHistory } from './marketplace-history';
 import { reconcile, StatementDto } from './reconcile';
+import { fixPayment, historyDetail, historyXlsx, orderHistory, PaymentFixDto } from './order-history';
 import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
 import { PosItemImageInterceptor } from '../catalog-tools.controller';
@@ -49,6 +50,18 @@ export class DeliveryAdminController {
     });
     return new StreamableFile(Buffer.from(result.body, 'utf8'), { type: 'text/csv; charset=utf-8', disposition: `attachment; filename="${result.filename}"` });
   }
+  @Get('history')
+  orderHistory(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: Record<string, unknown>) { return this.run(a, id, (tx, s) => orderHistory(tx, s, a, q)); }
+  @Get('history/export')
+  async historyExport(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: Record<string, unknown>) {
+    const r = await this.run(a, id, (tx, s) => historyXlsx(tx, s, q));
+    return new StreamableFile(r.file, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', disposition: `attachment; filename="${r.filename}"` });
+  }
+  @Get('history/:id')
+  historyDetail(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => historyDetail(tx, s, a, id)); }
+  @Post('history/:id/payment')
+  @HttpCode(200)
+  fixPayment(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: PaymentFixDto) { return this.run(a, branch, (tx, s) => fixPayment(tx, s, a, id, dto)); }
   @Get('report')
   report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
     return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined));
