@@ -37,6 +37,7 @@ import { useSession } from '../../../lib/session';
 import { groupByMonth, TAX_STATE_BADGE, TAX_STATE_LABEL, type TaxCalendar, type TaxEntry, type TaxKind, TREASURY_INVALIDATE, useTaxCalendar } from '../../../lib/treasury';
 import { DayField, MoneyField, todayKey } from './common';
 import { BusinessSelect, NUM, ReasonDialog, useLedgerBranches } from './ledgerCommon';
+import { t } from '../../../i18n';
 
 function GenerateDialog(props: { businessId: string; year: number; kinds: TaxCalendar['kinds']; onClose(): void }) {
   const choices = props.kinds.filter((k) => k.kind !== 'CUSTOM');
@@ -45,19 +46,18 @@ function GenerateDialog(props: { businessId: string; year: number; kinds: TaxCal
   const gen = useAccountMutation((api, body: object) => api.post<{ created: number; existing: number }>('/finance/tax-calendar/generate', body), TREASURY_INVALIDATE);
   return (
     <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{props.year} için takvim üret</DialogTitle>
+      <DialogTitle>{t('{yil} için takvim üret', { yil: props.year })}</DialogTitle>
       <DialogContent>
         {result ? (
           <Alert severity="success" role="status">
-            {result.created} kayıt eklendi{result.existing ? `; ${result.existing} dönem zaten takvimdeydi, yeniden eklenmedi` : ''}.
+            {t('{n} kayıt eklendi', { n: result.created })}{result.existing ? t('; {n} dönem zaten takvimdeydi, yeniden eklenmedi', { n: result.existing }) : ''}.
           </Alert>
         ) : (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Seçtiğiniz yükümlülüklerin bütün dönemleri yasal son günleriyle eklenir. Hafta sonu ya da resmî tatile denk gelen vade sonraki iş gününe kaydırılır. Var olan
-              dönem ikinci kez eklenmez.
+              {t('Seçtiğiniz yükümlülüklerin bütün dönemleri yasal son günleriyle eklenir. Hafta sonu ya da resmî tatile denk gelen vade sonraki iş gününe kaydırılır. Var olan dönem ikinci kez eklenmez.')}
             </Typography>
-            <FormGroup aria-label="Yükümlülükler">
+            <FormGroup aria-label={t('Yükümlülükler')}>
               {choices.map((k) => (
                 <FormControlLabel
                   key={k.kind}
@@ -83,13 +83,13 @@ function GenerateDialog(props: { businessId: string; year: number; kinds: TaxCal
       <DialogActions>
         {result ? (
           <Button variant="contained" onClick={props.onClose}>
-            Kapat
+            {t('Kapat')}
           </Button>
         ) : (
           <>
-            <Button onClick={props.onClose}>Vazgeç</Button>
+            <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
             <Button variant="contained" disabled={picked.length === 0 || gen.isPending} onClick={() => gen.mutate({ businessId: props.businessId, year: props.year, kinds: picked }, { onSuccess: setResult })}>
-              Takvimi üret
+              {t('Takvimi üret')}
             </Button>
           </>
         )}
@@ -111,34 +111,34 @@ function EntryDialog(props: { businessId: string; entry: TaxEntry | null; onClos
   );
   const submit = () => {
     const kurus = amount.trim() ? kurusOf(amount) : null;
-    if (!e && !title.trim()) return setError('Başlık yazın (ör. Emlak vergisi 1. taksit).');
-    if (!dueDate) return setError('Vade tarihini seçin.');
-    if (amount.trim() && kurus === null) return setError('Tutarı TL olarak yazın.');
+    if (!e && !title.trim()) return setError(t('Başlık yazın (ör. Emlak vergisi 1. taksit).'));
+    if (!dueDate) return setError(t('Vade tarihini seçin.'));
+    if (amount.trim() && kurus === null) return setError(t('Tutarı TL olarak yazın.'));
     setError(null);
     save.mutate(e ? { dueDate, amount: kurus, note: note.trim() || null } : { title: title.trim(), dueDate, amount: kurus ?? undefined }, { onSuccess: props.onClose });
   };
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{e ? e.title : 'Özel kayıt ekle'}</DialogTitle>
+      <DialogTitle>{e ? e.title : t('Özel kayıt ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          {!e && <TextField size="small" label="Başlık" value={title} onChange={(x) => setTitle(x.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />}
-          <DayField label="Vade" value={dueDate} onChange={setDueDate} required />
+          {!e && <TextField size="small" label={t('Başlık')} value={title} onChange={(x) => setTitle(x.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />}
+          <DayField label={t('Vade')} value={dueDate} onChange={setDueDate} required />
           {e && e.originalDueDate !== e.dueDate && (
             <Typography variant="caption" color="text.secondary">
-              Yasal son gün {fmtDate(e.originalDueDate)}; {e.shiftReason ?? 'tatil'} nedeniyle kaydırıldı.
+              {t('Yasal son gün {tarih}; {neden} nedeniyle kaydırıldı.', { tarih: fmtDate(e.originalDueDate), neden: e.shiftReason ?? t('tatil') })}
             </Typography>
           )}
-          <MoneyField label="Tahmini tutar" value={amount} onChange={setAmount} helperText="Hazine görünümünde vadesinde gider olarak yer alır." />
-          {e && <TextField size="small" label="Not" value={note} onChange={(x) => setNote(x.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />}
+          <MoneyField label={t('Tahmini tutar')} value={amount} onChange={setAmount} helperText={t('Hazine görünümünde vadesinde gider olarak yer alır.')} />
+          {e && <TextField size="small" label={t('Not')} value={note} onChange={(x) => setNote(x.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />}
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -153,21 +153,21 @@ function DoneDialog(props: { entry: TaxEntry; onClose(): void }) {
   const bad = !!paid.trim() && kurus === null;
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Tamamlandı olarak işaretle</DialogTitle>
+      <DialogTitle>{t('Tamamlandı olarak işaretle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2">
-            {props.entry.title} · vade {fmtDate(props.entry.dueDate)}
+            {props.entry.title} · {t('vade {tarih}', { tarih: fmtDate(props.entry.dueDate) })}
           </Typography>
-          <MoneyField label="Ödenen tutar (isteğe bağlı)" value={paid} onChange={setPaid} error={bad} helperText={bad ? 'Tutarı TL olarak yazın.' : 'Beyanname ödemesizse boş bırakın.'} />
-          <TextField size="small" label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="ör. Tahakkuk fişi no" multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <MoneyField label={t('Ödenen tutar (isteğe bağlı)')} value={paid} onChange={setPaid} error={bad} helperText={bad ? t('Tutarı TL olarak yazın.') : t('Beyanname ödemesizse boş bırakın.')} />
+          <TextField size="small" label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('ör. Tahakkuk fişi no')} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <ErrorAlert error={done.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={bad || done.isPending} onClick={() => done.mutate({ paidAmount: kurus ?? undefined, note: note.trim() || undefined }, { onSuccess: props.onClose })}>
-          Tamamlandı
+          {t('Tamamlandı')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -182,7 +182,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
       variant="outlined"
       component="li"
       sx={{ listStyle: 'none', borderColor: overdue ? 'error.main' : e.state === 'SOON' ? 'warning.main' : undefined, borderLeftWidth: overdue || e.state === 'SOON' ? 4 : 1 }}
-      aria-label={`${e.title}, vade ${fmtDate(e.dueDate)}, ${TAX_STATE_LABEL[e.state]}`}
+      aria-label={t('{title}, vade {tarih}, {durum}', { title: e.title, tarih: fmtDate(e.dueDate), durum: t(TAX_STATE_LABEL[e.state]) })}
     >
       <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
@@ -192,14 +192,14 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
             </Typography>
             <Typography variant="caption" color="text.secondary" component="div">
               {e.kindLabel}
-              {e.periodLabel ? ` · ${e.periodLabel}` : ''} · vade {fmtDate(e.dueDate)}
-              {e.originalDueDate !== e.dueDate ? ` (yasal ${fmtDate(e.originalDueDate)}${e.shiftReason ? `, ${e.shiftReason}` : ''})` : ''}
+              {e.periodLabel ? ` · ${e.periodLabel}` : ''} · {t('vade {tarih}', { tarih: fmtDate(e.dueDate) })}
+              {e.originalDueDate !== e.dueDate ? ` (${t('yasal {tarih}', { tarih: fmtDate(e.originalDueDate) })}${e.shiftReason ? `, ${e.shiftReason}` : ''})` : ''}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }} useFlexGap flexWrap="wrap">
-              <StatusBadge status={TAX_STATE_BADGE[e.state]} label={TAX_STATE_LABEL[e.state]} />
+              <StatusBadge status={TAX_STATE_BADGE[e.state]} label={t(TAX_STATE_LABEL[e.state])} />
               {e.status === 'OPEN' && (
                 <Typography variant="caption" color={overdue ? 'error.main' : 'text.secondary'}>
-                  {e.daysLeft === 0 ? 'Bugün son gün' : e.daysLeft < 0 ? `${-e.daysLeft} gün gecikti` : `${e.daysLeft} gün kaldı`}
+                  {e.daysLeft === 0 ? t('Bugün son gün') : e.daysLeft < 0 ? t('{n} gün gecikti', { n: -e.daysLeft }) : t('{n} gün kaldı', { n: e.daysLeft })}
                 </Typography>
               )}
               {e.status === 'DONE' && e.doneByName && (
@@ -217,25 +217,25 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
           </Box>
           <Box sx={{ textAlign: { sm: 'right' }, flexShrink: 0 }}>
             <Typography variant="body2" sx={{ ...NUM, fontWeight: 600 }}>
-              {e.status === 'DONE' && e.paidAmount !== null ? `Ödenen ${fmtMoney(e.paidAmount)}` : e.amount !== null ? `Tahmini ${fmtMoney(e.amount)}` : 'Tutar yok'}
+              {e.status === 'DONE' && e.paidAmount !== null ? t('Ödenen {tutar}', { tutar: fmtMoney(e.paidAmount) }) : e.amount !== null ? t('Tahmini {tutar}', { tutar: fmtMoney(e.amount) }) : t('Tutar yok')}
             </Typography>
             {e.canManage && (
               <Stack direction="row" spacing={0.5} justifyContent={{ sm: 'flex-end' }} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
                 {e.status === 'OPEN' ? (
                   <>
-                    <Button size="small" variant="contained" onClick={props.onDone} aria-label={`${e.title}: tamamlandı işaretle`}>
-                      Tamamlandı
+                    <Button size="small" variant="contained" onClick={props.onDone} aria-label={t('{title}: tamamlandı işaretle', { title: e.title })}>
+                      {t('Tamamlandı')}
                     </Button>
-                    <Button size="small" onClick={props.onEdit} aria-label={`${e.title}: düzenle`}>
-                      Düzenle
+                    <Button size="small" onClick={props.onEdit} aria-label={t('{title}: düzenle', { title: e.title })}>
+                      {t('Düzenle')}
                     </Button>
-                    <Button size="small" color="error" onClick={props.onDelete} aria-label={`${e.title}: sil`}>
-                      Sil
+                    <Button size="small" color="error" onClick={props.onDelete} aria-label={t('{title}: sil', { title: e.title })}>
+                      {t('Sil')}
                     </Button>
                   </>
                 ) : (
-                  <Button size="small" onClick={props.onReopen} aria-label={`${e.title}: yeniden aç`}>
-                    Yeniden aç
+                  <Button size="small" onClick={props.onReopen} aria-label={t('{title}: yeniden aç', { title: e.title })}>
+                    {t('Yeniden aç')}
                   </Button>
                 )}
               </Stack>
@@ -281,79 +281,79 @@ export function TaxCalendarPage() {
   return (
     <>
       <PageHeader
-        title="Vergi takvimi"
-        subtitle="Beyanname ve ödeme son günleri tek listede. Vadeye 3 gün ve 1 gün kala bildirim gelir; tahmini tutarlar nakit akışına yansır."
+        title={t('Vergi takvimi')}
+        subtitle={t('Beyanname ve ödeme son günleri tek listede. Vadeye 3 gün ve 1 gün kala bildirim gelir; tahmini tutarlar nakit akışına yansır.')}
         action={
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {d && d.entries.length > 0 && (
               <Button variant="outlined" startIcon={<EventIcon />} onClick={() => void downloadIcs()}>
-                Takvime ekle (.ics)
+                {t('Takvime ekle (.ics)')}
               </Button>
             )}
             {canManage && businessId && (
               <>
                 <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-                  Özel kayıt
+                  {t('Özel kayıt')}
                 </Button>
                 <Button variant="contained" onClick={() => setGenerating(true)} disabled={!d}>
-                  Takvim üret
+                  {t('Takvim üret')}
                 </Button>
               </>
             )}
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
-        <TextField select size="small" label="Yıl" value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 110 }}>
+        <TextField select size="small" label={t('Yıl')} value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 110 }}>
           {[thisYear - 1, thisYear, thisYear + 1].map((y) => (
             <MenuItem key={y} value={y}>
               {y}
             </MenuItem>
           ))}
         </TextField>
-        <FormControlLabel control={<Checkbox checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />} label="Tamamlananları gizle" />
+        <FormControlLabel control={<Checkbox checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />} label={t('Tamamlananları gizle')} />
       </Stack>
       {(scope.scope.isPending || (cal.isPending && !!businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? cal.error ?? icsError} />
-      {scope.scope.data && !businessId && <EmptyState title="Erişebildiğiniz işletme yok" text="Vergi takvimi işletme düzeyindedir; yetkili kişiden finans izni isteyin." />}
+      {scope.scope.data && !businessId && <EmptyState title={t('Erişebildiğiniz işletme yok')} text={t('Vergi takvimi işletme düzeyindedir; yetkili kişiden finans izni isteyin.')} />}
 
       {d && (
         <>
           <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-vergi-ozet">
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Geciken" value={String(d.summary.overdue)} trend={d.summary.overdue ? 'bad' : 'neutral'} />
+              <StatTile label={t('Geciken')} value={String(d.summary.overdue)} trend={d.summary.overdue ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Yaklaşan" value={String(d.summary.soon)} note="7 gün içinde" />
+              <StatTile label={t('Yaklaşan')} value={String(d.summary.soon)} note={t('7 gün içinde')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Açık" value={String(d.summary.open)} />
+              <StatTile label={t('Açık')} value={String(d.summary.open)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Tamamlanan" value={String(d.summary.done)} />
+              <StatTile label={t('Tamamlanan')} value={String(d.summary.done)} />
             </Grid>
           </Grid>
           {d.summary.overdue > 0 && (
             <Alert severity="error" sx={{ mb: 2 }}>
-              {d.summary.overdue} yükümlülüğün son günü geçti. Gecikme faizi ve ceza riskine karşı muhasebecinizle kontrol edin.
+              {t('{n} yükümlülüğün son günü geçti. Gecikme faizi ve ceza riskine karşı muhasebecinizle kontrol edin.', { n: d.summary.overdue })}
             </Alert>
           )}
           {d.entries.length === 0 ? (
             <EmptyState
               icon={<EventIcon />}
-              title={`${year} için takvim boş`}
-              text="“Takvim üret” ile KDV, muhtasar ve prim hizmet, SGK ve Ba-Bs gibi yükümlülüklerin bütün dönemlerini tek seferde ekleyin. Yasal son gün tatile denk gelirse kaydırılır."
+              title={t('{year} için takvim boş', { year })}
+              text={t('“Takvim üret” ile KDV, muhtasar ve prim hizmet, SGK ve Ba-Bs gibi yükümlülüklerin bütün dönemlerini tek seferde ekleyin. Yasal son gün tatile denk gelirse kaydırılır.')}
               action={
                 canManage && (
                   <Button variant="contained" onClick={() => setGenerating(true)}>
-                    Takvim üret
+                    {t('Takvim üret')}
                   </Button>
                 )
               }
             />
           ) : months.length === 0 ? (
-            <EmptyState title="Gösterilecek kayıt yok" text="Bütün kayıtlar tamamlanmış. “Tamamlananları gizle” işaretini kaldırarak görebilirsiniz." />
+            <EmptyState title={t('Gösterilecek kayıt yok')} text={t('Bütün kayıtlar tamamlanmış. “Tamamlananları gizle” işaretini kaldırarak görebilirsiniz.')} />
           ) : (
             <Stack spacing={2.5} data-tour="h-vergi-liste">
               {months.map((m) => (
@@ -379,9 +379,9 @@ export function TaxCalendarPage() {
       {reopening && (
         <ReasonDialog
           open
-          title="Kayıt yeniden açılsın mı?"
-          text={`${reopening.title} yeniden açık olur ve hatırlatma alır.`}
-          confirmLabel="Yeniden aç"
+          title={t('Kayıt yeniden açılsın mı?')}
+          text={t('{title} yeniden açık olur ve hatırlatma alır.', { title: reopening.title })}
+          confirmLabel={t('Yeniden aç')}
           busy={reopen.isPending}
           error={reopen.error}
           onConfirm={(reason) => reopen.mutate({ id: reopening.id, reason }, { onSuccess: () => setReopening(null) })}
@@ -393,9 +393,9 @@ export function TaxCalendarPage() {
       )}
       <ConfirmDialog
         open={!!deleting}
-        title="Kayıt silinsin mi?"
-        text={deleting ? `${deleting.title} (${fmtDate(deleting.dueDate)}) takvimden kalkar ve hatırlatma gelmez.` : ''}
-        confirmLabel="Sil"
+        title={t('Kayıt silinsin mi?')}
+        text={deleting ? t('{title} ({tarih}) takvimden kalkar ve hatırlatma gelmez.', { title: deleting.title, tarih: fmtDate(deleting.dueDate) }) : ''}
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}

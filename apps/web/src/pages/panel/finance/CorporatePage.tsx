@@ -64,6 +64,7 @@ import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { BusinessSelect, useLedgerBranches } from './ledgerCommon';
+import { currentLocale, t as translate } from '../../../i18n';
 
 const thisMonth = () => {
   const d = new Date();
@@ -89,10 +90,10 @@ export function FillBar({ used, limit, fill, label }: { used: number; limit: num
             value={Math.min(100, fill)}
             color={fillTone(fill) === 'inherit' ? 'primary' : (fillTone(fill) as 'success' | 'warning' | 'error')}
             sx={{ flex: 1, height: 6, borderRadius: 3 }}
-            aria-label={`${label} limit doluluğu yüzde ${fill}`}
+            aria-label={translate('{label} limit doluluğu yüzde {fill}', { label, fill })}
           />
           <Typography variant="caption" color={fill > 100 ? 'error' : 'text.secondary'}>
-            %{fill.toLocaleString('tr-TR')}
+            %{fill.toLocaleString(currentLocale())}
           </Typography>
         </Stack>
       )}
@@ -119,11 +120,11 @@ function StatementButtons({ companyId, month, title }: { companyId: string; mont
   return (
     <Stack spacing={0.5}>
       <Stack direction="row" spacing={1}>
-        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy !== null} onClick={() => run('xlsx')} aria-label={`${title} ${monthLabel(month)} ekstresini Excel olarak indir`}>
-          {busy === 'xlsx' ? 'Hazırlanıyor' : 'Ekstre (Excel)'}
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy !== null} onClick={() => run('xlsx')} aria-label={translate('{title} {ay} ekstresini Excel olarak indir', { title, ay: monthLabel(month) })}>
+          {busy === 'xlsx' ? translate('Hazırlanıyor') : 'Ekstre (Excel)'}
         </Button>
-        <Button size="small" disabled={busy !== null} onClick={() => run('pdf')} aria-label={`${title} ${monthLabel(month)} ekstresini PDF olarak indir`}>
-          {busy === 'pdf' ? 'Hazırlanıyor' : 'PDF'}
+        <Button size="small" disabled={busy !== null} onClick={() => run('pdf')} aria-label={translate('{title} {ay} ekstresini PDF olarak indir', { title, ay: monthLabel(month) })}>
+          {busy === 'pdf' ? translate('Hazırlanıyor') : 'PDF'}
         </Button>
       </Stack>
       {error && (
@@ -168,12 +169,12 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
     const employeeMonthlyLimit = parseTl(f.employeeMonthlyLimit);
     const daily = f.dailyMealLimit.trim() ? Number(f.dailyMealLimit) : null;
     const subsidyValue = f.subsidyType === 'PERCENT' ? parsePercent(f.subsidyValue) : f.subsidyType === 'FIXED' ? parseTl(f.subsidyValue) : 0;
-    if (!f.title.trim()) return setError('Şirket ünvanını yazın.');
-    if (f.taxId && !/^\d{10,11}$/.test(f.taxId.trim())) return setError('Vergi no 10 (VKN) ya da 11 (TCKN) haneli olmalı.');
-    if (Number.isNaN(monthlyLimit) || Number.isNaN(employeeMonthlyLimit)) return setError('Limitleri tutar olarak yazın (ör. 15000 ya da 15.000,00).');
-    if (daily !== null && (!Number.isInteger(daily) || daily < 1 || daily > 20)) return setError('Günlük öğün sınırı 1 ile 20 arasında olmalı.');
-    if (f.subsidyType !== 'NONE' && (subsidyValue === null || Number.isNaN(subsidyValue))) return setError(f.subsidyType === 'PERCENT' ? 'Şirketin karşıladığı oranı %0,01 ile %100 arasında yazın.' : 'Şirketin karşıladığı tutarı yazın.');
-    if (f.contractStart && f.contractEnd && f.contractEnd < f.contractStart) return setError('Sözleşme bitişi başlangıçtan önce olamaz.');
+    if (!f.title.trim()) return setError(translate('Şirket ünvanını yazın.'));
+    if (f.taxId && !/^\d{10,11}$/.test(f.taxId.trim())) return setError(translate('Vergi no 10 (VKN) ya da 11 (TCKN) haneli olmalı.'));
+    if (Number.isNaN(monthlyLimit) || Number.isNaN(employeeMonthlyLimit)) return setError(translate('Limitleri tutar olarak yazın (ör. 15000 ya da 15.000,00).'));
+    if (daily !== null && (!Number.isInteger(daily) || daily < 1 || daily > 20)) return setError(translate('Günlük öğün sınırı 1 ile 20 arasında olmalı.'));
+    if (f.subsidyType !== 'NONE' && (subsidyValue === null || Number.isNaN(subsidyValue))) return setError(f.subsidyType === 'PERCENT' ? translate('Şirketin karşıladığı oranı %0,01 ile %100 arasında yazın.') : translate('Şirketin karşıladığı tutarı yazın.'));
+    if (f.contractStart && f.contractEnd && f.contractEnd < f.contractStart) return setError(translate('Sözleşme bitişi başlangıçtan önce olamaz.'));
     setError(null);
     save.mutate(
       {
@@ -200,56 +201,56 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={fullScreen} aria-labelledby="corporate-company-title">
-      <DialogTitle id="corporate-company-title">{company ? 'Şirketi düzenle' : 'Anlaşmalı şirket ekle'}</DialogTitle>
+      <DialogTitle id="corporate-company-title">{company ? translate('Şirketi düzenle') : translate('Anlaşmalı şirket ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="Ünvan" value={f.title} onChange={set('title')} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 160 } }} helperText={company ? `Cari: ${company.partyName ?? '—'}` : 'Bu adla satış ekranında kullanılabilen bir cari kart açılır.'} />
+          <TextField size="small" label={translate('Ünvan')} value={f.title} onChange={set('title')} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 160 } }} helperText={company ? translate('Cari: {ad}', { ad: company.partyName ?? '—' }) : translate('Bu adla satış ekranında kullanılabilen bir cari kart açılır.')} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="Vergi no" value={f.taxId} onChange={set('taxId')} fullWidth slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }} />
-            <TextField size="small" label="Vergi dairesi" value={f.taxOffice} onChange={set('taxOffice')} fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
+            <TextField size="small" label={translate('Vergi no')} value={f.taxId} onChange={set('taxId')} fullWidth slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }} />
+            <TextField size="small" label={translate('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
           </Stack>
-          <Typography variant="subtitle2">İletişim kişisi</Typography>
+          <Typography variant="subtitle2">{translate('İletişim kişisi')}</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="Ad soyad" value={f.contactName} onChange={set('contactName')} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
-            <TextField size="small" label="Telefon" value={f.contactPhone} onChange={set('contactPhone')} fullWidth slotProps={{ htmlInput: { maxLength: 30, inputMode: 'tel' } }} />
+            <TextField size="small" label={translate('Ad soyad')} value={f.contactName} onChange={set('contactName')} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+            <TextField size="small" label={translate('Telefon')} value={f.contactPhone} onChange={set('contactPhone')} fullWidth slotProps={{ htmlInput: { maxLength: 30, inputMode: 'tel' } }} />
           </Stack>
-          <TextField size="small" label="E-posta" type="email" value={f.contactEmail} onChange={set('contactEmail')} fullWidth slotProps={{ htmlInput: { maxLength: 254 } }} />
-          <Typography variant="subtitle2">Sözleşme ve limitler</Typography>
+          <TextField size="small" label={translate('E-posta')} type="email" value={f.contactEmail} onChange={set('contactEmail')} fullWidth slotProps={{ htmlInput: { maxLength: 254 } }} />
+          <Typography variant="subtitle2">{translate('Sözleşme ve limitler')}</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="Sözleşme başlangıcı" type="date" value={f.contractStart} onChange={set('contractStart')} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
-            <TextField size="small" label="Sözleşme bitişi" type="date" value={f.contractEnd} onChange={set('contractEnd')} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
-          </Stack>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="Aylık şirket limiti (₺)" value={f.monthlyLimit} onChange={set('monthlyLimit')} fullWidth helperText="Boş: limitsiz" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
-            <TextField size="small" label="Çalışan başı aylık limit (₺)" value={f.employeeMonthlyLimit} onChange={set('employeeMonthlyLimit')} fullWidth helperText="Çalışan kartında ezilebilir" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+            <TextField size="small" label={translate('Sözleşme başlangıcı')} type="date" value={f.contractStart} onChange={set('contractStart')} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField size="small" label={translate('Sözleşme bitişi')} type="date" value={f.contractEnd} onChange={set('contractEnd')} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField size="small" label="Günlük öğün sınırı" value={f.dailyMealLimit} onChange={set('dailyMealLimit')} fullWidth helperText="İsteğe bağlı; adisyon başına bir öğün" slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} />
-            <TextField select size="small" label="Limit aşılınca" value={f.overLimit} onChange={set('overLimit')} fullWidth>
-              <MenuItem value="APPROVAL">Cari yetkilisinin PIN onayıyla geçer</MenuItem>
-              <MenuItem value="REJECT">Reddedilir</MenuItem>
+            <TextField size="small" label={translate('Aylık şirket limiti (₺)')} value={f.monthlyLimit} onChange={set('monthlyLimit')} fullWidth helperText={translate('Boş: limitsiz')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+            <TextField size="small" label={translate('Çalışan başı aylık limit (₺)')} value={f.employeeMonthlyLimit} onChange={set('employeeMonthlyLimit')} fullWidth helperText={translate('Çalışan kartında ezilebilir')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          </Stack>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField size="small" label={translate('Günlük öğün sınırı')} value={f.dailyMealLimit} onChange={set('dailyMealLimit')} fullWidth helperText={translate('İsteğe bağlı; adisyon başına bir öğün')} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} />
+            <TextField select size="small" label={translate('Limit aşılınca')} value={f.overLimit} onChange={set('overLimit')} fullWidth>
+              <MenuItem value="APPROVAL">{translate('Cari yetkilisinin PIN onayıyla geçer')}</MenuItem>
+              <MenuItem value="REJECT">{translate('Reddedilir')}</MenuItem>
             </TextField>
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField select size="small" label="Şirketin karşıladığı" value={f.subsidyType} onChange={set('subsidyType')} fullWidth>
-              <MenuItem value="NONE">Tamamı</MenuItem>
-              <MenuItem value="PERCENT">Oran (%)</MenuItem>
-              <MenuItem value="FIXED">Öğün başı tutar (₺)</MenuItem>
+            <TextField select size="small" label={translate('Şirketin karşıladığı')} value={f.subsidyType} onChange={set('subsidyType')} fullWidth>
+              <MenuItem value="NONE">{translate('Tamamı')}</MenuItem>
+              <MenuItem value="PERCENT">{translate('Oran (%)')}</MenuItem>
+              <MenuItem value="FIXED">{translate('Öğün başı tutar (₺)')}</MenuItem>
             </TextField>
             {f.subsidyType !== 'NONE' && (
-              <TextField size="small" label={f.subsidyType === 'PERCENT' ? 'Oran (%)' : 'Tutar (₺)'} value={f.subsidyValue} onChange={set('subsidyValue')} fullWidth helperText="Kalanı çalışan başka yöntemle öder" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+              <TextField size="small" label={f.subsidyType === 'PERCENT' ? translate('Oran (%)') : translate('Tutar (₺)')} value={f.subsidyValue} onChange={set('subsidyValue')} fullWidth helperText={translate('Kalanı çalışan başka yöntemle öder')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
             )}
           </Stack>
-          <TextField size="small" label="Not" value={f.note} onChange={set('note')} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
-          <FormControlLabel control={<Checkbox checked={f.active} onChange={set('active')} />} label="Anlaşma etkin" />
+          <TextField size="small" label={translate('Not')} value={f.note} onChange={set('note')} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+          <FormControlLabel control={<Checkbox checked={f.active} onChange={set('active')} />} label={translate('Anlaşma etkin')} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -269,29 +270,29 @@ function EmployeeDialog({ companyId, employee, onClose }: { companyId: string; e
   const save = useAccountMutation((api, body: Record<string, unknown>) => (employee ? api.patch(`/finance/corporate/employees/${employee.id}`, body) : api.post(`/finance/corporate/companies/${companyId}/employees`, body)), CORPORATE_INVALIDATE);
   const submit = () => {
     const monthlyLimit = parseTl(limit);
-    if (!fullName.trim()) return setError('Çalışanın adını yazın.');
-    if (!/^[A-Za-z0-9._-]{2,40}$/.test(code.replace(/\s+/g, ''))) return setError('Kod 2-40 karakter olmalı; yalnız harf, rakam, nokta, tire ve alt çizgi.');
-    if (Number.isNaN(monthlyLimit)) return setError('Limiti tutar olarak yazın.');
+    if (!fullName.trim()) return setError(translate('Çalışanın adını yazın.'));
+    if (!/^[A-Za-z0-9._-]{2,40}$/.test(code.replace(/\s+/g, ''))) return setError(translate('Kod 2-40 karakter olmalı; yalnız harf, rakam, nokta, tire ve alt çizgi.'));
+    if (Number.isNaN(monthlyLimit)) return setError(translate('Limiti tutar olarak yazın.'));
     setError(null);
     save.mutate({ fullName: fullName.trim(), code: code.replace(/\s+/g, ''), monthlyLimit, active }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="corporate-employee-title">
-      <DialogTitle id="corporate-employee-title">{employee ? 'Çalışanı düzenle' : 'Çalışan ekle'}</DialogTitle>
+      <DialogTitle id="corporate-employee-title">{employee ? translate('Çalışanı düzenle') : translate('Çalışan ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="Ad soyad" value={fullName} onChange={(e) => setFullName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
-          <TextField size="small" label="Kart / sicil kodu" value={code} onChange={(e) => setCode(e.target.value)} required fullWidth helperText="Satış ekranında okutulur ya da yazılır; işletmede benzersiz." slotProps={{ htmlInput: { maxLength: 40, autoComplete: 'off' } }} />
-          <TextField size="small" label="Aylık kişisel limit (₺)" value={limit} onChange={(e) => setLimit(e.target.value)} fullWidth helperText="Boş: şirketin çalışan başı limiti geçerli" slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
-          <FormControlLabel control={<Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />} label="Kart etkin" />
+          <TextField size="small" label={translate('Ad soyad')} value={fullName} onChange={(e) => setFullName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField size="small" label={translate('Kart / sicil kodu')} value={code} onChange={(e) => setCode(e.target.value)} required fullWidth helperText={translate('Satış ekranında okutulur ya da yazılır; işletmede benzersiz.')} slotProps={{ htmlInput: { maxLength: 40, autoComplete: 'off' } }} />
+          <TextField size="small" label={translate('Aylık kişisel limit (₺)')} value={limit} onChange={(e) => setLimit(e.target.value)} fullWidth helperText={translate('Boş: şirketin çalışan başı limiti geçerli')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          <FormControlLabel control={<Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />} label={translate('Kart etkin')} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -312,7 +313,7 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
   const c = d?.company;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={fullScreen} aria-labelledby="corporate-detail-title">
-      <DialogTitle id="corporate-detail-title">{c?.title ?? 'Anlaşmalı şirket'}</DialogTitle>
+      <DialogTitle id="corporate-detail-title">{c?.title ?? translate('Anlaşmalı şirket')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading />}
         <ErrorAlert error={detail.error} onRetry={() => detail.refetch()} />
@@ -323,34 +324,34 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                   <Chip size="small" label={CONTRACT_STATE[c.contractState].label} color={CONTRACT_STATE[c.contractState].color} />
                   <Typography variant="body2" color="text.secondary">
-                    {subsidyLabel(c, fmtMoney)} · {c.overLimit === 'REJECT' ? 'Limit aşımı reddedilir' : 'Limit aşımı onayla'}
+                    {subsidyLabel(c, fmtMoney)} · {c.overLimit === 'REJECT' ? translate('Limit aşımı reddedilir') : translate('Limit aşımı onayla')}
                   </Typography>
                 </Stack>
                 <Typography variant="body2">
-                  Cari bakiye: <strong>{fmtMoney(c.balance)}</strong>{' '}
+                  {translate('Cari bakiye:')}{' '}<strong>{fmtMoney(c.balance)}</strong>{' '}
                   <Button size="small" component={RouterLink} to={`/panel/finans/cariler/${c.partyId}`}>
-                    Cari kartı
+                    {translate('Cari kartı')}
                   </Button>
                 </Typography>
               </Stack>
               <StatementButtons companyId={c.id} month={d.month} title={c.title} />
             </Stack>
-            <FillBar used={c.used} limit={c.monthlyLimit} fill={c.fill} label={`${monthLabel(d.month)} şirket`} />
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label="Şirket ayrıntısı">
-              <Tab value="employees" label={`Çalışanlar (${d.employees.length})`} />
-              <Tab value="months" label="Aylık kullanım" />
+            <FillBar used={c.used} limit={c.monthlyLimit} fill={c.fill} label={translate('{ay} şirket', { ay: monthLabel(d.month) })} />
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label={translate('Şirket ayrıntısı')}>
+              <Tab value="employees" label={translate('Çalışanlar ({n})', { n: d.employees.length })} />
+              <Tab value="months" label={translate('Aylık kullanım')} />
             </Tabs>
             {tab === 'employees' && (
               <Stack spacing={1.5}>
                 {d.canManage && (
                   <Box>
                     <Button startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-                      Çalışan ekle
+                      {translate('Çalışan ekle')}
                     </Button>
                   </Box>
                 )}
                 {d.employees.length === 0 ? (
-                  <EmptyState title="Henüz çalışan yok" text="Çalışanı kart ya da sicil koduyla ekleyin; satış ekranında bu kodla cariye yazılır." />
+                  <EmptyState title={translate('Henüz çalışan yok')} text={translate('Çalışanı kart ya da sicil koduyla ekleyin; satış ekranında bu kodla cariye yazılır.')} />
                 ) : narrow ? (
                   <Stack spacing={1}>
                     {d.employees.map((e) => (
@@ -358,17 +359,17 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                         <CardContent sx={{ pb: 1 }}>
                           <Stack direction="row" justifyContent="space-between" alignItems="baseline">
                             <Typography fontWeight={600}>{e.fullName}</Typography>
-                            {!e.active && <Chip size="small" label="Pasif" />}
+                            {!e.active && <Chip size="small" label={translate('Pasif')} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary">
-                            Kod {e.code} · {e.meals} öğün{e.usesCompanyLimit ? ' · şirket limiti' : ''}
+                            {translate('Kod')}{' '}{e.code} · {translate('{n} öğün', { n: e.meals })}{e.usesCompanyLimit ? ` · ${translate('şirket limiti')}` : ''}
                           </Typography>
                           <FillBar used={e.used} limit={e.effectiveLimit} fill={e.fill} label={e.fullName} />
                         </CardContent>
                         {d.canManage && (
                           <CardActions>
-                            <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.fullName} çalışanını düzenle`}>
-                              Düzenle
+                            <Button size="small" onClick={() => setEditing(e)} aria-label={translate('{fullName} çalışanını düzenle', { fullName: e.fullName })}>
+                              {translate('Düzenle')}
                             </Button>
                           </CardActions>
                         )}
@@ -377,13 +378,13 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                   </Stack>
                 ) : (
                   <TableContainer component={Card} variant="outlined">
-                    <Table size="small" aria-label="Çalışanlar">
+                    <Table size="small" aria-label={translate('Çalışanlar')}>
                       <TableHead>
                         <TableRow>
-                          <TableCell>Çalışan</TableCell>
-                          <TableCell>Kod</TableCell>
-                          <TableCell align="right">Öğün</TableCell>
-                          <TableCell>Kullanım / limit</TableCell>
+                          <TableCell>{translate('Çalışan')}</TableCell>
+                          <TableCell>{translate('Kod')}</TableCell>
+                          <TableCell align="right">{translate('Öğün')}</TableCell>
+                          <TableCell>{translate('Kullanım / limit')}</TableCell>
                           <TableCell />
                         </TableRow>
                       </TableHead>
@@ -392,7 +393,7 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                           <TableRow key={e.id} hover sx={{ opacity: e.active ? 1 : 0.6 }}>
                             <TableCell>
                               {e.fullName}
-                              {!e.active && <Chip size="small" label="Pasif" sx={{ ml: 1 }} />}
+                              {!e.active && <Chip size="small" label={translate('Pasif')} sx={{ ml: 1 }} />}
                             </TableCell>
                             <TableCell>{e.code}</TableCell>
                             <TableCell align="right">{e.meals}</TableCell>
@@ -400,14 +401,14 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                               <FillBar used={e.used} limit={e.effectiveLimit} fill={e.fill} label={e.fullName} />
                               {e.usesCompanyLimit && e.effectiveLimit !== null && (
                                 <Typography variant="caption" color="text.secondary">
-                                  Şirket limiti
+                                  {translate('Şirket limiti')}
                                 </Typography>
                               )}
                             </TableCell>
                             <TableCell align="right">
                               {d.canManage && (
-                                <Button size="small" onClick={() => setEditing(e)} aria-label={`${e.fullName} çalışanını düzenle`}>
-                                  Düzenle
+                                <Button size="small" onClick={() => setEditing(e)} aria-label={translate('{fullName} çalışanını düzenle', { fullName: e.fullName })}>
+                                  {translate('Düzenle')}
                                 </Button>
                               )}
                             </TableCell>
@@ -421,13 +422,13 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
             )}
             {tab === 'months' && (
               <TableContainer component={Card} variant="outlined">
-                <Table size="small" aria-label="Aylık kullanım">
+                <Table size="small" aria-label={translate('Aylık kullanım')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Ay</TableCell>
-                      <TableCell>Kullanım / limit</TableCell>
-                      <TableCell align="right">Öğün</TableCell>
-                      <TableCell align="right">Çalışan</TableCell>
+                      <TableCell>{translate('Ay')}</TableCell>
+                      <TableCell>{translate('Kullanım / limit')}</TableCell>
+                      <TableCell align="right">{translate('Öğün')}</TableCell>
+                      <TableCell align="right">{translate('Çalışan')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -449,8 +450,8 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
         )}
       </DialogContent>
       <DialogActions>
-        {c && d?.canManage && <Button onClick={() => onEdit(c)}>Şirketi düzenle</Button>}
-        <Button onClick={onClose}>Kapat</Button>
+        {c && d?.canManage && <Button onClick={() => onEdit(c)}>{translate('Şirketi düzenle')}</Button>}
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
       {editing && <EmployeeDialog key={editing === 'new' ? 'new' : editing.id} companyId={id} employee={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </Dialog>
@@ -467,14 +468,14 @@ function UsageMatrix({ businessId, month }: { businessId: string; month: string 
   const u = usage.data;
   if (usage.isPending) return <Loading rows={2} />;
   if (usage.error) return <ErrorAlert error={usage.error} onRetry={() => usage.refetch()} />;
-  if (!u || u.items.length === 0) return <EmptyState title="Son altı ayda kullanım yok" />;
+  if (!u || u.items.length === 0) return <EmptyState title={translate('Son altı ayda kullanım yok')} />;
   const titles = [...new Map(u.items.map((i) => [i.companyId, i.title])).entries()];
   return (
     <TableContainer component={Card} variant="outlined" sx={{ overflowX: 'auto' }}>
-      <Table size="small" aria-label="Şirket ve ay bazında kullanım">
+      <Table size="small" aria-label={translate('Şirket ve ay bazında kullanım')}>
         <TableHead>
           <TableRow>
-            <TableCell sx={{ position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 }}>Şirket</TableCell>
+            <TableCell sx={{ position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 }}>{translate('Şirket')}</TableCell>
             {u.months.map((m) => (
               <TableCell key={m} align="right" sx={{ whiteSpace: 'nowrap' }}>
                 {monthLabel(m)}
@@ -493,7 +494,7 @@ function UsageMatrix({ businessId, month }: { businessId: string; month: string 
                     {cell ? fmtMoney(cell.used) : '—'}
                     {cell?.fill !== null && cell?.fill !== undefined && (
                       <Typography variant="caption" display="block" color={cell.fill > 100 ? 'error' : 'text.secondary'}>
-                        %{cell.fill.toLocaleString('tr-TR')}
+                        %{cell.fill.toLocaleString(currentLocale())}
                       </Typography>
                     )}
                   </TableCell>
@@ -524,12 +525,12 @@ export function CorporatePage() {
 
   const actions = (c: CorporateCompany) => (
     <>
-      <Button size="small" onClick={() => setOpen(c.id)} aria-label={`${c.title} ayrıntısı ve çalışanları`}>
-        Ayrıntı
+      <Button size="small" onClick={() => setOpen(c.id)} aria-label={translate('{title} ayrıntısı ve çalışanları', { title: c.title })}>
+        {translate('Ayrıntı')}
       </Button>
       {data?.canManage && (
-        <Button size="small" onClick={() => setEditing(c)} aria-label={`${c.title} şirketini düzenle`}>
-          Düzenle
+        <Button size="small" onClick={() => setEditing(c)} aria-label={translate('{title} şirketini düzenle', { title: c.title })}>
+          {translate('Düzenle')}
         </Button>
       )}
     </>
@@ -538,44 +539,44 @@ export function CorporatePage() {
   return (
     <>
       <PageHeader
-        title="Anlaşmalı şirketler"
-        subtitle="Kurumsal yemek: şirket ve çalışan kartları, aylık limit ve kullanım, ay sonu ekstresi. Harcama satış ekranında cari ödemesinde çalışan koduyla yazılır."
+        title={translate('Anlaşmalı şirketler')}
+        subtitle={translate('Kurumsal yemek: şirket ve çalışan kartları, aylık limit ve kullanım, ay sonu ekstresi. Harcama satış ekranında cari ödemesinde çalışan koduyla yazılır.')}
         action={
           data?.canManage &&
           scope.businessId && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Şirket ekle
+              {translate('Şirket ekle')}
             </Button>
           )
         }
       />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} data-tour="h-anlasmali-suzgec">
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
-        <TextField size="small" label="Ay" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField size="small" label="Ara" placeholder="Ünvan, vergi no, ilgili kişi" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} sx={{ minWidth: 140 }}>
-          <MenuItem value="all">Hepsi</MenuItem>
-          <MenuItem value="active">Etkin</MenuItem>
-          <MenuItem value="passive">Pasif</MenuItem>
+        <TextField size="small" label={translate('Ay')} type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField size="small" label={translate('Ara')} placeholder={translate('Ünvan, vergi no, ilgili kişi')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} sx={{ minWidth: 140 }}>
+          <MenuItem value="all">{translate('Hepsi')}</MenuItem>
+          <MenuItem value="active">{translate('Etkin')}</MenuItem>
+          <MenuItem value="passive">{translate('Pasif')}</MenuItem>
         </TextField>
       </Stack>
       {(scope.scope.isPending || (list.isPending && !!scope.businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? list.error} onRetry={() => list.refetch()} />
       {data && !data.accountsEnabled && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Satış ekranında cari hesap kapalı; çalışan harcaması yazılamaz. Satış ekranı ödeme ayarlarından açın.
+          {translate('Satış ekranında cari hesap kapalı; çalışan harcaması yazılamaz. Satış ekranı ödeme ayarlarından açın.')}
         </Alert>
       )}
       {data?.totals && data.items.length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {monthLabel(month)}: {data.totals.companies} şirket, {data.totals.active} geçerli anlaşma, toplam kullanım {fmtMoney(data.totals.used)}
+          {monthLabel(month)}: {translate('{sirket} şirket, {anlasma} geçerli anlaşma, toplam kullanım {tutar}', { sirket: data.totals.companies, anlasma: data.totals.active, tutar: fmtMoney(data.totals.used) })}
         </Typography>
       )}
       {data &&
         (data.items.length === 0 ? (
           <EmptyState
-            title={q || status !== 'all' ? 'Süzgeçlere uyan şirket yok' : 'Henüz anlaşmalı şirket yok'}
-            text={q || status !== 'all' ? undefined : 'Şirketin çalışanları satış ekranında kart ya da sicil koduyla yer; harcama şirketin carisine borç yazılır, ay sonunda ekstre gönderirsiniz.'}
+            title={q || status !== 'all' ? translate('Süzgeçlere uyan şirket yok') : translate('Henüz anlaşmalı şirket yok')}
+            text={q || status !== 'all' ? undefined : translate('Şirketin çalışanları satış ekranında kart ya da sicil koduyla yer; harcama şirketin carisine borç yazılır, ay sonunda ekstre gönderirsiniz.')}
             action={
               q || status !== 'all' ? (
                 <Button
@@ -584,12 +585,12 @@ export function CorporatePage() {
                     setStatus('all');
                   }}
                 >
-                  Süzgeçleri temizle
+                  {translate('Süzgeçleri temizle')}
                 </Button>
               ) : (
                 data.canManage && (
                   <Button variant="contained" onClick={() => setEditing('new')}>
-                    Şirket ekle
+                    {translate('Şirket ekle')}
                   </Button>
                 )
               )
@@ -605,7 +606,7 @@ export function CorporatePage() {
                     <Chip size="small" label={CONTRACT_STATE[c.contractState].label} color={CONTRACT_STATE[c.contractState].color} />
                   </Stack>
                   <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
-                    {c.activeEmployees} etkin çalışan · {c.meals} öğün · bakiye {fmtMoney(c.balance)}
+                    {translate('{calisan} etkin çalışan · {ogun} öğün · bakiye {tutar}', { calisan: c.activeEmployees, ogun: c.meals, tutar: fmtMoney(c.balance) })}
                   </Typography>
                   <FillBar used={c.used} limit={c.monthlyLimit} fill={c.fill} label={c.title} />
                 </CardContent>
@@ -615,15 +616,15 @@ export function CorporatePage() {
           </Stack>
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Anlaşmalı şirketler">
+            <Table size="small" aria-label={translate('Anlaşmalı şirketler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Şirket</TableCell>
-                  <TableCell>Sözleşme</TableCell>
-                  <TableCell align="right">Çalışan</TableCell>
-                  <TableCell align="right">Öğün</TableCell>
-                  <TableCell>{monthLabel(month)} kullanım / limit</TableCell>
-                  <TableCell align="right">Cari bakiye</TableCell>
+                  <TableCell>{translate('Şirket')}</TableCell>
+                  <TableCell>{translate('Sözleşme')}</TableCell>
+                  <TableCell align="right">{translate('Çalışan')}</TableCell>
+                  <TableCell align="right">{translate('Öğün')}</TableCell>
+                  <TableCell>{translate('{ay} kullanım / limit', { ay: monthLabel(month) })}</TableCell>
+                  <TableCell align="right">{translate('Cari bakiye')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -644,7 +645,7 @@ export function CorporatePage() {
                       <Chip size="small" label={CONTRACT_STATE[c.contractState].label} color={CONTRACT_STATE[c.contractState].color} />
                       {c.contractEnd && (
                         <Typography variant="caption" display="block" color="text.secondary">
-                          Bitiş {c.contractEnd.split('-').reverse().join('.')}
+                          {translate('Bitiş')}{' '}{c.contractEnd.split('-').reverse().join('.')}
                         </Typography>
                       )}
                     </TableCell>
@@ -671,7 +672,7 @@ export function CorporatePage() {
       {scope.businessId && data && data.items.length > 0 && (
         <Box sx={{ mt: 4 }} data-tour="h-anlasmali-kullanim">
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-            Aylık kullanım (son altı ay)
+            {translate('Aylık kullanım (son altı ay)')}
           </Typography>
           <UsageMatrix businessId={scope.businessId} month={month} />
         </Box>

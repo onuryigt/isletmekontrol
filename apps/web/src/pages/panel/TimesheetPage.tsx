@@ -52,9 +52,10 @@ import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { t as translate, tx, currentLocale } from '../../i18n';
 
-export const WEEKDAY_SHORT: Record<number, string> = { 1: 'Pzt', 2: 'Sal', 3: 'Çar', 4: 'Per', 5: 'Cum', 6: 'Cmt', 7: 'Paz' };
-export const WEEKDAY_LONG: Record<number, string> = { 1: 'Pazartesi', 2: 'Salı', 3: 'Çarşamba', 4: 'Perşembe', 5: 'Cuma', 6: 'Cumartesi', 7: 'Pazar' };
+export const WEEKDAY_SHORT: Record<number, string> = { 1: tx('Pzt'), 2: tx('Sal'), 3: tx('Çar'), 4: tx('Per'), 5: tx('Cum'), 6: tx('Cmt'), 7: tx('Paz') };
+export const WEEKDAY_LONG: Record<number, string> = { 1: tx('Pazartesi'), 2: tx('Salı'), 3: tx('Çarşamba'), 4: tx('Perşembe'), 5: tx('Cuma'), 6: tx('Cumartesi'), 7: tx('Pazar') };
 
 export type TimesheetFormat = 'csv' | 'csv-grid' | 'xlsx' | 'pdf';
 
@@ -85,7 +86,7 @@ export function hm(minutes: number): string {
 
 /** Saat olarak toplam: 450 → "7,5". */
 export function hoursText(minutes: number): string {
-  return (Math.round((minutes / 60) * 100) / 100).toLocaleString('tr-TR');
+  return (Math.round((minutes / 60) * 100) / 100).toLocaleString(currentLocale());
 }
 
 /** "9", "7,5", "7.5" → dakika; boş → null; geçersiz → NaN. */
@@ -101,7 +102,7 @@ export function cellText(c: TimesheetCell): string {
   if (c.netMinutes > 0) return hm(c.netMinutes);
   switch (c.status) {
     case 'LEAVE':
-      return 'İ';
+      return translate('İ');
     case 'ABSENT':
       return 'D';
     case 'HOLIDAY':
@@ -124,24 +125,24 @@ function cellColor(c: TimesheetCell, ds: DesignTokens): string | undefined {
 
 function cellTitle(c: TimesheetCell): string {
   const parts: string[] = [fmtDate(c.day)];
-  if (c.holiday) parts.push(`Resmi tatil: ${c.holiday}`);
-  else if (c.restDay) parts.push('Hafta tatili');
-  if (c.netMinutes > 0) parts.push(`Net ${hm(c.netMinutes)}`);
-  if (c.overtimeMinutes > 0) parts.push(`Fazla mesai ${hm(c.overtimeMinutes)}`);
-  if (c.restDayWorkMinutes > 0) parts.push(`Hafta tatilinde çalışma ${hm(c.restDayWorkMinutes)}`);
-  if (c.holidayWorkMinutes > 0) parts.push(`Resmi tatilde çalışma ${hm(c.holidayWorkMinutes)}`);
-  if (c.status === 'LEAVE') parts.push(`İzin: ${LEAVE_TYPE_LABEL[c.leaveType as keyof typeof LEAVE_TYPE_LABEL] ?? 'İzin'}`);
-  if (c.status === 'ABSENT') parts.push('Planlı vardiyasına gelmedi');
-  if (c.open) parts.push('Çıkışı yapılmamış kayıt var');
+  if (c.holiday) parts.push(translate('Resmi tatil: {ad}', { ad: c.holiday }));
+  else if (c.restDay) parts.push(translate('Hafta tatili'));
+  if (c.netMinutes > 0) parts.push(translate('Net {sure}', { sure: hm(c.netMinutes) }));
+  if (c.overtimeMinutes > 0) parts.push(translate('Fazla mesai {sure}', { sure: hm(c.overtimeMinutes) }));
+  if (c.restDayWorkMinutes > 0) parts.push(translate('Hafta tatilinde çalışma {sure}', { sure: hm(c.restDayWorkMinutes) }));
+  if (c.holidayWorkMinutes > 0) parts.push(translate('Resmi tatilde çalışma {sure}', { sure: hm(c.holidayWorkMinutes) }));
+  if (c.status === 'LEAVE') parts.push(translate('İzin: {tur}', { tur: translate(LEAVE_TYPE_LABEL[c.leaveType as keyof typeof LEAVE_TYPE_LABEL] ?? 'İzin') }));
+  if (c.status === 'ABSENT') parts.push(translate('Planlı vardiyasına gelmedi'));
+  if (c.open) parts.push(translate('Çıkışı yapılmamış kayıt var'));
   return parts.join(' · ');
 }
 
 export function settingsSummary(s: TimesheetSettings): string {
   const parts: string[] = [];
-  if (s.dailyLimitMinutes !== null) parts.push(`günlük ${hoursText(s.dailyLimitMinutes)} saat`);
-  if (s.weeklyLimitMinutes !== null) parts.push(`haftalık ${hoursText(s.weeklyLimitMinutes)} saat`);
-  const limit = parts.length ? `${parts.join(' ve ')} üstü fazla mesai sayılır` : 'Fazla mesai sınırı tanımlı değil';
-  const rest = s.weeklyRestDay ? `hafta tatili ${WEEKDAY_LONG[s.weeklyRestDay].toLocaleLowerCase('tr')}` : 'hafta tatili yok';
+  if (s.dailyLimitMinutes !== null) parts.push(translate('günlük {saat} saat', { saat: hoursText(s.dailyLimitMinutes) }));
+  if (s.weeklyLimitMinutes !== null) parts.push(translate('haftalık {saat} saat', { saat: hoursText(s.weeklyLimitMinutes) }));
+  const limit = parts.length ? translate('{sinir} üstü fazla mesai sayılır', { sinir: parts.join(translate(' ve ')) }) : translate('Fazla mesai sınırı tanımlı değil');
+  const rest = s.weeklyRestDay ? translate('hafta tatili {gun}', { gun: translate(WEEKDAY_LONG[s.weeklyRestDay]).toLocaleLowerCase(currentLocale()) }) : translate('hafta tatili yok');
   return `${limit}; ${rest}.`;
 }
 
@@ -155,7 +156,7 @@ export function shiftMonth(month: string, delta: number): string {
 /** Ay adı: "2026-11" → "Kasım 2026". */
 export function monthLabel(month: string): string {
   const [y, m] = month.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+  return new Date(y, m - 1, 1).toLocaleDateString(currentLocale(), { month: 'long', year: 'numeric' });
 }
 
 export interface PersonDays {
@@ -217,10 +218,10 @@ export function dayTotals(data: Pick<Timesheet, 'days' | 'rows'>): { day: string
 
 export type TimesheetSort = 'name' | 'net' | 'extra' | 'absent';
 export const TIMESHEET_SORTS: { value: TimesheetSort; label: string }[] = [
-  { value: 'name', label: 'Ada göre' },
-  { value: 'net', label: 'En çok çalışan' },
-  { value: 'extra', label: 'En çok fazla mesai' },
-  { value: 'absent', label: 'En çok devamsızlık' },
+  { value: 'name', label: tx('Ada göre') },
+  { value: 'net', label: tx('En çok çalışan') },
+  { value: 'extra', label: tx('En çok fazla mesai') },
+  { value: 'absent', label: tx('En çok devamsızlık') },
 ];
 
 /** Kişi aramasıyla süzer, seçilen sıraya dizer; sunucunun sırası "ada göre" kabul edilir. */
@@ -240,9 +241,9 @@ export function arrangeRows(rows: TimesheetRow[], q: string, sort: TimesheetSort
 /** Gün listesini kısaltır: 3 güne kadar "1, 4, 9 Ara", fazlası "1, 4, 9 Ara ve 2 gün daha". */
 export function daysText(days: string[]): string {
   const shown = days.slice(0, 3).map((d) => Number(d.slice(8)));
-  const month = days[0] ? new Date(`${days[0]}T12:00:00`).toLocaleDateString('tr-TR', { month: 'short' }) : '';
+  const month = days[0] ? new Date(`${days[0]}T12:00:00`).toLocaleDateString(currentLocale(), { month: 'short' }) : '';
   const head = `${shown.join(', ')} ${month}`;
-  return days.length > 3 ? `${head} ve ${days.length - 3} gün daha` : head;
+  return days.length > 3 ? translate('{gunler} ve {n} gün daha', { gunler: head, n: days.length - 3 }) : head;
 }
 
 /**
@@ -251,8 +252,8 @@ export function daysText(days: string[]): string {
  */
 export function compareNote(now: number, prev: number | undefined, partial: boolean): string | undefined {
   if (prev === undefined) return undefined;
-  if (partial) return `geçen ayın tamamı ${hoursText(prev)} saat`;
-  const base = `geçen ay ${hoursText(prev)} saat`;
+  if (partial) return translate('geçen ayın tamamı {hoursText} saat', { hoursText: hoursText(prev) });
+  const base = translate('geçen ay {hoursText} saat', { hoursText: hoursText(prev) });
   if (prev === 0) return base;
   const pct = Math.round(((now - prev) / prev) * 100);
   return `${base} · ${pct > 0 ? '+' : ''}%${pct}`;
@@ -307,27 +308,27 @@ export function TimesheetPage() {
   return (
     <>
       <PageHeader
-        title="Puantaj"
-        subtitle="Kişi kişi, gün gün net çalışma; izin, devamsızlık, hafta tatili ve fazla mesai."
+        title={translate('Puantaj')}
+        subtitle={translate('Kişi kişi, gün gün net çalışma; izin, devamsızlık, hafta tatili ve fazla mesai.')}
         action={
           <Button variant="outlined" startIcon={<SettingsIcon />} onClick={() => setSettingsOpen(true)} disabled={!data}>
-            Puantaj ayarları
+            {translate('Puantaj ayarları')}
           </Button>
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
           <Stack direction="row" alignItems="center" spacing={0.5}>
-            <IconButton aria-label="Önceki ay" onClick={() => set({ month: shiftMonth(filters.month || thisMonth, -1) })}>
+            <IconButton aria-label={translate('Önceki ay')} onClick={() => set({ month: shiftMonth(filters.month || thisMonth, -1) })}>
               <ChevronLeftIcon />
             </IconButton>
-            <TextField type="month" label="Ay" value={filters.month} onChange={(e) => set({ month: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-            <IconButton aria-label="Sonraki ay" disabled={!filters.month || filters.month >= thisMonth} onClick={() => set({ month: shiftMonth(filters.month, 1) })}>
+            <TextField type="month" label={translate('Ay')} value={filters.month} onChange={(e) => set({ month: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            <IconButton aria-label={translate('Sonraki ay')} disabled={!filters.month || filters.month >= thisMonth} onClick={() => set({ month: shiftMonth(filters.month, 1) })}>
               <ChevronRightIcon />
             </IconButton>
           </Stack>
           {(data?.businesses.length ?? 0) > 1 && (
-            <TextField select label="İşletme" value={businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+            <TextField select label={translate('İşletme')} value={businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
               {data!.businesses.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -335,20 +336,20 @@ export function TimesheetPage() {
               ))}
             </TextField>
           )}
-          <BranchSelect branches={branchList} businesses={[]} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
+          <BranchSelect branches={branchList} businesses={[]} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
           <Box sx={{ flex: 1 }} />
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <Button startIcon={<DownloadIcon />} onClick={() => void download('pdf')} disabled={!data || !!downloading}>
-              Puantaj cetveli PDF
+              {translate('Puantaj cetveli PDF')}
             </Button>
             <Button startIcon={<DownloadIcon />} onClick={() => void download('xlsx')} disabled={!data || !!downloading}>
-              Excel
+              {translate('Excel')}
             </Button>
             <Button startIcon={<DownloadIcon />} onClick={() => void download('csv')} disabled={!data || !!downloading}>
-              Bordro özeti CSV
+              {translate('Bordro özeti CSV')}
             </Button>
             <Button startIcon={<DownloadIcon />} onClick={() => void download('csv-grid')} disabled={!data || !!downloading}>
-              Gün gün CSV
+              {translate('Gün gün CSV')}
             </Button>
           </Stack>
         </Stack>
@@ -362,7 +363,7 @@ export function TimesheetPage() {
             {data.business.name} · {fmtDate(data.from)} – {fmtDate(data.to)} · {settingsSummary(data.settings)}
           </Typography>
           {data.rows.length === 0 ? (
-            <EmptyState title="Bu dönemde kimse yok" text="Seçili şubelerde çalışan ya da vardiyası olan kişi bulunamadı." />
+            <EmptyState title={translate('Bu dönemde kimse yok')} text={translate('Seçili şubelerde çalışan ya da vardiyası olan kişi bulunamadı.')} />
           ) : (
             <>
               <MonthTiles data={data} prev={prevSheet.data} partial={filters.month === thisMonth} />
@@ -370,7 +371,7 @@ export function TimesheetPage() {
               <Grid data={data} openPerson={openPerson} />
               <Legend />
               <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>
-                Bordro özeti
+                {translate('Bordro özeti')}
               </Typography>
               <Summary data={data} />
             </>
@@ -404,23 +405,23 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
   return (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 1.5 }} alignItems={{ sm: 'center' }}>
-        <TextField size="small" label="Kişi ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
-        <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as TimesheetSort)} sx={{ minWidth: 200 }}>
+        <TextField size="small" label={translate('Kişi ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+        <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as TimesheetSort)} sx={{ minWidth: 200 }}>
           {TIMESHEET_SORTS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
         <Typography variant="body2" color="text.secondary">
-          {rows.length === data.rows.length ? `${rows.length} kişi` : `${data.rows.length} kişiden ${rows.length} tanesi`}
+          {rows.length === data.rows.length ? translate('{n} kişi', { n: rows.length }) : translate('{toplam} kişiden {n} tanesi', { toplam: data.rows.length, n: rows.length })}
         </Typography>
       </Stack>
       <TableContainer component={Card} sx={{ maxHeight: '70vh' }}>
-        <Table size="small" stickyHeader aria-label="Puantaj tablosu">
+        <Table size="small" stickyHeader aria-label={translate('Puantaj tablosu')}>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ ...sticky, zIndex: 3 }}>Kişi</TableCell>
+              <TableCell sx={{ ...sticky, zIndex: 3 }}>{translate('Kişi')}</TableCell>
               {data.days.map((d) => (
                 <TableCell
                   key={d.day}
@@ -434,20 +435,20 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
                     ...todayBg(d.day),
                   }}
                 >
-                  <Tooltip title={d.day === today ? `Bugün${d.holiday ? ` · ${d.holiday}` : ''}` : (d.holiday ?? '')}>
+                  <Tooltip title={d.day === today ? (d.holiday ? translate('Bugün · {tatil}', { tatil: d.holiday }) : translate('Bugün')) : (d.holiday ?? '')}>
                     <span>
                       {d.day.slice(8)}
                       <br />
-                      {WEEKDAY_SHORT[d.weekday]}
+                      {translate(WEEKDAY_SHORT[d.weekday])}
                     </span>
                   </Tooltip>
                 </TableCell>
               ))}
-              <TableCell align="right">Net</TableCell>
-              <TableCell align="right">Fazla mesai</TableCell>
+              <TableCell align="right">{translate('Net')}</TableCell>
+              <TableCell align="right">{translate('Fazla mesai')}</TableCell>
               <TableCell align="right">
-                <Tooltip title="Çalışanın bildirdiği ve yöneticinin onayladığı fazla mesai. Onay bekleyen süre altında gösterilir.">
-                  <span>Onaylı fazla mesai</span>
+                <Tooltip title={translate('Çalışanın bildirdiği ve yöneticinin onayladığı fazla mesai. Onay bekleyen süre altında gösterilir.')}>
+                  <span>{translate('Onaylı fazla mesai')}</span>
                 </Tooltip>
               </TableCell>
             </TableRow>
@@ -457,7 +458,7 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
               <TableRow>
                 <TableCell colSpan={data.days.length + 3}>
                   <Typography variant="body2" color="text.secondary">
-                    Aramaya uyan kişi yok.
+                    {translate('Aramaya uyan kişi yok.')}
                   </Typography>
                 </TableCell>
               </TableRow>
@@ -488,22 +489,22 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
                   {r.approvedOvertimeMinutes ? hm(r.approvedOvertimeMinutes) : '–'}
                   {r.pendingOvertimeMinutes ? (
                     <Typography variant="caption" color="warning.main" display="block">
-                      {hm(r.pendingOvertimeMinutes)} onay bekliyor
+                      {translate('{sure} onay bekliyor', { sure: hm(r.pendingOvertimeMinutes) })}
                     </Typography>
                   ) : null}
                 </TableCell>
               </TableRow>
             ))}
-            <TableRow aria-label="Gün toplamı" sx={{ '& td': { borderTop: `2px solid ${ds.line}`, color: 'text.secondary' } }}>
-              <TableCell sx={{ ...sticky, fontWeight: 600 }}>Gün toplamı</TableCell>
+            <TableRow aria-label={translate('Gün toplamı')} sx={{ '& td': { borderTop: `2px solid ${ds.line}`, color: 'text.secondary' } }}>
+              <TableCell sx={{ ...sticky, fontWeight: 600 }}>{translate('Gün toplamı')}</TableCell>
               {totals.map((t) => (
-                <Tooltip key={t.day} title={t.people ? `${fmtDate(t.day)} · ${t.people} kişi çalıştı · net ${hm(t.netMinutes)}` : `${fmtDate(t.day)} · kimse çalışmadı`}>
+                <Tooltip key={t.day} title={t.people ? translate('{fmtDate} · {people} kişi çalıştı · net {hm}', { fmtDate: fmtDate(t.day), people: t.people, hm: hm(t.netMinutes) }) : translate('{fmtDate} · kimse çalışmadı', { fmtDate: fmtDate(t.day) })}>
                   <TableCell align="center" sx={{ px: 0.5, fontVariantNumeric: 'tabular-nums', fontSize: 12, ...todayBg(t.day) }}>
                     {t.people ? (
                       <>
                         {hm(t.netMinutes)}
                         <br />
-                        {t.people} kişi
+                        {translate('{n} kişi', { n: t.people })}
                       </>
                     ) : (
                       '–'
@@ -521,7 +522,7 @@ function Grid({ data, openPerson }: { data: Timesheet; openPerson?: (id: string)
                 {data.totals.approvedOvertimeMinutes ? hm(data.totals.approvedOvertimeMinutes) : '–'}
                 {data.totals.pendingOvertimeMinutes ? (
                   <Typography variant="caption" color="warning.main" display="block">
-                    {hm(data.totals.pendingOvertimeMinutes)} onay bekliyor
+                    {translate('{sure} onay bekliyor', { sure: hm(data.totals.pendingOvertimeMinutes) })}
                   </Typography>
                 ) : null}
               </TableCell>
@@ -544,17 +545,17 @@ function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet
     <MuiGrid container spacing={2} sx={{ mb: 2 }}>
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Net çalışma"
-          value={`${hoursText(t.netMinutes)} saat`}
-          note={[`${t.people} kişi, ${t.workedDays} gün`, t.people ? `kişi başı ${hoursText(avg)} saat` : null, compareNote(t.netMinutes, prev?.totals.netMinutes, partial)].filter(Boolean).join(' · ')}
+          label={translate('Net çalışma')}
+          value={translate('{saat} saat', { saat: hoursText(t.netMinutes) })}
+          note={[translate('{people} kişi, {workedDays} gün', { people: t.people, workedDays: t.workedDays }), t.people ? translate('kişi başı {hoursText} saat', { hoursText: hoursText(avg) }) : null, compareNote(t.netMinutes, prev?.totals.netMinutes, partial)].filter(Boolean).join(' · ')}
         />
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Fazla mesai ve tatil çalışması"
-          value={`${hoursText(extra)} saat`}
+          label={translate('Fazla mesai ve tatil çalışması')}
+          value={translate('{saat} saat', { saat: hoursText(extra) })}
           note={[
-            extra ? `fazla mesai ${hm(t.overtimeMinutes)} · hafta tatili ${hm(t.restDayWorkMinutes)} · resmi tatil ${hm(t.holidayWorkMinutes)}` : 'yok',
+            extra ? translate('fazla mesai {fazla} · hafta tatili {hafta} · resmi tatil {resmi}', { fazla: hm(t.overtimeMinutes), hafta: hm(t.restDayWorkMinutes), resmi: hm(t.holidayWorkMinutes) }) : translate('yok'),
             compareNote(extra, prevExtra, partial),
           ]
             .filter(Boolean)
@@ -563,13 +564,13 @@ function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="İzin ve devamsızlık"
-          value={`${t.leaveDays + t.absentDays} gün`}
-          note={[`${t.leaveDays} gün izin · ${t.absentDays} gün devamsız`, prev ? `geçen ay ${prev.totals.absentDays} gün devamsız` : null].filter(Boolean).join(' · ')}
+          label={translate('İzin ve devamsızlık')}
+          value={translate('{n} gün', { n: t.leaveDays + t.absentDays })}
+          note={[translate('{leaveDays} gün izin · {absentDays} gün devamsız', { leaveDays: t.leaveDays, absentDays: t.absentDays }), prev ? translate('geçen ay {absentDays} gün devamsız', { absentDays: prev.totals.absentDays }) : null].filter(Boolean).join(' · ')}
         />
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Çıkışı yapılmamış" value={`${open} kayıt`} note={open ? 'bordrodan önce Giriş-çıkış ekranında düzeltin' : 'bütün kayıtlar kapanmış'} />
+        <StatTile label={translate('Çıkışı yapılmamış')} value={`${open} kayıt`} note={open ? translate('bordrodan önce Giriş-çıkış ekranında düzeltin') : translate('bütün kayıtlar kapanmış')} />
       </MuiGrid>
     </MuiGrid>
   );
@@ -584,7 +585,7 @@ function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: s
     <Box sx={{ flex: 1, minWidth: 220 }}>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
         <Typography variant="subtitle2">{title}</Typography>
-        {items.length > 0 && <StatusBadge status={status} label={`${items.length} kişi`} />}
+        {items.length > 0 && <StatusBadge status={status} label={translate('{n} kişi', { n: items.length })} />}
       </Stack>
       {items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
@@ -604,33 +605,33 @@ function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: s
   return (
     <Box sx={{ mb: 2 }}>
       <SectionCard
-        title="Bordrodan önce bakın"
-        subtitle={clean ? 'Açık kayıt ya da devamsızlık yok; puantaj bordroya hazır görünüyor.' : 'Bu kişilerin günlerini kapatmadan bordroya geçmeyin.'}
+        title={translate('Bordrodan önce bakın')}
+        subtitle={clean ? translate('Açık kayıt ya da devamsızlık yok; puantaj bordroya hazır görünüyor.') : translate('Bu kişilerin günlerini kapatmadan bordroya geçmeyin.')}
         action={
           checks.open.length > 0 ? (
             <Button size="small" onClick={() => navigate('/panel/giris-cikis')}>
-              Giriş-çıkış ekranı
+              {translate('Giriş-çıkış ekranı')}
             </Button>
           ) : undefined
         }
       >
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
           {block(
-            'Çıkışı yapılmamış günler',
+            translate('Çıkışı yapılmamış günler'),
             'critical',
-            checks.open.map((x) => ({ id: x.membershipId, name: x.name, text: `${x.days.length} gün · ${daysText(x.days)}` })),
-            'Bütün kayıtlar kapanmış.',
+            checks.open.map((x) => ({ id: x.membershipId, name: x.name, text: translate('{n} gün · {gunler}', { n: x.days.length, gunler: daysText(x.days) }) })),
+            translate('Bütün kayıtlar kapanmış.'),
           )}
           {block(
-            'Devamsız günler',
+            translate('Devamsız günler'),
             'behind',
-            checks.absent.map((x) => ({ id: x.membershipId, name: x.name, text: `${x.days.length} gün · ${daysText(x.days)}` })),
-            'Planlı vardiyasına gelmeyen yok.',
+            checks.absent.map((x) => ({ id: x.membershipId, name: x.name, text: translate('{n} gün · {gunler}', { n: x.days.length, gunler: daysText(x.days) }) })),
+            translate('Planlı vardiyasına gelmeyen yok.'),
           )}
           {block(
-            'En çok fazla mesai',
+            translate('En çok fazla mesai'),
             'info',
-            checks.extra.map((x) => ({ id: x.membershipId, name: x.name, text: `${hoursText(x.minutes)} saat fazla mesai ve tatil çalışması` })),
+            checks.extra.map((x) => ({ id: x.membershipId, name: x.name, text: translate('{hoursText} saat fazla mesai ve tatil çalışması', { hoursText: hoursText(x.minutes) }) })),
             'Fazla mesai yok.',
           )}
         </Stack>
@@ -642,8 +643,7 @@ function ChecksCard({ data, openPerson }: { data: Timesheet; openPerson?: (id: s
 function Legend() {
   return (
     <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-      7:30 net çalışma (ücretsiz molalar düşülmüş) · İ izinli · D devamsız (planlı vardiyasına gelmedi) · HT hafta tatili · RT resmi tatil · * çıkışı yapılmamış kayıt.
-      Sarı tonlu hücrelerde fazla mesai, hafta tatilinde ya da resmi tatilde çalışma var.
+      {translate('7:30 net çalışma (ücretsiz molalar düşülmüş) · İ izinli · D devamsız (planlı vardiyasına gelmedi) · HT hafta tatili · RT resmi tatil · * çıkışı yapılmamış kayıt. Sarı tonlu hücrelerde fazla mesai, hafta tatilinde ya da resmi tatilde çalışma var.')}
     </Typography>
   );
 }
@@ -651,16 +651,16 @@ function Legend() {
 function Summary({ data }: { data: Timesheet }) {
   const types = data.leaveTypes.filter((t) => data.rows.some((r) => (r.totals.leaveDaysByType[t] ?? 0) > 0));
   const head = [
-    'Kişi',
-    'Çalışılan gün',
-    'Net (saat)',
+    translate('Kişi'),
+    translate('Çalışılan gün'),
+    translate('Net (saat)'),
     'Normal',
     'Fazla mesai',
-    'Hafta tatili çalışması',
-    'Resmi tatil çalışması',
-    'Katsayılı toplam',
-    ...types.map((t) => `${LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL] ?? t} (gün)`),
-    'Devamsız (gün)',
+    translate('Hafta tatili çalışması'),
+    translate('Resmi tatil çalışması'),
+    translate('Katsayılı toplam'),
+    ...types.map((t) => translate('{tur} (gün)', { tur: translate(LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL] ?? t) })),
+    translate('Devamsız (gün)'),
   ];
   const row = (name: string, t: Omit<Timesheet['totals'], 'people'> & { leaveDaysByType?: Record<string, number> }, bold = false) => (
     <TableRow key={name}>
@@ -684,7 +684,7 @@ function Summary({ data }: { data: Timesheet }) {
   );
   return (
     <TableContainer component={Card}>
-      <Table size="small" aria-label="Bordro özeti">
+      <Table size="small" aria-label={translate('Bordro özeti')}>
         <TableHead>
           <TableRow>
             {head.map((h, i) => (
@@ -713,7 +713,7 @@ function SettingsDialog({ businessId, rows, onClose, canSetRestDay }: { business
   const view = useQuery({ queryKey: ['timesheet-settings', accountId, path], queryFn: () => api.get<TimesheetSettingsView>(path) });
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Puantaj ayarları</DialogTitle>
+      <DialogTitle>{translate('Puantaj ayarları')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={view.error} />
         {view.isPending && <Loading />}
@@ -732,14 +732,14 @@ function SettingsDialog({ businessId, rows, onClose, canSetRestDay }: { business
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
 }
 
 const hoursField = (m: number | null) => (m === null ? '' : hoursText(m));
-const rateField = (pct: number) => (pct / 100).toLocaleString('tr-TR');
+const rateField = (pct: number) => (pct / 100).toLocaleString(currentLocale());
 
 /** "1,5" → 150; geçersizse NaN. */
 export function parseRate(input: string): number {
@@ -766,10 +766,10 @@ function LimitsForm({ view }: { view: TimesheetSettingsView }) {
     setSaved(false);
     const d = parseHours(daily);
     const w = parseHours(weekly);
-    if (Number.isNaN(d) || (d !== null && (d < 60 || d > 1440))) return setError('Günlük süre 1 ile 24 saat arasında olmalı (boş: sınır yok).');
-    if (Number.isNaN(w) || (w !== null && (w < 60 || w > 10080))) return setError('Haftalık süre 1 ile 168 saat arasında olmalı (boş: sınır yok).');
+    if (Number.isNaN(d) || (d !== null && (d < 60 || d > 1440))) return setError(translate('Günlük süre 1 ile 24 saat arasında olmalı (boş: sınır yok).'));
+    if (Number.isNaN(w) || (w !== null && (w < 60 || w > 10080))) return setError(translate('Haftalık süre 1 ile 168 saat arasında olmalı (boş: sınır yok).'));
     const rates = [parseRate(ot), parseRate(rest), parseRate(holiday)];
-    if (rates.some((r) => Number.isNaN(r) || r < 100 || r > 500)) return setError('Katsayılar 1 ile 5 arasında olmalı (ör. 1,5).');
+    if (rates.some((r) => Number.isNaN(r) || r < 100 || r > 500)) return setError(translate('Katsayılar 1 ile 5 arasında olmalı (ör. 1,5).'));
     save.mutate(
       {
         businessId: view.businessId,
@@ -787,36 +787,35 @@ function LimitsForm({ view }: { view: TimesheetSettingsView }) {
   return (
     <Box component="form" onSubmit={submit}>
       <Typography variant="subtitle2" gutterBottom>
-        Fazla mesai sınırı
+        {translate('Fazla mesai sınırı')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Olağan günlerde günlük ya da haftalık süreyi aşan çalışma fazla mesai sayılır. İkisi birden girilirse önce günlük aşım, sonra haftanın kalanı sayılır; aynı saat iki kez sayılmaz.
-        Hafta tatilinde ve resmi tatilde çalışma ayrı gösterilir.
+        {translate('Olağan günlerde günlük ya da haftalık süreyi aşan çalışma fazla mesai sayılır. İkisi birden girilirse önce günlük aşım, sonra haftanın kalanı sayılır; aynı saat iki kez sayılmaz. Hafta tatilinde ve resmi tatilde çalışma ayrı gösterilir.')}
       </Typography>
-      {disabled && <Alert severity="info" sx={{ mb: 2 }}>Bu ayarları yalnızca işletmeyi düzenleme yetkisi olanlar değiştirebilir.</Alert>}
+      {disabled && <Alert severity="info" sx={{ mb: 2 }}>{translate('Bu ayarları yalnızca işletmeyi düzenleme yetkisi olanlar değiştirebilir.')}</Alert>}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-        <TextField label="Günlük (saat)" value={daily} onChange={(e) => setDaily(e.target.value)} placeholder="Sınır yok" disabled={disabled} fullWidth />
-        <TextField label="Haftalık (saat)" value={weekly} onChange={(e) => setWeekly(e.target.value)} placeholder="Sınır yok" disabled={disabled} fullWidth />
-        <TextField select label="Hafta tatili" value={restDay} onChange={(e) => setRestDay(e.target.value)} disabled={disabled} fullWidth>
-          <MenuItem value="0">Yok</MenuItem>
+        <TextField label={translate('Günlük (saat)')} value={daily} onChange={(e) => setDaily(e.target.value)} placeholder={translate('Sınır yok')} disabled={disabled} fullWidth />
+        <TextField label={translate('Haftalık (saat)')} value={weekly} onChange={(e) => setWeekly(e.target.value)} placeholder={translate('Sınır yok')} disabled={disabled} fullWidth />
+        <TextField select label={translate('Hafta tatili')} value={restDay} onChange={(e) => setRestDay(e.target.value)} disabled={disabled} fullWidth>
+          <MenuItem value="0">{translate('Yok')}</MenuItem>
           {[1, 2, 3, 4, 5, 6, 7].map((d) => (
             <MenuItem key={d} value={String(d)}>
-              {WEEKDAY_LONG[d]}
+              {translate(WEEKDAY_LONG[d])}
             </MenuItem>
           ))}
         </TextField>
       </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-        <TextField label="Fazla mesai katsayısı" value={ot} onChange={(e) => setOt(e.target.value)} disabled={disabled} fullWidth />
-        <TextField label="Hafta tatili katsayısı" value={rest} onChange={(e) => setRest(e.target.value)} disabled={disabled} fullWidth />
-        <TextField label="Resmi tatil katsayısı" value={holiday} onChange={(e) => setHoliday(e.target.value)} disabled={disabled} fullWidth />
+        <TextField label={translate('Fazla mesai katsayısı')} value={ot} onChange={(e) => setOt(e.target.value)} disabled={disabled} fullWidth />
+        <TextField label={translate('Hafta tatili katsayısı')} value={rest} onChange={(e) => setRest(e.target.value)} disabled={disabled} fullWidth />
+        <TextField label={translate('Resmi tatil katsayısı')} value={holiday} onChange={(e) => setHoliday(e.target.value)} disabled={disabled} fullWidth />
       </Stack>
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
       <ErrorAlert error={save.error} />
-      {saved && <Alert severity="success" sx={{ mb: 2 }}>Kaydedildi.</Alert>}
+      {saved && <Alert severity="success" sx={{ mb: 2 }}>{translate('Kaydedildi.')}</Alert>}
       {!disabled && (
         <Button type="submit" variant="contained" disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       )}
     </Box>
@@ -838,19 +837,19 @@ function HolidaysSection({ view }: { view: TimesheetSettingsView }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     setInfo(null);
-    add.mutate({ businessId: view.businessId, from, ...(to ? { to } : {}), name: name.trim() }, { onSuccess: (r) => { setInfo(`${r.added} gün eklendi.`); setFrom(''); setTo(''); setName(''); } });
+    add.mutate({ businessId: view.businessId, from, ...(to ? { to } : {}), name: name.trim() }, { onSuccess: (r) => { setInfo(translate('{added} gün eklendi.', { added: r.added })); setFrom(''); setTo(''); setName(''); } });
   }
 
   return (
     <Box>
       <Typography variant="subtitle2" gutterBottom>
-        Resmi tatiller
+        {translate('Resmi tatiller')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Bu günlerde çalışma ayrı sayılır. Dini bayramların tarihi her yıl değiştiği için onları kendiniz ekleyin.
+        {translate('Bu günlerde çalışma ayrı sayılır. Dini bayramların tarihi her yıl değiştiği için onları kendiniz ekleyin.')}
       </Typography>
       {upcoming.length === 0 ? (
-        <Typography variant="body2" sx={{ mb: 1 }}>Tanımlı tatil yok.</Typography>
+        <Typography variant="body2" sx={{ mb: 1 }}>{translate('Tanımlı tatil yok.')}</Typography>
       ) : (
         <List dense sx={{ maxHeight: 220, overflow: 'auto', mb: 1 }}>
           {upcoming.map((h) => (
@@ -858,7 +857,7 @@ function HolidaysSection({ view }: { view: TimesheetSettingsView }) {
               key={h.id}
               secondaryAction={
                 view.canEdit && (
-                  <IconButton edge="end" aria-label={`${h.name} sil`} onClick={() => remove.mutate(h.id)} disabled={remove.isPending}>
+                  <IconButton edge="end" aria-label={translate('{name} sil', { name: h.name })} onClick={() => remove.mutate(h.id)} disabled={remove.isPending}>
                     <DeleteIcon />
                   </IconButton>
                 )
@@ -874,23 +873,23 @@ function HolidaysSection({ view }: { view: TimesheetSettingsView }) {
       {view.canEdit && (
         <Stack spacing={2}>
           <Stack component="form" onSubmit={submit} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-            <TextField type="date" label="Gün" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required size="small" />
-            <TextField type="date" label="Bitiş (isteğe bağlı)" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} size="small" />
-            <TextField label="Adı" value={name} onChange={(e) => setName(e.target.value)} required size="small" slotProps={{ htmlInput: { maxLength: 80 } }} />
+            <TextField type="date" label={translate('Gün')} value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required size="small" />
+            <TextField type="date" label={translate('Bitiş (isteğe bağlı)')} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} size="small" />
+            <TextField label={translate('Adı')} value={name} onChange={(e) => setName(e.target.value)} required size="small" slotProps={{ htmlInput: { maxLength: 80 } }} />
             <Button type="submit" disabled={add.isPending || !from || !name.trim()}>
-              Ekle
+              {translate('Ekle')}
             </Button>
           </Stack>
           <Stack direction="row" spacing={1} alignItems="center">
-            <TextField label="Yıl" value={year} onChange={(e) => setYear(e.target.value)} size="small" sx={{ width: 100 }} />
+            <TextField label={translate('Yıl')} value={year} onChange={(e) => setYear(e.target.value)} size="small" sx={{ width: 100 }} />
             <Button
               disabled={turkey.isPending || !/^\d{4}$/.test(year)}
               onClick={() => {
                 setInfo(null);
-                turkey.mutate({ businessId: view.businessId, year: Number(year) }, { onSuccess: (r) => setInfo(`${r.added} gün eklendi${r.skipped ? `, ${r.skipped} gün zaten vardı` : ''}.`) });
+                turkey.mutate({ businessId: view.businessId, year: Number(year) }, { onSuccess: (r) => setInfo((r.skipped ? translate('{added} gün eklendi, {var} gün zaten vardı.', { added: r.added, var: r.skipped }) : translate('{added} gün eklendi.', { added: r.added }))) });
               }}
             >
-              Türkiye'nin sabit resmi tatillerini ekle
+              {translate('Türkiye\'nin sabit resmi tatillerini ekle')}
             </Button>
           </Stack>
         </Stack>
@@ -901,14 +900,14 @@ function HolidaysSection({ view }: { view: TimesheetSettingsView }) {
 
 function RestDaysSection({ businessId, rows, businessRestDay }: { businessId: string; rows: TimesheetRow[]; businessRestDay: number | null }) {
   const set = useAccountMutation((a, body: object) => a.put('/timesheet/rest-days', body), ['timesheet', 'timesheet-settings']);
-  const businessLabel = `İşletme ayarı (${businessRestDay ? WEEKDAY_LONG[businessRestDay] : 'yok'})`;
+  const businessLabel = translate('İşletme ayarı ({gun})', { gun: businessRestDay ? translate(WEEKDAY_LONG[businessRestDay]) : translate('yok') });
   return (
     <Box>
       <Typography variant="subtitle2" gutterBottom>
-        Kişiye özel hafta tatili
+        {translate('Kişiye özel hafta tatili')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Hafta tatili işletmeninkinden farklı olan kişiler için seçin.
+        {translate('Hafta tatili işletmeninkinden farklı olan kişiler için seçin.')}
       </Typography>
       <ErrorAlert error={set.error} />
       <Stack spacing={1}>
@@ -923,10 +922,10 @@ function RestDaysSection({ businessId, rows, businessRestDay }: { businessId: st
             onChange={(e) => set.mutate({ businessId, membershipId: r.membershipId, restDay: e.target.value === 'business' ? null : Number(e.target.value) })}
           >
             <MenuItem value="business">{businessLabel}</MenuItem>
-            <MenuItem value="0">Yok</MenuItem>
+            <MenuItem value="0">{translate('Yok')}</MenuItem>
             {[1, 2, 3, 4, 5, 6, 7].map((d) => (
               <MenuItem key={d} value={String(d)}>
-                {WEEKDAY_LONG[d]}
+                {translate(WEEKDAY_LONG[d])}
               </MenuItem>
             ))}
           </TextField>
