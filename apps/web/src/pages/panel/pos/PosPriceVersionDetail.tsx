@@ -1,6 +1,6 @@
 /**
  * Fiyat versiyonu detayı: kalemler (arama, kapsam sekmeleri), taslağa kalem
- * ekleme/düzenleme/silme, yayın penceresi (hemen ya da ileri tarih, etki
+ * ekleme/düzenleme/silme (ürün, şube ya da şubenin kanal fiyatı), yayın penceresi (hemen ya da ileri tarih, etki
  * analizi ve uyarılar), zamanlamayı kaldırma, taslağı atma.
  */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -45,9 +45,13 @@ import { localToIso, nextHourLocal } from '../../../lib/posCatalog';
 import { usePosMenu } from '../../../lib/posPanel';
 import {
   changePct,
+  channelLabel,
   filterLines,
+  lineInputProblem,
+  lineScopeText,
   type LineScope,
   pctText,
+  PRICE_CHANNELS,
   PRICE_VERSIONS_INVALIDATE,
   PRICE_VERSIONS_PATH,
   type PriceVersionDetail,
@@ -79,7 +83,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
   const draft = v.status === 'DRAFT';
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<LineScope>('all');
-  const [editing, setEditing] = useState<{ itemId: string; branchId: string | null; price: number } | null>(null);
+  const [editing, setEditing] = useState<LineDraft | null>(null);
   const [publish, setPublish] = useState(false);
   const [confirm, setConfirm] = useState<'discard' | 'unschedule' | null>(null);
   const [removing, setRemoving] = useState<PriceVersionLine | null>(null);
@@ -136,7 +140,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
           Fiyat versiyonu ayarı kapalı: yeni fiyatlar bu taslağa kendiliğinden düşmez. Buradan kalem ekleyip yayınlayabilirsiniz.
         </Alert>
       )}
-      {draft && <LineForm key={editing ? `${editing.itemId}:${editing.branchId}` : 'new'} detail={data} initial={editing} onDone={() => setEditing(null)} />}
+      {draft && <LineForm key={editing ? `${editing.itemId}:${editing.branchId}:${editing.channel ?? ''}` : 'new'} detail={data} initial={editing} onDone={() => setEditing(null)} />}
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1 }} alignItems={{ sm: 'center' }}>
         <TextField size="small" label="Kalem ara" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ürün, kod, kategori, şube" sx={{ minWidth: { sm: 260 } }} />
@@ -145,6 +149,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
         <Tabs value={scope} onChange={(_, s: LineScope) => setScope(s)} variant="scrollable" allowScrollButtonsMobile aria-label="Kapsam" sx={{ mb: 1 }}>
           <Tab value="all" label={`Tümü (${data.items.length})`} />
           <Tab value="base" label={`Merkez fiyatı (${data.items.filter((l) => !l.branchId).length})`} />
+          {data.items.some((l) => l.channel) && <Tab value="channel" label={`Kanal fiyatları (${data.items.filter((l) => l.channel).length})`} />}
           {scopes.map((b) => (
             <Tab key={b.id} value={b.id} label={`${b.name} (${data.items.filter((l) => l.branchId === b.id).length})`} />
           ))}
@@ -170,7 +175,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
                       {fmtMoney(shownOld(l, v.status))} → <b>{fmtMoney(l.newPrice)}</b> <Pct l={l} status={v.status} />
                     </Typography>
                   </Box>
-                  {draft && <LineActions l={l} onEdit={() => setEditing({ itemId: l.itemId, branchId: l.branchId, price: l.newPrice })} onRemove={() => setRemoving(l)} />}
+                  {draft && <LineActions l={l} onEdit={() => setEditing({ itemId: l.itemId, branchId: l.branchId, channel: l.channel ?? null, price: l.newPrice })} onRemove={() => setRemoving(l)} />}
                 </Stack>
               ))}
             </Stack>
@@ -213,7 +218,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
                     </TableCell>
                     {draft && (
                       <TableCell align="right">
-                        <LineActions l={l} onEdit={() => setEditing({ itemId: l.itemId, branchId: l.branchId, price: l.newPrice })} onRemove={() => setRemoving(l)} />
+                        <LineActions l={l} onEdit={() => setEditing({ itemId: l.itemId, branchId: l.branchId, channel: l.channel ?? null, price: l.newPrice })} onRemove={() => setRemoving(l)} />
                       </TableCell>
                     )}
                   </TableRow>
@@ -276,7 +281,9 @@ function subtitle(d: PriceVersionDetail): string {
   return 'Taslak: kalemler yayınlanana kadar fiyatları değiştirmez.';
 }
 
-const scopeText = (l: PriceVersionLine) => (l.branchId ? `${l.branchName ?? 'Şube'}${l.inherited ? ' (şu an merkez fiyatı)' : ''}` : 'Merkez fiyatı');
+const scopeText = (l: PriceVersionLine) => `${lineScopeText(l)}${l.inherited ? (l.channel ? ' (şu an şube fiyatı)' : ' (şu an merkez fiyatı)') : ''}`;
+
+type LineDraft = { itemId: string; branchId: string | null; channel: string | null; price: number };
 /** Taslakta şu anki fiyat; yayınlanmış/zamanlanmışta yayın anındaki fiyat. */
 const shownOld = (l: PriceVersionLine, status: string) => (status === 'DRAFT' ? l.currentPrice : l.oldPrice);
 
@@ -305,28 +312,36 @@ function LineActions({ l, onEdit, onRemove }: { l: PriceVersionLine; onEdit(): v
 }
 
 /** Taslağa kalem ekleme ya da kalemin yeni fiyatını değiştirme. */
-function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; initial: { itemId: string; branchId: string | null; price: number } | null; onDone(): void }) {
+function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; initial: LineDraft | null; onDone(): void }) {
   const menu = usePosMenu(detail.version.businessId);
   const items = useMemo(() => (menu.data?.items ?? []).filter((i) => !i.archived).sort((a, b) => a.name.localeCompare(b.name, 'tr')), [menu.data]);
   const [itemId, setItemId] = useState<string | null>(initial?.itemId ?? null);
   const [branchId, setBranchId] = useState<string>(initial?.branchId ?? '');
+  // menu2: boş = ürün/şube fiyatı; dolu = şubenin o satış kanalındaki fiyatı (ör. paket servis).
+  const [channel, setChannel] = useState<string>(initial?.channel ?? '');
   const [price, setPrice] = useState(initial ? tlInput(initial.price) : '');
   const [problem, setProblem] = useState<string | null>(null);
   const save = useAccountMutation(
-    (api, body: { itemId: string; branchId: string | null; price: number }) => api.put<{ removed: boolean }>(`/pos/price-versions/${detail.version.id}/items`, body),
+    (api, body: { itemId: string; branchId: string | null; channel: string | null; price: number }) => api.put<{ removed: boolean }>(`/pos/price-versions/${detail.version.id}/items`, body),
     PRICE_VERSIONS_INVALIDATE,
   );
   const item = items.find((i) => i.id === itemId);
-  const current = item ? (branchId ? (item.branchPrices.find((p) => p.branchId === branchId)?.price ?? item.price) : item.price) : null;
+  const branchPrice = item ? (branchId ? (item.branchPrices.find((p) => p.branchId === branchId)?.price ?? item.price) : item.price) : null;
+  const deliveryPrice = item && branchId && channel === 'DELIVERY' ? (item.deliveryPrices?.find((p) => p.branchId === branchId)?.price ?? null) : null;
+  const current = deliveryPrice ?? branchPrice;
+  const hint =
+    current === null ? ' ' : channel && branchId ? (deliveryPrice !== null ? `Şu an ${fmtMoney(current)} (kanal fiyatı)` : `Kanal fiyatı yok; şu an şube fiyatı ${fmtMoney(current)}`) : `Şu an ${fmtMoney(current)}`;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const k = kurusOf(price);
     if (!itemId) return setProblem('Ürün seçin.');
     if (k === null) return setProblem('Geçerli bir fiyat girin. Örnek: 45,50');
+    const p = lineInputProblem({ branchId: branchId || null, channel: channel || null, price: k });
+    if (p) return setProblem(p);
     setProblem(null);
     save.mutate(
-      { itemId, branchId: branchId || null, price: k },
+      { itemId, branchId: branchId || null, channel: channel || null, price: k },
       {
         onSuccess: (r) => {
           setProblem(r.removed ? 'Yeni fiyat şu anki fiyatla aynı olduğu için kalem kaldırıldı.' : null);
@@ -357,7 +372,18 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
           sx={{ flex: 2, minWidth: 0 }}
           renderInput={(p) => <TextField {...p} size="small" label="Ürün" />}
         />
-        <TextField select size="small" label="Kapsam" value={branchId} disabled={!!initial} onChange={(e) => setBranchId(e.target.value)} sx={{ flex: 1, minWidth: 0 }}>
+        <TextField
+          select
+          size="small"
+          label="Kapsam"
+          value={branchId}
+          disabled={!!initial}
+          onChange={(e) => {
+            setBranchId(e.target.value);
+            if (!e.target.value) setChannel('');
+          }}
+          sx={{ flex: 1, minWidth: 0 }}
+        >
           <MenuItem value="">Merkez fiyatı (bütün şubeler)</MenuItem>
           {detail.branches.map((b) => (
             <MenuItem key={b.id} value={b.id}>
@@ -366,11 +392,28 @@ function LineForm({ detail, initial, onDone }: { detail: PriceVersionDetail; ini
           ))}
         </TextField>
         <TextField
+          select
+          size="small"
+          label="Fiyat türü"
+          value={channel}
+          disabled={!!initial || !branchId}
+          onChange={(e) => setChannel(e.target.value)}
+          helperText={!branchId ? 'Kanal fiyatı için şube seçin' : ' '}
+          sx={{ flex: 1, minWidth: 0 }}
+        >
+          <MenuItem value="">Ürün fiyatı</MenuItem>
+          {PRICE_CHANNELS.map((c) => (
+            <MenuItem key={c} value={c}>
+              Kanal: {channelLabel(c)}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
           size="small"
           label="Yeni fiyat (₺)"
           value={price}
           onChange={(e) => setPrice(e.target.value)}
-          helperText={current !== null ? `Şu an ${fmtMoney(current)}` : ' '}
+          helperText={hint}
           slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           sx={{ flex: 1, minWidth: 0 }}
         />

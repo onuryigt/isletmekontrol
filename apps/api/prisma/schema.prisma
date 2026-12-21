@@ -7425,6 +7425,13 @@ model PosMenuCategory {
   archivedAt        DateTime? @map("archived_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
+  // ---- menu2 ----
+  /// false: QR menüde (misafir telefonu) bu kategori ve alt kategorileri görünmez.
+  showOnQr          Boolean   @default(true) @map("show_on_qr")
+  /// false: kioskta bu kategori ve alt kategorileri görünmez.
+  showOnKiosk       Boolean   @default(true) @map("show_on_kiosk")
+  /// Varsayılan servis sırası (marş 1–9); ürün kendi değerini vermezse bu geçer.
+  courseNo          Int?      @map("course_no")
 
   account         Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business        Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -7488,6 +7495,21 @@ model PosMenuItem {
   updatedByName       String?   @map("updated_by_name")
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
+  // ---- menu2 ----
+  /// Varsayılan servis sırası (marş 1–9); boşsa kategorininki (üst kategoriler dahil) geçer.
+  courseNo            Int?      @map("course_no")
+  /// Satış ekranında "Favoriler" sekmesinde gösterilir.
+  favorite            Boolean   @default(false)
+  /// Katalog açıklaması (QR/kiosk menüde şube ayarı boşsa bu gösterilir).
+  description         String?
+  /// Açıklamanın diğer dillerdeki karşılığı.
+  descriptionI18n     Json?     @map("description_i18n")
+  /// Alerjen kodları (AB 14 alerjen listesi, bkz. pos/allergens.ts).
+  allergens           String[]  @default([])
+  /// Porsiyon kalorisi (kcal).
+  calories            Int?
+  /// Kioskta gösterilecek ayrı görsel; boşsa ürün görseli.
+  kioskImageKey       String?   @map("kiosk_image_key")
 
   account         Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business        Business                 @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -7568,6 +7590,8 @@ model PosMenuPriceSchedule {
   appliedAt     DateTime? @map("applied_at")
   cancelledAt   DateTime? @map("cancelled_at")
   createdAt     DateTime  @default(now()) @map("created_at")
+  /// menu2: doluysa ileri tarihli kanal fiyatı (pos_channel_prices'a yazılır); şube zorunlu.
+  channel       String?
 
   account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -7643,6 +7667,8 @@ model PosPriceVersionItem {
   scheduleId String?  @map("schedule_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
+  /// menu2: doluysa kalem kanal fiyatıdır (ör. paket servis); şube zorunlu.
+  channel    String?
 
   @@index([accountId])
   @@index([versionId])
@@ -8331,6 +8357,8 @@ model PosOptionGroup {
   updatedByName String?   @map("updated_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
+  /// menu2: doluysa seçenekler bu satış kategorisinin ürünlerinden doldurulur (FK yalnız göçte).
+  sourceCategoryId String?   @map("source_category_id") @db.Uuid
 
   account  Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business                 @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -8365,6 +8393,8 @@ model PosOption {
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
+  /// menu2: kategoriden doldurulan seçeneğin kaynak ürünü (FK yalnız göçte).
+  sourceItemId String?   @map("source_item_id") @db.Uuid
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)

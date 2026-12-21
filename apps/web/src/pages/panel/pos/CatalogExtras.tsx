@@ -31,7 +31,9 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { useDs } from '../../../design/ds';
 import { financeQs, kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
-import type { MenuAdmin, PriceChange, ScheduledPrice } from '../../../lib/pos';
+import type { MenuAdmin, MenuCategory, PriceChange, ScheduledPrice } from '../../../lib/pos';
+import { ALLERGENS, allergenName } from '../../../lib/allergens';
+import { categoryPath, inheritedCourseNo } from '../../../lib/menuTree';
 import { fitWithin, IMAGE_TYPES, LANG_LABEL, LANGS, type Lang, localToIso, MAX_IMAGE_BYTES, nextHourLocal } from '../../../lib/posCatalog';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
@@ -78,6 +80,7 @@ export function ItemImageField({
   endpoint,
   label = 'Görsel',
   noun = 'Ürün',
+  resultKey = 'imageUrl',
 }: {
   itemId: string | null;
   imageUrl: string | null;
@@ -86,6 +89,8 @@ export function ItemImageField({
   endpoint?: string;
   label?: string;
   noun?: string;
+  /** menu2: yanıttaki görsel alanı (kiosk görselinde `kioskImageUrl`). */
+  resultKey?: 'imageUrl' | 'kioskImageUrl';
 }) {
   const path = endpoint ?? `/pos/menu/items/${itemId}/image`;
   const ds = useDs();
@@ -99,7 +104,7 @@ export function ItemImageField({
     const form = new FormData();
     const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
     form.append('file', blob, `urun.${ext}`);
-    return api.upload<{ imageUrl: string | null }>(path, form);
+    return api.upload<Partial<Record<'imageUrl' | 'kioskImageUrl', string | null>>>(path, form);
   }, POS_MENU_INVALIDATE);
   const remove = useAccountMutation((api) => api.delete<{ imageUrl: null }>(path), POS_MENU_INVALIDATE);
   const previewUrl = useMemo(() => (pending && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(pending) : null), [pending]);
@@ -115,7 +120,7 @@ export function ItemImageField({
     setBusy(false);
     if (blob.size > MAX_IMAGE_BYTES) return setProblem(`Görsel ${sizeText(blob.size)}; en çok 2 MB olabilir. Daha küçük bir görsel seçin.`);
     if (itemId) {
-      upload.mutate(blob, { onSuccess: (r) => setCurrent(r.imageUrl) });
+      upload.mutate(blob, { onSuccess: (r) => setCurrent(r[resultKey] ?? null) });
     } else {
       setPending(blob);
       onPending?.(blob);
@@ -160,7 +165,7 @@ export function ItemImageField({
         type="file"
         accept={IMAGE_TYPES.join(',')}
         hidden
-        aria-label="Görsel dosyası"
+        aria-label={resultKey === 'kioskImageUrl' ? `${label} dosyası` : 'Görsel dosyası'}
         onChange={(e) => {
           void pick(e.target.files?.[0]);
           e.target.value = '';
@@ -315,6 +320,8 @@ export function I18nFields({
   label,
   maxLength = 120,
   compact,
+  summary = 'Diğer diller',
+  fieldNoun = 'ad',
 }: {
   value: Partial<Record<Lang, string>>;
   onChange(v: Partial<Record<Lang, string>>): void;
@@ -323,6 +330,9 @@ export function I18nFields({
   maxLength?: number;
   /** Satır içinde (seçenek satırı): ince başlık, açıklamasız. */
   compact?: boolean;
+  /** menu2: başlık metni ve alan adı (açıklamada "Açıklama (diğer diller)" / "açıklama"). */
+  summary?: string;
+  fieldNoun?: string;
 }) {
   const filled = LANGS.filter((l) => (value[l] ?? '').trim()).length;
   const count = filled ? ` (${filled})` : '';
@@ -335,7 +345,7 @@ export function I18nFields({
         aria-label={label ? `${label}: diğer diller${count}` : undefined}
         sx={{ minHeight: compact ? 40 : 48, '& .MuiAccordionSummary-content': compact ? { my: 0.5 } : {} }}
       >
-        <Typography variant={compact ? 'body2' : 'body1'}>Diğer diller{count}</Typography>
+        <Typography variant={compact ? 'body2' : 'body1'}>{summary}{count}</Typography>
       </AccordionSummary>
       <AccordionDetails id={`${idPrefix}-langs`}>
         {!compact && (
@@ -345,7 +355,7 @@ export function I18nFields({
         )}
         <Stack spacing={1.5}>
           {LANGS.map((l) => (
-            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ad`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} slotProps={{ htmlInput: { maxLength, lang: l } }} />
+            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l } }} />
           ))}
         </Stack>
       </AccordionDetails>
@@ -502,3 +512,103 @@ export function PriceHistory({ itemId }: { itemId: string }) {
   );
 }
 
+// ---- menu2: servis sırası, alerjen, görünürlük ----
+
+/** Varsayılan servis sırası (marş) seçimi: boş ya da 1–9. */
+export function CourseField({
+  value,
+  onChange,
+  inherited,
+  inheritedFrom,
+  noun = 'ürün',
+}: {
+  value: number | null;
+  onChange(v: number | null): void;
+  /** Boş bırakılırsa geçerli olacak sıra (kategoriden/üst kategoriden). */
+  inherited: number | null;
+  /** Mirasın geldiği kategori yolu. */
+  inheritedFrom?: string | null;
+  noun?: string;
+}) {
+  const id = useId();
+  const help =
+    value != null
+      ? `Bu ${noun} adisyonda ${value}. serviste (marş) mutfağa gider.`
+      : inherited != null
+        ? `Boş: ${inheritedFrom ? `"${inheritedFrom}" kategorisinden` : 'kategoriden'} ${inherited}. servis geçerli (üst kategoriler dahil).`
+        : 'Boş: servis sırası yok; kategoride ya da üst kategoride seçilirse o geçer.';
+  return (
+    <TextField
+      select
+      label="Varsayılan servis sırası (marş)"
+      value={value == null ? '' : String(value)}
+      onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+      helperText={help}
+      slotProps={{ formHelperText: { id: `${id}-help` }, select: { inputProps: { 'aria-describedby': `${id}-help` } } }}
+    >
+      <MenuItem value="">{inherited != null ? `Boş (miras: ${inherited}. servis)` : 'Boş'}</MenuItem>
+      {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+        <MenuItem key={n} value={String(n)}>
+          {n}. servis
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** Ürünün kategorisinden (üst kategoriler dahil) miras alacağı servis sırası ve kaynağı. */
+export function courseInheritance(categories: Pick<MenuCategory, 'id' | 'parentId' | 'name' | 'courseNo'>[], categoryId: string | null | undefined) {
+  const value = inheritedCourseNo(categories, categoryId);
+  if (value == null || !categoryId) return { value: null, from: null };
+  let cur = categories.find((c) => c.id === categoryId);
+  const seen = new Set<string>();
+  while (cur && cur.courseNo == null && cur.parentId && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    cur = categories.find((c) => c.id === cur!.parentId);
+  }
+  return { value, from: cur ? categoryPath(categories, cur.id) : null };
+}
+
+/** AB 14 alerjen çoklu seçimi (onay kutuları; dar ekranda tek sütun). */
+export function AllergenField({ value, onChange }: { value: string[]; onChange(v: string[]): void }) {
+  const id = useId();
+  const set = new Set(value);
+  const toggle = (code: string) => onChange(ALLERGENS.map((a) => a.code).filter((c) => (c === code ? !set.has(c) : set.has(c))));
+  return (
+    <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }} aria-describedby={`${id}-hint`}>
+      <Typography component="legend" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.5 }}>
+        Alerjenler {value.length ? `(${value.length})` : ''}
+      </Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 1 }}>
+        {ALLERGENS.map((a) => (
+          <Box component="label" key={a.code} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 40, cursor: 'pointer', fontSize: 14 }}>
+            <input type="checkbox" checked={set.has(a.code)} onChange={() => toggle(a.code)} style={{ width: 18, height: 18 }} />
+            {a.name}
+          </Box>
+        ))}
+      </Box>
+      <Typography id={`${id}-hint`} variant="caption" color="text.secondary">
+        AB'nin 14 alerjen listesi; QR menüde ve kioskta ürünün yanında gösterilir.
+      </Typography>
+    </Box>
+  );
+}
+
+/** Alerjen kodlarını Türkçe adlarla yazar ("Süt (laktoz dahil), Yumurta"). */
+export const allergenText = (codes: readonly string[] | undefined) => (codes ?? []).map(allergenName).join(', ');
+
+/** Kategori satırında QR/kiosk görünürlük rozetleri (yalnız gizliyse görünür). */
+export function VisibilityBadges({ category }: { category: Pick<MenuCategory, 'showOnQr' | 'showOnKiosk'> }) {
+  const ds = useDs();
+  const tags = [category.showOnQr === false ? 'QR gizli' : null, category.showOnKiosk === false ? 'Kiosk gizli' : null].filter(Boolean) as string[];
+  if (!tags.length) return null;
+  return (
+    <Stack direction="row" spacing={0.5} aria-hidden sx={{ flex: 'none' }}>
+      {tags.map((t) => (
+        <Box key={t} component="span" sx={{ fontSize: 11, px: 0.75, py: 0.25, borderRadius: 1, bgcolor: ds.surface2, color: ds.ink2, border: `1px solid ${ds.line2}`, whiteSpace: 'nowrap' }}>
+          {t}
+        </Box>
+      ))}
+    </Stack>
+  );
+}

@@ -167,3 +167,8 @@ import { ComplaintClock } from './complaints/complaint-clock';
 // qr2: özel menü adresi, menü görünümleri ve basılı menü PDF'i.
 import { QrMenuAdminController } from './qr/menu-admin.controller';
 (POS_CONTROLLERS as unknown[]).push(QrMenuAdminController);
+// menu2 (M46): kataloğu temizleme (deneme verisi): önizleme ve uygulama.
+import { PosCatalogResetController } from './catalog-reset.controller';
+import { PosCatalogResetService } from './catalog-reset.service';
+(POS_CONTROLLERS as unknown[]).push(PosCatalogResetController);
+(POS_PROVIDERS as unknown[]).push(PosCatalogResetService);

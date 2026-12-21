@@ -147,6 +147,11 @@ export class PosReceiptsService {
     const single = new Set(
       setIds.length ? (await tx.posMenuItem.findMany({ where: { id: { in: setIds }, printAsSingleLine: true }, select: { id: true } })).map((m) => m.id) : [],
     );
+    // M26: konaklama kalemi fişte gece birimiyle.
+    const itemIds = [...new Set(tops.filter((l) => l.menuItemId).map((l) => l.menuItemId!))];
+    const nights = new Set(
+      itemIds.length ? (await tx.posMenuItem.findMany({ where: { id: { in: itemIds }, saleUnit: 'LODGING' }, select: { id: true } })).map((m) => m.id) : [],
+    );
 
     // KDV tablosu: oran başına net ve KDV; servis ücreti oranlara net ağırlığıyla paylaştırılır.
     const byRate = new Map<number, { gross: number; tax: number }>();
@@ -217,6 +222,7 @@ export class PosReceiptsService {
           treat: l.treat,
           discount: top ? top.lineDiscount + (top.treat ? 0 : Math.min(top.promo, gross)) : 0,
           ...(l.menuItemId && single.has(l.menuItemId) ? { printAsSingleLine: true } : {}),
+          ...(l.menuItemId && nights.has(l.menuItemId) ? { unit: 'gece' } : {}),
         };
       }),
       subtotal: pricing.subtotal,

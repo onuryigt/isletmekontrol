@@ -19,13 +19,15 @@ import { Navigate, Link as RouterLink, useNavigate, useParams } from 'react-rout
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
-import type { MenuAdmin, OptionGroupAdmin, OptionRecipes, SetSlotAdmin } from '../../../lib/pos';
+import type { MenuAdmin, OptionGroupAdmin, OptionRecipes, OptionSourceSync, SetSlotAdmin } from '../../../lib/pos';
 import {
   optionGroupPath,
   optionSalesReportPath,
   POS_RECIPES_INVALIDATE,
   setComponentsReportPath,
   setSlotPath,
+  sourceBadgeLabel,
+  syncSummary,
   useOptionOwner,
   useOptionRecipes,
 } from '../../../lib/posOptionPages';
@@ -105,6 +107,8 @@ export function PosOptionGroupPage() {
   const [notice, setNotice] = useState('');
   const archive = useAccountMutation((api, archived: boolean) => api.patch(`/pos/option-groups/${id}`, { archived }), POS_GROUPS_INVALIDATE);
   const pause = usePauseGroup();
+  // menu2 "Şimdi eşitle": kategoriden doldurulan grubu hemen eşitler.
+  const syncSource = useAccountMutation((api) => api.post<OptionSourceSync>(`/pos/option-groups/${id}/sync-source`, {}), POS_GROUPS_INVALIDATE);
   const back = POS_PATHS.options;
 
   if (owner.isPending || (businessId && (groupsQ.isPending || menu.isPending))) return <Loading />;
@@ -146,6 +150,11 @@ export function PosOptionGroupPage() {
                 Düzenle
               </Button>
             )}
+            {!group.archived && group.sourceCategoryId && (
+              <Button variant="outlined" disabled={syncSource.isPending} onClick={() => syncSource.mutate(undefined, { onSuccess: (r) => setNotice(`Kategoriyle eşitlendi. ${syncSummary(r)}`) })} sx={touchSx}>
+                {syncSource.isPending ? 'Eşitleniyor…' : 'Şimdi eşitle'}
+              </Button>
+            )}
             {!group.archived &&
               (group.paused ? (
                 <Button variant="outlined" disabled={pause.isPending} onClick={() => doPause(false)} sx={touchSx}>
@@ -171,7 +180,7 @@ export function PosOptionGroupPage() {
           </Stack>
         }
       />
-      <ErrorAlert error={archive.error ?? pause.error} />
+      <ErrorAlert error={archive.error ?? pause.error ?? syncSource.error} />
       {notice && (
         <Alert severity="success" role="status" onClose={() => setNotice('')} sx={{ mb: 2 }}>
           {notice}
@@ -198,6 +207,11 @@ export function PosOptionGroupPage() {
             </Fact>
             <Fact label="Seçim">{selectionText(group)}</Fact>
             <Fact label="Seçenek">{group.options.length}</Fact>
+            {group.sourceCategoryId && (
+              <Fact label="Kaynak">
+                <StatusBadge status="info" label={sourceBadgeLabel(menu.data.categories, group.sourceCategoryId)} />
+              </Fact>
+            )}
             <Fact label="Kullanan ürün">{group.items.length}</Fact>
             {group.updatedByName && <Fact label="Son değiştiren">{group.updatedByName}</Fact>}
           </Stack>
@@ -307,6 +321,7 @@ function OptionsWithRecipes({ group, businessId }: { group: OptionGroupAdmin; bu
                     <Stack direction="row" spacing={0.75} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
                       <StatusBadge status="ontrack" label={o.priceDelta ? deltaText(o.priceDelta) : 'Ek fiyat yok'} />
                       {o.isDefault && <StatusBadge status="info" label="Varsayılan" />}
+                      {o.sourceItemId && <StatusBadge status="locked" label="Kategoriden" />}
                       {!o.active && <StatusBadge status="critical" label="Tükendi / kapalı" />}
                       {o.stock?.cost != null && <StatusBadge status="ontrack" label={`Maliyet ${fmtMoney(o.stock.cost)}`} />}
                     </Stack>

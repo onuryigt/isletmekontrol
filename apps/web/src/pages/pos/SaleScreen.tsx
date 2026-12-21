@@ -49,7 +49,7 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
-import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, filterItems, matchesBarcode } from './CatalogPane';
+import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useIdleHold, useSalePackage } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -153,6 +153,8 @@ export function SaleScreen({
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
   const colors = nav.colors;
+  // M33: favori ürün varsa "Favoriler" sekmesi.
+  const hasFavorites = useMemo(() => items.some((i) => i.favorite), [items]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
   const groupMap = useMemo(() => new Map(localizeGroups(pkg?.optionGroups ?? [], language).map((g) => [g.id, g])), [pkg, language]);
@@ -258,7 +260,9 @@ export function SaleScreen({
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
 
-  const [category, setCategory] = useState<string>(ALL);
+  const [categoryState, setCategory] = useState<string>(ALL);
+  // Favoriler boşalınca sekme kalkar; seçim "Tümü"ne döner.
+  const category = categoryState === FAVORITES && !hasFavorites ? ALL : categoryState;
   const [sub, setSub] = useState<string | null>(null);
   // Toplu kalem: yazılmakta olan sayı ve onaylanmış çarpan (sonraki ürüne uygulanır).
   const [multDraft, setMultDraftState] = useState('');
@@ -339,9 +343,9 @@ export function SaleScreen({
 
   const visible = useMemo(() => {
     const direct = filterItems(items, category, query, { sub, hidden: nav.hidden });
-    if (direct.length || sub || query.trim()) return direct;
-    // A category serving only as a folder should open its visible products immediately.
-    const children = new Set(nav.children.get(category)?.map(c => c.id));
+    if (direct.length || query.trim() || category === ALL || category === FAVORITES) return direct;
+    // A category serving only as a folder should open its visible products immediately (every depth, M11).
+    const children = new Set(navDescendants(nav, sub ?? category));
     return children.size ? items.filter(i => i.categoryId && children.has(i.categoryId)) : direct;
   }, [items, category, query, sub, nav]);
   const inTicket = useMemo(() => {
@@ -1426,6 +1430,7 @@ export function SaleScreen({
       >
         <CategoryRail
           categories={nav.roots}
+          favorites={hasFavorites}
           colors={colors}
           value={query ? ALL : category}
           onChange={(id) => {

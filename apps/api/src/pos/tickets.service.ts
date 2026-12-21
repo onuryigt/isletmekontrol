@@ -73,6 +73,7 @@ import { recordPriceChanges } from './sales-bridge';
 import { captureKitchenDrafts } from './kitchen/kitchen-hook';
 import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
 import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
+import { defaultCourse } from './kitchen/default-course';
 import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
@@ -1240,8 +1241,11 @@ export class PosTicketsService {
       await this.setLineQuantity(tx, same, live, q);
       return { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
     } else {
+      // M23: marş sistemi açık masada ürünün (yoksa kategori zincirinin) servis sırası varsayılan marştır.
+      const course = await defaultCourse(tx, { businessId: ctx.businessId, tableId: t.tableId }, item);
       const line = await tx.posTicketLine.create({
         data: {
+          ...(course ? { course } : {}),
           accountId: ctx.accountId,
           ticketId: t.id,
           menuItemId: item.id,

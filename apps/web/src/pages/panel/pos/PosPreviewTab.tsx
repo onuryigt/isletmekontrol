@@ -22,6 +22,8 @@ import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, SaleCategory, SaleItem } from '../../../lib/pos';
 import { readCatalogPref, useCatalogPrefKey, writeCatalogPref } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
+import { parentChoices } from '../../../lib/posCatalog';
+import { ancestors, categoryPath } from '../../../lib/menuTree';
 import { useAccountMutation } from '../../../lib/queries';
 import { ErrorAlert } from '../../../components/common';
 import { RowMenu, useArchiveUndo } from './CatalogD1b';
@@ -158,16 +160,25 @@ export function PosPreviewTab({
               {names.get(sub ?? category) ?? 'Kategori'}: düzenle ya da taşı
             </Button>
           )}
-          {selected && !menu.categories.some(c => c.parentId === selected.id && !c.archived) && (
-            <TextField select size="small" label="Kategoriyi taşı" value={selected.parentId ?? ''} disabled={move.isPending} sx={{ minWidth: 170 }}
+          {selected && (
+            // menu2: derin ağaç — tam yol, kendi alt ağacı seçenekte yok, 5 seviyeyi aşacaklar kapalı.
+            <TextField select size="small" label="Kategoriyi taşı" value={selected.parentId ?? ''} disabled={move.isPending} sx={{ minWidth: 170, maxWidth: '100%' }}
               slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               onChange={e => {
                 const parentId = e.target.value || null;
-                move.mutate({ id: selected.id, parentId }, { onSuccess: () => { setCategory(parentId ?? selected.id); setSub(parentId ? selected.id : null); } });
+                const root = parentId ? (ancestors(menu.categories, parentId)[0]?.id ?? parentId) : selected.id;
+                move.mutate({ id: selected.id, parentId }, { onSuccess: () => { setCategory(root); setSub(parentId ? selected.id : null); } });
               }}>
               <MenuItem value="">Ana düzey</MenuItem>
-              {menu.categories.filter(c => !c.archived && !c.parentId && c.id !== selected.id).map(c => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
+              {parentChoices(menu.categories, selected.id).map(c => (
+                <MenuItem key={c.id} value={c.id} disabled={c.disabled} sx={{ pl: 2 + c.depth * 1.5, whiteSpace: 'normal' }}>{c.label}</MenuItem>
+              ))}
             </TextField>
+          )}
+          {selected && selected.parentId && (
+            <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
+              Yol: {categoryPath(menu.categories, selected.id)}
+            </Typography>
           )}
           {selected && onCopyCategory && onArchiveCategory && (
             <RowMenu label={`${selected.name} kategorisi işlemleri`} actions={[

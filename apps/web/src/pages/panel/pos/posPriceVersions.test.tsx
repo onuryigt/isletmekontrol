@@ -3,7 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { changePct, filterLines, pctText, type PriceVersion, type PriceVersionDetail, type PriceVersionLine, scheduleProblem, warningText } from '../../../lib/posPriceVersions';
+import {
+  changePct,
+  filterLines,
+  lineInputProblem,
+  lineScopeText,
+  pctText,
+  type PriceVersion,
+  type PriceVersionDetail,
+  type PriceVersionLine,
+  scheduleProblem,
+  warningText,
+} from '../../../lib/posPriceVersions';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -204,5 +215,87 @@ describe('fiyat versiyonları sayfaları', () => {
     });
     expect(await screen.findByText('1 kalem uygulanmadı: ileri tarihli fiyatı sonradan iptal edildi.')).toBeVisible();
     expect(screen.getByText('Başarısız')).toBeInTheDocument();
+  });
+});
+
+describe('fiyat versiyonu: kanal fiyatı kalemi', () => {
+  const channelLine = line({ id: 'l3', itemId: 'i3', name: 'Pide', code: null, category: 'Fırın', branchId: BRANCH2, branchName: 'Moda', channel: 'DELIVERY', oldPrice: 20_000, newPrice: 24_000, currentPrice: 20_000, inherited: true });
+  const pide = { id: 'i3', name: 'Pide', code: null, kind: 'ITEM', archived: false, active: true, price: 18_000, branchPrices: [{ branchId: BRANCH2, price: 20_000 }], deliveryPrices: [{ branchId: BRANCH2, price: 22_000 }] };
+  const menu = { business: { id: BUSINESS_ID, name: 'Yılmaz Kafe', currency: 'TRY' }, canEditCatalog: true, branches: [], productCategories: [], categories: [], items: [pide] };
+
+  it('kapsam metni, kanal süzgeci ve giriş denetimi', () => {
+    expect(lineScopeText(channelLine)).toBe('Moda · Paket servis');
+    expect(lineScopeText(line())).toBe('Merkez fiyatı');
+    expect(filterLines([line(), channelLine], '', 'channel').map((l) => l.id)).toEqual(['l3']);
+    expect(filterLines([line(), channelLine], 'paket', 'all').map((l) => l.id)).toEqual(['l3']);
+    expect(lineInputProblem({ branchId: null, channel: 'DELIVERY', price: 100 })).toBe('Kanal fiyatı şubeye göredir; önce şube seçin.');
+    expect(lineInputProblem({ branchId: BRANCH2, channel: 'DELIVERY', price: 100 })).toBeNull();
+    expect(warningText({ code: 'CHANNEL_NOT_COMPUTED', count: 2 })).toMatch(/2 kanal fiyatı kaleminin ciro etkisi hesaplanamadı/);
+  });
+
+  it('detay: kanal satırı ve sekmesi görünür; satır düzenlenir ve silinir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${LIST}/${V1}`, {
+      ...signedIn,
+      routes: routes({
+        'GET /pos/menu': menu,
+        [`GET /pos/price-versions/${V1}`]: detail({ items: [line(), channelLine] }),
+        [`PUT /pos/price-versions/${V1}/items`]: { removed: false },
+        [`DELETE /pos/price-versions/${V1}/items/l3`]: { ok: true },
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Kalemler' });
+    expect(table).toHaveTextContent('Moda · Paket servis (şu an şube fiyatı)');
+    await user.click(screen.getByRole('tab', { name: 'Kanal fiyatları (1)' }));
+    expect(within(screen.getByRole('table', { name: 'Kalemler' })).getAllByRole('row')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Pide (Moda · Paket servis (şu an şube fiyatı)): fiyatı düzenle' }));
+    const form = await screen.findByRole('form', { name: 'Kalemi düzenle' });
+    const price = within(form).getByRole('textbox', { name: 'Yeni fiyat (₺)' });
+    await user.clear(price);
+    await user.type(price, '250');
+    await user.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos/price-versions/${V1}/items`)[0]?.body).toEqual({ itemId: 'i3', branchId: BRANCH2, channel: 'DELIVERY', price: 25_000 }));
+    await user.click(screen.getByRole('button', { name: 'Pide (Moda · Paket servis (şu an şube fiyatı)): kalemi sil' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(api.find('DELETE', `/pos/price-versions/${V1}/items/l3`)).toHaveLength(1));
+  });
+
+  it('detay: kanal fiyatı eklenir; şube seçilmeden kanal seçilemez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${LIST}/${V1}`, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/menu': menu, [`PUT /pos/price-versions/${V1}/items`]: { removed: false } }),
+    });
+    const form = await screen.findByRole('form', { name: 'Kalem ekle' });
+    expect(within(form).getByText('Kanal fiyatı için şube seçin')).toBeVisible();
+    await user.click(within(form).getByRole('combobox', { name: 'Ürün' }));
+    await user.click(await screen.findByRole('option', { name: 'Pide' }));
+    await user.click(within(form).getByRole('combobox', { name: 'Kapsam' }));
+    await user.click(await screen.findByRole('option', { name: 'Moda' }));
+    await user.click(within(form).getByRole('combobox', { name: 'Fiyat türü' }));
+    await user.click(await screen.findByRole('option', { name: 'Kanal: Paket servis' }));
+    expect(within(form).getByText('Şu an ₺220,00 (kanal fiyatı)')).toBeVisible();
+    await user.type(within(form).getByRole('textbox', { name: 'Yeni fiyat (₺)' }), '240');
+    await user.click(within(form).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(api.find('PUT', `/pos/price-versions/${V1}/items`)[0]?.body).toEqual({ itemId: 'i3', branchId: BRANCH2, channel: 'DELIVERY', price: 24_000 }));
+  });
+
+  it('yayın penceresi: kanal kalemlerinin etkisi hesaplanamadı notu', async () => {
+    const user = userEvent.setup();
+    renderApp(`${LIST}/${V1}`, {
+      ...signedIn,
+      routes: routes({
+        [`GET /pos/price-versions/${V1}`]: detail({ items: [channelLine] }),
+        [`GET /pos/price-versions/${V1}/impact`]: {
+          days: 30,
+          lines: [{ id: 'l3', currentPrice: 20_000, newPrice: 24_000, unitDelta: 4_000, changePct: 20, big: true, quantity: 0, impact: 0, affectedBranches: 1, ownPriceBranches: 0, computed: false }],
+          total: { quantity: 0, before: 0, after: 0, impact: 0, changePct: null },
+          warnings: [{ code: 'CHANNEL_NOT_COMPUTED', count: 1 }],
+        },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Yayınla' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Versiyon #3 yayınla' });
+    expect(await within(dialog).findByText(/1 kanal fiyatı kaleminin ciro etkisi hesaplanamadı/)).toBeVisible();
   });
 });

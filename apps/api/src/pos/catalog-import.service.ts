@@ -4,8 +4,8 @@
  * Dosya tarayıcıda okunur; sunucuya yalnız satırlar gelir. Önce ön izleme
  * (`dryRun`): her satır "eklenecek", "zaten var" ya da "hatalı" (satır
  * numarası ve nedeniyle) olarak döner. Kategori adına göre var olan satış
- * kategorisine bağlanır; yoksa oluşturulur ("Üst › Alt" ya da ayrı "Alt
- * kategori" sütunu tek seviyeli ağacı kurar). Barkodlar (asıl, ek ve porsiyon
+ * kategorisine bağlanır; yoksa oluşturulur ("Ana › Alt › Alt2" ya da ayrı
+ * "Alt kategori" sütunu ağacı en çok 5 seviyeye kadar kurar; menu2). Barkodlar (asıl, ek ve porsiyon
  * barkodları) işletmede tekildir; dosya içinde de tekrar edemez.
  *
  * Uygulamada aynı denetim işlem içinde yeniden yapılır; yalnız "eklenecek"
@@ -22,6 +22,7 @@ import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
 import { cleanBarcodes, priceCellToKurus, taxCellToBp } from './catalog-extras';
 import { ProductImportDto, ProductImportRowDto } from './catalog-import.dto';
+import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';
 
 const PERM = 'POS_MANAGE';
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
@@ -39,7 +40,7 @@ export interface ProductImportRowResult {
   newCategory: boolean;
   price: number | null;
   taxRateBp: number | null;
-  unit: 'PIECE' | 'KG' | null;
+  unit: 'PIECE' | 'KG' | 'LODGING' | null;
   message: string | null;
 }
 
@@ -73,7 +74,7 @@ export interface PlannedItem {
   productKey: string;
   price: number;
   taxRateBp: number;
-  saleUnit: 'PIECE' | 'KG';
+  saleUnit: 'PIECE' | 'KG' | 'LODGING';
   /** `id:<kimlik>` (var olan) ya da `new:…` (oluşturulacak). */
   categoryKey: string;
 }
@@ -101,11 +102,21 @@ export function splitCategory(category: string | null | undefined, sub: string |
   return [c, s];
 }
 
-/** "adet", "kg", "kilo", boş → satış birimi; okunamazsa `null`. */
-export function unitOf(v: string | null | undefined): 'PIECE' | 'KG' | null {
+/**
+ * menu2: kategori yolu parçaları. "Ana › Alt › Alt2" (ya da ">"), ayrı
+ * "Alt kategori" sütunu da "Alt > Alt2" biçiminde olabilir.
+ */
+export function categoryPathParts(category: string | null | undefined, sub: string | null | undefined): string[] {
+  const split = (v: string | null | undefined) => (text(v) ?? '').split(/\s*[›>]\s*/).map((x) => x.trim()).filter(Boolean);
+  return [...split(category), ...split(sub)];
+}
+
+/** "adet", "kg", "kilo", "gece", boş → satış birimi; okunamazsa `null`. */
+export function unitOf(v: string | null | undefined): 'PIECE' | 'KG' | 'LODGING' | null {
   const t = foldName(v ?? '');
   if (!t || ['adet', 'ad', 'tane', 'porsiyon', 'piece', 'pcs'].includes(t)) return 'PIECE';
   if (['kg', 'kilo', 'kilogram', 'kg.'].includes(t)) return 'KG';
+  if (['gece', 'konaklama', 'night'].includes(t)) return 'LODGING';
   return null;
 }
 
@@ -154,21 +165,26 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       continue;
     }
 
-    // Kategori: var olana bağla, yoksa oluşturulacaklara ekle.
-    const [rootName, subName] = splitCategory(r.category, r.subCategory);
-    if (!rootName) {
+    // Kategori: var olana bağla, yoksa oluşturulacaklara ekle (menu2: en çok 5 seviye).
+    const path = categoryPathParts(r.category, r.subCategory);
+    if (!path.length || !text(r.category)) {
       fail('Kategori boş. Kategori sütununa satış kategorisinin adını yazın.');
       continue;
     }
-    if (rootName.length > 60 || (subName && subName.length > 60)) {
+    if (path.some((x) => x.length > 60)) {
       fail('Kategori adı en çok 60 karakter olabilir.');
+      continue;
+    }
+    if (path.length > MAX_CATEGORY_DEPTH) {
+      fail(`Kategori yolu en çok ${MAX_CATEGORY_DEPTH} seviye olabilir ("Ana > Alt > Alt2" gibi).`);
       continue;
     }
     let categoryKey: string;
     let label: string;
     let isNew = false;
+    const rootName = path[0];
     const root = roots.get(foldName(rootName));
-    if (!subName) {
+    if (path.length === 1) {
       const subs = anySub.get(foldName(rootName)) ?? [];
       if (root) {
         categoryKey = `id:${root.id}`;
@@ -176,7 +192,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       } else if (subs.length === 1) {
         // Yalnız alt kategori adı yazılmış: tek eşleşme varsa ona bağlanır.
         categoryKey = `id:${subs[0].id}`;
-        label = `${nameOf.get(subs[0].parentId!) ?? ''} › ${subs[0].name}`;
+        label = categoryPath(open, subs[0].id, PATH_SEPARATOR);
       } else if (subs.length > 1) {
         fail(`"${rootName}" adında birden çok alt kategori var; Üst kategoriyi de yazın (ör. "Üst › ${rootName}").`);
         continue;
@@ -187,27 +203,38 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
         isNew = true;
       }
     } else {
-      let rootKey: string;
-      let rootLabel: string;
-      const existingSub = root ? subsOf(root.id).get(foldName(subName)) : undefined;
+      // Kökten aşağı: var olan kategoriler izlenir, bulunamayan seviyeden sonrası oluşturulur.
+      let key: string;
+      const labels: string[] = [];
+      let existing: PlanCategory | undefined = root;
       if (root) {
-        rootKey = `id:${root.id}`;
-        rootLabel = root.name;
+        key = `id:${root.id}`;
+        labels.push(root.name);
       } else {
-        rootKey = `new:${foldName(rootName)}`;
-        if (!newCats.has(rootKey)) newCats.set(rootKey, { key: rootKey, name: rootName, parentKey: null });
-        rootLabel = newCats.get(rootKey)!.name;
+        key = `new:${foldName(rootName)}`;
+        if (!newCats.has(key)) newCats.set(key, { key, name: rootName, parentKey: null });
+        labels.push(newCats.get(key)!.name);
         isNew = true;
       }
-      if (existingSub) {
-        categoryKey = `id:${existingSub.id}`;
-        label = `${rootLabel} › ${existingSub.name}`;
-      } else {
-        categoryKey = `new:${foldName(rootName)}/${foldName(subName)}`;
-        if (!newCats.has(categoryKey)) newCats.set(categoryKey, { key: categoryKey, name: subName, parentKey: rootKey });
-        label = `${rootLabel} › ${newCats.get(categoryKey)!.name}`;
+      for (let n = 1; n < path.length; n++) {
+        const part = path[n];
+        const child: PlanCategory | undefined = existing ? subsOf(existing.id).get(foldName(part)) : undefined;
+        if (child) {
+          key = `id:${child.id}`;
+          labels.push(child.name);
+          existing = child;
+          continue;
+        }
+        const childKey = `new:${path.slice(0, n + 1).map(foldName).join('/')}`;
+        if (!newCats.has(childKey)) newCats.set(childKey, { key: childKey, name: part, parentKey: key });
+        labels.push(newCats.get(childKey)!.name);
+        key = childKey;
+        existing = undefined;
         isNew = true;
       }
+      // Yol kökten başladığı için seviye yolun uzunluğudur (yukarıda en çok 5 denetlendi).
+      categoryKey = key;
+      label = labels.join(PATH_SEPARATOR);
     }
     out.category = label;
     out.newCategory = isNew;
@@ -230,7 +257,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
     out.taxRateBp = tax ?? DEFAULT_TAX_BP;
     const unit = unitOf(r.unit);
     if (!unit) {
-      fail(`Birim okunamadı: "${r.unit}". "adet" ya da "kg" yazın.`);
+      fail(`Birim okunamadı: "${r.unit}". "adet", "kg" ya da "gece" yazın.`);
       continue;
     }
     out.unit = unit;
@@ -374,8 +401,12 @@ export class PosCatalogImportService {
     const ids = new Map<string, string>();
     const catMax = await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } });
     let catOrder = (catMax._max.sortOrder ?? -1) + 1;
-    // Üst kategoriler önce (alt kategori üstünün kimliğini ister).
-    const ordered = [...plan.newCategories].sort((a, b) => Number(!!a.parentKey) - Number(!!b.parentKey));
+    // Üst kategoriler önce (alt kategori üstünün kimliğini ister); menu2: seviyeye göre.
+    const levelOf = (c: NewCategory): number => {
+      const parent = c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey) : undefined;
+      return parent ? levelOf(parent) + 1 : 0;
+    };
+    const ordered = [...plan.newCategories].sort((a, b) => levelOf(a) - levelOf(b));
     for (const c of ordered) {
       const parentId = c.parentKey ? (c.parentKey.startsWith('id:') ? c.parentKey.slice(3) : ids.get(c.parentKey)!) : null;
       const row = await tx.posMenuCategory.create({ data: { accountId: access.accountId, businessId, name: c.name, parentId, sortOrder: catOrder++ } });

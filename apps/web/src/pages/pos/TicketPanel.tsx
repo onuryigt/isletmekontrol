@@ -495,7 +495,9 @@ const TicketLines = memo(function TicketLines({
         const summary = rows.map((r) => r.text).join(', ');
         const unit = unitOf?.(l) ?? 'PIECE';
         const isKg = unit === 'KG';
-        const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} adet`;
+        // M26: konaklama kalemi gece birimiyle (miktar tam sayı).
+        const nights = unit === 'LODGING';
+        const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} ${nights ? 'gece' : 'adet'}`;
         const opsText = lineOpsText(l);
         const sentLine = !!isDraft && !l.pending && !isDraft(l);
         return (
@@ -572,7 +574,7 @@ const TicketLines = memo(function TicketLines({
                 </Box>
               )}
               <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                {isKg ? quantityText(l.quantity, 'KG') : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
+                {isKg ? quantityText(l.quantity, 'KG') : nights ? qtyLabel : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
                 {l.pending ? ' · gönderiliyor' : ''}
               </Typography>
             </ButtonBase>
@@ -595,13 +597,13 @@ const TicketLines = memo(function TicketLines({
                 </Button>
               ) : (
                 <>
-                  <IconButton aria-label={`${l.name} adedini azalt`} disabled={l.pending || locked} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
+                  <IconButton aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} azalt`} disabled={l.pending || locked} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
                     <RemoveIcon fontSize="small" />
                   </IconButton>
                   <Typography aria-hidden sx={{ minWidth: 36, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                    {qtyText(l.quantity)}
+                    {nights ? qtyLabel : qtyText(l.quantity)}
                   </Typography>
-                  <IconButton aria-label={`${l.name} adedini artır`} disabled={l.pending || locked} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
+                  <IconButton aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} artır`} disabled={l.pending || locked} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
                     <AddIcon fontSize="small" />
                   </IconButton>
                 </>

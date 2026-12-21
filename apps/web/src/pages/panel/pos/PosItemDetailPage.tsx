@@ -28,6 +28,7 @@ import {
   ListItem,
   ListItemText,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -56,9 +57,10 @@ import { StockLinkDialog } from './StockLinkDialog';
 import { useArchiveConfirm } from './CatalogSettings';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useRecipe } from '../../../lib/stock2';
 import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
-import { BarcodesField, barcodeTaken, ItemImageField, ScheduledPrices } from './CatalogExtras';
+import { allergenText, BarcodesField, barcodeTaken, courseInheritance, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
 import { ColorDot } from './common';
+import { imageSrc } from '../../pos/CatalogPane';
 import { type BranchDailyLimit, groupBody, inGroup, limitSummary, parseLimit, useItemDailyLimits, useSaveDailyLimit, useSaveReportGroup, WEEK_DAYS } from '../../../lib/posCatalogBulk';
 import { REPORTS_PATH, useReportGroups } from '../../../lib/salesReports';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
@@ -207,6 +209,16 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
             <SectionCard title="Görsel" subtitle="Satış ekranındaki kutucukta görünür.">
               {canEdit && !item.archived ? <ItemImageField itemId={item.id} imageUrl={item.imageUrl} /> : item.imageUrl ? <ItemImageField itemId={item.id} imageUrl={item.imageUrl} /> : <Typography color="text.secondary">Görsel yok.</Typography>}
             </SectionCard>
+            <MenuInfoCard menu={menu} item={item} canEdit={canEdit && !item.archived} onEdit={() => setEditing(true)} />
+            <SectionCard title="Kiosk görseli" subtitle="Kioskta ürün görseli yerine gösterilir (ör. dikey, daha büyük fotoğraf). Boşsa ürün görseli kullanılır.">
+              {canEdit && !item.archived ? (
+                <ItemImageField itemId={item.id} imageUrl={item.kioskImageUrl ?? null} endpoint={`/pos/menu/items/${item.id}/kiosk-image`} resultKey="kioskImageUrl" label="Kiosk görseli" noun="Kiosk" />
+              ) : item.kioskImageUrl ? (
+                <Box component="img" src={imageSrc(item.kioskImageUrl)} alt={`${item.name} kiosk görseli`} sx={{ width: 120, borderRadius: 2 }} />
+              ) : (
+                <Typography color="text.secondary">Kiosk görseli yok; ürün görseli kullanılır.</Typography>
+              )}
+            </SectionCard>
           </Stack>
         </Grid>
       </Grid>
@@ -214,6 +226,48 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
       {editing && <ItemDialog menu={menu} businessId={businessId} item={item} defaultCategory={null} onClose={() => setEditing(false)} detailLink={false} />}
       {prices && <BranchPricesDialog menu={menu} item={item} onClose={() => setPrices(false)} />}
     </>
+  );
+}
+
+// ---- menu2: menü bilgileri (favori, servis sırası, açıklama, alerjen, kalori) ----
+
+export function MenuInfoCard({ menu, item, canEdit, onEdit }: { menu: MenuAdmin; item: PosMenuItem; canEdit: boolean; onEdit(): void }) {
+  const fav = useAccountMutation((api, favorite: boolean) => api.patch(`/pos/menu/items/${item.id}`, { favorite }), POS_MENU_INVALIDATE);
+  const inherited = courseInheritance(menu.categories, item.menuCategoryId);
+  const course = item.courseNo != null ? `${item.courseNo}. servis` : inherited.value != null ? `${inherited.value}. servis (kategoriden: ${inherited.from})` : 'Yok';
+  const line = (label: string, value: string) => (
+    <Stack direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
+      <Typography variant="body2" color="text.secondary">
+        {label}
+      </Typography>
+      <Typography variant="body2" fontWeight={600} sx={{ textAlign: 'right', overflowWrap: 'anywhere' }}>
+        {value}
+      </Typography>
+    </Stack>
+  );
+  return (
+    <SectionCard
+      title="Menü bilgileri"
+      subtitle="QR menüde, kioskta ve satış ekranında kullanılır."
+      action={
+        canEdit ? (
+          <Button size="small" onClick={onEdit} aria-label="Menü bilgilerini düzenle" sx={{ minHeight: 40 }}>
+            Düzenle
+          </Button>
+        ) : undefined
+      }
+    >
+      <FormControlLabel
+        control={<Switch checked={!!item.favorite} disabled={!canEdit || fav.isPending} onChange={(e) => fav.mutate(e.target.checked)} />}
+        label="Favori (satış ekranında Favoriler sekmesinde)"
+      />
+      <ErrorAlert error={fav.error} />
+      {line('Varsayılan servis sırası', course)}
+      {line('Açıklama', item.description || 'Yok')}
+      {line('Açıklama (diğer diller)', Object.entries(item.descriptionI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || 'Yok')}
+      {line('Alerjenler', allergenText(item.allergens) || 'Belirtilmedi')}
+      {line('Kalori', item.calories != null ? `${item.calories.toLocaleString('tr-TR')} kcal` : 'Belirtilmedi')}
+    </SectionCard>
   );
 }
 
@@ -327,7 +381,7 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
       {row('Kategori tipi', CATEGORY_KIND_LABEL[kindOf(category)])}
       {row('KDV', taxLabel(item.taxRateBp))}
       {row('Rapor kategorisi', report?.name ?? 'Seçilmedi')}
-      {row('Satış birimi', SALE_UNIT_LABEL[item.saleUnit])}
+      {row('Satış birimi', item.saleUnit === 'LODGING' ? `${SALE_UNIT_LABEL[item.saleUnit]} (gece)` : SALE_UNIT_LABEL[item.saleUnit])}
       {item.openPrice && row('Açık fiyat', 'Satış sırasında sorulur')}
       {row('Paket servis fiyatı', item.deliveryPrices?.map((p) => `${branchName(p.branchId)} · ${fmtMoney(p.price)}`).join(', ') || 'Şube fiyatı geçerli')}
       {row('Diğer diller', Object.entries(item.nameI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || 'Yok')}

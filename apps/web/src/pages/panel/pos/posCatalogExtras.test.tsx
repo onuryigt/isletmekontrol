@@ -148,7 +148,8 @@ describe('kategoriler (POS-1b)', () => {
     await user.click(await screen.findByRole('button', { name: 'Kahveler kategorisi işlemleri' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Düzenle' }));
     const dialog = await screen.findByRole('dialog', { name: 'Kategoriyi düzenle' });
-    expect(within(dialog).getByText(/Alt kategorisi olan kategori/)).toBeInTheDocument();
+    // menu2: ağaç derinleşebilir; yardım metni sınırı ve kendi alt ağacına taşınamayacağını söyler.
+    expect(within(dialog).getByText(/en çok 5 seviye; kategori kendi alt kategorisinin altına taşınamaz/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
     // Alt kategorinin tek kardeşi yok: tutamağı yok. Kök "Şarküteri" yukarı taşınınca alt kategori yerinde kalır.
     expect(screen.getByRole('button', { name: 'Soğuk kahveler yukarı taşı' })).toBeDisabled();

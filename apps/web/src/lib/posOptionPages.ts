@@ -5,7 +5,8 @@
  */
 import { useQuery } from '@tanstack/react-query';
 
-import type { OptionRecipes } from './pos';
+import { categoryPath, flattenTree, type TreeCategory } from './menuTree';
+import type { OptionRecipes, OptionSourceSync } from './pos';
 import { type GroupTab, POS_PATHS } from './posPanel';
 import { useSession } from './session';
 
@@ -65,3 +66,41 @@ export const useOptionOwner = (id: string | undefined) => useAccountGet<{ kind: 
 /** Seçeneklerin malzemeleri. */
 export const useOptionRecipes = (groupId: string | undefined) => useAccountGet<OptionRecipes>('pos-option-recipes', groupId ? `/pos/option-groups/${groupId}/recipes` : null);
 export const POS_RECIPES_INVALIDATE = ['pos-option-recipes', 'pos-option-groups', 'pos-stock-options'];
+
+// ---- menu2: seçim grubunu kategoriden doldurma ----
+
+type SourceCategory = TreeCategory & { archived: boolean };
+type SourceMenuItem = { id: string; name: string; kind: string; archived: boolean; active: boolean; menuCategoryId: string | null };
+
+/** Kaynak kategori seçenekleri: ağaç sırasıyla, tam yoluyla ("Ana › Alt"). Arşivli kategori yalnız seçiliyse görünür. */
+export function sourceCategoryChoices(categories: readonly SourceCategory[], current?: string | null): { id: string; label: string; depth: number }[] {
+  return flattenTree(categories)
+    .filter(({ category: c }) => !c.archived || c.id === current)
+    .map(({ category: c, depth }) => ({ id: c.id, label: categoryPath(categories, c.id) + (c.archived ? ' (arşivde)' : ''), depth }));
+}
+
+/** Liste rozeti: "Kategoriden: Ana › Alt". */
+export function sourceBadgeLabel(categories: readonly TreeCategory[], id: string): string {
+  return `Kategoriden: ${categoryPath(categories, id) || 'bulunamadı'}`;
+}
+
+/**
+ * Kategorinin seçenek olacak ürünleri (sunucudaki eşitlemeyle aynı kural):
+ * yalnız o kategoride doğrudan duran (alt kategoriler değil), etkin,
+ * arşivde olmayan, menü ürünü olmayan ürünler.
+ */
+export function sourceItemsOf<T extends SourceMenuItem>(items: readonly T[], categoryId: string): T[] {
+  return items.filter((i) => i.menuCategoryId === categoryId && i.kind !== 'SET' && !i.archived && i.active);
+}
+
+/** Eşitleme sonucunun kısa özeti. */
+export function syncSummary(r: OptionSourceSync): string {
+  const parts = [
+    r.created ? `${r.created} seçenek eklendi` : '',
+    r.restored ? `${r.restored} seçenek yeniden açıldı` : '',
+    r.renamed ? `${r.renamed} seçeneğin adı güncellendi` : '',
+    r.archived ? `${r.archived} seçenek arşivlendi` : '',
+  ].filter(Boolean);
+  const head = parts.length ? parts.join(', ') + '.' : 'Seçenekler kategoriyle zaten aynı.';
+  return r.skipped.length ? `${head} Elle seçenekle aynı adı taşıdığı için atlanan: ${r.skipped.join(', ')}.` : head;
+}

@@ -132,6 +132,10 @@ export class PosCatalogD1bService {
           nameI18n: jsonOrNull(c.nameI18n),
           kind: c.kind,
           sortOrder: (max._max.sortOrder ?? -1) + 1,
+          // menu2: görünürlük ve servis sırası kopyaya geçer (kopya kardeş olur; seviye artmaz).
+          showOnQr: c.showOnQr,
+          showOnKiosk: c.showOnKiosk,
+          courseNo: c.courseNo,
         },
       });
       let items = 0;
@@ -155,7 +159,7 @@ export class PosCatalogD1bService {
         prices: true,
         optionGroups: { orderBy: { sortOrder: 'asc' } },
         setSlots: { orderBy: { sortOrder: 'asc' } },
-        priceSchedules: { where: { appliedAt: null, cancelledAt: null } },
+        priceSchedules: { where: { appliedAt: null, cancelledAt: null, channel: null } },
       },
     });
     let n = 1;
@@ -187,6 +191,13 @@ export class PosCatalogD1bService {
         openPrice: src.openPrice,
         sortOrder: (max._max.sortOrder ?? -1) + 1,
         updatedByName: who,
+        // menu2: kopya açıklama, alerjen, kalori, servis sırası ve favoriyi taşır (görseller kopyalanmaz).
+        courseNo: src.courseNo,
+        favorite: src.favorite,
+        description: src.description,
+        descriptionI18n: jsonOrNull(src.descriptionI18n),
+        allergens: src.allergens,
+        calories: src.calories,
       },
     });
     // Kanal fiyatı ürün kimliğine bağlıdır. Kopyanın kendi hedefi olur.
@@ -307,6 +318,53 @@ export class PosCatalogD1bService {
     });
     await removeImage(old);
     return { imageUrl: null };
+  }
+
+  // ---- menu2 (M40): ürünün kiosk görseli ----
+
+  /** Kioskta ürün görselinden ayrı gösterilecek görsel; ürün görseliyle aynı klasör ve doğrulama. */
+  async setItemKioskImage(access: Access, id: string, file: ImageUpload | undefined) {
+    if (!file || !file.buffer?.length) throw new BadRequestException('Görsel seçin.');
+    if (file.size > MAX_ITEM_IMAGE_BYTES || file.buffer.length > MAX_ITEM_IMAGE_BYTES) {
+      throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Kiosk görseli en fazla 2 MB olabilir.' });
+    }
+    const image = detectImage(file.buffer);
+    if (!image) throw bad('PHOTO_TYPE', 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.');
+    const key = imageKeyFor(access.accountId, randomUUID(), image.ext);
+    const before = await this.db.run(access, async (tx) => {
+      const i = await tx.posMenuItem.findUnique({ where: { id }, select: { id: true, name: true, businessId: true } });
+      if (!i) throw new NotFoundException('Ürün bulunamadı.');
+      this.assertBusiness(access, i.businessId);
+      return i;
+    });
+    await saveImage(key, file.buffer);
+    let old: string | null = null;
+    try {
+      await this.db.run(access, async (tx) => {
+        old = (await tx.posMenuItem.findUnique({ where: { id }, select: { kioskImageKey: true } }))?.kioskImageKey ?? null;
+        await tx.posMenuItem.update({ where: { id }, data: { kioskImageKey: key } });
+        await audit(tx, access, { action: 'pos.item_kiosk_image_set', entityType: 'PosMenuItem', entityId: id, meta: { name: before.name } });
+      });
+    } catch (e) {
+      await removeImage(key);
+      throw e;
+    }
+    await removeImage(old);
+    return { kioskImageUrl: imageUrlOf(key) };
+  }
+
+  async removeItemKioskImage(access: Access, id: string) {
+    const old = await this.db.run(access, async (tx) => {
+      const i = await tx.posMenuItem.findUnique({ where: { id }, select: { id: true, name: true, businessId: true, kioskImageKey: true } });
+      if (!i) throw new NotFoundException('Ürün bulunamadı.');
+      this.assertBusiness(access, i.businessId);
+      if (!i.kioskImageKey) return null;
+      await tx.posMenuItem.update({ where: { id }, data: { kioskImageKey: null } });
+      await audit(tx, access, { action: 'pos.item_kiosk_image_removed', entityType: 'PosMenuItem', entityId: id, meta: { name: i.name } });
+      return i.kioskImageKey;
+    });
+    await removeImage(old);
+    return { kioskImageUrl: null };
   }
 
   // ---- Kişi kartı: satış ekranı PIN'inin durumu ----

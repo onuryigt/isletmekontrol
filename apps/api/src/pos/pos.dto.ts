@@ -97,6 +97,10 @@ export class CreateCategoryDto {
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   /** D1b: MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı). */
   @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
+  // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
+  @IsOptional() @IsBoolean() showOnQr?: boolean;
+  @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
 }
 
 export class UpdateCategoryDto {
@@ -110,6 +114,10 @@ export class UpdateCategoryDto {
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
+  // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
+  @IsOptional() @IsBoolean() showOnQr?: boolean;
+  @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
 }
 
 export class ReorderDto {
@@ -155,6 +163,14 @@ export class CreateItemDto {
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
+  // menu2 (M23/M31/M33): servis sırası, açıklama, alerjen, kalori, favori.
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 1000) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsObject() descriptionI18n?: Record<string, string> | null;
+  /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
+  @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
 export class UpdateItemDto {
@@ -183,6 +199,14 @@ export class UpdateItemDto {
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
+  // menu2 (M23/M31/M33): servis sırası, açıklama, alerjen, kalori, favori.
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 1000) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsObject() descriptionI18n?: Record<string, string> | null;
+  /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
+  @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
 // ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----
@@ -349,6 +373,8 @@ export class CreateOptionGroupDto {
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   /** Soru metninin diğer dillerdeki karşılığı. */
   @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
+  /** menu2: seçenekleri bu satış kategorisinin ürünlerinden doldur (boş: elle). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
 }
 
 export class UpdateOptionGroupDto {
@@ -365,6 +391,8 @@ export class UpdateOptionGroupDto {
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   /** Soru metninin diğer dillerdeki karşılığı. */
   @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
+  /** menu2: seçenekleri bu satış kategorisinin ürünlerinden doldur (null: elle; kaynaklı seçenekler elle seçeneğe döner). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
 }
 
 /** POS-2b koşullu seçim: grup yalnız bu seçeneklerden biri seçilince sorulur. */

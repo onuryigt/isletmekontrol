@@ -58,7 +58,7 @@ import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
 import { StockOptionDialog } from './StockOptionDialog';
-import { alphabeticalOrder, GROUP_TAB_PARAM, groupTabFromParam, NAME_SORT_PARAM, type NameSort, nameSortFromParam, optionGroupPath, setSlotPath, sortByName } from '../../../lib/posOptionPages';
+import { alphabeticalOrder, GROUP_TAB_PARAM, groupTabFromParam, NAME_SORT_PARAM, type NameSort, nameSortFromParam, optionGroupPath, setSlotPath, sortByName, sourceBadgeLabel } from '../../../lib/posOptionPages';
 import { CopyNameDialog, NameSortLabel, pauseImpact, touchSx, usePauseSlot } from './optionShared';
 
 const TABS = [
@@ -331,6 +331,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
       </Link>
       {g.archived && <StatusBadge status="locked" label="Arşivde" />}
       {g.paused && !g.archived && <StatusBadge status="behind" label="Geçici kapalı" />}
+      {g.sourceCategoryId && <StatusBadge status="info" label={sourceBadgeLabel(menu.categories, g.sourceCategoryId)} />}
       {g.prompt && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
           {g.prompt}

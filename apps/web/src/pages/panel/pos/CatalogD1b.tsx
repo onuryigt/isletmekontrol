@@ -184,6 +184,7 @@ export function CopyCategoryDialog({ category, onClose, onCopied }: { category: 
 export function CategoryHeader({
   category,
   parent,
+  parentPath,
   count,
   canEdit,
   actions,
@@ -191,6 +192,8 @@ export function CategoryHeader({
 }: {
   category: MenuCategory;
   parent: MenuCategory | undefined;
+  /** menu2: üst kategorilerin tam yolu ("Ana › Alt"); yoksa üst kategorinin adı. */
+  parentPath?: string;
   count: number;
   canEdit: boolean;
   actions: ReactNode;
@@ -215,7 +218,7 @@ export function CategoryHeader({
       <Box sx={{ flex: 1, minWidth: 160 }}>
         {parent && (
           <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
-            {parent.name} ›
+            {parentPath || parent.name} ›
           </Typography>
         )}
         <Typography component="h3" sx={{ fontWeight: 700, fontSize: 18 }}>

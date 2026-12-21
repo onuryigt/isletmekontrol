@@ -33,10 +33,10 @@ describe('Misafir sepeti ve hesap sınırı', () => {
     for (const bad of [[{ ...line, price: 0 }], [{ ...line, quantity: -1 }], Array(41).fill(line), [{}], []]) expect(check(bad).length).toBeGreaterThan(0);
   });
   it('sepetin bir ürünü bile hesaba ait değilse kalem eklemez', async () => {
-    const count = jest.fn().mockResolvedValue(1);
-    const tx = { posMenuItem: { count } } as unknown as Tx;
+    const findMany = jest.fn().mockResolvedValue([{ menuCategoryId: null }]);
+    const tx = { posMenuItem: { findMany } } as unknown as Tx;
     await expect(validateCart(tx, term, defaults.qr, [line, { ...line, menuItemId: 'yabancı' }])).rejects.toThrow('Ürün');
-    expect(count).toHaveBeenCalledWith({ where: expect.objectContaining({ accountId: 'a', businessId: 'iş' }) });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ accountId: 'a', businessId: 'iş' }) }));
   });
   it('kiosk ve masa misafiri personele bağlanmaz, ödeme ve satış yetkisi kazanmaz', () => {
     for (const kiosk of [true, false]) {

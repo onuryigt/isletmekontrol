@@ -151,6 +151,15 @@ export interface MenuCategory {
   kind?: CategoryKind;
   /** Kategori görseli (API göreli yol). */
   imageUrl?: string | null;
+  // ---- menu2 (A1) ----
+  /** Tam yol "Ana › Alt › Alt2" ve seviye (kök = 1). */
+  path?: string;
+  depth?: number;
+  /** QR menüde / kioskta göster (vars. true). */
+  showOnQr?: boolean;
+  showOnKiosk?: boolean;
+  /** Varsayılan servis sırası (marş) 1–9; null: yok (üst kategoriden miras). */
+  courseNo?: number | null;
 }
 
 /** D1b: kategori tipi. */
@@ -274,6 +283,17 @@ export interface MenuItem {
   optionGroupHidden?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
+  // ---- menu2 (A1) ----
+  /** Servis sırası 1–9; null: kategoriden (üst kategoriler dahil) miras. */
+  courseNo?: number | null;
+  favorite?: boolean;
+  description?: string | null;
+  descriptionI18n?: Record<string, string>;
+  /** AB 14 alerjen kodları (lib/allergens.ts). */
+  allergens?: string[];
+  calories?: number | null;
+  /** Kioskta gösterilecek ayrı görsel (API göreli yol). */
+  kioskImageUrl?: string | null;
 }
 
 export type ItemKind = 'ITEM' | 'SET';
@@ -296,6 +316,8 @@ export interface OptionAdmin {
   stock: { optionId: string; label: string; cost: number | null } | null;
   /** POS-2b: dil → ad (yalnız dolu diller). Eski yanıtta yok. */
   nameI18n?: Record<string, string>;
+  /** menu2: kategoriden gelen seçeneğin kaynak ürünü (adı ürünü izler). Elle seçenekte boş. */
+  sourceItemId?: string | null;
 }
 
 /** GET /pos/option-groups?businessId= → { groups } */
@@ -323,6 +345,18 @@ export interface OptionGroupAdmin {
   /** Geçici kapalı (arşivlemeden satıştan çekildi). Eski yanıtta yok. */
   paused?: boolean;
   pausedAt?: string | null;
+  /** menu2: seçenekler bu satış kategorisinin ürünlerinden doldurulur (boş: elle). */
+  sourceCategoryId?: string | null;
+}
+
+/** menu2: POST /pos/option-groups/:id/sync-source → kategori eşitlemesinin sonucu. */
+export interface OptionSourceSync {
+  created: number;
+  restored: number;
+  renamed: number;
+  archived: number;
+  /** Elle seçenekle aynı adı taşıdığı için seçeneği açılmayan ürünler. */
+  skipped: string[];
 }
 
 /** POST /pos/option-groups ve PATCH /pos/option-groups/:id gövdesindeki seçenek. `id` yoksa yeni; listede olmayan eski seçenek arşivlenir. */
@@ -479,6 +513,8 @@ export interface SaleCategory {
   parentId?: string | null;
   /** POS-1b: false ise satış ekranında listelenmez; yoksa gösterilir. */
   showOnPos?: boolean;
+  /** M23 (menu2): kategorinin varsayılan servis sırası (marş). */
+  courseNo?: number | null;
 }
 
 export interface SaleItem {
@@ -522,6 +558,11 @@ export interface SaleItem {
   hiddenOptions?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
   openPrice?: boolean;
+  // ---- menu2 (eski önbellekteki pakette yok) ----
+  /** M33: favori ürün (satış ekranında "Favoriler" sekmesi). */
+  favorite?: boolean;
+  /** M23: ürünün servis sırası (marş, 1–9). Boşsa kategori zincirinden gelir. */
+  courseNo?: number | null;
 }
 
 /** Paketteki ödeme yöntemi. Bayraklar POS-1b; eski pakette yoksa varsayılanlar geçer. */
