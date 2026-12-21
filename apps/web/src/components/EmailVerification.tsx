@@ -14,6 +14,13 @@ import { useSession } from '../lib/session';
 import { errorText } from './common';
 import { t as translate } from '../i18n';
 
+/** Çevrilmiş cümlede yer tutucunun yerine kalın değer koyar (dil sırası korunur). */
+const MARK = '\u0000';
+function withStrong(sentence: string, value: string) {
+  const [before, after = ''] = sentence.split(MARK);
+  return <>{before}<strong>{value}</strong>{after}</>;
+}
+
 /** Eski API yanıtlarında alan yoksa doğrulanmış sayılır. */
 export function needsEmailVerification(user: { emailVerified?: boolean } | null | undefined) {
   return !!user && user.emailVerified === false;
@@ -89,7 +96,7 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
       <Typography variant="body2" sx={{ mb: 2 }}>
         {s ? (
           <>
-            {translate('{email} adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.', { email: s.email })}
+            {withStrong(translate('{email} adresine 6 haneli bir kod gönderdik. Kod 60 dakika geçerli. E-postadaki bağlantıya tıklayarak da doğrulayabilirsiniz.', { email: MARK }), s.email)}
           </>
         ) : (
           translate('E-posta adresinize gönderdiğimiz 6 haneli kodu yazın.')

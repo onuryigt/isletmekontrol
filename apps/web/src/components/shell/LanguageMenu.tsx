@@ -26,12 +26,20 @@ export function enabledLanguages(access: MyAccess | undefined | null): PanelLang
  * Erişim yanıtındaki dili panele uygular. Yanıt gelene kadar bu cihazda son
  * seçilen dil görünür; yanıt gelince sunucudaki seçim geçerlidir.
  */
+let appliedTarget: string | null = null;
 export function usePanelLanguageSync(access: MyAccess | undefined) {
   const target = access ? (isPanelLanguage(access.language) ? access.language : 'tr') : rememberedLanguage();
   useEffect(() => {
-    if (target) void setLanguage(target);
+    // Yalnız sunucudaki değer değişince uygula: dil değişince kabuk yeniden
+    // kurulur ve bu etki tekrar çalışır; aynı değeri yeniden basmasın.
+    if (!target || target === appliedTarget) return;
+    appliedTarget = target;
+    void setLanguage(target);
   }, [target]);
 }
+
+/** Testler için: oturumlar arasında uygulanan dili unut. */
+export function __resetLanguageSync() { appliedTarget = null; }
 
 /** Üst çubuktaki dil seçici. Kişinin seçimi sunucuda (üyeliğinde) saklanır. */
 export function LanguageMenu({ access, wide }: { access: MyAccess | undefined; wide?: boolean }) {
