@@ -75,6 +75,7 @@ export interface AiSettings {
 }
 
 export interface AiOverview {
+  documentQuestions?: { protocol: 'credit-consent-v1'; enabled: boolean; maxBytes: number; maxPages: number; maxTextLength: number; mimeTypes: string[] };
   greeting: string;
   driver: string;
   providerAvailable: boolean;
