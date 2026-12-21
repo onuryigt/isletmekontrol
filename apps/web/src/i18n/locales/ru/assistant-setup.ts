@@ -1,10 +1,4 @@
 const dict: Record<string, string> = {
-  "Hangi hizmetleri sunuyorsunuz?": "Какие услуги вы предоставляете?",
-  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "Выбор влияет на подсказки до обновления страницы. Настройки заведения не меняются.",
-  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "Проверьте быструю продажу в профиле кассы и ПИН-коды сотрудников.",
-  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "Проверьте каналы доставки и настройки курьеров.",
-  "Hizmetleri düzenle": "Изменить услуги",
-  "Hizmet seçin": "Выбрать услуги",
   "En çok ciro hangi kategoride?": "У какой категории самая высокая выручка?",
   "En yoğun saat hangisi?": "В какой час было больше всего чеков?",
   "Nakit ve kartla ne kadar tahsil edildi?": "Сколько получено наличными и по карте?",
@@ -52,6 +46,12 @@ const dict: Record<string, string> = {
   "Çalışan adı, iletişim bilgisi, vergi numarası veya şifre yazmayın.": "Не вводите имена сотрудников, контакты, налоговые номера и пароли.",
   "Açıklamanın {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.": "Согласен отправить описание в {recipient} и потратить указанное число кредитов.",
   "Önerilen kurulum adımları": "Рекомендуемые шаги настройки",
+  "Hangi hizmetleri sunuyorsunuz?": "Какие услуги вы предоставляете?",
+  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "Выбор влияет на подсказки до обновления страницы. Настройки заведения не меняются.",
+  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "Проверьте быструю продажу в профиле кассы и ПИН-коды сотрудников.",
+  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "Проверьте каналы доставки и настройки курьеров.",
+  "Hizmetleri düzenle": "Изменить услуги",
+  "Hizmet seçin": "Выбрать услуги",
   "Formu doldur ve kontrol et": "Заполнить и проверить"
 };
 export default dict;

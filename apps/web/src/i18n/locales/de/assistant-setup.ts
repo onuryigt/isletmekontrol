@@ -1,10 +1,4 @@
 const dict: Record<string, string> = {
-  "Hangi hizmetleri sunuyorsunuz?": "Welche Services bieten Sie an?",
-  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "Die Auswahl passt den Leitfaden bis zum Neuladen der Seite an. Die Betriebseinstellungen bleiben unverändert.",
-  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "Prüfen Sie den Schnellverkauf im Kassenprofil und die PINs des Personals.",
-  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "Prüfen Sie Ihre Lieferkanäle und Kuriereinstellungen.",
-  "Hizmetleri düzenle": "Services bearbeiten",
-  "Hizmet seçin": "Services auswählen",
   "En çok ciro hangi kategoride?": "Welche Kategorie erzielt den höchsten Umsatz?",
   "En yoğun saat hangisi?": "In welcher Stunde gab es die meisten Belege?",
   "Nakit ve kartla ne kadar tahsil edildi?": "Wie viel wurde bar und per Karte eingenommen?",
@@ -52,6 +46,12 @@ const dict: Record<string, string> = {
   "Çalışan adı, iletişim bilgisi, vergi numarası veya şifre yazmayın.": "Keine Mitarbeiternamen, Kontaktdaten, Steuernummern oder Passwörter eingeben.",
   "Açıklamanın {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.": "Ich stimme der Übermittlung der Beschreibung an {recipient} und dem angezeigten Guthabenverbrauch zu.",
   "Önerilen kurulum adımları": "Empfohlene Einrichtungsschritte",
+  "Hangi hizmetleri sunuyorsunuz?": "Welche Services bieten Sie an?",
+  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "Die Auswahl passt den Leitfaden bis zum Neuladen der Seite an. Die Betriebseinstellungen bleiben unverändert.",
+  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "Prüfen Sie den Schnellverkauf im Kassenprofil und die PINs des Personals.",
+  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "Prüfen Sie Ihre Lieferkanäle und Kuriereinstellungen.",
+  "Hizmetleri düzenle": "Services bearbeiten",
+  "Hizmet seçin": "Services auswählen",
   "Formu doldur ve kontrol et": "Ausfüllen und prüfen"
 };
 export default dict;

@@ -1,10 +1,4 @@
 const dict: Record<string, string> = {
-  "Hangi hizmetleri sunuyorsunuz?": "ما الخدمات التي تقدمها؟",
-  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "تخصّص هذه الخيارات الدليل حتى تعيد تحميل الصفحة. لا تتغيّر إعدادات المنشأة.",
-  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "تحقق من البيع السريع في ملف نقطة البيع ورموز الموظفين السرية.",
-  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "راجع قنوات التوصيل وتفضيلات مندوبي التوصيل.",
-  "Hizmetleri düzenle": "تعديل الخدمات",
-  "Hizmet seçin": "اختيار الخدمات",
   "En çok ciro hangi kategoride?": "أي فئة حققت أعلى إيرادات؟",
   "En yoğun saat hangisi?": "ما الساعة التي سجلت أكبر عدد من الإيصالات؟",
   "Nakit ve kartla ne kadar tahsil edildi?": "كم تم تحصيله نقدًا وبالبطاقة؟",
@@ -52,6 +46,12 @@ const dict: Record<string, string> = {
   "Çalışan adı, iletişim bilgisi, vergi numarası veya şifre yazmayın.": "لا تكتب أسماء الموظفين أو بيانات الاتصال أو الأرقام الضريبية أو كلمات المرور.",
   "Açıklamanın {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.": "أوافق على إرسال الوصف إلى {recipient} واستخدام الرصيد المعروض.",
   "Önerilen kurulum adımları": "خطوات الإعداد المقترحة",
+  "Hangi hizmetleri sunuyorsunuz?": "ما الخدمات التي تقدمها؟",
+  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "تخصّص هذه الخيارات الدليل حتى تعيد تحميل الصفحة. لا تتغيّر إعدادات المنشأة.",
+  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "تحقق من البيع السريع في ملف نقطة البيع ورموز الموظفين السرية.",
+  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "راجع قنوات التوصيل وتفضيلات مندوبي التوصيل.",
+  "Hizmetleri düzenle": "تعديل الخدمات",
+  "Hizmet seçin": "اختيار الخدمات",
   "Formu doldur ve kontrol et": "تعبئة النموذج ومراجعته"
 };
 export default dict;
