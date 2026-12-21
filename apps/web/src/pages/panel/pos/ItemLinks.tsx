@@ -23,6 +23,8 @@ import { optionGroupPath, setSlotPath } from '../../../lib/posOptionPages';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
 import { ancestors } from '../../../lib/menuTree';
+import { t } from '../../../i18n';
+import { PART, withPart } from './common';
 
 /** Ürün penceresinin içinde açılan pencerenin gönderimi ürün formuna taşmasın (React olayları portal üzerinden kabarır). */
 const isolate = { onSubmit: (e: { stopPropagation(): void }) => e.stopPropagation(), onKeyDown: (e: { stopPropagation(): void }) => e.stopPropagation() };
@@ -31,9 +33,10 @@ const isolate = { onSubmit: (e: { stopPropagation(): void }) => e.stopPropagatio
 const iconSx = { width: 44, height: 44 } as const;
 
 /** Bağlı grup/bölüm adı: detay sayfası yeni sekmede (pencere ve kaydedilmemiş değişiklikler kaybolmaz). */
-function DetailLink({ to, name, noun }: { to: string; name: string; noun: string }) {
+function DetailLink({ to, name, kind }: { to: string; name: string; kind: 'group' | 'slot' }) {
+  const label = kind === 'group' ? t('{ad} grubunun ayrıntısı (yeni sekmede açılır)', { ad: name }) : t('{ad} bölümünün ayrıntısı (yeni sekmede açılır)', { ad: name });
   return (
-    <Link component={RouterLink} to={to} target="_blank" rel="noopener" underline="hover" color="inherit" aria-label={`${name} ${noun} ayrıntısı (yeni sekmede açılır)`}>
+    <Link component={RouterLink} to={to} target="_blank" rel="noopener" underline="hover" color="inherit" aria-label={label}>
       {name}
     </Link>
   );
@@ -108,8 +111,8 @@ export function OptionGroupLinks({
         lost
           .map((id) => {
             const name = byId.get(id)?.name ?? 'Grup';
-            if (ids.indexOf(id) === 0) return `${name} artık ilk sırada; koşulu kaldırıldı.`;
-            return next[id]?.length ? `${name}: koşuldaki bazı seçenekler artık önceki gruplarda değil; çıkarıldı.` : `${name}: koşuldaki seçenekler artık önceki gruplarda değil; koşul kaldırıldı.`;
+            if (ids.indexOf(id) === 0) return t('{name} artık ilk sırada; koşulu kaldırıldı.', { name });
+            return next[id]?.length ? t('{name}: koşuldaki bazı seçenekler artık önceki gruplarda değil; çıkarıldı.', { name }) : t('{name}: koşuldaki seçenekler artık önceki gruplarda değil; koşul kaldırıldı.', { name });
           })
           .join(' '),
       );
@@ -117,22 +120,22 @@ export function OptionGroupLinks({
   const sort = useSortable<OptionGroupAdmin>({ items: linked, getId: (g) => g.id, getLabel: (g) => g.name, onReorder: change });
   const optName = (id: string) => {
     const g = byId.get(optionGroup.get(id) ?? '');
-    return g?.options.find((o) => o.id === id)?.name ?? 'Silinmiş seçenek';
+    return g?.options.find((o) => o.id === id)?.name ?? t('Silinmiş seçenek');
   };
   return (
     <Box>
-      <SectionHead id="pos-item-groups" title="Seçim grupları" to={POS_PATHS.options} linkText="Grupları yönet →" />
+      <SectionHead id="pos-item-groups" title={t('Seçim grupları')} to={POS_PATHS.options} linkText={t('Grupları yönet →')} />
       {ownGroup && menuQ.data && (
         <Box {...isolate}>
           <OptionGroupDialog
             menu={menuQ.data}
             group={null}
-            title={itemName ? `${itemName}: bu ürüne özel seçenek` : 'Bu ürüne özel seçenek'}
+            title={itemName ? t('{itemName}: bu ürüne özel seçenek', { itemName }) : t('Bu ürüne özel seçenek')}
             template={{ kind: 'OPTION', name: itemName ? `${itemName} seçenekleri`.slice(0, 60) : '', prompt: '', options: [{ name: '', priceDelta: 0, isDefault: false }] }}
             onClose={() => setOwnGroup(false)}
             onSaved={(id) => {
               if (!value.includes(id)) change([...value, id]);
-              setNotice('Grup açıldı ve listeye eklendi; ürünü kaydedince bağlanır.');
+              setNotice(t('Grup açıldı ve listeye eklendi; ürünü kaydedince bağlanır.'));
             }}
           />
         </Box>
@@ -143,8 +146,8 @@ export function OptionGroupLinks({
       ) : (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Ürün satılırken bu sırayla sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez.
-            {onConditions ? ' Bir grubu yalnız önceki bir grupta belli bir seçenek seçilince sordurmak için "Şu seçilince sor"u kullanın (ör. "Soslu" seçilince "Sos").' : ''}
+            {t('Ürün satılırken bu sırayla sorulur. Zorunlu grup seçilmeden ürün adisyona eklenmez.')}
+            {onConditions ? t(' Bir grubu yalnız önceki bir grupta belli bir seçenek seçilince sordurmak için "Şu seçilince sor"u kullanın (ör. "Soslu" seçilince "Sos").') : ''}
           </Typography>
           {sort.live}
           {notice && (
@@ -170,22 +173,22 @@ export function OptionGroupLinks({
                       {sort.handle(g)}
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography variant="body2" fontWeight={600} noWrap>
-                          {g.options ? <DetailLink to={optionGroupPath(g.id)} name={g.name} noun="grubunun" /> : g.name}
-                          {g.archived ? ' (arşivde)' : ''}
+                          {g.options ? <DetailLink to={optionGroupPath(g.id)} name={g.name} kind="group" /> : g.name}
+                          {g.archived ? t(' (arşivde)') : ''}
                         </Typography>
                         {g.options && (
                           <Typography variant="caption" color="text.secondary" noWrap component="p" sx={{ m: 0 }}>
-                            {selectionText(g)} · {g.options.map((o) => (off.includes(o.id) ? `${o.name} (gizli)` : o.name)).join(', ')}
+                            {selectionText(g)} · {g.options.map((o) => (off.includes(o.id) ? t('{secenek} (gizli)', { secenek: o.name }) : o.name)).join(', ')}
                           </Typography>
                         )}
                       </Box>
-                      {off.length > 0 && <StatusBadge status="behind" label={`${off.length} gizli`} />}
-                      {chosen.length > 0 && <StatusBadge status="info" label="Koşullu" />}
-                      {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[groupTab(g)]} />}
+                      {off.length > 0 && <StatusBadge status="behind" label={t('{adet} gizli', { adet: off.length })} />}
+                      {chosen.length > 0 && <StatusBadge status="info" label={t('Koşullu')} />}
+                      {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[groupTab(g)])} />}
                       {onHidden && g.options && (
                         <IconButton
                           size="small"
-                          aria-label={`${g.name}: bu üründe gizlenecek seçenekler`}
+                          aria-label={t('{name}: bu üründe gizlenecek seçenekler', { name: g.name })}
                           aria-expanded={hiding === g.id}
                           onClick={() => setHiding(hiding === g.id ? null : g.id)}
                           sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
@@ -193,7 +196,7 @@ export function OptionGroupLinks({
                           <VisibilityOffOutlinedIcon fontSize="small" />
                         </IconButton>
                       )}
-                      <IconButton size="small" aria-label={`${g.name} grubunu üründen kaldır`} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
+                      <IconButton size="small" aria-label={t('{name} grubunu üründen kaldır', { name: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
                         <CloseIcon fontSize="small" />
                       </IconButton>
                     </Stack>
@@ -214,14 +217,14 @@ export function OptionGroupLinks({
                             else delete next[g.id];
                             onHidden(next);
                           }}
-                          noOptionsText="Gizlenecek seçenek kalmadı"
+                          noOptionsText={t('Gizlenecek seçenek kalmadı')}
                           renderInput={(params) => (
                             <TextField
                               {...params}
-                              label="Bu üründe gizle"
-                              placeholder={off.length ? undefined : 'Hepsi görünür'}
-                              helperText={off.length ? 'Bu seçenekler bu üründe sorulmaz; grubu kullanan diğer ürünlerde görünür (ör. bu üründe yulaf sütü yok).' : 'Boş: grubun bütün seçenekleri sorulur.'}
-                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': `${g.name}: bu üründe gizle` } }}
+                              label={t('Bu üründe gizle')}
+                              placeholder={off.length ? undefined : t('Hepsi görünür')}
+                              helperText={off.length ? t('Bu seçenekler bu üründe sorulmaz; grubu kullanan diğer ürünlerde görünür (ör. bu üründe yulaf sütü yok).') : t('Boş: grubun bütün seçenekleri sorulur.')}
+                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': t('{name}: bu üründe gizle', { name: g.name }) } }}
                             />
                           )}
                           sx={{ maxWidth: 480 }}
@@ -247,14 +250,14 @@ export function OptionGroupLinks({
                             else delete next[g.id];
                             onConditions(next);
                           }}
-                          noOptionsText="Önceki gruplarda seçenek yok"
+                          noOptionsText={t('Önceki gruplarda seçenek yok')}
                           renderInput={(params) => (
                             <TextField
                               {...params}
-                              label="Şu seçilince sor"
-                              placeholder={chosen.length ? undefined : 'Her zaman sorulur'}
-                              helperText={chosen.length ? `Yalnız ${chosen.map(optName).join(' ya da ')} seçilince sorulur; yoksa zorunluluğu aranmaz.` : 'Boş: her zaman sorulur.'}
-                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': `${g.name}: Şu seçilince sor` } }}
+                              label={t('Şu seçilince sor')}
+                              placeholder={chosen.length ? undefined : t('Her zaman sorulur')}
+                              helperText={chosen.length ? t('Yalnız {secenekler} seçilince sorulur; yoksa zorunluluğu aranmaz.', { secenekler: chosen.map(optName).join(t(' ya da ')) }) : t('Boş: her zaman sorulur.')}
+                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': t('{grup}: Şu seçilince sor', { grup: g.name }) } }}
                             />
                           )}
                           sx={{ maxWidth: 480 }}
@@ -268,11 +271,11 @@ export function OptionGroupLinks({
           )}
           {groups.length === 0 ? (
             <Alert severity="info">
-              Henüz seçim grubu yok.{' '}
-              <Link component={RouterLink} to={POS_PATHS.options}>
-                Seçenekler
-              </Link>{' '}
-              sayfasından Boy, Süt ya da Ekstralar gibi gruplar kurun.
+              {withPart(t('Henüz seçim grubu yok. {sayfa} sayfasından Boy, Süt ya da Ekstralar gibi gruplar kurun.', { sayfa: PART }), (
+                <Link component={RouterLink} to={POS_PATHS.options}>
+                  {t('Seçenekler')}
+                </Link>
+              ))}
             </Alert>
           ) : (
             <Autocomplete
@@ -292,19 +295,19 @@ export function OptionGroupLinks({
                     <Box>
                       <Typography variant="body2">{g.name}</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {GROUP_TAB_LABEL[groupTab(g)]} · {selectionText(g)} · {g.options.length} seçenek
+                        {t(GROUP_TAB_LABEL[groupTab(g)])} · {selectionText(g)} · {t('{adet} seçenek', { adet: g.options.length })}
                       </Typography>
                     </Box>
                   </li>
                 );
               }}
-              noOptionsText="Eklenecek grup kalmadı"
-              renderInput={(params) => <TextField {...params} label="Seçim grubu ekle" placeholder="Grup ara" />}
+              noOptionsText={t('Eklenecek grup kalmadı')}
+              renderInput={(params) => <TextField {...params} label={t('Seçim grubu ekle')} placeholder={t('Grup ara')} />}
               sx={{ maxWidth: 420 }}
             />
           )}
           <Button size="small" startIcon={<AddIcon />} onClick={() => setOwnGroup(true)} disabled={!menuQ.data} sx={{ mt: 1, minHeight: 44 }}>
-            Bu ürüne özel seçenek
+            {t('Bu ürüne özel seçenek')}
           </Button>
         </>
       )}
@@ -320,7 +323,7 @@ export function ComponentRoutes({ menu, slot }: { menu: MenuAdmin; slot: SetSlot
   const ids = new Set(slot.items.filter(i => i.active && !i.archived).map(i => i.menuItemId));
   const items = menu.items.filter(i => !i.archived && i.kind === 'ITEM' && (slot.sourceCategoryId ? i.menuCategoryId === slot.sourceCategoryId : ids.has(i.id)));
   return <details>
-    <summary>Bileşen yönlendirmesi ({items.length})</summary>
+    <summary>{t('Bileşen yönlendirmesi ({adet})', { adet: items.length })}</summary>
     {items.map(item => {
       const cat = categories.get(item.menuCategoryId ?? '');
       // Mutfak yönlendirmesi gibi: ürün, kategorisi, sonra bütün üstleri (yakından köke).
@@ -330,7 +333,7 @@ export function ComponentRoutes({ menu, slot }: { menu: MenuAdmin; slot: SetSlot
       const names = [...(target?.stationNames ?? []), ...(printers ?? [])];
       return <Typography variant="body2" key={item.id}>
         <Link component={RouterLink} target="_blank" rel="noopener" to={itemPath(item.id, menu.business.id)}>{item.name}</Link>
-        {' → '}{names.join(', ') || 'Şube varsayılanı'}{target && target !== item && ' (kategoriden)'}
+        {' → '}{names.join(', ') || t('Şube varsayılanı')}{target && target !== item && ' (kategoriden)'}
       </Typography>;
     })}
   </details>;
@@ -349,11 +352,11 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
   const candidates = slots.filter((s) => !s.archived && !value.some((v) => v.slotId === s.id));
   const rows = value.map((v) => ({ ...v, slot: byId.get(v.slotId) }));
   type Row = (typeof rows)[number];
-  const sort = useSortable<Row>({ items: rows, getId: (r) => r.slotId, getLabel: (r) => r.slot?.name ?? 'Bölüm', onReorder: (ids) => onChange(ids.map((id) => value.find((v) => v.slotId === id)!)) });
-  const summary = (s: SetSlotAdmin) => (s.sourceCategoryId ? 'kategoriden' : `${s.items.length} ürün`) + ` · ${s.minSelect === s.maxSelect ? `${s.minSelect} seçim` : `${s.minSelect}–${s.maxSelect} seçim`}`;
+  const sort = useSortable<Row>({ items: rows, getId: (r) => r.slotId, getLabel: (r) => r.slot?.name ?? t('Bölüm'), onReorder: (ids) => onChange(ids.map((id) => value.find((v) => v.slotId === id)!)) });
+  const summary = (s: SetSlotAdmin) => (s.sourceCategoryId ? t('kategoriden') : t('{adet} ürün', { adet: s.items.length })) + ` · ${s.minSelect === s.maxSelect ? t('{adet} seçim', { adet: s.minSelect }) : t('{en_az}–{en_cok} seçim', { en_az: s.minSelect, en_cok: s.maxSelect })}`;
   return (
     <Box>
-      <SectionHead id="pos-item-slots" title="Menü bölümleri" to={`${POS_PATHS.options}?sekme=bolumler`} linkText="Bölümleri yönet →" />
+      <SectionHead id="pos-item-slots" title={t('Menü bölümleri')} to={`${POS_PATHS.options}?sekme=bolumler`} linkText={t('Bölümleri yönet →')} />
       {newSlot && menuQ.data && (
         <Box {...isolate}>
           <SetSlotDialog
@@ -362,7 +365,7 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
             onClose={() => setNewSlot(false)}
             onSaved={(id) => {
               if (!value.some((v) => v.slotId === id)) onChange([...value, { slotId: id, alternativeGroup: null }]);
-              setNotice('Bölüm açıldı ve menüye eklendi; ürünü kaydedince bağlanır.');
+              setNotice(t('Bölüm açıldı ve menüye eklendi; ürünü kaydedince bağlanır.'));
             }}
           />
         </Box>
@@ -378,7 +381,7 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
       ) : (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Satışta bu sırayla sorulur. İki ya da daha çok bölüme aynı alternatif grup adını verirseniz (ör. “Yan ürün”) müşteri bunlardan birini doldurur.
+            {t('Satışta bu sırayla sorulur. İki ya da daha çok bölüme aynı alternatif grup adını verirseniz (ör. “Yan ürün”) müşteri bunlardan birini doldurur.')}
           </Typography>
           {sort.live}
           {value.length > 0 && (
@@ -386,7 +389,7 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
               {sort.ordered.map((r) => {
                 const alt = r.alternativeGroup?.trim() ?? '';
                 const bad = !!alt && lonely.has(alt);
-                const name = r.slot?.name ?? 'Bilinmeyen bölüm';
+                const name = r.slot?.name ?? t('Bilinmeyen bölüm');
                 return (
                   <Card key={r.slotId} component="li" variant="outlined" {...sort.rowProps(r)} aria-label={name} sx={{ px: 1, py: 0.75, ...draggingSx }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={1}>
@@ -394,11 +397,11 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                         {sort.handle(r)}
                         <Box sx={{ minWidth: 0 }}>
                           <Typography variant="body2" fontWeight={600} noWrap>
-                            {r.slot ? <DetailLink to={setSlotPath(r.slotId)} name={name} noun="bölümünün" /> : name}
-                            {r.slot?.archived ? ' (arşivde)' : ''}
+                            {r.slot ? <DetailLink to={setSlotPath(r.slotId)} name={name} kind="slot" /> : name}
+                            {r.slot?.archived ? t(' (arşivde)') : ''}
                           </Typography>
                           {menuQ.data && r.slot && <ComponentRoutes menu={menuQ.data} slot={r.slot} />}
-                          {r.slot?.paused && !r.slot.archived && <StatusBadge status="behind" label="Geçici kapalı" />}
+                          {r.slot?.paused && !r.slot.archived && <StatusBadge status="behind" label={t('Geçici kapalı')} />}
                           {r.slot && (
                             <Typography variant="caption" color="text.secondary">
                               {summary(r.slot)}
@@ -409,15 +412,15 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                       <Stack direction="row" alignItems="flex-start" spacing={0.5}>
                         <TextField
                           size="small"
-                          label="Alternatif grup"
+                          label={t('Alternatif grup')}
                           value={r.alternativeGroup ?? ''}
                           onChange={(e) => onChange(value.map((v) => (v.slotId === r.slotId ? { ...v, alternativeGroup: e.target.value || null } : v)))}
                           error={bad && tried}
-                          helperText={bad ? 'En az iki bölüm aynı adı taşımalı' : 'Boş: her zaman sorulur'}
-                          slotProps={{ htmlInput: { maxLength: 40, list: 'pos-alt-groups', 'aria-label': `${name} alternatif grubu` } }}
+                          helperText={bad ? t('En az iki bölüm aynı adı taşımalı') : t('Boş: her zaman sorulur')}
+                          slotProps={{ htmlInput: { maxLength: 40, list: 'pos-alt-groups', 'aria-label': t('{name} alternatif grubu', { name }) } }}
                           sx={{ width: { xs: '100%', sm: 220 } }}
                         />
-                        <IconButton size="small" aria-label={`${name} bölümünü menüden kaldır`} onClick={() => onChange(value.filter((v) => v.slotId !== r.slotId))} sx={iconSx}>
+                        <IconButton size="small" aria-label={t('{name} bölümünü menüden kaldır', { name })} onClick={() => onChange(value.filter((v) => v.slotId !== r.slotId))} sx={iconSx}>
                           <CloseIcon fontSize="small" />
                         </IconButton>
                       </Stack>
@@ -434,11 +437,11 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
           </datalist>
           {slots.length === 0 ? (
             <Alert severity="info">
-              Henüz menü bölümü yok.{' '}
-              <Link component={RouterLink} to={`${POS_PATHS.options}?sekme=bolumler`}>
-                Seçenekler › Menü bölümleri
-              </Link>{' '}
-              sayfasından Ana yemek, Yan ürün, İçecek gibi bölümler kurun.
+              {withPart(t('Henüz menü bölümü yok. {sayfa} sayfasından Ana yemek, Yan ürün, İçecek gibi bölümler kurun.', { sayfa: PART }), (
+                <Link component={RouterLink} to={`${POS_PATHS.options}?sekme=bolumler`}>
+                  {t('Seçenekler › Menü bölümleri')}
+                </Link>
+              ))}
             </Alert>
           ) : (
             <Autocomplete
@@ -464,13 +467,13 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                   </li>
                 );
               }}
-              noOptionsText="Eklenecek bölüm kalmadı"
-              renderInput={(params) => <TextField {...params} label="Bölüm ekle" placeholder="Bölüm ara" />}
+              noOptionsText={t('Eklenecek bölüm kalmadı')}
+              renderInput={(params) => <TextField {...params} label={t('Bölüm ekle')} placeholder={t('Bölüm ara')} />}
               sx={{ maxWidth: 420 }}
             />
           )}
           <Button size="small" startIcon={<AddIcon />} onClick={() => setNewSlot(true)} disabled={!menuQ.data} sx={{ mt: 1, minHeight: 44 }}>
-            Yeni bölüm
+            {t('Yeni bölüm')}
           </Button>
         </>
       )}

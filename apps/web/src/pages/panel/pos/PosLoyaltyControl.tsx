@@ -4,9 +4,10 @@ import { useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
-import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { t as translate, tx } from '../../../i18n';
 
 export interface Insights {
   totals: { members: number; archived: number; frozen: number; withBalance: number; balance: number; newMembers30: number; withEmail: number; verified: number; campaignReady: number; pendingAdjust: number };
@@ -30,10 +31,10 @@ interface AdjustRequest {
 }
 
 export const CONTROL_KEYS = ['pos-loyalty-control', 'pos-loyalty-records', 'pos-loyalty', 'loyalty-members'];
-const STATUS: Record<string, string> = { PENDING: 'Onay bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', CANCELLED: 'Geri çekildi' };
+const STATUS: Record<string, string> = { PENDING: tx('Onay bekliyor'), APPROVED: tx('Onaylandı'), REJECTED: tx('Reddedildi'), CANCELLED: tx('Geri çekildi') };
 
 /** Bakiye birimi: damga ya da kuruş cinsinden puan. */
-export const unitText = (n: number, type: string | null) => (type === 'STAMP' ? n.toLocaleString('tr-TR') + ' damga' : fmtMoney(n) + ' puan');
+export const unitText = (n: number, type: string | null) => (type === 'STAMP' ? translate('{adet} damga', { adet: fmtNumber(n) }) : translate('{puan} puan', { puan: fmtMoney(n) }));
 
 export function useLoyaltyInsights(businessId: string) {
   const { api, accountId } = useSession();
@@ -46,13 +47,13 @@ export function useLoyaltyInsights(businessId: string) {
 /** Seviye (kademe) dağılımı: üye sayısı ve bekleyen bakiye. */
 export function TierDistribution({ data }: { data: Insights }) {
   const max = Math.max(1, ...data.tiers.map((t) => t.members));
-  return <Stack spacing={1} role="list" aria-label="Kademe dağılımı">
+  return <Stack spacing={1} role="list" aria-label={translate('Kademe dağılımı')}>
     {data.tiers.map((t) => <Box key={t.name} role="listitem">
       <Stack direction="row" justifyContent="space-between" gap={1} flexWrap="wrap">
         <Typography variant="body2" fontWeight={600}>{t.name}</Typography>
-        <Typography variant="body2" color="text.secondary">{t.members} üye · {unitText(t.balance, data.programType)}</Typography>
+        <Typography variant="body2" color="text.secondary">{translate('{uye} üye · {bakiye}', { uye: t.members, bakiye: unitText(t.balance, data.programType) })}</Typography>
       </Stack>
-      <LinearProgress variant="determinate" value={(t.members / max) * 100} aria-label={t.name + ' kademesindeki üye oranı'} sx={{ height: 8, borderRadius: 4 }} />
+      <LinearProgress variant="determinate" value={(t.members / max) * 100} aria-label={translate('{kademe} kademesindeki üye oranı', { kademe: t.name })} sx={{ height: 8, borderRadius: 4 }} />
     </Box>)}
   </Stack>;
 }
@@ -65,12 +66,12 @@ export function PosLoyaltyControl({ businessId }: { businessId: string }) {
   const d = insights.data;
   return <Stack spacing={2}>
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'repeat(2, minmax(0,1fr))' } }}>
-      <SectionCard title="Kademe dağılımı" subtitle={`${d.totals.members} etkin üye · ${d.totals.frozen} dondurulmuş`}>
-        {d.totals.members ? <TierDistribution data={d} /> : <Typography>Henüz üye yok.</Typography>}
+      <SectionCard title={translate('Kademe dağılımı')} subtitle={translate('{members} etkin üye · {frozen} dondurulmuş', { members: d.totals.members, frozen: d.totals.frozen })}>
+        {d.totals.members ? <TierDistribution data={d} /> : <Typography>{translate('Henüz üye yok.')}</Typography>}
       </SectionCard>
-      <SectionCard title="İçgörüler" subtitle={`${d.dormant.days} günden uzun gelmeyen: ${d.dormant.members} üye`}>
+      <SectionCard title={translate('İçgörüler')} subtitle={translate('{days} günden uzun gelmeyen: {members} üye', { days: d.dormant.days, members: d.dormant.members })}>
         <Stack spacing={1}>
-          {d.notes.length ? d.notes.map((n) => <Alert key={n.text} severity={n.tone}>{n.text}</Alert>) : <Typography>Şu an dikkat gerektiren bir durum yok.</Typography>}
+          {d.notes.length ? d.notes.map((n) => <Alert key={n.text} severity={n.tone}>{n.text}</Alert>) : <Typography>{translate('Şu an dikkat gerektiren bir durum yok.')}</Typography>}
         </Stack>
       </SectionCard>
     </Box>
@@ -92,42 +93,42 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
   const act = useAccountMutation((api, v: { id: string; approve: boolean; note: string }) =>
     api.post(`/pos-admin/loyalty/control/adjust-requests/${v.id}/${v.approve ? 'approve' : 'reject'}`, { businessId, note: v.note || undefined }), CONTROL_KEYS);
   const rows = list.data?.items ?? [];
-  return <SectionCard title="Bakiye düzeltme onayları" subtitle="Eşik üstü düzeltme, talep edenden başka bir yöneticinin onayıyla işlenir."
-    action={<TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
-      {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'ALL'].map((s) => <MenuItem key={s} value={s}>{STATUS[s] ?? 'Tümü'}</MenuItem>)}
+  return <SectionCard title={translate('Bakiye düzeltme onayları')} subtitle={translate('Eşik üstü düzeltme, talep edenden başka bir yöneticinin onayıyla işlenir.')}
+    action={<TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
+      {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'ALL'].map((s) => <MenuItem key={s} value={s}>{STATUS[s] ? translate(STATUS[s]) : translate('Tümü')}</MenuItem>)}
     </TextField>}>
     <ErrorAlert error={list.error ?? act.error} />
-    {list.isPending ? <Loading /> : !rows.length ? <Typography>{status === 'PENDING' ? 'Onay bekleyen düzeltme yok.' : 'Bu durumda talep yok.'}</Typography> : <TableContainer>
-      <Table size="small" aria-label="Bakiye düzeltme talepleri">
+    {list.isPending ? <Loading /> : !rows.length ? <Typography>{status === 'PENDING' ? translate('Onay bekleyen düzeltme yok.') : 'Bu durumda talep yok.'}</Typography> : <TableContainer>
+      <Table size="small" aria-label={translate('Bakiye düzeltme talepleri')}>
         <TableHead><TableRow>
-          <TableCell>Tarih</TableCell><TableCell>Üye</TableCell><TableCell align="right">Düzeltme</TableCell><TableCell>Gerekçe</TableCell>
-          <TableCell>Talep eden</TableCell><TableCell>Durum</TableCell><TableCell>İşlemler</TableCell>
+          <TableCell>{translate('Tarih')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell align="right">{translate('Düzeltme')}</TableCell><TableCell>{translate('Gerekçe')}</TableCell>
+          <TableCell>{translate('Talep eden')}</TableCell><TableCell>{translate('Durum')}</TableCell><TableCell>{translate('İşlemler')}</TableCell>
         </TableRow></TableHead>
         <TableBody>{rows.map((r) => <TableRow key={r.id}>
           <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-          <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">Bakiye {unitText(r.balance, type)}</Typography></TableCell>
+          <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">{translate('Bakiye {bakiye}', { bakiye: unitText(r.balance, type) })}</Typography></TableCell>
           <TableCell align="right">{r.points > 0 ? '+' : ''}{unitText(r.points, type)}</TableCell>
           <TableCell>{r.note}</TableCell>
           <TableCell>{r.requestedByName}</TableCell>
-          <TableCell>{STATUS[r.status]}{r.decidedByName && <Typography variant="caption" display="block">{r.decidedByName}{r.decisionNote ? ' · ' + r.decisionNote : ''}</Typography>}</TableCell>
+          <TableCell>{STATUS[r.status] ? translate(STATUS[r.status]) : r.status}{r.decidedByName && <Typography variant="caption" display="block">{r.decidedByName}{r.decisionNote ? ' · ' + r.decisionNote : ''}</Typography>}</TableCell>
           <TableCell>{r.status === 'PENDING' && <Stack direction="row" gap={0.5} flexWrap="wrap">
-            {!r.mine && <Button size="small" onClick={() => { setNote(''); setDecide({ row: r, approve: true }); }}>Onayla</Button>}
-            <Button size="small" color="warning" onClick={() => { setNote(''); setDecide({ row: r, approve: false }); }}>{r.mine ? 'Geri çek' : 'Reddet'}</Button>
+            {!r.mine && <Button size="small" onClick={() => { setNote(''); setDecide({ row: r, approve: true }); }}>{translate('Onayla')}</Button>}
+            <Button size="small" color="warning" onClick={() => { setNote(''); setDecide({ row: r, approve: false }); }}>{r.mine ? translate('Geri çek') : 'Reddet'}</Button>
           </Stack>}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
     </TableContainer>}
     {decide && <Dialog open onClose={() => setDecide(null)} fullWidth maxWidth="xs">
-      <DialogTitle>{decide.approve ? 'Düzeltmeyi onayla' : decide.row.mine ? 'Talebi geri çek' : 'Düzeltmeyi reddet'}</DialogTitle>
+      <DialogTitle>{decide.approve ? translate('Düzeltmeyi onayla') : decide.row.mine ? translate('Talebi geri çek') : translate('Düzeltmeyi reddet')}</DialogTitle>
       <DialogContent>
         <Typography sx={{ mb: 2 }}>{decide.row.memberName}: {decide.row.points > 0 ? '+' : ''}{unitText(decide.row.points, type)} · {decide.row.note}</Typography>
-        <TextField fullWidth label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => setDecide(null)}>Vazgeç</Button>
+        <Button onClick={() => setDecide(null)}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={decide.approve ? 'primary' : 'warning'} disabled={act.isPending}
           onClick={() => act.mutate({ id: decide.row.id, approve: decide.approve, note: note.trim() }, { onSuccess: () => setDecide(null) })}>
-          {decide.approve ? 'Onayla' : decide.row.mine ? 'Geri çek' : 'Reddet'}
+          {decide.approve ? 'Onayla' : decide.row.mine ? translate('Geri çek') : 'Reddet'}
         </Button>
       </DialogActions>
     </Dialog>}
@@ -143,22 +144,22 @@ function Flags({ businessId }: { businessId: string }) {
     queryFn: () => api.get<{ items: Flag[] }>(`/pos-admin/loyalty/control/flags?businessId=${businessId}&state=${state}`),
   });
   const rows = list.data?.items ?? [];
-  return <SectionCard title="Şüpheli hareketler" subtitle="Son 30 gün; kurallar: hızlı art arda harcama, aynı gün çok kazanım, gece işlemi, eşik üstü düzeltme, art arda reddedilen kullanım."
-    action={<TextField select size="small" label="Gösterilen" value={state} onChange={(e) => setState(e.target.value as typeof state)} sx={{ minWidth: 150 }}>
-      <MenuItem value="open">İncelenmemiş</MenuItem><MenuItem value="reviewed">İncelenmiş</MenuItem><MenuItem value="all">Tümü</MenuItem>
+  return <SectionCard title={translate('Şüpheli hareketler')} subtitle={translate('Son 30 gün; kurallar: hızlı art arda harcama, aynı gün çok kazanım, gece işlemi, eşik üstü düzeltme, art arda reddedilen kullanım.')}
+    action={<TextField select size="small" label={translate('Gösterilen')} value={state} onChange={(e) => setState(e.target.value as typeof state)} sx={{ minWidth: 150 }}>
+      <MenuItem value="open">{translate('İncelenmemiş')}</MenuItem><MenuItem value="reviewed">{translate('İncelenmiş')}</MenuItem><MenuItem value="all">{translate('Tümü')}</MenuItem>
     </TextField>}>
     <ErrorAlert error={list.error} />
-    {list.isPending ? <Loading /> : !rows.length ? <Typography>{state === 'open' ? 'İncelenmeyi bekleyen uyarı yok.' : 'Uyarı yok.'}</Typography> : <TableContainer>
-      <Table size="small" aria-label="Sadakat uyarıları">
-        <TableHead><TableRow><TableCell>Son işlem</TableCell><TableCell>Üye</TableCell><TableCell>Kural</TableCell><TableCell align="right">Adet</TableCell><TableCell>İnceleme</TableCell><TableCell>İşlemler</TableCell></TableRow></TableHead>
+    {list.isPending ? <Loading /> : !rows.length ? <Typography>{state === 'open' ? translate('İncelenmeyi bekleyen uyarı yok.') : translate('Uyarı yok.')}</Typography> : <TableContainer>
+      <Table size="small" aria-label={translate('Sadakat uyarıları')}>
+        <TableHead><TableRow><TableCell>{translate('Son işlem')}</TableCell><TableCell>{translate('Üye')}</TableCell><TableCell>{translate('Kural')}</TableCell><TableCell align="right">{translate('Adet')}</TableCell><TableCell>{translate('İnceleme')}</TableCell><TableCell>{translate('İşlemler')}</TableCell></TableRow></TableHead>
         <TableBody>{rows.map((f) => <TableRow key={f.memberId + f.rule + f.windowKey}>
           <TableCell>{fmtDateTime(f.lastAt)}</TableCell>
-          <TableCell>{f.memberName} · {f.memberCode}{f.frozen && <Chip size="small" color="warning" label="Dondurulmuş" sx={{ ml: 1 }} />}</TableCell>
+          <TableCell>{f.memberName} · {f.memberCode}{f.frozen && <Chip size="small" color="warning" label={translate('Dondurulmuş')} sx={{ ml: 1 }} />}</TableCell>
           <TableCell>{f.ruleLabel}</TableCell>
           <TableCell align="right">{f.count}</TableCell>
-          <TableCell>{f.review ? <><Chip size="small" color={f.review.status === 'SUSPICIOUS' ? 'error' : 'success'} label={f.review.status === 'SUSPICIOUS' ? 'Şüpheli' : 'Sorun yok'} />
+          <TableCell>{f.review ? <><Chip size="small" color={f.review.status === 'SUSPICIOUS' ? 'error' : 'success'} label={f.review.status === 'SUSPICIOUS' ? translate('Şüpheli') : translate('Sorun yok')} />
             <Typography variant="caption" display="block">{f.review.by}{f.review.note ? ' · ' + f.review.note : ''}</Typography></> : 'Bekliyor'}</TableCell>
-          <TableCell><Button size="small" onClick={() => setOpen(f)}>İncele</Button></TableCell>
+          <TableCell><Button size="small" onClick={() => setOpen(f)}>{translate('İncele')}</Button></TableCell>
         </TableRow>)}</TableBody>
       </Table>
     </TableContainer>}
@@ -177,24 +178,24 @@ function ReviewDialog({ businessId, flag, close }: { businessId: string; flag: F
     <DialogTitle>{flag.memberName} · {flag.ruleLabel}</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ mt: 1 }}>
-        <Typography>{flag.count} işlem · {fmtDateTime(flag.firstAt)} – {fmtDateTime(flag.lastAt)}</Typography>
-        <Typography variant="body2" color="text.secondary">Hareketleri "Hareketler" sekmesinde üye adıyla arayarak satır satır görebilirsiniz.</Typography>
-        <TextField label="İnceleme notu" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        <Typography>{translate('{adet} işlem · {ilk} – {son}', { adet: flag.count, ilk: fmtDateTime(flag.firstAt), son: fmtDateTime(flag.lastAt) })}</Typography>
+        <Typography variant="body2" color="text.secondary">{translate('Hareketleri "Hareketler" sekmesinde üye adıyla arayarak satır satır görebilirsiniz.')}</Typography>
+        <TextField label={translate('İnceleme notu')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
         <Stack direction="row" gap={1} flexWrap="wrap">
-          <Button variant="contained" color="success" disabled={review.isPending} onClick={() => review.mutate('CLEARED', { onSuccess: close })}>Sorun yok</Button>
-          <Button variant="contained" color="error" disabled={review.isPending} onClick={() => review.mutate('SUSPICIOUS', { onSuccess: close })}>Şüpheli olarak işaretle</Button>
+          <Button variant="contained" color="success" disabled={review.isPending} onClick={() => review.mutate('CLEARED', { onSuccess: close })}>{translate('Sorun yok')}</Button>
+          <Button variant="contained" color="error" disabled={review.isPending} onClick={() => review.mutate('SUSPICIOUS', { onSuccess: close })}>{translate('Şüpheli olarak işaretle')}</Button>
         </Stack>
         <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
-          {flag.frozen ? <Button color="warning" disabled={freeze.isPending} onClick={() => freeze.mutate(undefined, { onSuccess: close })}>Hesabın dondurmasını kaldır</Button> : <Stack spacing={1}>
-            <Typography variant="body2">Hesabı dondurmak kazanımı ve harcamayı durdurur; bakiye korunur.</Typography>
-            <TextField size="small" label="Dondurma nedeni" value={reason} onChange={(e) => setReason(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
-            <Button color="warning" disabled={reason.trim().length < 3 || freeze.isPending} onClick={() => freeze.mutate(undefined, { onSuccess: close })}>Hesabı dondur</Button>
+          {flag.frozen ? <Button color="warning" disabled={freeze.isPending} onClick={() => freeze.mutate(undefined, { onSuccess: close })}>{translate('Hesabın dondurmasını kaldır')}</Button> : <Stack spacing={1}>
+            <Typography variant="body2">{translate('Hesabı dondurmak kazanımı ve harcamayı durdurur; bakiye korunur.')}</Typography>
+            <TextField size="small" label={translate('Dondurma nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <Button color="warning" disabled={reason.trim().length < 3 || freeze.isPending} onClick={() => freeze.mutate(undefined, { onSuccess: close })}>{translate('Hesabı dondur')}</Button>
           </Stack>}
         </Box>
         <ErrorAlert error={review.error ?? freeze.error} />
       </Stack>
     </DialogContent>
-    <DialogActions><Button onClick={close}>Kapat</Button></DialogActions>
+    <DialogActions><Button onClick={close}>{translate('Kapat')}</Button></DialogActions>
   </Dialog>;
 }
 
@@ -205,14 +206,14 @@ function Controls({ businessId, data }: { businessId: string; data: Insights }) 
   const save = useAccountMutation((api, adjustApprovalLimit: number | null) => api.put('/pos-admin/loyalty/control/settings', { businessId, adjustApprovalLimit }), CONTROL_KEYS);
   const value = limit.trim() === '' ? null : Math.round(Number(limit.replace(',', '.')) * (stamp ? 1 : 100));
   const valid = value === null || (Number.isInteger(value) && value >= 1 && value <= 100_000_000);
-  return <SectionCard title="Denetim ayarları">
+  return <SectionCard title={translate('Denetim ayarları')}>
     <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
-      <TextField label={stamp ? 'Onay gereken düzeltme (damga)' : 'Onay gereken düzeltme (TL puan)'} value={limit} error={!valid}
-        helperText="Bu değere ulaşan elle düzeltme ikinci yöneticinin onayını bekler. Boş bırakılırsa onay istenmez."
+      <TextField label={stamp ? translate('Onay gereken düzeltme (damga)') : translate('Onay gereken düzeltme (TL puan)')} value={limit} error={!valid}
+        helperText={translate('Bu değere ulaşan elle düzeltme ikinci yöneticinin onayını bekler. Boş bırakılırsa onay istenmez.')}
         onChange={(e) => { save.reset(); setLimit(e.target.value.replace(/[^\d.,]/g, '')); }} />
-      <Box><Button variant="contained" disabled={!valid || !data.programType || save.isPending} onClick={() => save.mutate(value)}>Kaydet</Button></Box>
-      {!data.programType && <Alert severity="info">Önce programı kurun.</Alert>}
-      {save.isSuccess && <Alert severity="success">Denetim ayarı kaydedildi.</Alert>}
+      <Box><Button variant="contained" disabled={!valid || !data.programType || save.isPending} onClick={() => save.mutate(value)}>{translate('Kaydet')}</Button></Box>
+      {!data.programType && <Alert severity="info">{translate('Önce programı kurun.')}</Alert>}
+      {save.isSuccess && <Alert severity="success">{translate('Denetim ayarı kaydedildi.')}</Alert>}
       <ErrorAlert error={save.error} />
     </Stack>
   </SectionCard>;

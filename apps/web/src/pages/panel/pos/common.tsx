@@ -16,6 +16,14 @@ import { useSession } from '../../../lib/session';
 import { t as translate, tx } from '../../../i18n';
 
 /** Dar ekran (telefon): tablolar yerine kart listesi. */
+/** Cümle içindeki bağlantı ya da kalın parça için işaret: `t('… {sayfa} …', { sayfa: PART })`. */
+export const PART = '\u0000';
+/** Çevrilmiş cümleyi işaretten böler, parçayı araya koyar (cümle tek anahtar kalır). */
+export function withPart(sentence: string, part: ReactNode) {
+  const [before, after = ''] = sentence.split(PART);
+  return <>{before}{part}{after}</>;
+}
+
 export const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
 /** Seçili işletme: birden çok işletme varsa seçiciyle değişir. */
@@ -80,7 +88,7 @@ export function NoUnits() {
 const COLOR_NAMES = [tx('Mavi'), tx('Yeşil'), tx('Kırmızı'), tx('Hardal'), tx('Mor'), tx('Turkuaz'), tx('Pembe'), tx('Gri')];
 
 /** Renk seçimi: sabit paletten biri ya da renksiz. Klavyeyle sağ/sol oklarla gezilir. */
-export function ColorField({ value, onChange, label = 'Renk' }: { value: string | null; onChange(c: string | null): void; label?: string }) {
+export function ColorField({ value, onChange, label = translate('Renk') }: { value: string | null; onChange(c: string | null): void; label?: string }) {
   const ds = useDs();
   const labelId = useId();
   const options: (string | null)[] = [null, ...POS_TILE_COLORS];

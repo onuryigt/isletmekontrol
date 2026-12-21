@@ -42,12 +42,13 @@ import { categoryTree } from '../../../lib/posCatalog';
 import { type BulkRestoreResult, restoreText, useBulkMove, useBulkUnarchive } from '../../../lib/posCatalogBulk';
 import { useAccountMutation } from '../../../lib/queries';
 import { imageSrc } from '../../pos/CatalogPane';
+import { t, tx } from '../../../i18n';
 
 // ---- Kategori tipi ----
 
 export function CategoryKindField({ value, onChange }: { value: CategoryKind; onChange(v: CategoryKind): void }) {
   return (
-    <TextField select label="Kategori tipi" value={value} onChange={(e) => onChange(e.target.value as CategoryKind)} helperText={CATEGORY_KIND_HINT[value]}>
+    <TextField select label={t('Kategori tipi')} value={value} onChange={(e) => onChange(e.target.value as CategoryKind)} helperText={CATEGORY_KIND_HINT[value]}>
       {CATEGORY_KINDS.map((k) => (
         <MenuItem key={k} value={k}>
           {CATEGORY_KIND_LABEL[k]}
@@ -121,14 +122,14 @@ export function useArchiveUndo(kind: 'item' | 'category') {
     restore.reset();
     setLast({ id, name });
   };
-  const noun = kind === 'item' ? 'ürünü' : 'kategorisi';
+
   const element = (
     <>
       <Snackbar
         open={!!last}
         autoHideDuration={5000}
         onClose={(_, reason) => reason !== 'clickaway' && setLast(null)}
-        message={<span role="status">{last ? `"${last.name}" ${noun} arşivlendi.` : ''}</span>}
+        message={<span role="status">{last ? (kind === 'item' ? t('"{ad}" ürünü arşivlendi.', { ad: last.name }) : t('"{ad}" kategorisi arşivlendi.', { ad: last.name })) : ''}</span>}
         action={
           <Button
             color="inherit"
@@ -137,7 +138,7 @@ export function useArchiveUndo(kind: 'item' | 'category') {
             onClick={() => last && restore.mutate(last.id, { onSuccess: () => setLast(null) })}
             sx={{ minHeight: 44, fontWeight: 700 }}
           >
-            Geri al
+            {t('Geri al')}
           </Button>
         }
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
@@ -155,24 +156,24 @@ export function CopyCategoryDialog({ category, onClose, onCopied }: { category: 
   const copy = useAccountMutation((api, body: { withItems: boolean }) => api.post<{ id: string; name: string; copiedItems: number }>(`/pos/menu/categories/${category.id}/copy`, body), POS_MENU_INVALIDATE);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-copy-title">
-      <DialogTitle id="pos-cat-copy-title">Kategoriyi kopyala</DialogTitle>
+      <DialogTitle id="pos-cat-copy-title">{t('Kategoriyi kopyala')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 1.5 }}>
-          "{category.name} (kopya)" adıyla yeni bir kategori açılır: renk, tip, rapor kategorisi, diğer diller ve satış ekranı ayarı aynen alınır.
+          {t('"{ad} (kopya)" adıyla yeni bir kategori açılır: renk, tip, rapor kategorisi, diğer diller ve satış ekranı ayarı aynen alınır.', { ad: category.name })}
         </DialogContentText>
         <FormControlLabel
           control={<Checkbox checked={withItems} onChange={(e) => setWithItems(e.target.checked)} disabled={category.itemCount === 0} />}
-          label={category.itemCount ? `${category.itemCount} ürünü de kopyala (fiyatları ve seçenek bağlarıyla)` : 'Bu kategoride ürün yok'}
+          label={category.itemCount ? t('{itemCount} ürünü de kopyala (fiyatları ve seçenek bağlarıyla)', { itemCount: category.itemCount }) : t('Bu kategoride ürün yok')}
         />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Kısa kod, barkod ve görsel işletmede tekil olduğu için kopyalanmaz.
+          {t('Kısa kod, barkod ve görsel işletmede tekil olduğu için kopyalanmaz.')}
         </Typography>
         <ErrorAlert error={copy.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" startIcon={<ContentCopyIcon />} disabled={copy.isPending} onClick={() => copy.mutate({ withItems }, { onSuccess: (r) => { onCopied?.(r.id); onClose(); } })}>
-          Kopyala
+          {t('Kopyala')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -204,10 +205,10 @@ export function CategoryHeader({
   return (
     <Box
       role="region"
-      aria-label={`${category.name} kategorisi`}
+      aria-label={t('{name} kategorisi', { name: category.name })}
       sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', p: 1.5, mb: 2, borderRadius: 2, border: `1px solid ${ds.line}`, bgcolor: ds.surface2 }}
     >
-      <IconButton aria-label="Bütün ürünlere dön" onClick={onClose} sx={{ width: 44, height: 44 }}>
+      <IconButton aria-label={t('Bütün ürünlere dön')} onClick={onClose} sx={{ width: 44, height: 44 }}>
         <ArrowBackIcon />
       </IconButton>
       {category.imageUrl ? (
@@ -222,12 +223,12 @@ export function CategoryHeader({
           </Typography>
         )}
         <Typography component="h3" sx={{ fontWeight: 700, fontSize: 18 }}>
-          {category.name} · {count} ürün
+          {t('{kategori} · {adet} ürün', { kategori: category.name, adet: count })}
         </Typography>
         <Stack direction="row" spacing={0.75} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
           <CategoryKindBadge category={category} />
-          {category.showOnPos === false && <StatusBadge status="locked" label="Satış ekranında gizli" />}
-          {category.archived && <StatusBadge status="locked" label="Arşivde" />}
+          {category.showOnPos === false && <StatusBadge status="locked" label={t('Satış ekranında gizli')} />}
+          {category.archived && <StatusBadge status="locked" label={t('Arşivde')} />}
         </Stack>
       </Box>
       {canEdit && (
@@ -241,7 +242,7 @@ export function CategoryHeader({
 
 // ---- Toplu fiyatı geri al ----
 
-const SOURCE_LABEL = { BULK: 'Toplu fiyat', IMPORT: 'Excel ile fiyat' } as const;
+const SOURCE_LABEL = { BULK: tx('Toplu fiyat'), IMPORT: tx('Excel ile fiyat') } as const;
 
 /**
  * Son toplu fiyat değişikliğinin özeti ve "Geri al" düğmesi (D1b-3). İleri
@@ -259,9 +260,9 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
     <Box aria-live="polite">
       {result && (
         <Alert severity={result.skipped.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => setResult(null)}>
-          Toplu değişiklik geri alındı: {result.prices} fiyat, {result.taxes} KDV oranı eski hâline döndü
-          {result.cancelled ? `, ${result.cancelled} ileri tarihli fiyat iptal edildi` : ''}.
-          {result.skipped.length > 0 && ` Sonradan değiştirildiği için dokunulmayan: ${result.skipped.slice(0, 5).join(', ')}${result.skipped.length > 5 ? ` ve ${result.skipped.length - 5} ürün daha` : ''}.`}
+          {t('Toplu değişiklik geri alındı: {fiyat} fiyat, {kdv} KDV oranı eski hâline döndü', { fiyat: result.prices, kdv: result.taxes })}
+          {result.cancelled ? t(', {adet} ileri tarihli fiyat iptal edildi', { adet: result.cancelled }) : ''}.
+          {result.skipped.length > 0 && t(' Sonradan değiştirildiği için dokunulmayan: {urunler}{kalan}.', { urunler: result.skipped.slice(0, 5).join(', '), kalan: result.skipped.length > 5 ? t(' ve {adet} ürün daha', { adet: result.skipped.length - 5 }) : '' })}
         </Alert>
       )}
       {b && (
@@ -270,29 +271,28 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
           icon={<UndoIcon />}
           sx={{ mb: 2, alignItems: 'center' }}
           action={
-            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} aria-label="Son toplu değişikliği geri al" sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
-              Geri al
+            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} aria-label={t('Son toplu değişikliği geri al')} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+              {t('Geri al')}
             </Button>
           }
         >
-          <b>Son toplu değişiklik</b> ({SOURCE_LABEL[b.source]}, {fmtDateTime(b.createdAt)}
-          {b.createdByName ? `, ${b.createdByName}` : ''}): {b.itemCount} ürün
-          {b.scheduledCount ? `, ${b.scheduledCount} fiyat ${b.effectiveFrom ? fmtDateTime(b.effectiveFrom) : 'ileri tarih'} için planlı` : ''}
-          {b.reason ? ` · "${b.reason}"` : ''}. Tek adımda geri alınabilir.
+          <b>{t('Son toplu değişiklik')}</b> ({t(SOURCE_LABEL[b.source])}, {fmtDateTime(b.createdAt)}
+          {b.createdByName ? `, ${b.createdByName}` : ''}): {t('{adet} ürün', { adet: b.itemCount })}
+          {b.scheduledCount ? t(', {adet} fiyat {tarih} için planlı', { adet: b.scheduledCount, tarih: b.effectiveFrom ? fmtDateTime(b.effectiveFrom) : t('ileri tarih') }) : ''}
+          {b.reason ? ` · "${b.reason}"` : ''}{t('. Tek adımda geri alınabilir.')}
         </Alert>
       )}
       <ErrorAlert error={undo.error} />
       {confirm && b && (
         <Dialog open onClose={() => setConfirm(false)} maxWidth="xs" fullWidth aria-labelledby="pos-undo-title" TransitionProps={{ onEntered: () => confirmRef.current?.focus() }}>
-          <DialogTitle id="pos-undo-title">Toplu değişikliği geri al</DialogTitle>
+          <DialogTitle id="pos-undo-title">{t('Toplu değişikliği geri al')}</DialogTitle>
           <DialogContent>
             <DialogContentText>
-              {b.itemCount} ürünün fiyatı ve KDV oranı bu değişiklikten önceki hâline döner{b.scheduledCount ? `; bekleyen ${b.scheduledCount} ileri tarihli fiyat iptal edilir` : ''}. Geri alma fiyat değişikliği raporuna
-              yazılır. Sonradan elle değiştirilen ürünlere dokunulmaz.
+              {t('{adet} ürünün fiyatı ve KDV oranı bu değişiklikten önceki hâline döner', { adet: b.itemCount })}{b.scheduledCount ? t('; bekleyen {adet} ileri tarihli fiyat iptal edilir', { adet: b.scheduledCount }) : ''}{t('. Geri alma fiyat değişikliği raporuna yazılır. Sonradan elle değiştirilen ürünlere dokunulmaz.')}
             </DialogContentText>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setConfirm(false)}>Vazgeç</Button>
+            <Button onClick={() => setConfirm(false)}>{t('Vazgeç')}</Button>
             <Button
               ref={confirmRef}
               variant="contained"
@@ -307,7 +307,7 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
                 })
               }
             >
-              Geri al
+              {t('Geri al')}
             </Button>
           </DialogActions>
         </Dialog>
@@ -335,7 +335,7 @@ export function CatalogGuide({ steps, onClose }: { steps: GuideStep[]; onClose()
   const last = i === steps.length - 1;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-guide-title" aria-describedby="pos-guide-text">
-      <DialogTitle id="pos-guide-title">Satış kataloğu rehberi</DialogTitle>
+      <DialogTitle id="pos-guide-title">{t('Satış kataloğu rehberi')}</DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={0.75} sx={{ mb: 2 }} aria-hidden>
           {steps.map((s, n) => (
@@ -343,7 +343,7 @@ export function CatalogGuide({ steps, onClose }: { steps: GuideStep[]; onClose()
           ))}
         </Stack>
         <Typography variant="overline" color="text.secondary" role="status">
-          Adım {i + 1} / {steps.length}
+          {t('Adım {sira} / {toplam}', { sira: i + 1, toplam: steps.length })}
         </Typography>
         <Typography variant="h6" component="h3" sx={{ mb: 1 }}>
           {step.title}
@@ -366,18 +366,18 @@ export function CatalogGuide({ steps, onClose }: { steps: GuideStep[]; onClose()
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} sx={{ mr: 'auto' }}>
-          Kapat
+          {t('Kapat')}
         </Button>
         <Button disabled={i === 0} onClick={() => setI(i - 1)}>
-          Geri
+          {t('Geri')}
         </Button>
         {last ? (
           <Button variant="contained" onClick={onClose}>
-            Bitir
+            {t('Bitir')}
           </Button>
         ) : (
           <Button variant="contained" onClick={() => setI(i + 1)}>
-            İleri
+            {t('İleri')}
           </Button>
         )}
       </DialogActions>
@@ -406,13 +406,13 @@ export function BulkMoveDialog({
   const choices = categoryTree(categories.filter((c) => !c.archived));
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-move-title">
-      <DialogTitle id="pos-bulk-move-title">{ids.length} ürünü taşı</DialogTitle>
+      <DialogTitle id="pos-bulk-move-title">{t('{adet} ürünü taşı', { adet: ids.length })}</DialogTitle>
       <DialogContent>
-        <DialogContentText sx={{ mb: 2 }}>Ürünler seçtiğiniz kategorinin sonuna eklenir. Fiyat, seçenek ve reçete bağları değişmez.</DialogContentText>
+        <DialogContentText sx={{ mb: 2 }}>{t('Ürünler seçtiğiniz kategorinin sonuna eklenir. Fiyat, seçenek ve reçete bağları değişmez.')}</DialogContentText>
         {choices.length === 0 ? (
-          <Alert severity="info">Taşınacak kategori yok; önce bir kategori açın.</Alert>
+          <Alert severity="info">{t('Taşınacak kategori yok; önce bir kategori açın.')}</Alert>
         ) : (
-          <TextField select fullWidth label="Hedef kategori" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <TextField select fullWidth label={t('Hedef kategori')} value={target} onChange={(e) => setTarget(e.target.value)}>
             {choices.map(({ category: c, depth }) => (
               <MenuItem key={c.id} value={c.id} sx={{ pl: depth ? 4 : 2 }}>
                 {depth ? '↳ ' : ''}
@@ -424,18 +424,18 @@ export function BulkMoveDialog({
         <ErrorAlert error={move.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!target || move.isPending}
           onClick={() =>
             move.mutate(
               { businessId, ids, menuCategoryId: target },
-              { onSuccess: (r) => onMoved(r.moved ? `${r.moved} ürün "${r.category}" kategorisine taşındı.` : `Seçili ürünler zaten "${r.category}" kategorisinde.`) },
+              { onSuccess: (r) => onMoved(r.moved ? t('{moved} ürün "{category}" kategorisine taşındı.', { moved: r.moved, category: r.category }) : t('Seçili ürünler zaten "{category}" kategorisinde.', { category: r.category })) },
             )
           }
         >
-          Taşı
+          {t('Taşı')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -462,10 +462,10 @@ export function useBulkArchiveUndo(businessId: string | undefined) {
         open={!!last}
         autoHideDuration={8000}
         onClose={(_, reason) => reason !== 'clickaway' && setLast(null)}
-        message={<span role="status">{last ? `${last.length} ürün arşivlendi.` : ''}</span>}
+        message={<span role="status">{last ? t('{adet} ürün arşivlendi.', { adet: last.length }) : ''}</span>}
         action={
           <Button color="inherit" startIcon={<UndoIcon />} disabled={restore.isPending} onClick={undo} sx={{ minHeight: 44, fontWeight: 700 }}>
-            Geri al
+            {t('Geri al')}
           </Button>
         }
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
@@ -481,7 +481,7 @@ export function useBulkArchiveUndo(businessId: string | undefined) {
 export function BulkSkipAlert({ result, onClose }: { result: BulkRestoreResult; onClose(): void }) {
   return (
     <Alert severity="warning" onClose={onClose} sx={{ my: 1.5 }}>
-      {restoreText(result)} Atlananların kodunu ya da barkodunu değiştirip tek tek geri alabilirsiniz:
+      {restoreText(result)} {t('Atlananların kodunu ya da barkodunu değiştirip tek tek geri alabilirsiniz:')}
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
         {result.skipped.map((s) => (
           <li key={s.id}>

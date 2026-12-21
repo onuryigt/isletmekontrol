@@ -41,6 +41,7 @@ import { startTour } from '../../../components/shell/events';
 import { COLOR_BASE_LABEL, type ColorBase } from '../../../lib/posFloor';
 import { colorRulesProblem, rulesText, sortRules } from './settingsLayers';
 import { draggingSx, useSortable } from './Sortable';
+import { currentLocale, t as translate } from '../../../i18n';
 
 export function PosFloorPage() {
   const { units, branch, setBranchId } = usePosBranch();
@@ -49,7 +50,7 @@ export function PosFloorPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const leave = useLeaveGuard(dirty, 'Krokide kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.');
+  const leave = useLeaveGuard(dirty, translate('Krokide kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.'));
   const onDirtyChange = useCallback((d: boolean) => setDirty(d), []);
 
   if (units.query.isPending) return <Loading />;
@@ -64,17 +65,17 @@ export function PosFloorPage() {
   return (
     <>
       <PageHeader
-        title="Salon ve masalar"
-        subtitle="Bölümler ve masa krokisi. Satış ekranında masalar burada çizdiğiniz yerde görünür."
+        title={translate('Salon ve masalar')}
+        subtitle={translate('Bölümler ve masa krokisi. Satış ekranında masalar burada çizdiğiniz yerde görünür.')}
         action={
           branch && (
             <Stack direction="row" spacing={1} sx={{ flexShrink: 0, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
               {/* D3-5: üç adımlık salon turu (bölüm ekle → masa ekle → kroki kaydet). */}
               <Button color="inherit" startIcon={<TourIcon />} onClick={() => startTour('salon')}>
-                Rehber · 3 adım
+                {translate('Rehber · 3 adım')}
               </Button>
               <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setAdding(true)} data-tour="salon-add-area">
-                Bölüm ekle
+                {translate('Bölüm ekle')}
               </Button>
             </Stack>
           )
@@ -90,14 +91,14 @@ export function PosFloorPage() {
           {plan.isError ? (
             <ErrorAlert error={plan.error} />
           ) : !data ? (
-            <Loading label="Salon yükleniyor" />
+            <Loading label={translate('Salon yükleniyor')} />
           ) : active.length === 0 && archived.length === 0 ? (
             <EmptyState
-              title="İlk bölümü ekleyin"
-              text={`${branch.name} şubesinde henüz bölüm yok. Salon, Bahçe, Teras gibi bölümler ekleyip masaları krokiye yerleştirin.`}
+              title={translate('İlk bölümü ekleyin')}
+              text={translate('{name} şubesinde henüz bölüm yok. Salon, Bahçe, Teras gibi bölümler ekleyip masaları krokiye yerleştirin.', { name: branch.name })}
               action={
                 <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-                  Bölüm ekle
+                  {translate('Bölüm ekle')}
                 </Button>
               }
             />
@@ -118,7 +119,7 @@ export function PosFloorPage() {
                 {current ? (
                   <AreaPanel key={current.id} area={current} plan={data} onDirtyChange={onDirtyChange} dirty={dirty} />
                 ) : (
-                  <EmptyState title="Etkin bölüm yok" text="Bütün bölümler arşivde. Arşivden bir bölümü geri alın ya da yeni bölüm ekleyin." />
+                  <EmptyState title={translate('Etkin bölüm yok')} text={translate('Bütün bölümler arşivde. Arşivden bir bölümü geri alın ya da yeni bölüm ekleyin.')} />
                 )}
               </Box>
             </Stack>
@@ -156,16 +157,16 @@ function AreaList(props: {
   const restore = useAccountMutation((api, id: string) => api.patch(`/pos/areas/${id}`, { archived: false }), POS_FLOOR_INVALIDATE);
   const sort = useSortable<AreaAdmin>({ items: props.active, getId: (a) => a.id, getLabel: (a) => a.name, onReorder: (ids) => reorder.mutateAsync(ids) });
   return (
-    <Card variant="outlined" component="nav" aria-label="Bölümler" sx={{ p: 1.5, width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
+    <Card variant="outlined" component="nav" aria-label={translate('Bölümler')} sx={{ p: 1.5, width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
       <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, px: 0.5, mb: 1 }}>
-        Bölümler ({props.active.length})
+        {translate('Bölümler ({adet})', { adet: props.active.length })}
       </Typography>
       {sort.live}
       <ErrorAlert error={reorder.error ?? restore.error} />
       {props.active.length === 0 ? (
-        <Typography sx={{ fontSize: 13, color: ds.ink2, px: 0.5 }}>Etkin bölüm yok.</Typography>
+        <Typography sx={{ fontSize: 13, color: ds.ink2, px: 0.5 }}>{translate('Etkin bölüm yok.')}</Typography>
       ) : (
-        <Stack component="ul" spacing={0.5} aria-label="Etkin bölümler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        <Stack component="ul" spacing={0.5} aria-label={translate('Etkin bölümler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {sort.ordered.map((a) => {
             const on = a.id === props.currentId;
             return (
@@ -194,7 +195,7 @@ function AreaList(props: {
                     {a.name}
                   </Typography>
                   <Typography component="span" sx={{ display: 'block', fontSize: 12, color: ds.ink3 }}>
-                    {a.tables.length} masa{a.tables.some((t) => t.openTickets) ? ` · ${a.tables.reduce((s, t) => s + t.openTickets, 0)} açık adisyon` : ''}
+                    {translate('{adet} masa', { adet: a.tables.length })}{a.tables.some((t) => t.openTickets) ? translate(' · {adisyon} açık adisyon', { adisyon: a.tables.reduce((s, t) => s + t.openTickets, 0) }) : ''}
                   </Typography>
                 </Box>
               </Box>
@@ -204,14 +205,14 @@ function AreaList(props: {
       )}
       {props.archived.length > 0 && (
         <Box sx={{ mt: 1.5, pt: 1, borderTop: `1px solid ${ds.line}` }}>
-          <FormControlLabel control={<Switch size="small" checked={props.showArchived} onChange={(e) => props.onShowArchived(e.target.checked)} />} label={`Arşivdekiler (${props.archived.length})`} sx={{ ml: 0 }} />
+          <FormControlLabel control={<Switch size="small" checked={props.showArchived} onChange={(e) => props.onShowArchived(e.target.checked)} />} label={translate('Arşivdekiler ({adet})', { adet: props.archived.length })} sx={{ ml: 0 }} />
           {props.showArchived && (
-            <Stack component="ul" spacing={0.5} aria-label="Arşivdeki bölümler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack component="ul" spacing={0.5} aria-label={translate('Arşivdeki bölümler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {props.archived.map((a) => (
                 <Stack key={a.id} component="li" direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1 }}>
                   <Typography sx={{ fontSize: 14, color: ds.ink2 }}>{a.name}</Typography>
-                  <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(a.id)} aria-label={`${a.name} bölümünü arşivden geri al`}>
-                    Geri al
+                  <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(a.id)} aria-label={translate('{name} bölümünü arşivden geri al', { name: a.name })}>
+                    {translate('Geri al')}
                   </Button>
                 </Stack>
               ))}
@@ -235,15 +236,15 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
     <Stack spacing={2}>
       <SectionCard
         title={area.name}
-        subtitle={area.updatedByName ? `Son değişiklik: ${area.updatedByName}` : undefined}
+        subtitle={area.updatedByName ? translate('Son değişiklik: {updatedByName}', { updatedByName: area.updatedByName }) : undefined}
         action={
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent="flex-end">
-            <Button size="small" startIcon={<TourIcon/>} onClick={() => startTour('salon-bolum')}>Bölüm rehberi · 3 dk</Button>
-            <Button size="small" onClick={() => setRenaming(true)} aria-label={`${area.name} bölümünün adını değiştir`}>
-              Adını değiştir
+            <Button size="small" startIcon={<TourIcon/>} onClick={() => startTour('salon-bolum')}>{translate('Bölüm rehberi · 3 dk')}</Button>
+            <Button size="small" onClick={() => setRenaming(true)} aria-label={translate('{name} bölümünün adını değiştir', { name: area.name })}>
+              {translate('Adını değiştir')}
             </Button>
-            <Button size="small" color="error" onClick={() => setArchiving(true)} aria-label={`${area.name} bölümünü arşivle`}>
-              Arşivle
+            <Button size="small" color="error" onClick={() => setArchiving(true)} aria-label={translate('{name} bölümünü arşivle', { name: area.name })}>
+              {translate('Arşivle')}
             </Button>
           </Stack>
         }
@@ -253,9 +254,9 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
           <Box sx={{ flex: 1 }}>
             <FormControlLabel
               control={<Switch checked={area.showPlan} disabled={patch.isPending} onChange={(e) => patch.mutate({ showPlan: e.target.checked })} />}
-              label="Satış ekranında kroki göster"
+              label={translate('Satış ekranında kroki göster')}
             />
-            <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{area.showPlan ? 'Masalar krokideki yerlerinde görünür.' : 'Kapalı: masalar satış ekranında masa listesindeki sırayla liste olarak görünür.'}</Typography>
+            <Typography sx={{ fontSize: 12, color: ds.ink3 }}>{area.showPlan ? translate('Masalar krokideki yerlerinde görünür.') : translate('Kapalı: masalar satış ekranında masa listesindeki sırayla liste olarak görünür.')}</Typography>
             <AreaColorBase area={area} fallback={plan.defaultColorBase ?? 'LAST_ORDER'} busy={patch.isPending} onSave={(colorBase) => patch.mutate({ colorBase })} />
           </Box>
           <Box sx={{ flex: 1.4 }}>
@@ -264,16 +265,16 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
         </Stack>
       </SectionCard>
       <Box data-tour="bolum-masalar"><AreaTables area={area} dirty={dirty} /></Box>
-      <SectionCard title="Kroki" subtitle={`${area.gridCols} sütun × ${area.gridRows} satır`}>
+      <SectionCard title={translate('Kroki')} subtitle={translate('{gridCols} sütun × {gridRows} satır', { gridCols: area.gridCols, gridRows: area.gridRows })}>
         <FloorDesigner area={area} onDirtyChange={onDirtyChange} changingPlan={patch.isPending}
           onPlanChange={showPlan => patch.mutate({ showPlan })} />
       </SectionCard>
       {renaming && <RenameAreaDialog area={area} onClose={() => setRenaming(false)} />}
       <ConfirmDialog
         open={archiving}
-        title="Bölümü arşivle"
-        text={`${area.name} arşivlensin mi? Satış ekranında görünmez; masaları ve krokisi silinmez, arşivden geri alınabilir. Açık adisyonu olan bölüm arşivlenemez.`}
-        confirmLabel="Arşivle"
+        title={translate('Bölümü arşivle')}
+        text={translate('{name} arşivlensin mi? Satış ekranında görünmez; masaları ve krokisi silinmez, arşivden geri alınabilir. Açık adisyonu olan bölüm arşivlenemez.', { name: area.name })}
+        confirmLabel={translate('Arşivle')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -295,18 +296,18 @@ function AreaColorBase({ area, fallback, busy, onSave }: { area: AreaAdmin; fall
       <TextField
         select
         size="small"
-        label="Renk zamanlayıcısı neye göre saysın"
+        label={translate('Renk zamanlayıcısı neye göre saysın')}
         value={area.colorBase ?? ''}
         disabled={busy}
         onChange={(e) => onSave((e.target.value || null) as ColorBase | null)}
         sx={{ minWidth: 260 }}
         slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
       >
-        <MenuItem value="">İşletme ayarı ({COLOR_BASE_LABEL[fallback].toLocaleLowerCase('tr')})</MenuItem>
-        <MenuItem value="LAST_ORDER">{COLOR_BASE_LABEL.LAST_ORDER}</MenuItem>
-        <MenuItem value="OPENED">{COLOR_BASE_LABEL.OPENED}</MenuItem>
+        <MenuItem value="">{translate('İşletme ayarı ({ayar})', { ayar: translate(COLOR_BASE_LABEL[fallback]).toLocaleLowerCase(currentLocale()) })}</MenuItem>
+        <MenuItem value="LAST_ORDER">{translate(COLOR_BASE_LABEL.LAST_ORDER)}</MenuItem>
+        <MenuItem value="OPENED">{translate(COLOR_BASE_LABEL.OPENED)}</MenuItem>
       </TextField>
-      <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.5 }}>Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.</Typography>
+      <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.5 }}>{translate('Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.')}</Typography>
     </Box>
   );
 }
@@ -322,9 +323,9 @@ function AreaColorRules({ area, defaults, busy, onSave }: { area: AreaAdmin; def
   return (
     <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
       <Typography component="legend" sx={{ fontWeight: 600, fontSize: 14 }}>
-        Renk zamanlayıcısı
+        {translate('Renk zamanlayıcısı')}
       </Typography>
-      <Typography sx={{ fontSize: 12, color: ds.ink3, mb: 1 }}>Masada geçen süreye göre (sayım tabanı yandaki ayarda) satış ekranındaki kart rengi.</Typography>
+      <Typography sx={{ fontSize: 12, color: ds.ink3, mb: 1 }}>{translate('Masada geçen süreye göre (sayım tabanı yandaki ayarda) satış ekranındaki kart rengi.')}</Typography>
       <RadioGroup
         value={own ? 'own' : 'business'}
         onChange={(e) => {
@@ -333,15 +334,15 @@ function AreaColorRules({ area, defaults, busy, onSave }: { area: AreaAdmin; def
           if (v && !rules.length) setRules(defaults);
         }}
       >
-        <FormControlLabel value="business" control={<Radio />} label={`İşletme kuralını kullan (${rulesText(defaults)})`} />
-        <FormControlLabel value="own" control={<Radio />} label="Bu bölüme özel kural" />
+        <FormControlLabel value="business" control={<Radio />} label={translate('İşletme kuralını kullan ({rulesText})', { rulesText: rulesText(defaults) })} />
+        <FormControlLabel value="own" control={<Radio />} label={translate('Bu bölüme özel kural')} />
       </RadioGroup>
       <Box sx={{ mt: 1 }}>{own ? <ColorRulesEditor value={rules} onChange={setRules} disabled={busy} /> : <RulesPreview rules={defaults} />}</Box>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
         <Button variant="outlined" disabled={!changed || !!problem || busy} onClick={() => onSave(own ? sortRules(rules) : null)}>
-          Renk kuralını kaydet
+          {translate('Renk kuralını kaydet')}
         </Button>
-        {saved === null ? <StatusBadge status="ontrack" label="İşletme kuralı geçerli" /> : <StatusBadge status="info" label="Bölüme özel" />}
+        {saved === null ? <StatusBadge status="ontrack" label={translate('İşletme kuralı geçerli')} /> : <StatusBadge status="info" label={translate('Bölüme özel')} />}
       </Stack>
     </Box>
   );
@@ -359,15 +360,15 @@ function RenameAreaDialog({ area, onClose }: { area: AreaAdmin; onClose(): void 
         }}
         noValidate
       >
-        <DialogTitle id="pos-area-rename">Bölüm adı</DialogTitle>
+        <DialogTitle id="pos-area-rename">{translate('Bölüm adı')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
-          <TextField autoFocus fullWidth label="Ad" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ mt: 1 }} />
+          <TextField autoFocus fullWidth label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -388,12 +389,12 @@ function AreaDialog({ branchId, onClose, onCreated }: { branchId: string; onClos
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-area-new">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-area-new">Bölüm ekle</DialogTitle>
+        <DialogTitle id="pos-area-new">{translate('Bölüm ekle')}</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>Salon, Bahçe, Teras gibi. Masaları ekledikten sonra krokide yerleştirirsiniz.</DialogContentText>
+          <DialogContentText sx={{ mb: 2 }}>{translate('Salon, Bahçe, Teras gibi. Masaları ekledikten sonra krokide yerleştirirsiniz.')}</DialogContentText>
           <Stack spacing={2}>
-            <TextField autoFocus label="Bölüm adı" value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 40 } }} />
-            <TextField select label="Izgara (sütun × satır)" value={size} onChange={(e) => setSize(e.target.value)} slotProps={{ select: { native: true } }} helperText="Sonradan 3–30 arası değiştirilebilir.">
+            <TextField autoFocus label={translate('Bölüm adı')} value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 40 } }} />
+            <TextField select label={translate('Izgara (sütun × satır)')} value={size} onChange={(e) => setSize(e.target.value)} slotProps={{ select: { native: true } }} helperText={translate('Sonradan 3–30 arası değiştirilebilir.')}>
               {presets.map((p) => (
                 <option key={`${p.cols}x${p.rows}`} value={`${p.cols}x${p.rows}`}>
                   {p.cols} × {p.rows}
@@ -404,9 +405,9 @@ function AreaDialog({ branchId, onClose, onCreated }: { branchId: string; onClos
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>
-            Bölümü ekle
+            {translate('Bölümü ekle')}
           </Button>
         </DialogActions>
       </form>

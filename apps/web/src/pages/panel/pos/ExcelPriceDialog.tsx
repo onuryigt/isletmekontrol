@@ -47,13 +47,14 @@ import { useSession } from '../../../lib/session';
 import { readSheetFile, SheetError } from '../../../lib/sheet';
 import { useNarrow } from './common';
 import { CatalogExportStep, ProductImportStep } from './ProductImportStep';
+import { t, tx } from '../../../i18n';
 
 type Status = PriceImportResult['rows'][number]['status'];
-const STATUS_LABEL: Record<Status, string> = { change: 'Değişecek', same: 'Aynı', error: 'Hatalı', notFound: 'Bulunamadı' };
+const STATUS_LABEL: Record<Status, string> = { change: tx('Değişecek'), same: tx('Aynı'), error: tx('Hatalı'), notFound: tx('Bulunamadı') };
 const MAX_ROWS = 5000;
 
 type Mode = 'price' | 'import' | 'export';
-const MODE_TITLE: Record<Mode, string> = { price: 'Excel ile fiyat', import: 'Excel ile ürün içe aktarma', export: 'Kataloğu dışa aktar' };
+const MODE_TITLE: Record<Mode, string> = { price: 'Excel ile fiyat', import: tx('Excel ile ürün içe aktarma'), export: tx('Kataloğu dışa aktar') };
 
 export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose(): void }) {
   const narrow = useNarrow();
@@ -61,7 +62,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
   const businessId = menu.business.id;
   const fileRef = useRef<HTMLInputElement>(null);
   const categories = [
-    { id: '', label: 'Bütün kategoriler' },
+    { id: '', label: t('Bütün kategoriler') },
     ...categoryTree(menu.categories.filter(c => !c.archived)).map(({ category, depth }) => ({
       id: category.id, label: (depth ? '↳ ' : '') + category.name,
     })),
@@ -115,7 +116,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
     setReading(true);
     try {
       const table = await readSheetFile(file, 'price');
-      if (table.length < 2) throw new SheetError('Dosyada başlık satırından sonra satır yok.');
+      if (table.length < 2) throw new SheetError(t('Dosyada başlık satırından sonra satır yok.'));
       const m = mapPriceHeaders(table[0]);
       setMapping(m);
       // M6: dışa aktarılan katalogdaki "<Şube> fiyatı (TL)" ve "<Şube> satışta" sütunları; yalnız yönetilen şubeler.
@@ -125,11 +126,11 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
       const problem = mappingProblem(m, cols.length);
       if (problem) throw new SheetError(problem);
       const r = priceImportRows(table, m).map((row) => (cols.length ? { ...row, branches: branchCells(table[row.row - 1], cols) } : row));
-      if (!r.length) throw new SheetError('Dosyada dolu satır yok.');
-      if (r.length > MAX_ROWS) throw new SheetError(`Dosyada ${r.length} satır var; bir seferde en çok ${MAX_ROWS} satır alınır.`);
+      if (!r.length) throw new SheetError(t('Dosyada dolu satır yok.'));
+      if (r.length > MAX_ROWS) throw new SheetError(t('Dosyada {satir} satır var; bir seferde en çok {sinir} satır alınır.', { satir: r.length, sinir: MAX_ROWS }));
       setRows(r);
     } catch (err) {
-      setReadProblem(err instanceof SheetError ? err.message : 'Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.');
+      setReadProblem(err instanceof SheetError ? err.message : t('Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.'));
     } finally {
       setReading(false);
     }
@@ -153,7 +154,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
     let iso: string | null = null;
     if (later) {
       iso = localToIso(when);
-      if (!iso || new Date(iso).getTime() <= Date.now()) return setApplyProblem('Uygulama zamanı ileri bir tarih ve saat olmalı.');
+      if (!iso || new Date(iso).getTime() <= Date.now()) return setApplyProblem(t('Uygulama zamanı ileri bir tarih ve saat olmalı.'));
     }
     setApplyProblem(null);
     run.mutate(
@@ -176,19 +177,19 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-excel-title">
       <DialogTitle id="pos-excel-title">{MODE_TITLE[mode]}</DialogTitle>
       <DialogContent>
-        <Tabs value={mode} onChange={(_, v: Mode) => setMode(v)} aria-label="Excel işlemi" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-          <Tab value="price" label="Fiyatları güncelle" />
-          <Tab value="import" label="Yeni ürünleri içe al" />
-          <Tab value="export" label="Kataloğu dışa aktar" />
+        <Tabs value={mode} onChange={(_, v: Mode) => setMode(v)} aria-label={t('Excel işlemi')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tab value="price" label={t('Fiyatları güncelle')} />
+          <Tab value="import" label={t('Yeni ürünleri içe al')} />
+          <Tab value="export" label={t('Kataloğu dışa aktar')} />
         </Tabs>
         {mode === 'import' && <ProductImportStep businessId={businessId} />}
         {mode === 'export' && <CatalogExportStep businessId={businessId} />}
         {mode === 'price' && (<>
         <Typography fontWeight={600} sx={{ mb: 1 }}>
-          1. Fiyat listesini indirin
+          {t('1. Fiyat listesini indirin')}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Excel dosyasında Katalog sayfası boş kategorilerle birlikte ağacı gösterir. Fiyatlar sayfasında Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın. "Kataloğu dışa aktar" dosyasını da buraya yükleyebilirsiniz: şube fiyatı ve "satışta" (Evet/Hayır) sütunları da okunur; boş şube fiyatı şubeye özel fiyatı kaldırır.
+          {t('Excel dosyasında Katalog sayfası boş kategorilerle birlikte ağacı gösterir. Fiyatlar sayfasında Kimlik, Kategori, Ürün, Kod, Barkod, Birim, Fiyat (TL) ve KDV (%) sütunları olur. Fiyat ve KDV sütunlarını değiştirip geri yükleyin; Kimlik sütununa dokunmayın. "Kataloğu dışa aktar" dosyasını da buraya yükleyebilirsiniz: şube fiyatı ve "satışta" (Evet/Hayır) sütunları da okunur; boş şube fiyatı şubeye özel fiyatı kaldırır.')}
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
           <Autocomplete
@@ -197,15 +198,15 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
             getOptionKey={c => c.id}
             value={categories.find(c => c.id === categoryId) ?? null}
             onChange={(_, c) => setCategoryId(c?.id ?? '')}
-            noOptionsText="Kategori bulunamadı"
-            renderInput={params => <TextField {...params} label="Kategori" placeholder="Kategori ara" />}
+            noOptionsText={t('Kategori bulunamadı')}
+            renderInput={params => <TextField {...params} label={t('Kategori')} placeholder={t('Kategori ara')} />}
             sx={{ minWidth: 240 }}
           />
           <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void download('xlsx')} disabled={!!downloading} sx={{ minHeight: 44 }}>
-            Excel (.xlsx) indir
+            {t('Excel (.xlsx) indir')}
           </Button>
           <Button startIcon={<DownloadIcon />} onClick={() => void download('csv')} disabled={!!downloading} sx={{ minHeight: 44 }}>
-            CSV indir
+            {t('CSV indir')}
           </Button>
         </Stack>
         <Box sx={{ mt: 1 }}>
@@ -214,35 +215,35 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
         <Divider sx={{ my: 2.5 }} />
         <Typography fontWeight={600} sx={{ mb: 1 }}>
-          2. Düzenlenmiş dosyayı yükleyin (en çok 25 MB)
+          {t('2. Düzenlenmiş dosyayı yükleyin (en çok 25 MB)')}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Ürünler sırasıyla Kimlik, Kod, Barkod (ek barkodlar dahil) ya da ürün adıyla bulunur. Önce ne değişeceği gösterilir; "Uygula"ya basmadan hiçbir şey değişmez.
+          {t('Ürünler sırasıyla Kimlik, Kod, Barkod (ek barkodlar dahil) ya da ürün adıyla bulunur. Önce ne değişeceği gösterilir; "Uygula"ya basmadan hiçbir şey değişmez.')}
         </Typography>
         <Stack
           role="group"
-          aria-label="Fiyat dosyası bırakma alanı"
+          aria-label={t('Fiyat dosyası bırakma alanı')}
           direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap
           sx={{ border: '1px dashed', borderColor: 'divider', p: 2, borderRadius: 2 }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
             if (reading || run.isPending) return;
-            if (e.dataTransfer.files.length !== 1) return setReadProblem('Her seferinde bir fiyat dosyası bırakın.');
+            if (e.dataTransfer.files.length !== 1) return setReadProblem(t('Her seferinde bir fiyat dosyası bırakın.'));
             void pick(e.dataTransfer.files[0]);
           }}
         >
           <Button variant="contained" startIcon={<UploadFileIcon />} onClick={() => fileRef.current?.click()} disabled={reading || run.isPending} sx={{ minHeight: 44 }}>
-            Dosya seç
+            {t('Dosya seç')}
           </Button>
-          <Typography variant="body2">{fileName || 'Excel ya da CSV dosyasını buraya bırakın.'}</Typography>
+          <Typography variant="body2">{fileName || t('Excel ya da CSV dosyasını buraya bırakın.')}</Typography>
         </Stack>
         <input
           ref={fileRef}
           type="file"
           hidden
           accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-          aria-label="Fiyat dosyası"
+          aria-label={t('Fiyat dosyası')}
           onChange={(e) => {
             void pick(e.target.files?.[0]);
             e.target.value = '';
@@ -251,32 +252,32 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
         <Box aria-live="polite" sx={{ mt: 1.5 }}>
           {(reading || (run.isPending && !preview)) && (
             <Typography variant="body2" role="status">
-              Dosya okunuyor ve ürünler eşleniyor…
+              {t('Dosya okunuyor ve ürünler eşleniyor…')}
             </Typography>
           )}
-          {rows && !preview && !run.isPending && <Button variant="contained" onClick={previewRows}>Devam et</Button>}
+          {rows && !preview && !run.isPending && <Button variant="contained" onClick={previewRows}>{t('Devam et')}</Button>}
           {readProblem && <Alert severity="error">{readProblem}</Alert>}
           {found.length > 0 && !readProblem && (
             <Typography variant="body2" color="text.secondary">
-              Tanınan sütunlar: {found.map((k) => PRICE_COLUMN_LABEL[k]).join(', ')}
-              {branchCols.used.length > 0 && ` · şube sütunları: ${branchCols.used.join(', ')}`}
+              {t('Tanınan sütunlar: {sutunlar}', { sutunlar: found.map((k) => t(PRICE_COLUMN_LABEL[k])).join(', ') })}
+              {branchCols.used.length > 0 && t(' · şube sütunları: {subeler}', { subeler: branchCols.used.join(', ') })}
             </Typography>
           )}
           {branchCols.skipped.length > 0 && !readProblem && (
             <Typography variant="body2" color="text.secondary">
-              Yönetmediğiniz şubelerin sütunları atlandı: {branchCols.skipped.join(', ')}.
+              {t('Yönetmediğiniz şubelerin sütunları atlandı: {subeler}.', { subeler: branchCols.skipped.join(', ') })}
             </Typography>
           )}
           {applied !== null && (
             <Alert severity="success" sx={{ mt: 1 }}>
               {drafted !== null
-                ? `${drafted} fiyat açık taslağa eklendi; kasalara geçmesi için Fiyat versiyonları sayfasından yayınlayın.`
-                : `${applied} satır uygulandı.`}
+                ? t('{drafted} fiyat açık taslağa eklendi; kasalara geçmesi için Fiyat versiyonları sayfasından yayınlayın.', { drafted })
+                : t('{applied} satır uygulandı.', { applied })}
             </Alert>
           )}
           {preview?.priceDraft && (
             <Alert severity="info" sx={{ mt: 1 }}>
-              Fiyat versiyonları açık: uygulanan fiyatlar önce taslağa yazılır, yayınlanınca bütün kasalara birlikte geçer.
+              {t('Fiyat versiyonları açık: uygulanan fiyatlar önce taslağa yazılır, yayınlanınca bütün kasalara birlikte geçer.')}
             </Alert>
           )}
         </Box>
@@ -284,31 +285,31 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
         {preview && (
           <Box sx={{ mt: 2 }}>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap aria-label="Ön izleme özeti" sx={{ mb: 1 }}>
-              <StatusBadge status="info" label={`${preview.summary.changes} değişecek`} />
-              <StatusBadge status="ontrack" label={`${preview.summary.same} aynı`} />
-              <StatusBadge status="critical" label={`${preview.summary.errors} hatalı`} />
-              <StatusBadge status="behind" label={`${preview.summary.notFound} bulunamadı`} />
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap aria-label={t('Ön izleme özeti')} sx={{ mb: 1 }}>
+              <StatusBadge status="info" label={t('{changes} değişecek', { changes: preview.summary.changes })} />
+              <StatusBadge status="ontrack" label={t('{same} aynı', { same: preview.summary.same })} />
+              <StatusBadge status="critical" label={t('{errors} hatalı', { errors: preview.summary.errors })} />
+              <StatusBadge status="behind" label={t('{notFound} bulunamadı', { notFound: preview.summary.notFound })} />
             </Stack>
-            <Tabs value={filter} onChange={(_, v: Status) => setFilter(v)} aria-label="Ön izleme satırları" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1 }}>
+            <Tabs value={filter} onChange={(_, v: Status) => setFilter(v)} aria-label={t('Ön izleme satırları')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1 }}>
               {(['change', 'same', 'error', 'notFound'] as Status[]).map((s) => (
-                <Tab key={s} value={s} label={`${STATUS_LABEL[s]} (${preview.rows.filter((r) => r.status === s).length})`} />
+                <Tab key={s} value={s} label={`${t(STATUS_LABEL[s])} (${preview.rows.filter((r) => r.status === s).length})`} />
               ))}
             </Tabs>
             {shown.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-                Bu grupta satır yok.
+                {t('Bu grupta satır yok.')}
               </Typography>
             ) : (
               <TableContainer sx={{ maxHeight: 360 }}>
-                <Table size="small" stickyHeader aria-label={`${STATUS_LABEL[filter]} satırlar`}>
+                <Table size="small" stickyHeader aria-label={t('{durum} satırlar', { durum: t(STATUS_LABEL[filter]) })}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Satır</TableCell>
-                      <TableCell>Ürün</TableCell>
-                      <TableCell align="right">Fiyat</TableCell>
-                      <TableCell align="right">KDV</TableCell>
-                      <TableCell>Açıklama</TableCell>
+                      <TableCell>{t('Satır')}</TableCell>
+                      <TableCell>{t('Ürün')}</TableCell>
+                      <TableCell align="right">{t('Fiyat')}</TableCell>
+                      <TableCell align="right">{t('KDV')}</TableCell>
+                      <TableCell>{t('Açıklama')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -323,7 +324,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
                           {taxCell(r.oldTaxRateBp, r.newTaxRateBp)}
                         </TableCell>
                         <TableCell>
-                          {r.message ?? (r.status === 'change' || r.branchChanges?.length ? '' : STATUS_LABEL[r.status])}
+                          {r.message ?? (r.status === 'change' || r.branchChanges?.length ? '' : t(STATUS_LABEL[r.status]))}
                           {r.branchChanges?.map((b) => (
                             <Typography key={b.branchId} variant="body2" component="div" sx={{ whiteSpace: 'nowrap' }}>
                               {branchChangeText(b)}
@@ -338,15 +339,15 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
             )}
             {preview.summary.changes > 0 && (
               <Stack spacing={1.5} sx={{ mt: 2 }}>
-                <TextField size="small" label="Fiyat değişikliğinin nedeni" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Örn. yeni fiyat listesi" slotProps={{ htmlInput: { maxLength: 200 } }} />
+                <TextField size="small" label={t('Fiyat değişikliğinin nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Örn. yeni fiyat listesi')} slotProps={{ htmlInput: { maxLength: 200 } }} />
                 <Box>
-                  <FormControlLabel control={<Checkbox checked={later} onChange={(e) => setLater(e.target.checked)} />} label="Fiyatları şu tarihte uygula" />
+                  <FormControlLabel control={<Checkbox checked={later} onChange={(e) => setLater(e.target.checked)} />} label={t('Fiyatları şu tarihte uygula')} />
                   {later && (
-                    <TextField type="datetime-local" size="small" label="Uygulama zamanı" value={when} onChange={(e) => setWhen(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ display: 'block', mt: 1 }} />
+                    <TextField type="datetime-local" size="small" label={t('Uygulama zamanı')} value={when} onChange={(e) => setWhen(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ display: 'block', mt: 1 }} />
                   )}
                 </Box>
                 {preview.summary.errors + preview.summary.notFound > 0 && (
-                  <Alert severity="warning">Hatalı ve bulunamayan satırlar atlanır; yalnız "Değişecek" satırlar uygulanır.</Alert>
+                  <Alert severity="warning">{t('Hatalı ve bulunamayan satırlar atlanır; yalnız "Değişecek" satırlar uygulanır.')}</Alert>
                 )}
                 {applyProblem && <Alert severity="error">{applyProblem}</Alert>}
               </Stack>
@@ -356,10 +357,10 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
         </>)}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
         {mode === 'price' && preview && (
           <Button variant="contained" onClick={apply} disabled={run.isPending || preview.summary.changes === 0}>
-            {preview.summary.changes ? `Uygula (${preview.summary.changes} değişiklik)` : 'Uygulanacak değişiklik yok'}
+            {preview.summary.changes ? t('Uygula ({changes} değişiklik)', { changes: preview.summary.changes }) : t('Uygulanacak değişiklik yok')}
           </Button>
         )}
       </DialogActions>
