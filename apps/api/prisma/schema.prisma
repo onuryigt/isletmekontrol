@@ -12920,12 +12920,40 @@ model MobilePayment {
   ticketPaymentId String?   @unique(map: "mobile_payments_ticket_payment_key") @map("ticket_payment_id") @db.Uuid
   postedAt        DateTime? @map("posted_at")
   postError       String?   @map("post_error")
+  /// k4-sadakat 6: biriken kısmi iade (kuruş); kısıtla en çok `amount`.
+  refundedAmount  Int       @default(0) @map("refunded_amount")
+  /// k4-sadakat 6: süren iade kilidi (eşzamanlı iade sıraya girer).
+  refundLockAt    DateTime? @map("refund_lock_at")
+  refunds         MobilePaymentRefund[]
 
   @@index([accountId])
   @@index([businessId, createdAt])
   @@index([memberId, createdAt])
   @@index([status, postedAt], map: "mobile_payments_post_idx")
   @@map("mobile_payments")
+}
+
+/// k4-sadakat 6: mobil ödemenin kısmi iadesi (neden ve yapan kişiyle).
+model MobilePaymentRefund {
+  id             String        @id @default(uuid()) @db.Uuid
+  accountId      String        @map("account_id") @db.Uuid
+  businessId     String        @map("business_id") @db.Uuid
+  paymentId      String        @map("payment_id") @db.Uuid
+  amount         Int
+  /// Satır bazında iadede [{lineId, name, quantity, amount}].
+  lines          Json?
+  reason         String
+  byName         String        @map("by_name")
+  byMembershipId String?       @map("by_membership_id") @db.Uuid
+  /// NONE (adisyona işlenmemiş), REPOST (açık adisyonda sil + kalanı yeniden işle), TICKET_REFUND (kapalı adisyonda iade).
+  ticketAction   String        @map("ticket_action")
+  ticketRef      String?       @map("ticket_ref")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  payment        MobilePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([paymentId, createdAt], map: "mobile_payment_refunds_payment_created_idx")
+  @@map("mobile_payment_refunds")
 }
 
 // ---- k-mobil ikinci tur ----

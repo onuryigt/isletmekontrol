@@ -771,6 +771,8 @@ export const AUDIT_ACTIONS = {
   'mobile.campaign_created': 'Bildirim kampanyası hazırlandı',
   'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
   'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
+  // k4-sadakat 6: kısmi iade.
+  'mobile.payment_partially_refunded': 'Uygulama ödemesinin bir kısmı iade edildi',
   'mobile.payment_cancelled': 'Uygulama ödemesi iptal edildi',
   'mobile.gift_product_saved': 'Uygulama hediye ürünü kaydedildi',
   'mobile.gift_product_deleted': 'Uygulama hediye ürünü kaldırıldı',
