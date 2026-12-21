@@ -20,15 +20,29 @@ const KINDS = [
   { value: 'DISPATCH', label: 'İrsaliye' },
 ];
 
-function PriceHistoryDialog({ productName, branchId, onClose }: { productName: string; branchId: string; onClose(): void }) {
-  const history = usePriceHistory(productName, { branchId });
+function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: { productName: string; branchId: string; stockProductId?: string | null; onClose(): void }) {
+  // u-muhasebe A14: stok kartına bağlı satırda kart bazında karşılaştırma (tedarikçiler farklı adla yazsa da).
+  const [byStock, setByStock] = useState<string>(stockProductId ?? '');
+  const history = usePriceHistory(productName, { branchId, stockProductId: byStock || undefined });
   const h = history.data;
+  const cards = h?.stockProducts ?? [];
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="price-history-title">
       <DialogTitle id="price-history-title">Fiyat geçmişi: {productName}</DialogTitle>
       <DialogContent>
         {history.isPending && <Loading />}
         <ErrorAlert error={history.error} />
+        {(cards.length > 0 || byStock) && (
+          <TextField select size="small" label="Karşılaştırma" value={byStock} onChange={(e) => setByStock(e.target.value)} sx={{ mb: 2, minWidth: 260 }}>
+            <MenuItem value="">Satır adına göre: {productName}</MenuItem>
+            {cards.map((c) => (
+              <MenuItem key={c.id} value={c.id}>
+                Stok kartına göre: {c.name}
+              </MenuItem>
+            ))}
+            {byStock && !cards.some((c) => c.id === byStock) && <MenuItem value={byStock}>Stok kartına göre</MenuItem>}
+          </TextField>
+        )}
         {h && h.suppliers.length === 0 && <Typography color="text.secondary">Bu ürün için onaylı gider faturası yok.</Typography>}
         {h?.cheapest && (
           <Alert severity="info" sx={{ mb: 2 }}>
@@ -44,6 +58,16 @@ function PriceHistoryDialog({ productName, branchId, onClose }: { productName: s
                 {s.changePct !== null ? ` · ${changeLabel(s.changePct)}` : ''}
               </Typography>
             </Stack>
+            {!!s.aboveCheapestPct && s.aboveCheapestPct > 0 && (
+              <Typography variant="caption" color="warning.main">
+                En uygun tedarikçiden %{s.aboveCheapestPct.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} pahalı
+              </Typography>
+            )}
+            {byStock && s.names && s.names.length > 0 && (
+              <Typography variant="caption" color="text.secondary">
+                Faturadaki adı: {s.names.join(', ')}
+              </Typography>
+            )}
             <Typography variant="caption" color="text.secondary">
               {s.count} alış · en düşük {fmtMoney(s.minPrice)} · en yüksek {fmtMoney(s.maxPrice)}
             </Typography>
@@ -84,7 +108,7 @@ export function InvoiceLinesPage() {
   const [tagId, setTagId] = useState('');
   const [vatRate, setVatRate] = useState('');
   const [q, setQ] = useState('');
-  const [history, setHistory] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ name: string; stockProductId: string | null } | null>(null);
   const filter = { from: range.from, to: range.to, branchId: scope.branchId, kind, partyId: partyId ?? '', tagId, vatRate, q: q.trim() };
   const list = useInvoiceLines(filter);
   const data = list.data;
@@ -151,7 +175,7 @@ export function InvoiceLinesPage() {
                     <TableRow key={l.id} hover>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(l.documentDate)}</TableCell>
                       <TableCell>
-                        <Button size="small" onClick={() => setHistory(l.productName)} aria-label={`${l.productName} fiyat geçmişi`} sx={{ textTransform: 'none', p: 0, minWidth: 0, textAlign: 'left' }}>
+                        <Button size="small" onClick={() => setHistory({ name: l.productName, stockProductId: l.stockProductId ?? null })} aria-label={`${l.productName} fiyat geçmişi`} sx={{ textTransform: 'none', p: 0, minWidth: 0, textAlign: 'left' }}>
                           {l.productName}
                         </Button>
                         <Typography variant="caption" color="text.secondary" component="div">
@@ -185,7 +209,7 @@ export function InvoiceLinesPage() {
           )}
         </>
       )}
-      {history && <PriceHistoryDialog productName={history} branchId={scope.branchId} onClose={() => setHistory(null)} />}
+      {history && <PriceHistoryDialog productName={history.name} stockProductId={history.stockProductId} branchId={scope.branchId} onClose={() => setHistory(null)} />}
     </>
   );
 }

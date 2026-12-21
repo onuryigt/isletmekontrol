@@ -129,6 +129,8 @@ export class LedgerReportsService {
         partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? null,
         branchName: l.invoice.branch.name,
         productName: l.productName,
+        /** u-muhasebe A14: satırın bağlı olduğu stok kartı (fiyat geçmişinde kart bazında karşılaştırma). */
+        stockProductId: l.stockProductId ?? null,
         quantity: Number(l.quantity),
         unit: l.unit,
         /** KDV hariç, satır iskontosu düşülmüş birim fiyat (kuruş). */
