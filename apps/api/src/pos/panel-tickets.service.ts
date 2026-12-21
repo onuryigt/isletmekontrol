@@ -23,6 +23,7 @@
  *    yenisi düşülür; çift düşüm olmaz). Zorunlu gerekçe, olay günlüğü ve
  *    işlem kaydı (`pos.line_product_changed`).
  */
+import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -381,7 +382,7 @@ export class PosPanelTicketsService {
         createdAt: r.createdAt,
       })),
       /** İşletmenin etkin ödeme yöntemleri ("Ödeme ekle" çekmecesi). */
-      paymentMethods: methods,
+      paymentMethods: methods.filter(paymentMethodAvailable),
       panel: {
         closingLocked: !!locked,
         closingApprovedByName: locked?.approvedByName ?? null,

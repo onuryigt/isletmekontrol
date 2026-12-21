@@ -5,6 +5,7 @@
  * gün sonu kapanış kalemine bağlanır; kalem yalnız belirli adları sayıyorsa
  * yöntemin adı o kaleme eklenir (kapanış formu POS ödemesini doğru kaleme yazar).
  */
+import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsUUID } from 'class-validator';
 import type { SalePaymentMethod } from '@prisma/client';
@@ -127,7 +128,8 @@ export async function activePaymentMethods(tx: Tx, accountId: string, businessId
   if (!any) {
     await tx.posPaymentMethod.createMany({ data: DEFAULT_METHODS.map(({ kind, name, ...flags }, i) => ({ accountId, businessId, kind, name, ...flagData(flags), sortOrder: i })) });
   }
-  return tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+  const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+  return methods.filter(paymentMethodAvailable);
 }
 
 /** Yeni yöntemde türe göre makul başlangıç: nakit çekmeceyi açar ve para üstünü hesaplar, kart cihaza kart olarak gider. */

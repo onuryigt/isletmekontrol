@@ -26,10 +26,11 @@ import { QrService } from '../pos/qr/qr.service';
 import { refundablePayments } from '../pos/payments';
 import { reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
+import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
 
 /** Uygulama ödemesinin adisyondaki yöntemi (var olan MOBILE türü; sağlayıcı anahtarı). */
-export const APP_METHOD_PROVIDER = 'UYGULAMA';
+export { APP_METHOD_PROVIDER } from './mobile-pay';
 const APP_METHOD_NAME = 'Mobil ödeme';
 const APP_ACTOR = 'Mobil uygulama';
 const DAY = 86_400_000;
@@ -134,6 +135,7 @@ export class MobilePosService {
    * sağlayıcıyla önce alınır, sipariş "çevrimiçi ödendi" olarak açılır; sipariş açılamazsa iade edilir.
    */
   async pickupOrder(raw: string | undefined, branchId: string, dto: { requestId: string; lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string; payMode?: 'CASHIER' | 'APP' }) {
+    if (dto.payMode === 'APP') requireMobilePay(this.app.pay);
     if (!/^[0-9a-f-]{36}$/i.test(dto.requestId ?? '')) throw new BadRequestException('İstek kimliği geçersiz.');
     const prep = await this.app.member(raw, async (tx, { member }) => {
       const prev = await tx.mobileOrder.findFirst({ where: { accountId: member.accountId, clientOpId: dto.requestId } });
@@ -182,6 +184,7 @@ export class MobilePosService {
   private async cancelUnused(accountId: string, paymentId: string) {
     const p = await this.db.run({ accountId }, (tx) => tx.mobilePayment.findUnique({ where: { id: paymentId } }));
     if (!p || p.status !== 'PAID') return;
+    requireMobilePay(this.app.pay, p.provider);
     const r = await this.app.pay.refund({ reference: p.providerRef ?? p.id, amount: p.amount });
     await this.db.run({ accountId }, (tx) => tx.mobilePayment.updateMany({ where: { id: paymentId, status: 'PAID' }, data: r.ok
       ? { status: 'CANCELLED', closedAt: new Date(), closedByName: APP_ACTOR, closeReason: 'Sipariş açılamadı; tutar iade edildi.' }
@@ -250,9 +253,10 @@ export class MobilePosService {
    * `ticket_payment_id` ile tekil bağlanır. Adisyon kapanmışsa kalıcı hata yazılır, kasada elle işlenir.
    */
   async postPayment(accountId: string, paymentId: string): Promise<'POSTED' | 'SKIPPED' | 'RETRY' | 'FAILED'> {
+    if (this.app.pay.driver === 'NONE') return 'SKIPPED';
     const prep = await this.db.run({ accountId }, async (tx) => {
       const p = await tx.mobilePayment.findUnique({ where: { id: paymentId } });
-      if (!p || p.status !== 'PAID' || !p.ticketId || p.postedAt || p.postError) return null;
+      if (!p || p.provider !== this.app.pay.driver || p.status !== 'PAID' || !p.ticketId || p.postedAt || p.postError) return null;
       // k4-sadakat 6: süren kısmi iade bitince işlenir; iade edilen kısım adisyona yazılmaz.
       if (p.refundLockAt && Date.now() - p.refundLockAt.getTime() < REFUND_LOCK_MS) return null;
       if (p.amount - p.refundedAmount <= 0) return null;
@@ -305,7 +309,8 @@ export class MobilePosService {
 
   /** Saat: işlenmemiş uygulama ödemeleri. */
   async postPending(accountId: string) {
-    const rows = await this.db.run({ accountId }, (tx) => tx.mobilePayment.findMany({ where: { status: 'PAID', ticketId: { not: null }, postedAt: null, postError: null, createdAt: { gt: new Date(Date.now() - 2 * DAY) } }, select: { id: true }, take: 100 }));
+    if (this.app.pay.driver === 'NONE') return 0;
+    const rows = await this.db.run({ accountId }, (tx) => tx.mobilePayment.findMany({ where: { status: 'PAID', provider: this.app.pay.driver, ticketId: { not: null }, postedAt: null, postError: null, createdAt: { gt: new Date(Date.now() - 2 * DAY) } }, select: { id: true }, take: 100 }));
     let n = 0;
     for (const r of rows) if ((await this.postPayment(accountId, r.id).catch(() => 'RETRY')) === 'POSTED') n++;
     return n;
@@ -317,10 +322,12 @@ export class MobilePosService {
    * Sağlayıcı iadesinden önce çağrılır: silinemezse para da iade edilmez.
    */
   async beforeRefund(access: Access, businessId: string, paymentId: string, why: string) {
+    requireMobilePay(this.app.pay);
     const prep = await this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
+      requireMobilePay(this.app.pay, p.provider);
       if (p.status !== 'PAID') return null;
       const order = await tx.mobileOrder.findFirst({ where: { paymentId: p.id } });
       if (order?.kind === 'PICKUP' && order.deliveryId) {
@@ -364,7 +371,9 @@ export class MobilePosService {
       return {
         id: p.id, amount: p.amount, refundedAmount: p.refundedAmount, remaining: p.status === 'PAID' ? p.amount - p.refundedAmount : 0, status: p.status,
         ticket: view.ticket ? { number: view.ticket.number, status: view.ticket.status } : null,
-        modes: view.modes, lines: view.lines,
+        modes: this.app.pay.driver === 'NONE' || p.provider !== this.app.pay.driver
+          ? { amount: MOBILE_PAYMENT_UNAVAILABLE, lines: MOBILE_PAYMENT_UNAVAILABLE } : view.modes,
+        lines: view.lines,
         refunds: refunds.map((r) => ({ id: r.id, amount: r.amount, lines: r.lines, reason: r.reason, byName: r.byName, ticketAction: r.ticketAction, createdAt: r.createdAt })),
       };
     });
@@ -407,6 +416,7 @@ export class MobilePosService {
    * yetkisi, onay kuralları ve kasa denetimleriyle.
    */
   async partialRefund(access: Access, businessId: string, paymentId: string, dto: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string }) {
+    requireMobilePay(this.app.pay);
     const reason = dto.reason.trim().slice(0, 200);
     if (reason.length < 2) throw new BadRequestException('İade nedenini yazın.');
     if (!!dto.amount === !!dto.lines?.length) throw new BadRequestException('Tutar ya da kalem seçin (ikisi birden değil).');
@@ -414,6 +424,7 @@ export class MobilePosService {
       await this.app.business(tx, access, businessId);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
+      requireMobilePay(this.app.pay, p.provider);
       const view = await this.refundView(tx, p);
       const block = dto.amount ? view.modes.amount : view.modes.lines;
       if (block) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_MODE', message: block });

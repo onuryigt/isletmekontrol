@@ -1,3 +1,4 @@
+import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
 import { guardPosOpening } from '../modules/pos-operation-lock';
 /**
  * POS-5: ödeme motoru (docs/pos-5.md). `PosTicketsService.apply` komutu
@@ -201,7 +202,7 @@ async function settleDrafts(env: PayEnv) {
 async function findMethod(env: PayEnv, id: string | undefined) {
   if (!id) throw bad('POS_COMMAND_INVALID', 'Ödeme yöntemini seçin.');
   const m = await env.tx.posPaymentMethod.findUnique({ where: { id } });
-  if (!m || m.businessId !== env.ctx.businessId || m.archivedAt) throw bad('POS_PAYMENT_METHOD_INVALID', 'Ödeme yöntemi bulunamadı.');
+  if (!m || m.businessId !== env.ctx.businessId || m.archivedAt || !paymentMethodAvailable(m)) throw bad('POS_PAYMENT_METHOD_INVALID', 'Ödeme yöntemi bulunamadı.');
   return m;
 }
 

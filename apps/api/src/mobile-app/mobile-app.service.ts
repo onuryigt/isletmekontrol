@@ -24,7 +24,7 @@ import { asciiOnly, codeHash, codeMatches, newPhoneCode } from '../phone/phone-c
 import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
-import { MOBILE_PAY_PROVIDER, MobilePayProvider } from './mobile-pay';
+import { MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 
@@ -332,7 +332,7 @@ export class MobileAppService {
         orders: sales.map((s) => ({ id: s.id, soldAt: s.soldAt, total: s.total, status: s.status, receiptNo: s.receiptNo, branchName: branches.get(s.branchId) ?? null, items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), total: i.total })) })),
         gifts: gifts.map((g) => ({ id: g.id, direction: g.fromMemberId === member.id ? 'SENT' : 'RECEIVED', other: others.get(g.fromMemberId === member.id ? g.toMemberId : g.fromMemberId) ?? '–', points: g.points, note: g.note, createdAt: g.createdAt })),
         giftsLeftToday: Math.max(0, GIFTS_PER_DAY - sentToday),
-        payments: payments.map((p) => ({ id: p.id, amount: p.amount, note: p.note, status: p.status, createdAt: p.createdAt })),
+        payments: payments.map((p) => ({ id: p.id, provider: p.provider, amount: p.amount, note: p.note, status: p.status, createdAt: p.createdAt })),
         devices,
       };
     });
@@ -401,6 +401,7 @@ export class MobileAppService {
 
   /** Uygulamadan ödeme (sahte sağlayıcı). */
   async payNow(raw: string | undefined, dto: { amount: number; note?: string | null }) {
+    requireMobilePay(this.pay);
     if (!Number.isInteger(dto.amount) || dto.amount < 100 || dto.amount > 5_000_000) throw new BadRequestException('Tutar 1 TL ile 50.000 TL arasında olmalı.');
     const ctx = await this.member(raw, async (_, { member }) => member);
     const result = await this.pay.charge({ amount: dto.amount, reference: ctx.id });
@@ -660,10 +661,12 @@ export class MobileAppService {
 
   /** İade (ödendiyse) ya da iptal. Sağlayıcı sahte: gerçek para hareketi yok. */
   async closePayment(access: Access, businessId: string, id: string, action: 'REFUND' | 'CANCEL', reason: string) {
+    requireMobilePay(this.pay);
     const row = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
       const p = await tx.mobilePayment.findFirst({ where: { id, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
+      requireMobilePay(this.pay, p.provider);
       if (p.status !== 'PAID') throw new ConflictException('Yalnız alınmış ödeme iade ya da iptal edilir.');
       // k4-sadakat 6: süren kısmi iade bitmeden kapatılmaz.
       if (p.refundLockAt && Date.now() - p.refundLockAt.getTime() < 2 * 60_000) throw new ConflictException('Bu ödemede kısmi iade sürüyor; biraz sonra yeniden deneyin.');

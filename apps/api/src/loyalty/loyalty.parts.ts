@@ -9,10 +9,10 @@ export const LOYALTY_PROVIDERS = [LoyaltyService, LoyaltySalesService];
 // k-mobil: müşteri uygulaması (telefona kurulan web uygulaması) ve panel yönetimi.
 import { MobileAdminController, MobileAppController } from '../mobile-app/mobile-app.controller';
 import { MobileAppService } from '../mobile-app/mobile-app.service';
-import { FakeMobilePayProvider, MOBILE_PAY_PROVIDER } from '../mobile-app/mobile-pay';
+import { mobilePayFromEnv, MOBILE_PAY_PROVIDER } from '../mobile-app/mobile-pay';
 import { MOBILE_PUSH_SENDER, pushSenderFromEnv } from '../mobile-app/web-push';
 (LOYALTY_CONTROLLERS as unknown[]).push(MobileAppController, MobileAdminController);
-(LOYALTY_PROVIDERS as unknown[]).push(MobileAppService, { provide: MOBILE_PUSH_SENDER, useFactory: () => pushSenderFromEnv() }, { provide: MOBILE_PAY_PROVIDER, useValue: new FakeMobilePayProvider() });
+(LOYALTY_PROVIDERS as unknown[]).push(MobileAppService, { provide: MOBILE_PUSH_SENDER, useFactory: () => pushSenderFromEnv() }, { provide: MOBILE_PAY_PROVIDER, useFactory: () => mobilePayFromEnv() });
 // k-mobil ikinci tur: hediye kataloğu, değerlendirme, sipariş bağı, şubeler, otomatik bildirim, raporlar, kuyruk zamanlayıcısı.
 import { MobileExtrasAdminController, MobileExtrasAppController } from '../mobile-app/mobile-extras.controller';
 import { MobileExtrasService } from '../mobile-app/mobile-extras.service';

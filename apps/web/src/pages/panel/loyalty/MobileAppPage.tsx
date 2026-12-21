@@ -354,18 +354,22 @@ function PaymentsTab({ businessId }: { businessId: string }) {
   const [partial, setPartial] = useState<string>();
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
-  const actions = (r: Payment) => (r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal|eylem')}</Button></> : null);
+  const provider = q.data.provider;
+  const available = !!provider && provider !== 'NONE';
+  const actions = (r: Payment) => (available && r.provider === provider && r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal|eylem')}</Button></> : null);
+  const paymentLabel = (r: Payment) => (r.provider === 'FAKE' ? t('Deneme') + ' · ' : '') + t(PAY_LABEL[r.status]);
   const refunded = (r: Payment) => (r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount)}` : '');
   return (
     <Stack spacing={2}>
-      {q.data.provider === 'FAKE' && <Alert severity="warning">{t('Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.')}</Alert>}
+      {!available && <Alert severity="info">{t('Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.')}</Alert>}
+      {provider === 'FAKE' && <Alert severity="warning">{t('Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.')}</Alert>}
       <ErrorAlert error={close.error} />
-      {partial && <PartialRefundDialog businessId={businessId} paymentId={partial} invalidate={KEYS} onClose={() => setPartial(undefined)} />}
+      {partial && available && q.data.items.some(r => r.id === partial && r.provider === provider && r.status === 'PAID') && <PartialRefundDialog businessId={businessId} paymentId={partial} invalidate={KEYS} onClose={() => setPartial(undefined)} />}
       {!q.data.items.length ? <EmptyState title={t('Henüz uygulama ödemesi yok')} /> : (
-        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.status === 'PAID' ? 'ontrack' : 'info'} label={t(PAY_LABEL[r.status]) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
+        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
           <Table size="small" aria-label={t('Uygulama ödemeleri')}>
             <TableHead><TableRow><TableCell>{t('Zaman')}</TableCell><TableCell>{t('Üye')}</TableCell><TableCell align="right">{t('Tutar')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell>{t('Not')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
-            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{t(PAY_LABEL[r.status])}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
+            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{paymentLabel(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
           </Table>
         </ResponsiveTable>
       )}

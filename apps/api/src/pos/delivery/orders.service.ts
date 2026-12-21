@@ -3,6 +3,7 @@ import { clearReceipts, verifyReceipts } from './marketplace-receipts';
 import { cancellationReason, cancelledIds, rememberCancellations, wasCancelled, afterCancellation } from './marketplace-cancellations';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, PosDelivery } from '@prisma/client';
+import { mobilePayFromEnv, requireMobilePay } from '../../mobile-app/mobile-pay';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { PosCatalogService } from '../catalog.service';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
@@ -231,6 +232,26 @@ export class OrdersService {
     const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
     const actions = nextActions(d, cfg.branch.assign);
     if (!(remoteCancelled ? afterCancellation(actions,manager(ctx)) : actions).includes(action)) throw new ConflictException('Bu adım artık uygulanamaz. Panoyu yenileyin.');
+    // Bir deneme veritabanı taşındığında eski gel-al siparişindeki "ödendi"
+    // bayrağı tek başına yeterli değildir. İptal ve ret yolu açık kalır.
+    if (d.channel === 'TAKEAWAY' && d.paymentChannel === 'ONLINE' && ['approve', 'prepared', 'deliver'].includes(action)) {
+      const order = await tx.mobileOrder.findFirst({
+        where: { accountId, branchId, deliveryId: id, kind: 'PICKUP', payMode: 'APP' },
+        select: { paymentId: true, memberId: true },
+      });
+      if (order) {
+        const pay = mobilePayFromEnv();
+        requireMobilePay(pay);
+        const payment = order.paymentId && await tx.mobilePayment.findFirst({
+          where: { id: order.paymentId, accountId, businessId: ctx.businessId, memberId: order.memberId, ticketId: d.ticketId },
+          select: { provider: true, status: true, amount: true, refundedAmount: true },
+        });
+        if (!payment || payment.status !== 'PAID' || payment.amount - payment.refundedAmount !== d.ticket.total) {
+          throw new ConflictException('Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.');
+        }
+        requireMobilePay(pay, payment.provider);
+      }
+    }
     const status = transitions[action];
     const change: Prisma.PosDeliveryUncheckedUpdateInput = { status };
     const carrierConfig = carrier(d.courier) ? cfg.platforms[d.courier] : null;

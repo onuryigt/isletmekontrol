@@ -1116,6 +1116,7 @@ const dict: Dictionary = {
   'Ödeme alındı; kredi bakiyenize yüklendi.': 'Paiement reçu ; les crédits ont été ajoutés à votre solde.',
   'Ödeme altyapısı henüz bağlanmadı.': 'Le système de paiement n’est pas encore connecté.',
   'Ödeme başlatılıyor…': 'Lancement du paiement…',
+  'Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.': 'Les paiements dans l’application sont désactivés. Les transactions passées sont en lecture seule.',
   'Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.': 'Le prestataire de paiement est en mode test : aucun encaissement ni remboursement réel n’est effectué. Les encaissements réels nécessitent un compte auprès d’un établissement de paiement.',
   'Ödeme sonucu okunamadı. Satın alma geçmişini kontrol edin.': 'Le résultat du paiement n’a pas pu être lu. Vérifiez l’historique des achats.',
   'Ödeme takviminde günü gelen ödemeyi ödendi ya da atlandı olarak işaretleyin; ödendi denince gider kaydı oluşur. Tanımlar sekmesinde yeni sabit maliyet ekleyin.': 'Dans le calendrier des paiements, marquez le paiement échu comme payé ou ignoré ; « payé » crée une dépense. Ajoutez un nouveau coût fixe dans l’onglet Définitions.',
