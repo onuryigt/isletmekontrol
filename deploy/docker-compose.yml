@@ -89,6 +89,8 @@ services:
       TASK_RECURRENCE_INTERVAL_MINUTES: ${TASK_RECURRENCE_INTERVAL_MINUTES:-15}
       INSPECTION_SCHEDULE_INTERVAL_MINUTES: ${INSPECTION_SCHEDULE_INTERVAL_MINUTES:-15}
       TRAINING_REMINDER_INTERVAL_MINUTES: ${TRAINING_REMINDER_INTERVAL_MINUTES:-15}
+      # Sadakat üyesine doğum günü kutlaması (0 = kapalı). Ticari ileti: İYS kaydı ve ticari SMS paketi olmadan açmayın.
+      LOYALTY_BIRTHDAY_INTERVAL_MINUTES: ${LOYALTY_BIRTHDAY_INTERVAL_MINUTES:-0}
       # Görev fotoğrafları: işletme başına klasör, kalıcı birimde.
       UPLOAD_DIR: /data/uploads
       TASK_PHOTO_MAX_MB: ${TASK_PHOTO_MAX_MB:-8}
