@@ -183,6 +183,8 @@ export interface LineMatch {
   archivedAt: string | null;
   createdByName: string | null;
   updatedAt: string;
+  /** u-muhasebe B4: uzun süredir hiç kullanılmadı (arşive önerilir). */
+  unused?: boolean;
 }
 
 export interface UnmatchedLine {
@@ -272,7 +274,7 @@ export const useIncomingDetail = (id: string | null) => useEbelgeQuery<IncomingD
 export const useInvoiceReader = (enabled = true) => useEbelgeQuery<{ enabled: boolean; driver: string; reason?: string }>('invoice-reader', '/finance/invoice-reader', enabled);
 export const useIncomingOfInvoice = (invoiceId: string | undefined) =>
   useEbelgeQuery<{ incoming: { id: string; uuid: string; documentNo: string } | null }>('einvoice-detail', `/finance/e-belge/by-invoice/${invoiceId}`, !!invoiceId);
-export const useLineMatches = (f: { businessId?: string; q?: string; supplierTaxId?: string; archived?: boolean }, enabled = true) =>
-  useEbelgeQuery<{ total: number; items: LineMatch[] }>('line-matches', `/finance/line-matches${financeQs(f)}`, enabled && !!f.businessId);
+export const useLineMatches = (f: { businessId?: string; q?: string; supplierTaxId?: string; archived?: boolean; unused?: boolean }, enabled = true) =>
+  useEbelgeQuery<{ total: number; unused?: number; unusedDays?: number; items: LineMatch[] }>('line-matches', `/finance/line-matches${financeQs(f)}`, enabled && !!f.businessId);
 export const useUnmatchedLines = (f: { businessId?: string; q?: string }, enabled = true) =>
   useEbelgeQuery<{ total: number; items: UnmatchedLine[] }>('line-matches-unmatched', `/finance/line-matches/unmatched${financeQs(f)}`, enabled && !!f.businessId);

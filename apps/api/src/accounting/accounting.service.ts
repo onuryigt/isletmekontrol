@@ -10,6 +10,7 @@
  * açmak işletmenin tamamını kapsayan FINANCE_APPROVE; eşleme FINANCE_MANAGE
  * (işletmenin tamamı). Geri açma gerekçe ister ve denetim kaydına yazılır.
  */
+import { assertNoVatLockOverlap } from '../finance/controls/controls.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -402,6 +403,8 @@ export class AccountingService {
       if (row.status !== 'CLOSED') throw new ConflictException('Bu kapanış zaten geri açılmış.');
       const later = await tx.accountingPeriod.findFirst({ where: { businessId: row.businessId, status: 'CLOSED', periodStart: { gt: row.periodEnd } }, orderBy: { periodStart: 'asc' }, select: { period: true } });
       if (later) throw new ConflictException(`Sonraki dönem (${periodLabel(later.period)}) kapalı. Önce onu geri açın.`);
+      // u-muhasebe B5: KDV beyannamesi kilitli dönemin maliyet kapanışı geri açılmaz.
+      await assertNoVatLockOverlap(tx, row.businessId, row.periodStart, row.periodEnd);
       const reason = dto.reason.trim();
       const actor = await actorName(tx, access);
       await tx.accountingPeriod.update({ where: { id }, data: { status: 'REOPENED', reopenedById: access.userId ?? null, reopenedByName: actor, reopenedAt: this.now(), reopenReason: reason } });
@@ -534,7 +537,7 @@ export class AccountingService {
     return this.db.run(access, async (tx) => {
       await this.businessScope(tx, access, q.businessId);
       const { from, to } = this.journalRange(q);
-      const j = await buildJournal(tx, q.businessId, from, to);
+      const j = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET' });
       const totals = j.entries.reduce((s, e) => {
         const t = entryTotals(e);
         return { debit: s.debit + t.debit, credit: s.credit + t.credit };
@@ -559,13 +562,13 @@ export class AccountingService {
     const j = await this.db.run(access, async (tx) => {
       await this.businessScope(tx, access, q.businessId);
       const { from, to } = this.journalRange(q);
-      return { from, to, ...(await buildJournal(tx, q.businessId, from, to)) };
+      return { from, to, ...(await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET' })) };
     });
     const rows = flatten(j.entries);
     const columns = layoutColumns(layout, { companyCode: q.companyCode }) as CsvColumn<(typeof rows)[number]>[];
-    const base = `yevmiye-${layout.toLowerCase()}-${j.from}-${j.to}`;
+    const base = `yevmiye-${layout.toLowerCase()}${q.salesBasis === 'TICKET' ? '-adisyon' : ''}-${j.from}-${j.to}`;
     const sap = layout === 'SAP' ? sapCheck(j.entries) : null;
-    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, entries: j.entries.length, ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
+    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, salesBasis: q.salesBasis ?? 'INVOICE', entries: j.entries.length, ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
     if (q.format === 'xlsx') {
       const trial = trialBalance(j.entries);
       const sheet: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];

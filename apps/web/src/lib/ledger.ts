@@ -357,6 +357,7 @@ export interface LineRow {
   partyName: string | null;
   branchName: string;
   productName: string;
+  stockProductId?: string | null;
   quantity: number;
   unit: string;
   unitNet: number;
@@ -379,9 +380,14 @@ export interface LineList {
 export interface PriceHistory {
   productName: string;
   cheapest: string | null;
+  /** u-muhasebe A14: stok kartına göre karşılaştırma (farklı satır adları tek kartta). */
+  stockProductId?: string | null;
+  stockProducts?: { id: string; name: string; count: number }[];
   suppliers: {
     partyId: string | null;
     partyName: string;
+    names?: string[];
+    aboveCheapestPct?: number | null;
     count: number;
     lastPrice: number;
     lastDate: string;
@@ -722,8 +728,8 @@ export interface LineFilter {
   q?: string;
 }
 export const useInvoiceLines = (f: LineFilter) => useLedgerQuery<LineList>('ledger-lines', `/finance/invoice-lines${financeQs(f)}`);
-export const usePriceHistory = (productName: string | null, f: { branchId?: string } = {}) =>
-  useLedgerQuery<PriceHistory>('ledger-price-history', `/finance/invoice-lines/price-history${financeQs({ productName, ...f })}`, !!productName);
+export const usePriceHistory = (productName: string | null, f: { branchId?: string; stockProductId?: string } = {}) =>
+  useLedgerQuery<PriceHistory>('ledger-price-history', `/finance/invoice-lines/price-history${financeQs({ productName, ...f })}`, !!productName || !!f.stockProductId);
 export const usePriceHints = (partyId: string | null | undefined, enabled = true) =>
   useLedgerQuery<{ items: PriceHint[] }>('ledger-price-hints', `/finance/invoice-lines/price-hints${financeQs({ partyId })}`, enabled && !!partyId);
 export const useVatReport = (f: { side: 'SUPPLIER' | 'CUSTOMER'; from?: string; to?: string; branchId?: string }, enabled = true) =>

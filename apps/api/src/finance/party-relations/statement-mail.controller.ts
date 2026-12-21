@@ -8,6 +8,7 @@ import { CurrentAccess, Public } from '../../common/decorators';
 import { RateLimit } from '../../common/rate-limit';
 import { MAX_AMOUNT } from './party-relations.calc';
 import { StatementMailService } from './statement-mail.service';
+import { DisputeMailService } from './dispute-mail.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -84,6 +85,46 @@ export class StatementLinkController {
   @Post(':token/answer')
   @HttpCode(200)
   answer(@Param('token') token: string, @Body() dto: LinkAnswerDto) {
+    return this.svc.publicAnswer(token, dto);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// u-muhasebe B15: fatura itirazının tedarikçiye e-postası ve cevap bağlantısı
+// ---------------------------------------------------------------------------
+
+export class DisputeLinkAnswerDto {
+  @IsIn(['ACCEPTED', 'REJECTED']) reply!: 'ACCEPTED' | 'REJECTED';
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) note?: string | null;
+  @IsString() @Length(2, 80) name!: string;
+}
+
+@Controller('finance')
+export class DisputeMailController {
+  constructor(private readonly svc: DisputeMailService) {}
+
+  @Post('invoice-disputes/:id/email')
+  @HttpCode(200)
+  email(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: EmailLetterDto) {
+    return this.svc.email(access, id, dto.to);
+  }
+}
+
+/** Karşı tarafın oturumsuz itiraz cevap sayfası (imzalı bağlantı). */
+@Controller('public/itiraz')
+@Public()
+@RateLimit({ name: 'itiraz-baglanti', limit: 30, windowSec: 60, by: ['ip'] })
+export class DisputeLinkController {
+  constructor(private readonly svc: DisputeMailService) {}
+
+  @Get(':token')
+  view(@Param('token') token: string) {
+    return this.svc.publicDispute(token);
+  }
+
+  @Post(':token/answer')
+  @HttpCode(200)
+  answer(@Param('token') token: string, @Body() dto: DisputeLinkAnswerDto) {
     return this.svc.publicAnswer(token, dto);
   }
 }

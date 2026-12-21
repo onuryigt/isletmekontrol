@@ -10,6 +10,7 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
@@ -157,6 +158,7 @@ export function LineMatchesPage() {
   const view = params.get('gorunum') === 'eslenmemis' ? 'unmatched' : 'rules';
   const q = params.get('q') ?? '';
   const archived = params.get('arsiv') === '1';
+  const unusedOnly = params.get('kullanilmayan') === '1' && !archived;
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -166,10 +168,20 @@ export function LineMatchesPage() {
   const businessId = scope.businessId;
   const stockOn = moduleOn(access, 'STOCK');
   const canEdit = canAny(access, STOCK_ALL);
-  const rules = useLineMatches({ businessId, q, archived }, stockOn && view === 'rules');
+  const rules = useLineMatches({ businessId, q, archived, unused: unusedOnly || undefined }, stockOn && view === 'rules');
   const unmatched = useUnmatchedLines({ businessId, q }, stockOn && view === 'unmatched');
   const [editing, setEditing] = useState<MatchDraft | null>(null);
   const toggle = useAccountMutation((api, v: { id: string; archive: boolean }) => api.post(`/finance/line-matches/${v.id}/${v.archive ? 'archive' : 'restore'}`, {}), EBELGE_INVALIDATE);
+  // u-muhasebe B4: önerilerin toplu kabulü ve kullanılmayan eşleşmelerin toplu arşivi.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const keyOf = (u: UnmatchedLine) => `${u.supplierTaxId ?? ''}|${u.name}`;
+  const accept = useAccountMutation(
+    (api, items: UnmatchedLine[]) => api.post<{ created: number; skipped: { name: string; reason: string }[] }>('/finance/line-matches/accept-suggestions', { businessId, items: items.map((u) => ({ name: u.name, supplierTaxId: u.supplierTaxId, barcode: u.barcode, code: u.code })) }),
+    EBELGE_INVALIDATE,
+  );
+  const archiveUnused = useAccountMutation((api, ids: string[]) => api.post<{ archived: number }>('/finance/line-matches/archive-unused', { businessId, ids }), EBELGE_INVALIDATE);
+  const suggested = (unmatched.data?.items ?? []).filter((u) => u.suggestion);
+  const pickedItems = suggested.filter((u) => picked.has(keyOf(u)));
 
   const fromUnmatched = (u: UnmatchedLine): MatchDraft => ({
     ...emptyDraft,
@@ -212,6 +224,12 @@ export function LineMatchesPage() {
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <TextField size="small" label="Ara" placeholder="Satır, barkod, kod ya da VKN" value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         {view === 'rules' && <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label="Arşivdekiler" />}
+        {view === 'rules' && !archived && (
+          <FormControlLabel
+            control={<Switch checked={unusedOnly} onChange={(e) => setParam('kullanilmayan', e.target.checked ? '1' : '')} />}
+            label={`Hiç kullanılmayanlar${rules.data?.unused ? ` (${rules.data.unused})` : ''}`}
+          />
+        )}
         <Box sx={{ flex: 1 }} />
         <Button component={RouterLink} to={EBELGE_PATHS.incoming}>
           Gelen e-Faturalar
@@ -224,6 +242,21 @@ export function LineMatchesPage() {
       {(scope.scope.isPending || (view === 'rules' ? rules.isPending : unmatched.isPending)) && businessId && <Loading />}
       <ErrorAlert error={scope.scope.error ?? (view === 'rules' ? rules.error : unmatched.error) ?? toggle.error} />
 
+      {view === 'rules' && !archived && !unusedOnly && !!rules.data?.unused && (
+        <Alert severity="info" sx={{ mb: 2 }} action={<Button size="small" onClick={() => setParam('kullanilmayan', '1')}>Göster</Button>}>
+          {rules.data.unused} eşleşme {rules.data.unusedDays ?? 90} günden uzun süredir hiçbir faturada kullanılmadı; arşive almayı düşünün.
+        </Alert>
+      )}
+      {view === 'rules' && unusedOnly && canEdit && !!rules.data?.items.length && (
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+          <Typography variant="body2" sx={{ flex: 1 }}>
+            Bu eşleşmeler {rules.data.unusedDays ?? 90} günden uzun süredir hiçbir faturada kullanılmadı.
+          </Typography>
+          <Button variant="outlined" disabled={archiveUnused.isPending} onClick={() => archiveUnused.mutate(rules.data!.items.map((m) => m.id))}>
+            Listelenenleri arşivle ({rules.data.items.length})
+          </Button>
+        </Stack>
+      )}
       {view === 'rules' &&
         rules.data &&
         (rules.data.items.length === 0 ? (
@@ -265,6 +298,11 @@ export function LineMatchesPage() {
                     </TableCell>
                     <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
                       {m.useCount}
+                      {m.unused && (
+                        <Box component="span" sx={{ ml: 1 }}>
+                          <StatusBadge status="behind" label="Kullanılmıyor" />
+                        </Box>
+                      )}
                       {m.lastUsedAt && (
                         <Typography variant="caption" color="text.secondary" component="div">
                           son {fmtDate(m.lastUsedAt.slice(0, 10))}
@@ -307,10 +345,32 @@ export function LineMatchesPage() {
         (unmatched.data.items.length === 0 ? (
           <EmptyState title="Eşlenmemiş satır yok" text="Alış faturalarındaki ve gelen e-Faturalardaki bütün kalemler bir stok kartına bağlı." />
         ) : (
+          <>
+          {canEdit && suggested.length > 0 && (
+            <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+              <Typography variant="body2" sx={{ flex: 1, minWidth: 200 }}>
+                {suggested.length} satır için stok kartı önerisi var. Seçtiklerinizin önerisi tek seferde eşleşme olarak kaydedilir.
+              </Typography>
+              <Button size="small" onClick={() => setPicked(new Set(pickedItems.length === suggested.length ? [] : suggested.map(keyOf)))}>
+                {pickedItems.length === suggested.length ? 'Seçimi kaldır' : 'Önerisi olanların hepsini seç'}
+              </Button>
+              <Button variant="contained" disabled={!pickedItems.length || accept.isPending} onClick={() => accept.mutate(pickedItems, { onSuccess: () => setPicked(new Set()) })}>
+                Seçili önerileri kabul et ({pickedItems.length})
+              </Button>
+            </Stack>
+          )}
+          {accept.data && (
+            <Alert severity={accept.data.skipped.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => accept.reset()}>
+              {accept.data.created} eşleşme kaydedildi.
+              {accept.data.skipped.length ? ` Atlanan: ${accept.data.skipped.map((x) => `${x.name} (${x.reason})`).join(', ')}` : ''}
+            </Alert>
+          )}
+          <ErrorAlert error={accept.error ?? archiveUnused.error} />
           <TableContainer component={Card}>
             <Table size="small" aria-label="Eşlenmemiş satırlar">
               <TableHead>
                 <TableRow>
+                  {canEdit && <TableCell padding="checkbox" />}
                   <TableCell>Fatura satırı</TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Tedarikçi</TableCell>
                   <TableCell align="right">Geçtiği belge</TableCell>
@@ -321,6 +381,23 @@ export function LineMatchesPage() {
               <TableBody>
                 {unmatched.data.items.map((u) => (
                   <TableRow key={`${u.supplierTaxId}|${u.name}`} hover>
+                    {canEdit && (
+                      <TableCell padding="checkbox">
+                        {u.suggestion && (
+                          <Checkbox
+                            size="small"
+                            checked={picked.has(keyOf(u))}
+                            onChange={(e) => {
+                              const next = new Set(picked);
+                              if (e.target.checked) next.add(keyOf(u));
+                              else next.delete(keyOf(u));
+                              setPicked(next);
+                            }}
+                            inputProps={{ 'aria-label': `${u.name} önerisini seç` }}
+                          />
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell>
                       {u.name}
                       <Typography variant="caption" color="text.secondary" component="div">
@@ -345,6 +422,7 @@ export function LineMatchesPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          </>
         ))}
 
       {editing && businessId && <MatchDialog businessId={businessId} initial={editing} onClose={() => setEditing(null)} />}

@@ -129,6 +129,8 @@ export class LedgerReportsService {
         partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? null,
         branchName: l.invoice.branch.name,
         productName: l.productName,
+        /** u-muhasebe A14: satırın bağlı olduğu stok kartı (fiyat geçmişinde kart bazında karşılaştırma). */
+        stockProductId: l.stockProductId ?? null,
         quantity: Number(l.quantity),
         unit: l.unit,
         /** KDV hariç, satır iskontosu düşülmüş birim fiyat (kuruş). */
@@ -209,12 +211,15 @@ export class LedgerReportsService {
     requireAny(access, LEDGER_READERS);
     return this.db.run(access, async (tx) => {
       const name = q.productName?.trim();
-      if (!name) throw new NotFoundException('Ürün adı gerekli.');
+      if (!name && !q.stockProductId) throw new NotFoundException('Ürün adı ya da stok kartı gerekli.');
       const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId, branchId: q.branchId });
       const range = openRange(q.from, q.to);
+      // u-muhasebe A14: stok kartına göre karşılaştırmada tedarikçilerin farklı ürün adları birlikte gelir.
+      const stock = q.stockProductId ? await tx.stockProduct.findFirst({ where: { id: q.stockProductId }, select: { id: true, name: true, businessId: true } }) : null;
+      if (q.stockProductId && (!stock || !scope.businessIds.includes(stock.businessId))) throw new NotFoundException('Stok kartı bulunamadı.');
       const rows = await tx.ledgerInvoiceLine.findMany({
         where: {
-          productName: { equals: name, mode: 'insensitive' },
+          ...(stock ? { stockProductId: stock.id } : { productName: { equals: name as string, mode: 'insensitive' } }),
           invoice: {
             branchId: { in: scope.branchIds },
             deletedAt: null,
@@ -229,12 +234,15 @@ export class LedgerReportsService {
         orderBy: [{ invoice: { documentDate: 'asc' } }, { invoice: { createdAt: 'asc' } }],
         take: 2000,
       });
-      const groups = new Map<string, { partyId: string | null; partyName: string; points: { date: string; unitNet: number; quantity: number; unit: string; invoiceId: string; documentNo: string }[] }>();
+      const groups = new Map<string, { partyId: string | null; partyName: string; names: Set<string>; points: { date: string; unitNet: number; quantity: number; unit: string; invoiceId: string; documentNo: string; productName: string }[] }>();
+      const stockIds = new Map<string, number>();
       for (const l of rows) {
         const key = l.invoice.partyId ?? `b:${l.invoice.counterBranch?.name ?? ''}`;
-        const g = groups.get(key) ?? { partyId: l.invoice.partyId, partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? '', points: [] };
-        g.points.push({ date: dayOf(l.invoice.documentDate), unitNet: unitNetOf(l), quantity: Number(l.quantity), unit: l.unit, invoiceId: l.invoiceId, documentNo: l.invoice.documentNo });
+        const g = groups.get(key) ?? { partyId: l.invoice.partyId, partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? '', names: new Set<string>(), points: [] };
+        g.points.push({ date: dayOf(l.invoice.documentDate), unitNet: unitNetOf(l), quantity: Number(l.quantity), unit: l.unit, invoiceId: l.invoiceId, documentNo: l.invoice.documentNo, productName: l.productName });
+        g.names.add(l.productName);
         groups.set(key, g);
+        if (l.stockProductId) stockIds.set(l.stockProductId, (stockIds.get(l.stockProductId) ?? 0) + 1);
       }
       const suppliers = [...groups.values()]
         .map((g) => {
@@ -252,11 +260,23 @@ export class LedgerReportsService {
             changePct: changePct(last.unitNet, prev?.unitNet),
             minPrice: Math.min(...prices),
             maxPrice: Math.max(...prices),
+            names: [...g.names],
             points: g.points,
           };
         })
         .sort((a, b) => a.lastPrice - b.lastPrice);
-      return { productName: name, suppliers, cheapest: suppliers.length > 1 ? suppliers[0].partyName : null };
+      const floor = suppliers[0]?.lastPrice ?? 0;
+      // Bu ad bir stok kartına bağlıysa ekranda "stok kartına göre karşılaştır" seçeneği çıkar.
+      const linked = !stock && stockIds.size
+        ? await tx.stockProduct.findMany({ where: { id: { in: [...stockIds.keys()] } }, select: { id: true, name: true } })
+        : [];
+      return {
+        productName: stock ? stock.name : (name as string),
+        stockProductId: stock?.id ?? null,
+        stockProducts: linked.map((p) => ({ id: p.id, name: p.name, count: stockIds.get(p.id) ?? 0 })).sort((a, b) => b.count - a.count),
+        suppliers: suppliers.map((x) => ({ ...x, aboveCheapestPct: suppliers.length > 1 && floor > 0 ? changePct(x.lastPrice, floor) : null })),
+        cheapest: suppliers.length > 1 ? suppliers[0].partyName : null,
+      };
     });
   }
 

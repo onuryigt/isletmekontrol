@@ -141,11 +141,16 @@ export interface CostRow {
   lastChangeReason: string | null;
   previousCost: number | null;
   archived: boolean;
+  /** u-muhasebe A15: önceki hesaplamaya göre maliyet değişimi. */
+  costBaseline?: number | null;
+  costChangePct?: number | null;
+  costJump?: boolean;
+  costJumpPct?: number;
 }
 
 export interface CostList {
   items: CostRow[];
-  total: { count: number; incomplete: number; averageMargin: number | null; lowMargin: number };
+  total: { count: number; incomplete: number; averageMargin: number | null; lowMargin: number; costJump?: number; costJumpPct?: number };
   canManage: boolean;
 }
 
@@ -687,7 +692,7 @@ export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: 
 export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe', `/stock/recipes/${id}`, !!id);
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
-export const useCosts = (f: { businessId?: string; kind?: string; q?: string; archived?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
+export const useCosts = (f: { businessId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
 export const useCost = (id: string | null) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);

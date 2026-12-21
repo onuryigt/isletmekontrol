@@ -83,6 +83,9 @@ import { FiscalTickets } from './edocument/fiscal-tickets';
 import { SalesDocuments } from './edocument/documents';
 import { MemoryOutgoing } from './edocument/drivers';
 (POS_CONTROLLERS as unknown[]).push(FiscalPanel, FiscalTerminal);
+// u-muhasebe A6: ileri tarihli KDV oranı değişikliği zamanlayıcısı.
+import { TaxChangeScheduler } from './edocument/tax-change';
+(POS_PROVIDERS as unknown[]).push(TaxChangeScheduler);
 (POS_PROVIDERS as unknown[]).push(MemoryOutgoing, SalesDocuments, FiscalService, { provide: PosTicketsService, useClass: FiscalTickets });
 import { FiscalOrders, FiscalPrintQueue } from './edocument/fiscal-links';
 import { PosPrintQueueService } from './printing/print-queue.service';

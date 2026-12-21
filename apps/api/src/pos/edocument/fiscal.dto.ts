@@ -49,6 +49,11 @@ export class GroupDto {
   @IsString() @Matches(/\S/) @Length(1,80) name!: string;
   @IsInt() @Min(0) @Max(10000) rateBp!: number;
   @IsOptional() @IsInt() @Min(1) @Max(9999) fiscalDepartment?: number;
+  /** u-muhasebe: oran değişikliğinin geçerli olacağı gün (YYYY-AA-GG). Boş ya da bugün: hemen. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Geçerlilik tarihi geçersiz.' }) effectiveFrom?: string;
+}
+export class TaxPreviewDto {
+  @IsInt() @Min(0) @Max(10000) rateBp!: number;
 }
 export class LinkDto {
   @IsOptional() @IsUUID() groupId?: string;

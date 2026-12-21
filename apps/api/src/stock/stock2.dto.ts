@@ -103,6 +103,8 @@ export class CostQueryDto {
   @IsOptional() @IsIn(['MENU', 'SEMI']) kind?: 'MENU' | 'SEMI';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  /** u-muhasebe A15: yalnız maliyeti önceki hesaplamaya göre eşiği aşanlar. */
+  @IsOptional() @Transform(bool) @IsBoolean() jump?: boolean;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 

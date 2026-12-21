@@ -33,7 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { SaleListRow, SalesList } from '../../api/types';
-import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtPct, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -58,7 +58,8 @@ import {
   salesListExportPath,
   salesListPath,
 } from '../../lib/receipts';
-import { useAccess } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
+import { saveBlob } from '../../lib/download';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useDebounced } from '../../lib/useDebounced';
 import { BranchSelect } from './BranchFilter';
@@ -354,7 +355,10 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         <Button sx={{ display: { lg: 'none' } }} onClick={() => onSort('closedAt')}>
           Kapanışa göre sırala {filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
         </Button>
-        <ExportButtons path={salesListExportPath(filters)} name="fisler" disabled={data.total === 0} />
+        <Stack direction="row" spacing={1} alignItems="center">
+          <EAdisyonButton rows={data.rows} />
+          <ExportButtons path={salesListExportPath(filters)} name="fisler" disabled={data.total === 0} />
+        </Stack>
       </Stack>
       <TableContainer>
         <Table size="small" aria-label="Fişler">
@@ -431,6 +435,43 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
       )}
       <ReceiptPager total={data.total} page={filters.page} onPage={onPage} />
     </Card>
+  );
+}
+
+/**
+ * u-muhasebe A1: sayfadaki kapanmış adisyonları e-Adisyon (UBL-TR) XML
+ * arşivi olarak indirir. Yalnız arşiv: GİB'e iletim yapılmaz.
+ */
+function EAdisyonButton({ rows }: { rows: SaleListRow[] }) {
+  const { api } = useSession();
+  const [state, setState] = useState<{ busy: boolean; note: string | null; error: string | null }>({ busy: false, note: null, error: null });
+  const closed = rows.filter((r) => r.status !== 'OPEN' && r.status !== 'CANCELLED');
+  const run = async () => {
+    setState({ busy: true, note: null, error: null });
+    try {
+      const { blob, filename } = await api.download('/sales/receipts/e-adisyon', 'e-adisyon.zip', { postBody: { ids: closed.slice(0, 200).map((r) => r.id) } });
+      saveBlob(blob, filename);
+      setState({ busy: false, note: `${closed.length > 200 ? 200 : closed.length} adisyon XML olarak indi.`, error: null });
+    } catch (e) {
+      setState({ busy: false, note: null, error: errorText(e) });
+    }
+  };
+  return (
+    <>
+      <Button size="small" variant="outlined" disabled={!closed.length || state.busy} onClick={() => void run()} title="Bu sayfadaki kapanmış adisyonlar; GİB'e gönderilmez, arşiv içindir.">
+        e-Adisyon XML
+      </Button>
+      {state.note && (
+        <Typography variant="caption" color="text.secondary" role="status">
+          {state.note}
+        </Typography>
+      )}
+      {state.error && (
+        <Typography variant="caption" color="error" role="alert">
+          {state.error}
+        </Typography>
+      )}
+    </>
   );
 }
 

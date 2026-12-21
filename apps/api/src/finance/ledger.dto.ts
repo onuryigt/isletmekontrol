@@ -236,6 +236,11 @@ export class SummaryQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
 }
 
+/** u-muhasebe A8: onaylayan, son alış fiyatından sapan kalemleri gördüğünü bildirir. */
+export class ApproveInvoiceDto {
+  @IsOptional() @IsBoolean() acknowledgePriceDeviation?: boolean;
+}
+
 export class ReasonDto {
   @IsString() @Length(3, 300, { message: 'Gerekçe en az 3, en çok 300 karakter olmalı.' }) reason!: string;
 }
@@ -265,6 +270,8 @@ export class InvoiceLineQueryDto {
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   /** Tam ürün adı: fiyat geçmişi için. */
   @IsOptional() @IsString() @Length(1, 160) productName?: string;
+  /** u-muhasebe A14: fiyat geçmişini stok kartına göre (tedarikçilerin farklı adlarıyla) karşılaştır. */
+  @IsOptional() @IsUUID() stockProductId?: string;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 

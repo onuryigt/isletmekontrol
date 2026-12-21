@@ -10,6 +10,7 @@
  * Kısayollar kişiye aittir: kişi yalnız kendi kısayollarını görür, ekler ve
  * kaldırır. Yol yalnız panel içi adres olabilir.
  */
+import { EAdisyonController, EAdisyonService } from './e-adisyon';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
@@ -373,3 +374,6 @@ export class ReportShortcutsController {
 
 export const REPORT_NETWORK_CONTROLLERS = [ReportNetworkController, ReportShortcutsController];
 export const REPORT_NETWORK_PROVIDERS = [ReportNetworkService];
+// u-muhasebe A1: seçili adisyonların e-Adisyon XML arşivi.
+(REPORT_NETWORK_CONTROLLERS as unknown[]).push(EAdisyonController);
+(REPORT_NETWORK_PROVIDERS as unknown[]).push(EAdisyonService);

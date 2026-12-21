@@ -11,6 +11,8 @@ export class LineMatchQueryDto {
   @IsOptional() @IsString() @Length(0, 80) q?: string;
   @IsOptional() @IsString() @Length(0, 20) supplierTaxId?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  /** u-muhasebe B4: yalnız hiç kullanılmamış (UNUSED_MATCH_DAYS günden eski) eşleşmeler. */
+  @IsOptional() @Transform(bool) @IsBoolean() unused?: boolean;
   @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
@@ -46,3 +48,22 @@ export class ResolveDto {
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ResolveLineDto) lines!: ResolveLineDto[];
 }
 
+
+/** u-muhasebe B4: eşlenmemiş satırlarda önerilen stok kartlarının toplu kabulü. */
+export class AcceptSuggestionsDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => AcceptSuggestionDto) items!: AcceptSuggestionDto[];
+}
+
+export class AcceptSuggestionDto {
+  @IsString() @Length(1, 160) name!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 20) supplierTaxId?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) barcode?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) code?: string | null;
+}
+
+/** u-muhasebe B4: hiç kullanılmamış eşleşmeleri toplu arşivleme. */
+export class ArchiveUnusedDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) ids!: string[];
+}

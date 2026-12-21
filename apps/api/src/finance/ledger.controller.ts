@@ -30,6 +30,7 @@ import {
   UpdateTagDto,
   UpdateVatGroupDto,
   VatReportQueryDto,
+  ApproveInvoiceDto,
 } from './ledger.dto';
 import { PartiesService } from './parties.service';
 
@@ -241,8 +242,8 @@ export class LedgerController {
   @Post('invoices/:id/approve')
   @HttpCode(200)
   @RequirePermission('INVOICE_APPROVE')
-  approveInvoice(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.invoices.approve(access, id);
+  approveInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApproveInvoiceDto) {
+    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true);
   }
 
   @Post('invoices/:id/reject')

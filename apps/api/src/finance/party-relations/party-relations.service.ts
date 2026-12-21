@@ -837,6 +837,15 @@ export class PartyRelationsService {
       createdAt: d.createdAt,
       /** Kabul edilen itirazda bakiye kendiliğinden değişmez: iade ya da fark belgesi gerekir. */
       followUp: status === 'ACCEPTED' ? 'Kabul edilen tutar için iade faturası ya da fark belgesi düzenleyin; itiraz bakiyeyi kendiliğinden değiştirmez.' : null,
+      // u-muhasebe B15: tedarikçiye gönderim ve bağlantıdan gelen cevap.
+      emailedAt: d.emailedAt,
+      emailedTo: d.emailedTo,
+      emailCount: d.emailCount,
+      linkOpenedAt: d.linkOpenedAt,
+      partyReply: d.partyReply as 'ACCEPTED' | 'REJECTED' | null,
+      partyReplyNote: d.partyReplyNote,
+      partyReplyName: d.partyReplyName,
+      partyRepliedAt: d.partyRepliedAt,
       invoice: inv
         ? { documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), kind: inv.kind, kindLabel: inv.kind === 'PURCHASE' ? 'Alış faturası' : 'Satış faturası', grandTotal: inv.grandTotal, status: inv.status }
         : null,

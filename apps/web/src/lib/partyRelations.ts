@@ -186,6 +186,15 @@ export interface InvoiceDispute {
   createdAt: string;
   followUp: string | null;
   invoice: { documentNo: string; documentDate: string; kind: string; kindLabel: string; grandTotal: number; status: string } | null;
+  /** u-muhasebe B15: tedarikçiye e-posta ve bağlantıdan gelen cevap. */
+  emailedAt?: string | null;
+  emailedTo?: string | null;
+  emailCount?: number;
+  linkOpenedAt?: string | null;
+  partyReply?: 'ACCEPTED' | 'REJECTED' | null;
+  partyReplyNote?: string | null;
+  partyReplyName?: string | null;
+  partyRepliedAt?: string | null;
 }
 
 export const INSTALLMENT_BADGE: Record<InstallmentState, Status> = { PAID: 'ahead', PENDING: 'info', OVERDUE: 'critical' };

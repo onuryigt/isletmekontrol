@@ -187,8 +187,8 @@ export interface JournalPreview {
   trial: TrialRow[];
 }
 
-export const useJournal = (businessId: string | undefined, from: string, to: string, enabled: boolean) =>
-  useAcc<JournalPreview>('accounting-journal', `/accounting/journal${qs({ businessId, from, to })}`, !!businessId && enabled);
+export const useJournal = (businessId: string | undefined, from: string, to: string, enabled: boolean, salesBasis: 'INVOICE' | 'TICKET' = 'INVOICE') =>
+  useAcc<JournalPreview>('accounting-journal', `/accounting/journal${qs({ businessId, from, to, ...(salesBasis === 'TICKET' ? { salesBasis } : {}) })}`, !!businessId && enabled);
 
 // --- Demirbaşlar ---
 

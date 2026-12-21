@@ -22,6 +22,8 @@ import {
   systemAccount,
 } from './accounting';
 
+import { ticketJournal, TICKET_JOURNAL_LIMIT } from './ticket-journal';
+
 const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 export const JOURNAL_INVOICE_LIMIT = 5000;
@@ -68,7 +70,7 @@ export async function buildJournal(
   businessId: string,
   from: string,
   to: string,
-  opts: { maps?: MapLookup; skipCostClose?: boolean } = {},
+  opts: { maps?: MapLookup; skipCostClose?: boolean; ticketSales?: boolean } = {},
 ): Promise<JournalResult> {
   const maps = opts.maps ?? (await loadMaps(tx, businessId));
   const rounding = systemAccount(maps, 'ROUNDING');
@@ -91,6 +93,7 @@ export async function buildJournal(
       shippingVat: true,
       shippingVatRate: true,
       grandTotal: true,
+      settlementDiscount: true,
       branch: { select: { name: true } },
       counterBranch: { select: { name: true } },
       party: { select: { name: true, taxId: true } },
@@ -193,12 +196,28 @@ export async function buildJournal(
       const pay = d.kind === 'PAYMENT';
       const party = systemAccount(maps, pay ? 'PAYABLE' : 'RECEIVABLE');
       const method = methodAccount(d.paymentMethod);
+      // u-muhasebe B16: iskonto cariyi kapatır ama kasadan geçmez; ayrı hesapta görünür.
+      const disc = Math.max(0, d.settlementDiscount ?? 0);
+      const closes = d.grandTotal + disc;
       lines.push(
-        pay ? { account: party, debit: d.grandTotal, credit: 0, text: partyName ?? 'Cari' } : { account: method, debit: d.grandTotal, credit: 0, text: d.description ?? 'Tahsilat' },
-        pay ? { account: method, debit: 0, credit: d.grandTotal, text: d.description ?? 'Ödeme' } : { account: party, debit: 0, credit: d.grandTotal, text: partyName ?? 'Cari' },
+        pay ? { account: party, debit: closes, credit: 0, text: partyName ?? 'Cari' } : { account: method, debit: d.grandTotal, credit: 0, text: d.description ?? 'Tahsilat' },
+        pay ? { account: method, debit: 0, credit: d.grandTotal, text: d.description ?? 'Ödeme' } : { account: party, debit: 0, credit: closes, text: partyName ?? 'Cari' },
       );
+      if (disc) {
+        lines.push(pay
+          ? { account: systemAccount(maps, 'PURCHASE_DISCOUNT'), debit: 0, credit: disc, text: 'Ödeme iskontosu' }
+          : { account: systemAccount(maps, 'SALES_DISCOUNT'), debit: disc, credit: 0, text: 'Tahsilat iskontosu' });
+      }
       out.push({ ...head, source: d.kind, description: `${pay ? 'Tedarikçi ödemesi' : 'Müşteri tahsilatı'} ${d.documentNo}${partyName ? ` · ${partyName}` : ''}`, lines: balanceEntry(lines, rounding) });
     }
+  }
+
+  // u-muhasebe B2: istenirse her kapanmış adisyon ayrı satış fişi.
+  let ticketsTruncated = false;
+  if (opts.ticketSales) {
+    const t = await ticketJournal(tx, businessId, from, to, maps, (rate) => vatAccount('OUT', rate));
+    out.push(...t.entries);
+    ticketsTruncated = t.truncated;
   }
 
   for (const e of expenses) {
@@ -248,12 +267,13 @@ export async function buildJournal(
     if (lines.length) out.push({ date: yearEnd, source: 'DEPRECIATION', documentNo: `AMR-${y}`, description: `${y} yılı amortismanı`, branchName: '', partyName: null, partyTaxId: null, lines: balanceEntry(lines, rounding) });
   }
 
-  const order = ['PURCHASE', 'SALES', 'EXPENSE', 'PAYMENT', 'COLLECTION', 'FRANCHISE', 'COST_CLOSE', 'DEPRECIATION'];
+  const order = ['PURCHASE', 'SALES', 'TICKET', 'EXPENSE', 'PAYMENT', 'COLLECTION', 'FRANCHISE', 'COST_CLOSE', 'DEPRECIATION'];
   out.sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.source) - order.indexOf(b.source));
   const entries = out.map((e, i) => ({ ...e, no: i + 1 }));
   const warnings: string[] = [];
   if (defaulted.tags.size) warnings.push(`Hesap kodu verilmemiş etiketler varsayılan hesaba yazıldı: ${[...defaulted.tags].sort().join(', ')}.`);
   if (defaulted.categories.size) warnings.push(`Hesap kodu verilmemiş gider kategorileri varsayılan gider hesabına yazıldı: ${[...defaulted.categories].sort().join(', ')}.`);
+  if (ticketsTruncated) warnings.push(`Aralıkta ${TICKET_JOURNAL_LIMIT} adisyondan fazlası var; yalnız ilk ${TICKET_JOURNAL_LIMIT} adisyon alındı. Aralığı daraltın.`);
   if (truncated) warnings.push(`Aralıkta ${JOURNAL_INVOICE_LIMIT} belgeden fazlası var; yalnız ilk ${JOURNAL_INVOICE_LIMIT} belge alındı. Aralığı daraltın.`);
   const counts: Record<string, number> = {};
   for (const e of entries) counts[e.source] = (counts[e.source] ?? 0) + 1;

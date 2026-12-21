@@ -453,6 +453,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TrainingSession: 'accountId',
   TrainingSessionAttendee: 'accountId',
   TrainingNeed: 'accountId',
+  // u-muhasebe: denetim eşikleri, KDV beyanname kilidi, vade hatırlatması.
+  FinanceControlSettings: 'accountId',
+  VatDeclarationLock: 'accountId',
+  LedgerDueReminder: 'accountId',
   // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi.
   BranchRevenueBudget: 'accountId',
   // Üstünlük turu (u-personel): günlük anket yanıtı.
