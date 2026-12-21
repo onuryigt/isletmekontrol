@@ -65,7 +65,7 @@ import {
   tierRange,
   tierReward,
 } from '../../lib/bonus';
-import { fmtDate, fmtDateTime } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtNumber } from '../../lib/format';
 import { MODULES_PATH } from '../../lib/modules';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBonusAdjustments, useBonusPlanList, useBonusResults, useBranches, useBusinesses, useMembers, useRoles } from '../../lib/queries';
@@ -73,6 +73,7 @@ import { DeletedPlanCard, PLAN_TAB_EMPTY, planRangeText, PlanStateTabs, type Pla
 import { useAccess } from '../../lib/session';
 import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
 import { BranchSelect } from './BranchFilter';
+import { currentLocale, t as translate } from '../../i18n';
 
 const INVALIDATE = ['bonus-plans', 'bonus-results', 'bonus-adjustments'];
 
@@ -103,13 +104,13 @@ export function BonusPage() {
   return (
     <>
       <PageHeader
-        title="Prim ve hedef"
-        subtitle="Kademeli satış primi ya da puan-ödül planı kurun; personel kendi ilerlemesini telefonundan görür."
+        title={translate('Prim ve hedef')}
+        subtitle={translate('Kademeli satış primi ya da puan-ödül planı kurun; personel kendi ilerlemesini telefonundan görür.')}
         action={
           !planId && (
             <>
               <Button variant="contained" startIcon={<AddIcon />} onClick={(e) => setMenu(e.currentTarget)}>
-                Yeni plan
+                {translate('Yeni plan')}
               </Button>
               <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
                 <MenuItem
@@ -119,9 +120,9 @@ export function BonusPage() {
                   }}
                 >
                   <Box>
-                    <Typography fontWeight={600}>Kademeli hedef primi</Typography>
+                    <Typography fontWeight={600}>{translate('Kademeli hedef primi')}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Genel, ürün, kategori ya da ödeme tipi hedefine göre kademeli prim
+                      {translate('Genel, ürün, kategori ya da ödeme tipi hedefine göre kademeli prim')}
                     </Typography>
                   </Box>
                 </MenuItem>
@@ -132,9 +133,9 @@ export function BonusPage() {
                   }}
                 >
                   <Box>
-                    <Typography fontWeight={600}>Puan ve ödül</Typography>
+                    <Typography fontWeight={600}>{translate('Puan ve ödül')}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Satılan ürün ve tamamlanan görevle puan, eşikte ödül
+                      {translate('Satılan ürün ve tamamlanan görevle puan, eşikte ödül')}
                     </Typography>
                   </Box>
                 </MenuItem>
@@ -153,11 +154,11 @@ export function BonusPage() {
         <EmptyState title={PLAN_TAB_EMPTY[tab].title} text={PLAN_TAB_EMPTY[tab].text} />
       ) : !plans.data || plans.data.length === 0 ? (
         <EmptyState
-          title="Henüz prim planı yok"
-          text="Örneğin: ayda 50.000 TL ciroyu geçen personele cironun %1'i, 100.000 TL'yi geçene %2. Ya da her latte 2 puan, 100 puana ücretsiz tatlı."
+          title={translate('Henüz prim planı yok')}
+          text={translate('Örneğin: ayda 50.000 TL ciroyu geçen personele cironun %1\'i, 100.000 TL\'yi geçene %2. Ya da her latte 2 puan, 100 puana ücretsiz tatlı.')}
           action={
             <Button variant="outlined" onClick={() => setCreating('TARGET')}>
-              İlk planı kur
+              {translate('İlk planı kur')}
             </Button>
           }
         />
@@ -176,7 +177,7 @@ export function BonusPage() {
 }
 
 function scopeText(p: Pick<BonusPlan, 'businessName' | 'branchName'>) {
-  return p.branchName ? `${p.businessName} · ${p.branchName}` : `${p.businessName} · bütün şubeler`;
+  return p.branchName ? `${p.businessName} · ${p.branchName}` : translate('{businessName} · bütün şubeler', { businessName: p.businessName });
 }
 
 function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
@@ -202,12 +203,12 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
                   {c.label}
                 </Typography>
                 <Typography fontWeight={700}>
-                  {plan.kind === 'TARGET' ? fmtTl(c.totalAmount) : `${c.rewardsEarned ?? 0} ödül`}
+                  {plan.kind === 'TARGET' ? fmtTl(c.totalAmount) : translate('{n} ödül', { n: c.rewardsEarned ?? 0 })}
                 </Typography>
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary">
-                  Kişi
+                  {translate('Kişi')}
                 </Typography>
                 <Typography fontWeight={700}>{c.people}</Typography>
               </Box>
@@ -216,7 +217,7 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
           {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
           {c?.salesUnavailable && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
-              {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? 'Sadakat modülü kapalı, yeni üye sayısı hesaplanmıyor.' : 'Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.'}
+              {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? translate('Sadakat modülü kapalı, yeni üye sayısı hesaplanmıyor.') : translate('Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.')}
             </Typography>
           )}
         </CardContent>
@@ -252,7 +253,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
     return (
       <>
         <Button startIcon={<ArrowBackIcon />} onClick={onBack} sx={{ mb: 2 }}>
-          Planlar
+          {translate('Planlar')}
         </Button>
         <ErrorAlert error={q.error} />
       </>
@@ -265,19 +266,19 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
         <Button startIcon={<ArrowBackIcon />} onClick={onBack} sx={{ alignSelf: 'flex-start' }}>
-          Planlar
+          {translate('Planlar')}
         </Button>
         <Stack direction="row" spacing={1}>
           {p.kind === 'POINTS' && (
             <Button variant="outlined" onClick={() => setAdjusting(true)}>
-              Elle puan ver
+              {translate('Elle puan ver')}
             </Button>
           )}
           <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setEditing(true)}>
-            Düzenle
+            {translate('Düzenle')}
           </Button>
-          <Tooltip title="Planı kaldır">
-            <IconButton aria-label="Planı kaldır" onClick={() => setArchiving(true)}>
+          <Tooltip title={translate('Planı kaldır')}>
+            <IconButton aria-label={translate('Planı kaldır')} onClick={() => setArchiving(true)}>
               <DeleteIcon />
             </IconButton>
           </Tooltip>
@@ -296,19 +297,19 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
       </Card>
 
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
-        <IconButton aria-label="Önceki dönem" disabled={!r.previous} onClick={() => r.previous && setDay(r.previous)}>
+        <IconButton aria-label={translate('Önceki dönem')} disabled={!r.previous} onClick={() => r.previous && setDay(r.previous)}>
           <ChevronLeftIcon />
         </IconButton>
         <Typography fontWeight={600} sx={{ minWidth: 180, textAlign: 'center' }}>
           {r.period.label}
         </Typography>
-        <IconButton aria-label="Sonraki dönem" disabled={!r.next} onClick={() => r.next && setDay(r.period.current ? null : r.next)}>
+        <IconButton aria-label={translate('Sonraki dönem')} disabled={!r.next} onClick={() => r.next && setDay(r.period.current ? null : r.next)}>
           <ChevronRightIcon />
         </IconButton>
         {r.period.current ? (
-          <Chip size="small" color="info" label="Devam ediyor" />
+          <Chip size="small" color="info" label={translate('Devam ediyor')} />
         ) : (
-          <Chip size="small" label="Dönem bitti" />
+          <Chip size="small" label={translate('Dönem bitti')} />
         )}
         {!r.period.ended && (
           <Box sx={{ flex: 1, maxWidth: 260, ml: 1 }}>
@@ -319,19 +320,19 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
 
       {r.salesUnavailable && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {r.salesUnavailableText} <RouterLink to={MODULES_PATH}>Modüller</RouterLink>
+          {r.salesUnavailableText} <RouterLink to={MODULES_PATH}>{translate('Modüller')}</RouterLink>
         </Alert>
       )}
       {!r.period.ended && (
         <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
-          Dönem sürüyor; değerler gelen satışla güncellenir. Hakediş dönem bitince ödendi işaretlenir.
+          {translate('Dönem sürüyor; değerler gelen satışla güncellenir. Hakediş dönem bitince ödendi işaretlenir.')}
         </Alert>
       )}
 
       <Totals r={r} elapsed={elapsed} />
       {r.members.length > 0 && <NearCard r={r} openPerson={openPerson} />}
       {r.members.length === 0 ? (
-        <EmptyState title="Bu planda kimse yok" text="Planın şubesinde çalışan ve seçili rollerdeki kişiler burada görünür." />
+        <EmptyState title={translate('Bu planda kimse yok')} text={translate('Planın şubesinde çalışan ve seçili rollerdeki kişiler burada görünür.')} />
       ) : p.kind === 'TARGET' ? (
         <TargetTable r={r} elapsed={elapsed} openPerson={openPerson} />
       ) : (
@@ -339,8 +340,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
       )}
       {r.unattributed ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          Mesaide kimse yokken yapılan satışlar kimseye yazılmadı: {p.kind === 'TARGET' ? fmtMetric(p.metric, r.unattributed) : `${fmtNum(r.unattributed)} puan`}.
-          Giriş-çıkış kayıtları eksik olabilir.
+          {translate('Mesaide kimse yokken yapılan satışlar kimseye yazılmadı: {miktar}. Giriş-çıkış kayıtları eksik olabilir.', { miktar: p.kind === 'TARGET' ? fmtMetric(p.metric, r.unattributed) : translate('{n} puan', { n: fmtNum(r.unattributed) }) })}
         </Typography>
       ) : null}
       {p.kind === 'POINTS' && <Adjustments planId={id} day={day} />}
@@ -349,9 +349,9 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
       {adjusting && <AdjustDialog r={r} onClose={() => setAdjusting(false)} />}
       <ConfirmDialog
         open={archiving}
-        title="Planı kaldır"
-        text={`"${p.name}" kaldırılsın mı? Personel artık bu planı görmez; ödendi kayıtları saklanır.`}
-        confirmLabel="Kaldır"
+        title={translate('Planı kaldır')}
+        text={translate('"{name}" kaldırılsın mı? Personel artık bu planı görmez; ödendi kayıtları saklanır.', { name: p.name })}
+        confirmLabel={translate('Kaldır')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -367,15 +367,15 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
     return (
       <Stack spacing={0.5}>
         <Typography variant="body2">
-          <b>Ölçülen:</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' ? '' : ` · ${ATTRIBUTION_LABEL[p.attribution]}`}
+          <b>{translate('Ölçülen:')}</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' ? '' : ` · ${translate(ATTRIBUTION_LABEL[p.attribution])}`}
         </Typography>
         {p.tiers.map((t, i) => (
           <Typography variant="body2" key={i}>
-            <b>{i + 1}. kademe:</b> {tierRange(p.metric, t)} → {tierReward(p.metric, t)}
+            <b>{translate('{n}. kademe:', { n: i + 1 })}</b> {tierRange(p.metric, t)} → {tierReward(p.metric, t)}
           </Typography>
         ))}
         <Typography variant="caption" color="text.secondary">
-          Ulaşılan kademenin oranı dönemin tamamına uygulanır.
+          {translate('Ulaşılan kademenin oranı dönemin tamamına uygulanır.')}
         </Typography>
       </Stack>
     );
@@ -383,20 +383,20 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
     <Stack spacing={0.5}>
       {p.pointsPerTask > 0 && (
         <Typography variant="body2">
-          <b>Görev:</b> tamamlanan her görev {p.pointsPerTask} puan
+          <b>{translate('Görev:')}</b>{' '}{translate('tamamlanan her görev {n} puan', { n: p.pointsPerTask })}
         </Typography>
       )}
       {p.productPoints.map((r, i) => (
         <Typography variant="body2" key={i}>
-          <b>{r.match.join(', ')}:</b> her biri {fmtNum(r.points)} puan
+          <b>{r.match.join(', ')}:</b>{' '}{translate('her biri {n} puan', { n: fmtNum(r.points) })}
         </Typography>
       ))}
       <Typography variant="body2">
-        <b>Ödüller:</b> {p.rewards.map((r) => `${r.points} puan → ${r.label}`).join(' · ')}
+        <b>{translate('Ödüller:')}</b> {p.rewards.map((r) => translate('{n} puan → {odul}', { n: r.points, odul: r.label })).join(' · ')}
       </Typography>
       {p.productPoints.length > 0 && (
         <Typography variant="caption" color="text.secondary">
-          Ürün puanı: {ATTRIBUTION_LABEL[p.attribution].toLocaleLowerCase('tr')}.
+          {translate('Ürün puanı: {kural}.', { kural: translate(ATTRIBUTION_LABEL[p.attribution]).toLocaleLowerCase(currentLocale()) })}
         </Typography>
       )}
     </Stack>
@@ -409,9 +409,9 @@ function PeriodMeter({ start, end, ended }: { start: string; end: string; ended:
   const pct = Math.round(e * 100);
   return (
     <Box sx={{ mt: 1.5 }}>
-      <Meter value={pct} max={100} label={`Dönemin %${pct}'i geçti`} height={6} />
+      <Meter value={pct} max={100} label={translate('Dönemin %{pct}\'i geçti', { pct })} height={6} />
       <Typography variant="caption" color="text.secondary">
-        Dönemin %{pct}'i geçti
+        {translate('Dönemin %{pct}\'i geçti', { pct })}
       </Typography>
     </Box>
   );
@@ -432,25 +432,25 @@ function Totals({ r, elapsed }: { r: BonusResults; elapsed: number }) {
     return (
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Kişi" value={String(r.totals.people)} note={`${inTier} kişi bir kademeye ulaştı`} />
+          <StatTile label={translate('Kişi')} value={String(r.totals.people)} note={translate('{inTier} kişi bir kademeye ulaştı', { inTier })} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label="Toplam prim"
+            label={translate('Toplam prim')}
             value={fmtTl(r.totals.amount)}
-            note={[share !== null ? `personele yazılan cironun %${share.toLocaleString('tr-TR')}'i` : null, projected !== null ? `bu hızla dönem sonunda ${fmtTl(projected)}` : null]
+            note={[share !== null ? translate('personele yazılan cironun %{oran}\'i', { oran: fmtNumber(share) }) : null, projected !== null ? translate('bu hızla dönem sonunda {tutar}', { tutar: fmtTl(projected) }) : null]
               .filter(Boolean)
               .join(' · ') || undefined}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Ödendi" value={fmtTl(r.totals.paid)} />
+          <StatTile label={translate('Ödendi')} value={fmtTl(r.totals.paid)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label="Ödenecek"
+            label={translate('Ödenecek')}
             value={fmtTl(r.totals.unpaid)}
-            note={unpaid > 0 ? r.period.ended ? <StatusBadge status="behind" label="Ödenmeyi bekliyor" /> : 'dönem bitince ödenir' : 'bekleyen yok'}
+            note={unpaid > 0 ? r.period.ended ? <StatusBadge status="behind" label={translate('Ödenmeyi bekliyor')} /> : translate('dönem bitince ödenir') : translate('bekleyen yok')}
           />
         </Grid>
       </Grid>
@@ -462,19 +462,19 @@ function Totals({ r, elapsed }: { r: BonusResults; elapsed: number }) {
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Kişi" value={String(r.totals.people)} note={best && (best.value ?? 0) > 0 ? `en çok ${best.name}, ${fmtNum(best.value)} puan` : undefined} />
+        <StatTile label={translate('Kişi')} value={String(r.totals.people)} note={best && (best.value ?? 0) > 0 ? translate('en çok {kisi}, {n} puan', { kisi: best.name, n: fmtNum(best.value) }) : undefined} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Kazanılan ödül" value={String(earned)} />
+        <StatTile label={translate('Kazanılan ödül')} value={String(earned)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Verilen ödül" value={String(given)} />
+        <StatTile label={translate('Verilen ödül')} value={String(given)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Verilecek ödül"
+          label={translate('Verilecek ödül')}
           value={String(Math.max(0, earned - given))}
-          note={earned > given ? r.period.ended ? <StatusBadge status="behind" label="Verilmeyi bekliyor" /> : 'dönem bitince verilir' : 'bekleyen yok'}
+          note={earned > given ? r.period.ended ? <StatusBadge status="behind" label={translate('Verilmeyi bekliyor')} /> : translate('dönem bitince verilir') : translate('bekleyen yok')}
         />
       </Grid>
     </Grid>
@@ -496,29 +496,29 @@ function NearCard({ r, openPerson }: { r: BonusResults; openPerson?: (id: string
   const near = useMemo(() => (target ? nearNextTier(r.members) : nearReward(r.members)), [r.members, target]);
   const dist = useMemo(() => (target ? tierDistribution(r.members, r.plan.tiers) : []), [r.members, r.plan.tiers, target]);
   if (near.length === 0 && dist.every((d) => d.label === 'Kademe yok' || d.count === 0)) return null;
-  const title = target ? 'Üst kademeye yakın' : 'Ödüle yakın';
+  const title = target ? translate('Üst kademeye yakın') : translate('Ödüle yakın');
   return (
     <Box sx={{ mb: 2 }}>
       <SectionCard
         title={title}
         subtitle={
           r.period.ended
-            ? 'Dönem bitti; bu kişiler eşiğin hemen altında kaldı.'
+            ? translate('Dönem bitti; bu kişiler eşiğin hemen altında kaldı.')
             : target
-              ? 'Kalan tutar bir sonraki kademenin %15’inden az; biraz destekle üst kademeye geçerler.'
-              : 'Kalan puan ödül eşiğinin %20’sinden az.'
+              ? translate('Kalan tutar bir sonraki kademenin %15’inden az; biraz destekle üst kademeye geçerler.')
+              : translate('Kalan puan ödül eşiğinin %20’sinden az.')
         }
       >
         {target && (
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: near.length ? 2 : 0 }} aria-label="Kademe dağılımı" role="list">
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: near.length ? 2 : 0 }} aria-label={translate('Kademe dağılımı')} role="list">
             {dist.map((d) => (
-              <Chip key={d.label} role="listitem" size="small" variant={d.count ? 'filled' : 'outlined'} label={`${d.label}: ${d.count} kişi`} />
+              <Chip key={d.label} role="listitem" size="small" variant={d.count ? 'filled' : 'outlined'} label={translate('{label}: {count} kişi', { label: d.label, count: d.count })} />
             ))}
           </Stack>
         )}
         {near.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            Eşiğe yakın kimse yok.
+            {translate('Eşiğe yakın kimse yok.')}
           </Typography>
         ) : (
           <Stack spacing={1} role="list" aria-label={title}>
@@ -528,7 +528,7 @@ function NearCard({ r, openPerson }: { r: BonusResults; openPerson?: (id: string
                 <Typography variant="body2" color="text.secondary">
                   {target
                     ? `${m.next!.index + 1}. kademeye ${fmtMetric(r.plan.metric, m.next!.remaining)}`
-                    : `${m.nextReward!.label} için ${fmtNum(m.nextReward!.remaining)} puan`}
+                    : translate('{label} için {fmtNum} puan', { label: m.nextReward!.label, fmtNum: fmtNum(m.nextReward!.remaining) })}
                 </Typography>
               </Stack>
             ))}
@@ -542,8 +542,8 @@ function NearCard({ r, openPerson }: { r: BonusResults; openPerson?: (id: string
 function MemberFilters({ q, setQ, sort, setSort, total, shown }: { q: string; setQ(v: string): void; sort: BonusSort; setSort(v: BonusSort): void; total: number; shown: number }) {
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 1.5 }}>
-      <TextField size="small" label="Kişi ya da rol ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
-      <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as BonusSort)} sx={{ minWidth: 200 }}>
+      <TextField size="small" label={translate('Kişi ya da rol ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+      <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as BonusSort)} sx={{ minWidth: 200 }}>
         {BONUS_SORTS.map((o) => (
           <MenuItem key={o.value} value={o.value}>
             {o.label}
@@ -551,7 +551,7 @@ function MemberFilters({ q, setQ, sort, setSort, total, shown }: { q: string; se
         ))}
       </TextField>
       <Typography variant="body2" color="text.secondary">
-        {shown === total ? `${total} kişi` : `${total} kişiden ${shown} tanesi`}
+        {shown === total ? translate('{total} kişi', { total }) : translate('{total} kişiden {shown} tanesi', { total, shown })}
       </Typography>
     </Stack>
   );
@@ -580,16 +580,16 @@ function TargetTable({ r, elapsed, openPerson }: { r: BonusResults; elapsed: num
       <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
-          <Table size="small" aria-label="Prim sonuçları">
+          <Table size="small" aria-label={translate('Prim sonuçları')}>
             <TableHead>
               <TableRow>
                 <TableCell sx={{ width: 40 }}>#</TableCell>
-                <TableCell>Kişi</TableCell>
-                <TableCell align="right">{METRIC_LABEL[metric]}</TableCell>
-                <TableCell sx={{ minWidth: 180 }}>Kademe</TableCell>
-                <TableCell align="right">Prim</TableCell>
-                {showProjection && <TableCell align="right">Bu hızla dönem sonunda</TableCell>}
-                <TableCell>Durum</TableCell>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell align="right">{translate(METRIC_LABEL[metric])}</TableCell>
+                <TableCell sx={{ minWidth: 180 }}>{translate('Kademe')}</TableCell>
+                <TableCell align="right">{translate('Prim')}</TableCell>
+                {showProjection && <TableCell align="right">{translate('Bu hızla dönem sonunda')}</TableCell>}
+                <TableCell>{translate('Durum')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -607,12 +607,12 @@ function TargetTable({ r, elapsed, openPerson }: { r: BonusResults; elapsed: num
                     </TableCell>
                     <TableCell align="right">{fmtMetric(metric, m.value)}</TableCell>
                     <TableCell>
-                      <Typography variant="body2">{m.tierIndex !== undefined && m.tierIndex >= 0 ? `${m.tierIndex + 1}. kademe` : 'Kademe yok'}</Typography>
+                      <Typography variant="body2">{m.tierIndex !== undefined && m.tierIndex >= 0 ? translate('{n}. kademe', { n: m.tierIndex + 1 }) : translate('Kademe yok')}</Typography>
                       {m.next && (
                         <>
                           <LinearProgress variant="determinate" value={progress(m, r)} sx={{ my: 0.5, borderRadius: 1 }} />
                           <Typography variant="caption" color="text.secondary">
-                            {m.next.index + 1}. kademeye {fmtMetric(metric, m.next.remaining)} kaldı
+                            {translate('{n}. kademeye {miktar} kaldı', { n: m.next.index + 1, miktar: fmtMetric(metric, m.next.remaining) })}
                           </Typography>
                         </>
                       )}
@@ -623,11 +623,11 @@ function TargetTable({ r, elapsed, openPerson }: { r: BonusResults; elapsed: num
                     {showProjection && (
                       <TableCell align="right">
                         {pr ? (
-                          <Tooltip title={`Tahmini ${METRIC_LABEL[metric].toLocaleLowerCase('tr')}: ${fmtMetric(metric, pr.value)}`}>
+                          <Tooltip title={translate('Tahmini {olcu}: {fmtMetric}', { olcu: translate(METRIC_LABEL[metric]).toLocaleLowerCase(currentLocale()), fmtMetric: fmtMetric(metric, pr.value) })}>
                             <Box component="span">
                               <Typography variant="body2">{fmtTl(pr.amount)}</Typography>
                               <Typography variant="caption" color="text.secondary">
-                                {pr.tierIndex >= 0 ? `${pr.tierIndex + 1}. kademe` : 'kademe yok'}
+                                {pr.tierIndex >= 0 ? translate('{n}. kademe', { n: pr.tierIndex + 1 }) : translate('kademe yok')}
                               </Typography>
                             </Box>
                           </Tooltip>
@@ -640,19 +640,19 @@ function TargetTable({ r, elapsed, openPerson }: { r: BonusResults; elapsed: num
                       {paid ? (
                         <Stack direction="row" spacing={1} alignItems="center">
                           <Tooltip title={`${fmtDateTime(paid.paidAt)} · ${paid.paidByName}${paid.note ? ` · ${paid.note}` : ''}`}>
-                            <Chip size="small" color="success" label={`Ödendi ${fmtTl(paid.amount)}`} />
+                            <Chip size="small" color="success" label={translate('Ödendi {fmtTl}', { fmtTl: fmtTl(paid.amount) })} />
                           </Tooltip>
                           <Button size="small" onClick={() => setUnpaying({ id: paid.id, name: m.name })}>
-                            Geri al
+                            {translate('Geri al')}
                           </Button>
                         </Stack>
                       ) : (m.amount ?? 0) > 0 ? (
                         r.period.ended ? (
                           <Button size="small" variant="outlined" onClick={() => setPaying(m)}>
-                            Ödendi işaretle
+                            {translate('Ödendi işaretle')}
                           </Button>
                         ) : (
-                          <Chip size="small" variant="outlined" label="Dönem sürüyor" />
+                          <Chip size="small" variant="outlined" label={translate('Dönem sürüyor')} />
                         )
                       ) : (
                         <Typography variant="body2" color="text.secondary">
@@ -670,9 +670,9 @@ function TargetTable({ r, elapsed, openPerson }: { r: BonusResults; elapsed: num
       {paying && <PayDialog r={r} m={paying} onClose={() => setPaying(null)} />}
       <ConfirmDialog
         open={!!unpaying}
-        title="Ödendi işaretini kaldır"
-        text={`${unpaying?.name ?? ''} için ödendi kaydı silinsin mi? Hakediş yeniden ödenecek görünür.`}
-        confirmLabel="Kaldır"
+        title={translate('Ödendi işaretini kaldır')}
+        text={translate('{kisi} için ödendi kaydı silinsin mi? Hakediş yeniden ödenecek görünür.', { kisi: unpaying?.name ?? '' })}
+        confirmLabel={translate('Kaldır')}
         busy={unpay.isPending}
         error={unpay.error}
         onClose={() => setUnpaying(null)}
@@ -698,16 +698,16 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
       <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
-          <Table size="small" aria-label="Puan sonuçları">
+          <Table size="small" aria-label={translate('Puan sonuçları')}>
             <TableHead>
               <TableRow>
                 <TableCell sx={{ width: 40 }}>#</TableCell>
-                <TableCell>Kişi</TableCell>
-                <TableCell align="right">Ürün</TableCell>
-                <TableCell align="right">Görev</TableCell>
-                <TableCell align="right">Elle</TableCell>
-                <TableCell align="right">Toplam</TableCell>
-                <TableCell>Ödüller</TableCell>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell align="right">{translate('Ürün')}</TableCell>
+                <TableCell align="right">{translate('Görev')}</TableCell>
+                <TableCell align="right">{translate('Elle')}</TableCell>
+                <TableCell align="right">{translate('Toplam')}</TableCell>
+                <TableCell>{translate('Ödüller')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -737,7 +737,7 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
                               key={rw.points}
                               size="small"
                               color="success"
-                              label={`${rw.label}: verildi`}
+                              label={translate('{label}: verildi', { label: rw.label })}
                               onDelete={() => setUnpaying({ id: g.id, name: m.name, label: rw.label })}
                             />
                           ) : r.period.ended ? (
@@ -746,17 +746,17 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
                               size="small"
                               color="secondary"
                               variant="outlined"
-                              label={`${rw.label}: verildi işaretle`}
+                              label={translate('{label}: verildi işaretle', { label: rw.label })}
                               disabled={give.isPending}
                               onClick={() => give.mutate({ membershipId: m.membershipId, rewardPoints: rw.points })}
                             />
                           ) : (
-                            <Chip key={rw.points} size="small" color="secondary" variant="outlined" label={`${rw.label} kazanıldı`} />
+                            <Chip key={rw.points} size="small" color="secondary" variant="outlined" label={translate('{label} kazanıldı', { label: rw.label })} />
                           );
                         })}
                         {m.nextReward && (
                           <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
-                            {m.nextReward.label}: {fmtNum(m.nextReward.remaining)} puan kaldı
+                            {translate('{odul}: {n} puan kaldı', { odul: m.nextReward.label, n: fmtNum(m.nextReward.remaining) })}
                           </Typography>
                         )}
                       </Stack>
@@ -770,9 +770,9 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
       </Card>
       <ConfirmDialog
         open={!!unpaying}
-        title="Verildi işaretini kaldır"
-        text={`${unpaying?.name ?? ''} için "${unpaying?.label ?? ''}" verildi kaydı silinsin mi?`}
-        confirmLabel="Kaldır"
+        title={translate('Verildi işaretini kaldır')}
+        text={translate('{kisi} için "{odul}" verildi kaydı silinsin mi?', { kisi: unpaying?.name ?? '', odul: unpaying?.label ?? '' })}
+        confirmLabel={translate('Kaldır')}
         busy={unpay.isPending}
         error={unpay.error}
         onClose={() => setUnpaying(null)}
@@ -790,21 +790,21 @@ function PayDialog({ r, m, onClose }: { r: BonusResults; m: BonusMemberResult; o
   );
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Ödendi işaretle</DialogTitle>
+      <DialogTitle>{translate('Ödendi işaretle')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={pay.error} />
         <Typography sx={{ mb: 2 }}>
           {m.name} · {r.period.label}: <b>{fmtTl(m.amount)}</b>
         </Typography>
-        <TextField label="Not (isteğe bağlı)" placeholder="ör. maaşla birlikte ödendi" value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
+        <TextField label={translate('Not (isteğe bağlı)')} placeholder={translate('ör. maaşla birlikte ödendi')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth />
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          Bu yalnızca kayıttır; para gönderilmez. Tutar bu haliyle saklanır.
+          {translate('Bu yalnızca kayıttır; para gönderilmez. Tutar bu haliyle saklanır.')}
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={pay.isPending} onClick={() => pay.mutate(undefined, { onSuccess: onClose })}>
-          Ödendi
+          {translate('Ödendi')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -823,15 +823,15 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
     e.preventDefault();
     const raw = points.trim().replace(/\s/g, '');
     const n = /^[-−]?\d+$/.test(raw) ? Number(raw.replace('−', '-')) : Number.NaN;
-    if (!Number.isInteger(n) || n === 0) return setError('Puan sıfırdan farklı bir tam sayı olmalı (düşmek için eksi yazın).');
-    if (reason.trim().length < 3) return setError('Nedenini kısaca yazın.');
+    if (!Number.isInteger(n) || n === 0) return setError(translate('Puan sıfırdan farklı bir tam sayı olmalı (düşmek için eksi yazın).'));
+    if (reason.trim().length < 3) return setError(translate('Nedenini kısaca yazın.'));
     setError(null);
     save.mutate({ membershipId, points: n, reason: reason.trim(), businessDate }, { onSuccess: onClose });
   }
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit}>
-        <DialogTitle>Elle puan ver</DialogTitle>
+        <DialogTitle>{translate('Elle puan ver')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           {error && (
@@ -840,24 +840,24 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
             </Alert>
           )}
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="Kişi" value={membershipId} onChange={(e) => setMembershipId(e.target.value)} required>
+            <TextField select label={translate('Kişi')} value={membershipId} onChange={(e) => setMembershipId(e.target.value)} required>
               {r.members.map((m) => (
                 <MenuItem key={m.membershipId} value={m.membershipId}>
                   {m.name}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Puan" value={points} onChange={(e) => setPoints(e.target.value)} helperText="Düşmek için eksi yazın (ör. -10)." required />
-            <TextField label="Neden" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="ör. müşteri övgüsü" required />
+            <TextField label={translate('Puan')} value={points} onChange={(e) => setPoints(e.target.value)} helperText={translate('Düşmek için eksi yazın (ör. -10).')} required />
+            <TextField label={translate('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={translate('ör. müşteri övgüsü')} required />
             <Typography variant="caption" color="text.secondary">
-              {r.period.label} dönemine yazılır.
+              {translate('{donem} dönemine yazılır.', { donem: r.period.label })}
             </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -871,7 +871,7 @@ function Adjustments({ planId, day }: { planId: string; day?: string }) {
   return (
     <Box sx={{ mt: 3 }}>
       <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
-        Elle verilen puanlar
+        {translate('Elle verilen puanlar')}
       </Typography>
       <Card>
         {q.data.map((a, i) => (
@@ -880,7 +880,7 @@ function Adjustments({ planId, day }: { planId: string; day?: string }) {
             <Stack direction="row" justifyContent="space-between" sx={{ px: 2, py: 1.25 }}>
               <Box>
                 <Typography variant="body2" fontWeight={600}>
-                  {a.name}: {a.points > 0 ? `+${a.points}` : a.points} puan
+                  {translate('{kisi}: {n} puan', { kisi: a.name, n: a.points > 0 ? `+${a.points}` : a.points })}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {a.reason} · {fmtDate(a.businessDate)} · {a.createdByName}
@@ -937,7 +937,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{plan ? 'Planı düzenle' : `Yeni plan: ${KIND_LABEL[kind]}`}</DialogTitle>
+        <DialogTitle>{plan ? translate('Planı düzenle') : translate('Yeni plan: {tur}', { tur: translate(KIND_LABEL[kind]) })}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           {error && (
@@ -946,10 +946,10 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
             </Alert>
           )}
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Plan adı" value={f.name} onChange={(e) => set({ name: e.target.value })} required placeholder={kind === 'TARGET' ? 'ör. Aylık ciro primi' : 'ör. Kahve puanı'} />
+            <TextField label={translate('Plan adı')} value={f.name} onChange={(e) => set({ name: e.target.value })} required placeholder={kind === 'TARGET' ? translate('ör. Aylık ciro primi') : translate('ör. Kahve puanı')} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               {!plan && (businesses.data?.length ?? 0) > 1 && (
-                <TextField select label="İşletme" value={businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+                <TextField select label={translate('İşletme')} value={businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
                   {businesses.data!.map((b) => (
                     <MenuItem key={b.id} value={b.id}>
                       {b.name}
@@ -957,11 +957,11 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
                   ))}
                 </TextField>
               )}
-              <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={f.branchId} onChange={(v) => set({ branchId: v })} allLabel="Bütün şubeler" />
-              <TextField select label="Dönem" value={f.period} onChange={(e) => set({ period: e.target.value as PlanForm['period'] })} sx={{ minWidth: 140 }}>
+              <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={f.branchId} onChange={(v) => set({ branchId: v })} allLabel={translate('Bütün şubeler')} />
+              <TextField select label={translate('Dönem')} value={f.period} onChange={(e) => set({ period: e.target.value as PlanForm['period'] })} sx={{ minWidth: 140 }}>
                 {(kind === 'TARGET' ? (['WEEKLY', 'MONTHLY', 'CUSTOM'] as const) : (['WEEKLY', 'MONTHLY'] as const)).map((k) => (
                   <MenuItem key={k} value={k}>
-                    {PERIOD_LABEL[k]}
+                    {translate(PERIOD_LABEL[k])}
                   </MenuItem>
                 ))}
               </TextField>
@@ -970,11 +970,11 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 select
-                label="Roller (pozisyon)"
+                label={translate('Roller (pozisyon)')}
                 value={f.roleIds}
                 onChange={(e) => set({ roleIds: (typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) as string[] })}
-                slotProps={{ select: { multiple: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map((id) => staffRoles.find((r) => r.id === id)?.name ?? '').join(', ') : 'Hepsi') } }}
-                helperText="Boş: şubedeki herkes"
+                slotProps={{ select: { multiple: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map((id) => staffRoles.find((r) => r.id === id)?.name ?? '').join(', ') : translate('Hepsi')) } }}
+                helperText={translate('Boş: şubedeki herkes')}
                 fullWidth
               >
                 {staffRoles.map((r) => (
@@ -985,11 +985,11 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
               </TextField>
               <TextField
                 select
-                label="Yalnızca bu kişiler"
+                label={translate('Yalnızca bu kişiler')}
                 value={f.memberIds}
                 onChange={(e) => set({ memberIds: (typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) as string[] })}
-                slotProps={{ select: { multiple: true, renderValue: (v) => ((v as string[]).length ? `${(v as string[]).length} kişi` : 'Hepsi') } }}
-                helperText="Boş: rol ve şubeye uyan herkes"
+                slotProps={{ select: { multiple: true, renderValue: (v) => ((v as string[]).length ? translate('{length} kişi', { length: (v as string[]).length }) : translate('Hepsi')) } }}
+                helperText={translate('Boş: rol ve şubeye uyan herkes')}
                 fullWidth
               >
                 {people.map((m) => (
@@ -1002,18 +1002,18 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
 
             <TextField
               select
-              label={membersTarget ? 'Üye kime yazılır' : 'Satış kime yazılır'}
+              label={membersTarget ? translate('Üye kime yazılır') : translate('Satış kime yazılır')}
               value={f.attribution}
               onChange={(e) => set({ attribution: e.target.value as PlanForm['attribution'] })}
               helperText={
                 membersTarget
-                  ? 'Kaydedene: yeni üye kaydı açan kişiye yazılır. Şube toplamı: üyeliğin açıldığı şubedeki üyeler o şubedeki herkese sayılır; şubesi bilinmeyen eski üyeler sayılmaz.'
-                  : 'Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.'
+                  ? translate('Kaydedene: yeni üye kaydı açan kişiye yazılır. Şube toplamı: üyeliğin açıldığı şubedeki üyeler o şubedeki herkese sayılır; şubesi bilinmeyen eski üyeler sayılmaz.')
+                  : translate('Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.')
               }
             >
               {(['SHIFT', 'BRANCH'] as const).map((k) => (
                 <MenuItem key={k} value={k}>
-                  {membersTarget ? (k === 'SHIFT' ? 'Üyeyi kaydeden kişiye' : 'Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)') : ATTRIBUTION_LABEL[k]}
+                  {membersTarget ? (k === 'SHIFT' ? translate('Üyeyi kaydeden kişiye') : translate('Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)')) : translate(ATTRIBUTION_LABEL[k])}
                 </MenuItem>
               ))}
             </TextField>
@@ -1022,20 +1022,20 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
               <>
                 <Divider />
                 <TargetFields f={f} set={set} />
-                <Typography variant="subtitle2">Kademeler</Typography>
+                <Typography variant="subtitle2">{translate('Kademeler')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: -1.5 }}>
-                  Ulaşılan kademenin oranı dönemin tamamına uygulanır. {f.metric === 'REVENUE' ? 'Oran yüzde olarak.' : `Oran ${unit} başına TL olarak.`}
+                  {translate('Ulaşılan kademenin oranı dönemin tamamına uygulanır.')}{' '}{f.metric === 'REVENUE' ? translate('Oran yüzde olarak.') : translate('Oran {unit} başına TL olarak.', { unit })}
                 </Typography>
                 {f.tiers.map((t, i) => (
                   <Stack key={t.key} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
                     <Typography sx={{ minWidth: 72 }} variant="body2" fontWeight={600}>
-                      {i + 1}. kademe
+                      {translate('{n}. kademe', { n: i + 1 })}
                     </Typography>
-                    <TextField size="small" label={`En az (${unit})`} value={t.min} onChange={(e) => setTier(i, { min: e.target.value })} inputProps={{ inputMode: 'decimal' }} />
-                    <TextField size="small" label={`En çok (${unit})`} value={t.max} onChange={(e) => setTier(i, { max: e.target.value })} placeholder="sınırsız" inputProps={{ inputMode: 'decimal' }} />
-                    <TextField size="small" label={f.metric === 'REVENUE' ? 'Oran (%)' : `${unit} başına TL`} value={t.rate} onChange={(e) => setTier(i, { rate: e.target.value })} inputProps={{ inputMode: 'decimal' }} />
-                    <TextField size="small" label="Sabit prim (TL)" value={t.fixed} onChange={(e) => setTier(i, { fixed: e.target.value })} inputProps={{ inputMode: 'decimal' }} />
-                    <IconButton aria-label={`${i + 1}. kademeyi sil`} disabled={f.tiers.length === 1} onClick={() => set({ tiers: f.tiers.filter((_, j) => j !== i) })}>
+                    <TextField size="small" label={translate('En az ({unit})', { unit })} value={t.min} onChange={(e) => setTier(i, { min: e.target.value })} inputProps={{ inputMode: 'decimal' }} />
+                    <TextField size="small" label={translate('En çok ({unit})', { unit })} value={t.max} onChange={(e) => setTier(i, { max: e.target.value })} placeholder={translate('sınırsız')} inputProps={{ inputMode: 'decimal' }} />
+                    <TextField size="small" label={f.metric === 'REVENUE' ? translate('Oran (%)') : translate('{unit} başına TL', { unit })} value={t.rate} onChange={(e) => setTier(i, { rate: e.target.value })} inputProps={{ inputMode: 'decimal' }} />
+                    <TextField size="small" label={translate('Sabit prim (TL)')} value={t.fixed} onChange={(e) => setTier(i, { fixed: e.target.value })} inputProps={{ inputMode: 'decimal' }} />
+                    <IconButton aria-label={translate('{n}. kademeyi sil', { n: i + 1 })} disabled={f.tiers.length === 1} onClick={() => set({ tiers: f.tiers.filter((_, j) => j !== i) })}>
                       <DeleteIcon />
                     </IconButton>
                   </Stack>
@@ -1050,53 +1050,53 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
                     set({ tiers: [...f.tiers, newTier({ min: lastMax && !Number.isNaN(lastMax) ? last!.max : '' })] });
                   }}
                 >
-                  Kademe ekle
+                  {translate('Kademe ekle')}
                 </Button>
               </>
             ) : (
               <>
                 <Divider />
                 <TextField
-                  label="Tamamlanan görev başına puan"
+                  label={translate('Tamamlanan görev başına puan')}
                   value={f.pointsPerTask}
                   onChange={(e) => set({ pointsPerTask: e.target.value })}
                   inputProps={{ inputMode: 'numeric' }}
-                  helperText="0 ya da boş: görevden puan yok"
+                  helperText={translate('0 ya da boş: görevden puan yok')}
                 />
-                <Typography variant="subtitle2">Ürün puanları</Typography>
+                <Typography variant="subtitle2">{translate('Ürün puanları')}</Typography>
                 {f.rules.map((r, i) => (
                   <Stack key={r.key} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-                    <TextField size="small" label="Ürünler" value={r.match} onChange={(e) => setRule(i, { match: e.target.value })} placeholder="ör. latte, cappuccino" sx={{ flex: 2 }} />
-                    <TextField size="small" label="Adet başına puan" value={r.points} onChange={(e) => setRule(i, { points: e.target.value })} inputProps={{ inputMode: 'decimal' }} sx={{ flex: 1 }} />
-                    <IconButton aria-label={`${i + 1}. ürün kuralını sil`} onClick={() => set({ rules: f.rules.filter((_, j) => j !== i) })}>
+                    <TextField size="small" label={translate('Ürünler')} value={r.match} onChange={(e) => setRule(i, { match: e.target.value })} placeholder={translate('ör. latte, cappuccino')} sx={{ flex: 2 }} />
+                    <TextField size="small" label={translate('Adet başına puan')} value={r.points} onChange={(e) => setRule(i, { points: e.target.value })} inputProps={{ inputMode: 'decimal' }} sx={{ flex: 1 }} />
+                    <IconButton aria-label={translate('{n}. ürün kuralını sil', { n: i + 1 })} onClick={() => set({ rules: f.rules.filter((_, j) => j !== i) })}>
                       <DeleteIcon />
                     </IconButton>
                   </Stack>
                 ))}
                 <Button startIcon={<AddIcon />} sx={{ alignSelf: 'flex-start' }} disabled={f.rules.length >= 20} onClick={() => set({ rules: [...f.rules, newRule()] })}>
-                  Ürün puanı ekle
+                  {translate('Ürün puanı ekle')}
                 </Button>
-                <Typography variant="subtitle2">Ödül eşikleri</Typography>
+                <Typography variant="subtitle2">{translate('Ödül eşikleri')}</Typography>
                 {f.rewards.map((r, i) => (
                   <Stack key={r.key} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-                    <TextField size="small" label="Puan" value={r.points} onChange={(e) => setReward(i, { points: e.target.value })} inputProps={{ inputMode: 'numeric' }} sx={{ flex: 1 }} />
-                    <TextField size="small" label="Ödül" value={r.label} onChange={(e) => setReward(i, { label: e.target.value })} placeholder="ör. ücretsiz kahve" sx={{ flex: 2 }} />
-                    <IconButton aria-label={`${i + 1}. ödülü sil`} disabled={f.rewards.length === 1} onClick={() => set({ rewards: f.rewards.filter((_, j) => j !== i) })}>
+                    <TextField size="small" label={translate('Puan')} value={r.points} onChange={(e) => setReward(i, { points: e.target.value })} inputProps={{ inputMode: 'numeric' }} sx={{ flex: 1 }} />
+                    <TextField size="small" label={translate('Ödül')} value={r.label} onChange={(e) => setReward(i, { label: e.target.value })} placeholder={translate('ör. ücretsiz kahve')} sx={{ flex: 2 }} />
+                    <IconButton aria-label={translate('{n}. ödülü sil', { n: i + 1 })} disabled={f.rewards.length === 1} onClick={() => set({ rewards: f.rewards.filter((_, j) => j !== i) })}>
                       <DeleteIcon />
                     </IconButton>
                   </Stack>
                 ))}
                 <Button startIcon={<AddIcon />} sx={{ alignSelf: 'flex-start' }} disabled={f.rewards.length >= 10} onClick={() => set({ rewards: [...f.rewards, newReward()] })}>
-                  Ödül ekle
+                  {translate('Ödül ekle')}
                 </Button>
               </>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

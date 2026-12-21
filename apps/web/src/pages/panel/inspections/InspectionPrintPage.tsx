@@ -12,8 +12,9 @@ import { useParams } from 'react-router-dom';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { useDs } from '../../../design/ds';
-import { fmtDate, fmtDateTime } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { answerText, groupBySection, pctText, resultStatus, useInspection } from '../../../lib/inspections';
+import { t } from '../../../i18n';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -41,7 +42,7 @@ export function InspectionPrintPage() {
       <Box sx={{ maxWidth: 900, mx: 'auto' }}>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mb: 2, displayPrint: 'none' }}>
           <Button variant="contained" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!d}>
-            Yazdır ya da PDF olarak kaydet
+            {t('Yazdır ya da PDF olarak kaydet')}
           </Button>
         </Stack>
         <ErrorAlert error={q.error} />
@@ -50,7 +51,7 @@ export function InspectionPrintPage() {
         ) : d ? (
           <Box
             component="article"
-            aria-label="Denetim raporu"
+            aria-label={t('Denetim raporu')}
             sx={{ bgcolor: 'background.paper', border: `1px solid ${ds.line}`, borderRadius: 2, p: { xs: 2.5, md: 5 }, '@media print': { border: 'none', p: 0, borderRadius: 0 } }}
           >
             <Typography variant="body2" color="text.secondary">
@@ -60,30 +61,30 @@ export function InspectionPrintPage() {
               {d.formName}
             </Typography>
             <Divider sx={{ my: 2 }} />
-            <Row label="Denetim günü">{fmtDate(d.plannedDay)}</Row>
-            <Row label="Durum">{resultStatus(d).label}{!done && d.status !== 'CANCELLED' ? ' (tamamlanmadı, anlık puan)' : ''}</Row>
-            <Row label="Puan">
-              {pctText(score)} · {d.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / {d.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} puan · geçme eşiği %{d.passPct}
+            <Row label={t('Denetim günü')}>{fmtDate(d.plannedDay)}</Row>
+            <Row label={t('Durum')}>{t(resultStatus(d).label)}{!done && d.status !== 'CANCELLED' ? ` ${t('(tamamlanmadı, anlık puan)')}` : ''}</Row>
+            <Row label={t('Puan')}>
+              {pctText(score)} · {t('{kazanilan} / {toplam} puan · geçme eşiği %{oran}', { kazanilan: fmtNumber(d.earned), toplam: fmtNumber(d.possible), oran: d.passPct })}
             </Row>
-            <Row label="Uygunsuz madde">
+            <Row label={t('Uygunsuz madde')}>
               {d.failedCount}
               {d.criticalFailed ? ` (${d.criticalFailed} kritik)` : ''}
             </Row>
-            <Row label="Denetçi">{d.completedByName ?? d.auditorName ?? 'Atanmadı'}</Row>
-            {d.startedAt && <Row label="Başladı">{fmtDateTime(d.startedAt)}</Row>}
-            {d.completedAt && <Row label="Tamamlandı">{fmtDateTime(d.completedAt)}</Row>}
+            <Row label={t('Denetçi')}>{d.completedByName ?? d.auditorName ?? t('Atanmadı')}</Row>
+            {d.startedAt && <Row label={t('Başladı')}>{fmtDateTime(d.startedAt)}</Row>}
+            {d.completedAt && <Row label={t('Tamamlandı')}>{fmtDateTime(d.completedAt)}</Row>}
             {d.previous && (
-              <Row label="Önceki denetim">
+              <Row label={t('Önceki denetim')}>
                 {fmtDate(d.previous.plannedDay)} · {pctText(d.previous.scorePct)}
               </Row>
             )}
-            {d.summary && <Row label="Denetçinin notu">{d.summary}</Row>}
-            {d.cancelReason && d.status === 'CANCELLED' && <Row label="İptal gerekçesi">{d.cancelReason}</Row>}
+            {d.summary && <Row label={t('Denetçinin notu')}>{d.summary}</Row>}
+            {d.cancelReason && d.status === 'CANCELLED' && <Row label={t('İptal gerekçesi')}>{d.cancelReason}</Row>}
 
             {d.sections.length > 1 && (
               <Box component="section" sx={{ mt: 3, breakInside: 'avoid' }}>
                 <Typography variant="subtitle1" component="h2" sx={{ mb: 1 }}>
-                  Bölümler
+                  {t('Bölümler')}
                 </Typography>
                 <Table size="small">
                   <TableBody>
@@ -91,7 +92,7 @@ export function InspectionPrintPage() {
                       <TableRow key={s.name}>
                         <TableCell>{s.name}</TableCell>
                         <TableCell align="right">{pctText(s.pct)}</TableCell>
-                        <TableCell align="right">{s.failed} uygunsuz</TableCell>
+                        <TableCell align="right">{t('{n} uygunsuz', { n: s.failed })}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -107,10 +108,10 @@ export function InspectionPrintPage() {
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell sx={{ width: 32 }}>No</TableCell>
-                      <TableCell>Soru</TableCell>
-                      <TableCell>Yanıt</TableCell>
-                      <TableCell align="right">Puan</TableCell>
+                      <TableCell sx={{ width: 32 }}>{t('No')}</TableCell>
+                      <TableCell>{t('Soru')}</TableCell>
+                      <TableCell>{t('Yanıt')}</TableCell>
+                      <TableCell align="right">{t('Puan')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -122,20 +123,20 @@ export function InspectionPrintPage() {
                           {a.critical ? ' (kritik)' : ''}
                           {a.note && (
                             <Typography variant="caption" display="block" color="text.secondary">
-                              Not: {a.note}
+                              {t('Not: {not}', { not: a.note })}
                             </Typography>
                           )}
                           {a.task && (
                             <Typography variant="caption" display="block" color="text.secondary">
-                              Düzeltici görev: {a.task.status === 'DONE' ? 'tamamlandı' : 'açık'}
-                              {a.task.assigneeName ? `, ${a.task.assigneeName}` : ', şube ekibi'}
-                              {a.task.dueAt ? `, son ${fmtDateTime(a.task.dueAt)}` : ''}
+                              {t('Düzeltici görev: {durum}', { durum: a.task.status === 'DONE' ? t('tamamlandı') : t('açık') })}
+                              {a.task.assigneeName ? `, ${a.task.assigneeName}` : `, ${t('şube ekibi')}`}
+                              {a.task.dueAt ? `, ${t('son {tarih}', { tarih: fmtDateTime(a.task.dueAt) })}` : ''}
                             </Typography>
                           )}
                           {a.photos.length > 0 && (
                             <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
                               {a.photos.map((p, i) => (
-                                <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={`${a.sortOrder}. soru fotoğraf ${i + 1}`} />
+                                <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={t('{soru}. soru fotoğraf {n}', { soru: a.sortOrder, n: i + 1 })} />
                               ))}
                             </Stack>
                           )}
@@ -145,7 +146,7 @@ export function InspectionPrintPage() {
                           {a.passed === false ? ' · uygunsuz' : ''}
                         </TableCell>
                         <TableCell align="right" sx={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
-                          {a.earned === null ? '–' : `${a.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / ${a.possible}`}
+                          {a.earned === null ? '–' : `${fmtNumber(a.earned)} / ${a.possible}`}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -154,7 +155,7 @@ export function InspectionPrintPage() {
               </Box>
             ))}
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 4 }}>
-              Çıktı tarihi: {fmtDateTime(new Date().toISOString())}
+              {t('Çıktı tarihi: {tarih}', { tarih: fmtDateTime(new Date().toISOString()) })}
             </Typography>
           </Box>
         ) : null}
