@@ -581,8 +581,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const duplicateWithoutFile = needsFile && text.trim() === question?.content.trim();
   // Fiş numarası ve cari adı gibi hazır düğmesi olmayan metinleri de sunucu
   // ücretsiz eşleştirebilir. Serbest soru yetkisini yalnız sunucu değerlendirir.
-  const normalized = !attachment && fold(text);
-  const inputTool = repeatTool ?? (normalized ? o.presets.find(p => fold(p.question) === normalized)?.key : undefined);
+  // Kapalıyken yalnız birebir yazılan hazır soruya anahtar ekle.
+  // Açıkken yazım farkı yüzünden ücretsiz bir soruyu ücretli göndermeyin.
+  const matchText = (value: string) => canFree ? fold(value) : value.trim();
+  const normalized = !attachment && matchText(text);
+  const inputTool = repeatTool ?? (normalized ? o.presets.find(p => matchText(p.question) === normalized)?.key : undefined);
   const cannotSubmit = duplicateWithoutFile || (!!attachment && !canDoc);
   const canReattach = answer?.intent === 'invoice_draft' ? canInvoice : canDoc;
 
@@ -695,7 +698,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
-        {!o.ownKey && <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
+        {!o.ownKey && <Tooltip disableInteractive placement="top" title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
