@@ -44,6 +44,7 @@ import {
   LedgerFile,
   ledgerScope,
   openRange,
+  invoicesWithTag,
   ownersWithTag,
   paidAmounts,
   plusDays,
@@ -245,7 +246,7 @@ export class InvoicesService {
   private async where(tx: Tx, branchIds: string[], q: InvoiceListQueryDto): Promise<Prisma.LedgerInvoiceWhereInput> {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
-    const tagged = q.tagId ? await ownersWithTag(tx, 'INVOICE', q.tagId) : null;
+    const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
     const contains = term ? { contains: term, mode: 'insensitive' as const } : undefined;
     return {
       branchId: { in: branchIds },

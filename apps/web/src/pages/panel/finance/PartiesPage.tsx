@@ -24,6 +24,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   TextField,
   Typography,
 } from '@mui/material';
@@ -38,6 +39,7 @@ import { LEDGER_INVALIDATE, type LedgerTag, type Party, type PartyRole, partyPat
 import { parseTl } from '../../../lib/posHub';
 import { kurusText } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
+import { invoicesPath, type PartySortKey, type SortDir, sortParties, vatReportPath } from './listViews';
 import { ExportButtons } from './common';
 import { BusinessSelect, NUM, TagChips, TagFilter, TagPicker, useLedgerBranches } from './ledgerCommon';
 
@@ -248,6 +250,16 @@ export function PartiesPage({ role }: { role: PartyRole }) {
   const data = list.data;
   const amountOf = (p: Party) => (role === 'SUPPLIER' ? p.payable : p.receivable);
   const overdueOf = (p: Party) => (role === 'SUPPLIER' ? p.overduePayable : p.overdueReceivable);
+  // Varsayılan sıra sunucununki (ada göre); başlığa tıklayınca istemcide sıralanır.
+  const [sort, setSort] = useState<{ key: PartySortKey; dir: SortDir } | null>(null);
+  const rows = data ? (sort ? sortParties(data.items, role, sort.key, sort.dir) : data.items) : [];
+  const sortBy = (key: PartySortKey) =>
+    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }));
+  const sortHead = (key: PartySortKey, label: string) => (
+    <TableSortLabel active={sort?.key === key} direction={sort?.key === key ? sort.dir : key === 'name' ? 'asc' : 'desc'} onClick={() => sortBy(key)}>
+      {label}
+    </TableSortLabel>
+  );
 
   return (
     <>
@@ -255,12 +267,16 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         title={copy.title}
         subtitle={copy.subtitle}
         action={
-          data?.canCreate &&
-          scope.businessId && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              {copy.add}
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" component={RouterLink} to={vatReportPath(role)}>
+              KDV raporu
             </Button>
-          )
+            {data?.canCreate && scope.businessId && (
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                {copy.add}
+              </Button>
+            )}
+          </Stack>
         }
       />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
@@ -328,19 +344,23 @@ export function PartiesPage({ role }: { role: PartyRole }) {
               <Table size="small" aria-label={copy.title}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Firma</TableCell>
+                    <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Vergi bilgisi</TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>İletişim</TableCell>
-                    <TableCell align="right">{copy.balance}</TableCell>
-                    <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Vadesi geçen
+                    <TableCell align="right" sortDirection={sort?.key === 'balance' ? sort.dir : false}>
+                      {sortHead('balance', copy.balance)}
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Son belge</TableCell>
+                    <TableCell align="right" sortDirection={sort?.key === 'overdue' ? sort.dir : false} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      {sortHead('overdue', 'Vadesi geçen')}
+                    </TableCell>
+                    <TableCell sortDirection={sort?.key === 'lastDocument' ? sort.dir : false} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                      {sortHead('lastDocument', 'Son belge')}
+                    </TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {data.items.map((p) => (
+                  {rows.map((p) => (
                     <TableRow key={p.id} hover>
                       <TableCell>
                         <Link component={RouterLink} to={partyPath(p.id)} underline="hover" sx={{ fontWeight: 600 }}>
@@ -382,6 +402,11 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{p.lastDocumentDate ? fmtDate(p.lastDocumentDate) : '–'}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        {p.lastDocumentDate && (
+                          <Button size="small" component={RouterLink} to={invoicesPath({ cari: p.id })} aria-label={`${p.name} belgelerini gör`}>
+                            Belgeler
+                          </Button>
+                        )}
                         {p.canManage && !p.archived && (
                           <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.name} kartını düzenle`}>
                             Düzenle

@@ -14,7 +14,7 @@ import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
 
-const pct = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString('tr-TR')}`);
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString('tr-TR')}`);
 
 function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
   if (lines.length === 0) return <Typography variant="body2" color="text.secondary">Bu reçetede malzeme yok.</Typography>;
@@ -178,7 +178,7 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
   );
 }
 
-const SORT_KEYS = ['name', 'cost', 'salePrice', 'grossProfit', 'margin', 'change'] as const;
+const SORT_KEYS = ['name', 'cost', 'salePrice', 'grossProfit', 'margin', 'markup', 'change'] as const;
 
 export function StockCostsPage() {
   const scope = useStockScope();
@@ -194,7 +194,7 @@ export function StockCostsPage() {
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId: scope.businessId }), STOCK2_INVALIDATE);
   const data = list.data;
   const rows = sortRows<CostRow, (typeof SORT_KEYS)[number]>(data?.items ?? [], sort, (r, k) =>
-    k === 'name' ? r.name : k === 'cost' ? r.cost : k === 'salePrice' ? r.salePrice : k === 'grossProfit' ? r.grossProfit : k === 'margin' ? r.margin : r.lastChangeAt,
+    k === 'name' ? r.name : k === 'cost' ? r.cost : k === 'salePrice' ? r.salePrice : k === 'grossProfit' ? r.grossProfit : k === 'margin' ? r.margin : k === 'markup' ? r.markup : r.lastChangeAt,
   );
   return (
     <>
@@ -267,6 +267,9 @@ export function StockCostsPage() {
                     <SortCell id="margin" sort={sort} onSort={onSort} align="right">
                       Marj
                     </SortCell>
+                    <SortCell id="markup" sort={sort} onSort={onSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      Maliyet üzerine kâr
+                    </SortCell>
                     <SortCell id="change" sort={sort} onSort={onSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                       Son değişiklik
                     </SortCell>
@@ -299,6 +302,9 @@ export function StockCostsPage() {
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         {r.margin === null ? '–' : <StatusBadge status={marginTone(r.margin)} label={pct(r.margin)} />}
+                      </TableCell>
+                      <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
+                        {pct(r.markup)}
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, maxWidth: 280 }}>
                         {r.lastChangeAt ? (
