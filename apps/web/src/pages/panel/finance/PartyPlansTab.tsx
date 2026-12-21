@@ -221,7 +221,7 @@ function PlanDialog({ p, onClose }: { p: PartyDetail; onClose(): void }) {
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
             <TextField size="small" label={t('Plan tutarı (TL)')} value={totalText} onChange={(e) => { setTotalText(e.target.value); setTouched(false); }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} required />
             <TextField size="small" label={t('Taksit sayısı')} type="number" value={count} onChange={(e) => { setCount(e.target.value); setTouched(false); }} slotProps={{ htmlInput: { min: 1, max: 120 } }} sx={{ width: { sm: 130 } }} />
-            <TextField select size="small" label={t('Aralık')} value={interval} onChange={(e) => { setInterval(e.target.value as 'MONTH' | 'WEEK'); setTouched(false); }} sx={{ minWidth: 120 }}>
+            <TextField select size="small" label={t('Taksit aralığı')} value={interval} onChange={(e) => { setInterval(e.target.value as 'MONTH' | 'WEEK'); setTouched(false); }} sx={{ minWidth: 120 }}>
               <MenuItem value="MONTH">{t('Aylık')}</MenuItem>
               <MenuItem value="WEEK">{t('Haftalık')}</MenuItem>
             </TextField>
