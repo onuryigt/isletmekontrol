@@ -77,6 +77,9 @@ export class ResendMailSender implements MailSender {
       text: m.text,
       ...(m.html ? { html: m.html } : {}),
       ...((m.replyTo ?? this.opts.replyTo) ? { reply_to: m.replyTo ?? this.opts.replyTo } : {}),
+      ...(m.attachments?.length
+        ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.content.toString('base64'), content_type: a.contentType })) }
+        : {}),
     });
   }
 }
@@ -100,6 +103,9 @@ export class PostmarkMailSender implements MailSender {
       ...(m.html ? { HtmlBody: m.html } : {}),
       ...((m.replyTo ?? this.opts.replyTo) ? { ReplyTo: m.replyTo ?? this.opts.replyTo } : {}),
       MessageStream: this.opts.stream,
+      ...(m.attachments?.length
+        ? { Attachments: m.attachments.map((a) => ({ Name: a.filename, Content: a.content.toString('base64'), ContentType: a.contentType })) }
+        : {}),
     });
   }
 }
@@ -122,6 +128,7 @@ export class BrevoMailSender implements MailSender {
       textContent: m.text,
       ...(m.html ? { htmlContent: m.html } : {}),
       ...((m.replyTo ?? this.opts.replyTo) ? { replyTo: { email: (m.replyTo ?? this.opts.replyTo)! } } : {}),
+      ...(m.attachments?.length ? { attachment: m.attachments.map((a) => ({ name: a.filename, content: a.content.toString('base64') })) } : {}),
     });
   }
 }
@@ -136,7 +143,15 @@ export interface SmtpOptions extends CommonOptions {
 
 /** Bağlantıyı test edebilmek için nodemailer'ın yalnızca kullandığımız kısmı. */
 export interface SmtpTransport {
-  sendMail(mail: { from: string; to: string; subject: string; text: string; html?: string; replyTo?: string }): Promise<unknown>;
+  sendMail(mail: {
+    from: string;
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+    replyTo?: string;
+    attachments?: { filename: string; content: Buffer; contentType: string }[];
+  }): Promise<unknown>;
 }
 
 /**
@@ -177,6 +192,7 @@ export class SmtpMailSender implements MailSender {
       text: m.text,
       ...(m.html ? { html: m.html } : {}),
       ...((m.replyTo ?? this.opts.replyTo) ? { replyTo: m.replyTo ?? this.opts.replyTo } : {}),
+      ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) } : {}),
     });
   }
 }
