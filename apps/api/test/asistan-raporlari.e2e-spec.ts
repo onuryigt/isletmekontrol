@@ -45,6 +45,8 @@ describe('asistan rapor yanıtları', () => {
   let bare: string;
   let ayse: string;
   let burak: string;
+  /** Sabit saat; iş günü sınırı testleri geçici olarak değiştirir. */
+  let clock = NOW;
 
   const api = (token = A.token, account = A) => as(app, token, account.accountId);
   const panel = async (path: string, query: Record<string, string>, token = A.token, account = A) => (await api(token, account).get(path).query(query).expect(200)).body;
@@ -100,7 +102,7 @@ describe('asistan rapor yanıtları', () => {
       if (previous === undefined) delete process.env.AI_DRIVER;
       else process.env.AI_DRIVER = previous;
     }
-    for (const s of [AiService, AiConnectionsService, SalesDepthService, FinanceReportsService]) (app.get(s) as { now: () => Date }).now = () => NOW;
+    for (const s of [AiService, AiConnectionsService, SalesDepthService, FinanceReportsService]) (app.get(s) as { now: () => Date }).now = () => clock;
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
     A = await signup(app, 'Rapor Kafe');
@@ -428,5 +430,256 @@ describe('asistan rapor yanıtları', () => {
     const bad = await rpc('tools/call', { name: 'sales_by_category', arguments: { period: 'geçen yıl' } });
     expect(bad.structuredContent.text).toContain('dönemi okuyamadım');
     expect(bad.structuredContent.data).toBeNull();
+  });
+
+  // ---- Kapsam, para birimi ve eksik kayıt durumları ----
+
+  const own = (account: SignedUp) => ({
+    ask: (body: string | Record<string, unknown>) => ask(body, account.token, account),
+    panel: (path: string, query: Record<string, string>) => panel(path, query, account.token, account),
+    api: () => api(account.token, account),
+  });
+  async function account(name: string, modules = ['AI', 'FINANCE']) {
+    const x = await signup(app, name);
+    for (const m of modules) await api(x.token, x).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    return x;
+  }
+  const branchOf = async (x: SignedUp, businessId: string, name: string) => (await own(x).api().post('/branches').send({ businessId, name }).expect(201)).body.id as string;
+  async function expense(x: SignedUp, businessId: string, branchId: string, day: string, amount: number) {
+    const category = randomUUID();
+    await db.query("INSERT INTO expense_categories(id,account_id,business_id,name,updated_at) VALUES ($1,$2,$3,$4,now())", [category, x.accountId, businessId, `Gider ${category.slice(0, 6)}`]);
+    await db.query("INSERT INTO expenses(id,account_id,business_id,branch_id,category_id,business_date,amount,payment_method,created_by_name,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'CASH','Test',now())", [randomUUID(), x.accountId, businessId, branchId, category, day, amount]);
+  }
+  /** Ürün satırı gelmeyen fiş. */
+  async function bareReceipt(x: SignedUp, businessId: string, branchId: string, at: string, total: number, staff: string) {
+    await sale(x, businessId, branchId, at, [], { staff });
+    await db.query('UPDATE sales SET total=$2 WHERE account_id=$1 AND total=0', [x.accountId, total]);
+  }
+
+  it('arşivdeki işletmenin başka para birimindeki gideri toplama katılmaz', async () => {
+    const x = await account('Arşiv Lokanta');
+    await sale(x, x.businessId, x.branchId, '2026-11-05T12:00', [['Çorba', 'Yiyecek', 1, 10_000]]);
+    const euro = (await own(x).api().post('/businesses').send({ name: 'Berlin Kafe' }).expect(201)).body.id;
+    const mitte = await branchOf(x, euro, 'Mitte');
+    await db.query("UPDATE businesses SET currency='EUR' WHERE id=$1", [euro]);
+    await expense(x, euro, mitte, '2026-11-06', 7_000);
+    const check = async () => {
+      const profit = await own(x).ask('Geçen ay net kâr');
+      expect(profit.table.rows).toContainEqual(['Berlin Kafe', 'Tahmini net kâr', money(-7_000, 'EUR')]);
+      expect(profit.table.rows).toContainEqual(['Arşiv Lokanta', 'Tahmini net kâr', tl(10_000)]);
+      const both = await own(x).ask('Geçen ayın gelir gideri');
+      expect(both.content).toContain(`Gider ${money(7_000, 'EUR')}`);
+      expect(both.content).not.toContain(tl(7_000));
+    };
+    await check();
+    await db.query('UPDATE businesses SET archived_at=now() WHERE id=$1', [euro]);
+    await check();
+    // Dönemde kaydı olmayan arşiv, tek para birimli yanıtı bölmez.
+    const december = await own(x).ask('Bu ay net kâr');
+    expect(december.content).not.toContain('para birimleri');
+    expect(december.content).not.toContain('Berlin');
+  });
+
+  it('gece yarısından sonra adı yazılan şubenin kendi iş günü kullanılır', async () => {
+    const x = await account('Gece Kafe');
+    const moda = await branchOf(x, x.businessId, 'Moda');
+    await db.query('UPDATE branches SET day_cutoff_hour=5 WHERE id=$1', [moda]);
+    await sale(x, x.businessId, moda, '2027-01-01T01:30', [['Pide', 'Yiyecek', 1, 20_000]]);
+    await sale(x, x.businessId, x.branchId, '2027-01-01T00:30', [['Çay', 'İçecek', 1, 3_000]]);
+    clock = new Date('2027-01-01T02:00:00+03:00');
+    try {
+      const day = { from: '2026-12-31', to: '2026-12-31', branchId: moda };
+      const panelRows = (await own(x).panel('/sales-reports/sell-counts', { groupBy: 'category', ...day })).rows;
+      expect(panelRows.map((r: any) => r.revenue)).toEqual([20_000]);
+      const today = await own(x).ask('Moda şubesinde bugün kategori cirosu');
+      expect(today.table.rows).toEqual([['Yiyecek', 1, tl(20_000), '%100']]);
+      expect(today.content).toContain('Moda · Bugün (31 Aralık 2026)');
+      expect((await own(x).ask('Moda şubesinde bu ay kategori cirosu')).content).toContain('1 Aralık 2026 – 31 Aralık 2026');
+      expect((await own(x).ask('Moda şubesinde bu ay net kâr')).content).toContain(`Ciro ${tl(20_000)}`);
+      expect((await own(x).ask('Moda şubesinde bugün kategori cirosu')).content).not.toContain('iş günü hâlâ');
+      // Bütün şubeler: öne geçen güne bakılır, geride kalan gün söylenir.
+      const all = await own(x).ask('Bugün kategori cirosu');
+      expect(all.table.rows).toEqual([['İçecek', 1, tl(3_000), '%100']]);
+      expect(all.content).toContain('Bazı şubelerde iş günü hâlâ 31 Aralık 2026');
+    } finally {
+      clock = NOW;
+    }
+  });
+
+  it('ürün bilgisi gelmeyen fiş kategori ve personel yanıtında söylenir', async () => {
+    const x = await account('Eksik Fiş');
+    await sale(x, x.businessId, x.branchId, '2026-12-05T12:00', [['Çorba', 'Yiyecek', 1, 10_000]], { staff: 'Garson Ali' });
+    await bareReceipt(x, x.businessId, x.branchId, '2026-12-06T12:00', 90_000, 'Garson Veli');
+    await db.query('UPDATE sales SET service_charge=500, total=total+500 WHERE account_id=$1 AND total=10000', [x.accountId]);
+    const r = await own(x).panel('/sales-reports/staff-matrix', { groupBy: 'product', measure: 'revenue', ...DECEMBER });
+    expect(r.sections[0].rows.find((row: any) => row.name === 'Fiş ile kalemler arasındaki fark').value).toBe(90_000);
+    const category = await own(x).ask('Bu ay kategori cirosu');
+    expect(category.content).toContain(`Fiş toplamı ${tl(100_500)}; fark: servis ücreti ${tl(500)}, ürün bilgisi gelmeyen fişler ve fiş indirimleri ${tl(90_000)}`);
+    expect((await own(x).ask('Bu ay garson satışları')).content).toContain(`Ürün bilgisi gelmeyen fişler ve fiş indirimleri (${tl(90_000)}) kişilere yazılmadı`);
+  });
+
+  it('iade satıştan fazlaysa anlamsız pay yazılmaz', async () => {
+    const x = await account('İade Kafe');
+    await sale(x, x.businessId, x.branchId, '2026-12-05T12:00', [['Çay', 'İçecek', 1, 3_000], ['Su', 'İkramlık', 1, 0]], { staff: 'Garson Ali' });
+    await sale(x, x.businessId, x.branchId, '2026-12-06T12:00', [['Pide', 'Yiyecek', 1, 30_000]], { type: 'RETURN', staff: 'Garson Veli' });
+    for (const q of ['Bu ay kategori cirosu', 'Bu ay garson satışları']) {
+      const a = await own(x).ask(q);
+      expect(a.table.rows.map((row: string[]) => row.at(-1))).toEqual(a.table.rows.map(() => '—'));
+      expect(a.content).not.toContain('%');
+      expect(a.content).toContain('pay hesaplanmadı');
+    }
+  });
+
+  it('satışı ve iadesi eşit dönemin cirosu sıfırdır, "kayıt yok" değildir', async () => {
+    const x = await account('Sıfır Kafe');
+    await sale(x, x.businessId, x.branchId, '2026-12-05T12:00', [['Çay', 'İçecek', 1, 10_000]]);
+    await sale(x, x.businessId, x.branchId, '2026-12-05T13:00', [['Çay', 'İçecek', 1, 10_000]], { type: 'RETURN' });
+    const a = await own(x).ask('Bu ay net kâr');
+    expect(a.content).toContain(`Ciro ${tl(0)}`);
+    expect(a.content).not.toContain('girilmiş ciro ya da gider yok');
+    await expense(x, x.businessId, x.branchId, '2026-12-06', 2_500);
+    const b = await own(x).ask('Bu ay net kâr');
+    expect(b.table.rows).toContainEqual(['Ciro', tl(0)]);
+    expect(b.content).not.toContain('Kayıtlı ciro yok');
+  });
+
+  it('şube değişimi, raporun başka günlerle karşılaştırdığını söyler', async () => {
+    const a = await ask('Şube ciroları geçen aya göre');
+    expect(a.content).toContain('"Önceki dönem" sütunu hemen önceki 21 günü alır');
+    const week = await ask('Geçen hafta şubelerin cirosu arttı mı?');
+    expect(week.content).not.toContain('sütunu');
+    // Aynı günlere bakan dönemde yüzde raporun yüzdesidir.
+    const r = await panel('/sales-reports/branches', { from: '2026-12-14', to: '2026-12-20' });
+    expect(week.table.rows.map((row: string[]) => row[3]).sort()).toEqual(r.rows.map((row: any) => (row.change === null ? '—' : signed(row.change))).sort());
+  });
+
+  it('stok zayisi yalnız hem satışı hem stoku görülebilen şubelerden sayılır', async () => {
+    const waste = ['Stokta girilen zayi (maliyet)', 1, tl(4_000)];
+    const labels = (a: any) => a.table.rows.map((row: string[]) => row[0]);
+    const both = (sales: string, stock: string) => [{ permission: 'AI_USE', scope: 'ACCOUNT' }, { permission: 'SALES_VIEW', scope: sales }, { permission: 'STOCK_VIEW', scope: stock }];
+    const stockOnly = (await member('Stok Kadıköy', both('ACCOUNT', 'BRANCH'), kadikoy)).token;
+    await api(stockOnly).get('/stock/wastes').query({ branchId: A.branchId }).expect(403);
+    const merkez = await ask('Merkez şubesinde bu ay zayi ne kadar?', stockOnly);
+    expect(merkez.content).toContain('Stokta girilen zayi, stok yetkisi ya da modülü olmadığı için eklenmedi');
+    expect(merkez.content).not.toContain('zayi kaydı yok.');
+    expect(labels(merkez)).not.toContain(waste[0]);
+    expect(merkez.sources.map((x: any) => x.label)).not.toContain('Stok zayi');
+    const all = await ask('Bu ay zayi ne kadar?', stockOnly);
+    expect(all.content).toContain('Görebildiğiniz stoklarda zayi kaydı yok.');
+    expect(all.content).toContain('yalnız stokunu görebildiğiniz şubeleri kapsar');
+    // Satışı yalnız Kadıköy'de görülen kişiye Merkez'in stok zayisi karışmaz.
+    const salesOnly = (await member('Satış Kadıköy', both('BRANCH', 'ACCOUNT'), kadikoy)).token;
+    const mixed = await ask('Bu ay zayi ne kadar?', salesOnly);
+    expect(mixed.table.rows).toContainEqual(['Stokta girilen zayi (maliyet)', 0, '—']);
+    expect(JSON.stringify(mixed)).not.toContain(tl(4_000));
+    expect((await ask('Merkez şubesinde bu ay zayi ne kadar?')).table.rows).toContainEqual(waste);
+    // Stok modülü Merkez'de kapalıysa hesap sahibine de "kayıt yok" denmez.
+    const path = `/modules/branches/${A.branchId}/policy`;
+    await api().put(path).send({ revision: (await panel(path, {})).revision, blocked: ['STOCK'] }).expect(200);
+    try {
+      expect((await ask('Merkez şubesinde bu ay zayi ne kadar?')).content).toContain('modülü olmadığı için eklenmedi');
+    } finally {
+      await api().put(path).send({ revision: (await panel(path, {})).revision, blocked: [] }).expect(200);
+    }
+  });
+
+  it('dış bağlantının izinli grupları dışındaki stok verisi iptal yanıtına girmez', async () => {
+    const call = async (categories: string[], args = {}) => {
+      const { token } = (await api().post('/ai/connections').send({ name: `Grup ${categories.join()}`, days: 30, ...(categories.length ? { categories } : {}) }).expect(201)).body;
+      return (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'cancellations', arguments: args } }).expect(200)).body.result;
+    };
+    const sales = await call(['SALES']);
+    expect(sales.structuredContent.text).toContain('izinli grupları dışında');
+    expect(JSON.stringify(sales)).not.toMatch(/Stokta girilen zayi \(maliyet\)|stockWaste|stok\/zayi/);
+    expect(sales.structuredContent.data.results[0].cancelledCount).toBe(1);
+    for (const open of [[], ['SALES', 'OPERATIONS']]) expect((await call(open)).structuredContent.data.results[0]).toMatchObject({ stockWasteCount: 1, stockWasteCost: 4_000 });
+  });
+
+  it('görülemeyen ya da olmayan bir ad yazılınca başka yerin rakamı verilmez', async () => {
+    const figures = /\d+,\d\d TL/;
+    // Asistan izni yalnız Merkez'de olan kişi Kadıköy'ü adıyla sorar.
+    for (const q of ['Kadıköy bu ay kategori cirosu', "Kadıköy'de bu ay kategori cirosu", 'Kadıköy şube kategori cirosu', 'Kadıköy şubemizde net kâr', "Kadıköy'ün bu ay net kârı"]) {
+      const a = await ask(q, narrow);
+      expect([q, a.table ?? null, a.content]).toEqual([q, null, expect.stringContaining('bulamadım')]);
+      expect(a.content).toContain('Kadıköy');
+      expect(a.content).not.toMatch(figures);
+    }
+    // Hiç olmayan ad: rapor çalışmaz.
+    const res = (await api().post('/ai/ask').send({ text: 'Moda bu ay net kâr' }).expect(200)).body.messages[1];
+    expect([res.intent, res.table ?? null]).not.toContain('net_profit');
+    expect(res.content).not.toMatch(figures);
+    expect((await ask('Moda şubemizde bu ay net kâr')).content).toContain('bulamadım');
+    expect((await ask({ tool: 'net_profit', text: 'Kadıköy hariç net kâr' })).content).toContain('dışarıda bırakarak');
+    // Hesap sahibi: asistanın kapalı olduğu şube.
+    const path = `/modules/branches/${A.branchId}/policy`;
+    await api().put(path).send({ revision: (await panel(path, {})).revision, blocked: ['AI'] }).expect(200);
+    try {
+      for (const q of ['Merkez bu ay net kâr', 'Merkez bu ay kategori cirosu']) expect([q, (await ask(q)).content]).toEqual([q, expect.stringContaining('bulamadım')]);
+      expect((await ask('Bu ay net kâr')).content).toContain('Kadıköy · Bu ay');
+    } finally {
+      await api().put(path).send({ revision: (await panel(path, {})).revision, blocked: [] }).expect(200);
+    }
+    // Dış asistan: dönem metninde fazladan kalan ad.
+    const { token } = (await api(narrow).post('/ai/connections').send({ name: 'Dar', days: 30 }).expect(201)).body;
+    const mcp = async (period: string) => (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'net_profit', arguments: { period } } }).expect(200)).body.result;
+    const hidden = await mcp('kadıköy bu ay');
+    expect(hidden.isError).toBe(true);
+    expect(hidden.structuredContent).toMatchObject({ text: expect.stringContaining('bulamadım'), data: null });
+    expect((await mcp('merkez bu ay')).structuredContent.data.results[0].revenue).toBe(75_000);
+  });
+
+  it('yanıt hangi şubeleri kapsadığını söyler; şube ve işletme adıyla sorulabilir', async () => {
+    expect((await ask('Bu ay net kâr')).content).toMatch(/^Tüm şubeler · Bu ay/);
+    expect((await ask('Bu ay net kâr', narrow)).content).toMatch(/^Merkez · Bu ay/);
+    const plain = await ask("Kadıköy'de bu ay kategori cirosu");
+    expect(plain.content).toMatch(/^Kadıköy · Bu ay/);
+    expect(plain.table.rows).toEqual(await expected.sales_by_category({ ...DECEMBER, branchId: kadikoy }));
+
+    const x = await account('Lezzet Dünyası');
+    const second = (await own(x).api().post('/businesses').send({ name: 'Deniz Büfe' }).expect(201)).body.id;
+    const [sahil, liman] = [await branchOf(x, second, 'Sahil'), await branchOf(x, second, 'Liman')];
+    await sale(x, x.businessId, x.branchId, '2026-12-05T12:00', [['Çorba', 'Yiyecek', 1, 10_000]]);
+    await sale(x, second, sahil, '2026-12-05T12:00', [['Tost', 'Yiyecek', 1, 2_000]]);
+    await sale(x, second, liman, '2026-12-05T18:00', [['Ayran', 'İçecek', 1, 1_000]]);
+    const profit = await own(x).ask('Deniz Büfe işletmesinin net kârı');
+    expect(profit.content).toMatch(/^Deniz Büfe · Bu ay/);
+    expect(profit.table.rows).toContainEqual(['Ciro', tl(3_000)]);
+    expect(profit.sources[0].label).toContain('(bütün işletmeler)');
+    const r = await own(x).panel('/finance/reports/profit', { groupBy: 'month', ...DECEMBER, businessId: second });
+    expect(r.total.revenue).toBe(3_000);
+    expect((await own(x).ask('Deniz Büfe en yoğun saat')).table.rows).toEqual([['12:00', 1, '%50'], ['18:00', 1, '%50']]);
+    expect((await own(x).ask('Lezzet Dünyası kategori cirosu')).table.rows).toEqual([['Yiyecek', 1, tl(10_000), '%100']]);
+    expect((await own(x).ask('Lezzet Dünyası Sahil şubesinde kategori cirosu')).content).toContain('bu işletmede bulamadım');
+  });
+
+  it('çok işletmeli, çok para birimli hesapta yanıt ve rapor sayısı sınırlıdır', async () => {
+    const x = await account('Zincir');
+    await sale(x, x.businessId, x.branchId, '2026-12-05T12:00', [['Çorba', 'Yiyecek', 1, 10_000]]);
+    for (let i = 0; i < 13; i++) {
+      const [business, branch] = [randomUUID(), randomUUID()];
+      await db.query("INSERT INTO businesses(id,account_id,name,currency,updated_at) VALUES ($1,$2,$3,$4,now())", [business, x.accountId, `Dükkan ${i + 1}`, i % 2 ? 'EUR' : 'TRY']);
+      await db.query('INSERT INTO branches(id,account_id,business_id,name,updated_at) VALUES ($1,$2,$3,$4,now())', [branch, x.accountId, business, `Yer ${i + 1}`]);
+    }
+    const spy = jest.spyOn(app.get(FinanceReportsService), 'profit');
+    const a = await own(x).ask('Bu ay net kâr');
+    expect(spy).toHaveBeenCalledTimes(10);
+    spy.mockRestore();
+    expect(a.content).toContain('4 işletme daha var');
+    // Kaydı olan işletme sınırın dışında kalmaz.
+    expect(a.table.rows).toContainEqual(['Zincir', 'Ciro', tl(10_000)]);
+    expect(a.table.rows.length).toBeLessThanOrEqual(100);
+  });
+
+  it('saatin geri alındığı 62 günlük mola sorusu hata değil açıklama döndürür', async () => {
+    const x = await account('Berlin Mola');
+    await db.query("UPDATE businesses SET timezone='Europe/Berlin' WHERE id=$1", [x.businessId]);
+    await db.query("UPDATE branches SET timezone='Europe/Berlin' WHERE id=$1", [x.branchId]);
+    clock = new Date('2026-11-15T12:00:00+01:00');
+    try {
+      expect((await own(x).ask('Son 62 gün mola süreleri')).content).toContain('en fazla 62 günlük');
+      expect((await own(x).ask('Son 60 gün mola süreleri')).content).toContain('mola kaydı yok');
+    } finally {
+      clock = NOW;
+    }
   });
 });

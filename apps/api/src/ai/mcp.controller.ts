@@ -159,6 +159,7 @@ export class McpController {
           const r = await this.tools.run(name, access, this.connections.now(), {
             q: typeof args.q === 'string' ? args.q : undefined,
             period: typeof args.period === 'string' && args.period.trim() ? args.period.slice(0, 60) : undefined,
+            categories: info.categories,
           });
           return {
             text: toolText(r),

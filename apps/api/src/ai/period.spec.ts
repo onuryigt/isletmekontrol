@@ -41,6 +41,29 @@ describe('sorudaki dönem', () => {
   ])('okunamayan ya da birden çok dönem başka döneme dönmez: %s', (text) => expect(parse(text)).toBeNull());
 });
 
+describe('dönem sözcükleriyle karışan yazımlar', () => {
+  it.each([
+    'geçen yılın aynı ayına göre', 'geçen yıl aynı aya göre', 'geçen haftanın aynı gününe göre', 'geçen ayın aynı haftasına göre', 'geçen dönem', 'önceki dönem',
+    'marttan bu yana', 'kasımdan bu yana', 'kasımdan sonra', 'dünden bu yana', 'iki aydır', 'üç aydır', 'iki gündür', 'marta kadar',
+    'kasım başında', 'kasım ortası', 'kasım sonunda', 'Kasım ayının sonunda', 'on beş mart', 'beş kasım', 'yirmi üç nisanda', 'bir kasım', 'gündüz', 'geceyarısı', 'iftarda', 'sahurda',
+    'ilk altı aylık', 'ikinci altı aylık', 'ilk 6 aylık', 'her üç aylık', 'yılın ikinci yarısı', 'tarih aralığı', 'gün aralığı',
+  ])('başka bir döneme çevrilmez: %s', (text) => expect(parse(text)).toBeNull());
+
+  it('saat aralığı Aralık ayı değildir', () => {
+    for (const text of ['en yoğun saat aralığı hangisi', 'hangi saat aralığı daha kalabalık', 'yoğun saat aralıkları', 'saat aralığında']) expect([text, parse(text)]).toEqual([text, { spec: undefined, compare: false }]);
+    expect(at('bu ay en yoğun saat aralığı', '2026-08-10')).toMatchObject({ label: 'Bu ay', from: '2026-08-01', to: '2026-08-10' });
+    expect(parse('aralık ayında en yoğun saat aralığı')).toEqual({ spec: { kind: 'named', month: 12 }, compare: false });
+    expect(parse('en yoğun saat Aralık ayında')).toEqual({ spec: { kind: 'named', month: 12 }, compare: false });
+  });
+
+  it('aynı dönemle karşılaştırma ve sayı içeren zararsız yazımlar okunur', () => {
+    expect(parse('geçen ayın aynı dönemine göre')).toEqual({ spec: { kind: 'month' }, compare: true });
+    expect(parse('önceki dönemle karşılaştır')).toEqual({ spec: undefined, compare: true });
+    expect(parse('en yoğun üç saat')).toEqual({ spec: undefined, compare: false });
+    expect(parse('ilk beş kategori')).toEqual({ spec: undefined, compare: false });
+  });
+});
+
 describe('dönemin günleri', () => {
   it.each([
     ['bugün', 'Bugün', '2026-12-23', '2026-12-23', '2026-12-22', '2026-12-22'],

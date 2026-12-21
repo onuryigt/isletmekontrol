@@ -9,7 +9,7 @@
  * araca eşlenir (`matchTool`). Eşleşmeyen soru, sağlayıcı varsa ona gider;
  * yoksa asistan hazır soruları önerir.
  */
-import { matchReport } from './report-questions';
+import { matchReport, unitName } from './report-questions';
 
 export type ToolCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 
@@ -397,23 +397,27 @@ const NOT_PRODUCT = /\b(garson|kasiyer|personel|calisan|sube)\w*/;
 /**
  * Serbest metni bir araca eşler. Hazır sorunun kendisi her zaman eşleşir;
  * değilse en çok sözcüğü tutan anahtar grubu kazanır. Eşleşme yoksa null.
+ * `names`: soranın panelde gördüğü şube ve işletme adları (rapor soruları için).
  */
-export function matchTool(text: string): string | null {
+export function matchTool(text: string, names: string[] = []): string | null {
   const n = normalizeTr(text);
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
-  const report = matchReport(n);
-  if (report !== undefined) return report;
+  const report = matchReport(n, names.map((x) => unitName(normalizeTr(x))));
+  if (report.key !== undefined) return report.key;
   // Sabit bir iş gününe bakan araç, farklı dönem için yanlış rakam vermesin.
   const otherPeriod = OTHER_PERIOD.test(n);
+  // "Bostancı" semt adı "boşta" sözcüğü sayılmaz.
+  const words = n.replace(/\bbostanci\w*/g, '');
   let best: { key: string; score: number } | null = null;
   for (const t of TOOL_CATALOG) {
     if (otherPeriod && (t.key === 'daily_priorities' || (t.category === 'SALES' && t.key.endsWith('_today')))) continue;
+    if (report.foreign && t.category === 'SALES') continue;
     if (t.key === 'top_products_today' && NOT_PRODUCT.test(n) && !n.includes('urun')) continue;
     // k5-kapanis (78): tek kayıt aracı ancak metinde numara/ad varsa eşleşir; varsa daha özgüldür.
     if (t.input && !toolQuery(t.key, text)) continue;
     for (const group of t.match) {
-      if (!group.every((w) => n.includes(w))) continue;
+      if (!group.every((w) => words.includes(w))) continue;
       const score = group.reduce((a, w) => a + w.length, 0) + (t.input ? 2 : 0);
       if (!best || score > best.score) best = { key: t.key, score };
     }

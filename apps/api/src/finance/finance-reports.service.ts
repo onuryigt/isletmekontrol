@@ -724,10 +724,12 @@ export class FinanceReportsService {
 
     const revenueByDay = new Map<string, number>();
     const manualDays = new Set<string>();
+    let hasRevenue = false;
     for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
       const [branchId, day] = k.split('|');
       const r = base.revenue.of(branchId, day);
       revenueByDay.set(day, (revenueByDay.get(day) ?? 0) + (r.net ?? 0));
+      if (r.source !== 'NONE') hasRevenue = true;
       if (r.source === 'MANUAL') manualDays.add(day);
     }
     const expenseByDay = new Map(base.expenseRows.map((r) => [dayOf(r.businessDate), r._sum.amount ?? 0]));
@@ -794,6 +796,8 @@ export class FinanceReportsService {
       spread,
       rows,
       total: { ...totals, profit: p.profit, marginPct: p.margin },
+      /** Dönemde ciro kaydı var mı? Satış ve iadesi birbirini götüren dönemin cirosu 0'dır, "kayıt yok" değildir. */
+      hasRevenue,
       staffCostStatus: staff,
       staffMissingRates,
       /** Sabit maliyetlerin içinde henüz ödenmemiş (beklenen) tutar. */

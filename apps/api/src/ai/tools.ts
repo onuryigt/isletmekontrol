@@ -31,7 +31,7 @@ import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { reportToday } from './business-day';
-import { TOOL_CATALOG, ToolMeta } from './catalog';
+import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 
@@ -79,6 +79,8 @@ export interface ToolInput {
   text?: string;
   /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
   period?: string;
+  /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
+  categories?: string[];
 }
 
 type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
@@ -176,6 +178,15 @@ export class AiToolsService {
   /** Hazır soru olarak gösterilenler: arama metni isteyen tek kayıt araçları hariç. */
   presets(access: Access): ToolMeta[] {
     return this.available(access).filter((t) => !t.input);
+  }
+
+  /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
+  async match(access: Access, text: string): Promise<string | null> {
+    const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
+    // Boş süzgeç bütün hesaptır; OR içinde yazılırsa hiçbir kayıtla eşleşmez.
+    const where = ors.some((w) => !Object.keys(w).length) ? {} : { OR: ors };
+    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where, select: { name: true, business: { select: { name: true } } } }));
+    return matchTool(text, rows.flatMap((b) => [b.name, b.business.name]));
   }
 
   async run(key: string, access: Access, now = new Date(), input: ToolInput = {}): Promise<ToolResult> {

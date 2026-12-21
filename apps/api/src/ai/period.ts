@@ -44,10 +44,17 @@ const NUMBERS: Record<string, number> = {
 };
 const N = `(\\d{1,3}|${Object.keys(NUMBERS).sort((a, b) => b.length - a.length).join('|')})`;
 const CASE = '(?:ta|da|te|de|tan|dan|ten|den|taki|daki|teki|deki|in|un|nin|i|u)';
+const NUMBER_WORDS = `(?:${Object.keys(NUMBERS).filter((w) => w !== 'bir').join('|')})`;
 const count = (s: string) => NUMBERS[s] ?? Number(s);
 
-/** "geçen haftaya göre", "önceki dönemle kıyasla", "geçen ayla karşılaştır". */
-const COMPARE = /\b(?:bir )?(?:gecen|onceki) (hafta|ay|yil|sene|gun)\w*(?: ayni \w+)?(?: ile)?(?: (?:gore|nazaran|oranla|kiyasla\w*|karsilastir\w*))|\b(?:bir )?(?:gecen|onceki) (donem)\w*(?: ile)?(?: (?:gore|nazaran|oranla|kiyasla\w*|karsilastir\w*))?|\b(dun)e (?:gore|nazaran|oranla|kiyasla)\b/;
+/** Metinde ay adı (eksiz). */
+export const MONTH_WORD = `(?:${MONTHS.join('|')}|ocag|aralig)`;
+
+/**
+ * "geçen haftaya göre", "önceki dönemle kıyasla", "geçen ayla karşılaştır".
+ * "Geçen yılın aynı ayına göre" buraya girmez: sorulan dönem yıl değil aydır.
+ */
+const COMPARE = /\b(?:bir )?(?:gecen|onceki) (hafta|ay|yil|sene|gun|donem)\w*(?: ayni (?:donem|gunler)\w*)?(?: ile)? (?:gore|nazaran|oranla|kiyasla\w*|karsilastir\w*)|\b(dun)e (?:gore|nazaran|oranla|kiyasla)\b/;
 
 type Rule = [RegExp, (m: RegExpMatchArray) => PeriodSpec | null];
 const NAMED = new RegExp(
@@ -73,26 +80,41 @@ const RULES: Rule[] = [
 const days = (n: number): PeriodSpec | null => (n >= 1 && n <= 366 ? { kind: 'days', n } : null);
 const months = (n: number): PeriodSpec | null => (n >= 1 && n <= 12 ? { kind: 'months', n } : null);
 
-/** Bir dönemin yalnız bir parçasını soran ekler; dönem adından önce denetlenir. */
-const PART = /\b(?:hafta|ay|yil|sene)(?:nin|in)? ?(?:sonu|ici|basi|ortasi|ilk)\w*/;
+/** Bir dönemin yalnız bir parçasını ya da takvimdeki yerini soran yazımlar; dönem adından önce denetlenir. */
+const PART = new RegExp(
+  '\\b(?:hafta|ay|yil|sene)(?:nin|in)? ?(?:sonu|ici|basi|ortasi|ilk)\\w*' +
+    `|\\b${MONTH_WORD}\\w*(?: ${CASE})?(?: ay\\w*)? (?:basi|baslari|ortasi|ortalari|sonu|sonlari)\\w*` +
+    // "ilk altı aylık", "ikinci üç ay": takvimin belli bir bölümü, son aylar değil.
+    `|\\b(?:ilk|birinci|ikinci|her|yilin|onceki) ${N} (?:ay|hafta|gun)\\w*` +
+    `|\\bbir ${MONTH_WORD}\\b|\\b(?:gun|tarih) arali[gk]\\w*`,
+);
+/** "Saat aralığı" saat demektir; "saat Aralık ayında" ay adıdır. */
+const HOUR_SPAN = new RegExp(`\\b(saat|zaman) (?:aralig\\w*|araliklar\\w*|aralik(?! (?:ay|20\\d\\d|${CASE}\\b)))\\b`, 'g');
 /** Okunan dönem çıkarıldıktan sonra kalırsa soru başka bir dönem de içeriyordur. */
 const LEFTOVER = new RegExp(
   '\\b(?:bugune|dune|yarin\\w*|evvels\\w*|evvelki\\w*|hafta\\w*|ay|ayi|ayin|ayda|aya|aydan|ayin\\w*|ayki\\w*|aylik|aylar\\w*|yil\\w*|sene\\w*|gun|gunu|gunde|gunden|gune|gunluk|gunler\\w*|gunku' +
+    // "Marttan bu yana", "kasımdan sonra", "iki aydır": açık uçlu dönemler; dönem olarak okunmamış ay adı ve yazıyla sayı.
+    `|yana|sonra\\w*|dunden|bugunden|aydir|gundur|ayni|yari|yarisi\\w*|gunduz\\w*|geceyari\\w*|iftar\\w*|sahur\\w*|${MONTH_WORD}\\w*|${NUMBER_WORDS}` +
     '|ceyre[kg]\\w*|donem\\w*|sezon\\w*|tarih\\w*|arasi\\w*|beri|itibaren|simdi\\w*|su an\\w*|suan\\w*|once|onceki\\w*|onceden|gecen\\w*|gelecek|onumuzdeki|son|saatten' +
     '|sabah\\w*|oglen?\\w*|ogleden|aksam\\w*|gece(?:leri|leyin|ki)?|ramazan\\w*|bayram\\w*|yazin|kisin|(?:bu|gecen) (?:yaz|kis|bahar)|ilkbahar\\w*|sonbahar\\w*|zamanlar\\w*' +
     '|(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)(?:ye|ya|yi|nin|leri|lari|ki|den|dan)?)\\b|\\d',
 );
 /** Dönem olmayan sayı ve sözcükler: "ilk 5", "en yoğun 3 saat", "geçen süre". */
-const HARMLESS = /\b(?:ilk|en yogun|en cok \w+) \d{1,2}\b|\bgecen (?:sure|zaman|vakit)\w*/g;
+const HARMLESS = new RegExp(`\\b(?:ilk|en yogun|en cok \\w+) (?:\\d{1,2}|${NUMBER_WORDS})\\b|\\bgecen (?:sure|zaman|vakit)\\w*`, 'g');
 
 const UNIT: Partial<Record<PeriodKind, string>> = { week: 'hafta', lastWeek: 'hafta', month: 'ay', lastMonth: 'ay', named: 'ay', year: 'yil', yesterday: 'gun', today: 'gun' };
 
-export function parsePeriod(normalized: string): ParsedPeriod | null {
-  if (PART.test(normalized)) return null;
-  let rest = normalized.replace(HARMLESS, ' ');
+export const parsePeriod = (normalized: string): ParsedPeriod | null => readPeriod(normalized)?.period ?? null;
+
+/** Dönem ve dönem sözcükleri çıkarıldıktan sonra kalan metin. */
+export function readPeriod(normalized: string): { period: ParsedPeriod; rest: string } | null {
+  // "Şubeler arası" bir tarih arası değildir.
+  let rest = normalized.replace(HOUR_SPAN, '$1').replace(/\bsubeler arasi\w*/g, 'subeler');
+  if (PART.test(rest)) return null;
+  rest = rest.replace(HARMLESS, ' ');
   let unit: string | undefined;
-  rest = rest.replace(COMPARE, (_all, a?: string, b?: string, c?: string) => {
-    unit = a === 'sene' ? 'yil' : c ? 'gun' : (a ?? b);
+  rest = rest.replace(COMPARE, (_all, a?: string, b?: string) => {
+    unit = a === 'sene' ? 'yil' : b ? 'gun' : a;
     return ' ; ';
   });
   const found: PeriodSpec[] = [];
@@ -106,10 +128,10 @@ export function parsePeriod(normalized: string): ParsedPeriod | null {
   }
   if (LEFTOVER.test(rest) || new Set(found.map((s) => JSON.stringify(s))).size > 1) return null;
   let spec: PeriodSpec | undefined = found[0];
-  if (!unit || unit === 'donem') return { spec, compare: !!unit };
+  if (!unit || unit === 'donem') return { period: { spec, compare: !!unit }, rest };
   // "Geçen haftaya göre": dönem yazılmamışsa bu haftadır; yazılmışsa birimi aynı olmalı.
   spec ??= unit === 'hafta' ? { kind: 'week' } : unit === 'ay' ? { kind: 'month' } : unit === 'yil' ? { kind: 'year' } : { kind: 'today' };
-  return UNIT[spec.kind] === unit ? { spec, compare: true } : null;
+  return UNIT[spec.kind] === unit ? { period: { spec, compare: true }, rest } : null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

@@ -43,6 +43,65 @@ describe('rapor soruları', () => {
     ]) expect([q, matchTool(q)]).toEqual([q, key]);
   });
 
+  // Yanıtlanabilecek konudan bir sözcükle ayrılan sorular: rapor rakamı verilmez.
+  it.each<[string, string[]]>([
+    ['bir ürünün, kanalın ya da fişin kârı', [
+      'lahmacunun kar marjı ne kadar', 'lahmacundan ne kadar kar ediyorum', 'latte kar marjı', 'içeceklerin kar marjı', 'müşteri başına kâr', 'fiş başına kâr', 'geçen ay lahmacun kar marjı', 'yemeksepetinden ne kadar kar ettik', "Getir'den ne kadar kar ettik",
+    ]],
+    ['dışarıda bırakma', ['Kadıköy hariç kategori cirosu', 'Kadıköy hariç tüm şubelerin net karı', 'Beşiktaş dışındaki şubelerin iptalleri', 'kira hariç net kar', 'bu ay hariç net kar', 'Kadıköy hariç tüm şubelerin kategori cirosu']],
+    ['şubelerin cirosu dışındaki konular', ['şubelerin kirası geçen aya göre arttı mı', 'şubelerin elektriği geçen aya göre', 'şubelerin denetim puanı geçen aya göre', 'şubelerdeki şikayetler geçen aya göre', 'şubede satış fiyatlarını değiştir']],
+    ['başka dönemle karşılaştırma', ['Şube cirosu geçen yılın aynı ayına göre', 'şube ciroları geçen yıl aynı aya göre', 'şubelerin cirosu geçen haftanın aynı gününe göre', 'geçen dönem şubelerin cirosu', 'önceki dönem şube ciroları']],
+    ['istek ve nasıl yapılır', [
+      'aboneliğimi iptal et', 'üyeliğimi iptal et', 'iznimi iptal et', 'kaydımı iptal et', 'siparişimi iptal et', 'toplantı iptal mi', 'kampanya iptali', 'sözleşme iptali', 'silinen dosyayı geri getir', 'silinen ürünü geri nasıl getiririm', 'zayi ekle', 'zayi nereden girilir',
+    ]],
+    ['en çok hangi şube', ['en çok iptal yapan şube', 'en çok zayi veren şube', 'en karlı şube', 'en kârlı şubemiz', 'en çok kâr eden şube', 'zarar eden şube var mı', 'en karlı ayımız', 'en kârlı şube hangisi', 'hangi şube karlı']],
+    ['kişilerin başka ölçüsü', ['en çok kahve satan personel', 'en çok tatlı satan garson', 'en çok kola satan garson kim bu ay', 'satış yapmayan garson var mı', 'kim satışları görebilir', 'satışları kim yönetiyor', 'garson satış yapamıyor', 'satış elemanı arıyoruz', 'personel yemeği satışı']],
+    ['mola kuralı', ['mola kaç dakika olmalı', 'yasal mola süresi kaç dakika', 'mola süresini nasıl ayarlarım', 'mola süresi ücretli mi']],
+    ['tek gider kalemi', ['geçen ay elektrik gideri ne kadar', 'geçen ay kira gideri', 'reklam gideri geçen ay', 'geçen ay sabit giderler', 'müşteri başına harcama geçen ay', 'geçen ay misafir harcaması']],
+    ['kâr olmayan kar', ['bugün kar var mı', 'kar tatili var mı', 'karlı havada satış', 'marjinal fayda nedir']],
+    ['yoğun saatin başka ölçüsü', ['yoğun olmayan saatler', 'yoğun saat ücreti nedir']],
+    ['ay adı taşıyan kişi', ['Kasım ne kadar mola yaptı', 'Eylül ne kadar mola yaptı', 'garson Kasım ne kadar sattı']],
+    ['tanınmayan şube ya da işletme adı', ['Bostancı geçen ay net kar', 'Bostancıda en yoğun saat', 'kadkıoy net kar', 'Moda bu ay net kâr', 'Lezzet Dünyası net karı', 'Moda bu hafta kategori cirosu']],
+  ])('rakam verilmez: %s', (_topic, questions) => {
+    for (const q of questions) expect([q, matchTool(q)]).toEqual([q, null]);
+  });
+
+  it('eskiden başka araca giden sorular o araçta kalır', () => {
+    for (const [q, key] of [
+      ['şubelerin borcu geçen aya göre', 'overdue_invoices'], ['şubelerin geç kalma sayısı geçen aya göre', 'late_today'], ['geç kalan personelin satışları', 'late_today'], ['gecikme zararı', 'late_today'],
+      ['Ahmet kaç dakikadır molada', 'working_now'], ['molada olanların süresi', 'working_now'], ['molada kaç kişi var ne kadar kaldı', 'working_now'], ['yoğun saatlerde kim çalışıyor', 'working_now'],
+      ['şubeler arası karşılaştırma', 'revenue_today'], ['şubeler arası karşılaştır', 'revenue_today'], ['şubeler arası ciro karşılaştırması', 'revenue_today'],
+      ['en yoğun saatte en çok ne satıyoruz', 'top_products_today'], ['kar lastiği gideri', 'expenses_month'],
+    ]) expect([q, matchTool(q)]).toEqual([q, key]);
+  });
+
+  it('gündelik yazımlar yanıtlanmaya devam eder', () => {
+    for (const [q, key] of [
+      ['En yoğun saat aralığı hangisi', 'busiest_hours'], ['En yoğun 3 saat', 'busiest_hours'], ['Saat başına kaç fiş kesiliyor, en yoğun hangisi?', 'busiest_hours'],
+      ['Bana geçen ayın kategori cirolarını listeler misin lütfen', 'sales_by_category'], ['Ürün kategorilerine göre ciro dağılımı', 'sales_by_category'], ['Kategori cirolarını getir', 'sales_by_category'],
+      ['En yoğun saat kaçta', 'busiest_hours'], ['Bu hafta ne kadar zayi verdik', 'cancellations'], ['İptallerin toplam tutarı kaç TL', 'cancellations'], ['6 aylık gelir gider raporunu çıkar', 'income_expense'], ['Bu ayın net kârını hesapla', 'net_profit'],
+      ['Garson başına satış tutarı', 'staff_sales'], ['Personelin Kasım satışları', 'staff_sales'], ['Kasım ayında garson satışları', 'staff_sales'],
+      ['İşletmemizin bu ayki net kârı', 'net_profit'], ['Tüm şubelerin net kârı', 'net_profit'], ['Bu ay kâr mı ettik zarar mı?', 'net_profit'], ['Geçen ay ne kadar kazandık, net kâr?', 'net_profit'],
+      ['Bu ay iptal edilen siparişler', 'cancellations'], ['Stok zayisi ne kadar?', 'cancellations'], ['Bütün şubelerde iptaller', 'cancellations'],
+      ['Şubelerin performansı geçen aya göre nasıl', 'branch_change'], ['Şubeler geçen haftaya göre nasıl gidiyor?', 'branch_change'],
+      ['Son altı ayda gelir ve gider farkı', 'income_expense'], ['Geçen ay personel molada ne kadar kaldı', 'staff_breaks'], ['Süresini aşan molalar kaç kez oldu', 'staff_breaks'],
+    ]) expect([q, matchTool(q)]).toEqual([q, key]);
+  });
+
+  it('kişinin bildiği şube ve işletme adları konuyu bozmaz', () => {
+    const names = ['Merkez', 'Kadıköy Şubesi', 'Moda Merkez', 'Lezzet Dünyası', 'Gar Şubesi', 'Bar', 'Ana Şube', 'Yeni Şube', 'Mart', '19 Mayıs Şubesi', 'Şube 2', 'Kadıköy 2', 'Şubesi', 'A'];
+    for (const [q, key] of [
+      ['Merkez bu ay net kâr', 'net_profit'], ['Moda Merkez geçen ay net kar', 'net_profit'], ["Kadıköy'ün bu ay net kârı", 'net_profit'], ["Kadıköy'de en yoğun saat", 'busiest_hours'], ['Kadıköy şubemizde net kâr', 'net_profit'],
+      ['Lezzet Dünyası işletmesinin net karı', 'net_profit'], ['Lezzet Dünyası net karı', 'net_profit'], ['Kadıköy cirosu geçen aya göre', 'branch_change'], ['Gar garson satışları', 'staff_sales'], ['garson satışları', 'staff_sales'],
+      ['19 Mayıs şubesinde kategori cirosu', 'sales_by_category'], ['Mart şubesinde kategori cirosu', 'sales_by_category'], ['Ana şubede kategori cirosu', 'sales_by_category'],
+      ['Şube 2 net kâr', 'net_profit'], ['Kadıköy 2 geçen ay net kâr', 'net_profit'], ['A şubesinde net kâr', 'net_profit'],
+    ]) expect([q, matchTool(q, names)]).toEqual([q, key]);
+    // Listede olmayan ya da yarım yazılan ad: rakam yok. "Şube" ile yazılırsa araç "bulamadım" der.
+    for (const q of ['Moda net kar', 'Bostancı net kar', 'Kadıköy hariç net kar', '19 Mayıs garson satışları']) expect([q, matchTool(q, names)]).toEqual([q, null]);
+    for (const q of ['Bostancı şubemizde net kar', 'Bostancı şubemizin net karı', 'Bostancı şube net kar', 'Bostancı işletmesinin net kârı']) expect([q, matchTool(q, names)]).toEqual([q, 'net_profit']);
+    expect(matchTool('Bostancı şubesinden iptaller', names)).toBe('cancellations');
+  });
+
   it('araç yalnız gösterebildiği dönemi kabul eder, dönem yoksa varsayılanı kullanır', () => {
     const of = (key: string, text: string) => reportPeriodOf(key, normalizeTr(text));
     for (const { key } of REPORT_RULES) expect(of(key, '')).toEqual(key === 'income_expense' ? { kind: 'months', n: 6 } : { kind: 'month' });

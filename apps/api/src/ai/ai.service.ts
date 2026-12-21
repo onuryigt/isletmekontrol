@@ -28,7 +28,7 @@ import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LAB
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { analysisTool, conversationScope, savedScope } from './conversation-scope';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { CATEGORY_LABEL, greetingFor, matchTool, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
+import { CATEGORY_LABEL, greetingFor, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -567,7 +567,7 @@ export class AiService {
     if (dto.conversationId) await this.db.run(access, (tx) => this.ownConversation(tx, access, dto.conversationId!));
     const scope = conversationScope(access);
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
-    const toolKey = dto.tool ?? matchTool(dto.text);
+    const toolKey = dto.tool ?? (await this.tools.match(access, dto.text));
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
     // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
     const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text } : {};
