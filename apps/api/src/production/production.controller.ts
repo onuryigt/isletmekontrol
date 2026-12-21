@@ -99,6 +99,11 @@ export class ProductionController {
     return this.setup.setSteps(access, id, dto);
   }
 
+  @Get('recipes/from-menu/options')
+  fromMenuOptions(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
+    return this.setup.fromMenuOptions(access, q);
+  }
+
   @Post('recipes/from-menu')
   fromMenu(@CurrentAccess() access: Access, @Body() dto: FromMenuDto) {
     return this.setup.fromMenu(access, dto);

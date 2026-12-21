@@ -36,6 +36,7 @@ import {
   ACTION_ORDER,
   errorCode,
   EVENT_LABEL,
+  fmtDiff,
   fmtMinutes,
   PRODUCTION_INVALIDATE,
   STEP_ACTION_LABEL,
@@ -451,13 +452,25 @@ export function StepsPanel({ orderId, steps, orderStatus }: { orderId: string; s
   );
   const closed = steps.filter((s) => s.status === 'DONE' || s.status === 'SKIPPED').length;
   const planned = steps.reduce((t, s) => t + s.plannedMinutes, 0);
-  const actual = steps.reduce((t, s) => t + (s.actualMinutes ?? 0), 0);
+  // Fark yalnız biten adımlardan: atlanan ve süren adım plan–gerçek karşılaştırmasına girmez.
+  const done = steps.filter((s) => s.status === 'DONE' && s.diffMinutes !== null);
+  const donePlanned = done.reduce((t, s) => t + s.plannedMinutes, 0);
+  const doneActual = done.reduce((t, s) => t + (s.actualMinutes ?? 0), 0);
+  const paused = steps.reduce((t, s) => t + (s.pausedMinutes ?? 0), 0);
   return (
     <Box>
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
         Rota · {closed}/{steps.length} adım · plan {fmtMinutes(planned)}
-        {actual > 0 ? ` · gerçekleşen ${fmtMinutes(actual)}` : ''}
       </Typography>
+      {done.length > 0 && (
+        <Typography variant="body2" sx={{ mb: 0.5 }} aria-label="Plan ve gerçek süre">
+          Biten {done.length} adım: plan {fmtMinutes(donePlanned)} · gerçek {fmtMinutes(doneActual)} ·{' '}
+          <Box component="span" sx={{ fontWeight: 600, color: doneActual > donePlanned ? 'warning.main' : 'success.main' }}>
+            {fmtDiff(doneActual - donePlanned)}
+          </Box>
+          {paused > 0 ? ` · duraklama ${fmtMinutes(paused)} düşüldü` : ''}
+        </Typography>
+      )}
       {orderStatus !== 'IN_PROGRESS' && closed < steps.length && (orderStatus === 'PLANNED' || orderStatus === 'PAUSED') && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
           Adımlar iş emri üretimdeyken ilerletilir.
@@ -474,7 +487,9 @@ export function StepsPanel({ orderId, steps, orderStatus }: { orderId: string; s
               {s.name}
               <Typography component="span" variant="caption" color="text.secondary" display="block">
                 {s.line?.name ?? 'Hat yok'} · plan {fmtMinutes(s.plannedMinutes)}
-                {s.actualMinutes !== null ? ` · ${fmtMinutes(s.actualMinutes)}` : ''}
+                {s.actualMinutes !== null ? ` · ${s.live ? 'şu ana dek ' : 'gerçek '}${fmtMinutes(s.actualMinutes)}` : ''}
+                {s.diffMinutes !== null && !s.live ? ` (${fmtDiff(s.diffMinutes)})` : ''}
+                {s.pausedMinutes ? ` · duraklama ${fmtMinutes(s.pausedMinutes)}` : ''}
                 {s.byName ? ` · ${s.byName}` : ''}
                 {s.note ? ` · ${s.note}` : ''}
               </Typography>
