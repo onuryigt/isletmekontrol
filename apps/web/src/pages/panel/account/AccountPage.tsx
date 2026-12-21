@@ -45,10 +45,11 @@ import { MY_ACCOUNT_KEYS, useMyAccount, useMySecurityEvents, useMySessions } fro
 import { useSession } from '../../../lib/session';
 import { MyPinCard } from '../pos/PosPinExtras';
 import { TwoFactorCard } from './TwoFactorCard';
+import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
-  { slug: 'profil', label: 'Profil' },
-  { slug: 'guvenlik', label: 'Güvenlik' },
+  { slug: 'profil', label: tx('Profil') },
+  { slug: 'guvenlik', label: tx('Güvenlik') },
 ] as const;
 
 function useInvalidateMine() {
@@ -64,7 +65,7 @@ export function AccountContent({ header = true }: { header?: boolean }) {
 
   return (
     <Box sx={{ maxWidth: 880 }}>
-      {header && <PageHeader title="Hesabım" subtitle="Profiliniz, parolanız, e-postanız ve açık oturumlarınız." />}
+      {header && <PageHeader title={translate('Hesabım')} subtitle={translate('Profiliniz, parolanız, e-postanız ve açık oturumlarınız.')} />}
       <Tabs
         value={tab}
         onChange={(_, v: string) => {
@@ -76,7 +77,7 @@ export function AccountContent({ header = true }: { header?: boolean }) {
         sx={{ mb: 2 }}
       >
         {TABS.map((t) => (
-          <Tab key={t.slug} value={t.slug} label={t.label} />
+          <Tab key={t.slug} value={t.slug} label={translate(t.label)} />
         ))}
       </Tabs>
       <ErrorAlert error={overview.error} />
@@ -124,45 +125,45 @@ function ProfileSection({ data }: { data: MyAccountOverview }) {
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Profil fotoğrafı
+            {translate('Profil fotoğrafı')}
           </Typography>
-          <ProfilePhotoEditor hint="Bütün işyerlerinizde aynıdır; yöneticileriniz ve ekip listesinde görünür." />
+          <ProfilePhotoEditor hint={translate('Bütün işyerlerinizde aynıdır; yöneticileriniz ve ekip listesinde görünür.')} />
         </CardContent>
       </Card>
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Profil
+            {translate('Profil')}
           </Typography>
           <form onSubmit={submit} noValidate>
             <ErrorAlert error={save.error} />
             {saved && !changed && (
               <Alert severity="success" sx={{ mb: 2 }}>
-                Adınız kaydedildi.
+                {translate('Adınız kaydedildi.')}
               </Alert>
             )}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
               <TextField
-                label="Ad soyad"
+                label={translate('Ad soyad')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 error={!nameOk}
-                helperText={!nameOk ? 'Ad soyad 2 ile 120 karakter arasında olmalı.' : 'Bütün hesaplarınızda bu ad görünür.'}
+                helperText={!nameOk ? translate('Ad soyad 2 ile 120 karakter arasında olmalı.') : translate('Bütün hesaplarınızda bu ad görünür.')}
                 sx={{ flex: 1 }}
                 autoComplete="name"
               />
               <Button type="submit" variant="contained" disabled={!changed || !nameOk || save.isPending} sx={{ mt: { sm: 1 } }}>
-                Kaydet
+                {translate('Kaydet')}
               </Button>
             </Stack>
           </form>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 2 }}>
-            <Typography color="text.secondary">E-posta:</Typography>
+            <Typography color="text.secondary">{translate('E-posta:')}</Typography>
             <Typography>{data.user.email}</Typography>
-            <Chip size="small" color={data.user.emailVerified ? 'success' : 'warning'} label={data.user.emailVerified ? 'Doğrulandı' : 'Doğrulanmadı'} />
+            <Chip size="small" color={data.user.emailVerified ? 'success' : 'warning'} label={data.user.emailVerified ? translate('Doğrulandı') : translate('Doğrulanmadı')} />
           </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            E-posta adresinizi Güvenlik sekmesinden değiştirebilirsiniz.
+            {translate('E-posta adresinizi Güvenlik sekmesinden değiştirebilirsiniz.')}
           </Typography>
         </CardContent>
       </Card>
@@ -170,12 +171,12 @@ function ProfileSection({ data }: { data: MyAccountOverview }) {
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Üye olduğunuz hesaplar
+            {translate('Üye olduğunuz hesaplar')}
           </Typography>
           <List dense disablePadding>
             {data.memberships.map((m) => (
               <ListItem key={m.accountId} disableGutters>
-                <ListItemText primary={m.accountName} secondary={`${m.roleName}${m.isOwner ? ' (hesap sahibi)' : ''} · ${fmtDateTime(m.since)} tarihinden beri`} />
+                <ListItemText primary={m.accountName} secondary={m.isOwner ? translate('{rol} (hesap sahibi) · {tarih} tarihinden beri', { rol: m.roleName, tarih: fmtDateTime(m.since) }) : translate('{rol} · {tarih} tarihinden beri', { rol: m.roleName, tarih: fmtDateTime(m.since) })} />
               </ListItem>
             ))}
           </List>
@@ -214,21 +215,20 @@ function SecuritySection({ data }: { data: MyAccountOverview }) {
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            Parola
+            {translate('Parola')}
           </Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            {data.security.passwordChangedAt ? `Son değişiklik: ${fmtDateTime(data.security.passwordChangedAt)}.` : 'Parolanız hesabı açtığınızdan beri değişmedi.'} Parola
-            değişince bu cihaz dışındaki bütün oturumlar kapanır.
+            {data.security.passwordChangedAt ? translate('Son değişiklik: {fmtDateTime}.', { fmtDateTime: fmtDateTime(data.security.passwordChangedAt) }) : translate('Parolanız hesabı açtığınızdan beri değişmedi.')}{' '}{translate('Parola değişince bu cihaz dışındaki bütün oturumlar kapanır.')}
           </Typography>
           <Button variant="outlined" onClick={() => setPwOpen(true)}>
-            Parolayı değiştir
+            {translate('Parolayı değiştir')}
           </Button>
         </CardContent>
       </Card>
       <Card>
         <CardContent>
           <Typography variant="h6" component="h2" gutterBottom>
-            E-posta adresi
+            {translate('E-posta adresi')}
           </Typography>
           <Typography sx={{ mb: 1 }}>{data.user.email}</Typography>
           <ErrorAlert error={cancelEmail.error} />
@@ -238,20 +238,19 @@ function SecuritySection({ data }: { data: MyAccountOverview }) {
               sx={{ mb: 2 }}
               action={
                 <Button color="inherit" size="small" onClick={() => cancelEmail.mutate()} disabled={cancelEmail.isPending}>
-                  Vazgeç
+                  {translate('Vazgeç')}
                 </Button>
               }
             >
-              {data.pendingEmailChange.newEmail} adresine onay bağlantısı gönderildi. Bağlantıya tıklanana kadar şu anki adresiniz geçerli. Bağlantının süresi{' '}
-              {fmtDateTime(data.pendingEmailChange.expiresAt)} tarihinde dolar.
+              {translate('{eposta} adresine onay bağlantısı gönderildi. Bağlantıya tıklanana kadar şu anki adresiniz geçerli. Bağlantının süresi {tarih} tarihinde dolar.', { eposta: data.pendingEmailChange.newEmail, tarih: fmtDateTime(data.pendingEmailChange.expiresAt) })}
             </Alert>
           ) : (
             <Typography color="text.secondary" sx={{ mb: 2 }}>
-              Yeni adrese bir onay bağlantısı gider; eski adresinize de bilgi verilir.
+              {translate('Yeni adrese bir onay bağlantısı gider; eski adresinize de bilgi verilir.')}
             </Typography>
           )}
           <Button variant="outlined" onClick={() => setEmailOpen(true)}>
-            {data.pendingEmailChange ? 'Başka bir adres gir' : 'E-postayı değiştir'}
+            {data.pendingEmailChange ? translate('Başka bir adres gir') : translate('E-postayı değiştir')}
           </Button>
         </CardContent>
       </Card>
@@ -263,7 +262,7 @@ function SecuritySection({ data }: { data: MyAccountOverview }) {
           onClose={() => setPwOpen(false)}
           onDone={(closed) => {
             setPwOpen(false);
-            setNotice(closed > 0 ? `Parolanız değişti. Diğer cihazlardaki ${closed} oturum kapatıldı.` : 'Parolanız değişti.');
+            setNotice(closed > 0 ? translate('Parolanız değişti. Diğer cihazlardaki {closed} oturum kapatıldı.', { closed }) : translate('Parolanız değişti.'));
           }}
         />
       )}
@@ -273,7 +272,7 @@ function SecuritySection({ data }: { data: MyAccountOverview }) {
           onClose={() => setEmailOpen(false)}
           onDone={(to) => {
             setEmailOpen(false);
-            setNotice(`${to} adresine onay bağlantısı gönderildi. Bağlantıya tıklayınca adresiniz değişir.`);
+            setNotice(translate('{to} adresine onay bağlantısı gönderildi. Bağlantıya tıklayınca adresiniz değişir.', { to }));
           }}
         />
       )}
@@ -312,46 +311,46 @@ export function ChangePasswordDialog({ onClose, onDone }: { onClose(): void; onD
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Parolayı değiştir</DialogTitle>
+        <DialogTitle>{translate('Parolayı değiştir')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
-              label="Mevcut parola"
+              label={translate('Mevcut parola')}
               type="password"
               autoComplete="current-password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
               error={touched && !current}
-              helperText={touched && !current ? 'Mevcut parolanızı yazın.' : undefined}
+              helperText={touched && !current ? translate('Mevcut parolanızı yazın.') : undefined}
             />
             <TextField
-              label="Yeni parola"
+              label={translate('Yeni parola')}
               type="password"
               autoComplete="new-password"
               value={next}
               onChange={(e) => setNext(e.target.value)}
               error={touched && (tooShort || same)}
-              helperText={touched && same ? 'Yeni parola eskisiyle aynı olamaz.' : 'En az 8 karakter.'}
+              helperText={touched && same ? translate('Yeni parola eskisiyle aynı olamaz.') : translate('En az 8 karakter.')}
             />
             <TextField
-              label="Yeni parola (tekrar)"
+              label={translate('Yeni parola (tekrar)')}
               type="password"
               autoComplete="new-password"
               value={repeat}
               onChange={(e) => setRepeat(e.target.value)}
               error={touched && mismatch}
-              helperText={touched && mismatch ? 'Parolalar aynı değil.' : undefined}
+              helperText={touched && mismatch ? translate('Parolalar aynı değil.') : undefined}
             />
             <Typography variant="body2" color="text.secondary">
-              Değişiklikten sonra bu cihaz dışındaki bütün oturumlar kapanır.
+              {translate('Değişiklikten sonra bu cihaz dışındaki bütün oturumlar kapanır.')}
             </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Parolayı değiştir
+            {translate('Parolayı değiştir')}
           </Button>
         </DialogActions>
       </form>
@@ -387,37 +386,37 @@ export function ChangeEmailDialog({ current, onClose, onDone }: { current: strin
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>E-postayı değiştir</DialogTitle>
+        <DialogTitle>{translate('E-postayı değiştir')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
-              label="Yeni e-posta"
+              label={translate('Yeni e-posta')}
               type="email"
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               error={touched && (!emailOk || same)}
-              helperText={touched && same ? 'Bu zaten şu anki adresiniz.' : touched && !emailOk ? 'Geçerli bir e-posta adresi yazın.' : undefined}
+              helperText={touched && same ? translate('Bu zaten şu anki adresiniz.') : touched && !emailOk ? translate('Geçerli bir e-posta adresi yazın.') : undefined}
             />
             <TextField
-              label="Mevcut parola"
+              label={translate('Mevcut parola')}
               type="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={touched && !password}
-              helperText={touched && !password ? 'Değişikliği onaylamak için parolanızı yazın.' : undefined}
+              helperText={touched && !password ? translate('Değişikliği onaylamak için parolanızı yazın.') : undefined}
             />
             <Typography variant="body2" color="text.secondary">
-              Yeni adrese bir onay bağlantısı gider (24 saat geçerli). Bağlantıya tıklanana kadar şu anki adresinizle giriş yaparsınız.
+              {translate('Yeni adrese bir onay bağlantısı gider (24 saat geçerli). Bağlantıya tıklanana kadar şu anki adresinizle giriş yaparsınız.')}
             </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Onay bağlantısı gönder
+            {translate('Onay bağlantısı gönder')}
           </Button>
         </DialogActions>
       </form>
@@ -436,7 +435,7 @@ function SessionsCard() {
     mutationFn: (id: string) => api.delete(`/me/sessions/${id}`),
     onSuccess: async () => {
       setClosing(null);
-      setDone('Oturum kapatıldı. O cihaz bir sonraki işleminde giriş ekranına döner.');
+      setDone(translate('Oturum kapatıldı. O cihaz bir sonraki işleminde giriş ekranına döner.'));
       await invalidate();
     },
   });
@@ -444,7 +443,7 @@ function SessionsCard() {
     mutationFn: () => api.post<{ revoked: number }>('/me/sessions/revoke-others', {}, { account: false }),
     onSuccess: async (r) => {
       setCloseOthers(false);
-      setDone(r.revoked > 0 ? `${r.revoked} oturum kapatıldı.` : 'Kapatılacak başka oturum yoktu.');
+      setDone(r.revoked > 0 ? translate('{revoked} oturum kapatıldı.', { revoked: r.revoked }) : translate('Kapatılacak başka oturum yoktu.'));
       await invalidate();
     },
   });
@@ -456,10 +455,10 @@ function SessionsCard() {
       <CardContent>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
           <Typography variant="h6" component="h2">
-            Açık oturumlar ve cihazlar
+            {translate('Açık oturumlar ve cihazlar')}
           </Typography>
           <Button color="error" variant="outlined" disabled={others.length === 0} onClick={() => setCloseOthers(true)}>
-            Diğer oturumları kapat
+            {translate('Diğer oturumları kapat')}
           </Button>
         </Stack>
         <ErrorAlert error={sessions.error} />
@@ -470,23 +469,23 @@ function SessionsCard() {
         )}
         {sessions.data?.legacyToken && (
           <Alert severity="info" sx={{ mb: 1 }}>
-            Bu cihazdaki giriş, oturum listesinden önce açılmış. Listede görünmesi için çıkış yapıp yeniden girin.
+            {translate('Bu cihazdaki giriş, oturum listesinden önce açılmış. Listede görünmesi için çıkış yapıp yeniden girin.')}
           </Alert>
         )}
         {sessions.isPending ? (
           <Loading rows={2} />
         ) : (
-          <List dense disablePadding aria-label="Açık oturumlar">
+          <List dense disablePadding aria-label={translate('Açık oturumlar')}>
             {items.map((s) => (
               <ListItem
                 key={s.id}
                 disableGutters
                 secondaryAction={
                   s.current ? (
-                    <Chip size="small" color="primary" label="Bu cihaz" />
+                    <Chip size="small" color="primary" label={translate('Bu cihaz')} />
                   ) : (
                     <Button size="small" color="error" onClick={() => setClosing(s)}>
-                      Kapat
+                      {translate('Kapat')}
                     </Button>
                   )
                 }
@@ -494,19 +493,19 @@ function SessionsCard() {
                 <ListItemIcon>{deviceIcon(s.device)}</ListItemIcon>
                 <ListItemText
                   primary={s.device.label}
-                  secondary={`Son etkinlik ${fmtDateTime(s.lastSeenAt)} · Giriş ${fmtDateTime(s.createdAt)}${s.lastIp ?? s.ip ? ` · ${s.lastIp ?? s.ip}` : ''}`}
+                  secondary={translate('Son etkinlik {fmtDateTime} · Giriş {fmtDateTime2}{v}', { fmtDateTime: fmtDateTime(s.lastSeenAt), fmtDateTime2: fmtDateTime(s.createdAt), v: s.lastIp ?? s.ip ? ` · ${s.lastIp ?? s.ip}` : '' })}
                 />
               </ListItem>
             ))}
-            {items.length === 0 && <Typography color="text.secondary">Listelenecek oturum yok.</Typography>}
+            {items.length === 0 && <Typography color="text.secondary">{translate('Listelenecek oturum yok.')}</Typography>}
           </List>
         )}
       </CardContent>
       <ConfirmDialog
         open={!!closing}
-        title="Oturum kapatılsın mı?"
-        text={`${closing?.device.label ?? ''} cihazındaki oturum hemen kapanır; o cihazda yeniden giriş yapmak gerekir.`}
-        confirmLabel="Oturumu kapat"
+        title={translate('Oturum kapatılsın mı?')}
+        text={translate('{v} cihazındaki oturum hemen kapanır; o cihazda yeniden giriş yapmak gerekir.', { v: closing?.device.label ?? '' })}
+        confirmLabel={translate('Oturumu kapat')}
         danger
         busy={revoke.isPending}
         error={revoke.error}
@@ -515,9 +514,9 @@ function SessionsCard() {
       />
       <ConfirmDialog
         open={closeOthers}
-        title="Diğer oturumlar kapatılsın mı?"
-        text={`Bu cihaz dışındaki ${others.length} oturum hemen kapanır. Bu cihazda açık kalırsınız.`}
-        confirmLabel="Hepsini kapat"
+        title={translate('Diğer oturumlar kapatılsın mı?')}
+        text={translate('Bu cihaz dışındaki {length} oturum hemen kapanır. Bu cihazda açık kalırsınız.', { length: others.length })}
+        confirmLabel={translate('Hepsini kapat')}
         danger
         busy={revokeOthers.isPending}
         error={revokeOthers.error}
@@ -534,15 +533,15 @@ function SecurityEventsCard() {
     <Card>
       <CardContent>
         <Typography variant="h6" component="h2" gutterBottom>
-          Son güvenlik olayları
+          {translate('Son güvenlik olayları')}
         </Typography>
         <ErrorAlert error={events.error} />
         {events.isPending ? (
           <Loading rows={2} />
         ) : (events.data?.items.length ?? 0) === 0 ? (
-          <Typography color="text.secondary">Henüz kayıt yok.</Typography>
+          <Typography color="text.secondary">{translate('Henüz kayıt yok.')}</Typography>
         ) : (
-          <List dense disablePadding aria-label="Güvenlik olayları">
+          <List dense disablePadding aria-label={translate('Güvenlik olayları')}>
             {events.data!.items.map((e) => (
               <ListItem key={e.id} disableGutters>
                 <ListItemText primary={e.label} secondary={`${fmtDateTime(e.createdAt)} · ${e.device.label}${e.ip ? ` · ${e.ip}` : ''}`} />
@@ -551,7 +550,7 @@ function SecurityEventsCard() {
           </List>
         )}
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Tanımadığınız bir olay görürseniz parolanızı değiştirin ve diğer oturumları kapatın.
+          {translate('Tanımadığınız bir olay görürseniz parolanızı değiştirin ve diğer oturumları kapatın.')}
         </Typography>
       </CardContent>
     </Card>
