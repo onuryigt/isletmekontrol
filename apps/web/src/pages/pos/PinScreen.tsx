@@ -147,7 +147,7 @@ export function PinScreen({
           {businessName}
         </div>
         <div className="pin-legend" aria-hidden="true" data-name={businessName}>
-          {branchName.toLocaleUpperCase('tr')} / {name.toLocaleUpperCase('tr')}
+          {[branchName, name].filter(Boolean).join(' / ').toLocaleUpperCase('tr')}
         </div>
       </div>
       <div className="pin-side">
@@ -179,7 +179,7 @@ export function PinScreen({
             {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
             {(selected || showDirect) && <div>
               <Typography className="pin-title" component="h1" sx={{ fontFamily: FONT_DISPLAY }}>{t('PIN ile giriş', 'Enter your PIN')}</Typography>
-              <Typography className="pin-desc" color={ds.ink2}>{branchName} · {name}</Typography>
+              <Typography className="pin-desc" color={ds.ink2}>{[branchName, name].filter(Boolean).join(' · ')}</Typography>
             </div>}
             {!selected && <StaffPicker staff={home.staff} recent={recent} onPick={setSelected} offline={offline} compact={showDirect} />}
             {selected ? (

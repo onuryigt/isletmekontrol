@@ -1322,6 +1322,7 @@ export function SaleScreen({
       <Box sx={{ display: 'flex', gap: 1, flex: 1, overflowX: 'auto', scrollbarWidth: 'thin' }}>
         {activeTables.map(t => {
           const current = t.id === activeId;
+          const numbered = t.tableName?.match(/^(.+?\s+)(\d+)$/);
           const label = [t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ');
           return (
             <Button key={t.id} aria-current={current ? 'page' : undefined} title={label} aria-label={label}
@@ -1329,7 +1330,7 @@ export function SaleScreen({
               sx={{ minHeight: 44, flexShrink: 0, px: { xs: 1.25, lg: 2 }, borderRadius: '10px', gap: 1.5, whiteSpace: 'nowrap',
                 border: '1px solid ' + (current ? ds.button : ds.line), boxShadow: current ? 'inset 0 -3px ' + ds.button : 'none',
                 bgcolor: current ? ds.surface : 'transparent', color: current ? ds.ink : ds.ink2 }}>
-              {t.tableName || ticketLabel(t)}
+              {numbered ? <span>{numbered[1]}<strong>{numbered[2]}</strong></span> : t.tableName || ticketLabel(t)}
               {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total)}</Typography>}
             </Button>
           );
