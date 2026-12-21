@@ -90,8 +90,20 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
     // Boş aramada kişinin son açtığı sayfalar (yetkisi kalmayanlar düşer); hiç yoksa menünün başı.
     const recent = term || !open ? [] : readRecent(recentScope ?? '').flatMap((to) => pages.find((p) => p.to === to) ?? []);
     const pageHits = term ? searchPages(pages.filter((p) => !p.setting), term, 6) : recent.length ? recent : pages.filter((p) => !p.setting).slice(0, 6);
-    const pageSection = term ? 'Sayfalar' : recent.length ? 'Son açılanlar' : 'Sık kullanılanlar';
-    for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+    if (term) {
+      // Aramada sonuçlar menü gruplarının başlıkları altında; grup sırası en iyi eşleşmenin sırası.
+      const order: string[] = [];
+      for (const p of pageHits) if (!order.includes(p.group)) order.push(p.group);
+      for (const g of order) {
+        for (const p of pageHits) {
+          if (p.group !== g) continue;
+          out.push({ id: `p:${p.to}`, section: g, title: p.label, subtitle: p.desc ?? (p.section ? `${p.group} › ${p.section}` : p.group), icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+        }
+      }
+    } else {
+      const pageSection = recent.length ? 'Son açılanlar' : 'Sık kullanılanlar';
+      for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+    }
     const settingHits = term ? searchPages(settings, term, 5) : [];
     for (const p of settingHits) out.push({ id: `s:${p.id}`, section: 'Ayarlar', title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
     if (term.length >= 2 && records.data && records.data.q === debounced.trim()) {
