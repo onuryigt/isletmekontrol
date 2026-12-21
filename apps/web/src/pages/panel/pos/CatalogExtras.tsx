@@ -39,7 +39,7 @@ import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { imageSrc } from '../../pos/CatalogPane';
-import { t as translate } from '../../../i18n';
+import { numberFormat, t as translate } from '../../../i18n';
 
 // ---- Görsel ----
 
@@ -68,7 +68,7 @@ export async function prepareImage(file: File): Promise<Blob> {
   }
 }
 
-const sizeText = (bytes: number) => `${(bytes / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
+const sizeText = (bytes: number) => `${numberFormat({ maximumFractionDigits: 1 }).format(bytes / 1024 / 1024)} MB`;
 
 /**
  * Ürün görseli. Kayıtlı üründe seçilen görsel hemen yüklenir; yeni üründe

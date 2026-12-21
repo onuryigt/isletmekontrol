@@ -103,10 +103,24 @@ export const useBonusShareMutation = <TVars, TRes = unknown>(fn: Parameters<type
 
 /** Kuruş → "1.234,56 ₺". */
 export const tl = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(kurus / 100);
-/** "1.234,56" gibi girişi kuruşa çevirir; geçersizse null. */
+/** Tutar alanının değeri: etkin dilin yazımıyla ("12.500,00", "12,500.00"). */
+export const amountInput = (kurus: number) => numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(kurus / 100);
+
+/**
+ * Etkin dilin yazımıyla girilen tutarı ("1.234,56", "1,234.56", "1 234,56")
+ * kuruşa çevirir; geçersizse null. Arap-Hint rakamları da okunur.
+ */
 export function kurusFromInput(v: string): number | null {
-  const t = v.trim().replace(/\s|₺/g, '').replace(/\./g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
-  return Math.round(Number(t) * 100);
+  const parts = numberFormat().formatToParts(12345.6);
+  const group = parts.find((p) => p.type === 'group')?.value ?? '.';
+  const decimal = parts.find((p) => p.type === 'decimal')?.value ?? ',';
+  let s = v.trim()
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\s\u00a0\u202f₺\u066c]/g, '');
+  if (group.trim() && group !== '\u066c') s = s.split(group).join('');
+  s = s.replace(decimal, '.').replace('\u066b', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
 }
 export const hoursOf = (minutes: number) => t('{n} sa', { n: numberFormat().format(Math.round((minutes / 60) * 10) / 10) });

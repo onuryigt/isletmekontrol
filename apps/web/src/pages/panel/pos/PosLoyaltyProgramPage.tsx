@@ -15,7 +15,7 @@ import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from '../loyalty/common';
 import { CONTROL_KEYS, PosLoyaltyControl, TierDistribution, unitText, useLoyaltyInsights } from './PosLoyaltyControl';
 import { PosLoyaltyRecords } from './PosLoyaltyRecords';
-import { t as translate, tx } from '../../../i18n';
+import { numberFormat, t as translate, tx } from '../../../i18n';
 
 type Rule = { itemId: string; points: number };
 type Item = { id: string; name: string; price: number; menuCategoryId: string | null; menuCategory: { name: string } | null };
@@ -252,9 +252,9 @@ function Summary({ businessId, type, openControl }: { businessId: string; type: 
   const r = report.data;
   const i = insights.data;
   const tiles = r && i ? [
-    [translate('Etkin üye'), i.totals.members.toLocaleString('tr-TR')],
-    [translate('Son 30 gün yeni üye'), i.totals.newMembers30.toLocaleString('tr-TR')],
-    [translate('Ziyaret (30 gün)'), r.visits.toLocaleString('tr-TR')],
+    [translate('Etkin üye'), numberFormat().format(i.totals.members)],
+    [translate('Son 30 gün yeni üye'), numberFormat().format(i.totals.newMembers30)],
+    [translate('Ziyaret (30 gün)'), numberFormat().format(r.visits)],
     [translate('Geri gelme oranı'), r.returnRate === null ? '—' : '%' + Math.round(r.returnRate * 100)],
     [translate('Kazanılan (30 gün)'), unitText(r.earned, type)],
     [translate('Kullanılan (30 gün)'), unitText(r.redeemed, type)],
