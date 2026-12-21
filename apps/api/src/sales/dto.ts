@@ -364,6 +364,8 @@ export const DEPTH_REPORTS = [
   'product-options',
   'set-components',
   'option-groups',
+  // t-rapor2: kanal payları (salon, gel-al, self servis, paket; pazaryeri ve komisyonsuz).
+  'channels',
 ] as const;
 export type DepthReport = (typeof DEPTH_REPORTS)[number];
 
@@ -413,6 +415,13 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['all', 'active']) optionArchive?: 'all' | 'active';
   @IsOptional() @IsString() @MaxLength(120) device?: string;
   @IsOptional() @IsString() @MaxLength(120) channel?: string;
+  /** t-rapor2: çoklu personel ve cihaz süzgeci (anahtarlar virgülle, her biri adres kodlamasıyla). */
+  @IsOptional() @IsString() @MaxLength(6000) staffs?: string;
+  @IsOptional() @IsString() @MaxLength(6000) devices?: string;
+  /** t-rapor2: seçim grupları raporu; "yes" verilmezse yalnız tanımlar (tarihsiz yapı raporu). */
+  @IsOptional() @IsIn(['yes']) usage?: 'yes';
+  /** t-rapor2: zaman kırılımı Excel'inde gün başına ayrı sayfa. */
+  @IsOptional() @IsIn(['day']) sheets?: 'day';
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   /** Masa anahtarı (masa raporundaki satırdan gelir). */
   @IsOptional() @IsString() @MaxLength(200) table?: string;

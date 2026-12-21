@@ -30,6 +30,8 @@ export interface OptionReportCtx {
   reportGroupId?: string;
   activeOnly?: boolean;
   limit: number;
+  /** Seçim grupları raporunda dönem kullanımı (seçim adedi, ek ciro) eklensin; yoksa tarihsiz yapı raporu. */
+  usage?: boolean;
 }
 
 /** Kardo ile aynı: seçenek raporlarında en uzun aralık 730 gün (B·R267–R269). */
@@ -221,11 +223,13 @@ export async function optionGroups(ctx: OptionReportCtx): Promise<ReportResult> 
   const search = ctx.q?.trim() ? sql`(g.name ILIKE ${like(ctx.q)} OR EXISTS (SELECT 1 FROM pos_options o WHERE o.group_id = g.id AND o.name ILIKE ${like(ctx.q)}))` : sql`TRUE`;
   const typeOf = sql`CASE WHEN g.kind = 'PORTION' THEN 'portion' WHEN g.min_select > 0 THEN 'required' ELSE 'optional' END`;
   const tabSql = ctx.groupBy === 'required' || ctx.groupBy === 'optional' || ctx.groupBy === 'portion' ? sql`${typeOf} = ${ctx.groupBy}` : sql`TRUE`;
+  const usage = ctx.usage !== false;
+  const used = usage
+    ? sql`SELECT l.option_group_id AS gid, COALESCE(SUM(l.quantity), 0)::float8 AS qty, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra, COUNT(DISTINCT l.parent_line_id)::int AS lines
+      ${LINES} WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND l.option_group_id IS NOT NULL GROUP BY 1`
+    : sql`SELECT NULL::uuid AS gid, 0::float8 AS qty, 0::float8 AS extra, 0::int AS lines WHERE FALSE`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-    WITH used AS (
-      SELECT l.option_group_id AS gid, COALESCE(SUM(l.quantity), 0)::float8 AS qty, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra, COUNT(DISTINCT l.parent_line_id)::int AS lines
-      ${LINES} WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND l.option_group_id IS NOT NULL GROUP BY 1
-    )
+    WITH used AS (${used})
     SELECT g.id, g.name, ${typeOf} AS type, g.min_select, g.max_select, g.allow_repeat, g.archived_at IS NOT NULL AS archived, bz.name AS business,
       (SELECT COUNT(*) FROM pos_options o WHERE o.group_id = g.id AND o.archived_at IS NULL)::int AS options,
       (SELECT COUNT(*) FROM pos_menu_item_option_groups x JOIN pos_menu_items mi ON mi.id = x.item_id AND mi.archived_at IS NULL WHERE x.group_id = g.id)::int AS products,
@@ -248,13 +252,16 @@ export async function optionGroups(ctx: OptionReportCtx): Promise<ReportResult> 
     status: r.archived ? 'Arşivde' : 'Aktif',
   }));
   return {
-    columns: [c('name', 'Seçim grubu'), ...(multi ? [c('business', 'İşletme')] : []), c('type', 'Tür'), c('mode', 'Seçim'), c('limits', 'En az / en çok'), c('options', 'Seçenek', 'number'), c('products', 'Ürün', 'number'), c('lines', 'Seçildiği kalem', 'number'), c('quantity', 'Seçim adedi', 'number'), c('extra', 'Ek ciro', 'money'), c('status', 'Durum')],
+    columns: [c('name', 'Seçim grubu'), ...(multi ? [c('business', 'İşletme')] : []), c('type', 'Tür'), c('mode', 'Seçim'), c('limits', 'En az / en çok'), c('options', 'Seçenek', 'number'), c('products', 'Ürün', 'number'),
+      ...(usage ? [c('lines', 'Seçildiği kalem', 'number'), c('quantity', 'Seçim adedi', 'number'), c('extra', 'Ek ciro', 'money')] : []), c('status', 'Durum')],
     rows,
     cards: [
       { key: 'groups', label: 'Seçim grubu', value: rows.filter((r) => r.status === 'Aktif').length, kind: 'number' },
+      { key: 'required', label: 'Zorunlu', value: rows.filter((r) => r.status === 'Aktif' && r.type === TYPE_LABEL.required).length, kind: 'number' },
+      { key: 'optional', label: 'İsteğe bağlı', value: rows.filter((r) => r.status === 'Aktif' && r.type === TYPE_LABEL.optional).length, kind: 'number' },
       { key: 'unused', label: 'Ürüne bağlı olmayan', value: rows.filter((r) => r.status === 'Aktif' && r.products === 0).length, kind: 'number', hint: 'Satış ekranında hiç görünmez' },
-      { key: 'idle', label: 'Dönemde hiç seçilmeyen', value: rows.filter((r) => r.status === 'Aktif' && r.products > 0 && r.quantity === 0).length, kind: 'number' },
+      ...(usage ? [{ key: 'idle', label: 'Dönemde hiç seçilmeyen', value: rows.filter((r) => r.status === 'Aktif' && r.products > 0 && r.quantity === 0).length, kind: 'number' as const }] : []),
     ],
-    notes: ['Tanımlar bugünkü haliyle; seçim adedi ve ek ciro seçilen dönemin tamamlanmış satış ekranı fişlerinden.'],
+    notes: [usage ? 'Tanımlar bugünkü haliyle; seçim adedi ve ek ciro seçilen dönemin tamamlanmış satış ekranı fişlerinden.' : 'Tanımlar bugünkü haliyle (tarih gerekmez). Seçilme sayısını görmek için "Dönem kullanımını göster"i açın.'],
   };
 }
