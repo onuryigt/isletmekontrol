@@ -1,0 +1,203 @@
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+
+import { Access } from '../access/access';
+import { AuditService } from '../audit/audit.service';
+import { CurrentAccess } from '../common/decorators';
+import type { ExportFile } from '../stock/stock-products.service';
+import { PurchasingInsightsService } from './purchasing-insights.service';
+import {
+  CloseOrderDto,
+  CreateOrderDto,
+  CreateRequestDto,
+  DecisionDto,
+  MatchDto,
+  OrderQueryDto,
+  PeriodQueryDto,
+  ReceiveDto,
+  RequestQueryDto,
+  RequestsToOrdersDto,
+  ScheduleDto,
+  ScopeQueryDto,
+  SettingsDto,
+  SuggestionOrderDto,
+  SuggestionQueryDto,
+  UpdateOrderDto,
+} from './purchasing.dto';
+import { PurchasingService } from './purchasing.service';
+
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+
+/** Satın alma: talep, sipariş, teslim alma, fatura eşleme, öneri ve tedarikçi karnesi (izin denetimi serviste). */
+@Controller('purchasing')
+export class PurchasingController {
+  constructor(
+    private readonly purchasing: PurchasingService,
+    private readonly insights: PurchasingInsightsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async send(access: Access, res: Response, report: string, file: ExportFile, inline = false) {
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: report, meta: file.meta });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(file.body);
+  }
+
+  @Get('meta')
+  meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
+    return this.purchasing.meta(access, q);
+  }
+
+  @Put('settings')
+  settings(@CurrentAccess() access: Access, @Body() dto: SettingsDto) {
+    return this.purchasing.saveSettings(access, dto);
+  }
+
+  @Put('schedules/:supplierId')
+  schedule(@CurrentAccess() access: Access, @Id('supplierId') supplierId: string, @Body() dto: ScheduleDto) {
+    return this.purchasing.saveSchedule(access, supplierId, dto);
+  }
+
+  // --- Talepler ---
+
+  @Get('requests')
+  requests(@CurrentAccess() access: Access, @Query() q: RequestQueryDto) {
+    return this.purchasing.requests(access, q);
+  }
+
+  @Post('requests')
+  createRequest(@CurrentAccess() access: Access, @Body() dto: CreateRequestDto) {
+    return this.purchasing.createRequest(access, dto);
+  }
+
+  @Post('requests/to-orders')
+  toOrders(@CurrentAccess() access: Access, @Body() dto: RequestsToOrdersDto) {
+    return this.purchasing.requestsToOrders(access, dto);
+  }
+
+  @Get('requests/:id')
+  request(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.requestDetail(access, id);
+  }
+
+  @Post('requests/:id/approve')
+  approveRequest(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecisionDto) {
+    return this.purchasing.decideRequest(access, id, true, dto);
+  }
+
+  @Post('requests/:id/reject')
+  rejectRequest(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DecisionDto) {
+    return this.purchasing.decideRequest(access, id, false, dto);
+  }
+
+  @Post('requests/:id/cancel')
+  cancelRequest(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.cancelRequest(access, id);
+  }
+
+  // --- Siparişler ---
+
+  @Get('orders')
+  orders(@CurrentAccess() access: Access, @Query() q: OrderQueryDto) {
+    return this.purchasing.orders(access, q);
+  }
+
+  @Get('orders/export')
+  async ordersExport(@CurrentAccess() access: Access, @Query() q: OrderQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'purchase-orders', await this.insights.ordersExport(access, q));
+  }
+
+  @Post('orders')
+  createOrder(@CurrentAccess() access: Access, @Body() dto: CreateOrderDto) {
+    return this.purchasing.createOrder(access, dto);
+  }
+
+  @Get('orders/:id')
+  order(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.orderDetail(access, id);
+  }
+
+  @Put('orders/:id')
+  updateOrder(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateOrderDto) {
+    return this.purchasing.updateOrder(access, id, dto);
+  }
+
+  @Post('orders/:id/approve')
+  approveOrder(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.approveOrder(access, id);
+  }
+
+  @Post('orders/:id/send')
+  sendOrder(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.markSent(access, id);
+  }
+
+  @Post('orders/:id/close')
+  closeOrder(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CloseOrderDto) {
+    return this.purchasing.closeOrder(access, id, dto);
+  }
+
+  @Get('orders/:id/pdf')
+  async orderPdf(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
+    await this.send(access, res, 'purchase-order-pdf', await this.insights.pdf(access, id));
+  }
+
+  @Get('orders/:id/message')
+  orderMessage(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.insights.message(access, id);
+  }
+
+  @Post('orders/:id/receipts')
+  receive(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReceiveDto) {
+    return this.purchasing.receive(access, id, dto);
+  }
+
+  @Post('receipts/:id/cancel')
+  cancelReceipt(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CloseOrderDto) {
+    return this.purchasing.cancelReceipt(access, id, dto);
+  }
+
+  @Get('orders/:id/match-candidates')
+  candidates(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.matchCandidates(access, id);
+  }
+
+  @Post('orders/:id/matches')
+  match(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: MatchDto) {
+    return this.purchasing.match(access, id, dto);
+  }
+
+  @Delete('matches/:id')
+  unmatch(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.purchasing.unmatch(access, id);
+  }
+
+  // --- Öneri ve karne ---
+
+  @Get('suggestions')
+  suggestions(@CurrentAccess() access: Access, @Query() q: SuggestionQueryDto) {
+    return this.insights.suggestions(access, q);
+  }
+
+  @Post('suggestions/order')
+  fromSuggestions(@CurrentAccess() access: Access, @Body() dto: SuggestionOrderDto) {
+    return this.insights.orderFromSuggestions(access, dto);
+  }
+
+  @Get('summary')
+  summary(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto) {
+    return this.insights.summary(access, q);
+  }
+
+  @Get('scorecard')
+  scorecard(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto) {
+    return this.insights.scorecard(access, q);
+  }
+
+  @Get('scorecard/export')
+  async scorecardExport(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'purchase-scorecard', await this.insights.scorecardExport(access, q));
+  }
+}

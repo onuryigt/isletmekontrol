@@ -1,0 +1,1036 @@
+/**
+ * Satın alma zinciri: talep → sipariş → siparişe karşı teslim alma → alış
+ * faturasıyla eşleme.
+ *
+ * Yetki (mevcut stok izinleriyle):
+ * - Görmek: stok görme, stok girişi ya da stok yönetimi izninden biri (şube kapsamı).
+ *   Fiyat ve tutarları yalnız stok görme ya da yönetim izni olan görür.
+ * - Talep açmak: stok girişi ya da yönetimi. Talebi onaylamak/reddetmek: stok
+ *   yönetimi ve talebi açan kişiden başkası (dört göz).
+ * - Sipariş açmak, düzeltmek, onaylamak, gönderildi işaretlemek, kapatmak,
+ *   faturayla eşlemek: stok yönetimi. Ayarlardaki onay sınırının üstündeki
+ *   siparişi açan kişi onaylayamaz (dört göz).
+ * - Teslim almak ve teslimi geri almak: stok girişi. Teslim, deponun stok
+ *   girişi olarak yazılır (son alış fiyatı, parti, maliyet geçmişi aynı yoldan).
+ *
+ * Mükerrer stok girişine karşı: teslim alınmış siparişle eşlenen alış faturası
+ * onaylandığında stoğa ikinci kez girmez (bkz. `stock-invoices.ts`); fatura
+ * eşlemeden önce onaylanıp stoğa girmişse eşleme anında o giriş iptal edilir.
+ * Faturası stoğa girmiş siparişe yapılan teslim stok hareketi yazmaz.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import type { PermissionKey } from '../access/permissions';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { StockEntriesService } from '../stock/stock-entries.service';
+import { LedgerActor } from '../stock/stock-ledger';
+import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UpdateOrderDto } from './purchasing.dto';
+import {
+  compareInvoice,
+  CompareInvoiceLine,
+  CompareOrderLine,
+  nextDeliveries,
+  OPEN_ORDER,
+  ORDER_SOURCES,
+  ORDER_STATUSES,
+  orderNo,
+  OrderSource,
+  OrderStatus,
+  RECEIVABLE,
+  REQUEST_STATUSES,
+  requestNo,
+  RequestStatus,
+  statusAfterReceipt,
+} from './purchasing';
+
+export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
+const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
+const LIST_LIMIT = 500;
+const EPS = 1e-6;
+
+const ORDER_INCLUDE = {
+  lines: { orderBy: { sortOrder: 'asc' } },
+  receipts: { include: { lines: true }, orderBy: { createdAt: 'asc' } },
+  matches: { orderBy: { matchedAt: 'asc' } },
+} satisfies Prisma.PurchaseOrderInclude;
+export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
+
+export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: 28, priceTolerance: 20 };
+
+const money = (qty: Dec | number, price: Dec | number | null) => (price === null ? 0 : Number(dec(qty).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)));
+const n = (v: Dec | null | undefined) => (v === null || v === undefined ? null : Number(v));
+
+@Injectable()
+export class PurchasingService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly entries: StockEntriesService,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Ortak yardımcılar
+  // ---------------------------------------------------------------------------
+
+  private async nextNumber(tx: Tx, kind: 'order' | 'request', businessId: string) {
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-${kind}:${businessId}`}))`);
+    const agg = kind === 'order' ? await tx.purchaseOrder.aggregate({ where: { businessId }, _max: { number: true } }) : await tx.purchaseRequest.aggregate({ where: { businessId }, _max: { number: true } });
+    return (agg._max.number ?? 0) + 1;
+  }
+
+  async settingsOf(tx: Tx, businessId: string) {
+    const s = await tx.purchaseSettings.findUnique({ where: { businessId } });
+    return s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance } : { ...DEFAULT_SETTINGS };
+  }
+
+  private async supplier(tx: Tx, businessId: string, supplierId: string) {
+    const p = await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { id: true, name: true, businessId: true, isSupplier: true, archivedAt: true, email: true } });
+    if (!p || p.businessId !== businessId) throw new BadRequestException('Tedarikçi bulunamadı.');
+    if (!p.isSupplier) throw new BadRequestException(`${p.name} tedarikçi olarak işaretli değil.`);
+    return p;
+  }
+
+  /** Ürünlerin son tedarikçisi: en son stok girişi ya da siparişi. */
+  async preferredSuppliers(tx: Tx, businessId: string, productIds: string[]) {
+    const out = new Map<string, { supplierId: string; at: string }>();
+    if (!productIds.length) return out;
+    const entries = await tx.stockEntryLine.findMany({
+      where: { productId: { in: productIds }, entry: { businessId, status: 'ACTIVE', supplierId: { not: null } } },
+      select: { productId: true, entry: { select: { supplierId: true, entryDate: true } } },
+      orderBy: { entry: { entryDate: 'desc' } },
+      take: 5000,
+    });
+    for (const e of entries) {
+      const at = iso(e.entry.entryDate);
+      const cur = out.get(e.productId);
+      if (!cur || cur.at < at) out.set(e.productId, { supplierId: e.entry.supplierId!, at });
+    }
+    const orders = await tx.purchaseOrderLine.findMany({
+      where: { productId: { in: productIds }, order: { businessId, status: { not: 'CANCELLED' } } },
+      select: { productId: true, order: { select: { supplierId: true, orderDate: true } } },
+      orderBy: { order: { orderDate: 'desc' } },
+      take: 5000,
+    });
+    for (const o of orders) {
+      const at = iso(o.order.orderDate);
+      const cur = out.get(o.productId);
+      if (!cur || cur.at < at) out.set(o.productId, { supplierId: o.order.supplierId, at });
+    }
+    return out;
+  }
+
+  private async products(tx: Tx, ids: string[]) {
+    const rows = ids.length
+      ? await tx.stockProduct.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true, code: true, businessId: true, unitId: true, lastCost: true, archivedAt: true, trackLots: true } })
+      : [];
+    return new Map(rows.map((p) => [p.id, p]));
+  }
+
+  /** Sipariş satırlarını doğrular, fiyatsız satıra son alış fiyatını koyar. */
+  private async prepareLines(tx: Tx, businessId: string, lines: OrderLineDto[]) {
+    const units = await unitMap(tx);
+    const products = await this.products(tx, lines.map((l) => l.productId));
+    return lines.map((l, i) => {
+      const p = products.get(l.productId);
+      if (!p || p.businessId !== businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
+      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; siparişe eklenemez.`);
+      const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      let price: number | null = l.unitPrice ?? null;
+      if (price === null && p.lastCost) price = Number(convertUnitPrice(p.lastCost, to, from).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
+      return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), unitPrice: price, note: l.note?.trim() || null, sortOrder: i };
+    });
+  }
+
+  private seesPrices(access: Access, branch: Pick<StockBranch, 'id' | 'businessId'>) {
+    return PRICE_READERS.some((p) => access.coversBranch(p, branch as StockBranch));
+  }
+
+  private async orderBranch(tx: Tx, access: Access, order: { branchId: string }, perms: readonly PermissionKey[] = PURCHASE_READERS) {
+    const branches = await visibleBranches(tx, access, perms, { includeArchived: true });
+    return branches.find((b) => b.id === order.branchId) ?? null;
+  }
+
+  private async loadOrder(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[], lock = false) {
+    if (lock) await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "purchase_orders" WHERE "id" = ${id}::uuid FOR UPDATE`);
+    const order = await tx.purchaseOrder.findUnique({ where: { id }, include: ORDER_INCLUDE });
+    if (!order) throw new NotFoundException('Sipariş bulunamadı.');
+    const visible = await this.orderBranch(tx, access, order);
+    if (!visible) throw new NotFoundException('Sipariş bulunamadı.');
+    if (perms !== PURCHASE_READERS) {
+      requireAny(access, perms);
+      if (!perms.some((p) => access.coversBranch(p, visible))) throw new ForbiddenException('Bu şubede bu işlem için yetkiniz yok.');
+    }
+    return { order, branch: visible };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Meta ve ayarlar
+  // ---------------------------------------------------------------------------
+
+  meta(access: Access, q: ScopeQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, PURCHASE_READERS);
+      const branches = await visibleBranches(tx, access, PURCHASE_READERS, { businessId: q.businessId });
+      const businessIds = [...new Set(branches.map((b) => b.businessId))];
+      const warehouses = await tx.stockWarehouse.findMany({
+        where: { branchId: { in: branches.map((b) => b.id) }, archivedAt: null },
+        select: { id: true, name: true, branchId: true, businessId: true, isSales: true },
+        orderBy: [{ isSales: 'desc' }, { sortOrder: 'asc' }],
+      });
+      const suppliers = await tx.ledgerParty.findMany({
+        where: { businessId: { in: businessIds }, isSupplier: true, archivedAt: null },
+        select: { id: true, name: true, businessId: true, email: true, phone: true },
+        orderBy: { name: 'asc' },
+        take: 2000,
+      });
+      const schedules = await tx.supplierDeliverySchedule.findMany({ where: { businessId: { in: businessIds } } });
+      const settings = await tx.purchaseSettings.findMany({ where: { businessId: { in: businessIds } } });
+      const settingsOf = new Map(settings.map((s) => [s.businessId, s]));
+      return {
+        businesses: businessIds.map((id) => {
+          const s = settingsOf.get(id);
+          const b = branches.find((x) => x.businessId === id)!;
+          return {
+            id,
+            name: b.businessName,
+            settings: s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance } : { ...DEFAULT_SETTINGS },
+            canManage: access.coversBusiness('STOCK_MANAGE', id),
+          };
+        }),
+        branches: branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId })),
+        warehouses: warehouses.map((w) => ({ ...w, branchName: branches.find((b) => b.id === w.branchId)?.name ?? '' })),
+        suppliers: suppliers.map((s) => {
+          const sch = schedules.find((x) => x.supplierId === s.id);
+          return {
+            id: s.id,
+            name: s.name,
+            businessId: s.businessId,
+            email: sch?.email || s.email || null,
+            schedule: sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays, minOrderAmount: sch.minOrderAmount, email: sch.email, note: sch.note } : null,
+          };
+        }),
+        statuses: { request: REQUEST_STATUSES, order: ORDER_STATUSES, source: ORDER_SOURCES },
+        can: {
+          request: access.has('STOCK_ENTRY') || access.has('STOCK_MANAGE'),
+          manage: access.has('STOCK_MANAGE'),
+          receive: access.has('STOCK_ENTRY'),
+          prices: PRICE_READERS.some((p) => access.has(p)),
+        },
+      };
+    });
+  }
+
+  saveSettings(access: Access, dto: SettingsDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      if (!access.coversBusiness('STOCK_MANAGE', dto.businessId)) throw new ForbiddenException('Ayarlar işletmenin tamamını kapsayan stok yönetimi izni ister.');
+      const name = await actorName(tx, access);
+      const before = await this.settingsOf(tx, dto.businessId);
+      const data = {
+        approvalLimit: dto.approvalLimit === undefined ? before.approvalLimit : dto.approvalLimit,
+        coverDays: dto.coverDays ?? before.coverDays,
+        historyDays: dto.historyDays ?? before.historyDays,
+        priceTolerance: dto.priceTolerance ?? before.priceTolerance,
+        updatedByName: name,
+      };
+      await tx.purchaseSettings.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
+      await audit(tx, access, { action: 'purchase.settings_saved', entityType: 'PURCHASE_SETTINGS', entityId: dto.businessId, meta: { before, after: { ...data, updatedByName: undefined } } });
+      return this.settingsOf(tx, dto.businessId);
+    });
+  }
+
+  saveSchedule(access: Access, supplierId: string, dto: ScheduleDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      if (!access.coversBusiness('STOCK_MANAGE', dto.businessId)) throw new ForbiddenException('Teslim takvimi işletmenin tamamını kapsayan stok yönetimi izni ister.');
+      const s = await this.supplier(tx, dto.businessId, supplierId);
+      const email = dto.email?.trim() || null;
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('E-posta adresi geçersiz.');
+      const name = await actorName(tx, access);
+      const data = { weekdays: [...new Set(dto.weekdays)].sort(), leadDays: dto.leadDays, minOrderAmount: dto.minOrderAmount ?? null, email, note: dto.note?.trim() || null, updatedByName: name };
+      const row = await tx.supplierDeliverySchedule.upsert({
+        where: { businessId_supplierId: { businessId: dto.businessId, supplierId } },
+        create: { accountId: access.accountId, businessId: dto.businessId, supplierId, ...data },
+        update: data,
+      });
+      await audit(tx, access, { action: 'purchase.settings_saved', entityType: 'SUPPLIER_SCHEDULE', entityId: row.id, meta: { supplier: s.name, weekdays: data.weekdays, leadDays: data.leadDays } });
+      return { supplierId, weekdays: row.weekdays, leadDays: row.leadDays, minOrderAmount: row.minOrderAmount, email: row.email, note: row.note };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Talepler
+  // ---------------------------------------------------------------------------
+
+  requests(access: Access, q: RequestQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, PURCHASE_READERS);
+      const branches = await visibleBranches(tx, access, PURCHASE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      const status = q.status ?? 'OPEN';
+      const statusWhere = status === 'ALL' ? {} : status === 'OPEN' ? { status: { in: ['SUBMITTED', 'APPROVED'] } } : { status };
+      const rows = await tx.purchaseRequest.findMany({
+        where: { branchId: { in: branches.map((b) => b.id) }, ...statusWhere },
+        include: { lines: { orderBy: { sortOrder: 'asc' } } },
+        orderBy: { createdAt: 'desc' },
+        take: LIST_LIMIT,
+      });
+      const counts = await tx.purchaseRequest.groupBy({ by: ['status'], where: { branchId: { in: branches.map((b) => b.id) } }, _count: { _all: true } });
+      const view = await this.requestViews(tx, access, rows, branches);
+      return { items: view, counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])) };
+    });
+  }
+
+  private async requestViews(tx: Tx, access: Access, rows: Prisma.PurchaseRequestGetPayload<{ include: { lines: true } }>[], branches: StockBranch[]) {
+    const products = await this.products(tx, rows.flatMap((r) => r.lines.map((l) => l.productId)));
+    const units = await unitMap(tx);
+    const warehouses = await tx.stockWarehouse.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.warehouseId))] } }, select: { id: true, name: true } });
+    const orderIds = [...new Set(rows.flatMap((r) => r.lines.map((l) => l.orderId)).filter((x): x is string => !!x))];
+    const orders = orderIds.length ? await tx.purchaseOrder.findMany({ where: { id: { in: orderIds } }, select: { id: true, number: true, status: true } }) : [];
+    const orderOf = new Map(orders.map((o) => [o.id, o]));
+    return rows.map((r) => {
+      const branch = branches.find((b) => b.id === r.branchId);
+      return {
+        id: r.id,
+        no: requestNo(r.number),
+        businessId: r.businessId,
+        status: r.status as RequestStatus,
+        statusLabel: REQUEST_STATUSES[r.status as RequestStatus] ?? r.status,
+        branch: { id: r.branchId, name: branch?.name ?? '' },
+        warehouse: warehouses.find((w) => w.id === r.warehouseId) ?? { id: r.warehouseId, name: '' },
+        neededBy: r.neededBy ? iso(r.neededBy) : null,
+        note: r.note,
+        requestedByName: r.requestedByName,
+        createdAt: r.createdAt.toISOString(),
+        decidedByName: r.decidedByName,
+        decidedAt: r.decidedAt?.toISOString() ?? null,
+        decisionNote: r.decisionNote,
+        lines: r.lines.map((l) => {
+          const p = products.get(l.productId);
+          const o = l.orderId ? orderOf.get(l.orderId) : null;
+          return {
+            id: l.id,
+            product: { id: l.productId, name: p?.name ?? '', code: p?.code ?? '' },
+            unit: { id: l.unitId, abbreviation: units.get(l.unitId)?.abbreviation ?? '' },
+            quantity: Number(l.quantity),
+            note: l.note,
+            order: o ? { id: o.id, no: orderNo(o.number), status: o.status } : null,
+          };
+        }),
+        can: {
+          decide: r.status === 'SUBMITTED' && !!branch && access.coversBranch('STOCK_MANAGE', branch) && (!r.requestedById || r.requestedById !== access.userId),
+          cancel: r.status === 'SUBMITTED' && (r.requestedById === access.userId || (!!branch && access.coversBranch('STOCK_MANAGE', branch))),
+          order: r.status === 'APPROVED' && !!branch && access.coversBranch('STOCK_MANAGE', branch),
+        },
+      };
+    });
+  }
+
+  createRequest(access: Access, dto: CreateRequestDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_ENTRY', 'STOCK_MANAGE']);
+      const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY', 'STOCK_MANAGE'], { active: true });
+      const units = await unitMap(tx);
+      const products = await this.products(tx, dto.lines.map((l) => l.productId));
+      const lines = dto.lines.map((l, i) => {
+        const p = products.get(l.productId);
+        if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(`${i + 1}. satır: ürün bulunamadı.`);
+        if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; talep edilemez.`);
+        unitsFor(units, l.unitId, p.unitId, p.name);
+        return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), note: l.note?.trim() || null, sortOrder: i };
+      });
+      const neededBy = dto.neededBy ? dbDay(dto.neededBy, 'İhtiyaç tarihi') : null;
+      if (neededBy && iso(neededBy) < todayIn(branch.tz)) throw new BadRequestException('İhtiyaç tarihi geçmişte olamaz.');
+      const name = await actorName(tx, access);
+      const number = await this.nextNumber(tx, 'request', warehouse.businessId);
+      const req = await tx.purchaseRequest.create({
+        data: {
+          accountId: access.accountId,
+          businessId: warehouse.businessId,
+          branchId: branch.id,
+          warehouseId: warehouse.id,
+          number,
+          neededBy,
+          note: dto.note?.trim() || null,
+          requestedById: access.userId,
+          requestedByName: name,
+          lines: { createMany: { data: lines } },
+        },
+        include: { lines: true },
+      });
+      await audit(tx, access, { action: 'purchase.request_created', entityType: 'PURCHASE_REQUEST', entityId: req.id, meta: { no: requestNo(number), branchId: branch.id, lineCount: lines.length } });
+      return (await this.requestViews(tx, access, [req], [branch]))[0];
+    });
+  }
+
+  private async loadRequest(tx: Tx, access: Access, id: string) {
+    await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "purchase_requests" WHERE "id" = ${id}::uuid FOR UPDATE`);
+    const r = await tx.purchaseRequest.findUnique({ where: { id }, include: { lines: { orderBy: { sortOrder: 'asc' } } } });
+    if (!r) throw new NotFoundException('Talep bulunamadı.');
+    const branch = await this.orderBranch(tx, access, r);
+    if (!branch) throw new NotFoundException('Talep bulunamadı.');
+    return { r, branch };
+  }
+
+  requestDetail(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, PURCHASE_READERS);
+      const { r, branch } = await this.loadRequest(tx, access, id);
+      return (await this.requestViews(tx, access, [r], [branch]))[0];
+    });
+  }
+
+  decideRequest(access: Access, id: string, approve: boolean, dto: DecisionDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      const { r, branch } = await this.loadRequest(tx, access, id);
+      if (!access.coversBranch('STOCK_MANAGE', branch)) throw new ForbiddenException('Bu şubenin taleplerini onaylama yetkiniz yok.');
+      if (r.status !== 'SUBMITTED') throw new ConflictException('Bu talep artık onay beklemiyor.');
+      if (r.requestedById && r.requestedById === access.userId) throw new ForbiddenException('Kendi açtığınız talebi onaylayamaz ya da reddedemezsiniz; başka bir yetkili karar vermeli.');
+      const note = dto.note?.trim() || null;
+      if (!approve && !note) throw new BadRequestException('Reddetme gerekçesini yazın.');
+      const name = await actorName(tx, access);
+      const updated = await tx.purchaseRequest.update({
+        where: { id },
+        data: { status: approve ? 'APPROVED' : 'REJECTED', decidedById: access.userId, decidedByName: name, decidedAt: new Date(), decisionNote: note },
+        include: { lines: { orderBy: { sortOrder: 'asc' } } },
+      });
+      await audit(tx, access, { action: 'purchase.request_decided', entityType: 'PURCHASE_REQUEST', entityId: id, meta: { no: requestNo(r.number), decision: approve ? 'APPROVED' : 'REJECTED', note } });
+      return (await this.requestViews(tx, access, [updated], [branch]))[0];
+    });
+  }
+
+  cancelRequest(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_ENTRY', 'STOCK_MANAGE']);
+      const { r, branch } = await this.loadRequest(tx, access, id);
+      if (r.status !== 'SUBMITTED') throw new ConflictException('Yalnız onay bekleyen talep geri çekilebilir.');
+      if (r.requestedById !== access.userId && !access.coversBranch('STOCK_MANAGE', branch)) throw new ForbiddenException('Bu talebi yalnız açan kişi ya da şube yöneticisi geri çekebilir.');
+      const updated = await tx.purchaseRequest.update({ where: { id }, data: { status: 'CANCELLED' }, include: { lines: { orderBy: { sortOrder: 'asc' } } } });
+      await audit(tx, access, { action: 'purchase.request_cancelled', entityType: 'PURCHASE_REQUEST', entityId: id, meta: { no: requestNo(r.number) } });
+      return (await this.requestViews(tx, access, [updated], [branch]))[0];
+    });
+  }
+
+  /**
+   * Onaylı taleplerden sipariş: satırlar tedarikçi ve teslim deposuna göre
+   * gruplanır, aynı ürün ve birim birleşir. Her grup bir taslak sipariş olur.
+   */
+  requestsToOrders(access: Access, dto: RequestsToOrdersDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      const ids = [...new Set(dto.requestIds)].sort();
+      await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "purchase_requests" WHERE "id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY "id" FOR UPDATE`);
+      const reqs = await tx.purchaseRequest.findMany({ where: { id: { in: ids } }, include: { lines: { orderBy: { sortOrder: 'asc' } } } });
+      if (reqs.length !== ids.length) throw new NotFoundException('Talep bulunamadı.');
+      const branches = await visibleBranches(tx, access, ['STOCK_MANAGE'], { includeArchived: true });
+      for (const r of reqs) {
+        if (!branches.some((b) => b.id === r.branchId)) throw new ForbiddenException(`${requestNo(r.number)}: bu şubede sipariş açma yetkiniz yok.`);
+        if (r.status !== 'APPROVED') throw new ConflictException(`${requestNo(r.number)} onaylı değil; yalnız onaylı talepler siparişe dönüşür.`);
+      }
+      const businessIds = new Set(reqs.map((r) => r.businessId));
+      if (businessIds.size > 1) throw new BadRequestException('Farklı işletmelerin talepleri aynı anda siparişe dönüştürülemez.');
+      const businessId = reqs[0].businessId;
+      const open = reqs.flatMap((r) => r.lines.filter((l) => !l.orderId).map((l) => ({ ...l, warehouseId: r.warehouseId, branchId: r.branchId, requestId: r.id })));
+      if (!open.length) throw new ConflictException('Seçilen taleplerin bütün satırları zaten siparişte.');
+      const chosen = new Map((dto.suppliers ?? []).map((s) => [s.requestLineId, s.supplierId]));
+      const preferred = await this.preferredSuppliers(tx, businessId, open.map((l) => l.productId));
+      const products = await this.products(tx, open.map((l) => l.productId));
+      const missing = open.filter((l) => !chosen.get(l.id) && !preferred.get(l.productId));
+      if (missing.length) {
+        throw new BadRequestException({ statusCode: 400, code: 'SUPPLIER_REQUIRED', message: `Tedarikçisi seçilmemiş ürünler: ${[...new Set(missing.map((l) => products.get(l.productId)?.name ?? ''))].join(', ')}.`, lineIds: missing.map((l) => l.id) });
+      }
+      const groups = new Map<string, typeof open>();
+      for (const l of open) {
+        const supplierId = chosen.get(l.id) ?? preferred.get(l.productId)!.supplierId;
+        const key = `${supplierId}|${l.warehouseId}`;
+        groups.set(key, [...(groups.get(key) ?? []), l]);
+      }
+      const name = await actorName(tx, access);
+      const created: string[] = [];
+      for (const [key, lines] of groups) {
+        const [supplierId, warehouseId] = key.split('|');
+        await this.supplier(tx, businessId, supplierId);
+        const merged = new Map<string, OrderLineDto & { ids: string[] }>();
+        for (const l of lines) {
+          const k = `${l.productId}|${l.unitId}`;
+          const cur = merged.get(k);
+          if (cur) {
+            cur.quantity = Number(dec(cur.quantity).add(l.quantity));
+            cur.ids.push(l.id);
+          } else merged.set(k, { productId: l.productId, unitId: l.unitId, quantity: Number(l.quantity), ids: [l.id] });
+        }
+        const order = await this.createOrderIn(tx, access, name, { warehouseId, supplierId, lines: [...merged.values()].map(({ ids: _ids, ...l }) => l) }, 'REQUEST', ['STOCK_MANAGE']);
+        await tx.purchaseRequestLine.updateMany({ where: { id: { in: lines.map((l) => l.id) } }, data: { orderId: order.id } });
+        created.push(order.id);
+      }
+      for (const r of reqs) {
+        const left = await tx.purchaseRequestLine.count({ where: { requestId: r.id, orderId: null } });
+        if (!left) await tx.purchaseRequest.update({ where: { id: r.id }, data: { status: 'ORDERED' } });
+      }
+      const orders = await tx.purchaseOrder.findMany({ where: { id: { in: created } }, include: ORDER_INCLUDE });
+      return { orders: await Promise.all(orders.map((o) => this.orderView(tx, access, o))) };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Siparişler
+  // ---------------------------------------------------------------------------
+
+  private orderWhere(branches: StockBranch[], q: OrderQueryDto, today: string): Prisma.PurchaseOrderWhereInput {
+    const status = q.status ?? 'ALL';
+    const text = q.q?.trim();
+    const numeric = text ? Number(text.replace(/^S-?/i, '')) : NaN;
+    return {
+      branchId: { in: branches.map((b) => b.id) },
+      ...(q.supplierId ? { supplierId: q.supplierId } : {}),
+      ...(q.from || q.to ? { orderDate: { ...(q.from ? { gte: dbDay(q.from) } : {}), ...(q.to ? { lte: dbDay(q.to) } : {}) } } : {}),
+      ...(status === 'ALL'
+        ? {}
+        : status === 'OPEN'
+          ? { status: { in: ['DRAFT', ...OPEN_ORDER] } }
+          : status === 'OVERDUE'
+            ? { status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } }
+            : status === 'UNMATCHED'
+              ? { status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } }
+              : { status }),
+      ...(text
+        ? {
+            OR: [
+              ...(Number.isInteger(numeric) && numeric > 0 ? [{ number: numeric }] : []),
+              { note: { contains: text, mode: 'insensitive' as const } },
+              { lines: { some: { note: { contains: text, mode: 'insensitive' as const } } } },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  orders(access: Access, q: OrderQueryDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, PURCHASE_READERS);
+      const branches = await visibleBranches(tx, access, PURCHASE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      const today = todayIn(branches[0]?.tz ?? 'Europe/Istanbul');
+      const rows = await tx.purchaseOrder.findMany({ where: this.orderWhere(branches, q, today), include: ORDER_INCLUDE, orderBy: [{ orderDate: 'desc' }, { number: 'desc' }], take: LIST_LIMIT });
+      const items = await this.orderViews(tx, access, rows, branches);
+      const all = { branchId: { in: branches.map((b) => b.id) } };
+      const [open, overdue, unmatched, drafts] = await Promise.all([
+        tx.purchaseOrder.count({ where: { ...all, status: { in: [...OPEN_ORDER] } } }),
+        tx.purchaseOrder.count({ where: { ...all, status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } } }),
+        tx.purchaseOrder.count({ where: { ...all, status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } } }),
+        tx.purchaseOrder.count({ where: { ...all, status: 'DRAFT' } }),
+      ]);
+      return { items, counts: { open, overdue, unmatched, drafts } };
+    });
+  }
+
+  async orderViews(tx: Tx, access: Access, rows: OrderRow[], branches?: StockBranch[]) {
+    const ctx = await this.viewContext(tx, access, rows, branches);
+    return rows.map((o) => this.orderViewWith(ctx, access, o));
+  }
+
+  async orderView(tx: Tx, access: Access, o: OrderRow) {
+    return (await this.orderViews(tx, access, [o]))[0];
+  }
+
+  private async viewContext(tx: Tx, access: Access, rows: OrderRow[], branches?: StockBranch[]) {
+    const bs = branches ?? (await visibleBranches(tx, access, PURCHASE_READERS, { includeArchived: true }));
+    const products = await this.products(tx, rows.flatMap((o) => o.lines.map((l) => l.productId)));
+    const units = await unitMap(tx);
+    const suppliers = await tx.ledgerParty.findMany({ where: { id: { in: [...new Set(rows.map((o) => o.supplierId))] } }, select: { id: true, name: true, email: true } });
+    const warehouses = await tx.stockWarehouse.findMany({ where: { id: { in: [...new Set(rows.map((o) => o.warehouseId))] } }, select: { id: true, name: true } });
+    const invoiceIds = rows.flatMap((o) => o.matches.map((m) => m.invoiceId));
+    const invoices = invoiceIds.length ? await tx.ledgerInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, documentNo: true, documentDate: true, grandTotal: true, status: true } }) : [];
+    const requests = rows.length
+      ? await tx.purchaseRequestLine.findMany({ where: { orderId: { in: rows.map((o) => o.id) } }, select: { orderId: true, request: { select: { id: true, number: true } } } })
+      : [];
+    const settings = new Map<string, Awaited<ReturnType<PurchasingService['settingsOf']>>>();
+    for (const b of new Set(rows.map((o) => o.businessId))) settings.set(b, await this.settingsOf(tx, b));
+    const today = new Map(bs.map((b) => [b.id, todayIn(b.tz)]));
+    return { branches: bs, products, units, suppliers, warehouses, invoices, requests, settings, today };
+  }
+
+  private orderViewWith(ctx: Awaited<ReturnType<PurchasingService['viewContext']>>, access: Access, o: OrderRow) {
+    const branch = ctx.branches.find((b) => b.id === o.branchId);
+    const prices = !!branch && this.seesPrices(access, branch);
+    const manage = !!branch && access.coversBranch('STOCK_MANAGE', branch);
+    const receive = !!branch && access.coversBranch('STOCK_ENTRY', branch);
+    const status = o.status as OrderStatus;
+    const today = ctx.today.get(o.branchId) ?? iso(new Date());
+    const expected = o.expectedDate ? iso(o.expectedDate) : null;
+    const settings = ctx.settings.get(o.businessId) ?? DEFAULT_SETTINGS;
+    const needsSecond = settings.approvalLimit !== null && o.totalAmount > settings.approvalLimit;
+    const activeReceipts = o.receipts.filter((r) => r.status === 'ACTIVE');
+    const supplier = ctx.suppliers.find((s) => s.id === o.supplierId);
+    const lines = o.lines.map((l) => {
+      const p = ctx.products.get(l.productId);
+      const remaining = Math.max(0, Number(l.quantity.sub(l.receivedQuantity)));
+      return {
+        id: l.id,
+        product: { id: l.productId, name: p?.name ?? '', code: p?.code ?? '', trackLots: !!p?.trackLots },
+        unit: { id: l.unitId, abbreviation: ctx.units.get(l.unitId)?.abbreviation ?? '' },
+        quantity: Number(l.quantity),
+        receivedQuantity: Number(l.receivedQuantity),
+        remaining,
+        over: Number(l.receivedQuantity) > Number(l.quantity) + EPS,
+        unitPrice: prices ? n(l.unitPrice) : null,
+        lineTotal: prices ? money(l.quantity, l.unitPrice) : null,
+        note: l.note,
+      };
+    });
+    const reqs = new Map<string, { id: string; no: string }>();
+    for (const r of ctx.requests.filter((x) => x.orderId === o.id)) reqs.set(r.request.id, { id: r.request.id, no: requestNo(r.request.number) });
+    return {
+      id: o.id,
+      no: orderNo(o.number),
+      number: o.number,
+      businessId: o.businessId,
+      status,
+      statusLabel: ORDER_STATUSES[status] ?? o.status,
+      source: o.source as OrderSource,
+      sourceLabel: ORDER_SOURCES[o.source as OrderSource] ?? o.source,
+      supplier: { id: o.supplierId, name: supplier?.name ?? '', email: supplier?.email ?? null },
+      branch: { id: o.branchId, name: branch?.name ?? '' },
+      warehouse: ctx.warehouses.find((w) => w.id === o.warehouseId) ?? { id: o.warehouseId, name: '' },
+      orderDate: iso(o.orderDate),
+      expectedDate: expected,
+      overdue: !!expected && expected < today && OPEN_ORDER.includes(status),
+      note: o.note,
+      totalAmount: prices ? o.totalAmount : null,
+      receivedAmount: prices ? activeReceipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + money(l.quantity, l.unitPrice), 0), 0) : null,
+      createdByName: o.createdByName,
+      createdAt: o.createdAt.toISOString(),
+      approvedByName: o.approvedByName,
+      approvedAt: o.approvedAt?.toISOString() ?? null,
+      sentAt: o.sentAt?.toISOString() ?? null,
+      sentByName: o.sentByName,
+      closedAt: o.closedAt?.toISOString() ?? null,
+      closedByName: o.closedByName,
+      closeReason: o.closeReason,
+      lines,
+      receipts: o.receipts.map((r) => ({
+        id: r.id,
+        receiptDate: iso(r.receiptDate),
+        status: r.status,
+        receivedByName: r.receivedByName,
+        note: r.note,
+        stockEntryId: r.stockEntryId,
+        late: !!expected && iso(r.receiptDate) > expected,
+        cancelledAt: r.cancelledAt?.toISOString() ?? null,
+        cancelledByName: r.cancelledByName,
+        lines: r.lines.map((l) => {
+          const ol = o.lines.find((x) => x.id === l.orderLineId);
+          return { orderLineId: l.orderLineId, productName: ctx.products.get(l.productId)?.name ?? '', unit: ol ? (ctx.units.get(ol.unitId)?.abbreviation ?? '') : '', quantity: Number(l.quantity), unitPrice: prices ? n(l.unitPrice) : null };
+        }),
+      })),
+      matches: o.matches.map((m) => {
+        const inv = ctx.invoices.find((i) => i.id === m.invoiceId);
+        return {
+          id: m.id,
+          invoiceId: m.invoiceId,
+          documentNo: inv?.documentNo ?? '',
+          documentDate: inv ? iso(inv.documentDate) : null,
+          invoiceStatus: inv?.status ?? null,
+          total: prices ? (inv?.grandTotal ?? null) : null,
+          quantityDiff: m.quantityDiff,
+          priceDiff: m.priceDiff,
+          note: m.note,
+          matchedByName: m.matchedByName,
+          matchedAt: m.matchedAt.toISOString(),
+          summary: prices ? m.summary : null,
+        };
+      }),
+      requests: [...reqs.values()],
+      approvalNeedsSecondPerson: needsSecond,
+      can: {
+        edit: manage && status === 'DRAFT',
+        approve: manage && status === 'DRAFT' && !(needsSecond && o.createdById === access.userId),
+        send: manage && status === 'APPROVED',
+        receive: receive && RECEIVABLE.includes(status),
+        close: manage && ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL'].includes(status),
+        match: manage && ['APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED'].includes(status),
+        cancelReceipt: receive && !o.matches.length && !['CLOSED', 'CANCELLED'].includes(status),
+      },
+    };
+  }
+
+  orderDetail(access: Access, id: string) {
+    return this.db.run(access, (tx) => this.orderDetailIn(tx, access, id));
+  }
+
+  async orderDetailIn(tx: Tx, access: Access, id: string) {
+    requireAny(access, PURCHASE_READERS);
+    const { order } = await this.loadOrder(tx, access, id, PURCHASE_READERS);
+    return this.orderView(tx, access, order);
+  }
+
+  createOrder(access: Access, dto: CreateOrderDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      const name = await actorName(tx, access);
+      const order = await this.createOrderIn(tx, access, name, dto, 'MANUAL', ['STOCK_MANAGE']);
+      return this.orderView(tx, access, order);
+    });
+  }
+
+  async createOrderIn(tx: Tx, access: Access, name: string, dto: Pick<CreateOrderDto, 'warehouseId' | 'supplierId' | 'lines'> & { expectedDate?: string | null; note?: string | null }, source: OrderSource, perms: readonly PermissionKey[]) {
+    const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, perms, { active: true });
+    const supplier = await this.supplier(tx, warehouse.businessId, dto.supplierId);
+    if (supplier.archivedAt) throw new BadRequestException(`${supplier.name} arşivde; sipariş açılamaz.`);
+    const lines = await this.prepareLines(tx, warehouse.businessId, dto.lines);
+    const today = todayIn(branch.tz);
+    let expected = dto.expectedDate ?? null;
+    if (expected && expected < today) throw new BadRequestException('Beklenen teslim tarihi geçmişte olamaz.');
+    if (!expected) {
+      const sch = await tx.supplierDeliverySchedule.findUnique({ where: { businessId_supplierId: { businessId: warehouse.businessId, supplierId: supplier.id } } });
+      if (sch) expected = nextDeliveries(today, { weekdays: sch.weekdays, leadDays: sch.leadDays }, 7).first;
+    }
+    const number = await this.nextNumber(tx, 'order', warehouse.businessId);
+    const order = await tx.purchaseOrder.create({
+      data: {
+        accountId: access.accountId,
+        businessId: warehouse.businessId,
+        branchId: branch.id,
+        warehouseId: warehouse.id,
+        number,
+        supplierId: supplier.id,
+        source,
+        orderDate: dbDay(today),
+        expectedDate: expected ? dbDay(expected) : null,
+        note: dto.note?.trim() || null,
+        totalAmount: lines.reduce((s, l) => s + money(l.quantity, l.unitPrice), 0),
+        createdById: access.userId,
+        createdByName: name,
+        lines: { createMany: { data: lines } },
+      },
+      include: ORDER_INCLUDE,
+    });
+    await audit(tx, access, { action: 'purchase.order_created', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(number), supplier: supplier.name, source, lineCount: lines.length, totalAmount: order.totalAmount } });
+    return order;
+  }
+
+  updateOrder(access: Access, id: string, dto: UpdateOrderDto) {
+    return this.db.run(access, async (tx) => {
+      const { order, branch } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
+      if (order.status !== 'DRAFT') throw new ConflictException('Yalnız taslak sipariş düzeltilebilir.');
+      const data: Prisma.PurchaseOrderUpdateInput = {};
+      if (dto.supplierId && dto.supplierId !== order.supplierId) {
+        const s = await this.supplier(tx, order.businessId, dto.supplierId);
+        if (s.archivedAt) throw new BadRequestException(`${s.name} arşivde.`);
+        data.supplierId = s.id;
+      }
+      if (dto.expectedDate !== undefined) {
+        if (dto.expectedDate && dto.expectedDate < todayIn(branch.tz)) throw new BadRequestException('Beklenen teslim tarihi geçmişte olamaz.');
+        data.expectedDate = dto.expectedDate ? dbDay(dto.expectedDate) : null;
+      }
+      if (dto.note !== undefined) data.note = dto.note?.trim() || null;
+      if (dto.lines) {
+        const lines = await this.prepareLines(tx, order.businessId, dto.lines);
+        await tx.purchaseOrderLine.deleteMany({ where: { orderId: id } });
+        await tx.purchaseOrderLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, orderId: id })) });
+        data.totalAmount = lines.reduce((s, l) => s + money(l.quantity, l.unitPrice), 0);
+      }
+      await tx.purchaseOrder.update({ where: { id }, data });
+      await audit(tx, access, { action: 'purchase.order_updated', entityType: 'PURCHASE_ORDER', entityId: id, meta: { no: orderNo(order.number), fields: Object.keys(data) } });
+      const fresh = await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE });
+      return this.orderView(tx, access, fresh);
+    });
+  }
+
+  approveOrder(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { order, branch } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
+      if (order.status !== 'DRAFT') throw new ConflictException('Bu sipariş onay beklemiyor.');
+      if (!order.lines.length) throw new BadRequestException('Satırı olmayan sipariş onaylanamaz.');
+      const settings = await this.settingsOf(tx, order.businessId);
+      if (settings.approvalLimit !== null && order.totalAmount > settings.approvalLimit && order.createdById === access.userId) {
+        throw new ForbiddenException({ statusCode: 403, code: 'FOUR_EYES', message: 'Tutar onay sınırının üstünde; siparişi açan kişi onaylayamaz. Başka bir yetkili onaylamalı.' });
+      }
+      const name = await actorName(tx, access);
+      let expected = order.expectedDate;
+      if (!expected) {
+        const sch = await tx.supplierDeliverySchedule.findUnique({ where: { businessId_supplierId: { businessId: order.businessId, supplierId: order.supplierId } } });
+        if (sch) expected = dbDay(nextDeliveries(todayIn(branch.tz), { weekdays: sch.weekdays, leadDays: sch.leadDays }, 7).first);
+      }
+      await tx.purchaseOrder.update({ where: { id }, data: { status: 'APPROVED', approvedById: access.userId, approvedByName: name, approvedAt: new Date(), expectedDate: expected } });
+      await audit(tx, access, { action: 'purchase.order_approved', entityType: 'PURCHASE_ORDER', entityId: id, meta: { no: orderNo(order.number), totalAmount: order.totalAmount, createdBy: order.createdByName } });
+      return this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
+    });
+  }
+
+  markSent(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
+      if (order.status !== 'APPROVED') throw new ConflictException('Yalnız onaylı sipariş gönderildi olarak işaretlenebilir.');
+      const name = await actorName(tx, access);
+      await tx.purchaseOrder.update({ where: { id }, data: { status: 'SENT', sentAt: new Date(), sentByName: name } });
+      await audit(tx, access, { action: 'purchase.order_sent', entityType: 'PURCHASE_ORDER', entityId: id, meta: { no: orderNo(order.number) } });
+      return this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
+    });
+  }
+
+  closeOrder(access: Access, id: string, dto: CloseOrderDto) {
+    return this.db.run(access, async (tx) => {
+      const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
+      const status = order.status as OrderStatus;
+      if (!['DRAFT', 'APPROVED', 'SENT', 'PARTIAL'].includes(status)) throw new ConflictException('Bu sipariş zaten kapanmış.');
+      const received = order.receipts.some((r) => r.status === 'ACTIVE');
+      const next: OrderStatus = received ? 'CLOSED' : 'CANCELLED';
+      const name = await actorName(tx, access);
+      await tx.purchaseOrder.update({ where: { id }, data: { status: next, closedAt: new Date(), closedByName: name, closeReason: dto.reason.trim() } });
+      if (next === 'CANCELLED') {
+        // Talepten gelen satırlar yeniden siparişe dönüştürülebilsin.
+        const lines = await tx.purchaseRequestLine.findMany({ where: { orderId: id }, select: { requestId: true } });
+        await tx.purchaseRequestLine.updateMany({ where: { orderId: id }, data: { orderId: null } });
+        await tx.purchaseRequest.updateMany({ where: { id: { in: [...new Set(lines.map((l) => l.requestId))] }, status: 'ORDERED' }, data: { status: 'APPROVED' } });
+      }
+      await audit(tx, access, { action: 'purchase.order_closed', entityType: 'PURCHASE_ORDER', entityId: id, meta: { no: orderNo(order.number), status: next, reason: dto.reason.trim() } });
+      return this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Teslim alma
+  // ---------------------------------------------------------------------------
+
+  /** Siparişe eşlenmiş ve stoğa girmiş fatura var mı (varsa teslim stoğa ikinci kez yazılmaz). */
+  private async invoiceStocked(tx: Tx, orderId: string) {
+    const matches = await tx.purchaseInvoiceMatch.findMany({ where: { orderId }, select: { invoiceId: true } });
+    if (!matches.length) return false;
+    return (await tx.stockEntry.count({ where: { invoiceId: { in: matches.map((m) => m.invoiceId) }, status: 'ACTIVE' } })) > 0;
+  }
+
+  receive(access: Access, id: string, dto: ReceiveDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_ENTRY']);
+      const { order } = await this.loadOrder(tx, access, id, ['STOCK_ENTRY'], true);
+      const { warehouse, branch } = await coveredWarehouse(tx, access, order.warehouseId, ['STOCK_ENTRY'], { active: true });
+      if (!RECEIVABLE.includes(order.status as OrderStatus)) throw new ConflictException(order.status === 'DRAFT' ? 'Taslak sipariş teslim alınamaz; önce onaylanmalı.' : 'Bu sipariş artık teslim alınamaz.');
+      const lineOf = new Map(order.lines.map((l) => [l.id, l]));
+      const lines = dto.lines.filter((l) => l.quantity > 0);
+      if (!lines.length) throw new BadRequestException('Teslim alınan en az bir satır girin.');
+      const seen = new Set<string>();
+      for (const l of lines) {
+        if (!lineOf.has(l.orderLineId)) throw new BadRequestException('Satır bu siparişe ait değil.');
+        if (seen.has(l.orderLineId)) throw new BadRequestException('Aynı satır iki kez girilmiş.');
+        seen.add(l.orderLineId);
+      }
+      const receiptDate = documentDay(dto.receiptDate, branch.tz);
+      if (receiptDate < order.orderDate) throw new BadRequestException('Teslim tarihi sipariş tarihinden önce olamaz.');
+      const name = await actorName(tx, access);
+      const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      const supplier = await tx.ledgerParty.findUnique({ where: { id: order.supplierId }, select: { name: true } });
+      const prepared = lines.map((l) => {
+        const ol = lineOf.get(l.orderLineId)!;
+        const price = l.unitPrice ?? (ol.unitPrice === null ? null : Math.round(Number(ol.unitPrice)));
+        return { l, ol, price };
+      });
+      const skipStock = await this.invoiceStocked(tx, id);
+      let entryId: string | null = null;
+      if (!skipStock) {
+        const entry = await this.entries.createIn(tx, actor, {
+          warehouse,
+          branchId: branch.id,
+          entryDate: receiptDate,
+          supplierName: supplier?.name ?? null,
+          supplierId: order.supplierId,
+          note: `Sipariş ${orderNo(order.number)}${dto.note?.trim() ? ` · ${dto.note.trim()}` : ''}`,
+          lines: prepared.map(({ l, ol, price }) => ({ productId: ol.productId, quantity: l.quantity, unitId: ol.unitId, unitPrice: price, lotNo: l.lotNo ?? null, expiryDate: l.expiryDate ?? null })),
+        });
+        entryId = entry.id;
+      }
+      const receipt = await tx.purchaseReceipt.create({
+        data: {
+          accountId: access.accountId,
+          orderId: id,
+          branchId: branch.id,
+          warehouseId: warehouse.id,
+          stockEntryId: entryId,
+          receiptDate,
+          note: dto.note?.trim() || null,
+          receivedById: access.userId,
+          receivedByName: name,
+          lines: { createMany: { data: prepared.map(({ l, ol, price }) => ({ orderLineId: ol.id, productId: ol.productId, quantity: dec(l.quantity), unitPrice: price })) } },
+        },
+      });
+      for (const { l, ol } of prepared) await tx.purchaseOrderLine.update({ where: { id: ol.id }, data: { receivedQuantity: { increment: dec(l.quantity) } } });
+      const fresh = await tx.purchaseOrderLine.findMany({ where: { orderId: id } });
+      const next = statusAfterReceipt(fresh.map((x) => ({ quantity: Number(x.quantity), received: Number(x.receivedQuantity) })), order.sentAt ? 'SENT' : 'APPROVED');
+      await tx.purchaseOrder.update({ where: { id }, data: { status: next } });
+      const short = fresh.filter((x) => Number(x.receivedQuantity) + EPS < Number(x.quantity)).length;
+      const over = fresh.filter((x) => Number(x.receivedQuantity) > Number(x.quantity) + EPS).length;
+      const priceChanged = prepared.filter(({ l, ol }) => l.unitPrice !== undefined && l.unitPrice !== null && ol.unitPrice !== null && Math.abs(l.unitPrice - Number(ol.unitPrice)) > 0.5).length;
+      await audit(tx, access, {
+        action: 'purchase.received',
+        entityType: 'PURCHASE_ORDER',
+        entityId: id,
+        meta: { no: orderNo(order.number), receiptId: receipt.id, lineCount: prepared.length, status: next, shortLines: short, overLines: over, priceChanged, stockEntryId: entryId, stockSkipped: skipStock },
+      });
+      const view = await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
+      return { ...view, receipt: { id: receipt.id, stockEntryId: entryId, stockSkipped: skipStock } };
+    });
+  }
+
+  cancelReceipt(access: Access, receiptId: string, dto: CloseOrderDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_ENTRY']);
+      const r = await tx.purchaseReceipt.findUnique({ where: { id: receiptId }, include: { lines: true } });
+      if (!r) throw new NotFoundException('Teslim kaydı bulunamadı.');
+      const { order } = await this.loadOrder(tx, access, r.orderId, ['STOCK_ENTRY'], true);
+      if (r.status !== 'ACTIVE') throw new ConflictException('Bu teslim zaten geri alınmış.');
+      if (['CLOSED', 'CANCELLED'].includes(order.status)) throw new ConflictException('Kapanmış siparişin teslimi geri alınamaz.');
+      if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
+      const name = await actorName(tx, access);
+      if (r.stockEntryId) {
+        const entry = await tx.stockEntry.findUnique({ where: { id: r.stockEntryId }, select: { status: true } });
+        if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, r.stockEntryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
+      }
+      for (const l of r.lines) await tx.purchaseOrderLine.update({ where: { id: l.orderLineId }, data: { receivedQuantity: { decrement: l.quantity } } });
+      await tx.purchaseReceipt.update({ where: { id: receiptId }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledByName: name } });
+      const fresh = await tx.purchaseOrderLine.findMany({ where: { orderId: order.id } });
+      const next = statusAfterReceipt(fresh.map((x) => ({ quantity: Number(x.quantity), received: Number(x.receivedQuantity) })), order.sentAt ? 'SENT' : 'APPROVED');
+      await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: next } });
+      await audit(tx, access, { action: 'purchase.receipt_cancelled', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(order.number), receiptId, reason: dto.reason.trim() } });
+      return this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }));
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fatura eşleme
+  // ---------------------------------------------------------------------------
+
+  private async compareLines(tx: Tx, order: OrderRow, units: Map<string, UnitRow>) {
+    const products = await this.products(tx, order.lines.map((l) => l.productId));
+    const out: CompareOrderLine[] = [];
+    for (const l of order.lines) {
+      const p = products.get(l.productId);
+      if (!p) continue;
+      const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+      out.push({
+        productId: p.id,
+        name: p.name,
+        unit: to.abbreviation,
+        ordered: Number(convertQuantity(l.quantity, from, to)),
+        received: Number(convertQuantity(l.receivedQuantity, from, to)),
+        orderPrice: l.unitPrice === null ? null : Number(convertUnitPrice(l.unitPrice, from, to)),
+      });
+    }
+    return out;
+  }
+
+  private async invoiceLines(tx: Tx, invoiceId: string, units: Map<string, UnitRow>): Promise<CompareInvoiceLine[]> {
+    const lines = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId }, orderBy: { sortOrder: 'asc' } });
+    const products = await this.products(tx, lines.map((l) => l.stockProductId).filter((x): x is string => !!x));
+    return lines.map((l) => {
+      const p = l.stockProductId ? products.get(l.stockProductId) : undefined;
+      const qty = Number(l.quantity);
+      if (!p || qty <= 0) return { productId: null, name: l.productName, quantity: qty, unitPrice: qty > 0 ? l.base / qty : 0 };
+      const from = units.get(l.stockUnitId ?? p.unitId);
+      const to = units.get(p.unitId)!;
+      const base = from && from.family === to.family ? Number(convertQuantity(qty, from, to)) : qty;
+      return { productId: p.id, name: l.productName, quantity: base, unitPrice: base > 0 ? l.base / base : 0 };
+    });
+  }
+
+  matchCandidates(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE']);
+      const settings = await this.settingsOf(tx, order.businessId);
+      const units = await unitMap(tx);
+      const orderLines = await this.compareLines(tx, order, units);
+      const anyReceipt = order.receipts.some((r) => r.status === 'ACTIVE');
+      const since = new Date(order.orderDate.getTime() - 15 * 86_400_000);
+      const invoices = await tx.ledgerInvoice.findMany({
+        where: { businessId: order.businessId, deletedAt: null, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: order.supplierId, isReturn: false, status: { in: ['DRAFT', 'PENDING', 'APPROVED'] }, documentDate: { gte: since } },
+        select: { id: true, documentNo: true, documentDate: true, grandTotal: true, subtotal: true, lineDiscountTotal: true, status: true, branchId: true },
+        orderBy: { documentDate: 'desc' },
+        take: 50,
+      });
+      const taken = new Set((await tx.purchaseInvoiceMatch.findMany({ where: { invoiceId: { in: invoices.map((i) => i.id) } }, select: { invoiceId: true } })).map((m) => m.invoiceId));
+      const items = [];
+      for (const inv of invoices) {
+        if (taken.has(inv.id)) continue;
+        const cmp = compareInvoice(orderLines, await this.invoiceLines(tx, inv.id, units), settings.priceTolerance, anyReceipt);
+        if (cmp.coverage === 0) continue;
+        const amountGap = order.totalAmount > 0 ? Math.abs(inv.subtotal - inv.lineDiscountTotal - order.totalAmount) / order.totalAmount : 1;
+        const score = Math.round((cmp.coverage * 0.7 + Math.max(0, 1 - amountGap) * 0.3) * 100);
+        items.push({ invoiceId: inv.id, documentNo: inv.documentNo, documentDate: iso(inv.documentDate), status: inv.status, total: inv.grandTotal, net: inv.subtotal - inv.lineDiscountTotal, sameBranch: inv.branchId === order.branchId, score, ...cmp });
+      }
+      items.sort((a, b) => b.score - a.score);
+      return { order: { id: order.id, no: orderNo(order.number), totalAmount: order.totalAmount }, tolerance: settings.priceTolerance, items };
+    });
+  }
+
+  match(access: Access, id: string, dto: MatchDto) {
+    return this.db.run(access, async (tx) => {
+      const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
+      if (['DRAFT', 'CANCELLED'].includes(order.status)) throw new ConflictException('Taslak ya da iptal edilmiş sipariş faturayla eşlenemez.');
+      const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { id: true, businessId: true, kind: true, partyType: true, partyId: true, isReturn: true, status: true, documentNo: true, deletedAt: true } });
+      if (!inv || inv.businessId !== order.businessId || inv.deletedAt) throw new NotFoundException('Fatura bulunamadı.');
+      if (inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER' || inv.isReturn) throw new BadRequestException('Yalnız tedarikçiden alış faturası eşlenebilir.');
+      if (inv.partyId !== order.supplierId) throw new BadRequestException('Fatura başka bir tedarikçiye ait.');
+      if (['CANCELLED', 'REJECTED'].includes(inv.status)) throw new BadRequestException('İptal edilmiş ya da reddedilmiş fatura eşlenemez.');
+      const existing = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
+      if (existing) throw new ConflictException('Bu fatura zaten bir siparişle eşli.');
+      const settings = await this.settingsOf(tx, order.businessId);
+      const units = await unitMap(tx);
+      const anyReceipt = order.receipts.some((r) => r.status === 'ACTIVE');
+      const cmp = compareInvoice(await this.compareLines(tx, order, units), await this.invoiceLines(tx, inv.id, units), settings.priceTolerance, anyReceipt);
+      const note = dto.note?.trim() || null;
+      if ((cmp.quantityDiff || cmp.priceDiff) && !note) {
+        throw new BadRequestException({ statusCode: 400, code: 'DIFF_NOTE_REQUIRED', message: 'Faturada miktar ya da fiyat farkı var; eşlemek için farkın nedenini not olarak yazın.', comparison: cmp });
+      }
+      const name = await actorName(tx, access);
+      const m = await tx.purchaseInvoiceMatch.create({
+        data: {
+          accountId: access.accountId,
+          orderId: id,
+          invoiceId: inv.id,
+          quantityDiff: cmp.quantityDiff,
+          priceDiff: cmp.priceDiff,
+          summary: cmp as unknown as Prisma.InputJsonValue,
+          note,
+          matchedById: access.userId,
+          matchedByName: name,
+        },
+      });
+      // Mal teslimle stoğa girdiyse, faturanın kendi stok girişi mükerrerdir.
+      let stockEntryCancelled = false;
+      const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
+      if (received) {
+        const dup = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
+        if (dup) {
+          await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, dup.id, `Fatura ${inv.documentNo} sipariş ${orderNo(order.number)} ile eşlendi; mal teslimle stoğa girmişti`, access);
+          stockEntryCancelled = true;
+        }
+      }
+      await audit(tx, access, {
+        action: 'purchase.invoice_matched',
+        entityType: 'PURCHASE_ORDER',
+        entityId: id,
+        meta: { no: orderNo(order.number), invoiceId: inv.id, documentNo: inv.documentNo, quantityDiff: cmp.quantityDiff, priceDiff: cmp.priceDiff, note, stockEntryCancelled },
+      });
+      const view = await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE }));
+      return { ...view, match: { id: m.id, comparison: cmp, stockEntryCancelled } };
+    });
+  }
+
+  unmatch(access: Access, matchId: string) {
+    return this.db.run(access, async (tx) => {
+      const m = await tx.purchaseInvoiceMatch.findUnique({ where: { id: matchId } });
+      if (!m) throw new NotFoundException('Eşleme bulunamadı.');
+      const { order } = await this.loadOrder(tx, access, m.orderId, ['STOCK_MANAGE'], true);
+      await tx.purchaseInvoiceMatch.delete({ where: { id: matchId } });
+      await audit(tx, access, { action: 'purchase.invoice_unmatched', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(order.number), invoiceId: m.invoiceId } });
+      return this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }));
+    });
+  }
+
+  /** Şube kapsamı denetimi (içgörü servisi kullanır). */
+  async branchFor(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[]) {
+    return coveredBranch(tx, access, branchId, perms);
+  }
+}

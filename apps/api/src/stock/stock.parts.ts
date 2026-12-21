@@ -16,9 +16,13 @@ import { StockTransfersService } from './stock-transfers.service';
 import { StockWastesService } from './stock-wastes.service';
 import { StockController } from './stock.controller';
 import { Stock2Controller } from './stock2.controller';
+// Satın alma (ikinci tur): stok girişi servisini kullandığı için stokla birlikte kaydedilir.
+import { PurchasingInsightsService } from '../purchasing/purchasing-insights.service';
+import { PurchasingController } from '../purchasing/purchasing.controller';
+import { PurchasingService } from '../purchasing/purchasing.service';
 
 /** Stok (49. aşama; 50. aşamada reçete, maliyet, satıştan düşüm, sayım, transfer): app.module.ts bunları tek satırla ekler. */
-export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController];
+export const STOCK_CONTROLLERS = [StockController, Stock2Controller, StockLotsController, PurchasingController];
 export const STOCK_PROVIDERS = [
   StockLedger,
   StockPhotoStorage,
@@ -35,4 +39,6 @@ export const STOCK_PROVIDERS = [
   StockReportsService,
   StockInvoiceEffect,
   StockLotsService,
+  PurchasingService,
+  PurchasingInsightsService,
 ];
