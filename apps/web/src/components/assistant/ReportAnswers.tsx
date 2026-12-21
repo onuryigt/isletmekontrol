@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import type { NotificationPreferences } from '../../api/types';
 import { numberFormat, t } from '../../i18n';
 import { fmtDate, fmtDateTime } from '../../lib/format';
-import { cellText, datePresets, reportQs, REPORTS_PATH, type SalesReport } from '../../lib/salesReports';
+import { cellText, datePresets, reportPeriodLimits, reportQs, REPORTS_PATH, type SalesReport } from '../../lib/salesReports';
 import { useSession } from '../../lib/session';
 import { ErrorAlert, Loading } from '../common';
 
@@ -128,37 +128,79 @@ export function businessDate(branch: Branch, at = new Date()) {
   return new Date(part('year'), part('month') - 1, part('day') - (part('hour') < branch.cutoffHour ? 1 : 0), 12);
 }
 
-export type ReportSelection = { title: string; branchId: string; period: string };
+type Dates = { from: string; to: string };
+export type ReportSelection = { title: string; branchId: string; period: string; draft?: Dates; applied?: boolean };
+
+function isDay(value: string) {
+  const ms = Date.parse(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+function checkDates({ from, to }: Dates, today: string, cap: number) {
+  if (!isDay(from) || !isDay(to)) return t('Tarih seçin.');
+  if (from > to) return t('Bitiş tarihi başlangıçtan önce olamaz.');
+  if (to > today) return t('En geç {tarih} seçilebilir.', { tarih: fmtDate(today) });
+  const days = 1 + (Date.parse(to) - Date.parse(from)) / 86400000;
+  return days > cap ? t('{n} gün seçili · En fazla {sinir} gün', { n: days, sinir: cap }) : '';
+}
 
 export function ReportAnswer({ question, branches, selection, update, back, close }: {
   question: Question; branches: Branch[]; selection: ReportSelection;
   update(next: ReportSelection): void; back(): void; close(): void;
 }) {
   const branch = branches.find(b => b.id === selection.branchId);
-  const options = datePresets(branch ? businessDate(branch) : undefined).filter(p => ['today', 'yesterday', '7', '30', 'month', 'prevMonth', 'm2'].includes(p.key));
-  const range = options.find(p => p.key === selection.period)!;
-  const qs = reportQs({ ...question.params, branchId: branch?.id, from: range.from, to: range.to });
+  const { cap } = reportPeriodLimits(question.slug, new URLSearchParams(question.params));
+  const presets = datePresets(branch ? businessDate(branch) : undefined);
+  const today = presets.find(p => p.key === 'today')!.to;
+  const options = presets.filter(p => Date.parse(p.to) - Date.parse(p.from) < cap * 86400000);
+  const custom = selection.period === 'custom';
+  const draft = selection.draft ?? { from: today, to: today };
+  const issue = custom ? checkDates(draft, today, cap) : '';
+  const range = custom ? (selection.applied && !issue ? draft : undefined) : options.find(p => p.key === selection.period);
+  // Özel tarih düzenlenirken eski rakamlar ve eski rapora giden bağlantı gizlenir.
+  const qs = branch && range ? reportQs({ ...question.params, branchId: branch.id, from: range.from, to: range.to }) : '';
+  const setDate = (key: keyof Dates, value: string) =>
+    update({ ...selection, draft: { ...draft, [key]: value }, applied: false });
   return (
     <>
       <DialogTitle>{question.title}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={1.5}>
           <TextField select size="small" label={t('Şube')} value={branch?.id ?? ''}
-            disabled={!!branch && branches.length === 1} onChange={e => update({ ...selection, branchId: e.target.value })}>
+            disabled={!!branch && branches.length === 1} onChange={e => update({ ...selection, branchId: e.target.value, applied: false })}>
             {branches.map(b => <MenuItem key={b.id} value={b.id}>{b.businessName} · {b.name}</MenuItem>)}
           </TextField>
           <TextField select disabled={!branch} size="small" label={t('Tarih aralığı')} value={selection.period}
-            onChange={e => update({ ...selection, period: e.target.value })}
-            helperText={branch && fmtDate(range.from) + ' – ' + fmtDate(range.to)}>
+            onChange={e => update({ ...selection, period: e.target.value, applied: false,
+              draft: range ? { from: range.from, to: range.to } : draft })}
+            helperText={branch && !custom && range && fmtDate(range.from) + ' – ' + fmtDate(range.to)}>
             {options.map(p => <MenuItem key={p.key} value={p.key}>{p.label}</MenuItem>)}
+            <MenuItem value="custom">{t('Özel aralık')}</MenuItem>
           </TextField>
-          {branch && <Facts key={qs} question={question} qs={qs} from={range.from} to={range.to} branch={branch} />}
+          {branch && custom && (
+            <Stack spacing={1}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                {(['from', 'to'] as const).map(key => (
+                  <TextField key={key} type="date" size="small" fullWidth label={key === 'from' ? t('Başlangıç') : t('Bitiş')}
+                    value={draft[key]} onChange={e => setDate(key, e.target.value)}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today } }} />
+                ))}
+              </Stack>
+              {issue ? <Typography variant="body2" color="error" role="alert">{issue}</Typography> :
+                <Typography variant="body2" color="text.secondary" aria-live="polite">
+                  {fmtDate(draft.from)} – {fmtDate(draft.to)}
+                </Typography>}
+              {!range && <Button variant="contained" sx={{ minHeight: 44 }} disabled={!!issue}
+                onClick={() => update({ ...selection, applied: true })}>{t('Uygula')}</Button>}
+            </Stack>
+          )}
+          {branch && range && <Facts key={qs} question={question} qs={qs} from={range.from} to={range.to} branch={branch} />}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', '& a, & button': { minHeight: 44 } }}>
         <Button onClick={back}>{t('Geri')}</Button>
         <Button onClick={close}>{t('Kapat')}</Button>
-        {branch && <Button component={Link} onClick={close} to={REPORTS_PATH + '/' + question.slug + '?' + qs} variant="contained">{t('Raporu aç')}</Button>}
+        {branch && range && <Button component={Link} onClick={close} to={REPORTS_PATH + '/' + question.slug + '?' + qs} variant="contained">{t('Raporu aç')}</Button>}
       </DialogActions>
     </>
   );
