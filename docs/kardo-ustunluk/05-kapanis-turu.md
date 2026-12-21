@@ -1,0 +1,31 @@
+# Kapanış turu: ikinci denetimin bulduğu açıklar
+
+İkinci denetim (`denetim2-a/b/c/d.md`) 297 satırda hüküm verdi: Biz 96, Eşit 159, Kardo 41. "Kardo" satırlarından kodla kapanan ve `04-son-tur.md`'de kimseye verilmemiş olanlar bu dosyadaki ekiplere dağıtıldı. Kurallar `04-son-tur.md`'nin başındaki kurallarla aynıdır (Kardo'ya girilmez; commit ve kodda araç, model, imza satırı yok; yeni tablo RLS + `tenant-filter.ts`; ağır komut `agir.sh` ile; soru sorma, karar ver ve raporla; sınamadığını "çalışıyor" diye yazma).
+
+Bu tura özgü:
+
+- Dal `kardo/k-<ad>`, `origin/kardo/ustunluk` ucundan; çalışma kopyası `~/Projects/isletmekontrol-wt/k-<ad>`; rapor `docs/kardo-ustunluk/k-<ad>.md`.
+- Aynı anda `s-*` ekipleri çalışıyor (`04-son-tur.md`). Onların işine girme; ortak dosyalara (şema, `tenant-filter.ts`, `audit.ts`, `PanelLayout.tsx`, `routes.tsx`, `*.parts.ts`, `permissions`) yalnız ekleme yap, var olan satırı yeniden düzenleme.
+- Menü: yeni sayfan için uygun gruba satır ekle (gerektiği kadar, ama grupları yeniden düzenleme). Her yeni sayfaya `apps/web/src/lib/tours/` altında tur yaz; `src/lib/rehber.test.tsx` geçmeli.
+- Yeni ekranlar dar ekranda `ResponsiveTable` ile karta dönmeli. Sabit `#rrggbb` renk yazma; `design/tokens.ts` kullan.
+- İşin Kardo tarafındaki tanımı için önce ilgili `denetim2-*.md` satırını ve `00-rea-harita.md`'yi oku. Kardo yalnız uç adıyla biliniyorsa, o adın bir restoran zincirinde makul karşılığını tasarla; amaç "Eşit" değil "Biz": Kardo'da olmayan somut bir fazlalık ekle ve raporda adını koy.
+- Gerçek dış hesap isteyen adım sahte sağlayıcıyla yapılır, raporda "kodla kapanmaz" diye yazılır.
+
+| Ekip | Göç aralığı | PG kapısı | İş (kaynak denetim) |
+|---|---|---|---|
+| k-merkez | 20270301150000–150999 | 54460 | (1) Merkez ofis muhasebesi: genel merkez ile şubeler arasında cari hesap, şubeler arası mahsup, dönem ekstresi (b: 1). (2) Şubeye ücret çizelgesi ve dönemsel faturalama: royalty, hizmet ve pazarlama payı kalemleri; dönem sonunda fatura taslağı; tarihli oranla uyumlu (d: 7). (3) Franchise günlük raporu: bütün şubelerin günlük özeti tek sayfada ve rapor aboneliğiyle e-postada (c: 4). |
+| k-ag | 20270301151000–151999 | 54461 | Genel merkez ağ yönetimi: (1) bölgeler (şube bölgeye bağlanır; raporlarda ve şube seçicide bölge kırılımı). (2) Şube profili, formatı ve durum geçmişi. (3) Açılış projeleri (aşamalı kontrol listesi, sorumlu, tarih). (4) Şube belgeleri (dosya, son geçerlilik tarihi, hatırlatma). (5) Ürün lansmanı ve şube hazırlık listesi. (6) Birden çok şubeye tek seferde görev dağıtma (d: 4, 8, 9 ve küçük işler). |
+| k-iletisim | 20270301152000–152999 | 54462 | (1) Genel merkez ile şube arasında iki yönlü yazışma: konu, yanıt, okundu bilgisi, dosya eki, yazışmayı göreve ya da destek talebine çevirme (d: 3). (2) Panelden öneri ve geri bildirim sayfası; platform yönetim panelinde gelen öneriler listesi (c: 6). (3) Destek talebinde ayrı "İptal edildi" durumu ve yanıt süresi göstergesi (c: 66). (4) Yardım balonu telefonda kısaltılmış biçimde görünsün (c: 69, a). |
+| k-egitim | 20270301153000–153999 | 54463 | (1) Eğitim modülü: kurs, ders (metin, bağlantı, dosya), role ya da şubeye atama, katılım ve tamamlama, kısa sınav, sertifika (yazdırılabilir ve PDF), tamamlama raporu (d: 5). (2) Prim paylaşımı: prim havuzunun kişilere kurala göre paylaştırılması (d: 6). (3) Vardiya ve mesai çizelgesinin sunucuda üretilen PDF'i (d: küçük iş). |
+| k-fatura | 20270301154000–154999 | 54464 | (1) Toplu fatura okuma: çok dosya yükleme, sıra, yeniden okuma, eşleşme onayı (b: 3). (2) e-Fatura gelen kutusunu Excel'e aktarma. (3) SAP için Excel dışa aktarma (b: 4). (4) Mutabakat mektubunu e-postayla gönderme (posta altyapısı var; testte sahte). (5) Muhasebe menüsündeki "Hesaplar" satırı günlük hesap özetine gitsin (`PanelLayout.tsx`, b: abartılı beyanlar). Banka ve satın alma sayfalarına dokunma (s-finans ve s-stok çalışıyor). |
+| k-kredi | 20270301155000–155999 | 54465 | (1) Yapay zekâ kredisi satın alma: paket seçimi, mevcut ödeme sağlayıcı arayüzüyle tahsilat (testte sahte), bakiyeye yükleme, satın alma geçmişi ve fatura kaydı; kendi anahtarını kullanan hesapta gizlenir (a: 3, c: 3). (2) Ciro bütçesini Excel'den içe ve Excel'e dışa aktarma (c: 5). (3) Davet yenileme: süresi dolan ya da bekleyen daveti yeniden gönderme (d: 1). (4) POS onay talepleri ekranına "talep eden" ve tarih süzgeci (a). |
+| k-cihaz | 20270301156000–156999 | 54466 | (1) Numaratörde en az 8 ses seçeneği ve pano başına logo (a, d). Ses dosyası indirme; sesi tarayıcıda üret ya da depoda var olanı kullan. (2) Kiosk için ayrı slider (görseller panelden). (3) İçe aktarmalarda sütun eşleme seçicisi (ürün, stok, cari içe aktarma ekranları için ortak bileşen). (4) Zimmette kişi seçici. |
+| k-mobil | 20270301157000–157999 | 54467 | Müşteri uygulaması (d: 10). Mağaza yayını dış hesap ister; bu yüzden telefona kurulabilen web uygulaması olarak yap: önce depoda misafir ve sadakat tarafında ne var bak (`apps/web/src/pages/site`, QR mobil menü, sadakat üye sayfaları, `apps/mobile`). (1) Müşteri tarafı: üye girişi, puan ve kart, kampanyalar, hikâye ve slider, açılış duyurusu, sipariş geçmişi, hediye gönderme (üyeden üyeye puan). (2) Panel tarafı: hikâye, slider, açılış duyurusu ve bildirim kampanyası yönetimi; gönderim kaydı. (3) Tarayıcı bildirimi (web push, anahtarlar yerelde üretilir; dış hesap yok). Mobil ödeme sahte sağlayıcıyla ve "kodla kapanmaz" notuyla. Kapsam büyükse çekirdeği bitir, kalanını raporda sırala. |
+
+## s-* ekiplerine eklenen işler (yönetici iletecek)
+
+- s-ai: kendi anahtarda da görev başına model seçimi; "çaba" seçicisi sağlayıcının desteklediği yerde modelin düşünme çabasını gerçekten ayarlasın (a: abartılı beyanlar).
+- s-rapor: stok nabzında zayi satırına liste değeri ve stok kapalıyken "stok kapalı" notu; pano kartlarının canlı bildirimle anlık tazelenmesi; rapor aboneliğinde alıcı başına atlanma nedeni; ikram raporunda maliyeti bilinmeyen kalemi reçeteye bağlayan satır; saatlik ve günlük satışlarda önceki haftanın aynı günüyle kıyas (c: bölüm 2).
+- s-stok: satış düşümü de parti engelini tetiklesin; teslim farkından iade belgesi (b).
+- s-finans: banka ekstresi satırından gider açma (b).
+- s-rehber: anlaşmalı şirketler, onay geçmişi ve muhasebe aktarımı sayfalarının elle yazılmış turu (a).
