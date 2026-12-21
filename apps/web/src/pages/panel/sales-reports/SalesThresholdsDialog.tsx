@@ -11,10 +11,11 @@ import { Autocomplete, Button, Dialog, DialogActions, DialogContent, DialogTitle
 import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
+import { t as translate } from '../../../i18n';
 import { fmtDate } from '../../../lib/format';
 import { type SalesThresholds, type SalesThresholdsInput, useSalesThresholds, useSaveSalesThresholds } from '../../../lib/reportShortcuts';
 
-type Draft = { fees: { label: string; percent: string }[]; discountPercent: string; discountAmount: string; treatFactor: string; treatMin: string; staffHourMin: string };
+type Draft = { fees: { label: string; percent: string }[]; discountPercent: string; discountAmount: string; treatFactor: string; treatMin: string; staffHourMin: string; workHoursDiff: string };
 
 const text = (n: number | null, scale = 1) => (n === null ? '' : String(n / scale).replace('.', ','));
 /** Boş: null; geçersiz: 'invalid'; aksi hâlde sayı (en çok iki ondalık, sınır içinde). */
@@ -34,6 +35,8 @@ function toDraft(t: SalesThresholds): Draft {
     treatFactor: text(t.treatFactor),
     treatMin: text(t.treatMin, 100),
     staffHourMin: text(t.staffHourMin, 100),
+    // Kapatma turu (51): ekranda saat, sunucuda dakika.
+    workHoursDiff: text(t.workHoursDiffMin ?? null, 60),
   };
 }
 
@@ -59,6 +62,8 @@ export function toInput(d: Draft): { input: SalesThresholdsInput | null; errors:
   if (discountPercent === 'invalid') errors.discountPercent = '0 ile 100 arasında';
   const treatFactor = parseNum(d.treatFactor, 1, 10);
   if (treatFactor === 'invalid') errors.treatFactor = '1 ile 10 kat arasında';
+  const workHoursDiff = parseNum(d.workHoursDiff, 0.25, 100);
+  if (workHoursDiff === 'invalid') errors.workHoursDiff = translate('0,25 ile 100 saat arasında');
   const input: SalesThresholdsInput = {
     paymentFees,
     discountStaffPercent: discountPercent === 'invalid' ? null : discountPercent,
@@ -66,6 +71,7 @@ export function toInput(d: Draft): { input: SalesThresholdsInput | null; errors:
     treatFactor: treatFactor === 'invalid' ? null : treatFactor,
     treatMin: money(d.treatMin, 'treatMin', 0),
     staffHourMin: money(d.staffHourMin, 'staffHourMin', 0.01),
+    workHoursDiffMin: workHoursDiff === 'invalid' || workHoursDiff === null ? null : Math.round(workHoursDiff * 60),
   };
   return { input: Object.keys(errors).length ? null : input, errors };
 }
@@ -160,6 +166,15 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
                 {field('treatMin', 'İkram: en az tutar', 'TL', 'Boşsa 50 TL')}
               </Stack>
               {field('staffHourMin', 'Saat başı ciro alt eşiği', 'TL', 'Altında kalan personel "Personel saat başı ciro" raporunda ve abonelik uyarısında işaretlenir')}
+            </Stack>
+            <Stack spacing={1.5} component="section" aria-labelledby="work-hours-title">
+              <Typography id="work-hours-title" variant="subtitle2">{translate('Çalışma saati farkı')}</Typography>
+              {field(
+                'workHoursDiff',
+                translate('Planlanan–gerçekleşen fark eşiği'),
+                translate('saat'),
+                translate('Dönemde planlanan vardiya ile gerçekleşen çalışma arasındaki fark bu kadarı aşan kişi, rapor aboneliğinin "Eşik uyarıları" bölümüne yazılır. Boş: uyarı yok.'),
+              )}
             </Stack>
             {thresholds.data?.updatedAt && (
               <Typography variant="caption" color="text.secondary">

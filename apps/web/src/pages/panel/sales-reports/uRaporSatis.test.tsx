@@ -51,9 +51,9 @@ describe('eşik penceresi: doğrulama', () => {
     expect(parseNum('', 0, 20)).toBeNull();
     expect(parseNum('1,234', 0, 20)).toBe('invalid');
     expect(parseNum('25', 0, 20)).toBe('invalid');
-    const ok = toInput({ fees: [{ label: 'Kart', percent: '2' }], discountPercent: '15', discountAmount: '250', treatFactor: '', treatMin: '0', staffHourMin: '' });
-    expect(ok.input).toEqual({ paymentFees: [{ label: 'Kart', percent: 2 }], discountStaffPercent: 15, discountStaffAmount: 25_000, treatFactor: null, treatMin: 0, staffHourMin: null });
-    const dup = toInput({ fees: [{ label: 'Kart', percent: '2' }, { label: ' kart', percent: '3' }], discountPercent: '', discountAmount: '', treatFactor: '0,5', treatMin: '', staffHourMin: '' });
+    const ok = toInput({ fees: [{ label: 'Kart', percent: '2' }], discountPercent: '15', discountAmount: '250', treatFactor: '', treatMin: '0', staffHourMin: '', workHoursDiff: '' });
+    expect(ok.input).toEqual({ paymentFees: [{ label: 'Kart', percent: 2 }], discountStaffPercent: 15, discountStaffAmount: 25_000, treatFactor: null, treatMin: 0, staffHourMin: null, workHoursDiffMin: null });
+    const dup = toInput({ fees: [{ label: 'Kart', percent: '2' }, { label: ' kart', percent: '3' }], discountPercent: '', discountAmount: '', treatFactor: '0,5', treatMin: '', staffHourMin: '', workHoursDiff: '' });
     expect(dup.input).toBeNull();
     expect(dup.errors).toMatchObject({ fee1: 'Bu yöntem iki kez yazılmış', treatFactor: '1 ile 10 kat arasında' });
   });

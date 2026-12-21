@@ -29,7 +29,10 @@ import { buildNetwork, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
 import { SalesBudgetsService } from '../sales/budgets.service';
 import { MONTH_LABELS } from '../sales/budgets';
+import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
+import { WorkingHoursService } from '../workforce/working-hours.service';
 import { mobileDigest } from './mobile-digest';
+import { workHoursAlerts, workHoursLimitText } from './work-hours-alert';
 import {
   attachmentName,
   chartAttachmentName,
@@ -87,6 +90,7 @@ export class ReportSubscriptionsService {
     private readonly sales: SalesReportsService,
     @Inject(MAIL_SENDER) private readonly mail: MailSender,
     private readonly budgets: SalesBudgetsService,
+    private readonly workingHours: WorkingHoursService,
   ) {}
 
   catalog() {
@@ -367,8 +371,9 @@ export class ReportSubscriptionsService {
    * bölüm atlanır ve nedeni yazılır.
    */
   private async alertsOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['alerts']> {
+    let base: (NonNullable<DigestData['alerts']> & { diffMin: number | null; branchIds: string[] }) | null;
     try {
-      return await this.db.run(owner, async (tx) => {
+      base = await this.db.run(owner, async (tx) => {
         const scope = await this.sales.scope(tx, owner, { businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined }, new Date());
         const thresholds = await loadThresholds(tx, owner.accountId);
         const model = await businessModelOf(tx, owner.accountId);
@@ -388,13 +393,29 @@ export class ReportSubscriptionsService {
           }
         } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
         const t = treatLimits(q, thresholds);
-        const limits = [`ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} TL`, ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} TL`] : [])].join(' · ');
-        return { limits, rows, skipped };
+        const limits = [
+          `ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} TL`,
+          ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} TL`] : []),
+          ...(thresholds.workHoursDiffMin !== null ? [workHoursLimitText(thresholds.workHoursDiffMin)] : []),
+        ].join(' · ');
+        return { limits, rows, skipped, diffMin: thresholds.workHoursDiffMin, branchIds: scope.branches.map((b) => b.id) };
       });
     } catch (e) {
       if (e instanceof HttpException) return null;
       throw e;
     }
+    const { diffMin, branchIds, ...alerts } = base;
+    // Kapatma turu (51): planlanan–gerçekleşen çalışma farkı eşiği aşan kişiler. Eşik boşsa (varsayılan) hiçbir şey eklenmez.
+    if (diffMin !== null) {
+      try {
+        const wh = await this.workingHours.report(owner, { from: period.from, to: period.to } as WorkingHoursQueryDto, { branchIds });
+        alerts.rows.push(...workHoursAlerts(wh.rows, diffMin));
+      } catch (e) {
+        if (!(e instanceof HttpException)) throw e;
+        alerts.skipped.push('Çalışma saati farkı uyarısı için raporları görme izni gerekir.');
+      }
+    }
+    return alerts;
   }
 
   /** u-rapor-isletme: dönemin son gününün ayındaki bütçe ilerlemesi; yetki yoksa null. */

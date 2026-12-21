@@ -105,6 +105,8 @@ export interface SalesThresholds {
   treatMin: number | null;
   /** Kuruş / saat. */
   staffHourMin: number | null;
+  /** Kapatma turu (51): planlanan–gerçekleşen çalışma farkı eşiği (dakika); boş: abonelik uyarısı yok. */
+  workHoursDiffMin?: number | null;
   updatedByName: string | null;
   updatedAt: string | null;
   canManage: boolean;
