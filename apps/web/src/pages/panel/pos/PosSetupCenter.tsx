@@ -15,7 +15,7 @@ import { readSharedBranch, writeSharedBranch } from '../../../lib/sharedBranch';
 import { POS_PATHS, type PosUnitBranch, usePosUnits } from '../../../lib/posPanel';
 import { useAccess, useSession } from '../../../lib/session';
 import { POS6_PATHS } from '../../pos/pos6Routes';
-import { OpeningReturn, useOpeningOrigin } from '../OpeningReturn';
+import { OpeningReturn, type OpeningOrigin, useOpeningOrigin } from '../OpeningReturn';
 import { BranchPicker, NoUnits } from './common';
 import { RehearsalLauncher } from './RehearsalLauncher';
 import { SetupGuide } from './SetupGuide';
@@ -145,21 +145,21 @@ export default function PosSetupCenter() {
       ? <Button variant="outlined" onClick={()=>choose(branches[0].id)}>{branches[0].businessName} · {branches[0].name}</Button>
       : <BranchPicker branches={branches} value="" onChange={choose}/>}
   </Stack>;
+  const source = origin?.opening.branchId === branch.id && origin.opening.businessId === branch.businessId ? origin : undefined;
   if (!ids.length) {
     const next = new URLSearchParams(params);
     next.set('sube',branch.id);
-    return <Navigate replace to={{ search:next.toString() }} />;
+    return <Navigate replace to={{ search:next.toString() }} state={source} />;
   }
-  const source = origin?.opening.branchId === branch.id && origin.opening.businessId === branch.businessId ? origin : undefined;
   return <>
     <OpeningReturn origin={source} />
     <PageHeader title={translate('Kurulum ve test')} subtitle={branch.businessName + ' · ' + branch.name}
       action={<BranchPicker branches={branches} value={branch.id} onChange={choose} />} />
-    <Center key={[accountId,user?.id,branch.id].join(':')} branch={branch} slug={params.get('adim')} go={adim => navigate({sube:branch.id, adim}, {replace:true, state:source})} />
+    <Center key={[accountId,user?.id,branch.id].join(':')} branch={branch} source={source} slug={params.get('adim')} go={adim => navigate({sube:branch.id, adim}, {replace:true, state:source})} />
   </>;
 }
 
-function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slug:string)=>void}) {
+function Center({branch,source,slug,go}: {branch:PosUnitBranch;source:OpeningOrigin;slug:string|null;go:(slug:string)=>void}) {
   const {api,accountId,user,view} = useSession();
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const {data:access} = useAccess();
@@ -274,7 +274,7 @@ function Center({branch,slug,go}: {branch:PosUnitBranch;slug:string|null;go:(slu
           </Alert>}
           {current.slug==='aktarim' && !can(access,'POS_HUB_MANAGE') && <Alert severity="info">{translate('Satış geçmişi için Kasa bağlantı merkezi yetkisi gerekiyor.')}</Alert>}
           <Stack direction="row" flexWrap="wrap" gap={1} useFlexGap sx={{mt:2}}>
-            {links.map(([name,url])=><Button key={url} component={Link} to={url} variant="outlined">{name}</Button>)}
+            {links.map(([name,url])=><Button key={url} component={Link} to={url} state={source} variant="outlined">{name}</Button>)}
           </Stack>
           {current.slug==='prova' && !trial && <Alert severity="info" sx={{ mt: 2 }}>{translate('Kasa provası için önce temel ayarları tamamlayın. Saha testlerini aşağıdan inceleyebilirsiniz.')}</Alert>}
           {current.slug==='prova' && trial && can(access,'POS_SELL') && !view && <RehearsalLauncher branch={branch} refresh={refreshTrial} />}

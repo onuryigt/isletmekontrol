@@ -40,7 +40,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
@@ -264,9 +264,15 @@ export function SubscriptionsTab() {
     [REPORT_SUBS_KEY],
   );
 
+  const scopeError = source ? branches.error ?? businesses.error : null;
+  const scopeAlert = scopeError && <ErrorAlert error={scopeError} onRetry={() => {
+    if (branches.error && !branches.isFetching) void branches.refetch();
+    if (businesses.error && !businesses.isFetching) void businesses.refetch();
+  }} />;
   if (source) {
     if (branches.isPending || businesses.isPending) return <Loading />;
-    if (branches.error || businesses.error) return <ErrorAlert error={branches.error ?? businesses.error} />;
+    // Arka plan sorgusu başarısız olsa da doğrulanmış kapsamın açık taslağını koru.
+    if (scopeAlert && (!editing || !branches.data || !businesses.data)) return scopeAlert;
     if (!businesses.data?.some(b => b.id === source.businessId) ||
         !branches.data?.some(b => b.id === source.branchId && b.businessId === source.businessId && !b.archivedAt)) {
       return <Alert severity="warning">{translate('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}</Alert>;
@@ -376,7 +382,7 @@ export function SubscriptionsTab() {
         </Stack>
       )}
       {editing && <SubscriptionDialog key={source?.branchId} initial={editing === 'new' ? null : editing}
-        openingBranchId={source?.branchId} onClose={() => setEditing(null)} />}
+        openingBranchId={source?.branchId} scopeAlert={scopeAlert} onClose={() => setEditing(null)} />}
       {previewOf && <PreviewDialog title={previewOf.name} id={previewOf.id} onClose={() => setPreviewOf(null)} />}
       {historyOf && <DeliveriesDialog sub={historyOf} onClose={() => setHistoryOf(null)} />}
       <ConfirmDialog
@@ -403,12 +409,15 @@ function toDraft(s: ReportSubscription | null): SubscriptionDraft {
     : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true, attachXlsx: true };
 }
 
-function SubscriptionDialog({ initial, openingBranchId, onClose }: { initial: ReportSubscription | null; openingBranchId?: string; onClose(): void }) {
+function SubscriptionDialog({ initial, openingBranchId, scopeAlert, onClose }: {
+  initial: ReportSubscription | null; openingBranchId?: string; scopeAlert: ReactNode; onClose(): void;
+}) {
   const access = useAccess();
   const catalog = useSubscriptionCatalog();
   const recipients = useRecipientOptions();
   const branches = useBranches();
   const businesses = useBusinesses();
+  const scopeBlocked = !!openingBranchId && (!!scopeAlert || branches.isFetching || businesses.isFetching);
   const [draft, setDraft] = useState<SubscriptionDraft>(() =>
     initial ? toDraft(initial) : { ...toDraft(null), branchId: openingBranchId ?? null });
   const [emailText, setEmailText] = useState(() => draft.emails.join(', '));
@@ -436,6 +445,7 @@ function SubscriptionDialog({ initial, openingBranchId, onClose }: { initial: Re
       <DialogTitle>{initial ? translate('Aboneliği düzenle') : translate('Yeni e-posta aboneliği')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
+          {scopeAlert}
           {initial && (
             <Typography variant="body2" color="text.secondary">
               {translate('Kaydeden kişi aboneliğin sahibi olur; özet onun yetkisindeki şubelerle hesaplanır. Şu anki sahibi: {kisi}.', { kisi: initial.ownerName })}
@@ -491,7 +501,7 @@ function SubscriptionDialog({ initial, openingBranchId, onClose }: { initial: Re
               ))}
             </TextField>
           </Stack>
-          <TextField select label={translate('Şube kapsamı')} value={scopeValue} onChange={(e) => setScope(e.target.value)} helperText={translate('Yalnız satışlarını görebildiğiniz şubeler özetlenir.')}>
+          <TextField select label={translate('Şube kapsamı')} disabled={scopeBlocked} value={scopeValue} onChange={(e) => setScope(e.target.value)} helperText={translate('Yalnız satışlarını görebildiğiniz şubeler özetlenir.')}>
             <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {(businesses.data ?? []).map((bz) => [
               <MenuItem key={`bz:${bz.id}`} value={`bz:${bz.id}`}>
@@ -552,15 +562,15 @@ function SubscriptionDialog({ initial, openingBranchId, onClose }: { initial: Re
           {errors.length > 0 && <Alert severity="info">{errors.join(' ')}</Alert>}
           <ErrorAlert error={save.error} onRetry={() => save.reset()} />
           {sameDraft && <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />}
-          {sameDraft && previewMut.data && <PreviewBody preview={previewMut.data} />}
+          {!scopeBlocked && sameDraft && previewMut.data && <PreviewBody preview={previewMut.data} />}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button startIcon={<VisibilityOutlinedIcon />} disabled={errors.length > 0 || previewMut.isPending || save.isPending} onClick={() => previewMut.mutate(body)}>
+        <Button startIcon={<VisibilityOutlinedIcon />} disabled={scopeBlocked || errors.length > 0 || previewMut.isPending || save.isPending} onClick={() => previewMut.mutate(body)}>
           {previewMut.isPending ? translate('Hazırlanıyor') : translate('Önizle')}
         </Button>
-        <Button variant="contained" disabled={errors.length > 0 || save.isPending || previewMut.isPending} onClick={() => save.mutate(body, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={scopeBlocked || errors.length > 0 || save.isPending || previewMut.isPending} onClick={() => save.mutate(body, { onSuccess: onClose })}>
           {save.isPending ? translate('Kaydediliyor') : translate('Kaydet')}
         </Button>
       </DialogActions>

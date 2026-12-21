@@ -48,7 +48,7 @@ import { useSearchParams } from 'react-router-dom';
 import { can, isOwner } from '../../lib/permissions';
 import { BusinessIntake } from './BusinessIntake';
 import { OpeningGuide } from './OpeningGuide';
-import { TeamIntake } from './TeamIntake';
+import { TeamIntake, teamLeaveWarning, useInvitationCopies } from './TeamIntake';
 import { isTeamRole } from './teamDraft';
 import { useAccess, useSession } from '../../lib/session';
 import { inviteLink } from './PeoplePage';
@@ -163,7 +163,8 @@ function TeamStep({ state, onNext, actions }: StepProps) {
   const [roleId, setRoleId] = useState('');
   const [sent, setSent] = useState<CreatedInvitation[]>([]);
   const [sending, setSending] = useState(false);
-  const [copied, setCopied] = useState('');
+  const [batchDirty, setBatchDirty] = useState(false);
+  const { copied, copyFailed, copy, needsCopy } = useInvitationCopies();
   // Never silently pick the first role: a custom administrator may be first.
   const role = choices.find((r) => roleId ? r.id === roleId : r.templateKey === 'STAFF' && isTeamRole(r))?.id ?? '';
   const invite = useMutation({
@@ -177,7 +178,8 @@ function TeamStep({ state, onNext, actions }: StepProps) {
     onSettled: () => setSending(false),
   });
   const complete = useOnboardingSave((a) => a.post<OnboardingState>('/onboarding/team/complete'));
-  const locked = useStepActivity(sending || invite.isPending || complete.isPending);
+  const dirty = batchDirty || !!email.trim() || sent.some(needsCopy);
+  const locked = useStepActivity(sending || invite.isPending || complete.isPending, dirty);
   useEffect(() => {
     if (!sending) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -213,7 +215,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
         <Alert severity="warning">{t('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}</Alert>
       ) : (
         <Stack spacing={2}>
-          <TeamIntake disabled={locked} onSendingChange={setSending} />
+          <TeamIntake disabled={locked} onSendingChange={setSending} onDirtyChange={setBatchDirty} />
           <Box component="form" onSubmit={submit} noValidate>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField disabled={locked} label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -246,16 +248,22 @@ function TeamStep({ state, onNext, actions }: StepProps) {
                 <Button
                   size="small"
                   startIcon={<ContentCopyIcon />}
-                  onClick={() => void navigator.clipboard?.writeText(inviteLink(inv.token)).then(() => setCopied(inv.id))}
+                  onClick={() => void copy(inv)}
                 >
-                  {copied === inv.id ? t('Kopyalandı') : t('Bağlantı')}
+                  {copied.has(inv.id) ? t('Kopyalandı') : t('Bağlantı')}
                 </Button>
               }
             >
               <ListItemIcon sx={{ minWidth: 32 }}>
                 <CheckCircleIcon color="success" fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={inv.email} secondary={inv.emailed ? t('Davet e-postası gönderildi') : t('Bağlantıyı kendiniz iletin (7 gün geçerli)')} sx={{ pr: 12 }} />
+              <Box sx={{ flex: 1, minWidth: 0, pr: 12, overflowWrap: 'anywhere' }}>
+                <ListItemText primary={inv.email} secondary={inv.emailed ? t('Davet e-postası gönderildi') : t('Bağlantıyı kendiniz iletin (7 gün geçerli)')} />
+                {copyFailed === inv.id && (
+                  <TextField fullWidth label={t('Yeni davet bağlantısı')} value={inviteLink(inv.token)} InputProps={{ readOnly: true }}
+                    onFocus={e => e.target.select()} helperText={t('Kopyalanamadı; metni seçip elle kopyalayın.')} />
+                )}
+              </Box>
             </ListItem>
           ))}
         </List>
@@ -293,7 +301,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
   const skip = useOnboardingSave<OnboardingSavedStep>((api, k) => api.post<OnboardingState>(`/onboarding/steps/${k}/skip`));
   const [activity, setActivity] = useState(idle);
   const locked = activity.busy || skip.isPending;
-  const leave = useLeaveGuard(open && activity.dirty, t('İşletme ayarlarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.'));
+  const leave = useLeaveGuard(open && activity.dirty, step === 'TEAM' ? teamLeaveWarning() : t('İşletme ayarlarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.'));
   const requestClose = () => { if (!locked) leave.guard(onClose); };
   const state = onboarding.data;
   const summary = step === 'GUIDE' || step === 'DONE';
@@ -309,7 +317,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
           <Button disabled={locked} onClick={() => leave.guard(() => skip.mutate(current, { onSuccess: (s) => go(s, current) }))}>
             {t('Bu adımı atla')}
           </Button>
-          <Button variant="contained" type={type} disabled={disabled || locked} onClick={onClick}>
+          <Button variant="contained" type={type} disabled={disabled || locked} onClick={current === 'TEAM' && onClick ? () => leave.guard(onClick) : onClick}>
             {label}
           </Button>
         </Stack>

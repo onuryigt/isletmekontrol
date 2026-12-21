@@ -38,33 +38,30 @@ function inQuietHours(next: Date, quiet: NotificationPreferences['quietHours']) 
 
 export function AiNotificationsTab({ openingBranchId }: { openingBranchId?: string }) {
   const { accountId } = useSession();
-  const prefs = useAccountQuery<NotificationPreferences>('notification-prefs', PREFS_PATH);
-  const category = prefs.data?.categories.find((item) => item.code === BRIEF);
-  const opening = prefs.data?.assistantBriefBranches?.find((b) => b.id === openingBranchId);
-  if (openingBranchId !== undefined) {
-    // Kurulum bağlantısındaki şube kimliği, yalnızca bu hesabın güncel izin listesiyle geçerlidir.
-    if (prefs.isPending || (prefs.isFetching && !prefs.isFetchedAfterMount)) return <Loading />;
-    if (prefs.error) return <ErrorAlert error={prefs.error} onRetry={() => void prefs.refetch()} />;
-    if (!opening || !category || !prefs.data?.assistantBrief) {
-      return <Alert severity="warning">{t('Kurulum şubesi doğrulanamadı. Şube ve özet yetkilerinizi kontrol edin.')}</Alert>;
-    }
-  }
   return (
     <Stack key={JSON.stringify([accountId, openingBranchId])} spacing={2.5}>
       <SectionCard title={t('Günlük şube özeti')} subtitle={t('Dünkü fiş sayısını ve ortalama hesabı görün, net ciroyu geçen haftanın aynı günüyle karşılaştırın. Özet kredi harcamaz.')}>
-        {prefs.isLoading && <Loading />}
-        <ErrorAlert error={prefs.error} onRetry={() => void prefs.refetch()} />
-        {prefs.data && !prefs.error && (
-          prefs.data.assistantBrief && category
-            ? <BriefForm prefs={prefs.data} schedule={prefs.data.assistantBrief} category={category} opening={opening} />
-            : <Alert severity="info">{t('Bu hesapta asistan özeti kullanılamıyor.')}</Alert>
-        )}
+        <DailyBrief openingBranchId={openingBranchId} />
       </SectionCard>
       <SectionCard title={t('Günlük ve haftalık e-posta raporları')}>
         <SubscriptionsTab />
       </SectionCard>
     </Stack>
   );
+}
+
+// Rapor abonelikleri şube kapsamını ayrıca denetler. Asistanın durumu onları etkilemez.
+function DailyBrief({ openingBranchId }: { openingBranchId?: string }) {
+  const prefs = useAccountQuery<NotificationPreferences>('notification-prefs', PREFS_PATH);
+  if (prefs.isPending || (openingBranchId !== undefined && prefs.isFetching && !prefs.isFetchedAfterMount)) return <Loading />;
+  if (prefs.error) return <ErrorAlert error={prefs.error} onRetry={() => void prefs.refetch()} />;
+  const category = prefs.data?.categories.find((item) => item.code === BRIEF);
+  const opening = prefs.data?.assistantBriefBranches?.find((b) => b.id === openingBranchId);
+  if (openingBranchId !== undefined && (!opening || !category || !prefs.data?.assistantBrief)) {
+    return <Alert severity="warning">{t('Kurulum şubesi doğrulanamadı. Şube ve özet yetkilerinizi kontrol edin.')}</Alert>;
+  }
+  if (!prefs.data?.assistantBrief || !category) return <Alert severity="info">{t('Bu hesapta asistan özeti kullanılamıyor.')}</Alert>;
+  return <BriefForm prefs={prefs.data} schedule={prefs.data.assistantBrief} category={category} opening={opening} />;
 }
 
 function BriefForm({ prefs, schedule, category, opening }: {
@@ -82,7 +79,7 @@ function BriefForm({ prefs, schedule, category, opening }: {
   const [confirmation, setConfirmation] = useState<{ from: string; to: string } | null>(null);
   const branches = prefs.assistantBriefBranches ?? [];
   // Yetkisi kalkan bir şubenin yerine sessizce başka bir şube seçmeyin.
-  const branchId = edits.branchId ?? schedule.branchId ?? (branches.length === 1 ? branches[0].id : null);
+  const branchId = edits.branchId ?? schedule.branchId ?? opening?.id ?? (branches.length === 1 ? branches[0].id : null);
   const branch = branches.find((b) => b.id === branchId);
   const cutoff = branch?.cutoffHour ?? 0;
   const requestedHour = edits.sendHour ?? schedule.sendHour;
@@ -279,7 +276,7 @@ function BriefForm({ prefs, schedule, category, opening }: {
             kayitli: branchLabel(savedBranch), hedef: branchLabel(branch),
           })}
           confirmLabel={t('Şubeyi değiştir')}
-          onClose={() => { setConfirmation(null); setEdits({}); }}
+          onClose={() => { setConfirmation(null); setEdits((prev) => ({ ...prev, branchId: savedBranch.id })); }}
           onConfirm={enable}
         />
       )}

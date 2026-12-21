@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { CreatedInvitation, Role } from '../../api/types';
-import { errorText } from '../../components/common';
+import { ConfirmDialog, errorText } from '../../components/common';
 import { t } from '../../i18n';
 import { can } from '../../lib/permissions';
 import { useInvitations, useMembers, useOnboarding, useRoles } from '../../lib/queries';
@@ -12,7 +12,29 @@ import { useAccess, useSession } from '../../lib/session';
 import { inviteLink } from './PeopleDialogs';
 import { address, draftProblem, isTeamRole, parseTeam, TEAM_LIMIT, type TeamDraft } from './teamDraft';
 
-type IntakeProps = { disabled?: boolean; onSendingChange?(sending: boolean): void };
+type IntakeProps = { disabled?: boolean; onSendingChange?(sending: boolean): void; onDirtyChange?(dirty: boolean): void };
+
+export function teamLeaveWarning() {
+  return t('Ekip adımında gönderilmemiş davetler veya kopyalanmamış bağlantılar var. Ayrılırsanız bunlar kaybolur. Oluşturulan davetler geçerli kalır.');
+}
+
+// Tekli ve toplu davette her bağlantının kopyalanma sonucunu ayrı tut.
+// Üst bileşene taslak metin veya bağlantı yerine yalnızca uyarı bilgisi gider.
+export function useInvitationCopies() {
+  const [copied, setCopied] = useState<Set<string>>(() => new Set());
+  const [copyFailed, setCopyFailed] = useState('');
+  async function copy(inv: CreatedInvitation) {
+    try {
+      await navigator.clipboard.writeText(inviteLink(inv.token));
+      setCopied(ids => new Set(ids).add(inv.id));
+      setCopyFailed('');
+    } catch {
+      setCopyFailed(inv.id);
+    }
+  }
+  const needsCopy = (inv: CreatedInvitation) => !inv.emailed && !copied.has(inv.id);
+  return { copied, copyFailed, copy, needsCopy };
+}
 
 export function TeamIntake(props: IntakeProps) {
   const { accountId, user, view } = useSession();
@@ -32,7 +54,7 @@ interface Entry extends TeamDraft {
   error?: string;
 }
 
-function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & { branch: { id: string; name: string }; roles: Role[] }) {
+function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }: IntakeProps & { branch: { id: string; name: string }; roles: Role[] }) {
   const { api, accountId, user } = useSession();
   const qc = useQueryClient();
   const [text, setText] = useState('');
@@ -41,8 +63,8 @@ function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & 
   const [approved, setApproved] = useState('');
   const [sending, setSending] = useState(false);
   const locked = sending || disabled;
-  const [copied, setCopied] = useState('');
-  const [copyFailed, setCopyFailed] = useState('');
+  const { copied, copyFailed, copy, needsCopy } = useInvitationCopies();
+  const [resetting, setResetting] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(false);
   // Çıkışta, hesap değişiminde ve sihirbaz kapanınca kalan istekleri başlatma.
@@ -54,6 +76,11 @@ function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & 
     };
   }, [onSendingChange]);
   const pending = rows.filter((r) => !r.invitation);
+  const dirty = rows.length ? rows.some(row => !row.invitation || needsCopy(row.invitation)) : !!text.trim();
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const invitations = useInvitations(pending.length > 0);
   const members = useMembers(pending.length > 0);
   const taken = new Set([
@@ -117,19 +144,18 @@ function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & 
     }
   }
 
-  async function copy(inv: CreatedInvitation) {
-    try {
-      await navigator.clipboard.writeText(inviteLink(inv.token));
-      setCopied(inv.id);
-      setCopyFailed('');
-    } catch {
-      setCopyFailed(inv.id);
-    }
+  function resetList() {
+    setResetting(false);
+    if (hasResults) setText('');
+    setRows([]);
+    setApproved('');
   }
 
   return (
     <Stack spacing={1.5} sx={{ my: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
       <Typography variant="subtitle1">{t('Ekibinizi anlatın')}</Typography>
+      <ConfirmDialog open={resetting} title={t('Kaydedilmemiş değişiklikler')} text={teamLeaveWarning()}
+        confirmLabel={t('Değişiklikleri at')} danger busy={locked} onClose={() => setResetting(false)} onConfirm={resetList} />
       {roles.length === 0 ? <Alert severity="info">{t('Toplu davet için uygun personel rolü bulunamadı.')}</Alert>
         : !rows.length ? (
           <>
@@ -163,7 +189,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & 
                       <Alert severity={inv.emailed ? 'success' : 'info'}>
                         {inv.emailed ? t('Davet e-posta gönderimi için hazırlandı.') : t('Bağlantıyı kendiniz iletin (7 gün geçerli)')}
                       </Alert>
-                      <Button onClick={() => void copy(inv)}>{copied === inv.id ? t('Kopyalandı') : t('Bağlantıyı kopyala')}</Button>
+                      <Button onClick={() => void copy(inv)}>{copied.has(inv.id) ? t('Kopyalandı') : t('Bağlantıyı kopyala')}</Button>
                       {copyFailed === inv.id && (
                         <TextField label={t('Yeni davet bağlantısı')} value={inviteLink(inv.token)} InputProps={{ readOnly: true }}
                           onFocus={(e) => e.target.select()} helperText={t('Kopyalanamadı; metni seçip elle kopyalayın.')} />
@@ -206,7 +232,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange }: IntakeProps & 
               </>
             )}
             {(!hasResults || pending.length === 0) && (
-              <Button disabled={locked} onClick={() => { if (hasResults) setText(''); setRows([]); setApproved(''); }}>
+              <Button disabled={locked} onClick={() => dirty ? setResetting(true) : resetList()}>
                 {hasResults ? t('Yeni liste') : t('Düzenle')}
               </Button>
             )}

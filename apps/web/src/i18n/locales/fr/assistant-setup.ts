@@ -1,4 +1,5 @@
 const dict: Record<string, string> = {
+  "Ekip adımında gönderilmemiş davetler veya kopyalanmamış bağlantılar var. Ayrılırsanız bunlar kaybolur. Oluşturulan davetler geçerli kalır.": "Il reste des invitations à envoyer ou des liens à copier dans l’étape Équipe. Vous les perdrez en quittant cette étape. Les invitations déjà créées resteront valables.",
   "En çok ciro hangi kategoride?": "Quelle catégorie génère le plus de chiffre d’affaires ?",
   "En yoğun saat hangisi?": "À quelle heure y a-t-il eu le plus de tickets ?",
   "Nakit ve kartla ne kadar tahsil edildi?": "Combien a été encaissé en espèces et par carte ?",
