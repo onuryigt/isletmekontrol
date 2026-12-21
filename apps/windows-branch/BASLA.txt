@@ -1,27 +1,22 @@
 İŞLETME KONTROL • KASA • WINDOWS x64
 
-Bu paket test sunucusuna bağlanır. Sunucu, hesap veya örnek kasa içermez.
-Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
+1. İlk açılış
+   Windows 10 veya 11 x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Runtime gerekir.
+   Kurulum dosyasını normal Windows kullanıcınızla açın. Daha önce sunucu seçilmemişse
+   kasa otomatik olarak https://kasa.justgida.com adresini kullanır. Üstteki adresi
+   kontrol edin. Canlı sistemde gerçek kayıt oluşur. Prova için ayrı demo şubesi kullanın.
+   Paketin Windows yayıncı sertifikası yoktur. Kaynağı ve SHA-256 değerini kontrol edin.
+   Windows güvenlik ayarlarını kapatmayın.
 
-1. Sunucuyu doğrulayın
-   Dağıtımı yapan kişiden yalnızca izole test ortamının HTTPS adresini alın.
-   /satis ve /api aynı adreste, sertifika geçerli ve deneme şubesi hazır olmalı.
-   Statik demo, portal veya GoPOS adresi kullanmayın. Adresin biçimi denetlenir.
-   Sunucunun test ortamı olduğunu kurulum sorumlusu doğrulamalıdır.
-
-2. Windows yöneticisi bir kez kurar
-   Windows x64, .NET Framework 4.8 ve güncel Microsoft Edge WebView2 Runtime gerekir.
-   Bu test paketi imzasızdır. Kaynağı ve ZIP özetini doğrulamadan çalıştırmayın.
-   Paketi yönetici olarak Program Files altında yalnız yöneticilerin yazabildiği
-   bir klasöre tamamen çıkarın. DLL dosyalarını EXE ile aynı klasörde tutun.
-   KasaSube.exe üzerine sağ tıklayın ve Yönetici olarak çalıştır seçeneğini kullanın.
-   https:// ile başlayan alan adını girin. Gerekirse sonuna :port ekleyin.
-   /satis, şifre, kullanıcı adı veya kod eklemeyin. Adresi kontrol edip kaydedin.
-   Yönetici modu yalnız ayarları açar. Tüm kullanıcılar aynı adresi kullanır.
+2. Var olan kurulum
+   Yönetici tarafından kaydedilmiş sunucu adresleri korunur. Sunucuya ve Windows
+   kullanıcısına göre eşleşme ve çevrimdışı satış verileri ayrı saklanır. Önceki
+   kasanın eşitlemesi bitmeden adres değiştirmeyin. Test adresi https://test.theroofoffice.com.
+   Test kodu canlı sistemde kullanılamaz.
 
 3. Kasa kullanıcısı eşler
-   KasaSube.exe dosyasını normal kullanıcı olarak açın. Üstte test adresini doğrulayın.
-   Yönetim cihazında aynı test ortamına girin. Panel › Satış ekranı › Terminaller
+   KasaSube.exe dosyasını normal kullanıcı olarak açın. Üstte sunucuyu doğrulayın.
+   Yönetim cihazında aynı sunucudaki işletme panelini açın. Panel › Satış ekranı › Terminaller
    bölümünden doğru şube için terminal oluşturup sekiz karakterli eşleme kodunu
    kasaya 15 dakika içinde girin. Alternatif olarak kasada Cihaz kodu göster'e basın.
    Altı haneli kodu 5 dakika içinde panelde Terminal ekle › Cihaz kodu alanına yazın.
@@ -30,6 +25,10 @@ Canlı satış, gerçek ödeme ya da gerçek müşteri verileri kullanmayın.
    Sonraki açılışlarda aynı Windows kullanıcısını kullanın.
 
 4. Kesinti ve güncelleme
+   Arayüz açılışta sunucudan gelir. Kurulu canlı uygulama yeni imzalı Windows
+   paketlerini açılışta ve dört saatte bir kontrol eder. Hazır güncelleme, ödemeler ve
+   eşitleme bittikten sonra siz Kapat ile onay verince kurulur. Taşınabilir ZIP
+   ve özel sunucu kurulumları Windows paket güncellemesi almaz.
    İlk açılış ve eşleme internet gerektirir. Sonrasında çevrimdışı kullanım yalnız
    web uygulamasının önbelleği, yetkileri ve desteklediği işlemlerle sınırlıdır.
    Ağ kesilirse açık ekranı koruyun. Bağlantı gelince eşitlemeyi kontrol edin.

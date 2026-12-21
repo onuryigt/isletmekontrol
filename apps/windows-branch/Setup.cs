@@ -18,7 +18,7 @@ internal static class Setup
     public static Policy Read()
     {
         using (var key = Registry.LocalMachine.OpenSubKey(Policy.Key))
-            return Policy.Parse(key?.GetValue("Origin", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
+            return Policy.Configured(key?.GetValue("Origin", null, RegistryValueOptions.DoNotExpandEnvironmentNames));
     }
 
     /// <summary>Local hub port: `HubPort` (REG_DWORD, administrators only) or 47820.</summary>
@@ -108,9 +108,9 @@ internal static class Setup
             FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
             BackColor = Color.FromArgb(243,246,245), ForeColor = Color.FromArgb(18,35,31),
             MaximizeBox = false, Font = new Font("Segoe UI", 11), AutoScaleMode = AutoScaleMode.Dpi }) {
-            var field = new TextBox { Left = 24, Top = 100, Width = 572, MaxLength = 270, Text = Read()?.Origin ?? "https://" };
+            var field = new TextBox { Left = 24, Top = 100, Width = 572, MaxLength = 270, Text = Read()?.Origin ?? Policy.Live };
             var confirm = new CheckBox { Left = 24, Top = 144, Width = 572, Height = 72,
-                Text = "Bu adresin ayrı bir test sunucusu olduğunu doğruladım. Adres değişirse eski eşleşme ve bekleyen kayıtlar bu bilgisayarda ayrı kalacak." };
+                Text = "Sunucuyu ve bekleyen işlemlerin eşitlendiğini doğruladım. Adres değişirse eski eşleşme ve bekleyen kayıtlar bu bilgisayarda ayrı kalacak." };
             var save = new Button { Left = 374, Top = 232, Height = 54, Width = 222, Text = "Adresi kaydet", Enabled = false,
                 FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(223,230,227) };
             save.FlatAppearance.BorderSize = 0;
@@ -122,10 +122,10 @@ internal static class Setup
             save.Click += (_, e) => {
                 var policy = Policy.Parse(field.Text.Trim());
                 if (policy == null) {
-                    MessageBox.Show(form, "Yalnız https:// ile başlayan tam alan adını girin. Yol, kullanıcı bilgisi, IP veya demo adresi kullanmayın.");
+                    MessageBox.Show(form, "Yalnız https:// ile başlayan tam alan adını girin. Yol, kullanıcı bilgisi veya IP eklemeyin.");
                     return;
                 }
-                if (MessageBox.Show(form, "Tüm Windows kullanıcıları için kaydedilsin mi?\n" + policy.Origin,
+                if (MessageBox.Show(form, "Tüm Windows kullanıcıları için kaydedilsin mi?\n" + policy.Caption,
                     form.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 try {
                     using (var key = Registry.LocalMachine.CreateSubKey(Policy.Key))
@@ -141,7 +141,7 @@ internal static class Setup
             };
             form.Controls.AddRange(new Control[] {
                 new Label { Left = 24, Top = 16, Width = 572, Height = 78,
-                    Text = "Test ortamının HTTPS adresini girin. Satış ekranı /satis ve API /api aynı adreste olmalı. Şifre ya da eşleme kodu girmeyin." },
+                    Text = "Canlı kasa için " + Policy.Live + " kullanılır. Test için " + Policy.Test + " seçin. Bu ayar tüm Windows kullanıcılarını etkiler." },
                 field, confirm, save
             });
             form.ShowDialog();

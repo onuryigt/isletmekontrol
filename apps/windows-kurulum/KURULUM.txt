@@ -1,7 +1,9 @@
 İŞLETME KONTROL • KASA KURULUM PAKETİ • WINDOWS 10/11 x64
 
 Bu paket her işletmede aynı biçimde kurulur. İşletmeye özel hiçbir ayar içermez;
-sunucu adresi ve eşleme kodu kurulum sırasında girilir.
+yeni kurulumda kasa.justgida.com açılır ve yalnızca eşleme kodu gerekir.
+Canlı ortamda gerçek kayıt oluşur. Prova için demo şubesi kullanın.
+Bu taşınabilir ZIP sürümü otomatik Windows yükseltmesi almaz.
 
 Klasörler
   KasaSube\      Kasa: satış ekranı ve yazıcılar tek uygulamada. Ayrıntı: KasaSube\BASLA.txt
@@ -10,14 +12,14 @@ Klasörler
 Gerekenler
   - Windows 10 ya da 11, 64 bit; .NET Framework 4.8; Microsoft Edge WebView2 Runtime.
     Başka program kurmak gerekmez.
-  - Sunucunun https:// adresi ve panelde yönetici girişi olan ikinci bir cihaz.
+  - Aynı sunucudaki işletme paneline yönetici olarak giriş yapılan ikinci bir cihaz.
   - Uygulamalar imzasızdır. Paketi yalnız güvendiğiniz kaynaktan alın; Windows güvenlik
     ayarlarını kapatmayın.
 
 Sıra
   1. Paketi yönetici olarak C:\Program Files\IsletmeKontrol altına tamamen çıkarın.
-  2. KasaSube\KasaSube.exe dosyasını sağ tıklayıp "Yönetici olarak çalıştır" ile açın,
-     sunucu adresini kaydedin. Sonra normal açıp panelden alınan kodla kasayı eşleyin.
+  2. KasaSube\KasaSube.exe dosyasını normal açıp panelden alınan kodla kasayı eşleyin.
+     Eski sunucu ayarı korunur. Önce pencerenin üstündeki adresi kontrol edin.
   3. Yazıcılar:
      - Ağ yazıcısı: yazıcının IP adresini öğrenin. Kasada üstteki "Yazıcılar" düğmesine,
        sonra "Ağda yazıcı ara"ya basın; bulunan adres listede görünür.

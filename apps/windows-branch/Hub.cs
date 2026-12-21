@@ -928,7 +928,7 @@ internal sealed class HubServer : IDisposable
             var timedOut = false;
             var watch = Stopwatch.StartNew();
             using (var deadline = new CancellationTokenSource()) {
-                using (deadline.Token.Register(() => { timedOut = true; Close(client); })) {
+                using (deadline.Token.Register(() => { timedOut = true; Bump("timeout"); Close(client); })) {
                     // The head has a short limit of its own: a head trickled in byte by byte is cut off.
                     deadline.CancelAfter(Math.Min(HeadTimeoutMs, ReadTimeoutMs));
                     try {
@@ -939,12 +939,12 @@ internal sealed class HubServer : IDisposable
                     } catch (HubWireException e) {
                         reply = Error(e.Status, e.Code, e.Message, null);
                     } catch (Exception) when (timedOut) {
-                        Bump("timeout");
+                        // Counted in the cancellation handler. Some runtimes return EOF instead.
                         return;
                     }
                 }
             }
-            if (request == null && reply == null) return;
+            if (timedOut || (request == null && reply == null)) return;
             if (reply == null) {
                 request.Verified = verified;
                 reply = await Handle(request).ConfigureAwait(false);

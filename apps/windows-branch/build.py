@@ -1,4 +1,4 @@
-"""Build a Windows x64 test launcher without embedding any host or web application."""
+"""Build a Windows x64 live launcher with a hosted web application."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -39,7 +39,7 @@ def build(work, cache, output, keep_tests=None):
     icon = work / 'kasa.ico'
     icon.write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 192, 192, 0, 0, 1, 32, len(png), 22) + png)
     csc = ['dotnet', compiler / 'csc.dll', '-nologo', '-noconfig', '-nostdlib', '-deterministic',
-           '-optimize+', '-warnaserror+', HERE / 'Policy.cs']
+           '-optimize+', '-warnaserror+', HERE / 'Policy.cs', HERE / 'Release.cs', HERE / 'UpdateKey.cs']
     csc += [f'-r:{refs / name}.dll' for name in ['mscorlib', 'System', 'System.Core', 'System.Net.Http']]
     exe = stage / 'KasaSube.exe'
     run(*csc, '-target:winexe', '-platform:x64', '-out:' + str(exe), '-win32icon:' + str(icon),
@@ -47,7 +47,7 @@ def build(work, cache, output, keep_tests=None):
         f'-r:{refs}/System.Drawing.dll', f'-r:{refs}/System.Windows.Forms.dll',
         *['-r:' + str(p) for p in sorted(stage.glob('Microsoft.*.dll'))])
     tests = work / 'tests.dll'
-    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'BridgeTests.cs', HERE / 'FiscalTests.cs', HERE / 'FiscalFake.cs', HERE / 'Raster.cs', *BRIDGE, f'-r:{refs}/System.Drawing.dll')
+    run(*csc, '-target:exe', '-out:' + str(tests), HERE / 'PolicyTests.cs', HERE / 'ReleaseTests.cs', HERE / 'BridgeTests.cs', HERE / 'FiscalTests.cs', HERE / 'FiscalFake.cs', HERE / 'Raster.cs', *BRIDGE, f'-r:{refs}/System.Drawing.dll')
     shutil.copy(compiler / 'csc.runtimeconfig.json', work / 'tests.runtimeconfig.json')
     run('dotnet', tests)
     hub_tests = work / 'hubtests.dll'

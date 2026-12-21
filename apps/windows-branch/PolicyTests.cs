@@ -14,6 +14,17 @@ static class Tests
     {
         if (args.Length == 3 && args[0] == "--kuyruk") { BridgeTests.Queue(args[1], args[2]); return; }
         if (args.Length == 2 && args[0] == "--resim") { BridgeTests.Drawn(args[1]); return; }
+        if (args.Length == 3 && args[0] == "--release") { ReleaseTests.VerifyPackage(args[1], args[2]); return; }
+        ReleaseTests.Run();
+        var fresh = Policy.Configured(null);
+        Check(fresh.Origin == "https://kasa.justgida.com" && fresh.IsLive && fresh.Caption.StartsWith("Canlı"));
+        Check(fresh.Screen(fresh.Origin + "/satis"));
+        Check(!fresh.Screen(Policy.Test + "/satis") && !fresh.Request(Policy.Test + "/api/pos/terminal", "GET"));
+        Check(Policy.Configured(Policy.Test).Caption.StartsWith("Test") && !Policy.Configured(Policy.Test).IsLive);
+        Check(Policy.Configured(Policy.Test).Profile != fresh.Profile);
+        Check(Policy.Configured("https://KASA.justgida.com/").Profile == fresh.Profile);
+        Check(Policy.Configured("") == null && Policy.Configured(0) == null && Policy.Configured("http://broken") == null);
+        Check(Policy.Configured("https://third.example").Origin == "https://third.example");
         const string root = "https://branch.test";
         var site = Policy.Parse(root);
         Check(site.Origin == root);

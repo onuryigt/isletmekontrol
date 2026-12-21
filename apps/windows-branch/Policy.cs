@@ -7,7 +7,18 @@ using System.Text.RegularExpressions;
 internal sealed class Policy
 {
     public const string Key = @"SOFTWARE\IsletmeKontrol\Kasa";
+    public const string Live = "https://kasa.justgida.com";
+    public const string Test = "https://test.theroofoffice.com";
     public readonly string Origin;
+    public bool IsLive { get { return Origin == Live; } }
+    public string Caption { get { return (IsLive ? "Canlı" : Origin == Test ? "Test" : "Özel") + "  ·  " + Origin; } }
+
+    // Only a missing setting selects production. A corrupt or invalid setting must fail closed.
+    public static Policy Configured(object saved)
+    {
+        return Parse(saved == null ? Live : saved as string);
+    }
+
     public readonly string Profile;
     private Policy(string origin)
     {

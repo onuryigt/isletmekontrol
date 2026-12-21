@@ -13,14 +13,14 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("İşletme Kontrol · Kasa")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion(Release.Current)]
 
 internal sealed class Kasa : Form
 {
     private readonly WebView2 view = new WebView2();
     private readonly Label message = new Label {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        Text = "Test kasası açılıyor…", ForeColor = Color.White, Font = new Font("Segoe UI", 14)
+        Text = "Kasa açılıyor…", ForeColor = Color.White, Font = new Font("Segoe UI", 14)
     };
 
     private readonly Button expand = ActionButton("Tam ekran", 142);
@@ -32,13 +32,13 @@ internal sealed class Kasa : Form
     {
         var b = new Button {
             Dock = DockStyle.Right, Width = width, Text = text, AccessibleName = text,
-            BackColor = Color.FromArgb(17,19,20), ForeColor = Color.FromArgb(0,245,184),
+            BackColor = Color.FromArgb(28,29,39), ForeColor = Color.FromArgb(255,120,36),
             Font = new Font("Segoe UI", 11, FontStyle.Bold), FlatStyle = FlatStyle.Flat,
             UseVisualStyleBackColor = false, Cursor = Cursors.Hand
         };
         b.FlatAppearance.BorderSize = 0;
         b.FlatAppearance.MouseOverBackColor = Color.FromArgb(37,44,48);
-        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(23,58,50);
+        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(60,41,31);
         return b;
     }
 
@@ -66,6 +66,27 @@ internal sealed class Kasa : Form
     }
 
     private readonly Policy site;
+    private readonly CancellationTokenSource releaseStop = new CancellationTokenSource();
+    private Release pendingRelease;
+    private bool cleanExit;
+
+    private async Task CheckReleases()
+    {
+        var token = releaseStop.Token;
+        while (!token.IsCancellationRequested) {
+            try {
+                pendingRelease = await Release.Check(token);
+                if (pendingRelease != null) {
+                    Log("Windows sürümü " + pendingRelease.Number + " doğrulandı. Normal kapanışta kurulacak.");
+                    return;
+                }
+            } catch (Exception e) {
+                if (!token.IsCancellationRequested) Log("Windows güncellemesi denetlenemedi: " + e.GetType().Name);
+            }
+            try { await Task.Delay(TimeSpan.FromHours(4), token); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
     private readonly Button retry = ActionButton("Yenile", 120);
     private readonly Button printers = ActionButton("Yazıcılar", 132);
     private readonly System.Windows.Forms.Timer keyTimer = new System.Windows.Forms.Timer { Interval = 5000 };
@@ -342,7 +363,7 @@ internal sealed class Kasa : Form
         var close = ActionButton("Kapat", 86);
         close.ForeColor = Color.White;
         controls.Controls.Add(new Label {
-            Text = "Test  ·  " + site.Origin, Font = new Font("Segoe UI", 11, FontStyle.Bold),
+            Text = site.Caption, Font = new Font("Segoe UI", 11, FontStyle.Bold),
             Padding = new Padding(12, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft,
             Dock = DockStyle.Fill, ForeColor = Color.White, AutoEllipsis = true
         });
@@ -371,6 +392,7 @@ internal sealed class Kasa : Form
         minimize.Click += (_, e) => WindowState = FormWindowState.Minimized;
         close.Click += (_, e) => Close();
         FormClosed += (_, e) => {
+            releaseStop.Cancel();
             keyTimer.Stop();
             localTimer.Stop();
             hub.PageUp(false);
@@ -383,9 +405,12 @@ internal sealed class Kasa : Form
         KeyDown += (_, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ToggleSize(); } };
         view.KeyDown += (_, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ToggleSize(); } };
         FormClosing += (_, e) => {
-            if (ready && e.CloseReason == CloseReason.UserClosing)
-                e.Cancel = MessageBox.Show(this, "Ödeme ve eşitleme tamamlandıysa kasayı kapatabilirsiniz. Kapatılsın mı?",
+            if (ready && e.CloseReason == CloseReason.UserClosing) {
+                var update = pendingRelease == null ? "" : " Kapanışta " + pendingRelease.Number + " sürümü kurulacak.";
+                e.Cancel = MessageBox.Show(this, "Ödeme ve eşitleme tamamlandıysa kasayı kapatabilirsiniz." + update + " Kapatılsın mı?",
                     Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
+                cleanExit = !e.Cancel;
+            }
         };
         var content = new Panel { Dock = DockStyle.Fill };
         content.Controls.Add(view);
@@ -394,6 +419,8 @@ internal sealed class Kasa : Form
         Controls.Add(content);
         Controls.Add(controls);
         Shown += Start;
+        if (site.IsLive && Release.Installed(Application.ExecutablePath))
+            Shown += async (_, e) => await CheckReleases();
     }
 
     /// <summary>A second start of the till brings this window to the front.</summary>
@@ -485,7 +512,7 @@ internal sealed class Kasa : Form
                 hub.PageUp(ready);
                 if (ready) { keyTimer.Start(); localTimer.Start(); ReadKey(null, EventArgs.Empty); }
                 if (!ready) {
-                    message.Text = "Test kasası açılamadı. Ağı, sertifikayı ve sunucuyu kontrol edin.\nBağlantı geri gelince Tekrar dene’ye dokunun.";
+                    message.Text = "Kasa açılamadı. Ağı, sertifikayı ve sunucuyu kontrol edin.\nBağlantı geri gelince Tekrar dene’ye dokunun.";
                     message.BringToFront();
                 }
             };
@@ -543,7 +570,7 @@ internal sealed class Kasa : Form
             }
             var site = Setup.Read();
             if (site == null) {
-                MessageBox.Show("Test adresi tanımlı değil veya geçersiz. KasaSube.exe dosyasına sağ tıklayıp Yönetici olarak çalıştır seçeneğiyle test adresini kaydedin.");
+                MessageBox.Show("Kayıtlı sunucu adresi geçersiz. Yöneticinizle kontrol edin.");
                 return;
             }
             bool created;
@@ -558,6 +585,10 @@ internal sealed class Kasa : Form
                 var till = new Kasa(site);
                 till.Listen(signal);
                 Application.Run(till);
+                if (till.cleanExit && till.pendingRelease != null) {
+                    try { till.pendingRelease.Apply(); }
+                    catch (Exception e) { till.Log("Windows güncellemesi uygulanamadı: " + e.GetType().Name); }
+                }
             }
         } catch (Exception) {
             MessageBox.Show("Başlatılamadı. Kurulum dosyalarını, WebView2 Runtime sürümünü ve Windows izinlerini kontrol edin.");
