@@ -21,8 +21,13 @@ import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { usePosMenu } from '../../../lib/posPanel';
 import {
+  type DailyMethodColumn,
   isPaged,
+  LINE_FLAG_FILTERS,
+  LINE_STATE_TEXT,
   MATCH_TEXT,
+  MISMATCH_TOLERANCES,
+  paymentsDrillSearch,
   PAYMENT_STATUS_TEXT,
   parseReportFilters,
   payKindText,
@@ -102,6 +107,58 @@ const consentLabels: Record<string, string> = { yes:'Evet', no:'Hayır', unknown
 const activityStatus: Record<string, string> = { SUCCESS: 'İşlendi', VOIDED: 'Geri alındı', PENDING: 'Beklemede', FAILED: 'Reddedildi' };
 
 const COLUMNS: Record<ReportTab, Col[]> = {
+  // Günlük hesap: sütunlar dönemin ödeme yöntemlerine göre kurulur (DailyMethodsTable).
+  'daily-methods': [],
+  'sold-lines': [
+    { key: 'at', label: 'Eklenme', cell: (r) => when(r.createdAt) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => sub(<TicketLink r={r} />, str(r.tableName)) },
+    {
+      key: 'item',
+      label: 'Ürün',
+      cell: (r) => sub(str(r.name) ?? '–', [str(r.categoryName), Array.isArray(r.options) && r.options.length ? `Seçenekler: ${(r.options as string[]).join(', ')}` : null].filter(Boolean).join(' · ') || null),
+    },
+    { key: 'qty', label: 'Adet', align: 'right', cell: (r) => (num(r.quantity) ?? 0).toLocaleString('tr-TR') },
+    { key: 'unit', label: 'Birim fiyat', align: 'right', cell: (r) => money(r.unitPrice) },
+    { key: 'amount', label: 'Tutar', align: 'right', cell: (r) => money(r.amount) },
+    { key: 'discount', label: 'İndirim', align: 'right', cell: (r) => (num(r.discount) ? money(r.discount) : '–') },
+    { key: 'net', label: 'Net', align: 'right', cell: (r) => money(r.net) },
+    {
+      key: 'state',
+      label: 'Durum',
+      cell: (r) => {
+        const st = LINE_STATE_TEXT[String(r.state)] ?? { label: String(r.stateLabel ?? r.state ?? '–'), status: 'info' as const };
+        return sub(<StatusBadge status={st.status} label={st.label} />, str(r.reason));
+      },
+    },
+    { key: 'note', label: 'Not', cell: (r) => str(r.note) ?? '–' },
+    { key: 'by', label: 'Ekleyen', cell: (r) => str(r.addedByName) ?? '–' },
+    { key: 'removed', label: 'Silen', cell: (r) => sub(str(r.removedByName) ?? '–', str(r.removedAt) ? when(r.removedAt) : null) },
+  ],
+  'mismatch-count': [
+    { key: 'day', label: 'İş günü', cell: (r) => sub(day(r.businessDate), str(r.branchName)) },
+    { key: 'ticket', label: 'Fiş', cell: (r) => sub(<TicketLink r={r} />, str(r.tableName)) },
+    { key: 'closed', label: 'Kapanış', cell: (r) => sub(when(r.closedAt), str(r.closedByName)) },
+    { key: 'total', label: 'Toplam', align: 'right', cell: (r) => sub(money(r.total), num(r.discount) ? `İndirim ${fmtMoney(num(r.discount)!)}` : null) },
+    { key: 'paid', label: 'Ödenen', align: 'right', cell: (r) => money(r.paid) },
+    { key: 'diff', label: 'Fark', align: 'right', cell: (r) => sub(money(r.diff), null) },
+    { key: 'side', label: 'Tür', cell: (r) => <StatusBadge status={r.side === 'OVER' ? 'behind' : 'critical'} label={str(r.sideLabel) ?? '–'} /> },
+    {
+      key: 'payments',
+      label: 'Ödemeler',
+      cell: (r) =>
+        Array.isArray(r.payments) && r.payments.length ? (
+          <Box component="ul" sx={{ m: 0, pl: 2 }}>
+            {(r.payments as { name: string; amount: number; statusLabel: string; status: string }[]).map((p, i) => (
+              <Box component="li" key={i} sx={p.status === 'VOIDED' || p.status === 'FAILED' ? { color: 'text.secondary', textDecoration: 'line-through' } : undefined}>
+                {p.name} {fmtMoney(p.amount)} · {p.statusLabel}
+              </Box>
+            ))}
+          </Box>
+        ) : (
+          'Ödeme yok'
+        ),
+    },
+  ],
   payments: [
     { key: 'at', label: 'Zaman', cell: (r) => (r.offline ? <>{when(pick(r, 'createdAt', 'at'))}<Box><OfflineMark r={r} /></Box></> : when(pick(r, 'createdAt', 'at'))) },
     { key: 'ticket', label: 'Fiş', cell: (r) => <TicketLink r={r} /> },
@@ -272,6 +329,9 @@ const EMPTY_TEXT: Record<ReportTab, string> = {
   'staff-consumption': 'Bu aralıkta personel tüketimi yok.',
   'loyalty-products': 'Bu aralıkta sadakat indirimi alan ürün yok.',
   accounts: 'Cari hesabı açık müşteri yok.',
+  'daily-methods': 'Bu aralıkta kapanmış adisyon yok. Açık adisyonlar kapanınca iş gününe yazılır.',
+  'sold-lines': 'Bu aralıkta süzgeçlere uyan kalem yok.',
+  'mismatch-count': 'Bu aralıkta tutarı hatalı adisyon yok: kapanan her adisyonda başarılı ödemeler toplamı tutuyor.',
 };
 
 interface ReportBranch {
@@ -321,9 +381,10 @@ export function PosPaymentReportsPage() {
 
   const rows = reportRows(report.data);
   const count = report.data?.count ?? report.data?.total ?? rows.length;
-  const pages = Math.max(1, Math.ceil(count / REPORT_PAGE_SIZE));
+  // Günlük hesap bütün günleri tek tabloda gösterir (en çok 366 satır).
+  const pages = f.tab === 'daily-methods' ? 1 : Math.max(1, Math.ceil(count / REPORT_PAGE_SIZE));
   const offset = (Math.min(f.page, pages) - 1) * REPORT_PAGE_SIZE;
-  const visibleRows = isPaged(f.tab) ? rows : rows.slice(offset, offset + REPORT_PAGE_SIZE);
+  const visibleRows = isPaged(f.tab) || f.tab === 'daily-methods' ? rows : rows.slice(offset, offset + REPORT_PAGE_SIZE);
   const cols = COLUMNS[f.tab];
   const label = REPORT_TABS.find((t) => t.value === f.tab)!.label;
   // POS-10b: "sonra eşle" kart ödemesi varsa satırda "Eşle".
@@ -331,12 +392,12 @@ export function PosPaymentReportsPage() {
 
   return (
     <>
-      <PageHeader title="Ödeme raporları" subtitle="Satış ekranı ödemeleri: durum, bahşiş, iade, ödenmez, bekleyen kart ödemeleri, çevrimdışı kasa farkları, puanla satışlar, personel tüketimi, sadakat indirimi ve cari bakiyeler." />
+      <PageHeader title="Ödeme raporları" subtitle="Satış ekranı ödemeleri ve adisyon denetimi: günlük hesap, satılan ürünler, tutar hatalı adisyonlar, durum, bahşiş, iade, ödenmez, bekleyen kart ödemeleri, çevrimdışı kasa farkları, puanla satışlar, personel tüketimi, sadakat indirimi ve cari bakiyeler." />
       {businesses.length === 0 ? (
         <Alert severity="info">Satışlarını görebileceğiniz bir şube yok.</Alert>
       ) : (
         <>
-          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs value={f.tab} onChange={(_, v: ReportTab) => update({ tab: v, q: '', verified:'', campaign:'', state: '', method: '', bank: '', source: '', removed: '', groupBy: '', categoryId: '', overdue: false, offline: '', match: '', side: '', tolerance: '', treat: '', voided: '', waste: '', discounted: '', staff: '', removedBy: '' })} variant="scrollable" allowScrollButtonsMobile aria-label="Ödeme raporları" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
             {REPORT_TABS.filter(t => !['loyalty-cards','loyalty-activity'].includes(t.value) || activityAllowed || f.tab === t.value).map((t) => (
               <Tab key={t.value} value={t.value} label={t.label} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
@@ -383,9 +444,11 @@ export function PosPaymentReportsPage() {
             {f.tab === 'loyalty-tickets' && <TextField size="small" label="Müşteri veya adisyon no" value={f.q ?? ''} onChange={e => update({ q: e.target.value })} />}
             {f.tab === 'staff-consumption' && <Button component={RouterLink} to={`/panel/satis-raporlari/treats?from=${f.from}&to=${f.to}&branchId=${f.branchId}`}>İkramlar</Button>}
             {f.tab === 'payments' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name="pos-odemeler" disabled={!businessId || !rangeOk} xlsx />}
+            {f.tab === 'daily-methods' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} xlsx />}
+            {f.tab === 'sold-lines' && <TextField size="small" type="search" label="Ürün ara" placeholder="Ad ya da kod" value={f.q ?? ''} onChange={(e) => update({ q: e.target.value })} />}
             <TabFilters f={f} data={report.data} categories={(menu.data?.categories ?? []).filter((c) => !c.archived)} update={update} />
             <Box sx={{ flex: 1 }} />
-            {isPaged(f.tab) ? (
+            {isPaged(f.tab) || f.tab === 'daily-methods' ? (
               <CsvButton path={reportCsvPath(f, businessId)} name={`pos-${f.tab}`} disabled={!businessId || !rangeOk} />
             ) : (
               <LocalCsvButton name={`pos-${f.tab}${f.tab === 'accounts' ? '' : `-${f.from}_${f.to}`}`} cols={COLUMNS[f.tab]} rows={reportRows(report.data)} />
@@ -400,6 +463,8 @@ export function PosPaymentReportsPage() {
               <Loading label="Rapor yükleniyor" />
             ) : !report.error && rows.length === 0 ? (
               <EmptyState title={`${label}: kayıt yok`} text={EMPTY_TEXT[f.tab]} />
+            ) : rows.length > 0 && f.tab === 'daily-methods' ? (
+              <DailyMethodsTable rows={rows} methods={report.data?.methods ?? []} totals={(report.data?.totals ?? {}) as Record<string, unknown>} branchId={f.branchId} />
             ) : rows.length > 0 ? (
               <SectionCard padding={0}>
                 <TableContainer>
@@ -534,6 +599,53 @@ function TabFilters({ f, data, categories, update }: { f: ReportFilters; data: R
         ))}
       </TextField>
     );
+  if (f.tab === 'sold-lines')
+    return (
+      <>
+        {LINE_FLAG_FILTERS.map((x) => (
+          <TextField key={x.key} select size="small" label={x.label} value={f[x.key]} onChange={(e) => update({ [x.key]: e.target.value })} sx={{ minWidth: 140 }}>
+            <MenuItem value="">Hepsi</MenuItem>
+            <MenuItem value="yes">Evet</MenuItem>
+            <MenuItem value="no">Hayır</MenuItem>
+          </TextField>
+        ))}
+        <TextField select size="small" label="Ekleyen personel" value={f.staff} onChange={(e) => update({ staff: e.target.value })} sx={{ minWidth: 170 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {f.staff && !o?.staff?.includes(f.staff) && <MenuItem value={f.staff}>{f.staff}</MenuItem>}
+          {(o?.staff ?? []).map((n) => (
+            <MenuItem key={n} value={n}>
+              {n}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField select size="small" label="Silen personel" value={f.removedBy} onChange={(e) => update({ removedBy: e.target.value })} sx={{ minWidth: 170 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          {f.removedBy && !o?.removers?.includes(f.removedBy) && <MenuItem value={f.removedBy}>{f.removedBy}</MenuItem>}
+          {(o?.removers ?? []).map((n) => (
+            <MenuItem key={n} value={n}>
+              {n}
+            </MenuItem>
+          ))}
+        </TextField>
+      </>
+    );
+  if (f.tab === 'mismatch-count')
+    return (
+      <>
+        <TextField select size="small" label="Tür" value={f.side} onChange={(e) => update({ side: e.target.value })} sx={{ minWidth: 160 }}>
+          <MenuItem value="">Hepsi</MenuItem>
+          <MenuItem value="over">Fazla ödenmiş</MenuItem>
+          <MenuItem value="under">Eksik ödenmiş</MenuItem>
+        </TextField>
+        <TextField select size="small" label="Yok sayılan fark" value={f.tolerance} onChange={(e) => update({ tolerance: e.target.value })} sx={{ minWidth: 160 }}>
+          {MISMATCH_TOLERANCES.map((t) => (
+            <MenuItem key={t.value || 'all'} value={t.value}>
+              {t.label}
+            </MenuItem>
+          ))}
+        </TextField>
+      </>
+    );
   if (f.tab === 'accounts') return <FormControlLabel control={<Switch checked={f.overdue} onChange={(e) => update({ overdue: e.target.checked })} />} label="Yalnız vadesi geçenler" />;
   return null;
 }
@@ -558,6 +670,31 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
       const x = v as { count?: number; amount?: number; tip?: number };
       if (x && typeof x === 'object') items.push([PAYMENT_STATUS_TEXT[k as keyof typeof PAYMENT_STATUS_TEXT]?.label ?? k, `${x.count ?? 0} ödeme · ${fmtMoney(x.amount ?? 0)}${x.tip ? ` + ${fmtMoney(x.tip)} bahşiş` : ''}`]);
     }
+  } else if (tab === 'sold-lines') {
+    const part = (k: string, label: string) => {
+      const x = t[k] as { count?: number; amount?: number } | undefined;
+      if (x && typeof x === 'object') items.push([label, `${x.count ?? 0} kalem · ${fmtMoney(x.amount ?? 0)}`]);
+    };
+    if (num(t.count) !== null) items.push(['Kalem', num(t.count)!.toLocaleString('tr-TR')]);
+    if (num(t.quantity) !== null) items.push(['Adet', num(t.quantity)!.toLocaleString('tr-TR')]);
+    if (num(t.amount) !== null) items.push(['Tutar (indirim öncesi)', fmtMoney(num(t.amount)!)]);
+    part('treat', 'İkram');
+    part('voided', 'İptal edilen');
+    part('waste', 'Atık');
+  } else if (tab === 'mismatch-count') {
+    const over = t.over as { count?: number; amount?: number } | undefined;
+    const under = t.under as { count?: number; amount?: number } | undefined;
+    if (over) items.push(['Fazla ödenmiş', `${over.count ?? 0} adisyon · ${fmtMoney(over.amount ?? 0)}`]);
+    if (under) items.push(['Eksik ödenmiş', `${under.count ?? 0} adisyon · ${fmtMoney(under.amount ?? 0)}`]);
+    if (typeof data?.checked === 'number') items.push(['Denetlenen kapanmış adisyon', data.checked.toLocaleString('tr-TR')]);
+  } else if (tab === 'daily-methods') {
+    const m = (k: string, label: string) => num(t[k]) !== null && items.push([label, fmtMoney(num(t[k])!)]);
+    if (num(t.ticketCount) !== null) items.push(['Kapanan adisyon', num(t.ticketCount)!.toLocaleString('tr-TR')]);
+    m('sales', 'Satış');
+    m('collected', 'Tahsilat');
+    m('tax', 'KDV');
+    m('net', 'KDV hariç');
+    if (num(data?.openTickets)) items.push(['Şu an açık adisyon', `${num(data?.openTickets)} (kapanınca iş gününe yazılır)`]);
   } else {
     const m = (k: string, label: string) => num(t[k]) !== null && items.push([label, fmtMoney(num(t[k])!)]);
     if (tab !== 'point-sales' && tab !== 'staff-consumption') m('amount', 'Toplam');
@@ -718,5 +855,119 @@ function MatchDialog({ row, onClose }: { row: Row; onClose(): void }) {
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** Hücreden iniş: o günün o yönteme süzülmüş ödeme listesi. */
+function DrillCell({ day: d, methodId, branchId, amount, label }: { day: string; methodId: string | null; branchId: string; amount: number; label: string }) {
+  if (!amount) return <>–</>;
+  return (
+    <Link component={RouterLink} to={`/panel/satis-ekrani/odeme-raporlari${paymentsDrillSearch(d, methodId, branchId)}`} aria-label={`${fmtDate(d)} ${label} ödemeleri: ${fmtMoney(amount)}`} underline="hover">
+      {fmtMoney(amount)}
+    </Link>
+  );
+}
+
+/** Günlük hesap: satırlar iş günü, sütunlar dönemin ödeme yöntemleri; altta toplam ve yöntem payı. */
+function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; methods: DailyMethodColumn[]; totals: Record<string, unknown>; branchId: string }) {
+  const tail: [string, string, boolean?][] = [
+    ['collected', 'Tahsilat'],
+    ['tax', 'KDV'],
+    ['net', 'KDV hariç'],
+    ['discount', 'İndirim'],
+    ['treat', 'İkram'],
+    ['serviceCharge', 'Servis'],
+    ['refunded', 'İade', true],
+    ['voided', 'İptal edilen kalem', true],
+    ['waste', 'Atık', true],
+  ];
+  const warn = { color: 'error.main' } as const;
+  return (
+    <SectionCard padding={0}>
+      <TableContainer>
+        <Table size="small" aria-label="Günlük hesap" sx={{ '& td, & th': { whiteSpace: 'nowrap' } }}>
+          <TableHead>
+            <TableRow>
+              <TableCell sx={{ position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 }}>İş günü</TableCell>
+              <TableCell align="right">Adisyon</TableCell>
+              <TableCell align="right">Satış</TableCell>
+              {methods.map((m) => (
+                <TableCell key={m.key} align="right">
+                  {m.name}
+                  {m.unpaid && (
+                    <Box component="span" sx={{ display: 'block', fontSize: 11, color: 'text.secondary' }}>
+                      tahsilata girmez
+                    </Box>
+                  )}
+                </TableCell>
+              ))}
+              {tail.map(([k, label]) => (
+                <TableCell key={k} align="right">
+                  {label}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((r) => {
+              const d = String(r.businessDate);
+              const byMethod = (r.methods ?? {}) as Record<string, number>;
+              return (
+                <TableRow key={d} hover>
+                  <TableCell component="th" scope="row" sx={{ position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 }}>
+                    {day(d)}
+                  </TableCell>
+                  <TableCell align="right" sx={numeric}>
+                    {String(num(r.ticketCount) ?? 0)}
+                  </TableCell>
+                  <TableCell align="right" sx={numeric}>
+                    <DrillCell day={d} methodId={null} branchId={branchId} amount={num(r.sales) ?? 0} label="bütün" />
+                  </TableCell>
+                  {methods.map((m) => (
+                    <TableCell key={m.key} align="right" sx={numeric}>
+                      <DrillCell day={d} methodId={m.methodId} branchId={branchId} amount={byMethod[m.key] ?? 0} label={m.name} />
+                    </TableCell>
+                  ))}
+                  {tail.map(([k, , red]) => (
+                    <TableCell key={k} align="right" sx={{ ...numeric, ...(red && num(r[k]) ? warn : {}) }}>
+                      {num(r[k]) ? fmtMoney(num(r[k])!) : '–'}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
+            })}
+            <TableRow sx={{ '& td, & th': { fontWeight: 700, borderTop: 2, borderColor: 'divider' } }}>
+              <TableCell component="th" scope="row" sx={{ position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 }}>
+                Toplam
+              </TableCell>
+              <TableCell align="right" sx={numeric}>
+                {String(num(totals.ticketCount) ?? 0)}
+              </TableCell>
+              <TableCell align="right" sx={numeric}>
+                {money(totals.sales)}
+              </TableCell>
+              {methods.map((m) => (
+                <TableCell key={m.key} align="right" sx={numeric}>
+                  {fmtMoney(m.amount)}
+                  {!m.unpaid && (
+                    <Box component="span" sx={{ display: 'block', fontSize: 11, fontWeight: 400, color: 'text.secondary' }}>
+                      %{m.share.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}
+                    </Box>
+                  )}
+                </TableCell>
+              ))}
+              {tail.map(([k, , red]) => (
+                <TableCell key={k} align="right" sx={{ ...numeric, ...(red && num(totals[k]) ? warn : {}) }}>
+                  {num(totals[k]) ? fmtMoney(num(totals[k])!) : '–'}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1 }}>
+        Tutara dokununca o günün ödemeleri açılır. Yöntem tutarlarından iadeler düşülmüştür; ödenmez, liste değeri olarak ayrı gösterilir.
+      </Typography>
+    </SectionCard>
   );
 }
