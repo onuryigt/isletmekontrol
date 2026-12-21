@@ -7,6 +7,18 @@ describe('bildirim tercihleri', () => {
     expect(categoryOf('TASK_ASSIGNED')).toBe('TASKS');
     expect(categoryOf('LEAVE_APPROVED')).toBe('LEAVES');
     expect(categoryOf('INVITATION_ACCEPTED')).toBe('ACCOUNT');
+    expect(categoryOf('POS_COMPLAINT_ESCALATED')).toBe('COMPLAINTS');
+  });
+
+  it('şikâyet devri e-postası varsayılan açık; kişi kapatabilir, uygulama içi kapalıysa gitmez', () => {
+    expect(wantsEmail(null, 'POS_COMPLAINT_ESCALATED')).toBe(true);
+    expect(wantsPush(null, 'POS_COMPLAINT_ESCALATED')).toBe(true);
+    const off = toStored([{ code: 'COMPLAINTS', inApp: true, push: true, email: false }]);
+    expect(wantsEmail(off, 'POS_COMPLAINT_ESCALATED')).toBe(false);
+    const muted = toStored([{ code: 'COMPLAINTS', inApp: false, push: true }]);
+    expect(wantsEmail(muted, 'POS_COMPLAINT_ESCALATED')).toBe(false);
+    // Var olan kayıt (göçten önce açılmış, listede yok) olduğu gibi okunur.
+    expect(wantsEmail({ mutedInApp: [], mutedPush: [], emailOn: [] }, 'POS_COMPLAINT_ESCALATED')).toBe(false);
   });
 
   it('tercih yoksa her şey açık', () => {
@@ -20,7 +32,7 @@ describe('bildirim tercihleri', () => {
       { code: 'TASKS', inApp: true, push: false },
       { code: 'ACCOUNT', inApp: false, push: false },
     ]);
-    expect(p).toEqual({ mutedInApp: ['SALES'], mutedPush: ['TASKS'], emailOn: [] });
+    expect(p).toEqual({ mutedInApp: ['SALES'], mutedPush: ['TASKS'], emailOn: ['COMPLAINTS'] });
     expect(wantsInApp(p, 'SALES_TARGET_MISSED')).toBe(false);
     expect(wantsPush(p, 'SALES_TARGET_MISSED')).toBe(false);
     expect(wantsInApp(p, 'TASK_ASSIGNED')).toBe(true);
@@ -37,7 +49,7 @@ describe('bildirim tercihleri', () => {
     expect(wantsEmail(null, 'TASK_ASSIGNED')).toBe(false);
     expect(wantsEmail(null, 'INVITATION_ACCEPTED')).toBe(true);
     const p = toStored([{ code: 'SALES', inApp: true, push: false, email: true }]);
-    expect(p.emailOn).toEqual(['SALES']);
+    expect(p.emailOn).toEqual(['COMPLAINTS', 'SALES']);
     expect(wantsEmail(p, 'SALES_NO_ACTIVITY')).toBe(true);
     expect(wantsEmail(p, 'SHIFT_CHANGED')).toBe(false);
   });

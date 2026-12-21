@@ -25,6 +25,7 @@ import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule'
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
 import { draftPrice, priceVersioningOn } from './price-versions.service';
+import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -219,25 +220,19 @@ export class PosCatalogToolsService {
       await applyDuePrices(tx, access.accountId, q.businessId);
       const cats = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true, parentId: true, sortOrder: true, archivedAt: true, showOnPos: true } });
       const catOf = new Map(cats.map((c) => [c.id, c]));
-      const scope = q.categoryId ? new Set([q.categoryId, ...cats.filter((c) => c.parentId === q.categoryId).map((c) => c.id)]) : null;
+      // Seçilen kategorinin bütün alt ağacı (derin ağaçta torunlar da; yalnız doğrudan altlar değil).
+      const scope = q.categoryId ? new Set([q.categoryId, ...descendants(cats, q.categoryId).map((c) => c.id)]) : null;
+      // Ekran sırası: kategori ağacı sortOrder ile, üst ardından alt kategorileri.
+      const treeOrder = new Map(flattenTree([...cats].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'tr'))).map((n, idx) => [n.category.id, idx]));
       const items = await tx.posMenuItem.findMany({
         where: { businessId: q.businessId, archivedAt: null, ...(scope ? { menuCategoryId: { in: [...scope] } } : {}) },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         select: { id: true, name: true, code: true, barcode: true, price: true, taxRateBp: true, saleUnit: true, menuCategoryId: true, sortOrder: true, active: true },
       });
-      const catName = (id: string | null) => {
-        const c = id ? catOf.get(id) : undefined;
-        if (!c) return '';
-        const p = c.parentId ? catOf.get(c.parentId) : undefined;
-        return p ? `${p.name} › ${c.name}` : c.name;
-      };
+      // Tam yol: "Kök › Üst › Alt" (içe alma bu yolu yeniden kurar).
+      const catName = (id: string | null) => (id && catOf.has(id) ? categoryPath(cats, id) : '');
       // Kategori sırasıyla (üst kategori, sonra alt kategorileri), kategori içinde ürün sırasıyla.
-      const order = (id: string | null) => {
-        const c = id ? catOf.get(id) : undefined;
-        if (!c) return [Number.MAX_SAFE_INTEGER, 0];
-        const p = c.parentId ? catOf.get(c.parentId) : undefined;
-        return p ? [p.sortOrder, c.sortOrder + 1] : [c.sortOrder, 0];
-      };
+      const order = (id: string | null) => [id && treeOrder.has(id) ? treeOrder.get(id)! : Number.MAX_SAFE_INTEGER, 0];
       const rows = items
         .map((i, idx) => ({ i, idx, o: order(i.menuCategoryId) }))
         .sort((x, y) => x.o[0] - y.o[0] || x.o[1] - y.o[1] || x.idx - y.idx)
@@ -271,8 +266,10 @@ export class PosCatalogToolsService {
           const x = order(a.id), y = order(b.id);
           return x[0] - y[0] || x[1] - y[1];
         })) {
-          const root = c.parentId ? catOf.get(c.parentId)?.name ?? '' : c.name;
-          const sub = c.parentId ? c.name : '';
+          // Kök kategori ve altındaki yol (derin ağaçta "Alt › Alt2").
+          const chain = [...ancestors(cats, c.id), c];
+          const root = chain[0].name;
+          const sub = chain.slice(1).map((x) => x.name).join(PATH_SEPARATOR);
           tree.push([root, sub, null, c.sortOrder, c.archivedAt ? 'Arşivde' : c.showOnPos ? 'Görünür' : 'Gizli', c.id]);
           add(c.id, root, sub);
         }

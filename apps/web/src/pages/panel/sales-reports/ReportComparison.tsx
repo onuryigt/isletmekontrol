@@ -82,6 +82,17 @@ export function ReportComparison({ title, labels, series, kind, stacked = false 
   </Box>;
 }
 
+/** Kategori adının üst zinciri, kökten en yakın üste (döngüye karşı korumalı). */
+export function chainOf(parent: Map<string, string | null>, name: string): string[] {
+  const out: string[] = [];
+  const seen = new Set([name]);
+  for (let p = parent.get(name) ?? null; p && !seen.has(p); p = parent.get(p) ?? null) {
+    out.unshift(p);
+    seen.add(p);
+  }
+  return out;
+}
+
 export function ReportSelection({ title, options, value, parents = [], onChange }: {
   title: string; options: string[]; value: string; parents?: { name: string; parent: string | null }[]; onChange(v?: string): void;
 }) {
@@ -89,10 +100,11 @@ export function ReportSelection({ title, options, value, parents = [], onChange 
   const [query,setQuery] = useState('');
   const [pending,setPending] = useState<string[]>([]);
   const parent = new Map(parents.map(p => [p.name,p.parent]));
-  const visible = options.filter(o => [parent.get(o),o].join(' ').toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')));
+  const visible = options.filter(o => [...chainOf(parent, o),o].join(' ').toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')));
   const groups = new Map<string,string[]>();
   for (const o of visible) {
-    const key = parent.get(o) || '';
+    // Derin ağaçta grup başlığı kök kategoridir: başlık seçimi bütün alt ağacı seçer.
+    const key = chainOf(parent, o)[0] ?? '';
     groups.set(key, [...groups.get(key) ?? [],o]);
   }
   const toggle = (list: string[], yes: boolean) => setPending(yes ? [...new Set([...pending,...list])] : pending.filter(x => !list.includes(x)));

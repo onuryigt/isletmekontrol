@@ -93,7 +93,7 @@ describe('Tükenen ürünler sayfası', () => {
     await user.click(dlg.getByRole('radio', { name: 'Cihaz arızası' }));
     await user.click(dlg.getByRole('button', { name: 'Satışa kapat' }));
     await waitFor(() => expect(api.find('PUT', '/pos/branch-stock-outs')).toHaveLength(1));
-    expect(api.find('PUT', '/pos/branch-stock-outs')[0].body).toEqual({ branchId: BRANCH_ID, out: true, reason: 'MACHINE_FAULT', menuItemId: TOST });
+    expect(api.find('PUT', '/pos/branch-stock-outs')[0].body).toEqual({ branchId: BRANCH_ID, out: true, reason: 'MACHINE_FAULT', remaining: null, menuItemId: TOST });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -106,7 +106,7 @@ describe('Tükenen ürünler sayfası', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Salep: satışa kapat' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Satışa kapat' })).getByRole('button', { name: 'Satışa kapat' }));
-    await waitFor(() => expect(api.find('PUT', '/pos/branch-stock-outs')[1]?.body).toEqual({ branchId: BRANCH_ID, out: true, reason: null, menuItemId: SALEP }));
+    await waitFor(() => expect(api.find('PUT', '/pos/branch-stock-outs')[1]?.body).toEqual({ branchId: BRANCH_ID, out: true, reason: null, remaining: null, menuItemId: SALEP }));
   });
 
   it('kapatılamazsa hata pencerede kalır', async () => {

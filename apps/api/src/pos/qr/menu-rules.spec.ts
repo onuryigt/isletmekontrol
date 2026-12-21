@@ -56,6 +56,19 @@ describe('QR menü kuralları', () => {
     expect(viewAllows({ categoryIds: ['icecek'], itemIds: ['x'] }, item('tatli'), parents)).toBe(true);
   });
 
+  it('görünüm süzgeci derin ağaçta bütün alt ağacı kapsar; döngü takılmaz', () => {
+    // İçecek › Sıcak › Kahve › Filtre (4 seviye)
+    const parents = new Map<string, string | null>([['filtre', 'kahve'], ['kahve', 'sicak'], ['sicak', 'icecek'], ['icecek', null], ['tatli', null]]);
+    const item = (cat: string | null) => ({ id: 'x', menuCategoryId: cat });
+    expect(viewAllows({ categoryIds: ['icecek'], itemIds: [] }, item('filtre'), parents)).toBe(true);
+    expect(viewAllows({ categoryIds: ['sicak'], itemIds: [] }, item('kahve'), parents)).toBe(true);
+    expect(viewAllows({ categoryIds: ['kahve'], itemIds: [] }, item('sicak'), parents)).toBe(false);
+    expect(viewAllows({ categoryIds: ['tatli'], itemIds: [] }, item('filtre'), parents)).toBe(false);
+    expect(viewAllows({ categoryIds: ['tatli'], itemIds: [] }, item(null), parents)).toBe(false);
+    const loop = new Map<string, string | null>([['a', 'b'], ['b', 'a']]);
+    expect(viewAllows({ categoryIds: ['z'], itemIds: [] }, item('a'), loop)).toBe(false);
+  });
+
   it('menü adresi kuralları: küçük harf, rakam, tek tire; ayrılmış adlar yok', () => {
     expect(slugProblem('kahve-dunyasi')).toBeNull();
     expect(slugProblem('Kahve')).not.toBeNull();
