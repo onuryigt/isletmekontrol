@@ -563,14 +563,16 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     ? 'ik.document.' + JSON.stringify([accountId, user.id, access.data.membershipId]) : null;
   const limits = fileScope && overview.data ? documentLimits(overview.data) : null;
   const resume = fileScope && pendingApproval(fileScope);
-  const allowQuestion = !!(limits || resume) && !invoiceFile && !attachment && !editingId && !listening
+  // Bekleyen onay sonuçlanınca kayıt silinir. Sonucu, kullanıcı kapatana kadar koru.
+  const keepQuestion = !!fileScope && !invoiceFile && !attachment && !editingId && !listening
     && !ask.isPending && !invoiceDraft.isPending && !readingFile && view === 'chat';
+  const allowQuestion = keepQuestion && !!(limits || resume);
   useEffect(() => {
-    if (!allowQuestion) {
+    if (!keepQuestion) {
       setDocumentOpen(false);
       setAttachAnchor(null);
     }
-  }, [allowQuestion]);
+  }, [keepQuestion]);
 
   if (overview.isPending || overview.error) {
     return (
@@ -900,7 +902,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             <div ref={endRef} />
           </Stack>
-          {fileScope && allowQuestion && documentOpen && (
+          {fileScope && keepQuestion && documentOpen && (
             <DocumentQuestion key={JSON.stringify([fileScope, conversationId, limits, model])}
               storageKey={fileScope} model={o.models.some(m => m.key === model) ? model : 'auto'}
               limits={limits} conversationId={conversationId} initialText={text}

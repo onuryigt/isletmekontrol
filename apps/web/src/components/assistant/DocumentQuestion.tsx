@@ -26,6 +26,9 @@ type Props = {
   onAnswer(id: string, resumed: boolean): void;
 };
 
+const STATUS_INTERVAL = 3000;
+// Önceki oturumdan kalan onayda sunucu süre bildirmeden önceki üst sınır.
+const RESUME_TTL_SECONDS = 600;
 const renew = new Set(['AI_PRICE_CHANGED', 'AI_APPROVAL_EXPIRED', 'AI_APPROVAL_CLOSED', 'AI_APPROVAL_MISMATCH']);
 const expired = () => t('Onay süresi doldu. Kredi tutarını yeniden kontrol edin.');
 const unknown = () => t('İşlem sonucu doğrulanamadı. Yeniden göndermeden önce konuşma geçmişini ve kredi hareketlerini kontrol edin.');
@@ -145,20 +148,36 @@ export function DocumentQuestion({ limits, storageKey, model, conversationId, in
     const id = checking;
     let cancelled = false;
     let timer: number;
-    let deadline = Infinity;
+    let deadline = quote?.id === id ? quote.until : Date.now() + (limits?.approvalTtlSec ?? RESUME_TTL_SECONDS) * 1000;
+    let quotedOnce = false;
+    let running = false;
     setError('');
+    function schedule() {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return setError(unknown());
+      timer = window.setTimeout(remaining < STATUS_INTERVAL ? () => setError(unknown()) : poll, Math.min(STATUS_INTERVAL, remaining));
+    }
     async function poll() {
       try {
         const result = await readStatus(api, id);
         if (cancelled) return;
         verifyStatus(result, id, quote?.id === id ? quote.maxCredits : undefined);
-        if (result.status !== 'RUNNING') return finish.current(result);
-        deadline = Math.min(deadline, Date.now() + result.expiresInSec * 1000 + 5000);
-        if (Date.now() + 3000 > deadline) return setError(unknown());
-        timer = window.setTimeout(poll, 3000);
+        if (result.status === 'QUOTED') {
+          // Dosya hâlâ sunucuya ulaşıyor olabilir. İlk boştaki onay yeni gönderime izin vermez.
+          if (quotedOnce && !running) return finish.current(result);
+          quotedOnce = true;
+        } else if (result.status === 'RUNNING') {
+          running = true;
+        } else {
+          return finish.current(result);
+        }
+        deadline = Math.min(deadline, Date.now() + result.expiresInSec * 1000);
+        schedule();
       } catch (e) {
         if (cancelled) return;
-        if (e instanceof ApiError && e.status === 404) {
+        if (e instanceof ApiError && (e.status === 0 || e.status === 429 || e.status >= 500)) {
+          schedule();
+        } else if (e instanceof ApiError && e.status === 404) {
           try { sessionStorage.removeItem(storageKey); } catch { /* Depolama kapalı. */ }
           setChecking(null);
           edit(unknown());
@@ -167,7 +186,7 @@ export function DocumentQuestion({ limits, storageKey, model, conversationId, in
     }
     void poll();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [checking, retry, api, quote, storageKey]);
+  }, [checking, retry, api, quote, storageKey, limits?.approvalTtlSec]);
 
   async function confirm() {
     if (inFlight.current || checking || !ready || !file || !quote?.id || !approved || quote.blocked) return;
@@ -191,7 +210,7 @@ export function DocumentQuestion({ limits, storageKey, model, conversationId, in
       else setChecking(id);
     } catch (e) {
       if (!mounted.current) return;
-      if (!(e instanceof ApiError) || !e.status || e.code === 'AI_APPROVAL_RUNNING' ||
+      if (!(e instanceof ApiError) || !e.status || e.status === 429 || e.code === 'AI_APPROVAL_RUNNING' ||
           (e.status >= 500 && !e.code?.startsWith('AI_PROVIDER_'))) {
         setChecking(id);
       } else {
@@ -219,6 +238,7 @@ export function DocumentQuestion({ limits, storageKey, model, conversationId, in
       <DialogTitle id="document-title">{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
+          {busy === 'upload' && <Typography role="status">{t('Belge inceleniyor…')}</Typography>}
           {checking && !error && <Typography role="status">{t('İşlemin sonucu kontrol ediliyor…')}</Typography>}
           {canEdit && limits && !quote && <>
             <Typography variant="body2" color="text.secondary">
@@ -255,7 +275,7 @@ export function DocumentQuestion({ limits, storageKey, model, conversationId, in
               {file && <Typography variant="body2" fontWeight={600}><bdi>{file.name}</bdi> · {fmtBytes(file.size)}</Typography>}
               <Typography variant="body2" dir="auto" sx={{ whiteSpace: 'pre-wrap', maxHeight: '16vh', overflow: 'auto' }}>{question}</Typography>
             </Stack>
-            <Box ref={summary} tabIndex={-1} sx={{ outlineOffset: 2, fontVariantNumeric: 'tabular-nums' }}>
+            <Box ref={summary} role="group" aria-label={t('Kredi onayı')} tabIndex={-1} sx={{ outlineOffset: 2, fontVariantNumeric: 'tabular-nums' }}>
               <Typography variant="body2">{t('Bu işlem için en fazla')}</Typography>
               <Typography variant="h5" fontWeight={700}>{fmtCredits(quote.maxCredits)}</Typography>
               <Typography variant="body2">{t('Kullanılabilir kredi')} · {display.format(quote.available)}</Typography>
