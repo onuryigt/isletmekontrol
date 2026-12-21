@@ -274,6 +274,23 @@ describe('kapanış turu: eğitim, prim paylaşımı, vardiya PDF', () => {
       expect(again.rows[0].n).toBe(2);
     });
 
+    it('aktarılan kayıt defterde "Prim paylaşımı" etiketli ve kilitli; düzeltme yalnız geri alıp yeniden aktararak', async () => {
+      const e = await db.query(`SELECT id, membership_id FROM staff_ledger_entries WHERE account_id = $1 AND source_key LIKE 'bshare:%' AND deleted_at IS NULL LIMIT 1`, [A.accountId]);
+      const id = e.rows[0].id;
+      const put = await api(A).patch(`/staff-payments/${id}`).send({ amount: 1 }).expect(409);
+      expect(put.body.code).toBe('BONUS_SHARE_LOCKED');
+      await api(A).delete(`/staff-payments/${id}`).expect(409);
+      const list = await api(A).get('/staff-payments').query({ membershipId: e.rows[0].membership_id }).expect(200);
+      const row = list.body.items.find((x: any) => x.id === id);
+      expect(row).toMatchObject({ source: 'BONUS_SHARE', locked: true, canManage: false });
+      // Geri alınan kayıt silinenlerden elle geri getirilemez.
+      await api(A).post(`/bonus/shares/${shareId}/reopen`).expect(200);
+      await api(A).post(`/staff-payments/${id}/restore`).expect(409);
+      await api(A).post(`/bonus/shares/${shareId}/finalize`).expect(200);
+      const amt = await db.query(`SELECT amount, deleted_at FROM staff_ledger_entries WHERE id = $1`, [id]);
+      expect(amt.rows[0].deleted_at).toBeNull();
+    });
+
     it('yetkisiz personel ve başka hesap erişemez; liste özet verir', async () => {
       await api(s1).get('/bonus/shares').expect(403);
       await api(s1).post('/bonus/shares').send({ businessId: A.businessId, name: 'x', periodStart: day(-1), periodEnd: day(0), poolAmount: 100, method: 'EQUAL' }).expect(403);

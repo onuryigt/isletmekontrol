@@ -26,7 +26,7 @@ import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { parseDay } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
-import { CATEGORY_LABEL, KIND_LABEL, MAX_STAFF_DOCUMENTS, METHOD_LABEL, SOURCE_LABEL } from './staff-payments';
+import { BONUS_SHARE_LOCKED_MESSAGE, CATEGORY_LABEL, isBonusShareEntry, KIND_LABEL, ledgerSource, MAX_STAFF_DOCUMENTS, METHOD_LABEL, SOURCE_LABEL } from './staff-payments';
 import { CreateStaffPaymentDto, StaffBalanceQueryDto, StaffPaymentListQueryDto, UpdateStaffPaymentDto } from './staff-payments.dto';
 import { StaffPaymentStorage } from './staff-payment-storage';
 
@@ -183,7 +183,8 @@ export class StaffPaymentsService {
       method: e.method,
       bankName: e.bankName,
       description: e.description,
-      source: e.source,
+      source: ledgerSource(e),
+      locked: isBonusShareEntry(e.sourceKey),
       createdByName: e.createdByName,
       createdAt: e.createdAt,
       updatedByName: e.updatedByName,
@@ -191,7 +192,7 @@ export class StaffPaymentsService {
       deletedAt: e.deletedAt,
       deletedByName: e.deletedByName,
       documents: docs.map((d) => ({ id: d.id, mimeType: d.mimeType, sizeBytes: d.sizeBytes, uploadedByName: d.uploadedByName, createdAt: d.createdAt })),
-      canManage,
+      canManage: canManage && !isBonusShareEntry(e.sourceKey),
     };
   }
 
@@ -431,10 +432,16 @@ export class StaffPaymentsService {
     return row;
   }
 
+  /** Prim paylaşımından aktarılan kayıt yalnız paylaşım geri alınıp yeniden aktarılarak düzeltilir. */
+  private assertEditable(row: { sourceKey: string | null }) {
+    if (isBonusShareEntry(row.sourceKey)) throw new ConflictException({ statusCode: 409, code: 'BONUS_SHARE_LOCKED', message: BONUS_SHARE_LOCKED_MESSAGE });
+  }
+
   async update(access: Access, id: string, dto: UpdateStaffPaymentDto) {
     this.requireManage(access);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
+      this.assertEditable(row);
       this.assertNotSelf(access, row.membershipId);
       const m = await this.person(tx, access, PAYROLL_MANAGE, row.membershipId);
       if (row.deletedAt) throw new ConflictException('Silinmiş kayıt değiştirilemez; önce geri alın.');
@@ -478,6 +485,7 @@ export class StaffPaymentsService {
     this.requireManage(access);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
+      this.assertEditable(row);
       this.assertNotSelf(access, row.membershipId);
       const m = await this.person(tx, access, PAYROLL_MANAGE, row.membershipId);
       if (row.deletedAt) return;
@@ -496,6 +504,7 @@ export class StaffPaymentsService {
     this.requireManage(access);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
+      this.assertEditable(row);
       this.assertNotSelf(access, row.membershipId);
       const m = await this.person(tx, access, PAYROLL_MANAGE, row.membershipId);
       if (!row.deletedAt) throw new ConflictException('Kayıt silinmemiş.');
