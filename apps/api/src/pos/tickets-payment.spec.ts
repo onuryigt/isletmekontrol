@@ -111,6 +111,16 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
   });
 
+  it.each(['PAY', 'CLOSE', 'PAYMENT_EDIT'] as const)('önceki sürümden kalan deneme tahsilatı ile %s yapılamaz', async type => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
+    const old = { ...payment('SUCCESS', 799), source: 'PANEL', kind: 'MOBILE', provider: 'UYGULAMA', takenByMembershipId: null };
+    const { send, tx } = setup([old]);
+    await expect(send({ type, paymentId: old.id, paymentMethodId: 'kart' }))
+      .rejects.toMatchObject({ response: { code: 'MOBILE_PAYMENT_DISABLED' } });
+    expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
+    expect(tx.posTicketPayment.update).not.toHaveBeenCalled();
+  });
+
   it('bekleyen yalnız bahşiş tutarı dahi adisyonu açık tutar', async () => {
     const { send } = setup([payment('SUCCESS', 799), { ...payment('PENDING', 0), tip: 100, id: 'tip' }]);
     await expect(send({ type: 'CLOSE' })).rejects.toMatchObject({ response: { code: 'PAYMENT_PENDING' } });

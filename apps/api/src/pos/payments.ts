@@ -1,4 +1,4 @@
-import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
+import { APP_METHOD_PROVIDER, mobilePayFromEnv, paymentMethodAvailable } from '../mobile-app/mobile-pay';
 import { guardPosOpening } from '../modules/pos-operation-lock';
 /**
  * POS-5: ödeme motoru (docs/pos-5.md). `PosTicketsService.apply` komutu
@@ -218,6 +218,14 @@ const shareFail = (e: unknown) => {
   return e;
 };
 
+// Eski deneme sürümünde müşteri uygulaması yalnız PANEL kaynağıyla,
+// personel olmadan ödeme yazıyordu. Normal mobil terminal ve personel
+// ödemelerini etkilemeden bu satırların kasayı kapatmasını engelle.
+function hasDisabledAppPayment(rows: PaymentRow[]) {
+  return rows.some(p => p.status === 'SUCCESS' && p.kind === 'MOBILE' && p.provider === APP_METHOD_PROVIDER &&
+    p.source === 'PANEL' && !p.takenByMembershipId) && mobilePayFromEnv().driver === 'NONE';
+}
+
 /** Kapatma: durum, kira, masa kuralı. */
 async function close(env: TotalsEnv, closeAt?: Date) {
   const { tx, ctx, t, now } = env;
@@ -243,7 +251,7 @@ export async function finishTotals(env: TotalsEnv, total: number, closeAt?: Date
   const status = (env.ticketData.status as string | undefined) ?? env.t.status;
   let closed = false;
   if (status === 'OPEN' && env.settings.autoCloseOnPaid && s.pending === 0 && s.paid === total &&
-      rows.some((p) => p.status === 'SUCCESS') && !rows.some((p) => p.status === 'PENDING_DEVICE_VOID' || p.status === 'PENDING')) {
+      !hasDisabledAppPayment(rows) && rows.some((p) => p.status === 'SUCCESS') && !rows.some((p) => p.status === 'PENDING_DEVICE_VOID' || p.status === 'PENDING')) {
     await close(env, closeAt);
     closed = true;
   }
@@ -943,6 +951,9 @@ async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: 
 export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> {
   if (env.t.payments.some(p => p.status === 'PENDING_DEVICE_VOID')) {
     throw conflict('PAYMENT_VOID_PENDING', 'Bekleyen cihaz iptali çözülmeden ödeme işlemi yapılamaz.');
+  }
+  if (['PAY', 'CLOSE', 'PAYMENT_EDIT'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
+    throw conflict('MOBILE_PAYMENT_DISABLED', 'Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.');
   }
   switch (env.dto.type) {
     case 'PAY':
