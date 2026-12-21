@@ -1,8 +1,8 @@
 /**
  * Satış ekranında parti engeli.
  *
- * Bir şubenin satış deposunda (is_sales) bir hammaddenin geri çağrılan ya da
- * karantinadaki partilerinde kalan varsa ve kullanılabilir miktar (depo bakiyesi
+ * Bir şubenin satış deposunda (is_sales) bir hammaddenin geri çağrılan,
+ * karantinadaki ya da son kullanma tarihi geçmiş partilerinde kalan varsa ve kullanılabilir miktar (depo bakiyesi
  * − engelli parti kalanı) sıfır ya da altındaysa, o hammaddeyi reçetesinin
  * temel satırlarında kullanan satış ürünleri (menü reçetesi → kasadaki ürün
  * anahtarı) satış ekranında sistemce "tükendi" işaretlenir: `pos_stock_outs`
@@ -13,7 +13,11 @@
  * işaretlere dokunmaz, elle işaretli ürüne ikinci satır da açmaz.
  *
  * Seçenek grubundaki satırlar (opsiyon reçeteleri) ürünü kapatmaz: aynı ürün
- * başka seçenekle satılabilir.
+ * başka seçenekle satılabilir. Bunun yerine o seçenek kapanır: menü
+ * reçetesindeki opsiyonun satırlarında kullanılabilir stoğu kalmayan hammadde
+ * (ya da ona açılan yarı mamul) varsa, aynı satış anahtarlı (`sale_key`)
+ * kasadaki seçenek (`pos_options`) şubede `pos_stock_outs.option_id` satırıyla
+ * "tükendi" olur; engel kalkınca satır silinir.
  */
 import { Prisma } from '@prisma/client';
 
@@ -25,6 +29,16 @@ export const LOT_BLOCK_SETTER = 'Parti engeli';
 
 /** Engelli parti koşulu: geri çağrılmış ya da karantinada. */
 export const BLOCKED_LOT_WHERE: Prisma.StockLotWhereInput = { OR: [{ recallId: { not: null } }, { quarantinedAt: { not: null } }] };
+
+/**
+ * Satış ekranı için engelli parti: geri çağrılmış, karantinada ya da son
+ * kullanma tarihi geçmiş (bugünden önce; gün UTC takvimiyle). Son kullanma
+ * engeli yalnız eşitleme anında değerlendirilir (gece kendiliğinden çalışmaz).
+ */
+export function blockedLotWhere(now = new Date()): Prisma.StockLotWhereInput {
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return { OR: [{ recallId: { not: null } }, { quarantinedAt: { not: null } }, { expiryDate: { lt: today } }] };
+}
 
 export interface LotBlockScope {
   businessIds?: string[];
@@ -43,7 +57,7 @@ async function blockedSums(tx: Tx, warehouseIds: string[], productIds?: string[]
   if (!warehouseIds.length) return new Map<string, Dec>();
   const rows = await tx.stockLot.groupBy({
     by: ['warehouseId', 'productId'],
-    where: { warehouseId: { in: warehouseIds }, remaining: { gt: 0 }, ...(productIds ? { productId: { in: productIds } } : {}), ...BLOCKED_LOT_WHERE },
+    where: { warehouseId: { in: warehouseIds }, remaining: { gt: 0 }, ...(productIds ? { productId: { in: productIds } } : {}), ...blockedLotWhere() },
     _sum: { remaining: true },
   });
   return new Map(rows.map((r) => [`${r.warehouseId}|${r.productId}`, r._sum.remaining ?? ZERO]));
@@ -65,8 +79,9 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
 
   const warehouses = await tx.stockWarehouse.findMany({ where: { branchId: { in: branchIds }, isSales: true, archivedAt: null }, select: { id: true, branchId: true } });
   const blocked = await blockedSums(tx, warehouses.map((w) => w.id));
-  const existing = await tx.posStockOut.findMany({ where: { branchId: { in: branchIds }, menuItemId: { not: null } }, select: { id: true, branchId: true, menuItemId: true, reason: true } });
+  const existing = await tx.posStockOut.findMany({ where: { branchId: { in: branchIds }, OR: [{ menuItemId: { not: null } }, { optionId: { not: null } }] }, select: { id: true, branchId: true, menuItemId: true, optionId: true, reason: true } });
   const systemRows = existing.filter((e) => e.reason === LOT_BLOCKED);
+  const markKey = (branchId: string, e: { menuItemId: string | null; optionId: string | null }) => (e.menuItemId ? `${branchId}|m|${e.menuItemId}` : `${branchId}|o|${e.optionId}`);
   if (!blocked.size && !systemRows.length) return result;
 
   // Şube başına kullanılabilir miktarı kalmayan hammaddeler.
@@ -97,10 +112,19 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
   const recipes = businessIds.length
     ? await tx.stockRecipe.findMany({
         where: { businessId: { in: businessIds }, archivedAt: null, ignored: false },
-        select: { businessId: true, kind: true, productKey: true, stockProductId: true, explodeOnSale: true, lines: { where: { optionId: null }, select: { productId: true } } },
+        select: {
+          businessId: true,
+          kind: true,
+          productKey: true,
+          stockProductId: true,
+          explodeOnSale: true,
+          lines: { where: { optionId: null }, select: { productId: true } },
+          options: { where: { saleKey: { not: null } }, select: { saleKey: true, lines: { select: { productId: true } } } },
+        },
       })
     : [];
   const keysOf = new Map<string, Set<string>>();
+  const optionKeysOf = new Map<string, Set<string>>();
   for (const b of branches) {
     const raw = blockedProducts.get(b.id);
     if (!raw) continue;
@@ -119,14 +143,23 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
     }
     const keys = new Set(mine.filter((r) => r.kind === 'MENU' && r.productKey && r.lines.some((l) => set.has(l.productId))).map((r) => r.productKey!));
     if (keys.size) keysOf.set(b.id, keys);
+    const optKeys = new Set(mine.filter((r) => r.kind === 'MENU').flatMap((r) => r.options.filter((o) => o.lines.some((l) => set.has(l.productId))).map((o) => o.saleKey!)));
+    if (optKeys.size) optionKeysOf.set(b.id, optKeys);
   }
   const allKeys = [...new Set([...keysOf.values()].flatMap((s) => [...s]))];
   const items = allKeys.length
     ? await tx.posMenuItem.findMany({ where: { businessId: { in: businessIds }, productKey: { in: allKeys }, archivedAt: null }, select: { id: true, businessId: true, productKey: true, name: true } })
     : [];
+  const allOptionKeys = [...new Set([...optionKeysOf.values()].flatMap((s) => [...s]))];
+  const options = allOptionKeys.length
+    ? await tx.posOption.findMany({
+        where: { saleKey: { in: allOptionKeys }, archivedAt: null, group: { businessId: { in: businessIds }, archivedAt: null } },
+        select: { id: true, name: true, saleKey: true, group: { select: { name: true, businessId: true } } },
+      })
+    : [];
 
   const changed = new Set<string>();
-  const existingOf = new Map(existing.map((e) => [`${e.branchId}|${e.menuItemId}`, e]));
+  const existingOf = new Map(existing.map((e) => [markKey(e.branchId, e), e]));
   const wanted = new Set<string>();
   const create: Prisma.PosStockOutCreateManyInput[] = [];
   for (const b of branches) {
@@ -134,14 +167,25 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
     if (!keys) continue;
     for (const item of items) {
       if (item.businessId !== b.businessId || !keys.has(item.productKey)) continue;
-      const k = `${b.id}|${item.id}`;
+      const k = markKey(b.id, { menuItemId: item.id, optionId: null });
       wanted.add(k);
       if (existingOf.has(k)) continue; // Elle ya da önceden konmuş işaret: dokunulmaz.
       create.push({ accountId, branchId: b.id, menuItemId: item.id, name: item.name, remaining: null, remainingMilli: 0, reason: LOT_BLOCKED, setByName: LOT_BLOCK_SETTER });
       changed.add(b.id);
     }
+    const optKeys = optionKeysOf.get(b.id);
+    if (!optKeys) continue;
+    for (const opt of options) {
+      if (opt.group.businessId !== b.businessId || !optKeys.has(opt.saleKey)) continue;
+      const k = markKey(b.id, { menuItemId: null, optionId: opt.id });
+      if (wanted.has(k)) continue;
+      wanted.add(k);
+      if (existingOf.has(k)) continue;
+      create.push({ accountId, branchId: b.id, optionId: opt.id, name: `${opt.group.name}: ${opt.name}`, remaining: null, remainingMilli: 0, reason: LOT_BLOCKED, setByName: LOT_BLOCK_SETTER });
+      changed.add(b.id);
+    }
   }
-  const stale = systemRows.filter((r) => !wanted.has(`${r.branchId}|${r.menuItemId}`));
+  const stale = systemRows.filter((r) => !wanted.has(markKey(r.branchId, r)));
   if (stale.length) {
     const del = await tx.posStockOut.deleteMany({ where: { id: { in: stale.map((r) => r.id) }, reason: LOT_BLOCKED } });
     result.removed = del.count;
@@ -156,8 +200,8 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
 export async function lotBlockMarks(tx: Tx, branchIds: string[]) {
   if (!branchIds.length) return [];
   return tx.posStockOut.findMany({
-    where: { branchId: { in: branchIds }, reason: LOT_BLOCKED, menuItemId: { not: null } },
-    select: { id: true, branchId: true, menuItemId: true, name: true, createdAt: true },
+    where: { branchId: { in: branchIds }, reason: LOT_BLOCKED },
+    select: { id: true, branchId: true, menuItemId: true, optionId: true, name: true, createdAt: true },
     orderBy: [{ name: 'asc' }],
   });
 }
@@ -181,4 +225,22 @@ export async function lotBlockedShortfall(tx: Tx, warehouseId: string, consumpti
       return b.gt(0) && (levelOf.get(p) ?? ZERO).sub(b).add(q).isNegative();
     })
     .map(([p]) => p);
+}
+
+/**
+ * Satış düşümünden sonra: verilen depo × ürünlerde engelli parti varsa
+ * eşitlenmesi gereken şubeler (düşüm kullanılabilir miktarı sıfıra indirmiş
+ * ya da iade artırmış olabilir). Engelli parti yoksa satış ekranı işareti
+ * değişmez; boş döner.
+ */
+export async function branchesNeedingLotSync(tx: Tx, touched: Map<string, Set<string>>): Promise<string[]> {
+  const warehouseIds = [...touched.keys()];
+  if (!warehouseIds.length) return [];
+  const productIds = [...new Set([...touched.values()].flatMap((s) => [...s]))];
+  if (!productIds.length) return [];
+  const hits = await tx.stockLot.findMany({
+    where: { warehouseId: { in: warehouseIds }, productId: { in: productIds }, remaining: { gt: 0 }, ...blockedLotWhere() },
+    select: { warehouseId: true, productId: true, branchId: true },
+  });
+  return [...new Set(hits.filter((h) => touched.get(h.warehouseId)?.has(h.productId)).map((h) => h.branchId))];
 }
