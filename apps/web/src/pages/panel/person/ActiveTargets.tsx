@@ -18,6 +18,7 @@ import { can } from '../../../lib/permissions';
 import { useAccountQuery } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import type { PersonTabProps } from './parts';
+import { t, tx } from '../../../i18n';
 
 export const usePersonBonus = (id: string) => useAccountQuery<PersonBonus>('bonus-results', `/bonus/people/${id}`, !!id, ['person', id]);
 
@@ -27,33 +28,33 @@ export function progressOf(plan: Pick<MyBonusPlan, 'kind' | 'tiers'>, c: MyBonus
   if (plan.kind === 'TARGET') {
     const idx = c.tierIndex ?? -1;
     const from = idx >= 0 ? plan.tiers[idx]?.min ?? 0 : 0;
-    if (!c.next) return idx >= 0 ? { ratio: 1, text: 'En üst kademede' } : null;
+    if (!c.next) return idx >= 0 ? { ratio: 1, text: t('En üst kademede') } : null;
     const span = c.next.min - from;
-    return { ratio: span > 0 ? Math.max(0, Math.min(1, (c.value - from) / span)) : 1, text: `${c.next.index + 1}. kademeye` };
+    return { ratio: span > 0 ? Math.max(0, Math.min(1, (c.value - from) / span)) : 1, text: t('{n}. kademeye', { n: c.next.index + 1 }) };
   }
-  if (!c.nextReward) return (c.rewardsEarned ?? []).length ? { ratio: 1, text: 'Bütün ödüller kazanıldı' } : null;
+  if (!c.nextReward) return (c.rewardsEarned ?? []).length ? { ratio: 1, text: t('Bütün ödüller kazanıldı') } : null;
   const span = c.nextReward.points;
-  return { ratio: span > 0 ? Math.max(0, Math.min(1, c.value / span)) : 1, text: `${c.nextReward.label} ödülüne` };
+  return { ratio: span > 0 ? Math.max(0, Math.min(1, c.value / span)) : 1, text: t('{odul} ödülüne', { odul: c.nextReward.label }) };
 }
 
 function currentLine(plan: MyBonusPlan, c: MyBonusPeriod): string {
   if (plan.kind === 'TARGET') {
-    const parts = [`Gerçekleşen ${fmtMetric(plan.metric, c.value)}`, `tahmini prim ${fmtTl(c.amount ?? 0)}`];
-    if (c.next) parts.push(`${c.next.index + 1}. kademeye ${fmtMetric(plan.metric, c.next.remaining)} kaldı`);
+    const parts = [t('Gerçekleşen {deger}', { deger: fmtMetric(plan.metric, c.value) }), t('tahmini prim {tutar}', { tutar: fmtTl(c.amount ?? 0) })];
+    if (c.next) parts.push(t('{n}. kademeye {deger} kaldı', { n: c.next.index + 1, deger: fmtMetric(plan.metric, c.next.remaining) }));
     return parts.join(' · ');
   }
-  const parts = [`${fmtNum(c.value)} puan`];
-  if (c.rewardsEarned?.length) parts.push(`kazanılan: ${c.rewardsEarned.map((r) => r.label).join(', ')}`);
-  if (c.nextReward) parts.push(`${c.nextReward.label} için ${fmtNum(c.nextReward.remaining)} puan kaldı`);
+  const parts = [t('{n} puan', { n: fmtNum(c.value) })];
+  if (c.rewardsEarned?.length) parts.push(t('kazanılan: {oduller}', { oduller: c.rewardsEarned.map((r) => r.label).join(', ') }));
+  if (c.nextReward) parts.push(t('{odul} için {n} puan kaldı', { odul: c.nextReward.label, n: fmtNum(c.nextReward.remaining) }));
   return parts.join(' · ');
 }
 
-const STATUS_TEXT: Record<NonNullable<MyBonusPeriod['status']>, string> = { PAID: 'ödendi', UNPAID: 'ödenmedi', NONE: 'hak edilmedi' };
+const STATUS_TEXT: Record<NonNullable<MyBonusPeriod['status']>, string> = { PAID: tx('ödendi'), UNPAID: tx('ödenmedi'), NONE: tx('hak edilmedi') };
 
 function historyLine(plan: MyBonusPlan, h: MyBonusPeriod): string {
-  if (h.salesUnavailable) return `${h.label}: hesaplanamadı`;
-  if (plan.kind === 'TARGET') return `${h.label}: ${fmtMetric(plan.metric, h.value)} · ${fmtTl(h.amount ?? 0)}${h.status ? ` (${STATUS_TEXT[h.status]})` : ''}`;
-  return `${h.label}: ${fmtNum(h.value)} puan`;
+  if (h.salesUnavailable) return t('{donem}: hesaplanamadı', { donem: h.label });
+  if (plan.kind === 'TARGET') return `${h.label}: ${fmtMetric(plan.metric, h.value)} · ${fmtTl(h.amount ?? 0)}${h.status ? ` (${t(STATUS_TEXT[h.status])})` : ''}`;
+  return `${h.label}: ${t('{n} puan', { n: fmtNum(h.value) })}`;
 }
 
 function PlanRow({ plan, compact }: { plan: MyBonusPlan; compact?: boolean }) {
@@ -66,7 +67,7 @@ function PlanRow({ plan, compact }: { plan: MyBonusPlan; compact?: boolean }) {
           {plan.name}
         </Typography>
         <Chip size="small" variant="outlined" label={`${plan.periodLabel} · ${c.label}`} />
-        {!compact && <Chip size="small" variant="outlined" label={plan.branchName ?? `${plan.businessName} · bütün şubeler`} />}
+        {!compact && <Chip size="small" variant="outlined" label={plan.branchName ?? t('{isletme} · bütün şubeler', { isletme: plan.businessName })} />}
       </Stack>
       {plan.kind === 'TARGET' && plan.metric && (
         <Typography variant="body2" color="text.secondary">
@@ -75,14 +76,14 @@ function PlanRow({ plan, compact }: { plan: MyBonusPlan; compact?: boolean }) {
       )}
       {c.salesUnavailable ? (
         <Typography variant="body2" color="warning.main">
-          {c.salesUnavailableText ?? 'Bu dönemin değeri şu an hesaplanamıyor.'}
+          {c.salesUnavailableText ?? t('Bu dönemin değeri şu an hesaplanamıyor.')}
         </Typography>
       ) : (
         <Typography variant="body2">{currentLine(plan, c)}</Typography>
       )}
       {progress && (
         <Box sx={{ mt: 0.75, maxWidth: 420 }}>
-          <Meter value={Math.round(progress.ratio * 100)} max={100} label={`${plan.name}: ${progress.text} ilerleme %${Math.round(progress.ratio * 100)}`} />
+          <Meter value={Math.round(progress.ratio * 100)} max={100} label={t('{plan}: {durum} ilerleme %{n}', { plan: plan.name, durum: progress.text, n: Math.round(progress.ratio * 100) })} />
           <Typography variant="caption" color="text.secondary">
             {progress.text} %{Math.round(progress.ratio * 100)}
           </Typography>
@@ -90,12 +91,12 @@ function PlanRow({ plan, compact }: { plan: MyBonusPlan; compact?: boolean }) {
       )}
       {!compact && plan.kind === 'POINTS' && !c.salesUnavailable && (
         <Typography variant="body2" color="text.secondary">
-          Satış {fmtNum(c.salesPoints)} · görev {fmtNum(c.taskPoints ?? 0)} · elle {fmtNum(c.manualPoints ?? 0)} puan
+          {t('Satış {satis} · görev {gorev} · elle {elle} puan', { satis: fmtNum(c.salesPoints), gorev: fmtNum(c.taskPoints ?? 0), elle: fmtNum(c.manualPoints ?? 0) })}
         </Typography>
       )}
       {!compact && plan.history.length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Önceki dönemler: {plan.history.map((h) => historyLine(plan, h)).join(' · ')}
+          {t('Önceki dönemler:')} {plan.history.map((h) => historyLine(plan, h)).join(' · ')}
         </Typography>
       )}
     </Box>
@@ -109,19 +110,19 @@ export function BonusSummary({ id, compact, onMore }: { id: string; compact?: bo
   if (compact && (q.isPending || (!q.error && plans.length === 0))) return null;
   return (
     <SectionCard
-      title="Etkin hedefler"
-      subtitle={compact ? 'İçinde bulunulan dönem' : 'Kişinin içinde olduğu etkin prim ve hedef planları, ilerlemesi ve önceki dönemlerin hakedişi.'}
+      title={t('Etkin hedefler')}
+      subtitle={compact ? t('İçinde bulunulan dönem') : t('Kişinin içinde olduğu etkin prim ve hedef planları, ilerlemesi ve önceki dönemlerin hakedişi.')}
       action={
         compact ? (
           onMore && (
             <Button size="small" onClick={onMore}>
-              Ayrıntı
+              {t('Ayrıntı')}
             </Button>
           )
         ) : (
           can(access, 'BONUS_MANAGE') && (
             <Button size="small" component={RouterLink} to="/panel/prim">
-              Prim ve hedef sayfası
+              {t('Prim ve hedef sayfası')}
             </Button>
           )
         )
@@ -131,7 +132,7 @@ export function BonusSummary({ id, compact, onMore }: { id: string; compact?: bo
       {q.isPending ? (
         <Loading rows={2} />
       ) : q.error ? null : plans.length === 0 ? (
-        <EmptyState title="Etkin hedef yok" text="Bu kişi şu an yürüyen bir prim ya da hedef planında değil. Planlar Prim ve hedef sayfasından rol ya da kişi seçilerek atanır." />
+        <EmptyState title={t('Etkin hedef yok')} text={t('Bu kişi şu an yürüyen bir prim ya da hedef planında değil. Planlar Prim ve hedef sayfasından rol ya da kişi seçilerek atanır.')} />
       ) : (
         <Stack spacing={compact ? 1.25 : 2} divider={compact ? undefined : <Box sx={{ borderTop: '1px solid', borderColor: 'divider' }} />}>
           {plans.map((p) => (
