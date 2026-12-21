@@ -48,3 +48,13 @@ Ortak dalda da düşen iki sınama (benim değişikliğimden önce de düşüyor
 - Hiç seçilmeyen listeleri tanımdaki gizleme ve arşivi dikkate alıyor. Yanlış "satılmıyor" adayı çıkmıyor.
 - Kasa açığı/fazlası kasa kapanışındaki aynı hesapla (tolerans, satış ekranı anlık görüntüsü) geliyor. Ayrı ve tutarsız bir hesap yok.
 - Abonelik uyarıları aboneliğin sahibinin yetkisiyle hesaplanıyor. Yetki yoksa veri sızmıyor, nedeni yazıyor.
+
+## Ortak dalla ikinci birleştirme (uç `93061c65`)
+
+`digest.ts` ve `report-subscriptions.service.ts` dosyalarında u-rapor-isletme ile çakışma çıktı, iki taraf da korundu. `SECTION_KEYS` artık şunları içeriyor: totals, branches, products, categories, payments, hours, franchise, budget, mobile, chart, alerts. `budgetOf`, `mobileOf` ve `alertsOf` ayrı işlevler olarak duruyor, `try/catch` blokları ayrı. `schema.prisma` dosyasında iki model de var.
+
+Birleştirmeden sonra koşulanlar:
+- API ve web tip denetimi: 0 hata.
+- API birim: 264 dosya, 2418/2418.
+- db (`report-delivery`, `u-rapor-isletme`, `u-rapor-satis`, `report-network`, `rls-coverage`, `pos-options`, `pos-report-integrity`, `finance`, `pos-options-d1c`): 9 dosya, 134/134. Önceden düşen iki sınama ortak daldaki düzeltmeyle geçiyor.
+- Web (report-delivery, sales-reports, `src/i18n`): 10 dosya, 119/119.
