@@ -13,7 +13,7 @@ import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { t as translate, tx } from '../../../i18n';
 
-export const RESET_WORD = tx('TEMİZLE');
+export const RESET_WORD = 'TEMİZLE'; // i18n-ignore onay sözcüğü: kullanıcı her dilde bu sözcüğü yazar, karşılaştırma Türkçe
 
 export interface ResetCount {
   total: number;
