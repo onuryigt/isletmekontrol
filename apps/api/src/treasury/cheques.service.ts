@@ -7,6 +7,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, businessToday, coveredBranch, dbDate, requireAny } from '../finance/finance-common';
 import { clean, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
 import { CreateChequeDto, ChequeQueryDto, ChequeTransitionDto } from './treasury.dto';
+import { documentsOf } from '../finance/expenses.service';
 import { MoneyDocs } from './money-docs';
 import {
   addDay,
@@ -105,8 +106,12 @@ export class ChequesService {
     const docIds = events.map((e) => e.documentId).filter(Boolean) as string[];
     const docs = docIds.length ? await tx.ledgerInvoice.findMany({ where: { id: { in: docIds } }, select: { id: true, documentNo: true } }) : [];
     const docNo = new Map(docs.map((d) => [d.id, d.documentNo]));
+    // s-finans: çek/senet görüntüsü (taranmış ön/arka yüz ya da PDF).
+    const images = (await documentsOf(tx, 'CHEQUE', [id])).get(id) ?? [];
     return {
       ...this.view(r, await this.names(tx, [r]), access, today),
+      documents: images,
+      canAttach: access.coversBranch('INVOICE_APPROVE', { id: r.branchId, businessId: r.businessId }) || access.coversBranch('FINANCE_MANAGE', { id: r.branchId, businessId: r.businessId }),
       history: events.map((e) => ({
         from: e.fromStatus as ChequeStatus | null,
         to: e.toStatus as ChequeStatus,
@@ -155,7 +160,9 @@ export class ChequesService {
       }
       const rows = await tx.cheque.findMany({ where, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }], take: MAX_LIST });
       const n = await this.names(tx, rows);
-      const items = rows.map((r) => this.view(r, n, access, today));
+      const imageCounts = rows.length ? await tx.financeDocument.groupBy({ by: ['ownerId'], where: { ownerType: 'CHEQUE', ownerId: { in: rows.map((r) => r.id) } }, _count: { _all: true } }) : [];
+      const imageOf = new Map(imageCounts.map((c) => [c.ownerId, c._count._all]));
+      const items = rows.map((r) => ({ ...this.view(r, n, access, today), imageCount: imageOf.get(r.id) ?? 0 }));
       // Özet, süzgeçten bağımsız: işletmenin bütün açık çekleri.
       const open = await tx.cheque.findMany({
         where: { businessId: { in: scope.businessIds }, branchId: { in: scope.branchIds }, status: { in: ['PORTFOLIO', 'ENDORSED', 'ISSUED'] } },

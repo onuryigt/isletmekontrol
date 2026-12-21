@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -16,7 +17,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 
-import { MAX_BULK_CONFIRM, MAX_IMPORT_ROWS, MAX_MONEY, TAX_KINDS } from './treasury';
+import { BANK_CURRENCIES, MAX_BULK_CONFIRM, MAX_FX_RATE, MAX_IMPORT_ROWS, MAX_MONEY, TAX_KINDS } from './treasury';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -40,6 +41,10 @@ export class CreateBankAccountDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 40) iban?: string | null;
   @IsOptional() @IsInt() @Min(-MAX_MONEY) @Max(MAX_MONEY) openingBalance?: number;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) openingDate?: string;
+  /** s-finans: hesabın para birimi (yalnız satırı yokken değişir) ve elle kur (1 birim = kaç TL). */
+  @IsOptional() @IsIn(BANK_CURRENCIES, { message: 'Para birimi TRY, USD, EUR, GBP ya da CHF olmalı.' }) currency?: string;
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }, { message: 'Kur en çok 6 ondalıklı sayı olmalı.' }) @Min(0.000001, { message: 'Kur sıfırdan büyük olmalı.' }) @Max(MAX_FX_RATE, { message: 'Kur çok büyük.' }) fxRate?: number | null;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) fxRateDate?: string;
 }
 
 export class UpdateBankAccountDto {
@@ -49,6 +54,10 @@ export class UpdateBankAccountDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 40) iban?: string | null;
   @IsOptional() @IsInt() @Min(-MAX_MONEY) @Max(MAX_MONEY) openingBalance?: number;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) openingDate?: string;
+  /** s-finans: hesabın para birimi (yalnız satırı yokken değişir) ve elle kur (1 birim = kaç TL). */
+  @IsOptional() @IsIn(BANK_CURRENCIES, { message: 'Para birimi TRY, USD, EUR, GBP ya da CHF olmalı.' }) currency?: string;
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }, { message: 'Kur en çok 6 ondalıklı sayı olmalı.' }) @Min(0.000001, { message: 'Kur sıfırdan büyük olmalı.' }) @Max(MAX_FX_RATE, { message: 'Kur çok büyük.' }) fxRate?: number | null;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) fxRateDate?: string;
 }
 
 export class ArchiveDto {
@@ -84,6 +93,16 @@ export class MatchLineDto {
   @IsOptional() @IsBoolean() rememberIban?: boolean;
   @ValidateIf((o: MatchLineDto) => o.kind === 'EXPENSE') @IsUUID() expenseId?: string;
   @ValidateIf((o: MatchLineDto) => o.kind === 'CHEQUE') @IsUUID() chequeId?: string;
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+}
+
+/** s-finans: eşleşmeyen çıkış satırından gider kaydı açma. */
+export class LineExpenseDto {
+  @IsUUID() categoryId!: string;
+  /** Giderin şubesi; boşsa banka hesabının şubesi. Aynı işletmede olmalı. */
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
   @IsOptional() @IsString() @Length(0, 300) note?: string;
 }
 

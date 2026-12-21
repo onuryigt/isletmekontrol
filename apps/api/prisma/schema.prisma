@@ -3719,6 +3719,8 @@ enum FinanceDocumentOwner {
   OTHER_PAYMENT
   /// Fatura, ödeme, tahsilat ya da irsaliye belgesi (48. aşama).
   INVOICE
+  /// s-finans: çek ya da senedin taranmış görüntüsü.
+  CHEQUE
 }
 
 /// Gider kategorisi. İşletmeye özeldir; silinmez, arşivlenir.
@@ -11506,6 +11508,9 @@ model BankAccount {
   bankName       String?   @map("bank_name")
   iban           String?
   currency       String    @default("TRY")
+  /// s-finans: döviz hesabında elle girilen kur (1 birim döviz = kaç TL) ve kurun günü. TL hesapta boş.
+  fxRate         Decimal?  @map("fx_rate") @db.Decimal(18, 6)
+  fxRateDate     DateTime? @map("fx_rate_date") @db.Date
   /// Açılış bakiyesi (kuruş, eksi olabilir) ve tarihi: bakiye bu tarihten sonraki satırlarla yürür.
   openingBalance Int       @default(0) @map("opening_balance")
   openingDate    DateTime  @map("opening_date") @db.Date
@@ -11570,6 +11575,10 @@ model BankStatementLine {
   expenseId        String?   @map("expense_id") @db.Uuid
   chequeId         String?   @map("cheque_id") @db.Uuid
   matchNote        String?   @map("match_note")
+  /// s-finans: döviz hesabında eşleme anındaki kur (cari belgesi TL'ye bu kurla çevrildi).
+  fxRate           Decimal?  @map("fx_rate") @db.Decimal(18, 6)
+  /// s-finans: gider bu satırdan açıldı; eşleme geri alınınca gider de silinir.
+  expenseCreated   Boolean   @default(false) @map("expense_created")
   matchedById      String?   @map("matched_by_id") @db.Uuid
   matchedByName    String?   @map("matched_by_name")
   matchedAt        DateTime? @map("matched_at")

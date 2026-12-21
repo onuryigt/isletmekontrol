@@ -690,6 +690,7 @@ export const AUDIT_ACTIONS = {
   'bank.line_matched': 'Ekstre satırı eşlendi',
   'bank.line_ignored': 'Ekstre satırı yok sayıldı',
   'bank.line_unmatched': 'Ekstre satırının eşlemesi geri alındı',
+  'bank.line_expense_created': 'Ekstre satırından gider kaydı açıldı',
   'bank.known_iban_saved': 'Bilinen IBAN eklendi ya da değişti',
   'bank.known_iban_removed': 'Bilinen IBAN silindi',
   'cheque.created': 'Çek ya da senet kaydedildi',

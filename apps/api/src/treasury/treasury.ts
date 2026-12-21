@@ -432,12 +432,72 @@ export const TAX_KIND_INFO: Record<TaxKind, { label: string; description: string
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
-/** Yılı değişmeyen resmî tatiller (ay-gün). Dinî bayramlar her yıl değişir: kayıt üstünde elle düzeltilir. */
+/** Yılı değişmeyen resmî tatiller (ay-gün). */
 const FIXED_HOLIDAYS = new Set(['01-01', '04-23', '05-01', '05-19', '07-15', '08-30', '10-29']);
+
+/**
+ * s-finans: dinî bayramlar (yıllara göre tablo). Ramazan Bayramı 3, Kurban Bayramı 4 tam gün;
+ * arife öğleden sonra yarım gündür ve son günü kaydırmaz (sabah çalışılır).
+ * 2026–2027 Diyanet takvimindeki ilan edilmiş tarihlerdir; 2028–2030 hesaplanmış tarihlerdir,
+ * resmî ilanla bir gün kayabilir. Tablo dışındaki yıllarda bayram kaydırması yapılmaz,
+ * kayıt üstünde son gün elle düzeltilir.
+ */
+export const RELIGIOUS_HOLIDAYS: Record<number, { name: string; start: string; days: number; confirmed: boolean }[]> = {
+  2026: [
+    { name: 'Ramazan Bayramı', start: '2026-03-20', days: 3, confirmed: true },
+    { name: 'Kurban Bayramı', start: '2026-05-27', days: 4, confirmed: true },
+  ],
+  2027: [
+    { name: 'Ramazan Bayramı', start: '2027-03-09', days: 3, confirmed: true },
+    { name: 'Kurban Bayramı', start: '2027-05-16', days: 4, confirmed: true },
+  ],
+  2028: [
+    { name: 'Ramazan Bayramı', start: '2028-02-26', days: 3, confirmed: false },
+    { name: 'Kurban Bayramı', start: '2028-05-05', days: 4, confirmed: false },
+  ],
+  2029: [
+    { name: 'Ramazan Bayramı', start: '2029-02-14', days: 3, confirmed: false },
+    { name: 'Kurban Bayramı', start: '2029-04-24', days: 4, confirmed: false },
+  ],
+  2030: [
+    { name: 'Ramazan Bayramı', start: '2030-02-04', days: 3, confirmed: false },
+    { name: 'Kurban Bayramı', start: '2030-04-13', days: 4, confirmed: false },
+  ],
+};
+export const RELIGIOUS_HOLIDAY_YEARS = Object.keys(RELIGIOUS_HOLIDAYS).map(Number);
+
+const RELIGIOUS_DAYS: Map<string, string> = (() => {
+  const m = new Map<string, string>();
+  for (const list of Object.values(RELIGIOUS_HOLIDAYS))
+    for (const h of list) {
+      let d = h.start;
+      for (let i = 0; i < h.days; i++, d = addDay(d, 1)) m.set(d, `${h.name} ${i + 1}. gün`);
+    }
+  return m;
+})();
+
+/** Günün tatil adı (hafta sonu hariç); tatil değilse null. */
+export function holidayOf(day: string): string | null {
+  if (RELIGIOUS_DAYS.has(day)) return RELIGIOUS_DAYS.get(day)!;
+  if (FIXED_HOLIDAYS.has(day.slice(5))) return 'Resmî tatil';
+  return null;
+}
 
 export function isNonWorkingDay(day: string): boolean {
   const wd = dayDate(day).getUTCDay();
-  return wd === 0 || wd === 6 || FIXED_HOLIDAYS.has(day.slice(5));
+  return wd === 0 || wd === 6 || FIXED_HOLIDAYS.has(day.slice(5)) || RELIGIOUS_DAYS.has(day);
+}
+
+/** Kaydırmanın nedeni: asıl günden kaydırılan güne kadar rastlanan tatil adları. */
+export function shiftReason(original: string, shifted: string): string | null {
+  if (original === shifted) return null;
+  const names = new Set<string>();
+  for (let d = original; d < shifted; d = addDay(d, 1)) {
+    const h = holidayOf(d);
+    const wd = dayDate(d).getUTCDay();
+    names.add(h ? h.replace(/ \d+\. gün$/, '') : wd === 0 || wd === 6 ? 'Hafta sonu' : 'Tatil');
+  }
+  return [...names].join(', ');
 }
 
 /** Son gün tatile denk gelirse izleyen ilk iş gününe kayar (VUK 18). */
@@ -545,4 +605,30 @@ export function bucketOf(buckets: WeekBucket[], day: string): number | null {
   if (day < buckets[0].start) return -1;
   const i = Math.floor(diffDays(buckets[0].start, day) / 7);
   return i < buckets.length ? i : null;
+}
+
+// ---------------------------------------------------------------------------
+// s-finans: döviz banka hesabı (kur elle girilir)
+// ---------------------------------------------------------------------------
+
+export const BANK_CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP', 'CHF'] as const;
+export type BankCurrency = (typeof BANK_CURRENCIES)[number];
+export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: 'Türk lirası', USD: 'ABD doları', EUR: 'Avro', GBP: 'İngiliz sterlini', CHF: 'İsviçre frangı' };
+/** Kur üst sınırı: elle yazım hatasını yakalamak için (1 birim döviz en çok 10.000 TL). */
+export const MAX_FX_RATE = 10_000;
+
+/** Döviz tutarını (kuruş karşılığı alt birim) TL kuruşa çevirir; TL hesapta aynen döner, kur yoksa null. */
+export function toTry(minor: number, currency: string, rate: number | null | undefined): number | null {
+  if (currency === 'TRY') return minor;
+  if (!rate || !(rate > 0)) return null;
+  return Math.round(minor * rate);
+}
+
+/** Kuru metne çevirir: 32,5 → "32,5000". */
+export const rateText = (rate: number) => rate.toLocaleString('tr-TR', { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+
+/** Döviz tutarı metni: 123456, USD → "1.234,56 USD". */
+export function fxText(minor: number, currency: string): string {
+  const v = (minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currency === 'TRY' ? `${v} TL` : `${v} ${currency}`;
 }
