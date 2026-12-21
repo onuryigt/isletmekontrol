@@ -710,6 +710,14 @@ export const AUDIT_ACTIONS = {
   'pos.accounting_mappings_changed': 'Ödeme yöntemi → muhasebe hesabı eşlemesi değişti',
   'pos.accounting_tested': 'Muhasebe programı bağlantısı sınandı',
   'pos.accounting_run_manual': 'Kapalı adisyonlar muhasebeye elle aktarıldı',
+  // Müşteri uygulaması (k-mobil).
+  'mobile.content_created': 'Uygulama içeriği eklendi',
+  'mobile.content_updated': 'Uygulama içeriği değişti',
+  'mobile.content_deleted': 'Uygulama içeriği silindi',
+  'mobile.campaign_created': 'Bildirim kampanyası hazırlandı',
+  'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
+  'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
+  'mobile.payment_cancelled': 'Uygulama ödemesi iptal edildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
