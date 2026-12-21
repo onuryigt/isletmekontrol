@@ -2,7 +2,11 @@
  * Şube ağı (genel merkez ağ yönetimi): yanıt tipleri ve sorgular. Tutarlar
  * kuruştur, günler YYYY-AA-GG.
  */
+import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+
 import { useAccountQuery } from './queries';
+import { useSession } from './session';
 
 export type BranchStatus = 'PLANNED' | 'OPENING' | 'ACTIVE' | 'RENOVATION' | 'TEMP_CLOSED' | 'CLOSED';
 
@@ -214,6 +218,10 @@ export interface Launch {
   launchOn: string;
   daysLeft: number;
   status: 'PLANNED' | 'LIVE' | 'CANCELLED';
+  /** Lansman günü gelince kasada kendiliğinden satışa açılır. */
+  autoLive: boolean;
+  liveAt: string | null;
+  liveByName: string | null;
   checklist: string[];
   branchCount: number;
   readyCount: number;
@@ -285,4 +293,29 @@ export function groupByRegion<T extends { id: string }>(branches: readonly T[], 
   const out = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'tr')).map(([label, items]) => ({ label, items }));
   if (none.length) out.push({ label: 'Bölgesiz', items: none });
   return out;
+}
+
+/**
+ * Şube seçicilerin ortak bölge kaynağı. Birden çok şube yoksa istek atmaz;
+ * bölge tanımı yoksa ya da istek düşerse `undefined` döner ve seçici düz
+ * liste gösterir. Sessizdir: hata yeniden denenmez, ekrana yansımaz.
+ */
+export function useRegionMap(branchCount: number): BranchRegion[] | undefined {
+  const { api, accountId } = useSession();
+  const q = useQuery({
+    queryKey: ['network-branch-regions', accountId],
+    queryFn: () => api.get<BranchRegion[]>('/network-branch-regions'),
+    enabled: !!accountId && branchCount > 1,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  return q.data?.some((r) => r.regionName) ? q.data : undefined;
+}
+
+/**
+ * Elle kurulmuş şube `select`'leri için seçenekler: bölge başlığı (tıklanmaz)
+ * ve altında şubeler. `option` her şube için `MenuItem` döndürür.
+ */
+export function regionOptions<T extends { id: string }>(branches: readonly T[], regions: readonly BranchRegion[] | undefined, option: (b: T) => ReactNode, header: (label: string) => ReactNode): ReactNode[] {
+  return groupByRegion(branches, regions).flatMap((g) => [...(g.label ? [header(g.label)] : []), ...g.items.map(option)]);
 }

@@ -4,6 +4,7 @@
  * ayarlar. Sekme, süzgeçler ve açık sipariş adreste tutulur (?sekme=&siparis=).
  */
 import { Box, MenuItem, Stack, Tab, Tabs, TextField } from '@mui/material';
+import { BranchTextField } from '../../../components/BranchTextField';
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -154,14 +155,7 @@ export default function PurchasingPage() {
           </TextField>
         )}
         {branches.length > 1 && (
-          <TextField select size="small" label="Şube" value={branchId ?? ''} onChange={(e) => setScope('sube', e.target.value)} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
-            {branches.map((b) => (
-              <MenuItem key={b.id} value={b.id}>
-                {b.name}
-              </MenuItem>
-            ))}
-          </TextField>
+          <BranchTextField branches={branches} allLabel="Bütün şubeler" size="small" label="Şube" value={branchId ?? ''} onChange={(e) => setScope('sube', e.target.value)} sx={{ minWidth: 170 }} />
         )}
       </Stack>
       <Tabs

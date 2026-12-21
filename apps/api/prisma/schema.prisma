@@ -12404,6 +12404,13 @@ model ProductLaunch {
   createdById String?  @map("created_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
+  /// Lansman günü gelince zamanlayıcı ürünü hedef şubelerde kendiliğinden satışa açar.
+  autoLive    Boolean   @default(true) @map("auto_live")
+  /// Kasada satışa açıldığı an (geri alınınca boşalır).
+  liveAt      DateTime? @map("live_at")
+  liveByName  String?   @map("live_by_name") @db.VarChar(160)
+  /// Satışa açmadan önceki kasa durumu: geri alma bununla eski hâline döner.
+  posBefore   Json?     @map("pos_before")
 
   branches ProductLaunchBranch[]
 

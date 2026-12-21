@@ -35,6 +35,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { BranchTextField } from '../../../components/BranchTextField';
 import { useMemo, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -122,13 +123,7 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
           <TextField size="small" label="Hesap adı" value={name} onChange={(e) => setName(e.target.value)} required autoFocus fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField size="small" label="Banka" value={bankName} onChange={(e) => setBankName(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
-            <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
-              {props.branches.map((b) => (
-                <MenuItem key={b.id} value={b.id}>
-                  {b.name}
-                </MenuItem>
-              ))}
-            </TextField>
+            <BranchTextField branches={props.branches} size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth />
           </Stack>
           <TextField
             size="small"

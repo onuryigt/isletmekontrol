@@ -96,6 +96,8 @@ services:
       ACK_FILE_MAX_MB: ${ACK_FILE_MAX_MB:-10}
       # Personel dosyası: belge bitiş bildirimi, hassas alan anahtarı, dosya sınırı (docs/asama-39.md).
       PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES: ${PERSONNEL_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
+      # Ürün lansmanı: lansman gününde ürünü hedef şubelerde kasada satışa açar (k-ag).
+      PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES: ${PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES:-10}
       PERSONNEL_DATA_KEY: ${PERSONNEL_DATA_KEY:-}
       PERSONNEL_FILE_MAX_MB: ${PERSONNEL_FILE_MAX_MB:-8}
       # Günlük: satır başına bir JSON nesnesi (docs/asama-14.md).
