@@ -15,6 +15,7 @@ import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from './common';
+import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab, RatingsTab, ReportsTab } from './MobileAppExtras';
 
 type Kind = 'STORY' | 'SLIDER' | 'POPUP';
 interface Content {
@@ -39,7 +40,8 @@ interface Campaign {
   url: string | null;
   audience: 'ALL' | 'MIN_BALANCE' | 'INACTIVE';
   audienceValue: number | null;
-  status: 'DRAFT' | 'SENT';
+  status: 'DRAFT' | 'QUEUED' | 'SENDING' | 'SENT';
+  noDevice?: number;
   targeted: number;
   delivered: number;
   failed: number;
@@ -69,11 +71,12 @@ const KIND_LABEL: Record<Kind, string> = { STORY: 'Hikâye', SLIDER: 'Slider', P
 const AUDIENCE_LABEL = { ALL: 'Bütün üyeler', MIN_BALANCE: 'Bakiyesi en az', INACTIVE: 'Şu kadar gündür gelmeyen' } as const;
 const PAY_LABEL: Record<Payment['status'], string> = { PAID: 'Alındı', FAILED: 'Reddedildi', REFUNDED: 'İade edildi', CANCELLED: 'İptal edildi' };
 const DELIVERY_LABEL: Record<Delivery['status'], string> = { SENT: 'Gönderildi', FAILED: 'Başarısız', NO_DEVICE: 'Cihaz yok' };
+const CAMPAIGN_LABEL: Record<Campaign['status'], string> = { DRAFT: 'Taslak', QUEUED: 'Sırada', SENDING: 'Gönderiliyor', SENT: 'Gönderildi' };
 
-function useAdmin<T>(key: string, path: string, businessId: string | undefined, extra: Record<string, string> = {}) {
+function useAdmin<T>(key: string, path: string, businessId: string | undefined, extra: Record<string, string> = {}, refetchInterval?: (data: T | undefined) => number | false) {
   const { api, accountId } = useSession();
   const qs = new URLSearchParams({ businessId: businessId ?? '', ...extra }).toString();
-  return useQuery({ queryKey: [key, accountId, qs], queryFn: () => api.get<T>(`${path}?${qs}`), enabled: !!businessId });
+  return useQuery({ queryKey: [key, accountId, qs], queryFn: () => api.get<T>(`${path}?${qs}`), enabled: !!businessId, refetchInterval: refetchInterval ? (q) => refetchInterval(q.state.data as T | undefined) : undefined });
 }
 
 /** Dosyayı küçük görsel (data adresi) olarak okur. */
@@ -297,7 +300,7 @@ function CampaignsTab({ businessId, data }: { businessId: string; data: Overview
             label="Bildirim kampanyaları"
             rows={data.campaigns}
             rowKey={(r) => r.id}
-            card={(r) => ({ title: r.title, subtitle: r.body, badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : 'info'} label={r.status === 'SENT' ? 'Gönderildi' : 'Taslak'} />, fields: [{ label: 'Kitle', value: AUDIENCE_LABEL[r.audience] + (r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : '') }, r.status === 'SENT' && { label: 'Sonuç', value: `${r.delivered}/${r.targeted} ulaştı · ${r.failed} başarısız · ${r.opened} açıldı` }], actions: r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>Gönder</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>Sil</Button></> : <Button size="small" onClick={() => setLog(r)}>Gönderim kaydı</Button> })}
+            card={(r) => ({ title: r.title, subtitle: r.body, badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : r.status === 'DRAFT' ? 'info' : 'behind'} label={CAMPAIGN_LABEL[r.status]} />, fields: [{ label: 'Kitle', value: AUDIENCE_LABEL[r.audience] + (r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : '') }, r.status !== 'DRAFT' && { label: 'Sonuç', value: `${r.delivered}/${r.targeted} ulaştı · ${r.failed} başarısız · ${r.opened} açıldı` }], actions: r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>Gönder</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>Sil</Button></> : <Button size="small" onClick={() => setLog(r)}>Gönderim kaydı</Button> })}
           >
             <Table size="small" aria-label="Bildirim kampanyaları">
               <TableHead><TableRow><TableCell>Kampanya</TableCell><TableCell>Kitle</TableCell><TableCell>Durum</TableCell><TableCell align="right">Hedef</TableCell><TableCell align="right">Ulaştı</TableCell><TableCell align="right">Başarısız</TableCell><TableCell align="right">Açıldı</TableCell><TableCell align="right">İşlem</TableCell></TableRow></TableHead>
@@ -306,7 +309,7 @@ function CampaignsTab({ businessId, data }: { businessId: string; data: Overview
                   <TableRow key={r.id}>
                     <TableCell><Typography variant="body2" fontWeight={600}>{r.title}</Typography><Typography variant="caption" color="text.secondary">{r.body}</Typography></TableCell>
                     <TableCell>{AUDIENCE_LABEL[r.audience]}{r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : ''}</TableCell>
-                    <TableCell>{r.status === 'SENT' ? `Gönderildi · ${r.sentAt ? fmtDateTime(r.sentAt) : ''}` : 'Taslak'}</TableCell>
+                    <TableCell>{r.status === 'SENT' ? `Gönderildi · ${r.sentAt ? fmtDateTime(r.sentAt) : ''}` : CAMPAIGN_LABEL[r.status]}</TableCell>
                     <TableCell align="right">{r.targeted}</TableCell>
                     <TableCell align="right">{r.delivered}</TableCell>
                     <TableCell align="right">{r.failed}</TableCell>
@@ -367,11 +370,11 @@ function PaymentsTab({ businessId }: { businessId: string }) {
 export function MobileAppPage() {
   const units = useLoyaltyUnits();
   const [tab, setTab] = useState(0);
-  const q = useAdmin<Overview>('mobile-admin', '/mobile-admin', units.businessId);
+  const q = useAdmin<Overview>('mobile-admin', '/mobile-admin', units.businessId, {}, (d) => (d?.campaigns.some((c) => c.status === 'QUEUED' || c.status === 'SENDING') ? 5000 : false));
   const link = q.data ? `${window.location.origin}/uye#${q.data.appToken}` : '';
   return (
     <>
-      <PageHeader title="Müşteri uygulaması" subtitle="Telefona kurulan uygulama: kart ve puan, kampanyalar, hikâye ve slider, açılış duyurusu, sipariş geçmişi, hediye ve bildirim." />
+      <PageHeader title="Müşteri uygulaması" subtitle="Telefona kurulan uygulama: kart ve puan, kampanyalar, hikâye ve slider, açılış duyurusu, hediye kataloğu, masadan sipariş, değerlendirme, şubeler, otomatik bildirim ve raporlar." />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <UnitSelects units={units} showBranch={false} />
       </Stack>
@@ -395,13 +398,25 @@ export function MobileAppPage() {
           <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Uygulama bölümleri" data-tour="k-mobil-sekmeler">
             <Tab label="İçerik" />
             <Tab label="Bildirimler" />
+            <Tab label="Otomatik" />
+            <Tab label="Hediye kataloğu" />
+            <Tab label="Değerlendirmeler" />
+            <Tab label="Şubeler" />
+            <Tab label="Siparişler" />
+            <Tab label="Raporlar" />
             <Tab label="Hediyeler" />
             <Tab label="Ödemeler" />
           </Tabs>
           {tab === 0 && <ContentsTab businessId={units.businessId} data={q.data} />}
           {tab === 1 && <CampaignsTab businessId={units.businessId} data={q.data} />}
-          {tab === 2 && <GiftsTab businessId={units.businessId} type={q.data.program?.type} />}
-          {tab === 3 && <PaymentsTab businessId={units.businessId} />}
+          {tab === 2 && <AutoRulesTab businessId={units.businessId} type={q.data.program?.type} />}
+          {tab === 3 && <CatalogTab businessId={units.businessId} type={q.data.program?.type} />}
+          {tab === 4 && <RatingsTab businessId={units.businessId} />}
+          {tab === 5 && <BranchesTab businessId={units.businessId} />}
+          {tab === 6 && <OrdersTab businessId={units.businessId} />}
+          {tab === 7 && <ReportsTab businessId={units.businessId} />}
+          {tab === 8 && <GiftsTab businessId={units.businessId} type={q.data.program?.type} />}
+          {tab === 9 && <PaymentsTab businessId={units.businessId} />}
         </Stack>
       )}
     </>
