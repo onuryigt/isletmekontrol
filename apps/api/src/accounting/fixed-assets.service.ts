@@ -25,6 +25,15 @@ const WRITE = ['FINANCE_MANAGE'] as const;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 const LIST_LIMIT = 1000;
 
+/** Açık zimmeti, üyeliği kapanmış (işten ayrılmış) ya da silinmiş kişide olan üyelik kimlikleri. */
+async function leftHolders(tx: Tx, rows: { assignments: { membershipId: string | null; returnedAt: Date | null }[] }[]): Promise<Set<string>> {
+  const ids = [...new Set(rows.flatMap((r) => r.assignments.filter((x) => !x.returnedAt && x.membershipId).map((x) => x.membershipId as string)))];
+  if (!ids.length) return new Set();
+  const live = await tx.membership.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true } });
+  const ok = new Set(live.map((m) => m.id));
+  return new Set(ids.filter((id) => !ok.has(id)));
+}
+
 const ASSET_INCLUDE = {
   assignments: { orderBy: [{ assignedAt: 'desc' }, { createdAt: 'desc' }] },
 } satisfies Prisma.FixedAssetInclude;
@@ -38,7 +47,7 @@ export class FixedAssetsService {
     return new Date();
   }
 
-  private view(a: AssetRow, branchName: string, today: string) {
+  private view(a: AssetRow, branchName: string, today: string, left: ReadonlySet<string> = new Set()) {
     const schedule = depreciationSchedule({ cost: a.cost, salvageValue: a.salvageValue, usefulLifeYears: a.usefulLifeYears, method: a.method as DepreciationMethod, acquisitionYear: a.acquisitionDate.getUTCFullYear() });
     const at = a.disposedAt ? dayOf(a.disposedAt) : today;
     const book = bookValueAt(schedule, a.cost, at);
@@ -69,7 +78,8 @@ export class FixedAssetsService {
       netBookValue: book.net,
       /** Elden çıkarmada kâr/zarar: satış bedeli − net defter değeri. */
       disposalGain: a.disposedAt && a.disposalAmount !== null ? a.disposalAmount - book.net : null,
-      holder: holder ? { id: holder.id, name: holder.assigneeName, since: dayOf(holder.assignedAt), membershipId: holder.membershipId } : null,
+      // k-cihaz: zimmetli kişi işten ayrıldıysa (üyelik kapalı ya da silinmiş) "left" ile işaretlenir; demirbaş geri alınmalı.
+      holder: holder ? { id: holder.id, name: holder.assigneeName, since: dayOf(holder.assignedAt), membershipId: holder.membershipId, left: !!holder.membershipId && left.has(holder.membershipId) } : null,
       createdByName: a.createdByName,
       createdAt: a.createdAt.toISOString(),
     };
@@ -106,7 +116,8 @@ export class FixedAssetsService {
         orderBy: [{ status: 'asc' }, { code: 'asc' }],
         take: LIST_LIMIT + 1,
       });
-      const items = rows.slice(0, LIST_LIMIT).map((a) => this.view(a, branchName.get(a.branchId) ?? '', today));
+      const left = await leftHolders(tx, rows);
+      const items = rows.slice(0, LIST_LIMIT).map((a) => this.view(a, branchName.get(a.branchId) ?? '', today, left));
       const active = items.filter((i) => i.status === 'ACTIVE');
       const thisYear = Number(today.slice(0, 4));
       const yearDep = rows
@@ -124,6 +135,8 @@ export class FixedAssetsService {
           netBookValue: active.reduce((s, a) => s + a.netBookValue, 0),
           yearDepreciation: yearDep,
           unassigned: active.filter((a) => !a.holder).length,
+          /** İşten ayrılmış kişide kalan demirbaş sayısı. */
+          heldByLeavers: active.filter((a) => a.holder?.left).length,
         },
         truncated: rows.length > LIST_LIMIT,
         items,
@@ -143,7 +156,7 @@ export class FixedAssetsService {
         if (inv) invoice = { id: inv.id, documentNo: inv.documentNo, documentDate: dayOf(inv.documentDate), partyName: inv.party?.name ?? null };
       }
       return {
-        ...this.view(a, branch.name, today),
+        ...this.view(a, branch.name, today, await leftHolders(tx, [a])),
         canManage: WRITE.some((p) => access.coversBranch(p, branch)),
         schedule,
         invoice,
@@ -168,8 +181,9 @@ export class FixedAssetsService {
 
   private async assertMember(tx: Tx, membershipId: string | null | undefined) {
     if (!membershipId) return;
-    const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true } });
+    const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true, status: true } });
     if (!m) throw new BadRequestException('Zimmetlenecek kişi bu hesapta değil.');
+    if (m.status !== 'ACTIVE') throw new BadRequestException('Bu kişinin üyeliği kapalı; ayrılan personele zimmet açılamaz.');
   }
 
   create(access: Access, dto: CreateAssetDto) {
@@ -241,7 +255,7 @@ export class FixedAssetsService {
   private async detailIn(tx: Tx, access: Access, id: string) {
     const a = await this.load(tx, id);
     const branch = await coveredBranch(tx, access, a.branchId, READ);
-    return this.view(a, branch.name, businessToday(branch, this.now()));
+    return this.view(a, branch.name, businessToday(branch, this.now()), await leftHolders(tx, [a]));
   }
 
   update(access: Access, id: string, dto: UpdateAssetDto) {
@@ -356,6 +370,27 @@ export class FixedAssetsService {
         assignee: dto.assignee?.name?.trim() ? { name: dto.assignee.name.trim(), membershipId: dto.assignee.membershipId ?? null } : null,
       });
       return this.detailIn(tx, access, id);
+    });
+  }
+
+  /**
+   * Zimmet kişi seçicisi: hesaptaki etkin kişiler (ad ve şube bağı). Demirbaşı
+   * yönetebilen herkes görür; personel listesini görme izni (MEMBER_VIEW) gerekmez,
+   * yalnız ad ve kimlik döner. Şubesine bağlı (ya da bütün hesapta çalışan) kişiler önce gelir.
+   */
+  assignees(access: Access, branchId: string) {
+    return this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, branchId, WRITE);
+      const rows = await tx.membership.findMany({
+        where: { status: 'ACTIVE' },
+        select: { id: true, user: { select: { fullName: true, email: true } }, units: { select: { branchId: true, businessId: true } } },
+      });
+      const people = rows.map((m) => {
+        const inBranch = !m.units.length || m.units.some((u) => u.branchId === branch.id || (!u.branchId && u.businessId === branch.businessId));
+        return { membershipId: m.id, name: (m.user.fullName || m.user.email || '').trim() || 'Adsız kişi', inBranch };
+      });
+      people.sort((x, y) => Number(y.inBranch) - Number(x.inBranch) || x.name.localeCompare(y.name, 'tr'));
+      return { items: people };
     });
   }
 

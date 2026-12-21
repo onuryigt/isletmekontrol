@@ -55,6 +55,17 @@ export class StockInvoiceEffect {
       const match = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       const receipt = match ? await tx.purchaseReceipt.findFirst({ where: { orderId: match.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
       if (receipt) return { key: 'STOCK', text: `Kalemler S-${String(receipt.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.`, meta: { purchaseOrderMatched: true } };
+      // Eşleme kaldırılmış ama mal teslimle girmişti (koruma): yine girmez.
+      if (!match) {
+        const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
+        const guarded = guard ? await tx.purchaseReceipt.findFirst({ where: { orderId: guard.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
+        if (guarded)
+          return {
+            key: 'STOCK',
+            text: `Kalemler S-${String(guarded.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti (eşleme kaldırılmış, stok koruması açık); ikinci kez girilmedi.`,
+            meta: { purchaseOrderGuard: true },
+          };
+      }
     }
     const warehouse = await this.warehouseOf(tx, inv);
     if (!warehouse) return null;

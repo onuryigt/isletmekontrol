@@ -212,4 +212,19 @@ describe('prim: hedef türleri (38. aşama)', () => {
     expect(attributionLabel('TARGET', 'LOYALTY_MEMBERS', 'SHIFT')).toBe('Üyeyi kaydeden kişiye yazılır');
     expect(attributionLabel('TARGET', 'REVENUE', 'BRANCH')).toContain('Şubenin toplamı');
   });
+
+  it('yeni üye şube toplamında açıldığı şubedeki herkese sayılır; şubesi bilinmeyen yazılamayan kalır', () => {
+    const branchMembers = new Map([['s1', ['a', 'b']], ['s2', ['c']]]);
+    const r = attributeJoins(
+      [{ createdById: 'a', branchId: 's1' }, { createdById: null, branchId: 's1' }, { createdById: 'c', branchId: null }, { createdById: 'x', branchId: 's2' }],
+      new Set(['a', 'b']),
+      { mode: 'BRANCH', branchMembers },
+    );
+    expect(r.byMember.get('a')).toBe(2);
+    expect(r.byMember.get('b')).toBe(2);
+    expect(r.byMember.has('c')).toBe(false);
+    // Şubesi bilinmeyen 1, şubesinde uygun kimse olmayan 1.
+    expect(r.unattributed).toBe(2);
+    expect(attributionLabel('TARGET', 'LOYALTY_MEMBERS', 'BRANCH')).toMatch(/açıldığı şubenin/);
+  });
 });

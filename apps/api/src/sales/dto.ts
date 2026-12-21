@@ -475,3 +475,14 @@ export class SaveReportGroupDto {
   @IsOptional() @IsString() @MaxLength(300) description?: string;
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ReportGroupItemDto) items!: ReportGroupItemDto[];
 }
+
+/** Ciro hedefi içe aktarma: tarayıcıda okunan tablo (ilk satır başlık). */
+export class ImportSalesTargetsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(501)
+  @IsArray({ each: true })
+  rows!: (string | number | null)[][];
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+  @IsOptional() @IsString() @MaxLength(200) fileName?: string;
+}

@@ -330,4 +330,100 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       expect(list.body.items).toHaveLength(0);
     });
   });
+
+  // -------------------------------------------------------------------------
+  describe('kısmi sevk, bildirim, eksikten satın alma, iade tutanağı', () => {
+    const notes = async (p: Person, kind: string) => ((await api(p).get('/notifications?limit=100').expect(200)).body.items as any[]).filter((n) => n.kind === kind);
+    let rp: string;
+    let t1: string;
+    let t2: string;
+
+    it('onay talep edene bildirilir; kısmi sevk talebi "kısmen sevk edildi" yapar, kalan yeniden sevk edilir', async () => {
+      rp = (await api(kmgr).post('/stock/product-requests').send({ warehouseId: kadikoyDepo, supplyWarehouseId: merkezDepo, lines: [{ productId: un, quantity: 10, unitId: unit.kg }, { productId: sut, quantity: 4, unitId: unit.lt }] }).expect(201)).body.id;
+      const d = (await api(bm).post(`/stock/product-requests/${rp}/approve`).send({}).expect(200)).body;
+      expect((await notes(kmgr, 'STOCK_REQUEST_APPROVED')).some((n) => n.link.includes(rp))).toBe(true);
+      expect(await notes(bm, 'STOCK_REQUEST_APPROVED')).toHaveLength(0);
+      const unLine = d.lines.find((l: any) => l.productId === un);
+      const sutLine = d.lines.find((l: any) => l.productId === sut);
+      await api(bm).post('/stock/product-requests/ship').send({ ids: [rp], lines: [{ lineId: unLine.id, quantity: 11 }] }).expect(400);
+      const s1 = await api(bm).post('/stock/product-requests/ship').send({ ids: [rp], lines: [{ lineId: unLine.id, quantity: 4 }] }).expect(200);
+      expect(s1.body.transfers[0].requests[0]).toMatchObject({ id: rp, partial: true });
+      t1 = s1.body.transfers[0].transferId;
+      const v1 = (await api(kmgr).get(`/stock/product-requests/${rp}`).expect(200)).body;
+      expect(v1).toMatchObject({ status: 'PARTIAL', statusLabel: 'Kısmen sevk edildi' });
+      expect(v1.lines.find((l: any) => l.productId === un)).toMatchObject({ shippedQuantity: 4, remaining: 6 });
+      expect(v1.lines.find((l: any) => l.productId === sut)).toMatchObject({ shippedQuantity: 4, remaining: 0 });
+      expect((await notes(kmgr, 'STOCK_REQUEST_SHIPPED')).some((n) => n.title.includes('kısmen'))).toBe(true);
+      const demand = await api(bm).get('/stock/product-requests/pending-demands').expect(200);
+      expect(demand.body.items.find((i: any) => i.productId === un && i.requestIds.includes(rp))).toMatchObject({ approved: 6 });
+      // Kalan: satır verilmeyince kalanın tamamı gider.
+      const s2 = await api(bm).post('/stock/product-requests/ship').send({ ids: [rp] }).expect(200);
+      t2 = s2.body.transfers[0].transferId;
+      const t2v = (await api(bm).get(`/stock/transfers/${t2}`).expect(200)).body;
+      expect(t2v.lines).toHaveLength(1);
+      expect(t2v.lines[0]).toMatchObject({ productId: un, quantity: 6 });
+      expect(t2v.requests.map((r: any) => r.id)).toEqual([rp]);
+      expect((await api(bm).get(`/stock/transfers/${t1}`).expect(200)).body.requests.map((r: any) => r.id)).toEqual([rp]);
+      const v2 = (await api(kmgr).get(`/stock/product-requests/${rp}`).expect(200)).body;
+      expect(v2.status).toBe('SHIPPED');
+      expect(v2.shipments).toHaveLength(2);
+      await api(bm).post('/stock/product-requests/ship').send({ ids: [rp] }).expect(409);
+    });
+
+    it('bir sevkin transferi iptal edilince yalnız o sevk geri açılır; ikisi de teslim alınınca "teslim alındı" olur', async () => {
+      await api(bm).post(`/stock/transfers/${t2}/cancel`).send({ reason: 'Araç dolu, yarın' }).expect(200);
+      const v = (await api(kmgr).get(`/stock/product-requests/${rp}`).expect(200)).body;
+      expect(v).toMatchObject({ status: 'PARTIAL', transfer: { id: t1 } });
+      expect(v.lines.find((l: any) => l.productId === un)).toMatchObject({ shippedQuantity: 4, remaining: 6 });
+      t2 = (await api(bm).post('/stock/product-requests/ship').send({ ids: [rp] }).expect(200)).body.transfers[0].transferId;
+      await api(kmgr).post(`/stock/transfers/${t1}/receive`).expect(200);
+      expect((await api(kmgr).get(`/stock/product-requests/${rp}`).expect(200)).body.status).toBe('SHIPPED');
+      await api(kmgr).post(`/stock/transfers/${t2}/receive`).expect(200);
+      expect((await api(kmgr).get(`/stock/product-requests/${rp}`).expect(200)).body.status).toBe('RECEIVED');
+    });
+
+    it('ret talep edene gerekçesiyle bildirilir', async () => {
+      const r = (await api(kmgr).post('/stock/product-requests').send({ warehouseId: kadikoyDepo, supplyWarehouseId: merkezDepo, lines: [{ productId: un, quantity: 1, unitId: unit.kg }] }).expect(201)).body.id;
+      await api(bm).post(`/stock/product-requests/${r}/reject`).send({ reason: 'Bu hafta sevk yok' }).expect(200);
+      const n = (await notes(kmgr, 'STOCK_REQUEST_REJECTED')).find((x) => x.link.includes(r));
+      expect(n.body).toContain('Bu hafta sevk yok');
+    });
+
+    it('bekleyen talebin eksiği tedarikçiye taslak siparişe döner (son alınan tedarikçi önerilir)', async () => {
+      await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const sup = (await api(A).post('/finance/parties').send({ businessId: A.businessId, name: 'Şeker Toptancısı', isSupplier: true }).expect(201)).body.id;
+      // Satın alma teslimi gibi tedarikçili giriş (elle girişte tedarikçi kimliği yok).
+      const e = await api(bm).post('/stock/entries').send({ warehouseId: merkezDepo, entryDate: D0, lines: [{ productId: seker, quantity: 1, unitId: unit.kg, unitPrice: 3_000 }] }).expect(201);
+      await db.query(`UPDATE stock_entries SET supplier_id = $1 WHERE id = $2`, [sup, e.body.id]);
+      await api(A).patch(`/stock/products/${seker}`).send({ requestable: true }).expect(200);
+      const r = (await api(kmgr).post('/stock/product-requests').send({ warehouseId: kadikoyDepo, supplyWarehouseId: merkezDepo, lines: [{ productId: seker, quantity: 30, unitId: unit.kg }] }).expect(201)).body.id;
+      await api(bm).post(`/stock/product-requests/${r}/approve`).send({}).expect(200);
+      const demand = (await api(A).get('/stock/product-requests/pending-demands').query({ supplyWarehouseId: merkezDepo }).expect(200)).body.items.find((i: any) => i.productId === seker);
+      expect(demand).toMatchObject({ shortage: 11, lastSupplierId: sup });
+      const o = await api(A)
+        .post('/purchasing/orders/from-stock-requests')
+        .send({ warehouseId: merkezDepo, requestIds: demand.requestIds, lines: [{ productId: seker, supplierId: demand.lastSupplierId, quantity: demand.shortage }] })
+        .expect(201);
+      expect(o.body.orders).toHaveLength(1);
+      const order = (await api(A).get(`/purchasing/orders/${o.body.orders[0].id}`).expect(200)).body;
+      expect(order.note).toContain('Ürün taleplerinin eksiği: TLP-');
+      expect(order.source).toBe('REQUEST');
+      await api(kmgr).post('/purchasing/orders/from-stock-requests').send({ warehouseId: merkezDepo, lines: [{ productId: seker, supplierId: sup, quantity: 1 }] }).expect(403);
+    });
+
+    it('teslim farkından iade tutanağı (PDF) çıkar; farksız transferde çıkmaz', async () => {
+      await api(bm).get(`/stock/transfers/${t1}/difference-note`).expect(409);
+      const t = (await api(bm).post('/stock/transfers').send({ sourceWarehouseId: merkezDepo, targetWarehouseId: kadikoyDepo, lines: [{ productId: un, quantity: 5, unitId: unit.kg }] }).expect(201)).body;
+      await api(bm).get(`/stock/transfers/${t.id}/difference-note`).expect(409);
+      const line = t.lines[0];
+      await api(kmgr)
+        .post(`/stock/transfers/${t.id}/receive`)
+        .send({ shortageAction: 'RETURN_TO_SOURCE', lines: [{ lineId: line.id, receivedQuantity: 4, damagedQuantity: 1, reason: 'DAMAGED' }] })
+        .expect(200);
+      const pdf = await api(kmgr).get(`/stock/transfers/${t.id}/difference-note`).buffer(true).expect(200);
+      expect(pdf.headers['content-type']).toContain('application/pdf');
+      expect(pdf.headers['content-disposition']).toContain('iade-tutanagi_');
+      await api(B, B).get(`/stock/transfers/${t.id}/difference-note`).expect(404);
+    });
+  });
 });

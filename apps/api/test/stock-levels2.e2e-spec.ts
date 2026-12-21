@@ -197,6 +197,16 @@ describe('stok seviyeleri (ikinci tur)', () => {
     expect(batch.rows[0]).toEqual({ n: 2, s: 1 });
   });
 
+  it('toplu düzeltmede miktar başka birimle (alış birimi) girilebilir; stok birimine çevrilir', async () => {
+    const lvl = async () => Number((await db.query(`SELECT quantity::float8 AS q FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2`, [merkezDepo, un])).rows[0].q);
+    expect(await lvl()).toBe(6500);
+    const res = await api(A).post('/stock/levels/bulk-adjust').send({ warehouseId: merkezDepo, reason: 'COUNT_DIFF', lines: [{ productId: un, quantity: 6, unitId: unit.kg }] }).expect(200);
+    expect(res.body).toMatchObject({ changedCount: 1, totalDifference: -500 });
+    expect(await lvl()).toBe(6000);
+    // Farklı aile birimi reddedilir.
+    await api(A).post('/stock/levels/bulk-adjust').send({ warehouseId: merkezDepo, reason: 'COUNT_DIFF', lines: [{ productId: un, quantity: 1, unitId: unit.lt }] }).expect(400);
+  });
+
   it('başka hesap ürün seviyelerini, matrisi ve toplu düzeltmeyi göremez', async () => {
     await api(B, B).get(`/stock/products/${un}/branch-levels`).expect(404);
     await api(B, B).put(`/stock/products/${un}/branch-levels`).send({ levels: [{ branchId: B.branchId, criticalLevel: 1 }] }).expect(404);

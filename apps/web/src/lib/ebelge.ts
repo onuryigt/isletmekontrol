@@ -203,6 +203,7 @@ export const LINE_MATCH_READERS = ['INVOICE_CREATE'] as const;
 export const EBELGE_PATHS = {
   incoming: '/panel/finans/e-belge',
   matches: '/panel/finans/fatura-eslesmeleri',
+  batch: '/panel/finans/toplu-fatura-okuma',
   newInvoice: (kind: 'alis' | 'satis' = 'alis') => `/panel/finans/faturalar/yeni?tur=${kind}`,
   editInvoice: (id: string) => `/panel/finans/faturalar/${id}/duzenle`,
 };

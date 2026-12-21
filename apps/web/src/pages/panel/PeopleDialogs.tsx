@@ -25,7 +25,7 @@ import {
 } from '@mui/material';
 import { FormEvent, useState } from 'react';
 
-import type { CreatedInvitation, Invitation, Member, Role, Unit } from '../../api/types';
+import type { CreatedInvitation, Invitation, Member, ResentInvitation, Role, Unit } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
@@ -37,28 +37,65 @@ export function inviteLink(token: string, origin = window.location.origin) {
   return `${origin}/davet#${token}`;
 }
 
+/** Davetin gönderim özeti: "2 kez gönderildi, son 12.03.2027". */
+export function sendText(inv: Invitation): string {
+  const count = inv.sendCount ?? 1;
+  const last = new Date(inv.lastSentAt ?? inv.createdAt).toLocaleDateString('tr-TR');
+  return count > 1 ? `${count} kez gönderildi, son ${last}` : `Gönderildi ${last}`;
+}
+
 export function PendingInvitations({ invitations, loading, roles, label }: { invitations?: Invitation[]; loading: boolean; roles: Role[]; label(u: Unit): string }) {
   const revoke = useAccountMutation<string>((api, id) => api.delete(`/invitations/${id}`), ['invitations']);
+  const resend = useAccountMutation<string, ResentInvitation>((api, id) => api.post(`/invitations/${id}/resend`, {}), ['invitations']);
+  const [resent, setResent] = useState<ResentInvitation | null>(null);
   if (loading) return <Loading />;
   if (!invitations?.length) return <EmptyState title="Bekleyen davet yok" />;
+  const expired = invitations.filter((i) => i.expired).length;
   return (
     <Card>
-      <ErrorAlert error={revoke.error} />
+      <ErrorAlert error={revoke.error ?? resend.error} />
+      {expired > 0 && (
+        <Alert severity="warning" sx={{ m: 1 }}>
+          {expired} davetin süresi doldu. "Yeniden gönder" yeni bir bağlantı gönderir ve süreyi 7 gün uzatır.
+        </Alert>
+      )}
+      {resent && (
+        <Alert severity="success" sx={{ m: 1 }} onClose={() => setResent(null)}>
+          <Typography sx={{ fontSize: 14, mb: 1 }}>
+            {resent.emailed ? `Davet ${resent.email} adresine yeniden gönderildi.` : `${resent.email} için yeni bağlantı hazır; kişiye siz iletin.`} Eski bağlantı artık çalışmaz.
+          </Typography>
+          <TextField size="small" fullWidth label="Yeni davet bağlantısı" value={inviteLink(resent.token)} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
+        </Alert>
+      )}
       <List disablePadding>
         {invitations.map((inv, i) => (
           <ListItem
             key={inv.id}
             divider={i < invitations.length - 1}
             secondaryAction={
-              <Button color="error" onClick={() => revoke.mutate(inv.id)} disabled={revoke.isPending}>
-                İptal et
-              </Button>
+              <Stack direction="row" spacing={0.5}>
+                <Button onClick={() => resend.mutate(inv.id, { onSuccess: setResent })} disabled={resend.isPending} aria-label={`${inv.email} davetini yeniden gönder`}>
+                  Yeniden gönder
+                </Button>
+                <Button color="error" onClick={() => revoke.mutate(inv.id)} disabled={revoke.isPending}>
+                  İptal et
+                </Button>
+              </Stack>
             }
-            sx={{ pr: 14 }}
+            sx={{ pr: 30 }}
           >
             <ListItemText
-              primary={inv.email}
-              secondary={`${roles.find((r) => r.id === inv.roleId)?.name ?? 'Rol'} · ${inv.units.map(label).join(', ')} · Son gün ${new Date(inv.expiresAt).toLocaleDateString('tr-TR')}${inv.hasPosPin ? " · satış ekranı PIN'i hazır" : ''}`}
+              primary={
+                <>
+                  {inv.email}
+                  {inv.expired && (
+                    <Typography component="span" color="error" sx={{ fontSize: 13, ml: 1 }}>
+                      Süresi doldu
+                    </Typography>
+                  )}
+                </>
+              }
+              secondary={`${roles.find((r) => r.id === inv.roleId)?.name ?? 'Rol'} · ${inv.units.map(label).join(', ')} · Son gün ${new Date(inv.expiresAt).toLocaleDateString('tr-TR')} · ${sendText(inv)}${inv.hasPosPin ? " · satış ekranı PIN'i hazır" : ''}`}
             />
           </ListItem>
         ))}
@@ -113,7 +150,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
           </Typography>
           <TextField label="Davet bağlantısı" value={link} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
           <Alert severity="info" variant="outlined" sx={{ mt: 2 }}>
-            Bağlantı yalnızca şimdi gösterilir. Kaybolursa daveti iptal edip yenisini oluşturun.
+            Bağlantı yalnızca şimdi gösterilir. Kaybolursa bekleyen davetlerde "Yeniden gönder" ile yeni bağlantı alın.
           </Alert>
         </DialogContent>
         <DialogActions>

@@ -5,7 +5,7 @@
  */
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsBoolean, IsObject, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -19,6 +19,8 @@ export class SaveOwnKeyDto {
   @IsOptional() @IsString() @MaxLength(260) @Transform(trim) apiKey?: string;
   @IsString() @Length(1, 128) @Transform(trim) model!: string;
   @IsOptional() @IsBoolean() activate?: boolean;
+  /** Görev başına model: { ASSISTANT?, INVOICE_READ?, SHIFT_EXPLAIN? }; boş değer ana modeli kullanır. Değerler serviste denetlenir. */
+  @IsOptional() @IsObject() taskModels?: Record<string, string | null>;
 }
 
 @Controller('ai/own-keys')

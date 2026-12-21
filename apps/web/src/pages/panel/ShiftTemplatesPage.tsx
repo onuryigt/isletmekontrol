@@ -517,7 +517,7 @@ export function ApplyTemplateDialog({
         <DialogTitle>{copying ? 'Hafta taslağa kopyalandı' : 'Şablon taslağa yazıldı'}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
-            <DraftOutcome created={done.drafted ?? 0} skipped={done.draftSkipped ?? []} warnings={done.draftWarnings} />
+            <DraftOutcome created={done.drafted ?? 0} skipped={done.draftSkipped ?? []} warnings={done.draftWarnings} unassigned={done.draftUnassigned} />
             <Typography variant="body2" color="text.secondary">
               Taslaklar plandaki hücrelerde kesik çizgiyle görünür. Gözden geçirip "Tümünü onayla" ile yayınlarsınız.
             </Typography>

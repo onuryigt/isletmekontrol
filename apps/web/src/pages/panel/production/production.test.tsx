@@ -186,6 +186,7 @@ describe('reçete sürümleri', () => {
     batchMinutes: 40,
     lines: [{ productId: 'p-un', productName: 'Un', quantity: 1.2, unitId: 'u-kg', unit: 'kg', baseQuantity: 1200 }],
     steps: null,
+    stepChanges: null,
     changeNote: 'Un oranı arttı',
     submittedByName: 'Ayşe Yılmaz',
     submittedAt: '2026-12-20T10:00:00Z',
@@ -260,9 +261,9 @@ describe('reçete sürümleri', () => {
 
 describe('rota (adımlar)', () => {
   const steps = [
-    { id: 's-1', stepNo: 1, name: 'Yoğurma', line: { id: 'ln-1', name: 'Hamur hattı' }, plannedMinutes: 70, actualMinutes: 65, status: 'DONE' as const, statusLabel: 'Bitti', startedAt: '2026-12-21T07:00:00Z', finishedAt: '2026-12-21T08:05:00Z', byName: 'Ayşe', note: null, actions: [] },
-    { id: 's-2', stepNo: 2, name: 'Pişirme', line: { id: 'ln-2', name: 'Fırın' }, plannedMinutes: 80, actualMinutes: null, status: 'IN_PROGRESS' as const, statusLabel: 'Yapılıyor', startedAt: '2026-12-21T08:10:00Z', finishedAt: null, byName: 'Ayşe', note: null, actions: ['done' as const, 'skip' as const] },
-    { id: 's-3', stepNo: 3, name: 'Soğutma', line: null, plannedMinutes: 40, actualMinutes: null, status: 'PENDING' as const, statusLabel: 'Bekliyor', startedAt: null, finishedAt: null, byName: null, note: null, actions: [] },
+    { id: 's-1', stepNo: 1, name: 'Yoğurma', line: { id: 'ln-1', name: 'Hamur hattı' }, plannedMinutes: 70, actualMinutes: 85, pausedMinutes: 20, diffMinutes: 15, live: false, status: 'DONE' as const, statusLabel: 'Bitti', startedAt: '2026-12-21T07:00:00Z', finishedAt: '2026-12-21T08:05:00Z', byName: 'Ayşe', note: null, actions: [] },
+    { id: 's-2', stepNo: 2, name: 'Pişirme', line: { id: 'ln-2', name: 'Fırın' }, plannedMinutes: 80, actualMinutes: 12, pausedMinutes: 0, diffMinutes: -68, live: true, status: 'IN_PROGRESS' as const, statusLabel: 'Yapılıyor', startedAt: '2026-12-21T08:10:00Z', finishedAt: null, byName: 'Ayşe', note: null, actions: ['done' as const, 'skip' as const] },
+    { id: 's-3', stepNo: 3, name: 'Soğutma', line: null, plannedMinutes: 40, actualMinutes: null, pausedMinutes: null, diffMinutes: null, live: false, status: 'PENDING' as const, statusLabel: 'Bekliyor', startedAt: null, finishedAt: null, byName: null, note: null, actions: [] },
   ];
 
   it('iş emri adımları gösterilir; bitir ve gerekçeli atla gönderilir', async () => {
@@ -270,7 +271,7 @@ describe('rota (adımlar)', () => {
     const { api } = renderApp(`${PATH}&emir=wo-1`, {
       ...signedIn,
       routes: routes(producer(), {
-        'GET /production/work-orders/wo-1': { ...detail({ steps: { total: 3, closed: 1, current: 'Pişirme' }, outputBranch: { id: 'b-2', name: 'Moda' } }), steps },
+        'GET /production/work-orders/wo-1': { ...detail({ steps: { total: 3, closed: 1, current: 'Pişirme', plannedMinutes: 70, actualMinutes: 85, diffMinutes: 15 }, outputBranch: { id: 'b-2', name: 'Moda' } }), steps },
         'GET /production/work-orders/wo-1/preview': requirement,
         'POST /production/work-orders/wo-1/steps/2/done': { ...detail(), steps },
         'POST /production/work-orders/wo-1/steps/2/skip': { ...detail(), steps },
@@ -278,7 +279,10 @@ describe('rota (adımlar)', () => {
     });
     const dialog = await screen.findByRole('dialog', { name: 'İş emri #12' });
     const list = await within(dialog).findByRole('list', { name: 'İş emri adımları' });
-    expect(within(dialog).getByText(/Rota · 1\/3 adım · plan 3 sa 10 dk · gerçekleşen 1 sa 5 dk/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Rota · 1\/3 adım · plan 3 sa 10 dk/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Plan ve gerçek süre')).toHaveTextContent('Biten 1 adım: plan 1 sa 10 dk · gerçek 1 sa 25 dk · +15 dk · duraklama 20 dk düşüldü');
+    expect(list).toHaveTextContent('gerçek 1 sa 25 dk (+15 dk) · duraklama 20 dk');
+    expect(list).toHaveTextContent('şu ana dek 12 dk');
     expect(list).toHaveTextContent('Soğutma');
     expect(within(dialog).getByText(/Ana depo \(Moda\)/)).toBeInTheDocument();
     // Yalnız yapılan adımda işlem var.
@@ -338,6 +342,71 @@ describe('rota (adımlar)', () => {
         { name: 'Soğutma', lineId: null, minutes: 15, setupMinutes: 0 },
       ],
     });
+  });
+});
+
+describe('menüden reçete ve rota farkı', () => {
+  const emptyRecipes = { canManage: true, canApprove: true, items: [] };
+
+  it('menü ürününden üretim reçetesi oluşturur; malzeme önizlemesi porsiyonla çarpılır', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}&sekme=receteler`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': emptyRecipes,
+        'GET /production/categories': { items: [], canManage: true },
+        'GET /production/recipes/from-menu/options': {
+          canCreate: true,
+          canLink: false,
+          menus: [{ id: 'm-1', name: 'Kek dilimi', category: 'Tatlı', lines: [{ productId: 'p-un', productName: 'Un', quantity: 100, unit: 'g' }] }],
+          cards: [{ id: 'p-kek', name: 'Hazır kek dilimi', unit: 'adet' }],
+        },
+        'POST /production/recipes/from-menu': { id: 'r-9', name: 'Hazır kek dilimi', yieldQuantity: 12, linked: false },
+        'GET /production/recipes/r-9/versions': { recipe: { id: 'r-9', name: 'Hazır kek dilimi', yieldQuantity: 12, batchMinutes: null, lines: [], steps: [] }, canPropose: true, canApprove: true, items: [] },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Menüden oluştur' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Menü reçetesinden üretim reçetesi' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Oluştur' }));
+    expect(await within(dialog).findByText('Menü ürününü seçin.')).toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText(/Menü ürünü/));
+    await user.click(await screen.findByRole('option', { name: 'Kek dilimi · Tatlı' }));
+    await user.click(within(dialog).getByLabelText(/Üretilecek yarı mamul/));
+    await user.click(await screen.findByRole('option', { name: 'Hazır kek dilimi (adet)' }));
+    const qty = within(dialog).getByLabelText(/Bir seferde porsiyon/);
+    await user.clear(qty);
+    await user.type(qty, '12');
+    expect(within(dialog).getByRole('group', { name: 'Aktarılacak malzemeler' })).toHaveTextContent('Un 1.200 g');
+    // Yetki yoksa menüye bağlama kapalı.
+    expect(within(dialog).getByRole('switch')).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/production/recipes/from-menu')).toHaveLength(1));
+    expect(api.find('POST', '/production/recipes/from-menu')[0].body).toEqual({ menuRecipeId: 'm-1', stockProductId: 'p-kek', portionsPerBatch: 12, linkMenu: false });
+    expect(await screen.findByRole('dialog', { name: 'Hazır kek dilimi: sürümler' })).toBeInTheDocument();
+  });
+
+  it('sürüm geçmişinde rota farkı satır satır görünür', async () => {
+    const v = {
+      id: 'v-2', versionNo: 2, status: 'APPROVED', statusLabel: 'Geçerli', yieldQuantity: 2, batchMinutes: null,
+      lines: [], steps: [{ stepNo: 1, name: 'Yoğurma', lineId: null, lineName: null, minutes: 20, setupMinutes: 0, note: null }],
+      stepChanges: [
+        { kind: 'changed', name: 'Yoğurma', details: ['süre 25 → 20 dk'] },
+        { kind: 'removed', name: 'Soğutma', details: ['2. sıradaydı'] },
+      ],
+      changeNote: 'Rota sadeleşti', submittedByName: 'Ali', submittedAt: '2026-12-20T10:00:00Z', decidedByName: 'Ayşe', decidedAt: '2026-12-20T11:00:00Z', decisionNote: null, submittedByMe: false, canDecide: false,
+    };
+    renderApp(`${PATH}&sekme=receteler&recete=r-2`, {
+      ...signedIn,
+      routes: routes(producer(), {
+        'GET /production/recipes': emptyRecipes,
+        'GET /production/categories': { items: [], canManage: true },
+        'GET /production/recipes/r-2/versions': { recipe: { id: 'r-2', name: 'Domates sosu', yieldQuantity: 2, batchMinutes: null, lines: [], steps: v.steps }, canPropose: true, canApprove: true, items: [v] },
+      }),
+    });
+    const diff = await screen.findByRole('list', { name: '2. sürüm rota farkı' });
+    const rows = within(diff).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('DeğiştiYoğurmasüre 25 → 20 dk');
+    expect(rows[1]).toHaveTextContent('SildiSoğutma2. sıradaydı'.replace('Sildi', 'Silindi'));
   });
 });
 

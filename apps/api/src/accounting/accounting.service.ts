@@ -27,6 +27,7 @@ import {
   flatten,
   JournalEntry,
   layoutColumns,
+  sapCheck,
   mapKey,
   MapSourceType,
   normalizeAccountCode,
@@ -561,19 +562,29 @@ export class AccountingService {
       return { from, to, ...(await buildJournal(tx, q.businessId, from, to)) };
     });
     const rows = flatten(j.entries);
-    const columns = layoutColumns(layout) as CsvColumn<(typeof rows)[number]>[];
+    const columns = layoutColumns(layout, { companyCode: q.companyCode }) as CsvColumn<(typeof rows)[number]>[];
     const base = `yevmiye-${layout.toLowerCase()}-${j.from}-${j.to}`;
-    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, entries: j.entries.length };
+    const sap = layout === 'SAP' ? sapCheck(j.entries) : null;
+    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, entries: j.entries.length, ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
     if (q.format === 'xlsx') {
       const trial = trialBalance(j.entries);
       const sheet: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
       const trialSheet: XlsxCell[][] = [['Hesap kodu', 'Hesap adı', 'Borç (TL)', 'Alacak (TL)', 'Bakiye (TL)'], ...trial.map((t) => [t.code, t.name, t.debit / 100, t.credit / 100, t.balance / 100])];
+      // SAP düzeninde yüklemeden önce belge başına denetim sayfası.
+      const sapSheet: XlsxCell[][] | null = sap
+        ? [
+            ['Belge no (geçici)', 'Referans', 'Tarih', 'Kalem sayısı', 'Borç (TL)', 'Alacak (TL)', 'Dengeli', '999 kalem sınırı', 'Kırpılan alanlar'],
+            ...sap.rows.map((r) => [r.no, r.documentNo, r.date, r.items, r.debit / 100, r.credit / 100, r.balanced ? 'Evet' : 'Hayır', r.overItemLimit ? 'Aşıyor' : 'Uygun', r.truncated.join(', ')]),
+            ...(sap.warnings.length ? [[], ...sap.warnings.map((w) => [w])] : [[], ['Bütün belgeler dengeli, kalem sınırı içinde ve alan uzunluklarına uygun.']]),
+          ]
+        : null;
       return {
         filename: `${base}.xlsx`,
         mime: XLSX_MIME,
         body: buildXlsx([
           { name: 'Yevmiye', rows: sheet, widths: columns.map((c) => Math.max(12, c.header.length + 4)) },
           { name: 'Hesap özeti', rows: trialSheet, widths: [14, 34, 16, 16, 16] },
+          ...(sapSheet ? [{ name: 'SAP denetimi', rows: sapSheet, widths: [16, 18, 12, 12, 14, 14, 10, 16, 20] }] : []),
         ]),
         meta: { ...meta, rows: rows.length, format: 'xlsx' },
       };

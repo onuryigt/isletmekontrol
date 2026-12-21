@@ -1,5 +1,5 @@
 import { dec } from '../stock/stock';
-import { allowedActions, batchesFor, capacityOf, costOf, daysBetween, loadOf, MAX_STEPS, minutesFor, normalizeSteps, openSteps, productionLotNo, requirementOf, routeMinutes, snapshotOf, stepActions, stepMinutes, unitCostOf } from './production';
+import { allowedActions, batchesFor, capacityOf, costOf, daysBetween, loadOf, MAX_STEPS, minutesFor, normalizeSteps, openSteps, productionLotNo, requirementOf, routeMinutes, snapshotOf, stepActions, stepDiff, stepMinutes, unitCostOf, workedMinutes } from './production';
 
 describe('üretim hesapları', () => {
   const snap = snapshotOf(dec(5), [
@@ -121,5 +121,45 @@ describe('üretim rotası (adımlar)', () => {
     expect(stepActions(s('DONE', 'PENDING', 'PENDING'), 2, 'PAUSED')).toEqual([]);
     expect(stepActions(s('DONE', 'PENDING', 'PENDING'), 1, 'IN_PROGRESS')).toEqual([]);
     expect(openSteps(s('DONE', 'SKIPPED', 'IN_PROGRESS'))).toBe(1);
+  });
+});
+
+describe('adım süresi ve rota farkı', () => {
+  const t = (m: number) => new Date(Date.UTC(2027, 2, 1, 8, m));
+
+  it('iş emrinin durduğu aralıklar adımın süresinden düşülür', () => {
+    // 08:00–09:00 adım; 08:10 durdu, 08:30 devam; 08:50 durdu, bitişe kadar açık.
+    const ev = [
+      { type: 'STOP', at: t(10) },
+      { type: 'START', at: t(30) },
+      { type: 'RECORD', at: t(35) },
+      { type: 'STOP', at: t(50) },
+    ];
+    expect(workedMinutes(t(0), t(60), ev)).toEqual({ worked: 30, paused: 30 });
+    // Adımdan önceki duraklama sayılmaz; adımın içine taşan kısmı sayılır.
+    expect(workedMinutes(t(20), t(60), [{ type: 'STOP', at: t(5) }, { type: 'START', at: t(25) }])).toEqual({ worked: 35, paused: 5 });
+    expect(workedMinutes(t(0), t(45), [])).toEqual({ worked: 45, paused: 0 });
+    // Bitiş başlangıçtan önceyse sıfır.
+    expect(workedMinutes(t(10), t(5), [])).toEqual({ worked: 0, paused: 0 });
+  });
+
+  it('rota farkı: eklenen, silinen, değişen; aynı kalan yazılmaz', () => {
+    const before = normalizeSteps([
+      { name: 'Yoğurma', lineId: 'h', minutes: 30, setupMinutes: 10 },
+      { name: 'Pişirme', lineId: 'f', minutes: 40 },
+      { name: 'Paketleme', minutes: 5 },
+    ]);
+    const after = normalizeSteps([
+      { name: 'Yoğurma', lineId: 'h', minutes: 30, setupMinutes: 10 },
+      { name: 'Dinlendirme', minutes: 60 },
+      { name: 'pişirme', lineId: null, minutes: 35 },
+    ]);
+    const name = (id: string | null) => (id === 'h' ? 'Hamur' : id === 'f' ? 'Fırın' : 'yok');
+    expect(stepDiff(before, after, name)).toEqual([
+      { kind: 'added', name: 'Dinlendirme', details: ['2. sıra', '60 dk', 'hat yok'] },
+      { kind: 'changed', name: 'pişirme', details: ['sıra 2 → 3', 'süre 40 → 35 dk', 'hat Fırın → yok', 'ad "Pişirme" → "pişirme"'] },
+      { kind: 'removed', name: 'Paketleme', details: ['3. sıradaydı'] },
+    ]);
+    expect(stepDiff(before, before, name)).toEqual([]);
   });
 });

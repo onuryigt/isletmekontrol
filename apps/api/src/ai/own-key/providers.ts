@@ -13,6 +13,7 @@
  * Taşıyıcı (`HttpTransport`) testlerde sahtesiyle değiştirilir.
  */
 import type { AiCompletion, AiCompletionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
+import { thinkingFor } from './effort';
 
 export const OWN_KEY_PROVIDERS = ['claude', 'openai', 'xai', 'gemini'] as const;
 export type OwnKeyProvider = (typeof OWN_KEY_PROVIDERS)[number];
@@ -235,6 +236,16 @@ const INVOICE_PROMPT =
   '"expectedTotal": number|null (kuruş, genel toplam)}. Okuyamadığın alanı null bırak, tahmin etme.';
 
 /** Metinden ilk JSON nesnesini ayıklar (model kod bloğu içine yazmış olabilir). */
+/** Çaba seçimi düşünme ayarına dönüşüyorsa çıktı sınırı düşünme payını da kapsar. */
+function cap(provider: OwnKeyProvider, input: AiCompletionInput): number {
+  const base = input.maxOutputTokens ?? MAX_OUTPUT;
+  return Math.max(base, thinkingFor(provider, input.model, input.effort)?.maxOutputTokens ?? 0);
+}
+
+function thinkingBody(provider: OwnKeyProvider, input: AiCompletionInput): Record<string, unknown> {
+  return thinkingFor(provider, input.model, input.effort)?.body ?? {};
+}
+
 export function parseJsonObject(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -283,7 +294,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           url: 'https://api.anthropic.com/v1/messages',
           headers,
           timeoutMs: COMPLETION_TIMEOUT,
-          body: { model: input.model, max_tokens: input.maxOutputTokens ?? MAX_OUTPUT, system: input.system, messages: enrich(input) },
+          body: { model: input.model, max_tokens: cap('claude', input), system: input.system, messages: enrich(input), ...thinkingBody('claude', input) },
         }),
         parseCompletion: parse,
         document: (input) => {
@@ -310,7 +321,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           url: 'https://api.openai.com/v1/responses',
           headers,
           timeoutMs: COMPLETION_TIMEOUT,
-          body: { model: input.model, store: false, instructions: input.system, max_output_tokens: input.maxOutputTokens ?? MAX_OUTPUT, input: enrich(input).map((m) => ({ role: m.role, content: m.content })) },
+          body: { model: input.model, store: false, instructions: input.system, max_output_tokens: cap('openai', input), input: enrich(input).map((m) => ({ role: m.role, content: m.content })), ...thinkingBody('openai', input) },
         }),
         parseCompletion: (json) => {
           const r = asRecord(json);
@@ -358,7 +369,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           url: 'https://api.x.ai/v1/chat/completions',
           headers,
           timeoutMs: COMPLETION_TIMEOUT,
-          body: { model: input.model, max_tokens: input.maxOutputTokens ?? MAX_OUTPUT, messages: [{ role: 'system', content: input.system }, ...enrich(input)] },
+          body: { model: input.model, max_tokens: cap('xai', input), messages: [{ role: 'system', content: input.system }, ...enrich(input)], ...thinkingBody('xai', input) },
         }),
         parseCompletion: (json) => {
           const r = asRecord(json);
@@ -409,7 +420,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
             contents: enrich(input).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-            generationConfig: { maxOutputTokens: input.maxOutputTokens ?? MAX_OUTPUT },
+            generationConfig: { maxOutputTokens: cap('gemini', input), ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
           },
         }),
         parseCompletion: parse,

@@ -48,6 +48,8 @@ export class CreateMemberDto {
   @Equals(true, { message: 'Üyenin açık rızası alınmadan kayıt yapılamaz.' }) consent!: boolean;
   @IsOptional() @ValidateIf(nullable) @IsUUID() partyId?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+  /** Üyeliğin açıldığı şube; verilmezse kaydedenin bu işletmedeki tek şubesi (birden çoksa boş). */
+  @IsOptional() @IsUUID() branchId?: string;
 }
 
 export class UpdateMemberDto {

@@ -77,6 +77,22 @@ export const NETWORK_CATALOG: { slug: NetworkReport; title: string; group: strin
 ];
 
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
+
+/** Tarihsiz royalty kaydının geçerlilik günü: bütün dönemler. */
+export const ALL_TIME = '2000-01-01';
+
+/**
+ * Bir gün için geçerli royalty oranı (onbinde bir): o güne kadarki en son
+ * kayıt. `history` güne göre artan sırada; kayıt yoksa `undefined`.
+ */
+export function rateOnDay(history: { validFrom: string; rateBp: number }[], day: string): number | undefined {
+  let out: number | undefined;
+  for (const h of history) {
+    if (h.validFrom <= day) out = h.rateBp;
+    else break;
+  }
+  return out;
+}
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const qty = (v: unknown) => Math.round(num(v) * 1000) / 1000;
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
@@ -475,28 +491,55 @@ async function royalty(ctx: NetworkCtx): Promise<NetworkResult> {
   const range = ctx.range(366);
   const [figures, rates] = await Promise.all([
     ctx.tx.$queryRaw<Row[]>(sql`
-      SELECT s.branch_id::text AS br,
+      SELECT s.branch_id::text AS br, to_char(s.business_date, 'YYYY-MM-DD') AS d,
         COALESCE(SUM(${REVENUE}) FILTER (WHERE ${SALE}), 0)::float8 AS gross,
         COALESCE(SUM(${REVENUE}) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns
-      ${FROM} WHERE ${ids(ctx.scope)} AND ${days(range)} GROUP BY 1`),
-    ctx.tx.branchRoyaltyRate.findMany({ where: { branchId: { in: ctx.scope.branchIds } }, select: { branchId: true, rateBp: true } }),
+      ${FROM} WHERE ${ids(ctx.scope)} AND ${days(range)} GROUP BY 1, 2`),
+    ctx.tx.branchRoyaltyRate.findMany({ where: { branchId: { in: ctx.scope.branchIds } }, select: { branchId: true, rateBp: true, validFrom: true }, orderBy: { validFrom: 'asc' } }),
   ]);
-  const net = new Map(figures.map((f) => [String(f.br), num(f.gross) - num(f.returns)]));
-  const rate = new Map(rates.map((r) => [r.branchId, r.rateBp]));
+  // Oran tarihlidir: her günün cirosu o gün geçerli olan oranla çarpılır.
+  const history = new Map<string, { validFrom: string; rateBp: number }[]>();
+  for (const r of rates) {
+    const list = history.get(r.branchId) ?? [];
+    list.push({ validFrom: r.validFrom.toISOString().slice(0, 10), rateBp: r.rateBp });
+    history.set(r.branchId, list);
+  }
+  const agg = new Map<string, { net: number; royalty: number; uncovered: number }>();
+  for (const f of figures) {
+    const br = String(f.br);
+    const n = num(f.gross) - num(f.returns);
+    const a = agg.get(br) ?? { net: 0, royalty: 0, uncovered: 0 };
+    a.net += n;
+    const bp = rateOnDay(history.get(br) ?? [], String(f.d));
+    if (bp === undefined) a.uncovered += n;
+    else a.royalty += (n * bp) / 10_000;
+    agg.set(br, a);
+  }
+  let partial = 0;
   const rows = ctx.scope.branches
-    .filter((b) => !b.archived || net.has(b.id))
+    .filter((b) => !b.archived || agg.has(b.id))
     .map((b) => {
-      const n = net.get(b.id) ?? 0;
-      const bp = rate.get(b.id);
-      return { branch: b.name, business: b.businessName, net: n, rate: bp === undefined ? null : bp / 100, royalty: bp === undefined ? null : Math.round((n * bp) / 10_000), _branchId: b.id };
+      const a = agg.get(b.id) ?? { net: 0, royalty: 0, uncovered: 0 };
+      const list = history.get(b.id) ?? [];
+      const atEnd = rateOnDay(list, range.toDay);
+      const changes = list.filter((h) => h.validFrom > range.fromDay && h.validFrom <= range.toDay).length;
+      const defined = atEnd !== undefined;
+      if (defined && a.uncovered !== 0) partial += 1;
+      const royaltyValue = defined ? Math.round(a.royalty) : null;
+      // Dönem içinde oran değiştiyse "oran" sütunu etkin (ağırlıklı) oranı gösterir.
+      const rate = !defined ? null : changes > 0 || a.uncovered !== 0 ? (a.net ? Math.round((a.royalty / a.net) * 10_000) / 100 : (atEnd ?? 0) / 100) : (atEnd ?? 0) / 100;
+      return { branch: b.name, business: b.businessName, net: a.net, rate, royalty: royaltyValue, rateChanges: changes, _branchId: b.id };
     })
     .sort((a, b) => b.net - a.net);
   const totalNet = rows.reduce((a, r) => a + r.net, 0);
   const totalRoyalty = rows.reduce((a, r) => a + num(r.royalty), 0);
   const missing = rows.filter((r) => r.rate === null).length;
+  const changed = rows.filter((r) => r.rateChanges > 0).length;
+  const notes = ['Royalty, net ciro (iadeler düşülmüş, ciro dışı satırlar hariç) üzerinden hesaplanır. Oranı tanımlı olmayan şube toplama katılmaz.', 'Oran tarihlidir: her günün cirosu o gün geçerli olan oranla çarpılır. Dönem içinde oranı değişen şubede "Oran" sütunu dönemin etkin (ağırlıklı) oranıdır.'];
+  if (partial) notes.push(`${partial} şubede dönemin ilk günleri için oran tanımlı değil; o günlerin cirosu royalty'ye katılmadı.`);
   return {
     range,
-    columns: [c('branch', 'Şube'), c('business', 'İşletme'), c('net', 'Net ciro', 'money'), c('rate', 'Oran', 'percent'), c('royalty', 'Royalty', 'money')],
+    columns: [c('branch', 'Şube'), c('business', 'İşletme'), c('net', 'Net ciro', 'money'), c('rate', 'Oran', 'percent'), c('royalty', 'Royalty', 'money'), c('rateChanges', 'Dönemde oran değişimi', 'number')],
     rows,
     totals: { net: totalNet, royalty: totalRoyalty },
     cards: [
@@ -504,8 +547,9 @@ async function royalty(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'net', label: 'Net ciro', value: totalNet, kind: 'money' },
       { key: 'effective', label: 'Ortalama oran', value: totalNet ? Math.round((totalRoyalty / totalNet) * 10_000) / 100 : null, kind: 'percent' },
       { key: 'missing', label: 'Oranı tanımsız şube', value: missing, kind: 'number', hint: missing ? 'Bu şubeler toplama katılmaz' : undefined },
+      ...(changed ? [{ key: 'changed', label: 'Dönemde oranı değişen şube', value: changed, kind: 'number' as const }] : []),
     ],
-    notes: ['Royalty, net ciro (iadeler düşülmüş, ciro dışı satırlar hariç) üzerinden hesaplanır. Oranı tanımlı olmayan şube toplama katılmaz.'],
+    notes,
   };
 }
 

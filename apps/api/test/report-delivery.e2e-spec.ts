@@ -218,6 +218,9 @@ describe('rapor3: rapor dosyaları ve e-posta abonelikleri', () => {
       expect(out[0].text).toContain('Latte');
       // Dünkü satışlar özetlenir: 260 + 150 = 410 TL.
       expect(out[0].text).toContain('410,00 TL');
+      // s-rapor: özet XLSX eki olarak da gider (ZIP imzası "PK").
+      expect(out[0].attachments?.[0].filename).toMatch(/^Gunluk-ciro_\d{4}-\d{2}-\d{2}\.xlsx$/);
+      expect(out[0].attachments?.[0].content.subarray(0, 2).toString()).toBe('PK');
       const del = await api(A).get(`/report-subscriptions/${subId}/deliveries`).expect(200);
       expect(del.body).toHaveLength(2);
       expect(del.body.every((d: { status: string; isTest: boolean }) => d.status === 'SENT' && d.isTest)).toBe(true);

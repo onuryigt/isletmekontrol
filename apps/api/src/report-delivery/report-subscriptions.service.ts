@@ -20,10 +20,13 @@ import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { franchiseDaily } from '../franchise-office/franchise-daily';
-import { appName, appUrl, MAIL_SENDER, type MailSender } from '../mail/mail';
+import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailAttachment, type MailSender } from '../mail/mail';
+import { buildXlsx } from '../timesheet/xlsx';
 import { SalesReportsService } from '../sales/sales-reports.service';
 import {
+  attachmentName,
   type DigestData,
+  digestSheets,
   nextRunAt,
   periodFor,
   renderDigest,
@@ -60,7 +63,10 @@ interface Normalized {
   emails: string[];
   active: boolean;
   scopeLabel: string;
+  attachXlsx: boolean;
 }
+
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 @Injectable()
 export class ReportSubscriptionsService {
@@ -128,6 +134,7 @@ export class ReportSubscriptionsService {
       memberIds: s.memberIds,
       emails: s.emails,
       active: s.active,
+      attachXlsx: s.attachXlsx,
       ownerUserId: s.ownerUserId,
       ownerName: s.ownerName,
       nextRunAt: s.active ? s.nextRunAt.toISOString() : null,
@@ -199,7 +206,7 @@ export class ReportSubscriptionsService {
     }
     if (memberIds.length + emails.length === 0) throw new BadRequestException('En az bir alıcı seçin.');
     if (memberIds.length + emails.length > MAX_RECIPIENTS) throw new BadRequestException(`En çok ${MAX_RECIPIENTS} alıcı eklenebilir.`);
-    return { name, sections, frequency: dto.frequency, weekday, sendHour: dto.sendHour, timeZone, businessId, branchId, memberIds, emails, active: dto.active ?? true, scopeLabel };
+    return { name, sections, frequency: dto.frequency, weekday, sendHour: dto.sendHour, timeZone, businessId, branchId, memberIds, emails, active: dto.active ?? true, scopeLabel, attachXlsx: dto.attachXlsx ?? true };
   }
 
   private async memberCovers(userId: string, accountId: string, refs: BranchRef[]) {
@@ -231,6 +238,7 @@ export class ReportSubscriptionsService {
           memberIds: n.memberIds,
           emails: n.emails,
           active: n.active,
+          attachXlsx: n.attachXlsx,
           ownerUserId: access.userId,
           ownerName: await this.ownerName(access, tx),
           nextRunAt: nextRunAt(n, now),
@@ -262,6 +270,7 @@ export class ReportSubscriptionsService {
           memberIds: n.memberIds,
           emails: n.emails,
           active: n.active,
+          attachXlsx: n.attachXlsx,
           ownerUserId: access.userId,
           ownerName: await this.ownerName(access, tx),
           nextRunAt: nextRunAt(n, now),
@@ -362,12 +371,21 @@ export class ReportSubscriptionsService {
     );
   }
 
+  /** Özetin XLSX eki; sınırı aşarsa ek gönderilmez (e-posta yine gider). */
+  private attachment(s: { name: string; sections: string[]; businessId: string | null; branchId: string | null }, data: DigestData): MailAttachment | null {
+    const sections = s.sections.filter((k): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k));
+    const content = buildXlsx(digestSheets({ name: s.name, sections, scopeLabel: this.scopeLabelOf(s, data) }, data));
+    if (content.length > MAX_ATTACHMENT_BYTES) return null;
+    return { filename: attachmentName(s.name, data.period), contentType: XLSX_TYPE, content };
+  }
+
   /** Kaydedilmemiş taslağın önizlemesi (kaydedenin yetkisiyle); hiçbir şey gönderilmez. */
   async previewDraft(access: Access, dto: SaveReportSubscriptionDto, now = new Date()) {
     const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] });
     const period = periodFor(n, nextRunAt(n, now));
     const data = await this.digestData(access, n, period);
-    return { ...this.render(n.name, n.sections, n, data), period, recipients: n.memberIds.length + n.emails.length };
+    const file = n.attachXlsx ? this.attachment(n, data) : null;
+    return { ...this.render(n.name, n.sections, n, data), period, recipients: n.memberIds.length + n.emails.length, attachment: file ? { filename: file.filename, bytes: file.content.length } : null };
   }
 
   private async ownerAccess(s: ReportSubscription): Promise<Access> {
@@ -384,7 +402,8 @@ export class ReportSubscriptionsService {
     const at = s.active && s.nextRunAt > now ? s.nextRunAt : nextRunAt(this.schedule(s), now);
     const period = periodFor(this.schedule(s), at);
     const data = await this.digestData(owner, s, period);
-    return { ...this.render(s.name, s.sections, s, data), period, sendAt: at.toISOString(), recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
+    const file = s.attachXlsx ? this.attachment(s, data) : null;
+    return { ...this.render(s.name, s.sections, s, data), period, sendAt: at.toISOString(), attachment: file ? { filename: file.filename, bytes: file.content.length } : null, recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
   }
 
   private schedule(s: ReportSubscription) {
@@ -427,6 +446,7 @@ export class ReportSubscriptionsService {
     const data = await this.digestData(owner, s, period);
     const mail = this.render(s.name, s.sections, s, data, test);
     const list = await this.recipients(s, owner, data);
+    const file = s.attachXlsx ? this.attachment(s, data) : null;
     const runKey = test ? `T:${new Date().toISOString()}` : period.key;
     const results: { recipient: string; status: 'SENT' | 'FAILED' | 'SKIPPED'; error: string | null }[] = [];
     for (const r of list) {
@@ -435,7 +455,7 @@ export class ReportSubscriptionsService {
       if (r.skip) status = 'SKIPPED';
       else {
         try {
-          await this.mail.send({ to: r.email, subject: mail.subject, text: mail.text, html: mail.html });
+          await this.mail.send({ to: r.email, subject: mail.subject, text: mail.text, html: mail.html, ...(file ? { attachments: [file] } : {}) });
         } catch (e) {
           status = 'FAILED';
           error = ((e as Error).message || 'Gönderilemedi.').slice(0, 300);

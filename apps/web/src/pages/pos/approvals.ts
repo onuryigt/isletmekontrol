@@ -32,8 +32,15 @@ export interface RequestRow {
     lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean; requestedQuantity?: number; refundedQuantity?: number }[];
   };
 }
+export interface RequesterSummary {
+  requesterId: string; name: string; total: number; approved: number; rejected: number; expired: number; pending: number; amount: number;
+  /** Onaylanan / (onaylanan + reddedilen), yüzde; karar yoksa null. */
+  approvalRate: number | null;
+}
 export interface RequestList {
   rows: RequestRow[];
+  /** Talep edene göre özet (eski sunucularda yok). */
+  requesters?: RequesterSummary[];
   branches: { id: string; name: string; manage?: boolean }[];
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
@@ -71,4 +78,12 @@ export function recentMonths(today: string, months: number) {
   const last = new Date(Date.UTC(year, month - months, 0)).getUTCDate();
   const first = new Date(Date.UTC(year, month - months - 1, Math.min(day, last) + 1));
   return { from: first.toISOString().slice(0, 10), to: today };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Sunucu süzgeci: İstanbul gününün başı ve sonu; talep eden yalnız kimlikse gönderilir. */
+export function approvalQuery(range: { from: string; to: string }, requester?: string): string {
+  const q = new URLSearchParams({ from: `${range.from}T00:00:00+03:00`, to: `${range.to}T23:59:59.999+03:00` });
+  if (requester && UUID.test(requester)) q.set('requester', requester);
+  return '?' + q.toString();
 }

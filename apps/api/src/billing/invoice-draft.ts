@@ -111,7 +111,9 @@ export function buildInvoiceDraft(paid: PaidInvoice, opts: DraftOptions): Invoic
   const eInvoice = opts.taxpayer.eInvoice;
   const [issueDate, issueTime] = istanbulDateTime(opts.now);
   const [paymentDate] = istanbulDateTime(paid.paidAt);
-  const notes = [`Hizmet dönemi: ${istanbulDateTime(paid.periodStart)[0]} – ${istanbulDateTime(paid.periodEnd)[0]}`];
+  const notes = paid.kind === 'AI_CREDITS'
+    ? ['Yapay zekâ kredisi paketi (tek seferlik, süresiz).']
+    : [`Hizmet dönemi: ${istanbulDateTime(paid.periodStart)[0]} – ${istanbulDateTime(paid.periodEnd)[0]}`];
   if (paid.kind === 'UPGRADE') notes.push('Dönemin kalan günleri için şube artırma farkı.');
   return {
     documentType: eInvoice ? 'E_FATURA' : 'E_ARSIV',

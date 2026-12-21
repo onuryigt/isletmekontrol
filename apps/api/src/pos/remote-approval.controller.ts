@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { IsDateString, IsOptional, IsUUID } from 'class-validator';
 import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
@@ -10,13 +11,20 @@ import { DecisionDto, RemotePolicyDto, requireVersion } from './remote-policy';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
+/** Panel listesi süzgeci: bekleyenler her zaman gelir; geçmiş tarih aralığı ve talep edenle daralır. */
+export class ApprovalRequestsQueryDto {
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @IsUUID() requester?: string;
+}
+
 @Controller('pos/approvals')
 export class ApprovalPanelController {
   constructor(private readonly service: RemoteApprovalService, private readonly events: PosEventsService) {}
 
   @Get()
   @RequirePermission('POS_APPROVE')
-  list(@CurrentAccess() access: Access) { return this.service.list(access); }
+  list(@CurrentAccess() access: Access, @Query() q: ApprovalRequestsQueryDto) { return this.service.list(access, undefined, q); }
 
   @Get('settings/:id')
   @RequirePermission('POS_MANAGE')

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import type { AiConnection, AiConnectionList, AiMessage, AiOverview, AskResponse, OwnKeyList, OwnKeyProvider, UsageList } from '../../../lib/ai';
 import { claudeCodeCommand, desktopConfig, filterPresets, modelsByProvider, readAttachment } from '../../../lib/ai';
-import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -263,7 +263,7 @@ describe('asistan çekmecesi', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Konuşma geçmişi' }));
     const list = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
     expect(within(list).getByText('2 mesaj', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/yalnızca size görünür ve 90 gün saklanır/)).toBeInTheDocument();
+    expect(screen.getByText(/yalnızca size görünür ve son mesajdan sonra 90 gün saklanır/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Geçmişte ara'), 'geç');
     await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('q') === 'geç')).toBe(true));
 
@@ -484,5 +484,96 @@ describe('yapay zekâ sayfası', () => {
     const openai = screen.getByRole('region', { name: 'OpenAI anahtarı' });
     expect(within(openai).getByRole('button', { name: 'Kullan' })).toBeDisabled();
     expect(screen.getByRole('region', { name: 'xAI (Grok) anahtarı' })).toHaveTextContent('PDF okunmaz');
+  });
+});
+
+describe('s-ai: konu sekmeleri, belgeden taslak, görev başına model', () => {
+  const topicList = (items: unknown[], archivedCount = 0) => ({
+    retentionDays: 90,
+    archivedCount,
+    topics: [
+      { key: 'SALES', label: 'Satış ve ürünler', count: 0 },
+      { key: 'FINANCE', label: 'Gelir ve gider', count: 1 },
+      { key: 'STAFF', label: 'Personel', count: 0 },
+      { key: 'OPERATIONS', label: 'Operasyon', count: 0 },
+      { key: 'GENERAL', label: 'Genel', count: 0 },
+    ],
+    items,
+  });
+  const row = { id: 'c-9', title: 'Manav faturası', topic: 'FINANCE', archivedAt: null, model: null, messageCount: 2, creditsUsed: 0, lastMessageAt: '2026-12-13T08:00:00Z', createdAt: '2026-12-13T08:00:00Z' };
+
+  it('konu sekmesiyle süzer, yeniden adlandırır, konuyu değiştirir ve arşivler', async () => {
+    const { api } = renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/conversations': (req: { query: URLSearchParams }) => (req.query.get('archived') === '1' ? topicList([{ ...row, archivedAt: '2026-12-14T08:00:00Z' }], 1) : topicList([row])),
+        'PATCH /ai/conversations/c-9': { ...row, title: 'Sebze faturası', topic: 'OPERATIONS' },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Konuşma geçmişi' }));
+    const tabs = await screen.findByRole('tablist', { name: 'Konu sekmeleri' });
+    expect(within(tabs).getByRole('tab', { name: 'Hepsi (1)' })).toBeInTheDocument();
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Gelir ve gider (1)' }));
+    await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('topic') === 'FINANCE')).toBe(true));
+
+    const list = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
+    await userEvent.click(within(list).getByRole('button', { name: 'Manav faturası konuşmasını düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Konuşmayı düzenle' });
+    const title = within(dialog).getByLabelText('Başlık');
+    await userEvent.clear(title);
+    await userEvent.type(title, 'Sebze faturası');
+    await userEvent.click(within(dialog).getByLabelText('Konu'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Operasyon' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/ai/conversations/c-9')[0]?.body).toEqual({ title: 'Sebze faturası', topic: 'OPERATIONS' }));
+
+    await userEvent.click(within(await screen.findByRole('list', { name: 'Konuşma geçmişi' })).getByRole('button', { name: 'Manav faturası konuşmasını arşivle' }));
+    await waitFor(() => expect(api.find('PATCH', '/ai/conversations/c-9').some((c) => (c.body as { archived?: boolean }).archived === true)).toBe(true));
+
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Arşiv (0)' }));
+    await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('archived') === '1')).toBe(true));
+    expect(await screen.findByRole('button', { name: 'Manav faturası konuşmasını arşivden çıkar' })).toBeInTheDocument();
+  });
+
+  it('fotoğraftan taslak: tür seçilir, dosya yüklenir, yanıt sohbete düşer', async () => {
+    const access = withAi(ownerAccess());
+    access.permissions.INVOICE_CREATE = 'ACCOUNT';
+    const draft = {
+      conversation: { id: 'c-7', title: 'Fatura', topic: 'FINANCE' },
+      messages: [msg({ id: 'u7', role: 'USER', content: 'Bu faturadan satış faturası taslağı çıkar.' }), msg({ id: 'a7', content: 'Satış faturası taslağı yazıldı.', sources: [{ label: 'Taslak faturayı aç', path: '/panel/finans/faturalar/i-1' }] })],
+      via: 'READER',
+      result: { status: 'APPLIED', invoiceId: 'i-1' },
+    };
+    const { api } = renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({ 'GET /ai': overview({ features: { ...overview().features, invoiceRead: true } }), 'POST /ai/invoice-draft': draft }, access),
+    });
+    await userEvent.upload(await screen.findByTestId('ai-invoice-file'), new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'fis.png', { type: 'image/png' }));
+    const box = await screen.findByTestId('ai-invoice-draft');
+    expect(within(box).getByText('Fatura: fis.png')).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole('button', { name: 'Satış' }));
+    await userEvent.click(within(box).getByRole('button', { name: 'Taslak çıkar' }));
+    await waitFor(() => expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(1));
+    const call = api.find('POST', '/ai/invoice-draft')[0]!;
+    expect(call.query.get('kind')).toBe('SALES');
+    expect(call.query.get('branchId')).toBe(BRANCH_ID);
+    expect(call.body).toBeInstanceOf(FormData);
+    expect(await screen.findByText('Satış faturası taslağı yazıldı.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Taslak faturayı aç/ })).toHaveAttribute('href', '/panel/finans/faturalar/i-1');
+  });
+
+  it('kendi anahtarda görev başına model yalnız değişince gönderilir', async () => {
+    const saved = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true });
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/own-keys': saved, 'PUT /ai/own-keys/claude': saved }),
+    });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    const tasks = within(card).getByTestId('own-key-tasks-claude');
+    await userEvent.click(within(tasks).getByText('Görev başına model (isteğe bağlı)'));
+    await userEvent.type(within(tasks).getByLabelText('Fatura okuma'), 'claude-haiku-5-5');
+    await userEvent.click(within(card).getByRole('button', { name: 'Kaydet ve sına' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude')).toHaveLength(1));
+    expect(api.find('PUT', '/ai/own-keys/claude')[0]!.body).toEqual({ model: 'claude-opus-5-5', taskModels: { ASSISTANT: null, INVOICE_READ: 'claude-haiku-5-5', SHIFT_EXPLAIN: null } });
   });
 });

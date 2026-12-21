@@ -23,8 +23,9 @@ import {
   Tabs,
   Typography,
 } from '@mui/material';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
+import { ColumnMapper, duplicateColumns, missingRequired, rememberedMapping, rememberMapping, sampleRow, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
@@ -34,7 +35,7 @@ import { taxLabel } from '../../../lib/pos';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { readSheetFile, SheetError } from '../../../lib/sheet';
+import { readSheetFile, SheetError, type Table as SheetTable } from '../../../lib/sheet';
 import {
   mapProductHeaders,
   PRODUCT_COLUMN_LABEL,
@@ -51,13 +52,25 @@ type Status = ProductImportResult['rows'][number]['status'];
 const STATUS_LABEL: Record<Status, string> = { create: 'Eklenecek', exists: 'Zaten var', error: 'Hatalı' };
 const MAX_ROWS = 5000;
 
+/** Eşleme seçicisinin alanları (sırası dosya şablonuyla aynı). */
+const MAP_FIELDS: MapField[] = (Object.keys(PRODUCT_COLUMN_LABEL) as ProductColumn[]).map((key) => ({
+  key,
+  label: PRODUCT_COLUMN_LABEL[key],
+  required: key === 'name' || key === 'price' || key === 'category',
+  ...(key === 'unit' ? { hint: 'adet ya da kg' } : key === 'tax' ? { hint: 'Boşsa %10' } : {}),
+}));
+
 export function ProductImportStep({ businessId }: { businessId: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [readProblem, setReadProblem] = useState<string | null>(null);
-  const [rows, setRows] = useState<ProductImportRow[] | null>(null);
+  const [table, setTable] = useState<SheetTable | null>(null);
   const [mapping, setMapping] = useState<ProductMapping>({});
+  const [remembered, setRemembered] = useState(false);
+  const mapProblem = table ? (missingRequired(MAP_FIELDS, mapping).length ? productMappingProblem(mapping) : duplicateColumns(MAP_FIELDS, mapping).length ? 'Aynı sütun iki alana seçildi.' : null) : null;
+  const rows = useMemo(() => (table && !mapProblem ? productImportRows(table, mapping) : null), [table, mapping, mapProblem]);
+  const rowProblem = rows && !rows.length ? 'Dosyada dolu satır yok.' : rows && rows.length > MAX_ROWS ? `Dosyada ${rows.length} satır var; bir seferde en çok ${MAX_ROWS} satır alınır.` : null;
   const [preview, setPreview] = useState<ProductImportResult | null>(null);
   const [filter, setFilter] = useState<Status>('create');
   const [done, setDone] = useState<ProductImportResult | null>(null);
@@ -71,7 +84,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
     if (!file) return;
     setFileName(file.name);
     setReadProblem(null);
-    setRows(null);
+    setTable(null);
     setPreview(null);
     setDone(null);
     run.reset();
@@ -79,14 +92,10 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
     try {
       const table = await readSheetFile(file, 'price');
       if (table.length < 2) throw new SheetError('Dosyada başlık satırından sonra satır yok.');
-      const m = mapProductHeaders(table[0]);
-      setMapping(m);
-      const problem = productMappingProblem(m);
-      if (problem) throw new SheetError(problem);
-      const r = productImportRows(table, m);
-      if (!r.length) throw new SheetError('Dosyada dolu satır yok.');
-      if (r.length > MAX_ROWS) throw new SheetError(`Dosyada ${r.length} satır var; bir seferde en çok ${MAX_ROWS} satır alınır.`);
-      setRows(r);
+      const saved = rememberedMapping('pos-products', table[0], MAP_FIELDS);
+      setRemembered(!!saved);
+      setMapping((saved as ProductMapping | null) ?? mapProductHeaders(table[0]));
+      setTable(table);
     } catch (err) {
       setReadProblem(err instanceof SheetError ? err.message : 'Dosya okunamadı. Excel (.xlsx) ya da CSV dosyası seçin.');
     } finally {
@@ -95,7 +104,8 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
   };
 
   const previewRows = () => {
-    if (!rows) return;
+    if (!rows || rowProblem) return;
+    if (table) rememberMapping('pos-products', table[0], mapping);
     run.mutate(
       { dryRun: true, rows },
       {
@@ -115,7 +125,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
         onSuccess: (res) => {
           setDone(res);
           setPreview(null);
-          setRows(null);
+          setTable(null);
         },
       },
     );
@@ -178,7 +188,27 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
             {reading ? 'Dosya okunuyor…' : 'Satırlar denetleniyor…'}
           </Typography>
         )}
-        {rows && !preview && !run.isPending && (
+        {table && !preview && (
+          <Box sx={{ my: 1.5 }}>
+            <ColumnMapper
+              headers={table[0]}
+              sample={sampleRow(table)}
+              fields={MAP_FIELDS}
+              mapping={mapping}
+              remembered={remembered}
+              onChange={(m) => {
+                setRemembered(false);
+                setMapping(m as ProductMapping);
+              }}
+              onReset={() => {
+                setRemembered(false);
+                setMapping(mapProductHeaders(table[0]));
+              }}
+            />
+          </Box>
+        )}
+        {rowProblem && <Alert severity="error">{rowProblem}</Alert>}
+        {rows && !rowProblem && !preview && !run.isPending && (
           <Button variant="contained" onClick={previewRows} sx={{ minHeight: 44 }}>
             Ön izle ({rows.length} satır)
           </Button>

@@ -21,7 +21,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { hashSecret } from '../members/invitation-token';
-import { CreateTicketDto, SUPPORT_CATEGORY_LABELS, TicketListQueryDto } from './support.dto';
+import { CreateTicketDto, SUPPORT_CATEGORY_LABELS, SUPPORT_REPLY_TARGET_MIN, TicketListQueryDto } from './support.dto';
 import { bareAddress, replyAddress, parseReplyAddress, stripQuoted, supportTeamNoticeMail } from './support-mail';
 import { supportMailConfig } from './support-mail-config';
 
@@ -47,6 +47,26 @@ function safeFileName(name: string | undefined, ext: string) {
 
 type TicketRow = Prisma.SupportTicketGetPayload<object>;
 
+/** Kapanmış sayılan durumlar: süren listesine girmez. */
+export const SUPPORT_DONE = ['CLOSED', 'CANCELLED'];
+
+/**
+ * Yanıt süresi göstergesi: ilk yanıt geldiyse süresi; gelmediyse ve talep
+ * sürüyorsa bekleme süresi. Hedef talep türüne göredir; hedefi aşan ya da
+ * aşmış olan talep `overdue` işaretlenir.
+ */
+export function supportTiming(
+  t: { category: string; status: string; createdAt: Date; firstSupportReplyAt: Date | null },
+  now = new Date(),
+) {
+  const target = SUPPORT_REPLY_TARGET_MIN[t.category as keyof typeof SUPPORT_REPLY_TARGET_MIN] ?? 1440;
+  const firstReplyMinutes = t.firstSupportReplyAt ? Math.max(0, Math.round((t.firstSupportReplyAt.getTime() - t.createdAt.getTime()) / 60_000)) : null;
+  const waitingMinutes =
+    firstReplyMinutes === null && !SUPPORT_DONE.includes(t.status) ? Math.max(0, Math.round((now.getTime() - t.createdAt.getTime()) / 60_000)) : null;
+  const measured = firstReplyMinutes ?? waitingMinutes;
+  return { targetMinutes: target, firstReplyMinutes, waitingMinutes, overdue: measured !== null && measured > target };
+}
+
 export function ticketView(t: TicketRow) {
   return {
     id: t.id,
@@ -65,6 +85,9 @@ export function ticketView(t: TicketRow) {
     lastSupportReplyAt: t.lastSupportReplyAt,
     closedAt: t.closedAt,
     closedBySupport: t.closedBySupport,
+    firstSupportReplyAt: t.firstSupportReplyAt,
+    cancelledAt: t.cancelledAt,
+    timing: supportTiming(t),
     createdAt: t.createdAt,
   };
 }
@@ -130,7 +153,7 @@ export class SupportService {
     const status = q.status ?? 'all';
     const where: Prisma.SupportTicketWhereInput = {
       ...(this.canSeeAll(access) ? {} : { createdByMembershipId: access.membershipId }),
-      ...(status === 'active' ? { status: { not: 'CLOSED' } } : status === 'all' ? {} : { status: status.toUpperCase() }),
+      ...(status === 'active' ? { status: { notIn: SUPPORT_DONE } } : status === 'all' ? {} : { status: status.toUpperCase() }),
     };
     return this.db.run(access, async (tx) => {
       const rows = await tx.supportTicket.findMany({ where, orderBy: [{ lastMessageAt: 'desc' }], take: 200 });
@@ -141,8 +164,20 @@ export class SupportService {
         _count: { _all: true },
       });
       const by = (s: string) => grouped.find((g) => g.status === s)?._count._all ?? 0;
-      const counts = { open: by('OPEN'), answered: by('ANSWERED'), closed: by('CLOSED'), total: grouped.reduce((n, g) => n + g._count._all, 0) };
-      return { items: rows.map((t) => this.accountView(access, t)), seesAll: this.canSeeAll(access), counts };
+      const counts = { open: by('OPEN'), answered: by('ANSWERED'), closed: by('CLOSED'), cancelled: by('CANCELLED'), total: grouped.reduce((n, g) => n + g._count._all, 0) };
+      // Son 90 günde yanıtlanan taleplerde ortalama ilk yanıt süresi.
+      const answered = await tx.supportTicket.findMany({
+        where: {
+          ...(this.canSeeAll(access) ? {} : { createdByMembershipId: access.membershipId }),
+          firstSupportReplyAt: { not: null },
+          createdAt: { gt: new Date(Date.now() - 90 * 86_400_000) },
+        },
+        select: { createdAt: true, firstSupportReplyAt: true },
+        take: 500,
+      });
+      const mins = answered.map((r) => (r.firstSupportReplyAt!.getTime() - r.createdAt.getTime()) / 60_000);
+      const avgFirstReplyMinutes = mins.length ? Math.round(mins.reduce((a, b) => a + b, 0) / mins.length) : null;
+      return { items: rows.map((t) => this.accountView(access, t)), seesAll: this.canSeeAll(access), counts, avgFirstReplyMinutes };
     });
   }
 
@@ -248,10 +283,10 @@ export class SupportService {
             data: { id: stored.id, accountId: access.accountId, ticketId: id, messageId: m.id, storageKey: stored.key, fileName: stored.name, mime: stored.mime, sizeBytes: stored.size },
           });
         }
-        const reopened = t.status === 'CLOSED';
+        const reopened = SUPPORT_DONE.includes(t.status);
         const u = await tx.supportTicket.update({
           where: { id },
-          data: { status: 'OPEN', messageCount: { increment: 1 }, lastMessageAt: new Date(), ...(reopened ? { closedAt: null, closedBySupport: false } : {}) },
+          data: { status: 'OPEN', messageCount: { increment: 1 }, lastMessageAt: new Date(), ...(reopened ? { closedAt: null, closedBySupport: false, cancelledAt: null } : {}) },
         });
         await audit(tx, access, { action: reopened ? 'support.ticket_reopened' : 'support.message_added', entityType: 'SUPPORT_TICKET', entityId: id, meta: { number: t.number } });
         return { ...this.accountView(access, u), messages: await ticketThread(tx, id) };
@@ -266,7 +301,7 @@ export class SupportService {
     this.assertCanUse(access);
     return this.db.run(access, async (tx) => {
       const t = await this.visibleTicket(tx, access, id);
-      if (t.status === 'CLOSED') return this.accountView(access, t);
+      if (SUPPORT_DONE.includes(t.status)) return this.accountView(access, t);
       const u = await tx.supportTicket.update({ where: { id }, data: { status: 'CLOSED', closedAt: new Date(), closedBySupport: false } });
       await audit(tx, access, { action: 'support.ticket_closed', entityType: 'SUPPORT_TICKET', entityId: id, meta: { number: t.number } });
       return this.accountView(access, u);
@@ -275,9 +310,9 @@ export class SupportService {
 
   /**
    * İptal yalnız talebi açan kişiye ve destek henüz hiç yanıt vermemişken
-   * açıktır. Yeni bir durum değil: talep "Kapandı" olur, yazışmaya iptal notu
-   * düşer ve işlem kaydı ayrı eylemle tutulur. Kişi sonra yazarsa talep
-   * mevcut akışla yeniden açılır.
+   * açıktır. Talep ayrı "İptal edildi" (CANCELLED) durumuna geçer, yazışmaya
+   * iptal notu düşer ve işlem kaydı ayrı eylemle tutulur. Kişi sonra yazarsa
+   * talep mevcut akışla yeniden açılır.
    */
   private cancellable(access: Access, t: TicketRow) {
     return t.status === 'OPEN' && !t.lastSupportReplyAt && t.createdByMembershipId === access.membershipId;
@@ -302,7 +337,7 @@ export class SupportService {
       const now = new Date();
       const u = await tx.supportTicket.update({
         where: { id },
-        data: { status: 'CLOSED', closedAt: now, closedBySupport: false, messageCount: { increment: 1 }, lastMessageAt: now },
+        data: { status: 'CANCELLED', cancelledAt: now, closedAt: now, closedBySupport: false, messageCount: { increment: 1 }, lastMessageAt: now },
       });
       await audit(tx, access, { action: 'support.ticket_cancelled', entityType: 'SUPPORT_TICKET', entityId: id, meta: { number: t.number } });
       return { ...this.accountView(access, u), messages: await ticketThread(tx, id) };
@@ -357,10 +392,10 @@ export class SupportService {
       await tx.supportMessage.create({
         data: { accountId, ticketId: t.id, fromSupport: false, authorUserId: t.createdByUserId, authorName: t.createdByName, channel: 'EMAIL', body },
       });
-      const reopened = t.status === 'CLOSED';
+      const reopened = SUPPORT_DONE.includes(t.status);
       await tx.supportTicket.update({
         where: { id: t.id },
-        data: { status: 'OPEN', messageCount: { increment: 1 }, lastMessageAt: new Date(), ...(reopened ? { closedAt: null, closedBySupport: false } : {}) },
+        data: { status: 'OPEN', messageCount: { increment: 1 }, lastMessageAt: new Date(), ...(reopened ? { closedAt: null, closedBySupport: false, cancelledAt: null } : {}) },
       });
       await audit(tx, { accountId, userId: t.createdByUserId }, { action: reopened ? 'support.ticket_reopened' : 'support.message_added', entityType: 'SUPPORT_TICKET', entityId: t.id, meta: { number: t.number, channel: 'EMAIL' } });
       return { accepted: true as const, ticketId: t.id };

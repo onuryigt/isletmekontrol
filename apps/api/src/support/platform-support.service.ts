@@ -20,7 +20,7 @@ import { platformAudit } from '../platform/platform-audit';
 import { PlatformTicketQueryDto } from './support.dto';
 import { replyAddress, supportReplyMail } from './support-mail';
 import { supportMailConfig } from './support-mail-config';
-import { newReplySecret, storeSupportFile, ticketThread, ticketView, UploadedSupportFile } from './support.service';
+import { newReplySecret, storeSupportFile, supportTiming, ticketThread, ticketView, UploadedSupportFile } from './support.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUPPORT_NAME = 'Destek ekibi';
@@ -75,7 +75,15 @@ export class PlatformSupportService {
         await platformAudit(tx, actor.userId, { action: 'support.listed', meta: { status, q: q.q ?? null, offset: off } });
         const total = rows.length ? Number(rows[0].total_count) : 0;
         return {
-          items: rows.map(({ total_count: _t, ...r }) => r),
+          items: rows.map(({ total_count: _t, ...r }) => ({
+            ...r,
+            timing: supportTiming({
+              category: String(r.category),
+              status: String(r.status),
+              createdAt: r.created_at as Date,
+              firstSupportReplyAt: (r.first_support_reply_at as Date | null) ?? null,
+            }),
+          })),
           total,
           limit: lim,
           offset: off,
@@ -141,7 +149,7 @@ export class PlatformSupportService {
         const now = new Date();
         const u = await tx.supportTicket.update({
           where: { id: ticketId },
-          data: { status: 'ANSWERED', messageCount: { increment: 1 }, lastMessageAt: now, lastSupportReplyAt: now, replySecretHash: secret.hash, closedAt: null, closedBySupport: false },
+          data: { status: 'ANSWERED', messageCount: { increment: 1 }, lastMessageAt: now, lastSupportReplyAt: now, ...(t.firstSupportReplyAt ? {} : { firstSupportReplyAt: now }), replySecretHash: secret.hash, closedAt: null, closedBySupport: false, cancelledAt: null },
         });
         await platformAudit(tx, actor.userId, { action: 'support.replied', accountId, targetType: 'support_ticket', targetId: ticketId, meta: { number: t.number } });
         await audit(tx, { accountId, userId: null }, { action: 'support.replied', entityType: 'SUPPORT_TICKET', entityId: ticketId, meta: { number: t.number, platform: true } });
@@ -178,7 +186,7 @@ export class PlatformSupportService {
       if (t.status === status) return ticketView(t);
       const u = await tx.supportTicket.update({
         where: { id: ticketId },
-        data: status === 'CLOSED' ? { status, closedAt: new Date(), closedBySupport: true } : { status, closedAt: null, closedBySupport: false },
+        data: status === 'CLOSED' ? { status, closedAt: new Date(), closedBySupport: true } : { status, closedAt: null, closedBySupport: false, cancelledAt: null },
       });
       await platformAudit(tx, actor.userId, { action: 'support.status_changed', accountId, targetType: 'support_ticket', targetId: ticketId, meta: { from: t.status, to: status } });
       await audit(tx, { accountId, userId: null }, {

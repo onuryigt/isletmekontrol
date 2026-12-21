@@ -12,7 +12,7 @@ import { CsvColumn } from '../reports/csv';
 import { convertQuantity, dec, ZERO } from '../stock/stock';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
-import { OrderQueryDto, PeriodQueryDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
+import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
 import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
 import { PURCHASE_READERS, PurchasingService } from './purchasing.service';
 
@@ -158,7 +158,7 @@ export class PurchasingInsightsService {
   }
 
   /** Seçilen önerilerden tedarikçi başına birer taslak sipariş. */
-  orderFromSuggestions(access: Access, dto: SuggestionOrderDto) {
+  orderFromSuggestions(access: Access, dto: SuggestionOrderDto, source: 'SUGGESTION' | 'REQUEST' = 'SUGGESTION', note?: (tx: Tx) => Promise<string | null>) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
       const { warehouse } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_MANAGE'], { active: true });
@@ -177,9 +177,23 @@ export class PurchasingInsightsService {
       const name = await actorName(tx, access);
       const created = [];
       for (const [supplierId, lines] of bySupplier) {
-        created.push(await this.purchasing.createOrderIn(tx, access, name, { warehouseId: warehouse.id, supplierId, lines }, 'SUGGESTION', ['STOCK_MANAGE']));
+        created.push(await this.purchasing.createOrderIn(tx, access, name, { warehouseId: warehouse.id, supplierId, lines, note: note ? await note(tx) : null }, source, ['STOCK_MANAGE']));
       }
       return { orders: await this.purchasing.orderViews(tx, access, created) };
+    });
+  }
+
+  /**
+   * Bekleyen ürün taleplerinden satın alma: tedarik deposundaki eksik için
+   * tedarikçi başına taslak sipariş açılır (kaynak "Talepten"); notta talep
+   * numaraları yazar. Sipariş taslaktır; onay ve gönderim olağan akıştadır.
+   */
+  orderFromStockRequests(access: Access, dto: StockRequestOrderDto) {
+    const ids = [...new Set(dto.requestIds ?? [])];
+    return this.orderFromSuggestions(access, dto, 'REQUEST', async (tx) => {
+      if (!ids.length) return 'Bekleyen ürün taleplerinin eksiği';
+      const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, select: { documentNo: true }, orderBy: { documentNo: 'asc' } });
+      return `Ürün taleplerinin eksiği: ${rows.map((r) => r.documentNo).join(', ')}`.slice(0, 500);
     });
   }
 
