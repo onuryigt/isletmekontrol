@@ -835,6 +835,10 @@ export const AUDIT_ACTIONS = {
   // Üstünlük turu (stok)
   'stock.count_recounted': 'Sayımda ürün ikinci kez sayıldı',
   'production.plan_item_moved': 'Üretim planı kalemi başka hatta alındı',
+  // k4-sadakat: üyeye doğum günü kutlaması.
+  'loyalty.birthday_settings_saved': 'Sadakat doğum günü kutlaması ayarı değişti',
+  'loyalty.member_birthday_saved': 'Sadakat üyesinin doğum günü ya da iletişim izni değişti',
+  'loyalty.birthday_sent': 'Sadakat üyesine doğum günü kutlaması gönderildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

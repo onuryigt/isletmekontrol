@@ -7019,6 +7019,11 @@ model LoyaltyProgram {
   cardTitle         String?            @map("card_title")
   /// Mutlak değeri bu eşiğe ulaşan elle düzeltme ikinci yöneticinin onayını bekler. Boş: onaysız.
   adjustApprovalLimit Int?             @map("adjust_approval_limit")
+  /// k4-sadakat: üyeye doğum günü kutlaması (varsayılan kapalı), isteğe bağlı puan/damga ve hediye ürünü.
+  birthdayEnabled       Boolean        @default(false) @map("birthday_enabled")
+  birthdayBonus         Int            @default(0) @map("birthday_bonus")
+  birthdayGiftProductId String?        @map("birthday_gift_product_id") @db.Uuid
+  birthdayMessage       String?        @map("birthday_message")
   updatedById       String?            @map("updated_by_id") @db.Uuid
   updatedByName     String?            @map("updated_by_name")
   createdAt         DateTime           @default(now()) @map("created_at")
@@ -7046,6 +7051,8 @@ model LoyaltyMember {
   phoneHash      String?   @map("phone_hash")
   /// Açık rıza (KVKK) tarihi.
   consentAt      DateTime  @map("consent_at")
+  /// k4-sadakat: ticari ileti (kutlama) için iletişim izni. Boş: izin yok.
+  contactConsentAt DateTime? @map("contact_consent_at")
   /// Müşteri cari kartı (Gider ve kasa açıksa).
   partyId        String?   @map("party_id") @db.Uuid
   /// Damga sayısı ya da puan (kuruş).
@@ -13738,4 +13745,34 @@ model UserTrustedDevice {
 
   @@index([userId])
   @@map("user_trusted_devices")
+}
+
+/// k4-sadakat: sadakat üyesine doğum günü kutlaması kaydı. Üye başına yılda bir
+/// (puan ve hediye kodu bir kez verilir); SMS başarısızsa elle yeniden denenir.
+model LoyaltyBirthdaySend {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  businessId       String   @map("business_id") @db.Uuid
+  memberId         String   @map("member_id") @db.Uuid
+  year             Int
+  /// AUTO (zamanlayıcı) ya da MANUAL (panodan elle).
+  trigger          String
+  /// SMS.
+  channel          String
+  /// PENDING, SENT, FAILED.
+  status           String   @default("PENDING")
+  error            String?
+  bonusPoints      Int      @default(0) @map("bonus_points")
+  giftCode         String?  @map("gift_code")
+  giftName         String?  @map("gift_name")
+  giftRedemptionId String?  @map("gift_redemption_id") @db.Uuid
+  attempts         Int      @default(0)
+  sentByName       String   @map("sent_by_name")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@unique([memberId, year], map: "loyalty_birthday_sends_once_key")
+  @@index([accountId])
+  @@index([businessId, createdAt], map: "loyalty_birthday_sends_business_idx")
+  @@map("loyalty_birthday_sends")
 }

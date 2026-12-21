@@ -469,6 +469,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   BranchHolidayPolicy: 'accountId',
   BranchSpecialDay: 'accountId',
   PosAgentFault: 'accountId',
+  // k4-sadakat: üyeye doğum günü kutlaması kaydı.
+  LoyaltyBirthdaySend: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
