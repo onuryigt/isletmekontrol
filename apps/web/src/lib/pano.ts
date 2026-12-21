@@ -6,8 +6,8 @@
 import { ApiError } from '../api/client';
 import { useAccountQuery } from './queries';
 
-export type PanoPreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'custom';
-export const PANO_PRESETS: PanoPreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'custom'];
+export type PanoPreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'custom';
+export const PANO_PRESETS: PanoPreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'];
 export const PANO_MAX_DAYS = 92;
 
 export interface PanoPeriodInfo {

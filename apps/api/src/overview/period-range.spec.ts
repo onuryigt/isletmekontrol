@@ -13,6 +13,12 @@ describe('pano dönemi', () => {
     expect(resolvePeriod('lastMonth', today)).toMatchObject({ from: '2026-11-01', to: '2026-11-30', previous: { from: '2026-10-01', to: '2026-10-31' } });
   });
 
+  it('kayan son 7 ve son 30 gün, önceki eş pencereyle', () => {
+    expect(resolvePeriod('last7', today)).toMatchObject({ from: '2026-12-04', to: today, days: 7, includesToday: true, label: 'Son 7 gün', previous: { from: '2026-11-27', to: '2026-12-03', days: 7 } });
+    expect(resolvePeriod('last30', today)).toMatchObject({ from: '2026-11-11', to: today, days: 30, includesToday: true, label: 'Son 30 gün', previous: { from: '2026-10-12', to: '2026-11-10', days: 30 } });
+    expect(resolvePeriod('last7', '2027-01-03')).toMatchObject({ from: '2026-12-28', previous: { from: '2026-12-21', to: '2026-12-27' } });
+  });
+
   it('ay sonunda önceki ayın son gününü aşmaz', () => {
     expect(resolvePeriod('thisMonth', '2027-03-31')).toMatchObject({ previous: { from: '2027-02-01', to: '2027-02-28' } });
   });

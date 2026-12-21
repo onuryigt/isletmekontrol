@@ -19,11 +19,12 @@ import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoices, useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
-import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
+import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
+import { PanoBreakdowns } from './PanoBreakdowns';
 import { useStockOverview } from '../../../lib/stock';
 import { BranchSelect } from '../BranchFilter';
 import { navFor } from '../PanelLayout';
@@ -35,8 +36,10 @@ const PRESET_BUTTONS: { key: Exclude<PanoPreset, 'custom'>; label: string }[] = 
   { key: 'lastWeek', label: 'Geçen hafta' },
   { key: 'thisMonth', label: 'Bu ay' },
   { key: 'lastMonth', label: 'Geçen ay' },
+  { key: 'last7', label: 'Son 7 gün' },
+  { key: 'last30', label: 'Son 30 gün' },
 ];
-const PRESETS = new Set<string>(['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'custom']);
+const PRESETS = new Set<string>(PANO_PRESETS);
 
 /** Kısayol ızgarasında sırayla aranan sayfalar (yetki ve modüle göre süzülür). */
 export const SHORTCUT_PATHS = [
@@ -501,6 +504,7 @@ function PeriodContent() {
       {period.error && !missing && <ErrorAlert error={period.error} onRetry={() => period.refetch()} />}
       <Grid container spacing={2}>
         {d?.sales && <SalesCards d={d} />}
+        {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} />}
         {d?.labor && <LaborCard d={d} />}
         {d?.trend && d.trend.weeks.some((w) => w.net !== 0) && <TrendCard d={d} />}
         {salesOn && (
