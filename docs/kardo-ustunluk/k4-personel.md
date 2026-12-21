@@ -50,10 +50,10 @@ Sır (anahtar, parola) örnek dosyalara değerle yazılmadı.
 
 ## Sınama
 
-- Tip denetimi: API 0, web 0 hata (birleşimden sonra).
+- Tip denetimi: API 0, web 0 hata (ortak dalın son ucuyla ikinci birleşimden sonra; aşağıdaki koşular da o uçta).
 - Sunucu birim: `daily-survey.spec.ts`, `bonus.spec.ts`, `work-hours-alert.spec.ts` (yeni), `digest.spec.ts`: 34/34.
-- Web: `k4Personel.test.tsx` (yeni: ağırlıklı yüzde ekranı, abonelik hedefi türü/metni/gövdesi ve form alanı, ortalamadan hariç etiketleri, çalışma saati eşiği girişi), `uPersonel.test.tsx`, `sales-reports`, `inspections`, `src/i18n`: 12 dosya, 140/140.
-- Veritabanı (PG_PORT 54463): `k4-personel.e2e-spec.ts` (yeni: abonelik ölçütü kişiye/şubeye, sadakat kapalıyken, ürünsüz plan, kategoriyle daraltma reddi; abonelik önizlemesinde eşik yokken uyarı yok, eşik 60 dk → fark 6 sa olan kişi yazılır, farkı küçük olan yazılmaz, 5 dk reddedilir, alan gönderilmeyince eşik korunur), `u-personel` (ağırlıklı yüzde, ağırlık sonradan değişince geçmiş yüzde aynı), `report-network` (iki ortalama sütunu, liste, CSV), `bonus`, `bonus-targets`, `bonus-loyalty`, `inspections`, `u-rapor-satis`, `report-delivery`, `u-rapor-isletme`, `franchise-office`: 11 dosya, 128/128.
+- Web: `k4Personel.test.tsx` (yeni: ağırlıklı yüzde ekranı, abonelik hedefi türü/metni/gövdesi ve form alanı, ortalamadan hariç etiketleri, çalışma saati eşiği girişi), `uPersonel.test.tsx`, `sales-reports`, `inspections`, `src/i18n`: 13 dosya, 150/150.
+- Veritabanı (PG_PORT 54463): `k4-personel.e2e-spec.ts` (yeni: abonelik ölçütü kişiye/şubeye, sadakat kapalıyken, ürünsüz plan, kategoriyle daraltma reddi; abonelik önizlemesinde eşik yokken uyarı yok, eşik 60 dk → fark 6 sa olan kişi yazılır, farkı küçük olan yazılmaz, 5 dk reddedilir, alan gönderilmeyince eşik korunur), `u-personel` (ağırlıklı yüzde, ağırlık sonradan değişince geçmiş yüzde aynı), `report-network` (iki ortalama sütunu, liste, CSV), `bonus`, `bonus-targets`, `bonus-loyalty`, `inspections`, `u-rapor-satis`, `report-delivery`, `u-rapor-isletme`, `franchise-office`, `rls-coverage`: 12 dosya, 131/131.
 - Dil: yeni metinler `t()`/`tx()` ile sarıldı; panel1 (19) ve genel (7) parçalarına altı dilde çeviri yazıldı. `lib/bonus.ts`'in yeni metinleri `lib` parçası ortak dalda olmadığı için panel1 parçasına yazıldı (prim ekranları panel1'de).
 
 ## Bizde zaten daha iyi olanlar
