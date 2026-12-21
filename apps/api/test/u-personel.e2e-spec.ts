@@ -140,7 +140,7 @@ describe('üstünlük turu: personel', () => {
 
     beforeAll(async () => {
       const make = async (body: object) => (await api(A).post('/inspections/questions').send(body).expect(201)).body.id as string;
-      qYes = await make({ text: 'Üniformam temiz mi?' });
+      qYes = await make({ text: 'Üniformam temiz mi?', weight: 3 });
       qNo = await make({ text: 'Bonem takılı mı?' });
       const scale = await make({ text: 'Mutfak düzeni puanı', answerType: 'SCALE' });
       // Evet/hayır dışı soru günlük ankete giremez.
@@ -181,13 +181,19 @@ describe('üstünlük turu: personel', () => {
       const to = dayStr(Date.now() + 2 * DAY);
       await api(s1).get('/inspection-surveys/summary').query({ formId, from, to }).expect(403);
       const s = (await api(A).get('/inspection-surveys/summary').query({ formId, from, to }).expect(200)).body;
-      expect(s.totals).toEqual({ responses: 2, yesPct: 75 });
+      // Düz yüzde 3/4; ağırlıklı (Üniforma 3, Bone 1): (3+3+1)/8 (kapatma turu, P19).
+      expect(s.totals).toEqual({ responses: 2, yesPct: 75, weightedYesPct: 87.5 });
       // Gün, şubenin yerel günüdür; UTC ile en çok bir gün kayabilir.
       const answered = s.days.filter((d: any) => d.responses > 0);
       expect(answered).toHaveLength(1);
       expect([dayStr(Date.now() - DAY), today, dayStr(Date.now() + DAY)]).toContain(answered[0].day);
-      expect(answered[0]).toMatchObject({ responses: 2, yesPct: 75, noCount: 1 });
-      expect(s.questions[0]).toMatchObject({ questionId: qNo, no: 1, yesPct: 50 });
+      expect(answered[0]).toMatchObject({ responses: 2, yesPct: 75, weightedYesPct: 87.5, noCount: 1 });
+      expect(s.questions[0]).toMatchObject({ questionId: qNo, no: 1, yesPct: 50, weight: 1 });
+      expect(s.questions[1]).toMatchObject({ questionId: qYes, weight: 3 });
+      // Ağırlık gönderim anında yanıta yazılır: soru ağırlığı sonradan değişse de geçmiş yüzde oynamaz.
+      await api(A).patch(`/inspections/questions/${qYes}`).send({ weight: 10 }).expect(200);
+      const later = (await api(A).get('/inspection-surveys/summary').query({ formId, from, to }).expect(200)).body;
+      expect(later.totals.weightedYesPct).toBe(87.5);
       expect(s.people.map((p: any) => p.personName)).toEqual(['Ayşe Üstün', 'Burak Üstün']);
       expect(s.responses.find((r: any) => r.personName === 'Ayşe Üstün').no).toEqual(['Bonem takılı mı?']);
       await api(A).get('/inspection-surveys/summary').query({ formId, from: '2026-01-01', to: '2026-12-31' }).expect(400);

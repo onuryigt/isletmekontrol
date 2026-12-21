@@ -7,7 +7,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, WorkBranch, workplacesOf } from '../workforce/workplace';
 import { ANY } from './inspection-common';
-import { daysBetween, matchAnswers, MAX_SUMMARY_DAYS, summarize, SurveyAnswer } from './daily-survey';
+import { daysBetween, matchAnswers, MAX_SUMMARY_DAYS, summarize, SurveyAnswer, withWeights } from './daily-survey';
 import { SubmitSurveyDto, SurveySummaryQueryDto } from './daily-survey.dto';
 
 /**
@@ -21,19 +21,19 @@ import { SubmitSurveyDto, SurveySummaryQueryDto } from './daily-survey.dto';
 export class DailySurveyService {
   constructor(private readonly db: PrismaService) {}
 
-  private static questionsOf(form: { questionIds: string[] }, rows: { id: string; text: string; guidance: string | null; answerType: string; archivedAt: Date | null }[]) {
+  private static questionsOf(form: { questionIds: string[] }, rows: { id: string; text: string; guidance: string | null; answerType: string; archivedAt: Date | null; weight: number }[]) {
     const byId = new Map(rows.map((q) => [q.id, q]));
     return form.questionIds
       .map((id) => byId.get(id))
       .filter((q): q is NonNullable<typeof q> => !!q && !q.archivedAt && q.answerType === 'YES_NO')
-      .map((q) => ({ id: q.id, text: q.text, guidance: q.guidance }));
+      .map((q) => ({ id: q.id, text: q.text, guidance: q.guidance, weight: q.weight }));
   }
 
   private async forms(tx: Tx) {
     const forms = await tx.inspectionForm.findMany({ where: { dailySurvey: true, archivedAt: null }, orderBy: { name: 'asc' } });
     const qs = await tx.inspectionQuestion.findMany({
       where: { id: { in: [...new Set(forms.flatMap((f) => f.questionIds))] } },
-      select: { id: true, text: true, guidance: true, answerType: true, archivedAt: true },
+      select: { id: true, text: true, guidance: true, answerType: true, archivedAt: true, weight: true },
     });
     return forms.map((f) => ({ ...f, questions: DailySurveyService.questionsOf(f, qs) })).filter((f) => f.questions.length > 0);
   }
@@ -130,12 +130,17 @@ export class DailySurveyService {
         orderBy: [{ day: 'desc' }, { createdAt: 'desc' }],
         take: 20_000,
       });
+      // Ağırlığı kaydedilmemiş (eski) yanıtlar için sorunun bugünkü ağırlığı.
+      const qIds = [...new Set(rows.flatMap((r) => ((r.answers ?? []) as unknown as SurveyAnswer[]).filter((a) => a.weight === undefined).map((a) => a.questionId)))];
+      const current = new Map(
+        qIds.length ? (await tx.inspectionQuestion.findMany({ where: { id: { in: qIds } }, select: { id: true, weight: true } })).map((x) => [x.id, x.weight] as const) : [],
+      );
       const list = rows.map((r) => ({
         day: r.day.toISOString().slice(0, 10),
         membershipId: r.membershipId,
         personName: r.personName,
         branchId: r.branchId,
-        answers: (r.answers ?? []) as unknown as SurveyAnswer[],
+        answers: withWeights((r.answers ?? []) as unknown as SurveyAnswer[], current),
         yesCount: r.yesCount,
         total: r.total,
         createdAt: r.createdAt,
