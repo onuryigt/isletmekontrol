@@ -154,7 +154,7 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
       >
         {m.attachmentName && (
           <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
-            {translate('Eklenen belge:')}{' '}<bdi>{m.attachmentName}</bdi>
+            {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
