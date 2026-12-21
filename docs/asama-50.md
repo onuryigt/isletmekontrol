@@ -102,8 +102,13 @@ kartı çıkar.
 
 ## Envanter sayımı (T13, R14)
 
-- Sayım kartı depo ve gün için açılır (bir depoda bir günde bir kart);
-  isteğe bağlı olarak yalnızca seçilen kategoriler. Açılınca stok değişmez.
+- Sayım kartı depo ve gün için açılır. İstenirse yalnızca seçilen kategoriler sayılır.
+  Açılınca stok değişmez. Bir depoda aynı gün en fazla bir açık kart olabilir.
+  Tüketim raporundaki “Sayım iste” ürünü açık karta ekler. Açık kart yoksa
+  önceki kartlara dokunmadan yeni bir kart açar. Aynı günün önceki kartı
+  veya başka bir gün aynı depoda aynı ürünü içeren bir ölçüm onay bekliyorsa
+  miktarlar kaydedilebilir. Yeni gönderim önceki ölçümün sonuçlanmasını bekler.
+  Günlük kontrolde aynı ürünün en son girilen miktarı kullanılır.
 - Sayan kişi miktarı birimiyle girer ya da barkodu/stok kodunu okutur (her
   okutma 1 ekler; destekleyen tarayıcıda kamerayla). "Stokta yok"
   işaretlenebilir. Her giriş hemen kaydedilir.

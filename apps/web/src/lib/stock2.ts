@@ -284,6 +284,7 @@ export type CountStatus = 'OPEN' | 'SUBMITTED' | 'APPROVED';
 export const COUNT_STATUS_LABEL: Record<CountStatus, string> = { OPEN: tx('Sayılıyor'), SUBMITTED: tx('Onay bekliyor'), APPROVED: tx('Onaylandı') };
 
 export interface CountRow {
+  createdAt?: string;
   id: string;
   countDate: string;
   status: CountStatus;
@@ -342,6 +343,7 @@ export interface CountLine {
 }
 
 export interface CountDetail {
+  pendingCountId?: string | null;
   id: string;
   countDate: string;
   status: CountStatus;

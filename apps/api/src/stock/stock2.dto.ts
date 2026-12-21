@@ -162,7 +162,7 @@ export class CountQueryDto extends RangeQueryDto {
 }
 
 export class CreateCountsDto {
-  /** Bir ya da birden çok depo (aynı gün için her depoya bir kart). */
+  /** Bir ya da birden çok depo (aynı gün için her depoya en fazla bir açık kart). */
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @IsUUID('all', { each: true }) warehouseIds!: string[];
   @IsOptional() @Matches(DAY_RE, DAY_MSG) countDate?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];

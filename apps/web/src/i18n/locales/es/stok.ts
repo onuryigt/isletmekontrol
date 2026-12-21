@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Bu depoda önceki bir sayım onay bekliyor. Miktarları kaydedebilirsiniz. Bu kartı göndermek için önceki sayımın sonuçlanması gerekiyor.': 'Hay un recuento anterior de este almacén pendiente de aprobación. Puede guardar las cantidades y enviar esta hoja cuando se resuelva el recuento anterior.',
   ' · {invalid} geçersiz miktar': ' · {invalid} cantidad no válida',
   ' · {n} adım': ' · {n} pasos',
   ' · {n} satır': ' · {n} líneas',

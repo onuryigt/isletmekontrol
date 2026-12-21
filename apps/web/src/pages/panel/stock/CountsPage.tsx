@@ -289,7 +289,7 @@ export function StockCountsPage() {
               card={(c) => ({
                 label: translate('{tarih} {warehouseName} sayımı', { tarih: fmtDate(c.countDate), warehouseName: c.warehouseName }),
                 title: `${fmtDate(c.countDate)} · ${c.warehouseName}`,
-                subtitle: [scope.branches.length > 1 ? c.branchName : null, c.createdByName].filter(Boolean).join(' · '),
+                subtitle: [scope.branches.length > 1 ? c.branchName : null, c.createdByName, c.createdAt && fmtDateTime(c.createdAt)].filter(Boolean).join(' · '),
                 amount: <Money v={c.diffAmount} />,
                 amountLabel: translate('Fark tutarı'),
                 badge: <StatusBadge status={TONE[c.status]} label={c.statusLabel} />,
@@ -315,6 +315,7 @@ export function StockCountsPage() {
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(c.countDate)}</TableCell>
                       <TableCell>
                         {c.warehouseName}
+                        {c.createdAt && <Typography variant="caption" color="text.secondary" display="block">{fmtDateTime(c.createdAt)}</Typography>}
                         {scope.branches.length > 1 && (
                           <Typography variant="caption" color="text.secondary" display="block">
                             {c.branchName}
@@ -456,6 +457,13 @@ export function StockCountDetailPage() {
           </Stack>
         }
       />
+      {c.pendingCountId && (
+        <Alert severity="info" sx={{ mb: 2 }} action={
+          <Button component={RouterLink} to={countPath(c.pendingCountId)} size="small">{translate('Sayım kartına git')}</Button>
+        }>
+          {translate('Bu depoda önceki bir sayım onay bekliyor. Miktarları kaydedebilirsiniz. Bu kartı göndermek için önceki sayımın sonuçlanması gerekiyor.')}
+        </Alert>
+      )}
       {c.reopenReason && c.status === 'OPEN' && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {translate('{kisi} sayımı yeniden açtı', { kisi: c.reopenedByName ?? '' })}{c.reopenedAt ? ` (${fmtDateTime(c.reopenedAt)})` : ''}{translate('. Gerekçe:')}{' '}{c.reopenReason}
