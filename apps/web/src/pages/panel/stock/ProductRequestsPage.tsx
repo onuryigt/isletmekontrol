@@ -102,7 +102,7 @@ const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
 export function RequestStatusChip({ status, label }: { status: RequestStatus; label?: string }) {
   const color = REQUEST_STATUS_COLOR[status];
-  return <Chip size="small" color={color} variant={status === 'CANCELLED' ? 'outlined' : 'filled'} label={label ?? REQUEST_STATUS_LABEL[status]} />;
+  return <Chip size="small" color={color} variant={status === 'CANCELLED' ? 'outlined' : 'filled'} label={label ?? translate(REQUEST_STATUS_LABEL[status])} />;
 }
 
 const qtyInput = (n: number) => String(n).replace('.', ',');
@@ -892,7 +892,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
           <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(Object.keys(REQUEST_STATUS_LABEL) as RequestStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {REQUEST_STATUS_LABEL[k]}
+              {translate(REQUEST_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>

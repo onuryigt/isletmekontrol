@@ -91,7 +91,7 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
         <TextField select size="small" label={t('Durum')} value={filter} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 190 }}>
           {ORDER_FILTERS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
-              {o.label}
+              {t(o.label)}
             </MenuItem>
           ))}
         </TextField>

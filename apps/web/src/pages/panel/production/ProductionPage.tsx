@@ -35,7 +35,7 @@ export default function ProductionPage() {
       </Filters>
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Üretim bölümleri')}>
         {PRODUCTION_TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.key === 'onay' && pendingCount ? `${t.label} (${pendingCount})` : t.label} />
+          <Tab key={t.key} value={t.key} label={t.key === 'onay' && pendingCount ? `${translate(t.label)} (${pendingCount})` : translate(t.label)} />
         ))}
       </Tabs>
       {scope.list.isPending ? (

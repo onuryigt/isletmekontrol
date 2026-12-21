@@ -561,7 +561,7 @@ export function FlagChips({ flags }: { flags: CompareRow['flags'] }) {
   return (
     <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
       {flags.map((f) => (
-        <Chip key={f} size="small" color={FLAG_LABEL[f].tone} label={FLAG_LABEL[f].label} />
+        <Chip key={f} size="small" color={FLAG_LABEL[f].tone} label={t(FLAG_LABEL[f].label)} />
       ))}
     </Stack>
   );

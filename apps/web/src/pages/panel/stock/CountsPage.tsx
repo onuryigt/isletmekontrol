@@ -235,7 +235,7 @@ export function StockCountsPage() {
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(COUNT_STATUS_LABEL) as CountStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {COUNT_STATUS_LABEL[k]}
+              {translate(COUNT_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>

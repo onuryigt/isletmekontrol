@@ -148,7 +148,7 @@ function PlanList({ scope, onOpen }: { scope: StockScope; onOpen(id: string): vo
                     {fmtDate(p.startDate)} – {fmtDate(p.endDate)}
                   </TableCell>
                   <TableCell>
-                    <Chip size="small" color={p.status === 'LOCKED' ? 'success' : 'default'} variant={p.status === 'LOCKED' ? 'filled' : 'outlined'} label={PLAN_STATUS_LABEL[p.status]} />
+                    <Chip size="small" color={p.status === 'LOCKED' ? 'success' : 'default'} variant={p.status === 'LOCKED' ? 'filled' : 'outlined'} label={translate(PLAN_STATUS_LABEL[p.status])} />
                   </TableCell>
                   <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
                     {p.itemCount}
@@ -263,7 +263,7 @@ function PlanView({ id, scope, onBack }: { id: string; scope: StockScope; onBack
                 <Typography variant="h6" component="h2">
                   {d.plan.name}
                 </Typography>
-                <Chip size="small" color={d.plan.status === 'LOCKED' ? 'success' : 'default'} label={PLAN_STATUS_LABEL[d.plan.status]} />
+                <Chip size="small" color={d.plan.status === 'LOCKED' ? 'success' : 'default'} label={translate(PLAN_STATUS_LABEL[d.plan.status])} />
               </Stack>
               <Typography variant="body2" color="text.secondary">
                 {d.plan.branch.name} · {d.plan.warehouse.name} · {fmtDate(d.plan.startDate)} – {fmtDate(d.plan.endDate)}

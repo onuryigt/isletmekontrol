@@ -23,6 +23,8 @@ Alan: `apps/web/src/pages/panel/stock/`, `purchasing/`, `production/` (45 kaynak
 - Cümle içi kalın parça için `stock/common.tsx`'e küçük yardımcı eklendi: `BOLD_MARK` + `withBold(cümle, değer)`.
 - SettingsPage: `{what} ekle` gibi tür adı yapıştıran kalıplar her tür için ayrı tam cümleye bölündü.
 - Tarif sürüm etiketi `{n}. sürüm` tek anahtar oldu (önceden sayı + `. sürüm` yapıştırılıyordu).
+- Koordinatör bulgusu üzerine ikinci elle tarama: `tx()`/lib sabitlerinin çizildiği yerler `t()` ile sarıldı: `ImportDialog` sütun eşleme başlıkları (`translate(c.header)`; d-finans'ın `PARTY_IMPORT_COLUMNS` başlıkları da bundan geçer), `LINE_STATUS_LABEL`, `SYNC_STATUS_LABEL`, `TRANSFER_STATUS_LABEL`, `INVOICE_KIND_LABEL`, `COUNT_STATUS_LABEL`, `DIFFERENCE_REASON_LABEL`, `REQUEST_STATUS_LABEL`, `PLAN_STATUS_LABEL`, `WORK_ORDER_STATUS_LABEL`, `FLAG_LABEL`, `EVENT_LABEL`, `RECALL_SOURCE_OPTIONS`, `DISPOSITION_OPTIONS`, `LOT_STATE_OPTIONS`, `ORDER_FILTERS`, `REQUEST_FILTERS`, `WEEKDAYS`, `PRODUCTION_TABS`, `WORK_ORDER_FILTERS`, `expiryText`, tarih aralığı ön ayarları ve tarif durum etiketi. Bu sabitlerin çoğu `lib/` içinde (d-lib); anahtarları d-lib parçasında çevrilmeli. Sunucudan gelen etiketler (`meta.adjustReasons`, `productTypes`, `unitFamilies`, hareket türleri) sarılmadı.
+- Türkçe harfsiz görünür metin taraması (AST, `label`/`title`/`placeholder`/`helperText`/`aria-label`/JSX metni) yeniden koşuldu: CSS değerleri dışında bulgu kalmadı.
 
 ## Ortak dosyalar
 
@@ -58,7 +60,26 @@ Gözden geçirilmesi önerilenler:
 - `Stok koruması`, menü yolları (`Muhasebe › KDV raporları › Beyanname kilidi`, `Stok ▸ Reçeteler`): diğer ekiplerin menü çevirileriyle aynı olmalı.
 - Arapça `{n} منتج` gibi sayılı kalıplar tekil isimle; arayüz için kabul edilebilir, dilbilgisi açısından ideal değil. Rusça sayılı kalıplar "Товаров: {n}" biçiminde çoğul sorunundan kaçınıyor.
 
-- `tur` ile eşitlenen ama stok bağlamında zayıf kalan tek anahtarlar: `Hedef` (transferde varış yeri; fr/es "Objectif/Objetivo"), `Kart` (ürün kartı; fr/es "Carte/Tarjeta"), `İptal` (fr/es isim "Annulation/Anulación"), `Teslim` (de "Übergabe", fr "Remise"), `Puan` (en/fr "Points"), `İşlem` (en "Transaction"). Bağlama göre ayrı anahtar gerekebilir; s-dil'in kararı.
+## Bağlam gerek
+
+`tur` (ve kabuk) parçasında zaten çevrilmiş anahtarlar o çeviriyle alındı; stok sayfalarındaki anlam farklı. Kabuktaki bağlamlı anahtar desteği gelince ayrılmalı.
+
+| Anahtar | Dosya | Stokta kastedilen anlam | Alınan çeviri (sorunlu diller) |
+|---|---|---|---|
+| `Hedef` | stock/TransfersPage.tsx | transferin varış deposu | fr "Objectif", es "Objetivo" (hedef/amaç) |
+| `Kart` | stock/BranchLevelsEditor.tsx | ürün kartındaki değer (kaynak) | fr "Carte", es "Tarjeta" |
+| `İptal` | purchasing/OrderDetail.tsx, stock/TransfersPage.tsx | durum/eylem "iptal edildi/iptal et" | fr "Annulation", es "Anulación" (isim) |
+| `Teslim` | purchasing/OrderDetail.tsx, stock/TransferShipping.tsx | teslim alınan miktar (sütun) | de "Übergabe", fr "Remise" |
+| `Puan` | purchasing/SuppliersTab.tsx | tedarikçi değerlendirme puanı | en/fr "Points" (sadakat puanı) |
+| `İşlem` | stock/RecipesPage.tsx, stock/LevelsPage.tsx, purchasing/SuppliersTab.tsx, production/Setup.tsx, production/Recipes.tsx | eylem/işlemler sütunu | en "Transaction", de "Vorgang" |
+| `Önerilen` | stock/CrossBranchCriticalView.tsx | önerilen sipariş/transfer miktarı | en "Recommended" (uyar ama "Suggested" daha yakın) |
+| `Kalan` | stock/LotsPage.tsx, purchasing/OrderDetail.tsx | kalan miktar | es "Restante", de "Verbleibend" (kabul edilebilir) |
+| `Açılış` | stock/ConsumptionPage.tsx, stock/LotsPage.tsx | açılış stoku (dönem başı miktar) | de "Eröffnung" (Anfangsbestand olmalı) |
+| `Bakiye` | stock/MovementsPage.tsx, stock/ProductTimelineChart.tsx | stok bakiyesi (miktar) | de "Saldo" (parasal bakiye; Bestand olmalı) |
+| `Giren` | stock/ProductCostTab.tsx | stoğa giren miktar | fr/es "Entrées/Entradas" (kabul edilebilir) |
+| `Durum` | stok/satın alma/üretim sayfalarının çoğu | kayıt durumu | fr "Statut" (uygun) |
+| `Geri al` / `Geri alındı` | ProductsPage, SettingsPage, RecipesPage, WorkOrders, OrderDetail … | ters kayıtla geri alma (iptal hareketi) | en "Undone", es "Deshacer/Deshecho" (ters kayıt değil, geri al düğmesi anlamı) |
+| `Yeni talep` | purchasing/RequestsTab.tsx, stock/ProductRequestsPage.tsx | satın alma / ürün talebi | de "Neue Anfrage" (stokta "Anforderung" kullanıldı) |
 
 ## Yapılmayanlar
 

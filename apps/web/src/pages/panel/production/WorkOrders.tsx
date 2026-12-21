@@ -102,7 +102,7 @@ export function WorkOrdersTab({ scope }: { scope: StockScope }) {
       )}
       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Durum süzgeci')} sx={{ mb: 1.5 }}>
         {WORK_ORDER_FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} clickable color={status === f.key ? 'primary' : 'default'} variant={status === f.key ? 'filled' : 'outlined'} onClick={() => setStatus(f.key)} aria-pressed={status === f.key} />
+          <Chip key={f.key} label={translate(f.label)} clickable color={status === f.key ? 'primary' : 'default'} variant={status === f.key ? 'filled' : 'outlined'} onClick={() => setStatus(f.key)} aria-pressed={status === f.key} />
         ))}
       </Stack>
       <Filters>
@@ -596,7 +596,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
                   {d.events.map((e) => (
                     <Box component="li" key={e.id}>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {EVENT_LABEL[e.type] ?? e.type}
+                        {translate(EVENT_LABEL[e.type]) ?? e.type}
                         {e.quantity !== null && e.quantity !== 0 ? ` · ${e.quantity > 0 ? '+' : ''}${fmtQty(e.quantity)} ${o.product.unit}` : ''}
                         {e.cost !== null && e.cost !== 0 ? ` · ${fmtMoney(e.cost)}` : ''}
                       </Typography>

@@ -456,7 +456,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 <Typography variant="subtitle2">{translate('Belgeler')}</Typography>
                 {t.invoices.map((inv) => (
                   <Typography key={inv.id} variant="body2">
-                    {INVOICE_KIND_LABEL[inv.kind]} {inv.documentNo} · {fmtMoney(inv.grandTotal)}
+                    {translate(INVOICE_KIND_LABEL[inv.kind])} {inv.documentNo} · {fmtMoney(inv.grandTotal)}
                     {inv.status === 'CANCELLED' ? translate(' · İptal') : ''}
                   </Typography>
                 ))}
@@ -588,7 +588,7 @@ export function StockTransfersPage() {
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(TRANSFER_STATUS_LABEL) as TransferStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {TRANSFER_STATUS_LABEL[k]}
+              {translate(TRANSFER_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>

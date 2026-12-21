@@ -163,7 +163,7 @@ function SyncDialog({ sync, onClose }: { sync: SaleSync; onClose(): void }) {
                 <TableCell align="right" sx={numCell}>
                   {l.key ? fmtQty(l.quantity) : ''}
                 </TableCell>
-                <TableCell>{LINE_STATUS_LABEL[l.status]}</TableCell>
+                <TableCell>{t(LINE_STATUS_LABEL[l.status])}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -209,7 +209,7 @@ export function StockSaleDeductionPage() {
           <MenuItem value="">{t('Bütün fişler')}</MenuItem>
           {(Object.keys(SYNC_STATUS_LABEL) as SaleSyncStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {SYNC_STATUS_LABEL[k]}
+              {t(SYNC_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
@@ -262,7 +262,7 @@ export function StockSaleDeductionPage() {
         <>
           <Stack data-tour="stok-dusum-durumlar" direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
             {(Object.keys(SYNC_STATUS_LABEL) as SaleSyncStatus[]).map((k) => (
-              <Chip key={k} size="small" label={`${SYNC_STATUS_LABEL[k]}: ${by[k] ?? 0}`} variant={status === k ? 'filled' : 'outlined'} onClick={() => setStatus(status === k ? '' : k)} />
+              <Chip key={k} size="small" label={`${t(SYNC_STATUS_LABEL[k])}: ${by[k] ?? 0}`} variant={status === k ? 'filled' : 'outlined'} onClick={() => setStatus(status === k ? '' : k)} />
             ))}
           </Stack>
           <Grid container spacing={2} sx={{ mb: 2 }}>
@@ -295,7 +295,7 @@ export function StockSaleDeductionPage() {
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(s.businessDate)}</TableCell>
                         <TableCell>{s.receiptNo ?? '–'}</TableCell>
                         <TableCell>
-                          <StatusBadge status={TONE[s.status]} label={SYNC_STATUS_LABEL[s.status]} />
+                          <StatusBadge status={TONE[s.status]} label={t(SYNC_STATUS_LABEL[s.status])} />
                         </TableCell>
                         <TableCell align="right" sx={numCell}>
                           {s.missingCount || '–'}

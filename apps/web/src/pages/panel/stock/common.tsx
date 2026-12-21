@@ -279,7 +279,7 @@ export function RangeFields({ range, onRange, today }: { range: { from: string; 
         {RANGE_PRESETS.map((p) => {
           const r = presetRange(p.key, today);
           const active = r.from === range.from && r.to === range.to;
-          return <Chip key={p.key} size="small" label={p.label} variant={active ? 'filled' : 'outlined'} color={active ? 'primary' : 'default'} onClick={() => onRange(r)} />;
+          return <Chip key={p.key} size="small" label={translate(p.label)} variant={active ? 'filled' : 'outlined'} color={active ? 'primary' : 'default'} onClick={() => onRange(r)} />;
         })}
       </Stack>
     </>
@@ -736,7 +736,7 @@ export function ImportDialog(props: {
   const [table, setTable] = useState<MapCell[][] | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [remembered, setRemembered] = useState(false);
-  const fields = useMemo<MapField[]>(() => props.columns.map((c) => ({ key: c.key, label: c.header, required: props.required.includes(c.key) })), [props.columns, props.required]);
+  const fields = useMemo<MapField[]>(() => props.columns.map((c) => ({ key: c.key, label: translate(c.header), required: props.required.includes(c.key) })), [props.columns, props.required]);
   const mapBlocked = !table || missingRequired(fields, mapping).length > 0 || duplicateColumns(fields, mapping).length > 0;
   const rows = useMemo(() => (table && !mapBlocked ? mappedRows(table, mapping).map((r) => r.values) : null), [table, mapping, mapBlocked]);
   const rowsProblem = rows && rows.length === 0 ? translate('Dosyada dolu satır yok.') : rows && rows.length > 2000 ? translate('Bir dosyada en çok 2.000 satır içe aktarılabilir. Dosyayı bölün.') : null;

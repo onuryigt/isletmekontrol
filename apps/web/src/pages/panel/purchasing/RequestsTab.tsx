@@ -164,7 +164,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
         <TextField select size="small" label={t('Durum')} value={filter} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
           {REQUEST_FILTERS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
-              {o.label}
+              {t(o.label)}
               {q.data && o.key !== 'OPEN' && o.key !== 'ALL' ? ` (${q.data.counts[o.key] ?? 0})` : ''}
             </MenuItem>
           ))}

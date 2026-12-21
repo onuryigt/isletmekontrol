@@ -81,7 +81,7 @@ function ExpiryChip({ lot }: { lot: Pick<LotX, 'expiryState' | 'daysLeft' | 'rec
   if (lot.recalled) return <Chip size="small" color="error" variant="outlined" label={translate('Geri çağrıldı')} />;
   if (lot.quarantined) return <QuarantineChip lot={lot} />;
   const t = expiryText(lot);
-  return <Chip size="small" color={t.tone} variant={t.tone === 'default' ? 'outlined' : 'filled'} label={t.label} />;
+  return <Chip size="small" color={t.tone} variant={t.tone === 'default' ? 'outlined' : 'filled'} label={translate(t.label)} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -268,7 +268,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
         <TextField data-tour="stok-parti-durum" select size="small" label={translate('Durum')} value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
           {STATE_OPTIONS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -443,7 +443,7 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
           <TextField select size="small" label={translate('Kaynak')} value={source} onChange={(e) => setSource(e.target.value as RecallSource)} fullWidth>
             {RECALL_SOURCE_OPTIONS.map((o) => (
               <MenuItem key={o.key} value={o.key}>
-                {o.label}
+                {translate(o.label)}
               </MenuItem>
             ))}
           </TextField>
@@ -593,7 +593,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                       control={<Radio size="small" />}
                       label={
                         <span>
-                          {o.label}
+                          {translate(o.label)}
                           <Typography variant="caption" color="text.secondary" display="block">
                             {o.help}
                           </Typography>

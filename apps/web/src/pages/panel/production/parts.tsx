@@ -15,7 +15,7 @@ import { t as translate } from '../../../i18n';
 
 export function StatusChip({ status, label }: { status: WorkOrderStatus; label?: string }) {
   const tone = STATUS_TONE[status] ?? 'default';
-  return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={label ?? WORK_ORDER_STATUS_LABEL[status] ?? status} />;
+  return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={label ?? translate(WORK_ORDER_STATUS_LABEL[status]) ?? status} />;
 }
 
 export function Progress({ value, label }: { value: number; label: string }) {

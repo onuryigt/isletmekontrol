@@ -157,7 +157,7 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
                     <MenuItem value="">{translate('Kendiliğinden')}</MenuItem>
                     {REASONS.map((r) => (
                       <MenuItem key={r} value={r}>
-                        {DIFFERENCE_REASON_LABEL[r]}
+                        {translate(DIFFERENCE_REASON_LABEL[r])}
                       </MenuItem>
                     ))}
                   </TextField>
@@ -371,7 +371,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
           <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {REASONS.map((r) => (
             <MenuItem key={r} value={r}>
-              {DIFFERENCE_REASON_LABEL[r]}
+              {translate(DIFFERENCE_REASON_LABEL[r])}
             </MenuItem>
           ))}
         </TextField>

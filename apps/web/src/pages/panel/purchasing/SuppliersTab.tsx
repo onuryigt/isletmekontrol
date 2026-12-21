@@ -160,7 +160,7 @@ function ScheduleDialog({ supplier, onClose }: { supplier: PurchaseSupplier; onC
                 <FormControlLabel
                   key={d.n}
                   control={<Checkbox size="small" checked={days.includes(d.n)} onChange={(e) => setDays((all) => (e.target.checked ? [...all, d.n] : all.filter((x) => x !== d.n)))} />}
-                  label={d.label}
+                  label={t(d.label)}
                 />
               ))}
             </FormGroup>

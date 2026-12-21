@@ -506,7 +506,7 @@ export function StockRecipesPage() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={STATUS_TONE[r.status]} label={STATUS_LABEL[r.status]} />
+                        <StatusBadge status={STATUS_TONE[r.status]} label={t(STATUS_LABEL[r.status])} />
                         {r.incomplete && (
                           <Typography variant="caption" color="warning.main" display="block">
                             {t('Fiyatı olmayan malzeme var')}
