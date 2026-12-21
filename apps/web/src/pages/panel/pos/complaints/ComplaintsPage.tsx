@@ -1,20 +1,36 @@
-import { Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ErrorAlert, Loading } from '../../../../components/common';
+import { saveBlob } from '../../../../lib/download';
 import { usePosFloorPlan } from '../../../../lib/posPanel';
+import { useSession } from '../../../../lib/session';
 import { KitchenPanel, useRead, useSave, type BranchProps } from '../KitchenPanel';
+import { ComplaintSettingsPanel, ComplaintTemplatesPanel, fillTemplate, type Templates } from './ComplaintSetup';
 
 export const sources: Record<string, string> = { QR: 'QR menü', PHONE: 'Telefon', WHATSAPP: 'WhatsApp', EMAIL: 'E-posta', GOOGLE: 'Google yorumu', IN_PERSON: 'Yüz yüze', OTHER: 'Diğer' };
 export const categories: Record<string, string> = { UNCLASSIFIED: 'Sınıflanmadı', FOOD_SAFETY: 'Gıda güvenliği', PRODUCT: 'Ürün', SERVICE: 'Hizmet', WAITING: 'Bekleme', BILLING: 'Hesap ve ödeme', HYGIENE: 'Temizlik', OTHER: 'Diğer' };
 export const statuses: Record<string, string> = { NEW: 'Açıklama bekliyor', IN_PROGRESS: 'Müşteriye dönülecek', AWAITING_CLOSURE: 'Kapatma onayında', CLOSED: 'Kapandı' };
-const tabs: [string, string][] = [['NEW', 'Açıklama bekleyen'], ['IN_PROGRESS', 'Müşteriye dönüş'], ['AWAITING_CLOSURE', 'Kapatma onayında'], ['CRITICAL', 'Kritik'], ['OVERDUE', 'Süresi geçen'], ['CLOSED', 'Kapanan'], ['ALL', 'Tümü']];
+const tabsFor = (single: boolean): [string, string][] => [['NEW', 'Açıklama bekleyen'], ['IN_PROGRESS', 'Müşteriye dönüş'], ['AWAITING_CLOSURE', 'Kapatma onayında'], ['CRITICAL', 'Kritik'], ['OVERDUE', 'Süresi geçen'],
+  ['ESCALATED', single ? 'Sahibe yükseltilen' : 'Devredilen'], ['CLOSED', 'Kapanan'], ['ALL', 'Tümü']];
+const TAB_KEYS = ['NEW', 'IN_PROGRESS', 'AWAITING_CLOSURE', 'CRITICAL', 'OVERDUE', 'ESCALATED', 'CLOSED', 'ALL'];
+const escalatedLabel = (to: string | null | undefined, single: boolean) => to === 'MEMBER' ? 'Seçilen kişiye devredildi' : single || to === 'OWNER' ? 'İşletme sahibine yükseltildi' : 'Genel merkeze devredildi';
+const fileLabel = (mime: string) => mime === 'application/pdf' ? 'PDF' : 'Fotoğraf';
+const ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf';
+const MAX_ATTACHMENTS = 5;
 const consents: Record<string, string> = { EXPLICIT_CONSENT: 'Açık rıza', CONTRACT: 'Sözleşmenin ifası', LEGITIMATE_INTEREST: 'Meşru menfaat' };
 const channels: Record<string, string> = { PHONE: 'Telefonla arandı', WHATSAPP: 'WhatsApp ile yazıldı', EMAIL: 'E-posta gönderildi', IN_PERSON: 'Yüz yüze konuşuldu', NO_CONTACT: 'İletişim izni yok, kayıt düşüldü' };
-const kinds: Record<string, string> = { OPENED: 'Açıldı', CLASSIFIED: 'Sınıflandırıldı', EXPLAINED: 'Şube açıklaması', ASSIGNED: 'Görevli değişti', REPLIED: 'Müşteriye dönüldü', CLOSED: 'Kapatıldı', REOPENED: 'Yeniden açıldı', NOTE: 'Not', UPDATED: 'İletişim bilgisi güncellendi' };
+const kinds: Record<string, string> = { OPENED: 'Açıldı', CLASSIFIED: 'Sınıflandırıldı', EXPLAINED: 'Şube açıklaması', ASSIGNED: 'Görevli değişti', REPLIED: 'Müşteriye dönüldü', CLOSED: 'Kapatıldı', REOPENED: 'Yeniden açıldı', NOTE: 'Not', UPDATED: 'İletişim bilgisi güncellendi',
+  ESCALATED: 'Süre doldu, devredildi', ATTACHED: 'Ek eklendi', ATTACHMENT_REMOVED: 'Ek kaldırıldı' };
 
-interface Row { id: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; stars: number | null; table: string | null; assignee: string | null; createdAt: string; dueAt: string; overdue: boolean; responseMinutes: number | null }
-interface List { counts: Record<string, number>; responseHours: number; items: Row[] }
-interface Detail extends Omit<Row, 'responseMinutes'> { explanation: string | null; satisfied: boolean | null; contact: string | null; consent: string; assigneeId: string | null; firstResponseAt: string | null; closedAt: string | null; events: { id: string; kind: string; note: string | null; data: Record<string, unknown> | null; actor: string | null; createdAt: string }[] }
+interface Row { id: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; stars: number | null; table: string | null; assignee: string | null; createdAt: string; dueAt: string; overdue: boolean; responseMinutes: number | null; escalatedAt?: string | null; escalatedTo?: string | null }
+interface List { counts: Record<string, number>; responseHours: number; criticalHours?: number; model?: string; items: Row[] }
+interface Attachment { id: string; mimeType: string; sizeBytes: number; uploadedBy: string | null; createdAt: string }
+interface Detail extends Omit<Row, 'responseMinutes'> { explanation: string | null; satisfied: boolean | null; contact: string | null; consent: string; assigneeId: string | null; firstResponseAt: string | null; closedAt: string | null;
+  branchName?: string; businessName?: string; model?: string; attachments?: Attachment[];
+  events: { id: string; kind: string; note: string | null; data: Record<string, unknown> | null; actor: string | null; createdAt: string }[] }
+interface EscalatedRow { id: string; branchId: string; branch: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; createdAt: string; dueAt: string; escalatedAt: string; escalatedTo: string | null }
+interface Escalated { model: string; hq: boolean; items: EscalatedRow[] }
 
 const when = (v?: string | null) => v ? new Date(v).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 function left(due: string) {
@@ -24,29 +40,50 @@ function left(due: string) {
 }
 
 export function ComplaintsPage() {
-  return <KitchenPanel title="Şikâyetler" subtitle="Önce sınıflandırın ve şube açıklamasını yazın, sonra müşteriye dönüp kapatın. Açıklama 24 saati geçerse şikâyet “Süresi geçen” sekmesinde öne çıkar.">
-    {p => <Complaints {...p} />}
+  return <KitchenPanel title="Şikâyetler" subtitle="Önce sınıflandırın ve şube açıklamasını yazın, sonra müşteriye dönüp kapatın. Açıklama süresi dolan şikâyet kendiliğinden devredilir; süre, devir ve şablonlar bu sayfadan yönetilir.">
+    {p => <ComplaintArea {...p} />}
   </KitchenPanel>;
 }
 
+function ComplaintArea(p: BranchProps) {
+  const [view, setView] = useState<'list' | 'templates' | 'settings'>('list');
+  return <>
+    <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label="Şikâyet bölümü" sx={{ flexWrap: 'wrap' }}>
+      <ToggleButton value="list">Şikâyetler</ToggleButton>
+      <ToggleButton value="templates">Yanıt şablonları</ToggleButton>
+      <ToggleButton value="settings">Ayarlar</ToggleButton>
+    </ToggleButtonGroup>
+    {view === 'list' && <Complaints {...p} />}
+    {view === 'templates' && <ComplaintTemplatesPanel branchId={p.branchId} />}
+    {view === 'settings' && <ComplaintSettingsPanel branchId={p.branchId} dirty={p.dirty} />}
+  </>;
+}
+
 function Complaints({ branchId }: BranchProps) {
-  const [tab, setTab] = useState('ALL');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => TAB_KEYS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'ALL');
   const [query, setQuery] = useState('');
-  const [selected, select] = useState('');
+  const [selected, select] = useState(() => params.get('id') ?? '');
   const [creating, create] = useState(false);
   const list = useRead<List>('complaints/' + branchId + '?tab=' + tab + '&q=' + encodeURIComponent(query.trim()));
+  const single = list.data?.model === 'SINGLE';
+  // Çok şubeli hesapta devredilenler yönetilen bütün şubelerden gelir (genel merkez görünümü).
+  const across = tab === 'ESCALATED' && !!list.data && !single;
   return <>
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
-      <TextField size="small" type="search" label="Numara ya da özetle ara" value={query} onChange={e => setQuery(e.target.value)} sx={{ minWidth: 220, flex: 1 }} />
+      <TextField size="small" type="search" label="Numara ya da özetle ara" value={query} onChange={e => setQuery(e.target.value)} sx={{ minWidth: 200, flex: 1 }} />
       <Button variant="contained" onClick={() => create(true)}>Şikâyet kaydet</Button>
     </Stack>
-    <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Şikâyet durumları">
-      {tabs.map(([key, label]) => <Tab key={key} value={key} label={`${label}${list.data ? ' · ' + (list.data.counts[key] ?? 0) : ''}`} />)}
+    <Tabs value={tab} onChange={(_, v) => { setTab(v); select(''); }} variant="scrollable" allowScrollButtonsMobile aria-label="Şikâyet durumları">
+      {tabsFor(single).map(([key, label]) => <Tab key={key} value={key} label={`${label}${list.data && !(across && key === 'ESCALATED') ? ' · ' + (list.data.counts[key] ?? 0) : ''}`} />)}
     </Tabs>
+    {list.data && tab !== 'ESCALATED' && <Typography variant="body2" color="text.secondary">
+      Açıklama süresi {list.data.responseHours} saat{list.data.criticalHours && list.data.criticalHours < list.data.responseHours ? `, kritik ve gıda güvenliğinde ${list.data.criticalHours} saat` : ''}. Süre dolunca şikâyet {single ? 'işletme sahibine yükseltilir' : 'genel merkeze devredilir'}.
+    </Typography>}
     <ErrorAlert error={list.error} />
-    {list.isPending ? <Loading /> : <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: selected ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
+    {across ? <EscalatedAcross selected={selected} select={select} /> : list.isPending ? <Loading /> : <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: selected ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
       <Stack spacing={1} component="ul" aria-label="Şikâyet listesi" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-        {!list.data?.items.length && <Alert severity="info">{query || tab !== 'ALL' ? 'Bu süzgece uyan şikâyet yok.' : 'Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.'}</Alert>}
+        {!list.data?.items.length && <Alert severity="info">{tab === 'ESCALATED' && !query ? 'Sahibe yükseltilen açık şikâyet yok.' : query || tab !== 'ALL' ? 'Bu süzgece uyan şikâyet yok.' : 'Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.'}</Alert>}
         {list.data?.items.map(r => <Card component="li" key={r.id} variant="outlined" sx={{ borderColor: selected === r.id ? 'primary.main' : undefined }}>
           <CardContent sx={{ cursor: 'pointer', '&:last-child': { pb: 2 } }} onClick={() => select(r.id)}>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
@@ -55,8 +92,9 @@ function Complaints({ branchId }: BranchProps) {
               <Chip size="small" label={categories[r.category]} />
               {r.critical && <Chip size="small" color="error" label="Kritik" />}
               {r.overdue && <Chip size="small" color="warning" label="Süresi geçti" />}
+              {r.escalatedAt && <Chip size="small" color="secondary" label={single ? 'Sahibe yükseltildi' : 'Devredildi'} />}
             </Stack>
-            <Typography sx={{ mt: 1 }}>{r.summary}</Typography>
+            <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>{r.summary}</Typography>
             <Typography variant="caption" color="text.secondary">
               {sources[r.source]}{r.table ? ' · Masa ' + r.table : ''}{r.stars ? ` · ${r.stars}/5` : ''} · {when(r.createdAt)}
               {r.status === 'NEW' ? ' · ' + left(r.dueAt) : r.responseMinutes != null ? ` · İlk açıklama ${r.responseMinutes} dk` : ''}{r.assignee ? ' · ' + r.assignee : ''}
@@ -70,22 +108,74 @@ function Complaints({ branchId }: BranchProps) {
   </>;
 }
 
+function EscalatedAcross({ selected, select }: { selected: string; select: (id: string) => void }) {
+  const q = useRead<Escalated>('complaints-escalated');
+  const row = q.data?.items.find(r => r.id === selected);
+  if (q.error) return <ErrorAlert error={q.error} />;
+  if (!q.data) return <Loading />;
+  return <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: row ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
+    <Stack spacing={1} component="ul" aria-label="Devredilen şikâyetler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      <Typography variant="body2" color="text.secondary">Yönettiğiniz bütün şubelerde süresi içinde açıklanmadığı için devredilen ve henüz kapanmamış şikâyetler.</Typography>
+      {!q.data.items.length && <Alert severity="success">Devredilen açık şikâyet yok.</Alert>}
+      {q.data.items.map(r => <Card component="li" key={r.id} variant="outlined" sx={{ borderColor: selected === r.id ? 'primary.main' : undefined }}>
+        <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
+            <Button size="small" onClick={() => select(r.id)} aria-label={`${r.branch} şikâyet ${r.number} ayrıntısı`}>#{r.number}</Button>
+            <Chip size="small" label={r.branch} />
+            <Chip size="small" label={statuses[r.status]} variant="outlined" />
+            {r.critical && <Chip size="small" color="error" label="Kritik" />}
+          </Stack>
+          <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>{r.summary}</Typography>
+          <Typography variant="caption" color="text.secondary">{categories[r.category]} · Açıldı {when(r.createdAt)} · {escalatedLabel(r.escalatedTo, false)} {when(r.escalatedAt)}</Typography>
+        </CardContent>
+      </Card>)}
+    </Stack>
+    {row && <ComplaintDetail key={row.id} branchId={row.branchId} id={row.id} close={() => select('')} />}
+  </Box>;
+}
+
 function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string; close: () => void }) {
   const q = useRead<Detail>('complaints/' + branchId + '/' + id);
   const staff = useRead<{ membershipId: string; name: string }[]>('complaints/' + branchId + '/staff');
+  const templates = useRead<Templates>('complaints/' + branchId + '/templates');
+  const { api } = useSession();
   const save = useSave();
+  const file = useRef<HTMLInputElement | null>(null);
+  const [templateId, setTemplateId] = useState('');
+  const [downloadError, setDownloadError] = useState<unknown>(null);
   const [note, setNote] = useState('');
   const [category, setCategory] = useState('');
   const [channel, setChannel] = useState('');
   const [contact, setContact] = useState('');
   const [consent, setConsent] = useState('EXPLICIT_CONSENT');
   const d = q.data;
-  const act = (body: object, success: string) => save.run(async a => {
-    await a.post('/pos/complaints/' + branchId + '/' + id + '/action', body);
-    setNote('');
+  const act = (body: Record<string, unknown>, success: string) => save.run(async a => {
+    const withTemplate = templateId && typeof body.note === 'string' && body.note ? { ...body, templateId } : body;
+    await a.post('/pos/complaints/' + branchId + '/' + id + '/action', withTemplate);
+    setNote(''); setTemplateId('');
   }, success);
   if (!d) return <Card variant="outlined"><CardContent>{q.error ? <ErrorAlert error={q.error} /> : <Loading />}</CardContent></Card>;
   const open = d.status !== 'CLOSED';
+  const single = d.model === 'SINGLE';
+  const attachments = d.attachments ?? [];
+  // Duruma uyan şablonlar: önce bu sınıfa özel olanlar.
+  const usage = d.status === 'NEW' ? 'EXPLAIN' : d.status === 'IN_PROGRESS' ? 'REPLY' : '';
+  const choices = (templates.data?.items ?? []).filter(t => !t.archived && (t.usage === 'ANY' || t.usage === usage) && (!t.category || t.category === d.category))
+    .sort((a, b) => Number(!!b.category) - Number(!!a.category));
+  const insert = (tid: string) => {
+    const t = choices.find(x => x.id === tid);
+    if (!t) return;
+    const text = fillTemplate(t.body, { branch: d.branchName ?? '', business: d.businessName ?? '', number: d.number });
+    setNote(n => n.trim() ? n.trimEnd() + '\n' + text : text);
+    setTemplateId(tid);
+  };
+  const download = async (att: Attachment, i: number) => {
+    setDownloadError(null);
+    try {
+      const f = await api.download('/pos/complaints/' + branchId + '/' + id + '/attachments/' + att.id, `sikayet-${d.number}-ek-${i + 1}.${att.mimeType === 'application/pdf' ? 'pdf' : 'jpg'}`);
+      saveBlob(f.blob, f.filename);
+    } catch (e) { setDownloadError(e); }
+  };
   return <Card variant="outlined" component="section" aria-label={`Şikâyet ${d.number}`}>
     <CardContent>
       <Stack spacing={2}>
@@ -99,6 +189,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
           {d.satisfied != null && (d.satisfied ? ' · Müşteri memnun' : ' · Müşteri memnun değil')}
         </Typography>
         {d.overdue && <Alert severity="warning">Şube açıklaması için verilen süre doldu. Önce sınıflandırıp açıklamayı yazın.</Alert>}
+        {d.escalatedAt && <Alert severity="info">{escalatedLabel(d.escalatedTo, single)} ({when(d.escalatedAt)}). Şube açıklaması yine bu ekrandan yazılır.</Alert>}
         {d.critical && <Alert severity="error">Kritik şikâyet. Gıda güvenliği kayıtları kendiliğinden kritik işaretlenir.</Alert>}
         {save.feedback}
         {open && <>
@@ -113,8 +204,12 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
               {staff.data?.map(m => <MenuItem key={m.membershipId} value={m.membershipId}>{m.name}</MenuItem>)}
             </TextField>
           </Stack>
+          {choices.length > 0 && <TextField select size="small" label="Şablondan ekle" value="" onChange={e => insert(e.target.value)} sx={{ maxWidth: { sm: 360 } }}
+            helperText={templateId ? 'Şablon metne eklendi; göndermeden önce düzenleyebilirsiniz.' : undefined}>
+            {choices.map(t => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
+          </TextField>}
           <TextField multiline minRows={2} label={d.status === 'NEW' ? 'Şube açıklaması' : d.status === 'IN_PROGRESS' ? 'Müşteriye verilen yanıt ya da açıklama' : 'Kapatma notu'}
-            value={note} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 2000 }} helperText={d.explanation ? 'Kayıtlı açıklama: ' + d.explanation : 'Ne olduğunu ve alınan önlemi yazın.'} />
+            value={note} onChange={e => { setNote(e.target.value); if (!e.target.value) setTemplateId(''); }} inputProps={{ maxLength: 2000 }} helperText={d.explanation ? 'Kayıtlı açıklama: ' + d.explanation : 'Ne olduğunu ve alınan önlemi yazın.'} />
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
             <Button variant={d.status === 'NEW' ? 'contained' : 'text'} disabled={save.busy || !note.trim() || d.category === 'UNCLASSIFIED'} onClick={() => act({ action: 'EXPLAIN', note }, 'Açıklama kaydedildi.')}>Açıklamayı kaydet</Button>
             {d.status === 'IN_PROGRESS' && <>
@@ -142,13 +237,40 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
           {d.status === 'CLOSED' && <TextField size="small" label="Yeniden açma nedeni" value={note} onChange={e => setNote(e.target.value)} sx={{ flex: 1 }} />}
           <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'REOPEN', note }, 'Şikâyet yeniden açıldı.')}>Yeniden aç</Button>
         </Stack>}
+        <Box component="section" aria-label="Ekler">
+          <Typography variant="subtitle2" component="h3">Ekler</Typography>
+          <ErrorAlert error={downloadError} />
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mt: 0.5 }} useFlexGap>
+            {!attachments.length && <Typography variant="body2" color="text.secondary">Ek yok.</Typography>}
+            {attachments.map((att, i) => <Chip key={att.id} size="small" label={`${fileLabel(att.mimeType)} ${i + 1}`} onClick={() => void download(att, i)}
+              aria-label={`${fileLabel(att.mimeType)} ${i + 1}: indir`}
+              onDelete={open ? () => save.run(a => a.delete('/pos/complaints/' + branchId + '/' + id + '/attachments/' + att.id), 'Ek kaldırıldı.') : undefined} />)}
+            {open && attachments.length < MAX_ATTACHMENTS && <>
+              <Button size="small" disabled={save.busy} onClick={() => file.current?.click()}>Fotoğraf ya da PDF ekle</Button>
+              <input ref={file} type="file" hidden accept={ACCEPT} aria-label="Eklenecek dosya" onChange={e => {
+                const picked = e.target.files?.[0];
+                e.target.value = '';
+                if (!picked) return;
+                const form = new FormData();
+                form.append('file', picked);
+                void save.run(a => a.upload('/pos/complaints/' + branchId + '/' + id + '/attachments', form), 'Ek eklendi.');
+              }} />
+            </>}
+          </Stack>
+          <Typography variant="caption" color="text.secondary">JPEG, PNG, WebP ya da PDF; en çok {MAX_ATTACHMENTS} dosya, dosya başına 8 MB. Yalnız şubeyi yönetebilenler indirebilir.</Typography>
+        </Box>
         <Box component="ol" aria-label="Zaman çizelgesi" sx={{ pl: 2, m: 0 }}>
           {d.events.map(e => <li key={e.id}>
-            <Typography variant="body2"><strong>{kinds[e.kind] ?? e.kind}</strong> · {when(e.createdAt)} · {e.actor ?? (e.kind === 'OPENED' ? 'Sistem' : '—')}
+            <Typography variant="body2"><strong>{e.kind === 'ESCALATED' ? escalatedLabel(String(e.data?.to ?? ''), single) : kinds[e.kind] ?? e.kind}</strong> · {when(e.createdAt)} · {e.actor ?? (e.kind === 'OPENED' || e.kind === 'ESCALATED' ? 'Sistem' : '—')}
               {e.kind === 'CLASSIFIED' && e.data?.to ? ' · ' + categories[String(e.data.to)] : ''}
               {e.kind === 'REPLIED' && e.data?.channel ? ' · ' + channels[String(e.data.channel)] : ''}
               {e.kind === 'CLOSED' && e.data?.satisfied != null ? (e.data.satisfied ? ' · Memnun' : ' · Memnun değil') : ''}
-              {e.kind === 'EXPLAINED' && e.data?.late ? ' · Süre aşımıyla' : ''}</Typography>
+              {e.kind === 'EXPLAINED' && e.data?.late ? ' · Süre aşımıyla' : ''}
+              {e.kind === 'ASSIGNED' && e.data?.automatic ? ' · Varsayılan görevli: ' + String(e.data.assignee ?? '') : ''}
+              {e.kind === 'ESCALATED' && e.data?.person ? ' · ' + String(e.data.person) : ''}
+              {e.kind === 'ESCALATED' && e.data?.hours ? ` · ${String(e.data.hours)} saatlik süre` : ''}
+              {(e.kind === 'ATTACHED' || e.kind === 'ATTACHMENT_REMOVED') && e.data?.mimeType ? ' · ' + fileLabel(String(e.data.mimeType)) : ''}
+              {e.data?.template ? ' · Şablon: ' + String(e.data.template) : ''}</Typography>
             {e.note && <Typography variant="body2" color="text.secondary">{e.note}</Typography>}
           </li>)}
         </Box>
