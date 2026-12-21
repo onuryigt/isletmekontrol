@@ -1,5 +1,4 @@
 const dict: Record<string, string> = {
-  "Ekip adımında gönderilmemiş davetler veya kopyalanmamış bağlantılar var. Ayrılırsanız bunlar kaybolur. Oluşturulan davetler geçerli kalır.": "Im Teamschritt gibt es ungesendete Einladungen oder nicht kopierte Links. Beim Verlassen gehen sie verloren. Bereits erstellte Einladungen bleiben gültig.",
   "En çok ciro hangi kategoride?": "Welche Kategorie erzielt den höchsten Umsatz?",
   "En yoğun saat hangisi?": "In welcher Stunde gab es die meisten Belege?",
   "Nakit ve kartla ne kadar tahsil edildi?": "Wie viel wurde bar und per Karte eingenommen?",
@@ -20,6 +19,7 @@ const dict: Record<string, string> = {
   "Günlük özeti e-postayla alın": "Tagesübersicht per E-Mail erhalten",
   "Menünüzü fotoğraf, QR bağlantısı veya metinle ekleyin. Kaydetmeden önce fiyatları ve KDV oranlarını kontrol edin.": "Fügen Sie Ihre Speisekarte als Foto, QR-Menülink oder Text hinzu. Prüfen Sie vor dem Speichern die Preise und Mehrwertsteuersätze.",
   "İşletme bilgilerinizi girin, ekibinizi ekleyin. Ardından menüyü hazırlayıp kasayı birlikte kontrol edelim.": "Geben Sie Ihre Unternehmensdaten ein und fügen Sie Ihr Team hinzu. Danach richten wir gemeinsam die Speisekarte ein und prüfen die Kasse.",
+  "Ekip adımında gönderilmemiş davetler veya kopyalanmamış bağlantılar var. Ayrılırsanız bunlar kaybolur. Oluşturulan davetler geçerli kalır.": "Im Teamschritt gibt es ungesendete Einladungen oder nicht kopierte Links. Beim Verlassen gehen sie verloren. Bereits erstellte Einladungen bleiben gültig.",
   "Bildirim kanalları": "Benachrichtigungskanäle",
   "Bildirim tercihleri kaydedildi.": "Benachrichtigungseinstellungen gespeichert.",
   "Bildirimlere git": "Zu den Benachrichtigungen",

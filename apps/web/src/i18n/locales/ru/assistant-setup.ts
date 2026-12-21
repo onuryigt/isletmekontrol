@@ -1,5 +1,4 @@
 const dict: Record<string, string> = {
-  "Ekip adımında gönderilmemiş davetler veya kopyalanmamış bağlantılar var. Ayrılırsanız bunlar kaybolur. Oluşturulan davetler geçerli kalır.": "На этапе настройки команды есть неотправленные приглашения или нескопированные ссылки. При выходе они будут потеряны. Созданные приглашения останутся действительными.",
   "En çok ciro hangi kategoride?": "У какой категории самая высокая выручка?",
   "En yoğun saat hangisi?": "В какой час было больше всего чеков?",
   "Nakit ve kartla ne kadar tahsil edildi?": "Сколько получено наличными и по карте?",
@@ -20,6 +19,7 @@ const dict: Record<string, string> = {
   "Günlük özeti e-postayla alın": "Получать сводку за день по электронной почте",
   "Menünüzü fotoğraf, QR bağlantısı veya metinle ekleyin. Kaydetmeden önce fiyatları ve KDV oranlarını kontrol edin.": "Добавьте меню по фото, ссылке из QR-кода или в виде текста. Перед сохранением проверьте цены и ставки НДС.",
   "İşletme bilgilerinizi girin, ekibinizi ekleyin. Ardından menüyü hazırlayıp kasayı birlikte kontrol edelim.": "Введите данные заведения и добавьте сотрудников. Затем вместе составим меню и проверим кассу.",
+  "Ekip adımında gönderilmemiş davetler veya kopyalanmamış bağlantılar var. Ayrılırsanız bunlar kaybolur. Oluşturulan davetler geçerli kalır.": "На этапе настройки команды есть неотправленные приглашения или нескопированные ссылки. При выходе они будут потеряны. Созданные приглашения останутся действительными.",
   "Bildirim kanalları": "Каналы уведомлений",
   "Bildirim tercihleri kaydedildi.": "Настройки уведомлений сохранены.",
   "Bildirimlere git": "К уведомлениям",

@@ -40,7 +40,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
@@ -382,7 +382,7 @@ export function SubscriptionsTab() {
         </Stack>
       )}
       {editing && <SubscriptionDialog key={source?.branchId} initial={editing === 'new' ? null : editing}
-        openingBranchId={source?.branchId} scopeAlert={scopeAlert} onClose={() => setEditing(null)} />}
+        openingBranchId={source?.branchId} onClose={() => setEditing(null)} />}
       {previewOf && <PreviewDialog title={previewOf.name} id={previewOf.id} onClose={() => setPreviewOf(null)} />}
       {historyOf && <DeliveriesDialog sub={historyOf} onClose={() => setHistoryOf(null)} />}
       <ConfirmDialog
@@ -409,15 +409,14 @@ function toDraft(s: ReportSubscription | null): SubscriptionDraft {
     : { name: 'Günlük satış özeti', sections: ['totals', 'branches', 'products', 'payments'], frequency: 'DAILY', weekday: 1, sendHour: 8, businessId: null, branchId: null, memberIds: [], emails: [], active: true, attachXlsx: true };
 }
 
-function SubscriptionDialog({ initial, openingBranchId, scopeAlert, onClose }: {
-  initial: ReportSubscription | null; openingBranchId?: string; scopeAlert: ReactNode; onClose(): void;
+function SubscriptionDialog({ initial, openingBranchId, onClose }: {
+  initial: ReportSubscription | null; openingBranchId?: string; onClose(): void;
 }) {
   const access = useAccess();
   const catalog = useSubscriptionCatalog();
   const recipients = useRecipientOptions();
   const branches = useBranches();
   const businesses = useBusinesses();
-  const scopeBlocked = !!openingBranchId && (!!scopeAlert || branches.isFetching || businesses.isFetching);
   const [draft, setDraft] = useState<SubscriptionDraft>(() =>
     initial ? toDraft(initial) : { ...toDraft(null), branchId: openingBranchId ?? null });
   const [emailText, setEmailText] = useState(() => draft.emails.join(', '));
@@ -426,8 +425,10 @@ function SubscriptionDialog({ initial, openingBranchId, scopeAlert, onClose }: {
   const body = { ...draft, weekday: draft.frequency === 'WEEKLY' ? draft.weekday : null, emails: canExternal ? parsed.valid : [] };
   const save = useAccountMutation((a, b: typeof body) => (initial ? a.put(`/report-subscriptions/${initial.id}`, b) : a.post('/report-subscriptions', b)), [REPORT_SUBS_KEY]);
   const previewMut = useAccountMutation((a, b: typeof body) => a.post<DigestPreview>('/report-subscriptions/preview', b), []);
-  // Eski şubeye veya eski alıcılara ait geç gelen bir önizlemeyi yeni taslakta göstermeyin.
-  const sameDraft = JSON.stringify(previewMut.variables) === JSON.stringify(body);
+  // Eski şubenin geç gelen sonucu yeni taslağa taşınmamalı.
+  const sameDraft = !!previewMut.variables && JSON.stringify(previewMut.variables) === JSON.stringify(body);
+  const scopeError = branches.error ?? businesses.error;
+  const scopeBlocked = !!scopeError || branches.isPending || businesses.isPending || branches.isFetching || businesses.isFetching;
 
   const scopeValue = draft.branchId ? `br:${draft.branchId}` : draft.businessId ? `bz:${draft.businessId}` : '';
   const setScope = (v: string) => setDraft((d) => ({ ...d, businessId: v.startsWith('bz:') ? v.slice(3) : null, branchId: v.startsWith('br:') ? v.slice(3) : null }));
@@ -445,7 +446,10 @@ function SubscriptionDialog({ initial, openingBranchId, scopeAlert, onClose }: {
       <DialogTitle>{initial ? translate('Aboneliği düzenle') : translate('Yeni e-posta aboneliği')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
-          {scopeAlert}
+          <ErrorAlert error={scopeError} onRetry={() => {
+            if (branches.error && !branches.isFetching) void branches.refetch();
+            if (businesses.error && !businesses.isFetching) void businesses.refetch();
+          }} />
           {initial && (
             <Typography variant="body2" color="text.secondary">
               {translate('Kaydeden kişi aboneliğin sahibi olur; özet onun yetkisindeki şubelerle hesaplanır. Şu anki sahibi: {kisi}.', { kisi: initial.ownerName })}
@@ -562,7 +566,7 @@ function SubscriptionDialog({ initial, openingBranchId, scopeAlert, onClose }: {
           {errors.length > 0 && <Alert severity="info">{errors.join(' ')}</Alert>}
           <ErrorAlert error={save.error} onRetry={() => save.reset()} />
           {sameDraft && <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />}
-          {!scopeBlocked && sameDraft && previewMut.data && <PreviewBody preview={previewMut.data} />}
+          {!scopeBlocked && sameDraft && previewMut.data && !previewMut.error && <PreviewBody preview={previewMut.data} />}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
