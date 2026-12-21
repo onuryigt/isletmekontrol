@@ -31,6 +31,7 @@ import { branchLabel, enabledHere, installPath, labels, newer, plans, searchKey,
   type Branch, type Catalog, type Entry, type Installs, type Policy } from './catalog';
 import { MarketDetails } from './MarketDetails';
 import { pagesOpenedBy, pagesSummary } from './modulePages';
+import { t, tx } from '../../../i18n';
 
 /** Kullanıma göre önerilen paket (sunucu son 30 günün sayılarıyla gerekçelendirir). */
 export interface Recommendations {
@@ -60,8 +61,8 @@ function CategoryChips({ chips, total, value, onChange }: {
   chips: { name: string; count: number }[]; total: number; value: string; onChange(v: string): void;
 }) {
   if (!chips.length) return null;
-  const all = [{ name: '', label: 'Tümü', count: total }, ...chips.map(c => ({ ...c, label: c.name }))];
-  return <Box role="group" aria-label="Kategoriler" sx={{
+  const all = [{ name: '', label: t('Tümü'), count: total }, ...chips.map(c => ({ ...c, label: c.name }))];
+  return <Box role="group" aria-label={t('Kategoriler')} sx={{
     display: 'flex', gap: 1, mt: 1.5, pb: 0.5,
     // Dar ekranda tek satır, yatay kaydırılır; genişte satıra sığmazsa alta iner.
     flexWrap: { xs: 'nowrap', sm: 'wrap' }, overflowX: { xs: 'auto', sm: 'visible' },
@@ -72,7 +73,7 @@ function CategoryChips({ chips, total, value, onChange }: {
       return <Chip key={c.name || '_all'} clickable
         label={c.label + ' (' + c.count + ')'}
         aria-pressed={selected}
-        aria-label={c.label + ', ' + c.count + ' ürün'}
+        aria-label={c.label + ', ' + c.count + t(' ürün')}
         color={selected ? 'primary' : 'default'} variant={selected ? 'filled' : 'outlined'}
         onClick={() => onChange(selected && c.name ? '' : c.name)}
         sx={{ flexShrink: 0 }} />;
@@ -80,7 +81,7 @@ function CategoryChips({ chips, total, value, onChange }: {
   </Box>;
 }
 
-const tabs = { all: 'Tümü', module: 'Modüller', integration: 'Entegrasyonlar', installed: 'Kurulanlar', updates: 'Güncellemeler' };
+const tabs = { all: tx('Tümü'), module: tx('Modüller'), integration: tx('Entegrasyonlar'), installed: tx('Kurulanlar'), updates: tx('Güncellemeler') };
 
 export default function MarketPage() {
   const { accountId } = useSession();
@@ -140,17 +141,17 @@ function Market() {
   const loading = !!id && (policy.isFetching || installs.isFetching);
   function status(item: Entry) {
     if (item.kind === 'module') {
-      if (!item.entitled) return item.open === false ? 'Satışa kapalı' : 'Paket dışı';
-      if (!item.enabled) return 'Hesapta kapalı';
-      if (current && !enabledHere(current, item.key)) return 'Şubede kapalı';
-      return item.basis ? plans[item.basis] : 'Hesapta açık';
+      if (!item.entitled) return item.open === false ? t('Satışa kapalı') : t('Paket dışı');
+      if (!item.enabled) return t('Hesapta kapalı');
+      if (current && !enabledHere(current, item.key)) return t('Şubede kapalı');
+      return item.basis ? t(plans[item.basis]) : t('Hesapta açık');
     }
     const record = installed.get(item.key);
-    if (item.status === 'unverified') return labels.unverified;
-    if (!record && item.open === false) return 'Kuruluma kapalı';
-    if (updates.includes(item)) return 'Güncelleme var';
-    if (record) return record.enabled ? 'Kurulu' : 'Duraklatıldı';
-    return item.status === 'pilot' ? labels.pilot : 'Entegrasyon';
+    if (item.status === 'unverified') return t(labels.unverified);
+    if (!record && item.open === false) return t('Kuruluma kapalı');
+    if (updates.includes(item)) return t('Güncelleme var');
+    if (record) return record.enabled ? t('Kurulu') : t('Duraklatıldı');
+    return item.status === 'pilot' ? t(labels.pilot) : t('Entegrasyon');
   }
 
   return <Stack spacing={2.5}>
@@ -158,10 +159,10 @@ function Market() {
       <Box>
         <Stack direction="row" gap={1} alignItems="center">
           <StorefrontOutlined sx={{ fontSize: 28 }} />
-          <Typography variant="h4" component="h1" fontWeight={750}>Market</Typography>
+          <Typography variant="h4" component="h1" fontWeight={750}>{t('Market')}</Typography>
         </Stack>
         <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-          Hesabınıza modül ekleyin, şubelerinizin entegrasyonlarını yönetin.
+          {t('Hesabınıza modül ekleyin, şubelerinizin entegrasyonlarını yönetin.')}
         </Typography>
       </Box>
       <Stack direction="row" gap={1} flexWrap="wrap">
@@ -169,45 +170,45 @@ function Market() {
           onClick={() => {
             void catalog.refetch();
             if (id) { void policy.refetch(); void installs.refetch(); }
-          }}>Marketi yenile</Button>
-        {isFranchise(access) && <Button component={Link} to="/panel/market/franchise">Franchise kuralları</Button>}
-        {isFranchise(access) && <Button component={Link} to="/panel/market/talepler">Modül talepleri</Button>}
-        {can(access, 'API_MANAGE') && <Button component={Link} to="/panel/market/api" startIcon={<ApiOutlined />}>Şube API anahtarları</Button>}
-        <Button data-tour="c-market-moduller" component={Link} to={MODULES_PATH} variant="outlined">Modülleri yönet</Button>
+          }}>{t('Marketi yenile')}</Button>
+        {isFranchise(access) && <Button component={Link} to="/panel/market/franchise">{t('Franchise kuralları')}</Button>}
+        {isFranchise(access) && <Button component={Link} to="/panel/market/talepler">{t('Modül talepleri')}</Button>}
+        {can(access, 'API_MANAGE') && <Button component={Link} to="/panel/market/api" startIcon={<ApiOutlined />}>{t('Şube API anahtarları')}</Button>}
+        <Button data-tour="c-market-moduller" component={Link} to={MODULES_PATH} variant="outlined">{t('Modülleri yönet')}</Button>
       </Stack>
     </Stack>
     <Box sx={{ borderRadius: 2, bgcolor: brandColors.ink, color: darkTokens.ink, p: { xs: 2, sm: 2.5 } }}>
       <Stack direction={{ xs: 'column', md: 'row' }} gap={2} alignItems={{ md: 'center' }} justifyContent="space-between">
         <Box>
-          <Typography fontWeight={700} sx={{ color: brandColors.mint }}>Şube kurulumları</Typography>
+          <Typography fontWeight={700} sx={{ color: brandColors.mint }}>{t('Şube kurulumları')}</Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
-            {!id ? 'Kurulumları görmek için bir şube seçin.' : snapshot
-              ? installed.size + ' kurulum · ' + updates.length + ' güncelleme'
-              : loading ? 'Kurulumlar okunuyor…' : 'Kurulumlar doğrulanamadı.'}
+            {!id ? t('Kurulumları görmek için bir şube seçin.') : snapshot
+              ? installed.size + ' kurulum · ' + updates.length + t(' güncelleme')
+              : loading ? 'Kurulumlar okunuyor…' : t('Kurulumlar doğrulanamadı.')}
           </Typography>
         </Box>
-        <TextField data-tour="c-market-sube" select label="Market şubesi" value={id} disabled={!branches.length}
+        <TextField data-tour="c-market-sube" select label={t('Market şubesi')} value={id} disabled={!branches.length}
           onChange={e => { open(''); setCategory(''); select(e.target.value); }}
           slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small"
           sx={{ bgcolor: 'background.paper', borderRadius: 1, width: { xs: '100%', md: 330 },
             '& .MuiInputLabel-root': { bgcolor: 'background.paper', px: 0.75, borderRadius: 0.5 } }}>
-          <option disabled value="">Şube seçin</option>
+          <option disabled value="">{t('Şube seçin')}</option>
           {branches.map(b => <option key={b.id} value={b.id}>{branchLabel(b)}</option>)}
         </TextField>
       </Stack>
     </Box>
     <ErrorAlert error={list.error ?? (id ? installs.error ?? policy.error : null)} />
-    {list.isSuccess && !branches.length && <Alert severity="info">Henüz yönetebileceğiniz bir şube yok.</Alert>}
-    {!writable && <Alert severity="info">Bu oturumda Market salt okunur.</Alert>}
+    {list.isSuccess && !branches.length && <Alert severity="info">{t('Henüz yönetebileceğiniz bir şube yok.')}</Alert>}
+    {!writable && <Alert severity="info">{t('Bu oturumda Market salt okunur.')}</Alert>}
     <Box>
-      <Tabs data-tour="c-market-bolumler" value={tab} variant="scrollable" scrollButtons="auto" aria-label="Market bölümleri"
+      <Tabs data-tour="c-market-bolumler" value={tab} variant="scrollable" scrollButtons="auto" aria-label={t('Market bölümleri')}
         onChange={(_, next) => { setTab(next); setCategory(''); }} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
         {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => (
-          <Tab key={key} value={key} label={tabs[key]} disabled={(key === 'installed' || key === 'updates') && !snapshot} />
+          <Tab key={key} value={key} label={t(tabs[key])} disabled={(key === 'installed' || key === 'updates') && !snapshot} />
         ))}
       </Tabs>
       <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
-        <TextField data-tour="c-market-ara" size="small" label="Markette ara" placeholder="Modül veya entegrasyon adı" type="search" value={term}
+        <TextField data-tour="c-market-ara" size="small" label={t('Markette ara')} placeholder={t('Modül veya entegrasyon adı')} type="search" value={term}
           sx={{ flex: 1 }} onChange={e => setTerm(e.target.value)}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />
       </Stack>
@@ -215,8 +216,8 @@ function Market() {
     </Box>
     {!!recommended.data?.items.length && tab === 'all' && !term && !category && <Box component="section" aria-labelledby="market-oneri"
       sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
-      <Typography id="market-oneri" component="h2" variant="subtitle1" fontWeight={700}>Kullanımınıza göre önerilen</Typography>
-      <Typography variant="caption" color="text.secondary">Son {recommended.data.windowDays} günün kayıtlarından hesaplanır; satın alma yalnız sizin onayınızla olur.</Typography>
+      <Typography id="market-oneri" component="h2" variant="subtitle1" fontWeight={700}>{t('Kullanımınıza göre önerilen')}</Typography>
+      <Typography variant="caption" color="text.secondary">{t('Son {gun} günün kayıtlarından hesaplanır; satın alma yalnız sizin onayınızla olur.', { gun: recommended.data.windowDays })}</Typography>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, mt: 1, p: 0 }}>
         {recommended.data.items.map(r => <Stack component="li" key={r.key} direction={{ xs: 'column', sm: 'row' }} gap={1}
           alignItems={{ sm: 'center' }} justifyContent="space-between">
@@ -225,19 +226,19 @@ function Market() {
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{r.reason}</Typography>
           </Box>
           {items.some(i => i.key === r.key) && <Button size="small" variant="outlined" sx={{ flexShrink: 0 }}
-            aria-label={r.label + ' ayrıntılarını aç'} onClick={() => open(r.key)}>İncele</Button>}
+            aria-label={r.label + t(' ayrıntılarını aç')} onClick={() => open(r.key)}>{t('İncele')}</Button>}
         </Stack>)}
       </Stack>
     </Box>}
-    {!matches.length && <EmptyState title={tab === 'updates' && !updates.length ? 'Listelenecek güncelleme yok.' :
-      tab === 'installed' && !installed.size ? 'Bu şubede kayıtlı kurulum yok.' : 'Aramanızla eşleşen ürün yok.'}
-      action={(!!term || !!category) && <Button onClick={() => { setTerm(''); setCategory(''); }}>Filtreleri temizle</Button>} />}
+    {!matches.length && <EmptyState title={tab === 'updates' && !updates.length ? t('Listelenecek güncelleme yok.') :
+      tab === 'installed' && !installed.size ? t('Bu şubede kayıtlı kurulum yok.') : t('Aramanızla eşleşen ürün yok.')}
+      action={(!!term || !!category) && <Button onClick={() => { setTerm(''); setCategory(''); }}>{t('Filtreleri temizle')}</Button>} />}
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%, 286px),1fr))', gap: 2 }}>
       {matches.map(item => {
         const Icon = icons[item.key] ?? ExtensionOutlined;
         const integration = item.kind === 'integration';
         return <Card key={item.key} variant="outlined" sx={{ display: 'flex', '&:focus-within': { borderColor: ds.accent }, '&:hover': { borderColor: ds.controlLine } }}>
-          <CardActionArea aria-label={item.label + ' ayrıntıları'} onClick={() => open(item.key)} sx={{
+          <CardActionArea aria-label={item.label + t(' ayrıntıları')} onClick={() => open(item.key)} sx={{
             display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', p: 2,
             minHeight: 226, gap: 1.5, overflowWrap: 'anywhere', '&.Mui-focusVisible': { outlineOffset: -3 } }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
@@ -250,18 +251,18 @@ function Market() {
               <Typography variant="caption" color="text.secondary">{item.category}</Typography>
               <Typography component="h2" variant="h6" fontWeight={700}>{item.label}</Typography>
               {item.descriptionRevision != null && <Typography variant="caption" color="text.secondary">
-                Şube açıklaması · Sürüm {item.descriptionRevision}
+                {t('Şube açıklaması · Sürüm {surum}', { surum: item.descriptionRevision })}
               </Typography>}
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, display: '-webkit-box', WebkitLineClamp: 4,
                 WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.description}</Typography>
               {!integration && pagesSummary(pagesOpenedBy(item.key, access)) && <Typography variant="caption" color="text.secondary"
                 component="p" sx={{ mt: 0.75 }}>
-                Açtığı sayfalar: {pagesSummary(pagesOpenedBy(item.key, access))}
+                {t('Açtığı sayfalar:')}{' '}{pagesSummary(pagesOpenedBy(item.key, access))}
               </Typography>}
             </Box>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
               <Typography variant="body2" fontWeight={600}>
-                {item.monthlyKurus === null ? 'Modüle dahil' : fmtMoney(item.monthlyKurus) + ' / şube / ay + KDV'}
+                {item.monthlyKurus === null ? t('Modüle dahil') : fmtMoney(item.monthlyKurus) + ' / şube / ay + KDV'}
               </Typography>
               <ChevronRight fontSize="small" />
             </Stack>
@@ -270,7 +271,7 @@ function Market() {
       })}
     </Box>
     <Typography variant="caption" color="text.secondary">
-      Katalog {data.version} · Entegrasyon kurulumu sağlayıcı bağlantısını doğrulamaz. Dış hizmet ücretleri ayrıca uygulanabilir.
+      {t('Katalog {surum} · Entegrasyon kurulumu sağlayıcı bağlantısını doğrulamaz. Dış hizmet ücretleri ayrıca uygulanabilir.', { surum: data.version })}
     </Typography>
     {detail && <MarketDetails key={id + detail.key} item={detail} catalog={data} branch={branch} policy={current}
       ready={!!snapshot && !!current && !loading && !catalog.isFetching} record={installed.get(detail.key)}

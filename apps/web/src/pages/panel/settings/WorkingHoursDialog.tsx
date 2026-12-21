@@ -14,6 +14,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { minuteToTime, SETTINGS_KEYS, timeToMinute, useBranchWorkingHours, WEEKDAY_LABELS } from '../../../lib/phase54';
 import { useAccountMutation } from '../../../lib/queries';
 import { HolidaysSection } from './HolidaysSection';
+import { t } from '../../../i18n';
 
 type Row = { weekday: number; closed: boolean; open: string; close: string };
 
@@ -28,8 +29,8 @@ export function daysFromRows(rows: Row[]): { days: WorkingDay[] } | { error: str
     const open = timeToMinute(r.open);
     const close = timeToMinute(r.close);
     if (!r.closed) {
-      if (open === null || close === null) return { error: `${WEEKDAY_LABELS[r.weekday]} için saatleri SS:DD biçiminde yazın.` };
-      if (open === close) return { error: `${WEEKDAY_LABELS[r.weekday]} için açılış ve kapanış aynı olamaz.` };
+      if (open === null || close === null) return { error: t('{WEEKDAY_LABELS} için saatleri SS:DD biçiminde yazın.', { WEEKDAY_LABELS: WEEKDAY_LABELS[r.weekday] }) };
+      if (open === close) return { error: t('{WEEKDAY_LABELS} için açılış ve kapanış aynı olamaz.', { WEEKDAY_LABELS: WEEKDAY_LABELS[r.weekday] }) };
     }
     days.push({ weekday: r.weekday, closed: r.closed, openMinute: open ?? 540, closeMinute: close ?? 1380 });
   }
@@ -40,7 +41,7 @@ export function WorkingHoursDialog({ branchId, onClose }: { branchId: string; on
   const hours = useBranchWorkingHours(branchId);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Çalışma saatleri{hours.data ? `: ${hours.data.branchName}` : ''}</DialogTitle>
+      <DialogTitle>{t('Çalışma saatleri')}{hours.data ? `: ${hours.data.branchName}` : ''}</DialogTitle>
       {hours.isPending ? (
         <DialogContent>
           <Loading rows={4} />
@@ -85,12 +86,12 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
         )}
         {result && (
           <Alert severity="success" sx={{ mb: 2 }}>
-            Çalışma saatleri kaydedildi.{result.salesTargetSynced ? ' Ciro hedefinin açılış ve kapanış saati de güncellendi.' : ''}
+            {t('Çalışma saatleri kaydedildi.')}{result.salesTargetSynced ? t(' Ciro hedefinin açılış ve kapanış saati de güncellendi.') : ''}
           </Alert>
         )}
         {!data.configured && !result && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Bu şubenin çalışma saatleri henüz girilmedi. Aşağıdaki öneri {data.salesTarget ? 'ciro hedefindeki saatlerden' : 'varsayılan saatlerden'} geliyor.
+            {data.salesTarget ? t('Bu şubenin çalışma saatleri henüz girilmedi. Aşağıdaki öneri ciro hedefindeki saatlerden geliyor.') : t('Bu şubenin çalışma saatleri henüz girilmedi. Aşağıdaki öneri varsayılan saatlerden geliyor.')}
           </Alert>
         )}
         <Stack spacing={1}>
@@ -99,29 +100,29 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
               <Typography sx={{ width: 100, fontWeight: 500 }}>{WEEKDAY_LABELS[r.weekday]}</Typography>
               <TextField
                 size="small"
-                label="Açılış"
+                label={t('Açılış')}
                 type="time"
                 value={r.open}
                 disabled={r.closed || !data.canEdit}
                 onChange={(e) => edit(i, { open: e.target.value })}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': `${WEEKDAY_LABELS[r.weekday]} açılış` } }}
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('{WEEKDAY_LABELS} açılış', { WEEKDAY_LABELS: WEEKDAY_LABELS[r.weekday] }) } }}
               />
               <TextField
                 size="small"
-                label="Kapanış"
+                label={t('Kapanış')}
                 type="time"
                 value={r.close}
                 disabled={r.closed || !data.canEdit}
                 onChange={(e) => edit(i, { close: e.target.value })}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': `${WEEKDAY_LABELS[r.weekday]} kapanış` } }}
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('{WEEKDAY_LABELS} kapanış', { WEEKDAY_LABELS: WEEKDAY_LABELS[r.weekday] }) } }}
               />
               <FormControlLabel
                 control={<Checkbox checked={r.closed} disabled={!data.canEdit} onChange={(e) => edit(i, { closed: e.target.checked })} />}
-                label="Kapalı"
+                label={t('Kapalı')}
               />
               {!r.closed && (timeToMinute(r.close) ?? 0) <= (timeToMinute(r.open) ?? 0) && (
                 <Typography variant="caption" color="text.secondary">
-                  ertesi gün kapanır
+                  {t('ertesi gün kapanır')}
                 </Typography>
               )}
             </Stack>
@@ -129,30 +130,30 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
         </Stack>
         <Box sx={{ mt: 2, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
           <Typography variant="body2">
-            İş günü kesim saati: <b>{view.dayCutoffHour === null ? 'otomatik (ciro hedefi saatlerinden)' : `${String(view.dayCutoffHour).padStart(2, '0')}:00`}</b>
+            {t('İş günü kesim saati:')}{' '}<b>{view.dayCutoffHour === null ? t('otomatik (ciro hedefi saatlerinden)') : `${String(view.dayCutoffHour).padStart(2, '0')}:00`}</b>
             {view.suggestedCutoffHour !== null && view.suggestedCutoffHour !== view.dayCutoffHour && (
-              <> · Bu saatlere göre önerilen: {String(view.suggestedCutoffHour).padStart(2, '0')}:00</>
+              <>{' '}{t('· Bu saatlere göre önerilen:')}{' '}{String(view.suggestedCutoffHour).padStart(2, '0')}:00</>
             )}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Gece yarısından sonraki satışların hangi güne yazılacağını belirler.{' '}
+            {t('Gece yarısından sonraki satışların hangi güne yazılacağını belirler.')}{' '}
             <Link component={RouterLink} to="/panel/satis-raporlari/is-gunu">
-              İş günü ayarı
+              {t('İş günü ayarı')}
             </Link>
           </Typography>
         </Box>
         <HolidaysSection data={holiday ?? data} onSaved={setHoliday} />
         {!data.canEdit && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Bu şubenin saatlerini değiştirme yetkiniz yok.
+            {t('Bu şubenin saatlerini değiştirme yetkiniz yok.')}
           </Typography>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{result ? 'Kapat' : t('Vazgeç')}</Button>
         {data.canEdit && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         )}
       </DialogActions>

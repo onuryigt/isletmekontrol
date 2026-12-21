@@ -6,6 +6,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { LEAVE_KEYS, useLeaveSettings } from '../../../lib/leaveTerms';
 import { useAccountMutation } from '../../../lib/queries';
 import { Row, SimpleTable } from '../SalesInsights';
+import { t as translate } from '../../../i18n';
 
 /** İzin türleri (ücretli / ücretsiz, bakiyeden düşer, talep edilebilir) ve izin hakkı varsayılanları (P31, P29). */
 export function LeaveSettingsTab() {
@@ -52,45 +53,45 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
   return (
     <Stack spacing={2}>
       <Alert severity="info">{data.legalNote}</Alert>
-      {ro && <Alert severity="warning">Bu ayarlar bütün hesap için geçerlidir; yalnızca hesap kapsamında izin yönetme yetkisi olan değiştirebilir.</Alert>}
+      {ro && <Alert severity="warning">{translate('Bu ayarlar bütün hesap için geçerlidir; yalnızca hesap kapsamında izin yönetme yetkisi olan değiştirebilir.')}</Alert>}
       <ErrorAlert error={save.error} />
-      {saved && <Alert severity="success">Ayarlar kaydedildi. Yeni hesaplar bundan sonraki bakiye ve puantajda geçerlidir.</Alert>}
-      <SimpleTable label="İzin türleri" head={['İzin türü', 'Ücretli', 'Bakiyeden düşer', 'Personel talep edebilir']}>
+      {saved && <Alert severity="success">{translate('Ayarlar kaydedildi. Yeni hesaplar bundan sonraki bakiye ve puantajda geçerlidir.')}</Alert>}
+      <SimpleTable label={translate('İzin türleri')} head={[translate('İzin türü'), translate('Ücretli'), translate('Bakiyeden düşer'), 'Personel talep edebilir']}>
         {types.map((t, i) => (
           <Row
             key={t.type}
             cells={[
               t.label,
-              <Switch key="p" checked={t.paid} disabled={ro} onChange={(e) => setType(i, { paid: e.target.checked })} slotProps={{ input: { 'aria-label': `${t.label} ücretli` } }} />,
-              <Switch key="d" checked={t.deductsBalance} disabled={ro} onChange={(e) => setType(i, { deductsBalance: e.target.checked })} slotProps={{ input: { 'aria-label': `${t.label} bakiyeden düşer` } }} />,
-              <Switch key="r" checked={t.requestable} disabled={ro} onChange={(e) => setType(i, { requestable: e.target.checked })} slotProps={{ input: { 'aria-label': `${t.label} talep edilebilir` } }} />,
+              <Switch key="p" checked={t.paid} disabled={ro} onChange={(e) => setType(i, { paid: e.target.checked })} slotProps={{ input: { 'aria-label': translate('{label} ücretli', { label: t.label }) } }} />,
+              <Switch key="d" checked={t.deductsBalance} disabled={ro} onChange={(e) => setType(i, { deductsBalance: e.target.checked })} slotProps={{ input: { 'aria-label': translate('{label} bakiyeden düşer', { label: t.label }) } }} />,
+              <Switch key="r" checked={t.requestable} disabled={ro} onChange={(e) => setType(i, { requestable: e.target.checked })} slotProps={{ input: { 'aria-label': translate('{label} talep edilebilir', { label: t.label }) } }} />,
             ]}
           />
         ))}
       </SimpleTable>
       <Typography variant="body2" color="text.secondary">
-        Ücretli izin günü puantajda ve ücret tahmininde ücretli gün sayılır. Varsayılan: yıllık ve mazeret izni ücretli; hastalık izni (raporlu günlerde ödeme SGK'dan gelir), ücretsiz izin ve diğer ücretsiz.
+        {translate('Ücretli izin günü puantajda ve ücret tahmininde ücretli gün sayılır. Varsayılan: yıllık ve mazeret izni ücretli; hastalık izni (raporlu günlerde ödeme SGK\'dan gelir), ücretsiz izin ve diğer ücretsiz.')}
       </Typography>
       <Card>
         <CardContent>
           <Typography fontWeight={700} sx={{ mb: 1.5 }}>
-            Yıllık izin hakkı (kıdeme göre, iş günü)
+            {translate('Yıllık izin hakkı (kıdeme göre, iş günü)')}
           </Typography>
           <Grid container spacing={1.5}>
-            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier1', '1-5 yıl', 'varsayılan 14')}</Grid>
-            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier2', '5-15 yıl', 'varsayılan 20')}</Grid>
-            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier3', '15 yıl ve üstü', 'varsayılan 26')}</Grid>
-            <Grid size={{ xs: 6, md: 3 }}>{num('minDaysYoungOld', '18 yaş altı / 50 yaş üstü en az', 'varsayılan 20')}</Grid>
-            <Grid size={{ xs: 12, md: 6 }}>{num('maxCarryDays', 'Sonraki yıla devreden en fazla gün', 'boş: sınır yok')}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier1', translate('1-5 yıl'), translate('varsayılan 14'))}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier2', translate('5-15 yıl'), translate('varsayılan 20'))}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('daysTier3', translate('15 yıl ve üstü'), translate('varsayılan 26'))}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('minDaysYoungOld', translate('18 yaş altı / 50 yaş üstü en az'), translate('varsayılan 20'))}</Grid>
+            <Grid size={{ xs: 12, md: 6 }}>{num('maxCarryDays', translate('Sonraki yıla devreden en fazla gün'), translate('boş: sınır yok'))}</Grid>
           </Grid>
           <Stack sx={{ mt: 1 }}>
             <FormControlLabel
               control={<Checkbox checked={policy.waitFirstYear} disabled={ro} onChange={(e) => { setSaved(false); setPolicy({ ...policy, waitFirstYear: e.target.checked }); }} />}
-              label="İlk yıl dolmadan yıllık izin hakkı doğmaz"
+              label={translate('İlk yıl dolmadan yıllık izin hakkı doğmaz')}
             />
             <FormControlLabel
               control={<Checkbox checked={policy.excludeHolidays} disabled={ro} onChange={(e) => { setSaved(false); setPolicy({ ...policy, excludeHolidays: e.target.checked }); }} />}
-              label="Resmi tatiller izin süresinden sayılmaz"
+              label={translate('Resmi tatiller izin süresinden sayılmaz')}
             />
           </Stack>
         </CardContent>
@@ -98,37 +99,37 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
       <Card>
         <CardContent>
           <Typography fontWeight={700} sx={{ mb: 0.5 }}>
-            Varsayılan çalışma koşulu
+            {translate('Varsayılan çalışma koşulu')}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            Kişi kartında kendi koşulu girilmemiş herkese uygulanır.
+            {translate('Kişi kartında kendi koşulu girilmemiş herkese uygulanır.')}
           </Typography>
           <Grid container spacing={1.5}>
-            <Grid size={{ xs: 6, md: 3 }}>{num('defaultWeeklyDays', 'Haftalık çalışma günü', undefined, 1, 7)}</Grid>
-            <Grid size={{ xs: 6, md: 3 }}>{num('defaultDailyMinutes', 'Günlük çalışma (dakika)', '450 = 7,5 saat', 30, 1440)}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('defaultWeeklyDays', translate('Haftalık çalışma günü'), undefined, 1, 7)}</Grid>
+            <Grid size={{ xs: 6, md: 3 }}>{num('defaultDailyMinutes', translate('Günlük çalışma (dakika)'), '450 = 7,5 saat', 30, 1440)}</Grid>
           </Grid>
           <FormControlLabel
             sx={{ mt: 1 }}
             control={<Checkbox checked={policy.defaultPaidWeeklyOff} disabled={ro} onChange={(e) => { setSaved(false); setPolicy({ ...policy, defaultPaidWeeklyOff: e.target.checked }); }} />}
-            label="Hafta tatili ücretli"
+            label={translate('Hafta tatili ücretli')}
           />
         </CardContent>
       </Card>
       {!ro && (
         <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
           <Button color="inherit" onClick={() => setConfirmReset(true)} disabled={save.isPending || (!data.policyCustomized && !data.types.some((t) => t.customized))}>
-            Varsayılana dön
+            {translate('Varsayılana dön')}
           </Button>
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </Box>
       )}
       <ConfirmDialog
         open={confirmReset}
-        title="Varsayılan ayarlara dönülsün mü?"
-        text="İzin türleri ve izin hakkı ayarları ilk hâline döner. Kişilere tek tek girilen çalışma koşulları ve bakiye düzeltmeleri değişmez."
-        confirmLabel="Varsayılana dön"
+        title={translate('Varsayılan ayarlara dönülsün mü?')}
+        text={translate('İzin türleri ve izin hakkı ayarları ilk hâline döner. Kişilere tek tek girilen çalışma koşulları ve bakiye düzeltmeleri değişmez.')}
+        confirmLabel={translate('Varsayılana dön')}
         busy={save.isPending}
         error={save.error}
         onClose={() => setConfirmReset(false)}

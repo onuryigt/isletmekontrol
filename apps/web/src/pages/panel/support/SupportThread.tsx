@@ -9,16 +9,17 @@ import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
 import { fileSizeText, SUPPORT_FILE_ACCEPT } from '../../../lib/phase54';
+import { t, tx } from '../../../i18n';
 
 /** Bağlamın okunur satırları (sunucunun eklediği tarayıcı ve hesap dahil). */
 const CONTEXT_LABEL: Record<string, string> = {
-  page: 'Sayfa',
-  accountName: 'Hesap',
-  role: 'Rol',
-  userAgent: 'Tarayıcı',
-  screen: 'Ekran',
-  timeZone: 'Saat dilimi',
-  appVersion: 'Sürüm',
+  page: tx('Sayfa'),
+  accountName: tx('Hesap'),
+  role: tx('Rol'),
+  userAgent: tx('Tarayıcı'),
+  screen: tx('Ekran'),
+  timeZone: tx('Saat dilimi'),
+  appVersion: tx('Sürüm'),
   language: 'Dil',
 };
 
@@ -27,11 +28,11 @@ export function ContextFacts({ context }: { context: Record<string, unknown> | n
   const rows = Object.entries(context).filter(([k, v]) => CONTEXT_LABEL[k] && typeof v === 'string' && v);
   if (!rows.length) return null;
   return (
-    <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 1.5, rowGap: 0.25 }} aria-label="Talep bilgileri">
+    <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 1.5, rowGap: 0.25 }} aria-label={t('Talep bilgileri')}>
       {rows.map(([k, v]) => (
         <Box key={k} sx={{ display: 'contents' }}>
           <Typography component="dt" variant="body2" color="text.secondary">
-            {CONTEXT_LABEL[k]}
+            {t(CONTEXT_LABEL[k])}
           </Typography>
           <Typography component="dd" variant="body2" sx={{ m: 0, wordBreak: 'break-word' }}>
             {String(v)}
@@ -45,7 +46,7 @@ export function ContextFacts({ context }: { context: Record<string, unknown> | n
 export function MessageList({ messages, download }: { messages: SupportMessage[]; download(attachmentId: string, name: string): Promise<void> }) {
   const [error, setError] = useState<unknown>(null);
   return (
-    <Stack spacing={1.5} aria-label="Yazışma">
+    <Stack spacing={1.5} aria-label={t('Yazışma')}>
       <ErrorAlert error={error} />
       {messages.map((m) => (
         <Card
@@ -55,7 +56,7 @@ export function MessageList({ messages, download }: { messages: SupportMessage[]
         >
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }} flexWrap="wrap" useFlexGap>
             <Typography fontWeight={600}>{m.authorName}</Typography>
-            {m.fromSupport && <Chip size="small" color="primary" label="Destek ekibi" />}
+            {m.fromSupport && <Chip size="small" color="primary" label={t('Destek ekibi')} />}
             {m.channel === 'EMAIL' && <Chip size="small" variant="outlined" label="E-postayla" />}
             <Typography variant="body2" color="text.secondary">
               {fmtDateTime(m.createdAt)}
@@ -152,10 +153,10 @@ export function ReplyBox({
         </Button>
         {allowFile && (
           <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} disabled={disabled}>
-            {file ? 'Dosyayı değiştir' : 'Dosya ekle'}
+            {file ? t('Dosyayı değiştir') : 'Dosya ekle'}
           </Button>
         )}
-        {allowFile && <Typography variant="caption" color="text.secondary">En fazla {maxMb} MB</Typography>}
+        {allowFile && <Typography variant="caption" color="text.secondary">{t('En fazla {mb} MB', { mb: maxMb })}</Typography>}
         {file && <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />}
         <input ref={input} type="file" accept={SUPPORT_FILE_ACCEPT} hidden onChange={pick} />
       </Stack>
