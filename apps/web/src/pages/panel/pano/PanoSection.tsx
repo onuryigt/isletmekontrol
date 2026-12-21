@@ -278,7 +278,22 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
 
 function StockCard({ branchId, filter, range }: { branchId?: string; filter: PanoFilter; range: { from: string; to: string } | null }) {
   const { data: access } = useAccess();
+  const stockModule = moduleOn(access, 'STOCK');
   const q = useStockOverview({ branchId });
+  // Stok modülü kapalıysa kart gizlenmez: neden boş olduğu ve nereden açılacağı söylenir.
+  if (!stockModule)
+    return (
+      <SectionCard title="Stok nabzı" padding={2}>
+        <Typography variant="body2" color="text.secondary">
+          Stok modülü kapalı. Satış, zayi ve ikramın maliyetini görmek için modülü açın.
+        </Typography>
+        {can(access, 'BUSINESS_UPDATE') && (
+          <Link component={RouterLink} to="/panel/ayarlar/moduller" underline="hover" sx={{ fontSize: 14 }}>
+            Modülleri yönet
+          </Link>
+        )}
+      </SectionCard>
+    );
   if (q.error && isMissing(q.error)) return null;
   const s = q.data;
   if (!s) return null;
@@ -416,7 +431,8 @@ function PeriodContent() {
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const d = period.data;
   const salesOn = moduleOn(access, 'SALES') && can(access, 'SALES_VIEW');
-  const stockOn = can(access, 'STOCK_VIEW');
+  // Stok modülü kapalıyken de kart ("stok kapalı" notuyla) modülü açabilecek kişiye görünür.
+  const stockOn = can(access, 'STOCK_VIEW') || (!moduleOn(access, 'STOCK') && can(access, 'BUSINESS_UPDATE'));
   const ledgerOn = canAny(access, LEDGER_READERS);
   const missing = period.error && isMissing(period.error);
   const range = d ? { from: d.period.from, to: d.period.to } : values.bas && values.bit ? { from: values.bas, to: values.bit } : null;

@@ -192,18 +192,20 @@ export class PanoHomeService {
         ? await tx.stockWaste.groupBy({
             by: ['productId'],
             where: { branchId: { in: branches.map((b) => b.id) }, status: 'ACTIVE', wasteDate: { gte: fromDay(p.from), lte: fromDay(p.to) } },
-            _sum: { costAmount: true, quantity: true },
+            _sum: { costAmount: true, quantity: true, baseQuantity: true },
             _count: { _all: true, costAmount: true },
           })
         : [];
-      const wasteNames = wastes.length ? await tx.stockProduct.findMany({ where: { id: { in: wastes.map((w) => w.productId) } }, select: { id: true, name: true } }) : [];
+      const wasteNames = wastes.length ? await tx.stockProduct.findMany({ where: { id: { in: wastes.map((w) => w.productId) } }, select: { id: true, name: true, listPrice: true } }) : [];
       const nameOf = new Map(wasteNames.map((n) => [n.id, n.name]));
+      const listOf = new Map(wasteNames.map((n) => [n.id, n.listPrice]));
       for (const w of wastes) {
         groups.waste.push({
           key: `stok:${w.productId}`,
           name: nameOf.get(w.productId) ?? '',
           quantity: w._count._all,
-          value: null,
+          // Liste (satış) değeri: stok birimi miktarı × kartın liste fiyatı; liste fiyatı yoksa bilinmiyor.
+          value: listOf.get(w.productId) ? Math.round(Number(w._sum.baseQuantity ?? 0) * listOf.get(w.productId)!) : null,
           // Kayıtlardan biri maliyetsizse ürünün zayi maliyeti eksiktir.
           totalCost: w._count.costAmount === w._count._all ? (w._sum.costAmount ?? 0) : null,
         });
