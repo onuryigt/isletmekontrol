@@ -37,6 +37,7 @@ import { useAccountMutation, useTaskPoolItems, useTaskTemplates } from '../../li
 import { Row, SimpleTable } from './SalesInsights';
 import { checklistBody, ChecklistFields, checklistFrom, checklistLines, type ChecklistValue } from './taskForm';
 import { TaskSubNav, useUrlFilters } from './taskPages';
+import { t as translate } from '../../i18n';
 
 const matches = (text: string, query: string) => text.toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr'));
 
@@ -63,9 +64,9 @@ function SearchBox({ value, onChange, label }: { value: string; onChange(v: stri
 
 function ArchiveToggle({ archived, onChange }: { archived: boolean; onChange(v: boolean): void }) {
   return (
-    <ToggleButtonGroup exclusive size="small" value={archived ? 'archive' : 'active'} onChange={(_e, v: string | null) => v && onChange(v === 'archive')} aria-label="Liste">
-      <ToggleButton value="active">Kullanımda</ToggleButton>
-      <ToggleButton value="archive">Arşiv</ToggleButton>
+    <ToggleButtonGroup exclusive size="small" value={archived ? 'archive' : 'active'} onChange={(_e, v: string | null) => v && onChange(v === 'archive')} aria-label={translate('Liste')}>
+      <ToggleButton value="active">{translate('Kullanımda')}</ToggleButton>
+      <ToggleButton value="archive">{translate('Arşiv')}</ToggleButton>
     </ToggleButtonGroup>
   );
 }
@@ -98,40 +99,39 @@ function TemplateDialog({ template, onClose }: { template: TaskTemplate | null; 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{template ? 'Şablonu düzenle' : 'Şablon ekle'}</DialogTitle>
+        <DialogTitle>{template ? translate('Şablonu düzenle') : translate('Şablon ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Şablon adı" value={name} onChange={(e) => setName(e.target.value)} required autoFocus fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+            <TextField label={translate('Şablon adı')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
             <TextField
-              label="Açıklama"
+              label={translate('Açıklama')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               fullWidth
-              helperText="Bu şablonla açılan görevin açıklamasına yazılır."
+              helperText={translate('Bu şablonla açılan görevin açıklamasına yazılır.')}
             />
             <ChecklistFields value={checklist} onChange={setChecklist} library />
             {lines.length > 30 && (
               <Typography variant="caption" color="error">
-                Bir şablonda en çok 30 madde olabilir.
+                {translate('Bir şablonda en çok 30 madde olabilir.')}
               </Typography>
             )}
             <Box>
-              <FormControlLabel control={<Checkbox checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label="Tamamlarken fotoğraf iste" />
-              <FormControlLabel control={<Checkbox checked={noteRequired} onChange={(e) => setNoteRequired(e.target.checked)} />} label="Tamamlarken açıklama iste" />
+              <FormControlLabel control={<Checkbox checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label={translate('Tamamlarken fotoğraf iste')} />
+              <FormControlLabel control={<Checkbox checked={noteRequired} onChange={(e) => setNoteRequired(e.target.checked)} />} label={translate('Tamamlarken açıklama iste')} />
             </Box>
             {template && template.usedByTasks + template.usedByRecurrences > 0 && (
               <Typography variant="caption" color="text.secondary">
-                Değişiklik yalnızca bundan sonra açılan görevleri etkiler; daha önce açılmış {template.usedByTasks} görev ve {template.usedByRecurrences} tekrarlı
-                görev olduğu gibi kalır.
+                {translate('Değişiklik yalnızca bundan sonra açılan görevleri etkiler; daha önce açılmış {gorev} görev ve {tekrarli} tekrarlı görev olduğu gibi kalır.', { gorev: template.usedByTasks, tekrarli: template.usedByRecurrences })}
               </Typography>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={invalid || save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -152,7 +152,7 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
       {!archived && (
         <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1.5 }}>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            Şablon ekle
+            {translate('Şablon ekle')}
           </Button>
         </Stack>
       )}
@@ -161,24 +161,24 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
       {list.data &&
         (rows.length === 0 ? (
           <EmptyState
-            title={query ? 'Aramaya uyan şablon yok' : archived ? 'Arşivde şablon yok' : 'Henüz şablon yok'}
+            title={query ? translate('Aramaya uyan şablon yok') : archived ? translate('Arşivde şablon yok') : translate('Henüz şablon yok')}
             text={
               query
-                ? 'Aramayı değiştirerek tekrar bakabilirsiniz.'
+                ? translate('Aramayı değiştirerek tekrar bakabilirsiniz.')
                 : archived
-                  ? 'Arşive aldığınız şablonlar burada durur ve geri alınabilir.'
-                  : 'Açılış, kapanış, temizlik gibi sık tekrarlanan kontrol listelerini bir kez tanımlayın; görev açarken tek tıkla kullanın.'
+                  ? translate('Arşive aldığınız şablonlar burada durur ve geri alınabilir.')
+                  : translate('Açılış, kapanış, temizlik gibi sık tekrarlanan kontrol listelerini bir kez tanımlayın; görev açarken tek tıkla kullanın.')
             }
             action={
               !archived && !query ? (
                 <Button variant="outlined" onClick={() => setEditing('new')}>
-                  İlk şablonu ekle
+                  {translate('İlk şablonu ekle')}
                 </Button>
               ) : undefined
             }
           />
         ) : (
-          <SimpleTable label={archived ? 'Arşivdeki şablonlar' : 'Şablonlar'} head={['Şablon', 'Madde', 'Fotoğraf isteyen', 'Kullanım', 'Son değişiklik', 'İşlem']}>
+          <SimpleTable label={archived ? translate('Arşivdeki şablonlar') : translate('Şablonlar')} head={[translate('Şablon'), 'Madde', translate('Fotoğraf isteyen'), translate('Kullanım'), translate('Son değişiklik'), translate('İşlem')]}>
             {rows.map((t) => (
               <Row
                 key={t.id}
@@ -191,29 +191,29 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
                       {t.items.map((i) => i.text).join(' · ')}
                     </Typography>
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
-                      {t.photoRequired && <Chip size="small" variant="outlined" label="Fotoğraf ister" />}
-                      {t.noteRequired && <Chip size="small" variant="outlined" label="Açıklama ister" />}
+                      {t.photoRequired && <Chip size="small" variant="outlined" label={translate('Fotoğraf ister')} />}
+                      {t.noteRequired && <Chip size="small" variant="outlined" label={translate('Açıklama ister')} />}
                     </Stack>
                   </Box>,
                   t.itemCount,
                   t.photoItemCount,
-                  `${t.usedByTasks} görev · ${t.usedByRecurrences} tekrarlı`,
+                  translate('{usedByTasks} görev · {usedByRecurrences} tekrarlı', { usedByTasks: t.usedByTasks, usedByRecurrences: t.usedByRecurrences }),
                   fmtDateTime(t.updatedAt),
                   <Stack key="a" direction="row" spacing={0.5} justifyContent="flex-end">
                     {archived ? (
-                      <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(t.id)} aria-label={`${t.name} geri al`}>
-                        Geri al
+                      <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(t.id)} aria-label={translate('{name} geri al', { name: t.name })}>
+                        {translate('Geri al')}
                       </Button>
                     ) : (
                       <>
-                        <Button size="small" component={RouterLink} to={`/panel/gorevler?sablon=${t.id}`} aria-label={`${t.name} şablonuyla görev aç`}>
-                          Görev aç
+                        <Button size="small" component={RouterLink} to={`/panel/gorevler?sablon=${t.id}`} aria-label={translate('{name} şablonuyla görev aç', { name: t.name })}>
+                          {translate('Görev aç')}
                         </Button>
-                        <IconButton size="small" aria-label={`${t.name} düzenle`} onClick={() => setEditing(t)}>
+                        <IconButton size="small" aria-label={translate('{name} düzenle', { name: t.name })} onClick={() => setEditing(t)}>
                           <EditIcon fontSize="small" />
                         </IconButton>
-                        <Button size="small" color="inherit" onClick={() => setArchiving(t)} aria-label={`${t.name} arşivle`}>
-                          Arşivle
+                        <Button size="small" color="inherit" onClick={() => setArchiving(t)} aria-label={translate('{name} arşivle', { name: t.name })}>
+                          {translate('Arşivle')}
                         </Button>
                       </>
                     )}
@@ -226,9 +226,9 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
       {editing && <TemplateDialog template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Şablon arşive alınsın mı?"
-        text={`"${archiving?.name ?? ''}" şablonu görev formlarında artık önerilmez. Bu şablonla daha önce açılmış görevler etkilenmez; şablonu arşivden istediğiniz zaman geri alabilirsiniz.`}
-        confirmLabel="Arşive al"
+        title={translate('Şablon arşive alınsın mı?')}
+        text={translate('"{ad}" şablonu görev formlarında artık önerilmez. Bu şablonla daha önce açılmış görevler etkilenmez; şablonu arşivden istediğiniz zaman geri alabilirsiniz.', { ad: archiving?.name ?? '' })}
+        confirmLabel={translate('Arşive al')}
         busy={archive.isPending}
         onClose={() => setArchiving(null)}
         onConfirm={() => archiving && archive.mutate(archiving.id, { onSettled: () => setArchiving(null) })}
@@ -260,12 +260,12 @@ function PoolAddDialog({ categories, onClose }: { categories: string[]; onClose(
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Havuza madde ekle</DialogTitle>
+        <DialogTitle>{translate('Havuza madde ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
-              label="Maddeler"
+              label={translate('Maddeler')}
               value={text}
               onChange={(e) => setText(e.target.value)}
               multiline
@@ -273,28 +273,28 @@ function PoolAddDialog({ categories, onClose }: { categories: string[]; onClose(
               fullWidth
               autoFocus
               error={tooLong}
-              helperText={tooLong ? 'Bir madde en çok 200 karakter olabilir.' : `Her satır bir madde. ${lines.length} madde eklenecek; havuzda zaten olanlar atlanır.`}
+              helperText={tooLong ? translate('Bir madde en çok 200 karakter olabilir.') : translate('Her satır bir madde. {n} madde eklenecek; havuzda zaten olanlar atlanır.', { n: lines.length })}
             />
             <TextField
-              label="Kategori"
+              label={translate('Kategori')}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               fullWidth
               slotProps={{ htmlInput: { maxLength: 60, list: 'havuz-kategorileri' } }}
-              helperText="İsteğe bağlı. Örnek: Açılış, Kapanış, Hijyen."
+              helperText={translate('İsteğe bağlı. Örnek: Açılış, Kapanış, Hijyen.')}
             />
             <datalist id="havuz-kategorileri">
               {categories.map((c) => (
                 <option key={c} value={c} />
               ))}
             </datalist>
-            <FormControlLabel control={<Checkbox checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label="Bu maddeler fotoğraf istesin" />
+            <FormControlLabel control={<Checkbox checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label={translate('Bu maddeler fotoğraf istesin')} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={lines.length === 0 || lines.length > 100 || tooLong || save.isPending}>
-            Ekle
+            {translate('Ekle')}
           </Button>
         </DialogActions>
       </form>
@@ -316,19 +316,19 @@ function PoolEditDialog({ item, onClose }: { item: TaskPoolItem; onClose(): void
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Maddeyi düzenle</DialogTitle>
+        <DialogTitle>{translate('Maddeyi düzenle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Madde" value={text} onChange={(e) => setText(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 200 } }} />
-            <TextField label="Kategori" value={category} onChange={(e) => setCategory(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
-            <FormControlLabel control={<Checkbox checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label="Fotoğraf ister" />
+            <TextField label={translate('Madde')} value={text} onChange={(e) => setText(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <TextField label={translate('Kategori')} value={category} onChange={(e) => setCategory(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
+            <FormControlLabel control={<Checkbox checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label={translate('Fotoğraf ister')} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!text.trim() || save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -356,20 +356,20 @@ function Pool({ archived, query }: { archived: boolean; query: string }) {
   return (
     <>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ mb: 1.5 }}>
-        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label="Kategori süzgeci">
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label={translate('Kategori süzgeci')}>
           {categories.length > 0 && (
             <>
-              <Chip label="Hepsi" clickable color={!category ? 'primary' : 'default'} variant={!category ? 'filled' : 'outlined'} onClick={() => setCategory('')} />
+              <Chip label={translate('Hepsi')} clickable color={!category ? 'primary' : 'default'} variant={!category ? 'filled' : 'outlined'} onClick={() => setCategory('')} />
               {categories.map((c) => (
                 <Chip key={c} label={c} clickable color={category === c ? 'primary' : 'default'} variant={category === c ? 'filled' : 'outlined'} onClick={() => setCategory(category === c ? '' : c)} />
               ))}
-              <Chip label="Kategorisiz" clickable color={category === '-' ? 'primary' : 'default'} variant={category === '-' ? 'filled' : 'outlined'} onClick={() => setCategory(category === '-' ? '' : '-')} />
+              <Chip label={translate('Kategorisiz')} clickable color={category === '-' ? 'primary' : 'default'} variant={category === '-' ? 'filled' : 'outlined'} onClick={() => setCategory(category === '-' ? '' : '-')} />
             </>
           )}
         </Stack>
         {!archived && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-            Madde ekle
+            {translate('Madde ekle')}
           </Button>
         )}
       </Stack>
@@ -378,44 +378,44 @@ function Pool({ archived, query }: { archived: boolean; query: string }) {
       {list.data &&
         (rows.length === 0 ? (
           <EmptyState
-            title={filtering ? 'Süzgece uyan madde yok' : archived ? 'Arşivde madde yok' : 'Havuz boş'}
+            title={filtering ? translate('Süzgece uyan madde yok') : archived ? translate('Arşivde madde yok') : translate('Havuz boş')}
             text={
               filtering
-                ? 'Aramayı ya da kategoriyi değiştirerek tekrar bakabilirsiniz.'
+                ? translate('Aramayı ya da kategoriyi değiştirerek tekrar bakabilirsiniz.')
                 : archived
-                  ? 'Arşive aldığınız maddeler burada durur ve geri alınabilir.'
-                  : 'Sık kullandığınız kontrol maddelerini havuza ekleyin; görev ve şablon formlarında "Havuzdan ekle" ile seçin.'
+                  ? translate('Arşive aldığınız maddeler burada durur ve geri alınabilir.')
+                  : translate('Sık kullandığınız kontrol maddelerini havuza ekleyin; görev ve şablon formlarında "Havuzdan ekle" ile seçin.')
             }
             action={
               !archived && !filtering ? (
                 <Button variant="outlined" onClick={() => setAdding(true)}>
-                  İlk maddeleri ekle
+                  {translate('İlk maddeleri ekle')}
                 </Button>
               ) : undefined
             }
           />
         ) : (
-          <SimpleTable label={archived ? 'Arşivdeki maddeler' : 'Madde havuzu'} head={['Madde', 'Kategori', 'Fotoğraf', 'Eklenme', 'İşlem']} footer={[`${rows.length} madde`, '', `${rows.filter((i) => i.photoRequired).length} fotoğraf ister`, '', '']}>
+          <SimpleTable label={archived ? translate('Arşivdeki maddeler') : translate('Madde havuzu')} head={[translate('Madde'), translate('Kategori'), translate('Fotoğraf'), translate('Eklenme'), translate('İşlem')]} footer={[translate('{n} madde', { n: rows.length }), '', translate('{n} fotoğraf ister', { n: rows.filter((i) => i.photoRequired).length }), '', '']}>
             {rows.map((i) => (
               <Row
                 key={i.id}
                 cells={[
                   i.text,
                   i.category ?? '–',
-                  i.photoRequired ? <CameraIcon key="c" fontSize="small" titleAccess="Fotoğraf ister" /> : '–',
+                  i.photoRequired ? <CameraIcon key="c" fontSize="small" titleAccess={translate('Fotoğraf ister')} /> : '–',
                   fmtDateTime(i.createdAt),
                   <Stack key="a" direction="row" spacing={0.5} justifyContent="flex-end">
                     {archived ? (
-                      <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={`${i.text} geri al`}>
-                        Geri al
+                      <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={translate('{text} geri al', { text: i.text })}>
+                        {translate('Geri al')}
                       </Button>
                     ) : (
                       <>
-                        <IconButton size="small" aria-label={`${i.text} düzenle`} onClick={() => setEditing(i)}>
+                        <IconButton size="small" aria-label={translate('{text} düzenle', { text: i.text })} onClick={() => setEditing(i)}>
                           <EditIcon fontSize="small" />
                         </IconButton>
-                        <Button size="small" color="inherit" onClick={() => setArchiving(i)} aria-label={`${i.text} arşivle`}>
-                          Arşivle
+                        <Button size="small" color="inherit" onClick={() => setArchiving(i)} aria-label={translate('{text} arşivle', { text: i.text })}>
+                          {translate('Arşivle')}
                         </Button>
                       </>
                     )}
@@ -429,9 +429,9 @@ function Pool({ archived, query }: { archived: boolean; query: string }) {
       {editing && <PoolEditDialog item={editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Madde arşive alınsın mı?"
-        text={`"${archiving?.text ?? ''}" maddesi "Havuzdan ekle" listesinde artık görünmez. Bu maddeyi kullanan görevler ve şablonlar etkilenmez; maddeyi arşivden geri alabilirsiniz.`}
-        confirmLabel="Arşive al"
+        title={translate('Madde arşive alınsın mı?')}
+        text={translate('"{madde}" maddesi "Havuzdan ekle" listesinde artık görünmez. Bu maddeyi kullanan görevler ve şablonlar etkilenmez; maddeyi arşivden geri alabilirsiniz.', { madde: archiving?.text ?? '' })}
+        confirmLabel={translate('Arşive al')}
         busy={archive.isPending}
         onClose={() => setArchiving(null)}
         onConfirm={() => archiving && archive.mutate(archiving.id, { onSettled: () => setArchiving(null) })}
@@ -450,7 +450,7 @@ export function TaskLibraryPage() {
 
   return (
     <>
-      <PageHeader title="Şablonlar ve madde havuzu" subtitle="Kontrol listelerini bir kez tanımlayın, her görevde yeniden kullanın." />
+      <PageHeader title={translate('Şablonlar ve madde havuzu')} subtitle={translate('Kontrol listelerini bir kez tanımlayın, her görevde yeniden kullanın.')} />
       <TaskSubNav current="library" />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }} sx={{ mb: 2 }}>
         <Tabs
@@ -460,11 +460,11 @@ export function TaskLibraryPage() {
             patch({ sekme: v === 'pool' ? 'havuz' : null });
           }}
         >
-          <Tab value="templates" label={`Şablonlar${templates.data ? ` (${templates.data.length})` : ''}`} />
-          <Tab value="pool" label={`Madde havuzu${pool.data ? ` (${pool.data.length})` : ''}`} />
+          <Tab value="templates" label={(templates.data ? translate('Şablonlar ({n})', { n: templates.data.length }) : translate('Şablonlar'))} />
+          <Tab value="pool" label={(pool.data ? translate('Madde havuzu ({n})', { n: pool.data.length }) : translate('Madde havuzu'))} />
         </Tabs>
         <Stack direction="row" spacing={1.5} alignItems="center">
-          <SearchBox value={query} onChange={setQuery} label={tab === 'templates' ? 'Şablon ara' : 'Madde ara'} />
+          <SearchBox value={query} onChange={setQuery} label={tab === 'templates' ? translate('Şablon ara') : translate('Madde ara')} />
           <ArchiveToggle archived={archived} onChange={(v) => patch({ arsiv: v ? '1' : null })} />
         </Stack>
       </Stack>

@@ -30,6 +30,7 @@ import { memo, useMemo, useState } from 'react';
 
 import type { StaffPerson, TaskItemDef, TaskRoleOption, TaskTargetKind, TaskTemplate } from '../../api/types';
 import { useTaskPoolItems, useTaskTemplates } from '../../lib/queries';
+import { t as translate } from '../../i18n';
 
 // ---------------------------------------------------------------------------
 // Hedef
@@ -91,12 +92,12 @@ function PickRow(props: { label: string; caption?: string; checked: boolean; not
         }
       />
       {props.checked && (
-        <Tooltip title={props.urgent ? 'Acil görev herkese bildirilir' : props.notify ? 'Bildirim gidecek' : 'Bildirim gitmeyecek'}>
+        <Tooltip title={props.urgent ? translate('Acil görev herkese bildirilir') : props.notify ? translate('Bildirim gidecek') : translate('Bildirim gitmeyecek')}>
           <span>
             <IconButton
               size="small"
               disabled={props.urgent}
-              aria-label={`${props.label} bildirim`}
+              aria-label={translate('{label} bildirim', { label: props.label })}
               aria-pressed={props.notify || props.urgent}
               onClick={props.onNotify}
             >
@@ -140,23 +141,23 @@ export const TargetFields = memo(function TargetFields(props: {
   return (
     <div>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-        Kim yapacak?
+        {translate('Kim yapacak?')}
       </Typography>
-      <ToggleButtonGroup exclusive size="small" value={value.kind} onChange={(_, v) => v && onChange({ ...value, kind: v })} aria-label="Hedef">
-        {kinds.includes('TEAM') && <ToggleButton value="TEAM">Ekip görevi</ToggleButton>}
-        {kinds.includes('PERSON') && <ToggleButton value="PERSON">Bireysel</ToggleButton>}
-        {kinds.includes('ROLE') && <ToggleButton value="ROLE">Rol tabanlı</ToggleButton>}
+      <ToggleButtonGroup exclusive size="small" value={value.kind} onChange={(_, v) => v && onChange({ ...value, kind: v })} aria-label={translate('Hedef')}>
+        {kinds.includes('TEAM') && <ToggleButton value="TEAM">{translate('Ekip görevi')}</ToggleButton>}
+        {kinds.includes('PERSON') && <ToggleButton value="PERSON">{translate('Bireysel')}</ToggleButton>}
+        {kinds.includes('ROLE') && <ToggleButton value="ROLE">{translate('Rol tabanlı')}</ToggleButton>}
       </ToggleButtonGroup>
       {value.kind === 'TEAM' && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.75 }}>
-          Şubede çalışan herkes görür; biri tamamlayınca görev kapanır.{props.urgent ? ' Acil olduğu için herkese bildirim gider.' : ' Bildirim gönderilmez.'}
+          {translate('Şubede çalışan herkes görür; biri tamamlayınca görev kapanır.')}{props.urgent ? translate(' Acil olduğu için herkese bildirim gider.') : translate(' Bildirim gönderilmez.')}
         </Typography>
       )}
       {value.kind === 'PERSON' && (
-        <Box role="group" aria-label="Kişiler" sx={{ mt: 1, border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 220, overflowY: 'auto', py: 0.5 }}>
+        <Box role="group" aria-label={translate('Kişiler')} sx={{ mt: 1, border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 220, overflowY: 'auto', py: 0.5 }}>
           {staff.length === 0 ? (
             <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
-              Bu şubede çalışan kişi yok.
+              {translate('Bu şubede çalışan kişi yok.')}
             </Typography>
           ) : (
             staff.map((p) => (
@@ -177,7 +178,7 @@ export const TargetFields = memo(function TargetFields(props: {
       {value.kind === 'PERSON' && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-            {selectedPeople > 1 ? `${selectedPeople} kişinin her birine ayrı görev açılır.` : 'Zil simgesiyle kişi başına bildirim seçilir.'}
+            {selectedPeople > 1 ? translate('{selectedPeople} kişinin her birine ayrı görev açılır.', { selectedPeople }) : translate('Zil simgesiyle kişi başına bildirim seçilir.')}
           </Typography>
           {staff.length > 1 && (
             <Button
@@ -186,17 +187,17 @@ export const TargetFields = memo(function TargetFields(props: {
                 onChange({ ...value, people: selectedPeople === staff.length ? {} : Object.fromEntries(staff.map((p) => [p.membershipId, value.people[p.membershipId] ?? true])) })
               }
             >
-              {selectedPeople === staff.length ? 'Seçimi kaldır' : 'Tümünü seç'}
+              {selectedPeople === staff.length ? translate('Seçimi kaldır') : translate('Tümünü seç')}
             </Button>
           )}
         </Stack>
       )}
       {value.kind === 'ROLE' && (
         <>
-          <Box role="group" aria-label="Roller" sx={{ mt: 1, border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 220, overflowY: 'auto', py: 0.5 }}>
+          <Box role="group" aria-label={translate('Roller')} sx={{ mt: 1, border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 220, overflowY: 'auto', py: 0.5 }}>
             {roles.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
-                Rol bulunamadı.
+                {translate('Rol bulunamadı.')}
               </Typography>
             ) : (
               roles.map((r) => {
@@ -205,7 +206,7 @@ export const TargetFields = memo(function TargetFields(props: {
                   <PickRow
                     key={r.id}
                     label={r.name}
-                    caption={`bu şubede ${count} kişi`}
+                    caption={translate('bu şubede {count} kişi', { count })}
                     checked={r.id in value.roles}
                     notify={value.roles[r.id] ?? true}
                     urgent={props.urgent}
@@ -217,7 +218,7 @@ export const TargetFields = memo(function TargetFields(props: {
             )}
           </Box>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-            Seçilen rolleri taşıyan, bu şubede çalışan herkes görür{Object.keys(value.roles).length ? ` (şu an ${reached} kişi)` : ''}. Role sonradan giren kişi de görür.
+            {Object.keys(value.roles).length ? translate('Seçilen rolleri taşıyan, bu şubede çalışan herkes görür (şu an {reached} kişi). Role sonradan giren kişi de görür.', { reached }) : translate('Seçilen rolleri taşıyan, bu şubede çalışan herkes görür. Role sonradan giren kişi de görür.')}
           </Typography>
         </>
       )}
@@ -282,25 +283,25 @@ export const ChecklistFields = memo(function ChecklistFields(props: { value: Che
   return (
     <div>
       <TextField
-        label="Kontrol listesi"
+        label={translate('Kontrol listesi')}
         value={value.text}
         onChange={(e) => onChange({ ...value, text: e.target.value })}
         multiline
         // Sabit yükseklik: uzun listede alan büyümek yerine kayar; maddeler altta ayrıca listelenir.
         rows={4}
         fullWidth
-        helperText="Her satır bir madde."
+        helperText={translate('Her satır bir madde.')}
       />
       {props.library && (
         <Stack direction="row" spacing={1} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap alignItems="center">
           <Button size="small" onClick={() => setPoolOpen(true)}>
-            Havuzdan ekle
+            {translate('Havuzdan ekle')}
           </Button>
           {(templates.data?.length ?? 0) > 0 && (
             <TextField
               select
               size="small"
-              label="Şablondan doldur"
+              label={translate('Şablondan doldur')}
               value=""
               onChange={(e) => {
                 const t = templates.data!.find((x) => x.id === e.target.value);
@@ -310,7 +311,7 @@ export const ChecklistFields = memo(function ChecklistFields(props: { value: Che
             >
               {templates.data!.map((t) => (
                 <MenuItem key={t.id} value={t.id}>
-                  {t.name} ({t.itemCount} madde)
+                  {translate('{ad} ({n} madde)', { ad: t.name, n: t.itemCount })}
                 </MenuItem>
               ))}
             </TextField>
@@ -318,9 +319,9 @@ export const ChecklistFields = memo(function ChecklistFields(props: { value: Che
         </Stack>
       )}
       {lines.length > 0 && (
-        <Box role="group" aria-label="Maddeler" sx={{ mt: 1 }}>
+        <Box role="group" aria-label={translate('Maddeler')} sx={{ mt: 1 }}>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.5 }}>
-            Fotoğraf istenen maddeleri kamera düğmesiyle işaretleyin ({lines.filter((l) => value.photo.includes(l)).length} / {lines.length}).
+            {translate('Fotoğraf istenen maddeleri kamera düğmesiyle işaretleyin ({isaretli} / {toplam}).', { isaretli: lines.filter((l) => value.photo.includes(l)).length, toplam: lines.length })}
           </Typography>
           <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
             {lines.map((l, i) => {
@@ -335,7 +336,7 @@ export const ChecklistFields = memo(function ChecklistFields(props: { value: Che
                   label={l}
                   onClick={() => togglePhoto(l)}
                   aria-pressed={on}
-                  aria-label={`${l} fotoğraf ${on ? 'isteniyor' : 'istenmiyor'}`}
+                  aria-label={(on ? translate('{madde} fotoğraf isteniyor', { madde: l }) : translate('{madde} fotoğraf istenmiyor', { madde: l }))}
                 />
               );
             })}
@@ -368,15 +369,15 @@ function PoolPicker(props: { existing: string[]; onClose(): void; onAdd(items: T
   const rows = (pool.data ?? []).filter((i) => !q.trim() || `${i.text} ${i.category ?? ''}`.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr')));
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Havuzdan madde ekle</DialogTitle>
+      <DialogTitle>{translate('Havuzdan madde ekle')}</DialogTitle>
       <DialogContent>
-        <TextField size="small" fullWidth placeholder="Madde ara" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { 'aria-label': 'Madde ara' } }} sx={{ mb: 1 }} />
+        <TextField size="small" fullWidth placeholder={translate('Madde ara')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { 'aria-label': translate('Madde ara') } }} sx={{ mb: 1 }} />
         {pool.isPending ? (
-          <Typography color="text.secondary">Yükleniyor…</Typography>
+          <Typography color="text.secondary">{translate('Yükleniyor…')}</Typography>
         ) : (pool.data ?? []).length === 0 ? (
-          <Typography color="text.secondary">Madde havuzu boş. Görevler sayfasındaki "Şablonlar ve madde havuzu" bölümünden madde ekleyebilirsiniz.</Typography>
+          <Typography color="text.secondary">{translate('Madde havuzu boş. Görevler sayfasındaki "Şablonlar ve madde havuzu" bölümünden madde ekleyebilirsiniz.')}</Typography>
         ) : rows.length === 0 ? (
-          <Typography color="text.secondary">Aramaya uyan madde yok.</Typography>
+          <Typography color="text.secondary">{translate('Aramaya uyan madde yok.')}</Typography>
         ) : (
           rows.map((i) => {
             const already = props.existing.includes(i.text);
@@ -396,7 +397,7 @@ function PoolPicker(props: { existing: string[]; onClose(): void; onAdd(items: T
                   <span>
                     {i.text}
                     <Typography component="span" variant="caption" color="text.secondary">
-                      {[i.category, i.photoRequired && 'fotoğraf ister', already && 'listede'].filter(Boolean).map((x) => ` · ${x}`)}
+                      {[i.category, i.photoRequired && translate('fotoğraf ister'), already && 'listede'].filter(Boolean).map((x) => ` · ${x}`)}
                     </Typography>
                   </span>
                 }
@@ -406,7 +407,7 @@ function PoolPicker(props: { existing: string[]; onClose(): void; onAdd(items: T
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={picked.length === 0}
@@ -441,11 +442,11 @@ export function flagBody(v: FlagValue, editing: boolean): Record<string, boolean
 export const FlagFields = memo(function FlagFields({ value, onChange }: { value: FlagValue; onChange(v: FlagValue): void }) {
   return (
     <Stack>
-      <FormControlLabel control={<Switch checked={value.photoRequired} onChange={(e) => onChange({ ...value, photoRequired: e.target.checked })} />} label="Tamamlarken fotoğraf iste" />
-      <FormControlLabel control={<Switch checked={value.noteRequired} onChange={(e) => onChange({ ...value, noteRequired: e.target.checked })} />} label="Tamamlarken açıklama iste" />
+      <FormControlLabel control={<Switch checked={value.photoRequired} onChange={(e) => onChange({ ...value, photoRequired: e.target.checked })} />} label={translate('Tamamlarken fotoğraf iste')} />
+      <FormControlLabel control={<Switch checked={value.noteRequired} onChange={(e) => onChange({ ...value, noteRequired: e.target.checked })} />} label={translate('Tamamlarken açıklama iste')} />
       <FormControlLabel
         control={<Switch color="error" checked={value.urgent} onChange={(e) => onChange({ ...value, urgent: e.target.checked })} />}
-        label="Acil görev: hedefteki herkese hemen bildir"
+        label={translate('Acil görev: hedefteki herkese hemen bildir')}
       />
     </Stack>
   );

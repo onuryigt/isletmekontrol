@@ -9,20 +9,21 @@ import { ErrorAlert } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
 import { TaskPhotos } from '../staff/TaskPhotos';
+import { t, tx } from '../../i18n';
 
-const RATING_TEXT = ['', 'Yetersiz', 'Eksik', 'Yeterli', 'İyi', 'Çok iyi'];
+const RATING_TEXT = ['', tx('Yetersiz'), tx('Eksik'), tx('Yeterli'), tx('İyi'), tx('Çok iyi')];
 
 /** Tıklanabilir yıldızlar. */
 export function RatingInput({ value, onChange }: { value: number; onChange(v: number): void }) {
   return (
-    <Stack direction="row" alignItems="center" role="radiogroup" aria-label="Puan">
+    <Stack direction="row" alignItems="center" role="radiogroup" aria-label={t('Puan')}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <IconButton key={n} role="radio" aria-checked={value === n} aria-label={`${n} puan`} onClick={() => onChange(n)} sx={{ color: 'warning.main' }}>
+        <IconButton key={n} role="radio" aria-checked={value === n} aria-label={t('{n} puan', { n })} onClick={() => onChange(n)} sx={{ color: 'warning.main' }}>
           {n <= value ? <StarIcon fontSize="large" /> : <StarBorderIcon fontSize="large" />}
         </IconButton>
       ))}
       <Typography sx={{ ml: 1 }} color="text.secondary">
-        {value ? `${value} / 5 · ${RATING_TEXT[value]}` : 'Puan seçin'}
+        {value ? `${value} / 5 · ${t(RATING_TEXT[value])}` : t('Puan seçin')}
       </Typography>
     </Stack>
   );
@@ -45,25 +46,25 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{task.review ? 'Değerlendirmeyi düzenle' : 'Görevi değerlendir'}</DialogTitle>
+        <DialogTitle>{task.review ? t('Değerlendirmeyi düzenle') : t('Görevi değerlendir')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? clear.error} />
           <Typography fontWeight={700}>{task.title}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {task.completedByName ?? 'Bir kişi'} tamamladı{task.completedAt && ` · ${fmtDateTime(task.completedAt)}`} · {task.branchName}
-            {task.onTime === false && ' · son zamanından sonra'}
+            {t('{kisi} tamamladı', { kisi: task.completedByName ?? t('Bir kişi') })}{task.completedAt && ` · ${fmtDateTime(task.completedAt)}`} · {task.branchName}
+            {task.onTime === false && t(' · son zamanından sonra')}
           </Typography>
           {task.completionNote && (
             <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>
               <Typography component="span" variant="body2" color="text.secondary">
-                Açıklama:{' '}
+                {t('Açıklama:')}{' '}
               </Typography>
               {task.completionNote}
             </Typography>
           )}
           {task.checklist.length > 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Kontrol listesi: {task.checklist.filter((i) => i.done).length} / {task.checklist.length} madde işaretli
+              {t('Kontrol listesi: {isaretli} / {toplam} madde işaretli', { isaretli: task.checklist.filter((i) => i.done).length, toplam: task.checklist.length })}
             </Typography>
           )}
           {notes.map((i) => (
@@ -74,7 +75,7 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
           {task.photos.length > 0 && (
             <Box sx={{ mt: 1 }}>
               <Typography variant="body2" color="text.secondary">
-                Fotoğraflar ({task.photos.length})
+                {t('Fotoğraflar ({n})', { n: task.photos.length })}
               </Typography>
               <TaskPhotos task={{ ...task, photos: task.photos.map((p) => ({ ...p, itemId: null })) }} />
             </Box>
@@ -83,14 +84,14 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
             <RatingInput value={rating} onChange={setRating} />
           </Box>
           <TextField
-            label="Yorum"
+            label={t('Yorum')}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             multiline
             minRows={2}
             fullWidth
             sx={{ mt: 1 }}
-            helperText="Kişi puanı ve yorumu kendi görev ekranında görür, bildirim alır."
+            helperText={t('Kişi puanı ve yorumu kendi görev ekranında görür, bildirim alır.')}
             slotProps={{ htmlInput: { maxLength: 1000 } }}
           />
         </DialogContent>
@@ -102,12 +103,12 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
               onClick={() => (confirmClear ? clear.mutate(undefined, { onSuccess: onClose }) : setConfirmClear(true))}
               sx={{ mr: 'auto' }}
             >
-              {confirmClear ? 'Geri almayı onayla' : 'Değerlendirmeyi geri al'}
+              {confirmClear ? t('Geri almayı onayla') : t('Değerlendirmeyi geri al')}
             </Button>
           )}
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || rating < 1}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>
