@@ -7,12 +7,13 @@ import { Alert, Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Ty
 import type { MyBonusPeriod, MyBonusPlan } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { targetText, fmtMetric, fmtNum, fmtTl, tierRange, tierReward } from '../../lib/bonus';
-import { useMyBonus } from '../../lib/queries';
 import { historySummary, paceLines } from './myBonusInsights';
+import { useLiveBonus } from './MyTargetCard';
 import { StaffShell } from './StaffShell';
 
 export function MyBonusPage() {
-  const my = useMyBonus();
+  // u-personel: ekran açıkken dakikada bir yenilenir (canlı ilerleme).
+  const my = useLiveBonus();
   return (
     <StaffShell title="Primim">
       <ErrorAlert error={my.error} />
