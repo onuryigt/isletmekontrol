@@ -81,6 +81,7 @@ import {
 } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 import { can } from '../../lib/permissions';
+import { fold } from '../../lib/shellIndex';
 import { useBranches } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
@@ -135,7 +136,8 @@ export function AnswerChart({ data, display }: { data: ChartData; display?: stri
 function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
-  const series = useMemo(() => mine ? [] : chartSeries(m.table), [mine, m.table]);
+  const locale = currentLocale();
+  const series = useMemo(() => mine ? [] : chartSeries(m.table), [mine, m.table, locale]);
   const [column, setColumn] = useState('');
   const selected = series.find((s) => s.data.column === column) ?? series[0];
   const chart = selected?.data;
@@ -472,6 +474,9 @@ export function AssistantPanel(props: PanelProps) {
 
 function PanelSession({ onClose, compact = false }: PanelProps) {
   const overview = useAiOverview();
+  // Başka bir sekmede ödeme kaynağı değişmiş olabilir. Devam eden isteği paylaş.
+  const refreshOverview = overview.refetch;
+  useEffect(() => { void refreshOverview({ cancelRefetch: false }); }, [refreshOverview]);
   const { api, user, view: supportView } = useSession();
   const access = useAccess();
   const qc = useQueryClient();
@@ -593,14 +598,18 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const duplicateWithoutFile = needsFile && text.trim() === question?.content.trim();
   // Fiş numarası ve cari adı gibi hazır düğmesi olmayan metinleri de sunucu
   // ücretsiz eşleştirebilir. Serbest soru yetkisini yalnız sunucu değerlendirir.
-  const inputTool = repeatTool ?? (!attachment && !editing ? o.presets.find(p => p.question.trim() === text.trim())?.key : undefined);
+  const normalized = !attachment && fold(text);
+  const inputTool = repeatTool ?? (normalized ? o.presets.find(p => fold(p.question) === normalized)?.key : undefined);
   const cannotSubmit = duplicateWithoutFile || (!!attachment && !canDoc);
   const canReattach = answer?.intent === 'invoice_draft' ? canInvoice : canDoc;
 
   const ownBilling = o.ownKey ? translate('{saglayici} hesabınız ücretlendirilebilir. Paket kredisi kullanılmaz.', { saglayici: o.ownKey.label }) : null;
-  const usageHint = ownBilling ?? (o.me?.limit != null
-    ? translate('Kişisel kullanımınız {kullanilan} / {sinir} kredi.', { kullanilan: o.me.used, sinir: o.me.limit })
-    : translate('Serbest sorular ortak paketinizden kredi harcayabilir.'));
+  const usageHint = ownBilling ?? (o.me?.limit != null ? <>
+    <span>{translate('Kişisel kullanımınız {kullanilan} / {sinir} kredi.', { kullanilan: o.me.used, sinir: o.me.limit })}</span>{' '}
+    {o.me.used >= o.me.limit
+      ? translate('Kişisel sınırınız doldu. Hazır soruları ücretsiz kullanabilirsiniz.')
+      : translate('Serbest sorular ortak paketinizden kredi harcayabilir.')}
+  </> : translate('Serbest sorular ortak paketinizden kredi harcayabilir.'));
   const send = (body: { text: string; tool?: string }, fromInput = false) => {
     if (disabled || composingInvoice || (fromInput && cannotSubmit)) return;
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.

@@ -1,4 +1,5 @@
 const dict: Record<string, string> = {
+  "Kişisel sınırınız doldu. Hazır soruları ücretsiz kullanabilirsiniz.": "Vous avez atteint votre limite personnelle. Les questions prédéfinies restent gratuites.",
   "PDF veya fotoğraf hakkında sor": "Poser une question sur un PDF ou une photo",
   "Yalnızca sohbet yanıtı alırsınız. Fatura, stok veya cari kaydı oluşturulmaz.": "Vous recevrez uniquement une réponse dans le chat. Aucun enregistrement ne sera créé pour les factures, les stocks ou les comptes clients et fournisseurs.",
   "Kredi tutarını göster": "Afficher le coût en crédits",
