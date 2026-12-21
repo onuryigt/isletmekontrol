@@ -36,6 +36,7 @@ export const AUDIT_ACTIONS = {
   'demo.seeded': 'Demo verisi yüklendi',
   'account.updated': 'Hesap bilgileri değişti',
   'account.business_model_changed': 'İşletme türü değişti',
+  'account.languages_changed': 'Panel dilleri değişti',
   'account.exported': 'Hesap verileri dışa aktarıldı',
   'account.closure_requested': 'Hesap kapatma istendi',
   'account.closure_cancelled': 'Hesap kapatma geri alındı',

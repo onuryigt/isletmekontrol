@@ -103,6 +103,10 @@ model Account {
   /// göre çizilir. Müşteri SINGLE ile MULTI_BRANCH arasında geçer; FRANCHISE'ı
   /// yalnız platform yöneticisi açar ve kapatır.
   businessModel        AccountBusinessModel @default(SINGLE) @map("business_model")
+  /// Panel dili (son tur, s-dil): kişi kendi dilini seçmediyse panel bu dilde açılır.
+  defaultLanguage      String             @default("tr") @map("default_language")
+  /// Kişilerin üst çubuktan seçebileceği diller. Varsayılan dil her zaman içindedir.
+  languages            String[]           @default(["tr", "en", "de", "fr", "es", "ru", "ar"])
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
@@ -576,6 +580,8 @@ model Membership {
   /// "Mesai aktif": kapalıysa kişiye vardiya yazılamaz ve puantajda beklenen
   /// kişiler arasında sayılmaz (ör. yalnızca paneli kullanan sahip, muhasebeci).
   shiftEnabled Boolean          @default(true) @map("shift_enabled")
+  /// Kişinin seçtiği panel dili; boşsa hesabın varsayılan dili.
+  language     String?
   /// İşten çıkış (39. aşama). Doluysa kişi "ayrılanlar" listesindedir; üyelik
   /// DISABLED olur (giriş kapanır), geçmiş kayıtları ve raporlardaki yeri kalır.
   leftOn       DateTime?        @map("left_on") @db.Date
