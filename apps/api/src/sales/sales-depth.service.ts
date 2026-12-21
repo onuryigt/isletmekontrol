@@ -1359,17 +1359,17 @@ export class SalesDepthService {
         SELECT SUM(${RECEIPT_AMOUNT})::float8 AS receipts,
           SUM((SELECT SUM(${signed(sql`p.amount`)}) FROM sale_payments p WHERE p.account_id=s.account_id AND p.sale_id=s.id))::float8 AS payments
         ${FROM} WHERE ${and([this.ids(ctx.scope),this.days(range),DONE,...this.saleFilters(ctx.q)])}`);
-      // u-rapor-satis (43): yöntem başına POS sağlayıcısı kesintisi ve net tahsilat.
-      const feed = withFees([...byDim.entries()].map(([d, m]) => ({ _raw: d, label: METHODS.includes(d as (typeof METHODS)[number]) ? methodText(d) : d, amount: Math.round([...m.values()].reduce((a, v) => a + v, 0)) }))
-        .sort((a, b) => b.amount - a.amount), (await loadThresholds(ctx.tx, ctx.accountId)).paymentFees);
-      sections.push({ title: 'Kesinti sonrası net tahsilat', columns: [c('label', 'Ödeme'), c('amount', 'Tutar', 'money'), c('feeRate', 'Kesinti oranı', 'percent'), c('fee', 'Tahmini kesinti', 'money'), c('netCollected', 'Net tahsilat', 'money')],
-        rows: [...feed.rows, { label: 'Toplam', amount: feed.rows.reduce((a, r) => a + r.amount, 0), fee: feed.fee, netCollected: feed.net }] });
       sections.push({ title: 'Fişle karşılaştırma', columns: [c('name','Kalem'), c('value','Tutar','money')], rows: [
         {name:'Gösterilen ödemeler', value:num(totals.total)},
         {name:'Diğer ödemeler', value:num(f.payments)-num(totals.total)},
         {name:'Fiş − ödeme', value:num(f.receipts)-num(f.payments)},
         {name:'Dönemin fiş toplamı', value:num(f.receipts)},
       ] });
+      // u-rapor-satis (43): yöntem başına POS sağlayıcısı kesintisi ve net tahsilat.
+      const feed = withFees([...byDim.entries()].map(([d, m]) => ({ _raw: d, label: METHODS.includes(d as (typeof METHODS)[number]) ? methodText(d) : d, amount: Math.round([...m.values()].reduce((a, v) => a + v, 0)) }))
+        .sort((a, b) => b.amount - a.amount), (await loadThresholds(ctx.tx, ctx.accountId)).paymentFees);
+      sections.push({ title: 'Kesinti sonrası net tahsilat', columns: [c('label', 'Ödeme'), c('amount', 'Tutar', 'money'), c('feeRate', 'Kesinti oranı', 'percent'), c('fee', 'Tahmini kesinti', 'money'), c('netCollected', 'Net tahsilat', 'money')],
+        rows: [...feed.rows, { label: 'Toplam', amount: feed.rows.reduce((a, r) => a + r.amount, 0), fee: feed.fee, netCollected: feed.net }] });
     }
     // s-rapor: önceki haftanın aynı günüyle kıyas (saat ve gün kırılımında, ödeme dışı).
     if ((bucket === 'hour' || bucket === 'day') && dim !== 'payment' && !weekly) sections.push(await this.weekAgo(ctx, range, bucket, itemLevel));

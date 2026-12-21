@@ -589,11 +589,11 @@ export function SalesReportPage() {
   const report = useSalesReport(slug, qs, !!entry && !emptyDays);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, branchId: params.get('branchId') ?? undefined });
   const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f));
-  const options = useSalesReportOptions(optionQs, needsOptions);
+  const [thresholdsOpen, setThresholdsOpen] = useState(false);
+  const options = useSalesReportOptions(optionQs, needsOptions || thresholdsOpen);
   const [saleId, setSaleId] = useState<string | null>(null);
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
-  const [thresholdsOpen, setThresholdsOpen] = useState(false);
   const access = useAccess();
 
   const set: Setter = (patch) => {
