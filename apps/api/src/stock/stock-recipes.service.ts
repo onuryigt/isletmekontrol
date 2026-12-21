@@ -26,6 +26,7 @@ import { COST_READERS, StockCostsService } from './stock-costs.service';
 import { ExportFile, exportFile } from './stock-products.service';
 import { createsCycle, lastSalePrices, loadRecipeData, RECIPE_INCLUDE, saleProducts } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -345,9 +346,10 @@ export class StockRecipesService {
     const ids = [...new Set(lines.map((l) => l.productId))];
     const cards = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } }) : [];
     const cardOf = new Map(cards.map((c) => [c.id, c]));
-    return lines.map((l, i) => {
+    const prepared = [];
+    for (const [i, l] of lines.entries()) {
       const p = cardOf.get(l.productId);
-      if (!p || p.businessId !== businessId) throw new BadRequestException(label === 'Reçete' ? tmsg('Reçete {sira}. satır: ürün bulunamadı.', { sira: i + 1 }) : tmsg('{label} {sira}. satır: ürün bulunamadı.', { label, sira: i + 1 }));
+      if (!p || p.businessId !== businessId) throw new BadRequestException(label === 'Reçete' ? tmsg('Reçete {sira}. satır: ürün bulunamadı.', { sira: i + 1 }) : t(await requestLanguage(), '{label} {sira}. satır: ürün bulunamadı.', { label, sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; reçeteye eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base;
@@ -358,8 +360,9 @@ export class StockRecipesService {
         throw e;
       }
       if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
-      return { productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: base };
-    });
+      prepared.push({ productId: p.id, quantity: dec(l.quantity), unitId: l.unitId, baseQuantity: base });
+    }
+    return prepared;
   }
 
   /** Reçetenin içeriğini (satırlar, gruplar, opsiyonlar) baştan yazar. */

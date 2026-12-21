@@ -13,6 +13,7 @@ import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, 
 import { StockLedger } from './stock-ledger';
 import { StockRequestsService } from './stock-requests.service';
 import { ExportFile, exportFile } from './stock-products.service';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -297,12 +298,12 @@ export class StockBranchLevelsService {
   async criticalTransfer(access: Access, dto: CriticalTransferDto) {
     requireAny(access, ['STOCK_REQUEST', 'STOCK_TRANSFER']);
     const opts = await this.db.run(access, (tx) => this.transferOptions(tx, access, dto));
-    if (!opts.critical) throw new BadRequestException(tmsg('{ad} {ad2} şubesinde kritik seviyede değil.', { ad: opts.product.name, ad2: opts.branch.name }));
+    if (!opts.critical) throw new BadRequestException(t(await requestLanguage(), '{ad} {ad2} şubesinde kritik seviyede değil.', { ad: opts.product.name, ad2: opts.branch.name }));
     if (!opts.warehouses.some((w) => w.id === dto.warehouseId)) throw new BadRequestException('Talep eden depo bu şubede bulunamadı.');
     const src = opts.sources.find((s) => s.warehouseId === dto.supplyWarehouseId);
     if (!src) throw new BadRequestException('Seçilen depoda verilebilecek fazla yok.');
     if (dto.quantity > src.available + 1e-9) {
-      throw new BadRequestException(tmsg('{branchName} / {warehouseName} en çok {miktar} {abbreviation} verebilir (kendi kritik seviyesinin üstündeki fazla).', { branchName: src.branchName, warehouseName: src.warehouseName, miktar: src.available.toLocaleString('tr-TR', { maximumFractionDigits: 4 }), abbreviation: opts.product.unit.abbreviation }));
+      throw new BadRequestException(t(await requestLanguage(), '{branchName} / {warehouseName} en çok {miktar} {abbreviation} verebilir (kendi kritik seviyesinin üstündeki fazla).', { branchName: src.branchName, warehouseName: src.warehouseName, miktar: src.available.toLocaleString('tr-TR', { maximumFractionDigits: 4 }), abbreviation: opts.product.unit.abbreviation }));
     }
     const note = [`Şube stok matrisinden kritik seviye talebi (${opts.branch.name}: ${opts.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${opts.product.unit.abbreviation}, kritik ${opts.criticalLevel ?? '—'})`, dto.note?.trim()].filter(Boolean).join(' · ').slice(0, 500);
     return this.requests.create(access, { warehouseId: dto.warehouseId, supplyWarehouseId: dto.supplyWarehouseId, note, lines: [{ productId: opts.product.id, quantity: dto.quantity, unitId: opts.product.unit.id }] });
