@@ -38,6 +38,41 @@ const icons: Record<string, typeof ApiOutlined> = {
   GETIR: RestaurantOutlined, YEMEKSEPETI: RestaurantOutlined, TRENDYOL: RestaurantOutlined, MIGROS: RestaurantOutlined,
   GOPOS: CloudSyncOutlined, GOPOS_CUSTOMERS: CloudSyncOutlined, LOCAL_AGENT: CloudSyncOutlined, KARDO: CloudSyncOutlined,
 };
+/**
+ * Kategori çipleri: sekmedeki bütün kategoriler görünür (aramayla eşleşmeyen
+ * kategori 0 sayısıyla kalır, böylece çipler aramada yer değiştirmez).
+ */
+export function categoryChips(visible: Pick<Entry, 'category'>[], searched: Pick<Entry, 'category'>[]) {
+  const counts = new Map<string, number>();
+  for (const item of visible) counts.set(item.category, 0);
+  for (const item of searched) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  return Array.from(counts, ([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+}
+
+function CategoryChips({ chips, total, value, onChange }: {
+  chips: { name: string; count: number }[]; total: number; value: string; onChange(v: string): void;
+}) {
+  if (!chips.length) return null;
+  const all = [{ name: '', label: 'Tümü', count: total }, ...chips.map(c => ({ ...c, label: c.name }))];
+  return <Box role="group" aria-label="Kategoriler" sx={{
+    display: 'flex', gap: 1, mt: 1.5, pb: 0.5,
+    // Dar ekranda tek satır, yatay kaydırılır; genişte satıra sığmazsa alta iner.
+    flexWrap: { xs: 'nowrap', sm: 'wrap' }, overflowX: { xs: 'auto', sm: 'visible' },
+    scrollbarWidth: 'thin', WebkitOverflowScrolling: 'touch',
+  }}>
+    {all.map(c => {
+      const selected = value === c.name;
+      return <Chip key={c.name || '_all'} clickable
+        label={c.label + ' (' + c.count + ')'}
+        aria-pressed={selected}
+        aria-label={c.label + ', ' + c.count + ' ürün'}
+        color={selected ? 'primary' : 'default'} variant={selected ? 'filled' : 'outlined'}
+        onClick={() => onChange(selected && c.name ? '' : c.name)}
+        sx={{ flexShrink: 0 }} />;
+    })}
+  </Box>;
+}
+
 const tabs = { all: 'Tümü', module: 'Modüller', integration: 'Entegrasyonlar', installed: 'Kurulanlar', updates: 'Güncellemeler' };
 
 export default function MarketPage() {
@@ -88,9 +123,10 @@ function Market() {
     if (tab === 'installed') return item.kind === 'integration' && installed.has(item.key);
     return tab === 'all' || tab === item.kind;
   });
-  const categories = Array.from(new Set(visible.map(item => item.category)));
-  const matches = visible.filter(item => (!category || item.category === category) &&
+  const searched = visible.filter(item =>
     searchKey([item.label, item.key, item.description, item.category, ...item.prerequisites].join(' ')).includes(searchKey(term.trim())));
+  const chips = categoryChips(visible, searched);
+  const matches = searched.filter(item => !category || item.category === category);
   const detail = items.find(item => item.key === opened);
   const writable = !view && (access?.account.status === 'ACTIVE' || access?.account.status === 'TRIAL');
   const loading = !!id && (policy.isFetching || installs.isFetching);
@@ -166,12 +202,8 @@ function Market() {
         <TextField size="small" label="Markette ara" placeholder="Modül veya entegrasyon adı" type="search" value={term}
           sx={{ flex: 1 }} onChange={e => setTerm(e.target.value)}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />
-        <TextField select label="Kategori" value={category} onChange={e => setCategory(e.target.value)}
-          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} size="small" sx={{ width: { xs: '100%', sm: 220 } }}>
-          <option value="">Tüm kategoriler</option>
-          {categories.map(value => <option key={value} value={value}>{value}</option>)}
-        </TextField>
       </Stack>
+      <CategoryChips chips={chips} total={searched.length} value={category} onChange={setCategory} />
     </Box>
     {!matches.length && <EmptyState title={tab === 'updates' && !updates.length ? 'Listelenecek güncelleme yok.' :
       tab === 'installed' && !installed.size ? 'Bu şubede kayıtlı kurulum yok.' : 'Aramanızla eşleşen ürün yok.'}
