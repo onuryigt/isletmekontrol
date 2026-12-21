@@ -6,6 +6,7 @@ import type { ApiKeyList, ApiRequestPage, ApiUsage, ApiWritePage, DataApiKey, My
 import { dayEdge, durationText, eventCountsText, query } from '../../lib/apiAccess';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { dailyCapReached, parseDailyLimit } from './ApiAccessPage';
 import { navFor } from './PanelLayout';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -293,5 +294,53 @@ describe('s-ai: anahtar başına kullanım', () => {
     expect(within(rows[2]!).getByText('hiç')).toBeInTheDocument();
     await userEvent.click(within(rows[2]!).getByRole('button', { name: 'Eski entegrasyon' }));
     await waitFor(() => expect(api.find('GET', '/api-access/usage').some((c) => c.query.get('keyId') === 'k2')).toBe(true));
+  });
+});
+
+describe('anahtar başına günlük istek tavanı', () => {
+  it('tavan girdisini doğrular ve dolmuşluğu kabul edilen istekle sayar', () => {
+    expect(parseDailyLimit('')).toBeNull();
+    expect(parseDailyLimit('5.000')).toBe(5000);
+    expect(parseDailyLimit('0')).toBe('invalid');
+    expect(parseDailyLimit('abc')).toBe('invalid');
+    expect(parseDailyLimit('10000001')).toBe('invalid');
+    expect(dailyCapReached({ dailyLimit: 10, today: { requests: 12, rejected: 2 } })).toBe(true);
+    expect(dailyCapReached({ dailyLimit: 10, today: { requests: 12, rejected: 3 } })).toBe(false);
+    expect(dailyCapReached({ dailyLimit: null, today: { requests: 99, rejected: 0 } })).toBe(false);
+  });
+
+  it('oluştururken tavan gönderilir; listede kullanım/tavan ve doluysa uyarı; düzenlemede kaldırılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/ayarlar/api', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(apiAccess()),
+        'GET /api-access/keys': list([key({ dailyLimit: 11, today: { requests: 12, rejected: 1 } })]),
+        'POST /api-access/keys': reply(201, { id: 'k9', name: 'X', prefix: 'ika_n', scope: 'READ', expiresAt: null, createdAt: '2026-12-13T10:00:00Z', key: 'ika_n_gizli' }),
+        'PATCH /api-access/keys/k1': { ok: true },
+      },
+    });
+    expect(await screen.findByText(/12 \/ 11/)).toBeInTheDocument();
+    expect(screen.getByText('Günlük tavan doldu; gece yarısı açılır')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '+ Anahtar oluştur' }));
+    let dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Ad'), 'Rapor aracı');
+    await user.type(dialog.getByLabelText('Günlük istek tavanı (isteğe bağlı)'), '0');
+    expect(dialog.getByRole('button', { name: 'Oluştur' })).toBeDisabled();
+    await user.clear(dialog.getByLabelText('Günlük istek tavanı (isteğe bağlı)'));
+    await user.type(dialog.getByLabelText('Günlük istek tavanı (isteğe bağlı)'), '5000');
+    await user.click(dialog.getByRole('button', { name: 'Oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/api-access/keys')).toHaveLength(1));
+    expect(api.find('POST', '/api-access/keys')[0].body).toMatchObject({ name: 'Rapor aracı', dailyLimit: 5000 });
+    await user.click(await screen.findByRole('button', { name: 'Kopyaladım, kapat' }));
+
+    await user.click(screen.getByRole('button', { name: 'Düzenle' }));
+    dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Günlük istek tavanı (isteğe bağlı)')).toHaveValue('11');
+    await user.clear(dialog.getByLabelText('Günlük istek tavanı (isteğe bağlı)'));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/api-access/keys/k1')).toHaveLength(1));
+    expect(api.find('PATCH', '/api-access/keys/k1')[0].body).toEqual({ name: 'Muhasebe aktarımı', note: null, dailyLimit: null });
   });
 });

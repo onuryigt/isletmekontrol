@@ -4,7 +4,8 @@ import { useSearchParams } from 'react-router-dom';
 import { ErrorAlert, Loading } from '../../../../components/common';
 import { saveBlob } from '../../../../lib/download';
 import { usePosFloorPlan } from '../../../../lib/posPanel';
-import { useSession } from '../../../../lib/session';
+import { can } from '../../../../lib/permissions';
+import { useAccess, useSession } from '../../../../lib/session';
 import { KitchenPanel, useRead, useSave, type BranchProps } from '../KitchenPanel';
 import { ComplaintSettingsPanel, ComplaintTemplatesPanel, fillTemplate, type Templates } from './ComplaintSetup';
 import { Link as RouterLink } from 'react-router-dom';
@@ -141,6 +142,9 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
   const staff = useRead<{ membershipId: string; name: string }[]>('complaints/' + branchId + '/staff');
   const templates = useRead<Templates>('complaints/' + branchId + '/templates');
   const { api } = useSession();
+  // Eğitim ihtiyacı yalnız personel yönetimi yetkisi olana açılır (sunucu da aynı yetkiyi ister).
+  const { data: access } = useAccess();
+  const canOpenNeed = can(access, 'PERSONNEL_MANAGE');
   const save = useSave();
   const file = useRef<HTMLInputElement | null>(null);
   const [templateId, setTemplateId] = useState('');
@@ -186,7 +190,7 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
           <Button onClick={close}>Kapat</Button>
         </Stack>
         <Typography>{d.summary}</Typography>
-        <Box><Button component={RouterLink} to={needFromSourcePath('COMPLAINT', d.id, `Şikâyet #${d.number}: ${d.summary.slice(0, 80)}`)} size="small" variant="outlined">Eğitim ihtiyacı aç</Button></Box>
+        {canOpenNeed && <Box><Button component={RouterLink} to={needFromSourcePath('COMPLAINT', d.id, `Şikâyet #${d.number}: ${d.summary.slice(0, 80)}`)} size="small" variant="outlined">Eğitim ihtiyacı aç</Button></Box>}
         <Typography variant="body2" color="text.secondary">
           {sources[d.source]}{d.table ? ' · Masa ' + d.table : ''}{d.stars ? ` · ${d.stars}/5` : ''} · {statuses[d.status]} · {when(d.createdAt)}
           {d.satisfied != null && (d.satisfied ? ' · Müşteri memnun' : ' · Müşteri memnun değil')}

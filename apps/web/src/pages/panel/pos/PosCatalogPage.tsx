@@ -5,7 +5,7 @@
  * kategori içinde ürünleri sürükleyerek sıralama.
  * POS-1b: alt kategori ve "satış ekranında göster", satış birimi (kg), görsel,
  * ek barkod, diğer diller, ileri tarihli fiyat, fiyat geçmişi; toplu fiyat,
- * Excel ile fiyat ve satış ekranı görünümü (`?gorunum=toplu|onizleme`).
+ * Excel ile fiyat, satış ekranı görünümü ve şube fiyat tablosu (`?gorunum=toplu|onizleme|subeler`).
  */
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -107,6 +107,7 @@ import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { SetupWizard } from './SetupWizard';
 import { PosPreviewTab } from './PosPreviewTab';
+import { BranchPriceMatrix } from './BranchMatrix';
 import { draggingSx, useSortable } from './Sortable';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
@@ -114,11 +115,12 @@ import { imageSrc } from '../../pos/CatalogPane';
 
 const NO_CATEGORY = '__none__';
 
-type View = 'urunler' | 'toplu' | 'onizleme';
+type View = 'urunler' | 'toplu' | 'onizleme' | 'subeler';
 const VIEWS: { value: View; label: string; edit?: boolean }[] = [
   { value: 'urunler', label: 'Ürünler' },
   { value: 'toplu', label: 'Toplu fiyat', edit: true },
   { value: 'onizleme', label: 'Satış ekranı görünümü' },
+  { value: 'subeler', label: 'Şube fiyatları' },
 ];
 
 const KATEGORISIZ = 'kategorisiz';
@@ -308,6 +310,11 @@ export function PosCatalogPage() {
                       if (c) setEditCategory(c);
                     }}
                   />
+                </Box>
+              )}
+              {view === 'subeler' && businessId && (
+                <Box role="tabpanel" id="pos-cat-panel-subeler" aria-labelledby="pos-cat-tab-subeler">
+                  <BranchPriceMatrix businessId={businessId} />
                 </Box>
               )}
               {view === 'urunler' && (
@@ -826,6 +833,10 @@ function CategoryDialog({
   const [showOnQr, setShowOnQr] = useState(category?.showOnQr ?? true);
   const [showOnKiosk, setShowOnKiosk] = useState(category?.showOnKiosk ?? true);
   const [courseNo, setCourseNo] = useState<number | null>(category?.courseNo ?? null);
+  // M10: QR ve kioskta görünme saatleri.
+  const [visibleFrom, setVisibleFrom] = useState(category?.visibleFrom ?? '');
+  const [visibleTo, setVisibleTo] = useState(category?.visibleTo ?? '');
+  const windowError = categoryWindowError(visibleFrom, visibleTo);
   // ---- D1b ----
   const [kind, setKind] = useState<CategoryKind>(kindOf(category ?? undefined));
   const pendingImage = useRef<Blob | null>(null);
@@ -851,10 +862,15 @@ function CategoryDialog({
   }, POS_MENU_INVALIDATE);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (windowError) return;
     const body: Record<string, unknown> = { ...settings.changes, name: name.trim(), color, productCategoryId: productCategoryId || null, parentId: parentId || null, showOnPos };
     if (showOnQr !== (category?.showOnQr ?? true)) body.showOnQr = showOnQr;
     if (showOnKiosk !== (category?.showOnKiosk ?? true)) body.showOnKiosk = showOnKiosk;
     if (courseNo !== (category?.courseNo ?? null)) body.courseNo = courseNo;
+    if ((visibleFrom || null) !== (category?.visibleFrom ?? null) || (visibleTo || null) !== (category?.visibleTo ?? null)) {
+      body.visibleFrom = visibleFrom || null;
+      body.visibleTo = visibleTo || null;
+    }
     const names = i18nPayload(i18n, category?.nameI18n ?? {});
     if (names) body.nameI18n = names;
     if (kind !== kindOf(category ?? undefined)) body.kind = kind;
@@ -900,6 +916,15 @@ function CategoryDialog({
               <FormControlLabel control={<Switch checked={showOnKiosk} onChange={(e) => setShowOnKiosk(e.target.checked)} slotProps={{ input: { 'aria-describedby': 'pos-cat-qr-hint' } }} />} label="Kioskta göster" />
               <Typography id="pos-cat-qr-hint" variant="body2" color="text.secondary" sx={{ pl: 6.5, mt: -0.5 }}>
                 Kapalıysa kategori ve ürünleri müşterinin QR menüsünde ya da kioskta görünmez; kasada satılmaya devam eder.
+              </Typography>
+            </Box>
+            <Box>
+              <Stack direction="row" spacing={1.5}>
+                <TextField type="time" size="small" label="QR/kiosk görünme başlangıcı" value={visibleFrom} onChange={(e) => setVisibleFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300, 'aria-describedby': 'pos-cat-window-hint' } }} sx={{ flex: 1 }} error={!!windowError} />
+                <TextField type="time" size="small" label="Bitişi" value={visibleTo} onChange={(e) => setVisibleTo(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300, 'aria-describedby': 'pos-cat-window-hint' } }} sx={{ flex: 1 }} error={!!windowError} />
+              </Stack>
+              <Typography id="pos-cat-window-hint" variant="body2" color={windowError ? 'error' : 'text.secondary'} sx={{ mt: 0.5 }}>
+                {windowError ?? 'Ör. kahvaltı 07:00–11:00. Bu saatler dışında QR menüde ve kioskta ürünler "şu saatlerde" notuyla görünür ama sipariş edilemez; alt kategoriler de uyar. Gece yarısını aşan aralık (22:00–02:00) olur. Boş: her saat.'}
               </Typography>
             </Box>
             <CourseField value={courseNo} onChange={setCourseNo} inherited={parentCourse.value} inheritedFrom={parentCourse.from} noun="kategorinin ürünleri" />
@@ -2104,4 +2129,12 @@ function ImportDialog({ menu, businessId, onClose }: { menu: MenuAdmin; business
       </DialogActions>
     </Dialog>
   );
+}
+
+/** M10: görünme saatleri ikisi birlikte girilir ve aynı olamaz. */
+export function categoryWindowError(from: string, to: string): string | null {
+  if (!from && !to) return null;
+  if (!from || !to) return 'Başlangıç ve bitiş saatini birlikte girin ya da ikisini de boşaltın.';
+  if (from === to) return 'Başlangıç ve bitiş aynı olamaz.';
+  return null;
 }

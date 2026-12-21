@@ -168,10 +168,10 @@ export function mapPriceHeaders(headers: Cell[]): Partial<Record<PriceColumn, nu
   return out;
 }
 
-/** Eşlemenin eksiği: ürünü bulacak bir sütun ve fiyat ya da KDV sütunu gerekir. */
-export function mappingProblem(m: Partial<Record<PriceColumn, number>>): string | null {
+/** Eşlemenin eksiği: ürünü bulacak bir sütun ve fiyat, KDV ya da şube sütunu gerekir. */
+export function mappingProblem(m: Partial<Record<PriceColumn, number>>, branchColumns = 0): string | null {
   if (m.id === undefined && m.code === undefined && m.barcode === undefined && m.name === undefined) return 'Dosyada ürünü bulacak bir sütun yok: Kimlik, Kod, Barkod ya da Ürün başlıklarından biri olmalı.';
-  if (m.price === undefined && m.tax === undefined) return 'Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.';
+  if (m.price === undefined && m.tax === undefined && !branchColumns) return 'Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.';
   return null;
 }
 
@@ -183,6 +183,8 @@ export interface PriceImportRow {
   name?: string | null;
   price?: string | number | null;
   taxPercent?: string | number | null;
+  /** M6: şube sütunları (dışa aktarılan katalog dosyası). */
+  branches?: { branchId: string; price?: string | number | null; available?: string }[];
 }
 
 const cellText = (c: Cell | undefined) => (c === null || c === undefined ? null : String(c).trim() || null);

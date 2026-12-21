@@ -23,6 +23,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import type { NotificationCategoryPref, NotificationPreferences, QuietHours } from '../api/types';
+import { fmtDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
 import { describeRange, QuietRangeFields, TimeZoneField } from './QuietHours';
@@ -54,6 +55,11 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
     },
   });
 
+  const unmute = useMutation({
+    mutationFn: (kind: string) => api.post<NotificationPreferences>('/notifications/unmute-kind', { kind }),
+    onSuccess: (data) => qc.setQueryData(['notification-prefs', accountId], data),
+  });
+
   const set = (code: Choice['code'], field: Field, value: boolean) =>
     setChoices((cs) => cs?.map((c) => (c.code === code ? { ...c, [field]: value } : c)) ?? cs);
 
@@ -68,7 +74,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('Bildirim ayarları')}</DialogTitle>
       <DialogContent>
-        <ErrorAlert error={prefs.error ?? save.error} />
+        <ErrorAlert error={prefs.error ?? save.error ?? unmute.error} />
         {!data || !choices || !quiet ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
             <CircularProgress size={24} aria-label={t('Yükleniyor')} />
@@ -128,6 +134,34 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                 })}
               </TableBody>
             </Table>
+            {!!data.mutedKinds?.length && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Typography variant="subtitle2" component="h3" gutterBottom>
+                  {t('Sessize alınan bildirim türleri')}
+                </Typography>
+                <Stack component="ul" spacing={1} aria-label={t('Sessize alınan bildirim türleri')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  {data.mutedKinds.map((m) => {
+                    const name = m.sample ?? m.kind;
+                    return (
+                      <Stack component="li" key={m.kind} direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+                        <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
+                          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                            {name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {m.until ? t('{date} tarihine kadar sessiz', { date: fmtDateTime(m.until) }) : t('Süresiz sessiz')}
+                          </Typography>
+                        </Box>
+                        <Button size="small" disabled={unmute.isPending} onClick={() => unmute.mutate(m.kind)} aria-label={`${t('Sessizi kaldır')}: ${name}`}>
+                          {t('Sessizi kaldır')}
+                        </Button>
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </>
+            )}
             <Divider sx={{ my: 2 }} />
             <Stack spacing={1.5}>
               <FormControlLabel

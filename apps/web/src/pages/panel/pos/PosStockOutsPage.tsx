@@ -25,6 +25,7 @@ import {
   FormControlLabel,
   FormLabel,
   InputAdornment,
+  MenuItem,
   Radio,
   RadioGroup,
   Stack,
@@ -39,6 +40,7 @@ import {
 import { useId, useMemo, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { reopenBody, reopenText, type ReopenChoice } from '../../../lib/posMenuUstun';
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { stockOutWhen } from '../../../lib/posFloor';
@@ -59,6 +61,8 @@ export interface BranchStockOut {
   reason?: StockOutReason | null;
   setByName: string;
   createdAt: string;
+  /** M20: bu anda kendiliğinden satışa açılır. */
+  reopenAt?: string | null;
 }
 
 export interface StockOutBoard {
@@ -85,7 +89,7 @@ const NO_CATEGORY = 'Kategorisiz';
 const INVALIDATE = [POS_STOCK_OUTS_KEY, POS_STOCK_OUT_BOARD_KEY, POS_STOCK_OUT_SUMMARY_KEY];
 
 type Target = { kind: 'ITEM' | 'OPTION'; id: string; name: string; mark?: BranchStockOut; saleUnit?: string };
-type SetBody = { branchId: string; out: boolean; reason?: StockOutReason | null; remaining?: number | null } & ({ menuItemId: string } | { optionId: string });
+type SetBody = { branchId: string; out: boolean; reason?: StockOutReason | null; remaining?: number | null; reopenTime?: string | null; reopenTomorrow?: boolean } & ({ menuItemId: string } | { optionId: string });
 type Section = { title: string; rows: Target[] };
 
 /** "Kök / Üst / Alt" biçiminde tam kategori yolları (derin ağaçta bütün üstler). */
@@ -174,9 +178,10 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
   const optionOut = data.marks.filter((m) => m.kind === 'OPTION').length;
   const catalogEmpty = tab === 'ITEM' ? !data.items.length : !data.optionGroups.length;
 
-  const body = (t: Target, out: boolean, reason?: StockOutReason | null, remaining?: number | null): SetBody => ({
+  const body = (t: Target, out: boolean, reason?: StockOutReason | null, remaining?: number | null, reopen?: ReturnType<typeof reopenBody>): SetBody => ({
     branchId,
     out,
+    ...(out && reopen ? reopen : {}),
     ...(reason !== undefined ? { reason } : {}),
     ...(t.kind === 'ITEM' && out && remaining !== undefined ? { remaining } : {}),
     ...(t.kind === 'ITEM' ? { menuItemId: t.id } : { optionId: t.id }),
@@ -228,7 +233,8 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
         busy={set.isPending}
         error={set.error}
         onClose={closeDialogs}
-        onSave={(reason, remaining) => closing && set.mutate(body(closing, true, reason, remaining), { onSuccess: closeDialogs })}
+        zone={zone}
+        onSave={(reason, remaining, reopen) => closing && set.mutate(body(closing, true, reason, remaining, reopen), { onSuccess: closeDialogs })}
       />
       <ConfirmDialog
         open={!!opening}
@@ -264,6 +270,7 @@ function SectionList({ section, zone, busy, onClose, onOpen }: { section: Sectio
                   <Typography component="span" sx={{ fontSize: 12, color: ds.ink3 }}>
                     {t.mark.setByName} · {stockOutWhen(t.mark.createdAt, zone)}
                   </Typography>
+                  {t.mark.reopenAt && <Chip size="small" color="info" variant="outlined" label={`Kendiliğinden açılır: ${reopenText(t.mark.reopenAt, zone)}`} />}
                 </Stack>
               )}
             </Box>
@@ -300,7 +307,7 @@ export function parseRemaining(text: string, fractional: boolean): { value: numb
 }
 
 /** Kapatma, sebep ya da kalan adet penceresi. */
-function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target | null; busy: boolean; error: unknown; onClose(): void; onSave(reason: StockOutReason | null, remaining?: number | null): void }) {
+function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: Target | null; busy: boolean; error: unknown; zone: string; onClose(): void; onSave(reason: StockOutReason | null, remaining: number | null | undefined, reopen: ReturnType<typeof reopenBody>): void }) {
   const titleId = useId();
   const labelId = useId();
   const [picked, setPicked] = useState<{ for: string; value: StockOutReason | '' } | null>(null);
@@ -313,6 +320,11 @@ function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target
   const currentCount = target?.mark && !target.mark.soldOut && target.mark.remaining !== null ? String(target.mark.remaining).replace('.', ',') : '';
   const countText = count && count.for === target?.id ? count.value : currentCount;
   const parsed = parseRemaining(countText, target?.saleUnit === 'KG');
+  // M20: kendiliğinden açılış (şube saatiyle). Var olan zaman "bugün/yarın" olarak okunur.
+  const [reopen, setReopen] = useState<{ for: string; choice: ReopenChoice; time: string } | null>(null);
+  const existing = target?.mark?.reopenAt ? reopenText(target.mark.reopenAt, zone) : null;
+  const r = reopen && reopen.for === target?.id ? reopen : { for: target?.id ?? '', choice: (existing?.startsWith('bugün') ? 'today' : existing ? 'tomorrow' : 'none') as ReopenChoice, time: existing?.match(/\d\d:\d\d/)?.[0] ?? '06:00' };
+  const reopenError = r.choice !== 'none' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? 'Saati SS:DD biçiminde girin.' : null;
   return (
     <Dialog open={!!target} onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
       <DialogTitle id={titleId}>{editing ? 'Kapatma sebebi' : 'Satışa kapat'}</DialogTitle>
@@ -336,6 +348,34 @@ function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target
             sx={{ mb: 2 }}
           />
         )}
+        <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
+          <TextField
+            select
+            size="small"
+            label="Kendiliğinden satışa aç"
+            value={r.choice}
+            onChange={(e) => target && setReopen({ ...r, for: target.id, choice: e.target.value as ReopenChoice })}
+            sx={{ flex: 1 }}
+            helperText={r.choice === 'none' ? 'Elle açılana dek kapalı kalır.' : `Saat ${branchZoneLabel(zone)} saatidir; o anda bütün kasalarda satışa açılır.`}
+          >
+            <MenuItem value="none">Hayır, elle açarım</MenuItem>
+            <MenuItem value="today">Bugün</MenuItem>
+            <MenuItem value="tomorrow">Yarın</MenuItem>
+          </TextField>
+          {r.choice !== 'none' && (
+            <TextField
+              type="time"
+              size="small"
+              label="Saat"
+              value={r.time}
+              onChange={(e) => target && setReopen({ ...r, for: target.id, time: e.target.value })}
+              error={!!reopenError}
+              helperText={reopenError ?? ' '}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300 } }}
+              sx={{ width: 130 }}
+            />
+          )}
+        </Stack>
         <FormControl>
           <FormLabel id={labelId}>Sebep</FormLabel>
           <RadioGroup aria-labelledby={labelId} value={value} onChange={(e) => target && setPicked({ for: target.id, value: e.target.value as StockOutReason | '' })}>
@@ -347,7 +387,7 @@ function ReasonDialog({ target, busy, error, onClose, onSave }: { target: Target
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy || !!parsed.error} onClick={() => (isItem ? onSave(value || null, parsed.value) : onSave(value || null))}>
+        <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy || !!parsed.error || !!reopenError} onClick={() => onSave(value || null, isItem ? parsed.value : undefined, reopenBody(r.choice, r.time, !!existing))}>
           {editing ? 'Kaydet' : isItem && parsed.value !== null ? 'Sayaç koy' : 'Satışa kapat'}
         </Button>
       </DialogActions>
@@ -419,4 +459,10 @@ function SummaryView({ businessId }: { businessId: string }) {
       </Card>
     </Stack>
   );
+}
+
+/** Saat diliminin kısa adı ("İstanbul"); bilinmiyorsa "şube". */
+function branchZoneLabel(zone: string) {
+  const city = zone.split('/').pop()?.replace(/_/g, ' ');
+  return city === 'Istanbul' ? 'İstanbul' : city ? city : 'şube';
 }

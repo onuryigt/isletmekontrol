@@ -21,6 +21,8 @@ export class CreateSessionDto extends SessionBaseDto {
   @IsDateString() startsAt!: string;
   @IsDateString() endsAt!: string;
   @IsOptional() @IsArray() @ArrayMaxSize(INVITE_MAX) @IsUUID('all', { each: true }) membershipIds?: string[];
+  /** u-personel: ihtiyaç ekranındaki kısayol; oturum bu ihtiyaca bağlanır, ihtiyacın kişisi davet edilir. */
+  @IsOptional() @IsUUID() needId?: string;
 }
 
 export class UpdateSessionDto extends SessionBaseDto {

@@ -191,6 +191,66 @@ describe('bildirimler', () => {
     expect(channel.sent).toEqual([]);
   });
 
+  it('tür bazında sessize alma: sessizdeki tür oluşmaz, diğer türler gelir; hesap bildirimi sessize alınamaz', async () => {
+    const muted = await api(s1).post('/notifications/mute-kind').send({ kind: 'TASK_ASSIGNED', days: 7 }).expect(200);
+    expect(muted.body.mutedKinds).toEqual([expect.objectContaining({ kind: 'TASK_ASSIGNED', sample: expect.any(String) })]);
+    expect(Date.parse(muted.body.mutedKinds[0].until)).toBeGreaterThan(Date.now() + 6 * DAY);
+    const before = (await api(s1).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'TASK_ASSIGNED').length;
+    channel.sent.length = 0;
+    const task = await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Sessiz görev', assigneeId: s1.membershipId }).expect(201);
+    await flush();
+    const items = (await api(s1).get('/notifications').expect(200)).body.items;
+    expect(items.filter((n: any) => n.kind === 'TASK_ASSIGNED')).toHaveLength(before);
+    expect(channel.sent.filter((n: any) => n.kind === 'TASK_ASSIGNED')).toEqual([]);
+    expect(items.find((n: any) => n.kind === 'TASK_ASSIGNED')?.mutable).toBe(true);
+    // Görevi açan yönetici kendi bildirimini almaya devam eder.
+    await api(s1).post(`/tasks/${task.body.id}/complete`).send({ done: true }).expect(201);
+    expect(await kinds(mgr)).toContain('TASK_COMPLETED');
+    // Hesap bildirimi sessize alınamaz; geçersiz tür ve süre reddedilir.
+    await api(A).post('/notifications/mute-kind').send({ kind: 'INVITATION_ACCEPTED' }).expect(400);
+    await api(s1).post('/notifications/mute-kind').send({ kind: 'görev' }).expect(400);
+    await api(s1).post('/notifications/mute-kind').send({ kind: 'TASK_ASSIGNED', days: 3 }).expect(400);
+    const accountItem = (await api(A).get('/notifications').expect(200)).body.items.find((n: any) => n.kind === 'INVITATION_ACCEPTED');
+    expect(accountItem.mutable).toBe(false);
+    // Sessiz kaldırılınca yine gelir; ayarlarda listelenmez.
+    const un = await api(s1).post('/notifications/unmute-kind').send({ kind: 'TASK_ASSIGNED' }).expect(200);
+    expect(un.body.mutedKinds).toEqual([]);
+    await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Açık görev', assigneeId: s1.membershipId }).expect(201);
+    expect((await api(s1).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'TASK_ASSIGNED')).toHaveLength(before + 1);
+    // Başka kişinin tercihi etkilenmez.
+    expect((await api(s2).get('/notifications/preferences').expect(200)).body.mutedKinds).toEqual([]);
+  });
+
+  it('açamadığı sayfa için neden ve hesap sahibine erişim isteği; boş ya da tekrar istek gitmez', async () => {
+    const need = { permissions: ['ROLE_MANAGE'] };
+    const why = await api(s1).post('/notifications/access-explain').send(need).expect(200);
+    expect(why.body).toMatchObject({ roleName: 'Personel', canRequest: true });
+    expect(why.body.reasons[0]).toMatchObject({ code: 'PERMISSION' });
+    expect(why.body.reasons[0].text).toContain('Personel');
+    await api(s1).post('/notifications/access-explain').send({ permissions: ['YOK_BOYLE'] }).expect(400);
+    const owner = await api(A).post('/notifications/access-explain').send(need).expect(200);
+    expect(owner.body).toMatchObject({ canRequest: false, blockedBy: 'IS_OWNER' });
+    const ownerOnly = await api(s1).post('/notifications/access-explain').send({ permissions: [], ownerOnly: true }).expect(200);
+    expect(ownerOnly.body).toMatchObject({ canRequest: false, blockedBy: 'OWNER_ONLY' });
+
+    const body = { ...need, path: '/panel/roller', label: 'Roller', note: 'Yeni personel rolü açacağım' };
+    const sent = await api(s1).post('/notifications/access-request').send(body).expect(200);
+    expect(sent.body.sent).toBe(true);
+    const ownerItems = (await api(A).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'ACCESS_REQUEST');
+    expect(ownerItems).toHaveLength(1);
+    expect(ownerItems[0]).toMatchObject({ entityType: 'MEMBER', entityId: s1.membershipId, link: `/panel/kisiler/${s1.membershipId}`, mutable: false });
+    expect(ownerItems[0].title).toContain('Roller');
+    expect(ownerItems[0].body).toContain('Yeni personel rolü');
+    // Aynı sayfa için 24 saat içinde ikinci istek gitmez; başka hesap görmez.
+    expect((await api(s1).post('/notifications/access-request').send(body).expect(200)).body).toMatchObject({ sent: false, reason: 'RECENT' });
+    expect((await api(A).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'ACCESS_REQUEST')).toHaveLength(1);
+    expect(await kinds(B, B)).not.toContain('ACCESS_REQUEST');
+    // Eksiği olmayan (yönetici görev sayfası için) ve sahip istek gönderemez; geçersiz adres reddedilir.
+    await api(mgr).post('/notifications/access-request').send({ permissions: ['TASK_MANAGE'], path: '/panel/gorevler', label: 'Görevler' }).expect(400);
+    await api(A).post('/notifications/access-request').send({ ...body, path: '/panel/abonelik' }).expect(400);
+    await api(s1).post('/notifications/access-request').send({ ...body, path: 'https://kotu.example/panel' }).expect(400);
+  });
+
   describe('telefon kaydı (push)', () => {
     const tokenA = 'ExponentPushToken[telefonA000000000]';
     const tokenB = 'ExponentPushToken[telefonB000000000]';

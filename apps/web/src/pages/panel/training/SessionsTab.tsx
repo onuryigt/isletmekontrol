@@ -37,7 +37,8 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
-import { useAccess } from '../../../lib/session';
+import { saveBlob } from '../../../lib/download';
+import { useAccess, useSession } from '../../../lib/session';
 import { useTrainingCourses, useTrainingOptions } from '../../../lib/training';
 import {
   localInput,
@@ -201,8 +202,9 @@ function initialForm(s?: SessionDetail): FormState {
   };
 }
 
-function SessionFormDialog({ session, onClose, onCreated }: { session?: SessionDetail; onClose(): void; onCreated?(id: string): void }) {
-  const [f, setF] = useState<FormState>(() => initialForm(session));
+/** Oturum ekleme/düzenleme. `need` verilirse (ihtiyaç ekranındaki kısayol) konu ve şube ihtiyaçtan gelir; ihtiyaç oturuma bağlanır, kişisi davet edilir. */
+export function SessionFormDialog({ session, need, onClose, onCreated }: { session?: SessionDetail; need?: { id: string; subject: string; branchId: string | null; personName: string | null }; onClose(): void; onCreated?(id: string): void }) {
+  const [f, setF] = useState<FormState>(() => (need ? { ...initialForm(), title: need.subject.slice(0, 120), branchId: need.branchId ?? '' } : initialForm(session)));
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const set = (p: Partial<FormState>) => setF((x) => ({ ...x, ...p }));
   const options = useTrainingOptions();
@@ -221,7 +223,7 @@ function SessionFormDialog({ session, onClose, onCreated }: { session?: SessionD
       certificate: f.certificate,
       description: f.description.trim() || null,
     };
-    return session ? api.put(`/training-sessions/${session.id}`, body) : api.post('/training-sessions', { ...body, membershipIds: people.map((p) => p.id) });
+    return session ? api.put(`/training-sessions/${session.id}`, body) : api.post('/training-sessions', { ...body, membershipIds: people.map((p) => p.id), ...(need ? { needId: need.id } : {}) });
   });
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -238,6 +240,11 @@ function SessionFormDialog({ session, onClose, onCreated }: { session?: SessionD
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{session ? 'Oturumu düzenle' : 'Yeni oturum'}</DialogTitle>
       <DialogContent>
+        {need && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            "{need.subject}" ihtiyacı için. Kaydedince ihtiyaç bu oturuma bağlanır ve "Planlandı" olur{need.personName ? `; ${need.personName} davet edilir` : ''}.
+          </Alert>
+        )}
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField select label="Kurs (isteğe bağlı)" value={f.courseId} onChange={(e) => set({ courseId: e.target.value })} helperText="Kursa bağlı oturumda katılan kişi kursu da tamamlamış sayılır.">
             <MenuItem value="">Bağımsız oturum</MenuItem>
@@ -495,6 +502,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
             </Button>
           </>
         )}
+        <SessionIcsButton id={id} />
         <Button onClick={onClose}>Kapat</Button>
       </DialogActions>
       {editing && s && <SessionFormDialog session={s} onClose={() => setEditing(false)} />}
@@ -525,5 +533,26 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
         </DialogActions>
       </Dialog>
     </Dialog>
+  );
+}
+
+/** Oturumun takvim dosyası (.ics): eğitmen ya da yönetici kendi takvimine ekler, davetlilere iletir. */
+function SessionIcsButton({ id }: { id: string }) {
+  const { api } = useSession();
+  const [error, setError] = useState<unknown>(null);
+  async function download() {
+    setError(null);
+    try {
+      const out = await api.download(`/training-sessions/${id}/ics`, 'egitim.ics');
+      saveBlob(out.blob, out.filename);
+    } catch (e) {
+      setError(e);
+    }
+  }
+  return (
+    <>
+      {error != null && <ErrorAlert error={error} />}
+      <Button onClick={download}>Takvim dosyası (.ics)</Button>
+    </>
   );
 }

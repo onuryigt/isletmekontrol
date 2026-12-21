@@ -476,6 +476,10 @@ export interface Invitation {
   lastSentAt?: string;
   /** Süresi doldu mu (yeniden gönderilebilir). */
   expired?: boolean;
+  /** u-personel: bağlantının ilk ve son açılışı, açılış sayısı ("görüldü"). */
+  firstOpenedAt?: string | null;
+  lastOpenedAt?: string | null;
+  openCount?: number;
 }
 
 export interface ResentInvitation extends CreatedInvitation {
@@ -1371,6 +1375,19 @@ export interface PaymentInvoice {
   issuedAt: string | null;
 }
 
+/** Sonraki yenileme faturasının dökümü (sunucu hesaplar). */
+export interface NextInvoice {
+  dueAt: string;
+  lines: { key: string; label: string; netKurus: number }[];
+  netKurus: number;
+  taxKurus: number;
+  totalKurus: number;
+  vatPercent: number;
+  changes: string[];
+  previousTotalKurus: number | null;
+  oneOff: { aiCreditsKurus: number; upgradesKurus: number };
+}
+
 export interface BillingOverview {
   checkoutOpen?: boolean;
   account: {
@@ -1402,6 +1419,8 @@ export interface BillingOverview {
   };
   renewal: Quote | null;
   renewalError?: string;
+  /** Sonraki fatura önizlemesi (üstünlük turu): satırlar, KDV, değişiklikler. Eski sunucu göndermez. */
+  nextInvoice?: NextInvoice | null;
   branches: { active: number; limit: number | null };
   profile: BillingProfile | null;
   payments: Payment[];
@@ -1430,6 +1449,8 @@ export interface NotificationItem {
   entityId: string | null;
   read: boolean;
   createdAt: string;
+  /** Bu tür sessize alınabilir mi (hesap bildirimleri alınamaz). Eski sunucu göndermez. */
+  mutable?: boolean;
 }
 
 export interface NotificationList {
@@ -2200,6 +2221,17 @@ export interface NotificationPreferences {
   /** Sunucuda e-posta bildirimi açık mı. */
   emailEnabled: boolean;
   quietHours: QuietHours;
+  /** Tür bazında sessize alınanlar (yalnız şu an sessiz olanlar). */
+  mutedKinds?: MutedKind[];
+}
+
+/** Sessizdeki bir bildirim türü. */
+export interface MutedKind {
+  kind: string;
+  /** Bitiş anı; null: süresiz. */
+  until: string | null;
+  /** Bu türden son gelen bildirimin başlığı. */
+  sample: string | null;
 }
 
 /** Şubenin sessiz saatleri (şubeyle ilgili bildirimler için). */
@@ -3431,6 +3463,8 @@ export interface DataApiKey {
   status: ApiKeyStatus;
   remainingRequests?: number | null;
   today: { requests: number; rejected: number };
+  /** Anahtar başına günlük istek tavanı; null: tavan yok. Eski sunucu göndermez. */
+  dailyLimit?: number | null;
 }
 
 export interface SalesPushKeyInfo {

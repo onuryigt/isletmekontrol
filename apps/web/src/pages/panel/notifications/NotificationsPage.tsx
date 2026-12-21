@@ -7,13 +7,17 @@
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import NotificationsIcon from '@mui/icons-material/NotificationsNone';
+import NotificationsOffIcon from '@mui/icons-material/NotificationsOffOutlined';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import {
+  Alert,
   Box,
   Button,
   Card,
   Checkbox,
   IconButton,
+  Menu,
+  MenuItem,
   Stack,
   Tab,
   Tabs,
@@ -26,7 +30,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import type { NotificationItem, NotificationList } from '../../../api/types';
+import type { NotificationItem, NotificationList, NotificationPreferences } from '../../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { notificationTarget } from '../../../components/NotificationBell';
 import { NotificationSettingsDialog } from '../../../components/NotificationSettings';
@@ -48,6 +52,14 @@ export function deleteConfirmText(p: PendingDelete): { title: string; text: stri
   if (p.kind === 'selected') return { title: `${p.ids.length} bildirim silinsin mi?`, text: 'Seçilen bildirimler silinir. Bu işlem geri alınamaz.' };
   return { title: 'Okunmuş bildirimler silinsin mi?', text: 'Okunmuş bildirimlerin tümü silinir; okunmamışlar kalır. Bu işlem geri alınamaz.' };
 }
+
+/** "Bu türü sessize al" süreleri (sunucu da yalnız bunları kabul eder). */
+export const MUTE_CHOICES: { days: number | null; label: string }[] = [
+  { days: 1, label: '1 gün' },
+  { days: 7, label: '1 hafta' },
+  { days: 30, label: '30 gün' },
+  { days: null, label: 'Süresiz' },
+];
 
 export function NotificationsPage() {
   const { api, accountId } = useSession();
@@ -89,6 +101,22 @@ export function NotificationsPage() {
     },
   });
   const markAll = useMutation({ mutationFn: () => api.post('/notifications/read-all'), onSuccess: refresh });
+  const [mutedNote, setMutedNote] = useState<{ kind: string; title: string; label: string } | null>(null);
+  const mute = useMutation({
+    mutationFn: (v: { item: NotificationItem; days: number | null }) =>
+      api.post<NotificationPreferences>('/notifications/mute-kind', { kind: v.item.kind, days: v.days }),
+    onSuccess: (data, v) => {
+      qc.setQueryData(['notification-prefs', accountId], data);
+      setMutedNote({ kind: v.item.kind, title: v.item.title, label: MUTE_CHOICES.find((c) => c.days === v.days)?.label ?? '' });
+    },
+  });
+  const unmute = useMutation({
+    mutationFn: (kind: string) => api.post<NotificationPreferences>('/notifications/unmute-kind', { kind }),
+    onSuccess: (data) => {
+      qc.setQueryData(['notification-prefs', accountId], data);
+      setMutedNote(null);
+    },
+  });
   const remove = useMutation({
     mutationFn: (p: PendingDelete) =>
       p.kind === 'one'
@@ -152,7 +180,21 @@ export function NotificationsPage() {
         <Tab value="tumu" label={total === undefined ? 'Tümü' : `Tümü (${total})`} />
         <Tab value="okunmamis" label={`Okunmamış (${unread})`} />
       </Tabs>
-      <ErrorAlert error={list.error ?? markSelected.error ?? markAll.error ?? markOne.error} />
+      <ErrorAlert error={list.error ?? markSelected.error ?? markAll.error ?? markOne.error ?? mute.error ?? unmute.error} />
+      {mutedNote && (
+        <Alert
+          severity="success"
+          sx={{ mb: 2 }}
+          onClose={() => setMutedNote(null)}
+          action={
+            <Button color="inherit" size="small" disabled={unmute.isPending} onClick={() => unmute.mutate(mutedNote.kind)}>
+              Geri al
+            </Button>
+          }
+        >
+          "{mutedNote.title}" türündeki bildirimler {mutedNote.label === 'Süresiz' ? 'siz açana kadar' : `${mutedNote.label} boyunca`} gelmeyecek. Bildirim ayarlarından da açabilirsiniz.
+        </Alert>
+      )}
 
       {list.isPending ? (
         <Loading label="Bildirimler yükleniyor" />
@@ -220,6 +262,7 @@ export function NotificationsPage() {
                 onToggle={() => toggle(n.id)}
                 onOpen={() => open(n)}
                 onDelete={() => setPending({ kind: 'one', item: n })}
+                onMute={n.mutable ? (days) => mute.mutate({ item: n, days }) : undefined}
                 canOpen={!!notificationTarget(n, 'panel')}
               />
             ))}
@@ -261,6 +304,7 @@ function NotificationRow({
   onToggle,
   onOpen,
   onDelete,
+  onMute,
 }: {
   n: NotificationItem;
   narrow: boolean;
@@ -269,7 +313,10 @@ function NotificationRow({
   onToggle(): void;
   onOpen(): void;
   onDelete(): void;
+  /** Yoksa bu tür sessize alınamaz (hesap bildirimleri). */
+  onMute?: (days: number | null) => void;
 }) {
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const content = (
     <Box sx={{ flex: 1, minWidth: 0 }}>
       <Stack direction="row" spacing={1} alignItems="center">
@@ -310,11 +357,40 @@ function NotificationRow({
   );
   const check = <Checkbox checked={checked} onChange={onToggle} inputProps={{ 'aria-label': `Seç: ${n.title}` }} sx={{ mt: -0.5 }} />;
   const del = (
-    <Tooltip title="Sil">
-      <IconButton aria-label={`Sil: ${n.title}`} onClick={onDelete} size="small">
-        <DeleteIcon fontSize="small" />
-      </IconButton>
-    </Tooltip>
+    <Stack direction="row" sx={{ flexShrink: 0 }}>
+      {onMute && (
+        <>
+          <Tooltip title="Bu türü sessize al">
+            <IconButton
+              aria-label={`Bu türü sessize al: ${n.title}`}
+              aria-haspopup="menu"
+              onClick={(e) => setMenuAnchor(e.currentTarget)}
+              size="small"
+            >
+              <NotificationsOffIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
+            {MUTE_CHOICES.map((c) => (
+              <MenuItem
+                key={c.label}
+                onClick={() => {
+                  setMenuAnchor(null);
+                  onMute(c.days);
+                }}
+              >
+                {c.days === null ? 'Süresiz sessize al' : `${c.label} sessize al`}
+              </MenuItem>
+            ))}
+          </Menu>
+        </>
+      )}
+      <Tooltip title="Sil">
+        <IconButton aria-label={`Sil: ${n.title}`} onClick={onDelete} size="small">
+          <DeleteIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </Stack>
   );
 
   if (narrow) {

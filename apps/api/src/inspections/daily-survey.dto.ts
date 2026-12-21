@@ -1,0 +1,22 @@
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsOptional, IsUUID, Matches, ValidateNested } from 'class-validator';
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export class SurveyAnswerDto {
+  @IsUUID() questionId!: string;
+  @IsBoolean() yes!: boolean;
+}
+
+export class SubmitSurveyDto {
+  @IsUUID() formId!: string;
+  @IsUUID() branchId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SurveyAnswerDto) answers!: SurveyAnswerDto[];
+}
+
+export class SurveySummaryQueryDto {
+  @IsUUID() formId!: string;
+  @Matches(DAY) from!: string;
+  @Matches(DAY) to!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}

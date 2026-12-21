@@ -244,6 +244,18 @@ export class ShiftListQueryDto {
   @IsOptional() @IsIn(['true', 'false']) signatures?: 'true' | 'false';
 }
 
+/** u-personel: vardiya listesini personele gönderme (kişiye kendi satırı, PDF ekiyle). */
+export class ShiftListSendDto {
+  @Matches(DAY) from: string;
+  @Matches(DAY) to: string;
+  @IsUUID() branchId: string;
+  @IsOptional() @IsUUID() roleId?: string;
+  /** Yalnız bu kişilere (boşsa listedeki herkese). */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) membershipIds?: string[];
+  @IsOptional() @IsBoolean() weekly?: boolean;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+
 // ---- Planlama ayarları (41. aşama, 6) ----
 
 export const PLANNING_MODES = ['WARN', 'BLOCK'] as const;

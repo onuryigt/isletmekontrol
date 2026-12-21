@@ -206,6 +206,12 @@ export class AuthService {
       ) {
         return null;
       }
+      // "Görüldü": geçerli bağlantı her açılışta damgalanır; kişiler listesinde gösterilir.
+      const openedAt = new Date();
+      await tx.invitation.update({
+        where: { id: inv.id },
+        data: { firstOpenedAt: inv.firstOpenedAt ?? openedAt, lastOpenedAt: openedAt, openCount: { increment: 1 } },
+      });
       const account = await tx.account.findUnique({ where: { id: accountId }, select: { name: true } });
       const role = await tx.role.findUnique({ where: { id: inv.roleId }, select: { name: true } });
       const existing = await tx.user.findUnique({ where: { email: inv.email }, select: { id: true } });

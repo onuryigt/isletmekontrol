@@ -66,6 +66,7 @@ import {
 } from '../../../lib/posPriceVersions';
 import { useAccountMutation } from '../../../lib/queries';
 import { useNarrow } from './common';
+import { VersionReachCard } from './VersionReachCard';
 
 export function PosPriceVersionDetail() {
   const { id } = useParams<{ id: string }>();
@@ -135,6 +136,7 @@ function Detail({ data }: { data: PriceVersionDetail }) {
           {v.failure}
         </Alert>
       )}
+      {v.status === 'PUBLISHED' && <VersionReachCard versionId={v.id} />}
       {draft && !data.enabled && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Fiyat versiyonu ayarı kapalı: yeni fiyatlar bu taslağa kendiliğinden düşmez. Buradan kalem ekleyip yayınlayabilirsiniz.

@@ -807,8 +807,17 @@ export const AUDIT_ACTIONS = {
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',
   'training.need_updated': 'Eğitim ihtiyacı güncellendi',
+  // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi, personel indirimi aylık limiti.
+  'sales.budgets_saved': 'Aylık ciro bütçesi girildi veya değişti',
+  'sales.budgets_imported': 'Aylık ciro bütçesi dosyadan içe aktarıldı',
+  'pos.staff_monthly_limit_set': 'Personel indiriminin aylık limiti değişti',
   // Üstünlük turu (u-pano): anasayfa kartından doğum günü kutlaması
   'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
+  // Üstünlük turu (u-personel).
+  'inspection.survey_answered': 'Günlük anket dolduruldu',
+  'shift_list.sent': 'Vardiya listesi personele gönderildi',
+  // Üstünlük turu (u-kabuk): açamadığı sayfa için hesap sahibinden erişim isteği
+  'access.requested': 'Kişi açamadığı sayfa için hesap sahibinden erişim istedi',
   // Üstünlük turu (stok)
   'stock.count_recounted': 'Sayımda ürün ikinci kez sayıldı',
   'production.plan_item_moved': 'Üretim planı kalemi başka hatta alındı',

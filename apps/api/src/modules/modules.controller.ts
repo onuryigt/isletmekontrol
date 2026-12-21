@@ -2,6 +2,7 @@ import { marketTariff } from '../billing/market-tariff';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { marketCatalog } from './market';
+import { marketRecommendations } from './market-recommend';
 import { loadModuleState } from './module-state';
 import { ApplyBranchBatch, branchBatch, PreviewBranchBatch } from './branch-batches';
 import { branchPolicy, branchRuntime, SetBranchPolicy } from './branch-policy';
@@ -39,6 +40,17 @@ export class ModulesController {
     return this.db.run(access, async tx => {
       const { pricing, closed } = await marketTariff(tx, this.pricing);
       return marketCatalog(await loadModuleState(tx, access.accountId), pricing, access.isOwner, closed);
+    });
+  }
+
+  /** Kullanım verisine göre önerilen ek paketler (son 30 gün, gerekçesiyle). */
+  @Get('market/recommendations')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('ACCOUNT_MANAGE')
+  marketRecommendations(@CurrentAccess() access: Access) {
+    return this.db.run(access, async tx => {
+      const { closed } = await marketTariff(tx, this.pricing);
+      return marketRecommendations(tx, access, key => !closed.includes(key));
     });
   }
 
