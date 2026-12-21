@@ -491,7 +491,7 @@ export function StockRecipesPage() {
                       </>
                     )}
                     {kind === 'SEMI' && <TableCell align="right">{t('Verim')}</TableCell>}
-                    {canManage && <TableCell align="right">{t('İşlem')}</TableCell>}
+                    {canManage && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>

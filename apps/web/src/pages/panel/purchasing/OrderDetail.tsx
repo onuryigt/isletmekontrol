@@ -100,7 +100,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
     },
     { id: 'flag', header: t('Durum'), primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label={t('Fazla teslim')} /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label={t('Tamam')} /> : null), wideOnly: false },
     { id: 'ordered', header: t('Sipariş'), align: 'right', cell: (l) => `${fmtQty(l.quantity)} ${l.unit.abbreviation}` },
-    { id: 'received', header: t('Teslim'), align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
+    { id: 'received', header: t('Teslim|stok'), align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
     { id: 'remaining', header: t('Kalan'), align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
       ? [
@@ -156,7 +156,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             {o.note && <Alert severity="info" icon={false}>{t('Not:')}{' '}{o.note}</Alert>}
             {o.closeReason && (
               <Alert severity={o.status === 'CANCELLED' ? 'error' : 'warning'}>
-                {o.status === 'CANCELLED' ? t('İptal') : t('Eksikle kapatıldı')}: {o.closeReason}
+                {o.status === 'CANCELLED' ? t('İptal|durum') : t('Eksikle kapatıldı')}: {o.closeReason}
                 {o.closedByName ? ` (${o.closedByName})` : ''}
               </Alert>
             )}
@@ -192,7 +192,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
               )}
               {o.can.receive && (
                 <Button variant="contained" color="success" onClick={() => setPanel('receive')}>
-                  {t('Teslim al')}
+                  {t('Teslim al|stok')}
                 </Button>
               )}
               {o.can.match && (
@@ -270,7 +270,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                               {fmtDate(r.receiptDate)} · {r.receivedByName}
                             </Typography>
                             {r.late && <Chip size="small" color="warning" variant="outlined" label={t('Geç teslim')} />}
-                            {r.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={t('Geri alındı')} />}
+                            {r.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={t('Geri alındı|kayıt')} />}
                             {r.status === 'ACTIVE' && !r.stockEntryId && <Chip size="small" variant="outlined" label={t('Stok faturadan girdi')} />}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" display="block">
@@ -571,7 +571,7 @@ const compareColumns: Column<CompareRow>[] = [
   { id: 'name', header: tx('Ürün'), primary: true, cell: (r) => r.name },
   { id: 'flags', header: tx('Fark'), primary: true, cell: (r) => <FlagChips flags={r.flags} /> },
   { id: 'ordered', header: tx('Sipariş'), align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
-  { id: 'received', header: tx('Teslim'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
+  { id: 'received', header: tx('Teslim|stok'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
   { id: 'invoiced', header: tx('Fatura'), align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
   { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
   { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },

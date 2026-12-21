@@ -129,7 +129,7 @@ export function RecipesTab({ businessId }: { businessId: string | undefined }) {
                     {t('Birim maliyet')}
                   </TableCell>
                 )}
-                <TableCell align="right">{t('İşlem')}</TableCell>
+                <TableCell align="right">{t('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -483,7 +483,7 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
         <Stack component="ul" spacing={0.5} aria-label={t('{versionNo}. sürüm rota farkı', { versionNo: v.versionNo })} sx={{ listStyle: 'none', p: 0, m: 0, mt: 0.5 }}>
           {v.stepChanges.map((c) => (
             <Stack component="li" key={`${c.kind}-${c.name}`} direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-              <Chip size="small" variant="outlined" color={STEP_CHANGE[c.kind].tone} label={STEP_CHANGE[c.kind].label} />
+              <Chip size="small" variant="outlined" color={STEP_CHANGE[c.kind].tone} label={t(STEP_CHANGE[c.kind].label)} />
               <Typography variant="body2" sx={{ fontWeight: 600, textDecoration: c.kind === 'removed' ? 'line-through' : undefined }}>
                 {c.name}
               </Typography>

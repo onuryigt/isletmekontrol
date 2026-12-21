@@ -48,7 +48,7 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') 
               <TableCell>{translate('Malzeme')}</TableCell>
               <TableCell align="right">{translate('Gereken')}</TableCell>
               <TableCell align="right">{translate('Depoda')}</TableCell>
-              <TableCell align="right">{translate('Eksik')}</TableCell>
+              <TableCell align="right">{translate('Eksik|miktar')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>

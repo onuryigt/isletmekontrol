@@ -96,7 +96,7 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
   const [recallId, setRecallId] = useState<string | null>(null);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{d ? translate('Parti {parti}', { parti: d.lot.lotNo }) : translate('Parti')}</DialogTitle>
+      <DialogTitle>{d ? translate('Parti {parti}', { parti: d.lot.lotNo }) : translate('Parti|stok')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
           <Loading rows={3} />
@@ -324,7 +324,7 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
           <Table data-tour="stok-parti-tablo" size="small" aria-label={translate('Partiler')}>
             <TableHead>
               <TableRow>
-                <TableCell>{translate('Parti')}</TableCell>
+                <TableCell>{translate('Parti|stok')}</TableCell>
                 <TableCell>{translate('Ürün')}</TableCell>
                 <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Depo')}</TableCell>
                 <TableCell>{translate('Son kullanma')}</TableCell>
@@ -433,7 +433,7 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
           ) : (
             <ProductPicker products={products} value={productId} onChange={(p) => { setProductId(p?.id ?? ''); setLotNo(''); }} label={translate('Ürün')} fullWidth />
           )}
-          <TextField select size="small" label={translate('Parti')} value={lotNos.includes(lotNo) ? lotNo : ''} onChange={(e) => setLotNo(e.target.value)} disabled={!productId || lots.isPending} helperText={translate('Yalnız bu işletmenin aldığı partiler; transferle gelen partiyi gönderen işletme geri çağırır.')} fullWidth>
+          <TextField select size="small" label={translate('Parti|stok')} value={lotNos.includes(lotNo) ? lotNo : ''} onChange={(e) => setLotNo(e.target.value)} disabled={!productId || lots.isPending} helperText={translate('Yalnız bu işletmenin aldığı partiler; transferle gelen partiyi gönderen işletme geri çağırır.')} fullWidth>
             {lotNos.map((n) => (
               <MenuItem key={n} value={n}>
                 {n}
@@ -494,7 +494,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
               <strong>{translate('Gerekçe:')}</strong> {r.reason}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {translate('Açan:')}{' '}{r.openedByName} · {fmtDateTime(r.openedAt)}{' '}{translate('· Sorumlu:')}{' '}{r.responsibleName}
+              {translate('Açan:|kişi')}{' '}{r.openedByName} · {fmtDateTime(r.openedAt)}{' '}{translate('· Sorumlu:')}{' '}{r.responsibleName}
               {r.closedAt && translate(' · Kapatan: {kisi} · {zaman}', { kisi: r.closedByName ?? '', zaman: fmtDateTime(r.closedAt) })}
             </Typography>
             {r.dispositionLabel && (
@@ -642,7 +642,7 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
       <Filters>
         <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="OPEN">{translate('Sürenler')}</MenuItem>
-          <MenuItem value="CLOSED">{translate('Kapananlar')}</MenuItem>
+          <MenuItem value="CLOSED">{translate('Kapananlar|kayıt')}</MenuItem>
           <MenuItem value="ALL">{translate('Tümü')}</MenuItem>
         </TextField>
         <Box sx={{ flex: 1 }} />

@@ -353,7 +353,7 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          {editing ? translate('Değişiklikleri kaydet') : translate('Talebi gönder')}
+          {editing ? translate('Değişiklikleri kaydet') : translate('Talebi gönder|stok')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -804,7 +804,7 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
       {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} lines={r.lines} onClose={() => setAction(null)} onDone={() => undefined} />}
       {r && action === 'reject' && (
         <ReasonDialog
-          title={translate('Talebi reddet')}
+          title={translate('Talebi reddet|stok')}
           text={translate('Talep eden tarafa gerekçe gösterilir. Kararı sonradan geri alabilirsiniz.')}
           confirmLabel={translate('Reddet')}
           minLength={5}
@@ -909,13 +909,13 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
           {notice}
         </Alert>
       )}
-      {list.isPending && <Loading label={translate('Talepler yükleniyor')} />}
+      {list.isPending && <Loading label={translate('Talepler yükleniyor|stok')} />}
       <ErrorAlert error={list.error ?? scope.list.error} />
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label={translate('Talep')} value={data.total.count} />
+              <StatTile label={translate('Talep|stok')} value={data.total.count} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatTile label={translate('Onay bekleyen')} value={data.total.pending} />
@@ -958,7 +958,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
               action={
                 data.canCreate && (
                   <Button variant="contained" onClick={onAdd}>
-                    {translate('Yeni talep')}
+                    {translate('Yeni talep|stok')}
                   </Button>
                 )
               }
@@ -1222,7 +1222,7 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
               <StatTile label={translate('Eksik ürün')} value={data.total.short} />
             </Grid>
             <Grid size={{ xs: 4 }}>
-              <StatTile label={translate('Talep')} value={data.total.requests} />
+              <StatTile label={translate('Talep|stok')} value={data.total.requests} />
             </Grid>
           </Grid>
           <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mb: 1 }}>
@@ -1274,7 +1274,7 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
                     <TableCell align="right">{translate('Onaylı')}</TableCell>
                     <TableCell align="right">{translate('Onay bekleyen')}</TableCell>
                     <TableCell align="right">{translate('Mevcut')}</TableCell>
-                    <TableCell align="right">{translate('Eksik')}</TableCell>
+                    <TableCell align="right">{translate('Eksik|miktar')}</TableCell>
                     <TableCell>{translate('Şubeler')}</TableCell>
                     <TableCell>{translate('İlk istenen')}</TableCell>
                     <TableCell />
@@ -1356,7 +1356,7 @@ export default function ProductRequestsPage() {
         action={
           canCreate && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              {translate('Yeni talep')}
+              {translate('Yeni talep|stok')}
             </Button>
           )
         }

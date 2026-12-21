@@ -306,7 +306,7 @@ export function StockCountsPage() {
                     <TableCell>{translate('Durum')}</TableCell>
                     <TableCell align="right">{translate('Sayılan')}</TableCell>
                     <TableCell align="right">{translate('Fark tutarı')}</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Açan')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Açan|kişi')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -817,7 +817,7 @@ export function StockCountCheckPage() {
                           {cell.counted === null ? '–' : fmtQty(cell.counted)}
                           {cell.previousCounted !== null && (
                             <Typography variant="caption" color="text.secondary" display="block">
-                              {translate('Önceki')}{' '}{fmtQty(cell.previousCounted)}
+                              {translate('Önceki|değer')}{' '}{fmtQty(cell.previousCounted)}
                               {cell.consumed !== null ? translate(' · tüketim {miktar}', { miktar: fmtQty(cell.consumed) }) : ''}
                             </Typography>
                           )}
