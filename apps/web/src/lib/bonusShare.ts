@@ -3,6 +3,7 @@
  * göre dağıtır ve personel ödemelerine hak ediş olarak aktarır.
  */
 import { useAccountMutation, useAccountQuery } from './queries';
+import { numberFormat, t, tx } from '../i18n';
 
 export const BONUS_SHARE_PATH = '/panel/prim-paylasimi';
 export const BONUS_SHARE_KEYS = ['bonus-shares', 'staff-payments'];
@@ -11,20 +12,20 @@ export type ShareMethod = 'EQUAL' | 'HOURS' | 'ROLE' | 'HOURS_ROLE' | 'MANUAL';
 export type HoursSource = 'ATTENDANCE' | 'SHIFTS';
 
 export const SHARE_METHOD_LABEL: Record<ShareMethod, string> = {
-  EQUAL: 'Eşit',
-  HOURS: 'Çalışılan saate göre',
-  ROLE: 'Rol katsayısına göre',
-  HOURS_ROLE: 'Saat × rol katsayısı',
-  MANUAL: 'Elle yüzde',
+  EQUAL: tx('Eşit'),
+  HOURS: tx('Çalışılan saate göre'),
+  ROLE: tx('Rol katsayısına göre'),
+  HOURS_ROLE: tx('Saat × rol katsayısı'),
+  MANUAL: tx('Elle yüzde'),
 };
 export const SHARE_METHOD_HELP: Record<ShareMethod, string> = {
-  EQUAL: 'Paya giren herkes aynı tutarı alır.',
-  HOURS: 'Dönemde çalışılan süreyle orantılı; molalar düşülür.',
-  ROLE: 'Her rolün katsayısıyla orantılı (ör. şef 1,5, garson 1).',
-  HOURS_ROLE: 'Çalışılan süre rol katsayısıyla çarpılır.',
-  MANUAL: 'Her kişiye elle yüzde verin; toplam 100 olmalı.',
+  EQUAL: tx('Paya giren herkes aynı tutarı alır.'),
+  HOURS: tx('Dönemde çalışılan süreyle orantılı; molalar düşülür.'),
+  ROLE: tx('Her rolün katsayısıyla orantılı (ör. şef 1,5, garson 1).'),
+  HOURS_ROLE: tx('Çalışılan süre rol katsayısıyla çarpılır.'),
+  MANUAL: tx('Her kişiye elle yüzde verin; toplam 100 olmalı.'),
 };
-export const HOURS_SOURCE_LABEL: Record<HoursSource, string> = { ATTENDANCE: 'Giriş-çıkış kayıtları', SHIFTS: 'Planlanan vardiyalar' };
+export const HOURS_SOURCE_LABEL: Record<HoursSource, string> = { ATTENDANCE: tx('Giriş-çıkış kayıtları'), SHIFTS: 'Planlanan vardiyalar' };
 
 export interface BonusShareRow {
   id: string;
@@ -101,11 +102,11 @@ export const useBonusShare = (id: string | null) => useAccountQuery<BonusShareDe
 export const useBonusShareMutation = <TVars, TRes = unknown>(fn: Parameters<typeof useAccountMutation<TVars, TRes>>[0]) => useAccountMutation<TVars, TRes>(fn, BONUS_SHARE_KEYS);
 
 /** Kuruş → "1.234,56 ₺". */
-export const tl = (kurus: number) => (kurus / 100).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
+export const tl = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(kurus / 100);
 /** "1.234,56" gibi girişi kuruşa çevirir; geçersizse null. */
 export function kurusFromInput(v: string): number | null {
   const t = v.trim().replace(/\s|₺/g, '').replace(/\./g, '').replace(',', '.');
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
   return Math.round(Number(t) * 100);
 }
-export const hoursOf = (minutes: number) => `${(Math.round((minutes / 60) * 10) / 10).toLocaleString('tr-TR')} sa`;
+export const hoursOf = (minutes: number) => t('{n} sa', { n: numberFormat().format(Math.round((minutes / 60) * 10) / 10) });

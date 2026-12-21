@@ -4,6 +4,7 @@
  * gelir; personel ekranı bunları hiç almaz.
  */
 import type { CountExpectation, CountItemKind, CountTemplate, CountTemplateItem } from '../api/types';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 /** "1.234,50", "1234.5", "12" → sayı; boş → null; geçersiz → NaN. */
 export function parseNumber(input: string): number | null {
@@ -14,8 +15,8 @@ export function parseNumber(input: string): number | null {
   return Number(s);
 }
 
-const money = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const qty = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
+const money = { format: (n: number) => numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
+const qty = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).format(n) };
 
 /** Nakitte "1.234,50 TL", üründe "12,5 lt". */
 export function fmtCountValue(kind: CountItemKind, value: number | null | undefined, unit?: string | null): string {
@@ -37,13 +38,13 @@ export const differenceWord = (diff: number) => (diff > 0 ? 'fazla' : diff < 0 ?
 
 export const EXPECTATION_OPTIONS: Record<CountItemKind, { value: CountExpectation; label: string }[]> = {
   CASH: [
-    { value: 'SALES', label: 'Satıştan hesapla (açılış + nakit satış − kasadan çıkan)' },
-    { value: 'NONE', label: 'Yalnızca kaydet' },
+    { value: 'SALES', label: tx('Satıştan hesapla (açılış + nakit satış − kasadan çıkan)') },
+    { value: 'NONE', label: tx('Yalnızca kaydet') },
   ],
   ITEM: [
-    { value: 'NONE', label: 'Yalnızca kaydet' },
-    { value: 'PREVIOUS', label: 'Önceki sayım + gelen' },
-    { value: 'SALES', label: 'Önceki sayım + gelen − satılan' },
+    { value: 'NONE', label: tx('Yalnızca kaydet') },
+    { value: 'PREVIOUS', label: tx('Önceki sayım + gelen') },
+    { value: 'SALES', label: tx('Önceki sayım + gelen − satılan') },
   ],
 };
 
@@ -108,17 +109,17 @@ export function rowsToItems(rows: ItemRow[]): { items?: object[]; error?: string
   const names = new Set<string>();
   for (const [idx, r] of rows.entries()) {
     const label = r.name.trim() || `${idx + 1}. kalem`;
-    if (!r.name.trim()) return { error: `${idx + 1}. kalemin adını yazın.` };
+    if (!r.name.trim()) return { error: translate('{deger}. kalemin adını yazın.', { deger: idx + 1 }) };
     const key = r.name.trim().toLocaleLowerCase('tr');
-    if (names.has(key)) return { error: `"${label}" iki kez yazılmış.` };
+    if (names.has(key)) return { error: translate('"{label}" iki kez yazılmış.', { label }) };
     names.add(key);
     const opening = r.kind === 'CASH' ? parseNumber(r.openingAmount) : null;
-    if (opening !== null && (Number.isNaN(opening) || opening < 0)) return { error: `"${label}": kasa açılış tutarı geçersiz.` };
+    if (opening !== null && (Number.isNaN(opening) || opening < 0)) return { error: translate('"{label}": kasa açılış tutarı geçersiz.', { label }) };
     const tolerance = parseNumber(r.tolerance);
-    if (tolerance !== null && (Number.isNaN(tolerance) || tolerance < 0)) return { error: `"${label}": tolerans geçersiz.` };
+    if (tolerance !== null && (Number.isNaN(tolerance) || tolerance < 0)) return { error: translate('"{label}": tolerans geçersiz.', { label }) };
     const match = r.kind === 'ITEM' && r.expectation === 'SALES' ? splitMatch(r.productMatch) : [];
     if (r.kind === 'ITEM' && r.expectation === 'SALES' && match.length === 0) {
-      return { error: `"${label}": satıştaki ürün adını ya da kodunu yazın.` };
+      return { error: translate('"{label}": satıştaki ürün adını ya da kodunu yazın.', { label }) };
     }
     items.push({
       ...(r.id ? { id: r.id } : {}),
@@ -167,21 +168,21 @@ export function draftsToEntries(
   for (const item of items) {
     const d = drafts[item.id] ?? emptyDraft();
     const counted = parseNumber(d.counted);
-    if (counted === null) return { error: `"${item.name}" için saydığınızı yazın (yoksa 0).` };
-    if (Number.isNaN(counted) || counted < 0) return { error: `"${item.name}": sayı geçersiz.` };
+    if (counted === null) return { error: translate('"{name}" için saydığınızı yazın (yoksa 0).', { name: item.name }) };
+    if (Number.isNaN(counted) || counted < 0) return { error: translate('"{name}": sayı geçersiz.', { name: item.name }) };
     if (item.kind === 'CASH') {
       const outs: { amount: number; note: string }[] = [];
       for (const c of d.cashOuts) {
         if (!c.amount.trim() && !c.note.trim()) continue;
         const amount = parseNumber(c.amount);
-        if (amount === null || Number.isNaN(amount) || amount <= 0) return { error: `"${item.name}": kasadan çıkan tutar geçersiz.` };
-        if (!c.note.trim()) return { error: `"${item.name}": kasadan çıkan paranın ne için olduğunu yazın.` };
+        if (amount === null || Number.isNaN(amount) || amount <= 0) return { error: translate('"{name}": kasadan çıkan tutar geçersiz.', { name: item.name }) };
+        if (!c.note.trim()) return { error: translate('"{name}": kasadan çıkan paranın ne için olduğunu yazın.', { name: item.name }) };
         outs.push({ amount, note: c.note.trim() });
       }
       entries.push({ itemId: item.id, counted, ...(outs.length ? { cashOuts: outs } : {}) });
     } else {
       const received = parseNumber(d.received);
-      if (received !== null && (Number.isNaN(received) || received < 0)) return { error: `"${item.name}": gelen miktar geçersiz.` };
+      if (received !== null && (Number.isNaN(received) || received < 0)) return { error: translate('"{name}": gelen miktar geçersiz.', { name: item.name }) };
       entries.push({ itemId: item.id, counted, ...(received !== null ? { received } : {}) });
     }
   }

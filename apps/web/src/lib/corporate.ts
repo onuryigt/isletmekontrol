@@ -3,6 +3,7 @@
  * yardımcıları. Tutarlar kuruştur; sübvansiyon oranı on bindedir.
  */
 import { useAccountQuery } from './queries';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 export type SubsidyType = 'NONE' | 'PERCENT' | 'FIXED';
 export type OverLimit = 'REJECT' | 'APPROVAL';
@@ -87,10 +88,10 @@ export interface CorporateUsage {
 export const CORPORATE_INVALIDATE = ['corporate-list', 'corporate-detail', 'corporate-usage', 'ledger-parties', 'ledger-party'];
 
 export const CONTRACT_STATE: Record<ContractState, { label: string; color: 'success' | 'default' | 'warning' | 'error' }> = {
-  ACTIVE: { label: 'Geçerli', color: 'success' },
-  NOT_STARTED: { label: 'Başlamadı', color: 'warning' },
-  EXPIRED: { label: 'Süresi doldu', color: 'error' },
-  PASSIVE: { label: 'Pasif', color: 'default' },
+  ACTIVE: { label: tx('Geçerli'), color: 'success' },
+  NOT_STARTED: { label: tx('Başlamadı'), color: 'warning' },
+  EXPIRED: { label: tx('Süresi doldu'), color: 'error' },
+  PASSIVE: { label: tx('Pasif'), color: 'default' },
 };
 
 const qs = (p: Record<string, string | undefined>) => {
@@ -136,7 +137,7 @@ export function parsePercent(text: string): number | null {
   return v >= 1 && v <= 10_000 ? v : Number.NaN;
 }
 
-export const percentText = (bp: number) => (bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+export const percentText = (bp: number) => numberFormat({ maximumFractionDigits: 2 }).format(bp / 100);
 
 /** Doluluğa göre renk: %80'e kadar iyi, %100'e kadar uyarı, üstü aşım. */
 export function fillTone(fill: number | null): 'success' | 'warning' | 'error' | 'inherit' {
@@ -153,11 +154,11 @@ export function addMonths(month: string, n: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const MONTHS = ['Ocak', tx('Şubat'), 'Mart', 'Nisan', tx('Mayıs'), 'Haziran', 'Temmuz', tx('Ağustos'), tx('Eylül'), 'Ekim', tx('Kasım'), tx('Aralık')];
 export const monthLabel = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 
 export function subsidyLabel(c: { subsidyType: SubsidyType; subsidyValue: number }, money: (k: number) => string): string {
-  if (c.subsidyType === 'PERCENT') return `Şirket %${percentText(c.subsidyValue)} karşılar`;
-  if (c.subsidyType === 'FIXED') return `Şirket öğün başı ${money(c.subsidyValue)} karşılar`;
-  return 'Tamamı şirkete';
+  if (c.subsidyType === 'PERCENT') return translate('Şirket %{percentText} karşılar', { percentText: percentText(c.subsidyValue) });
+  if (c.subsidyType === 'FIXED') return translate('Şirket öğün başı {tutar} karşılar', { tutar: money(c.subsidyValue) });
+  return translate('Tamamı şirkete');
 }
