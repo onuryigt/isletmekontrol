@@ -161,7 +161,7 @@ export function CatalogResetDialog({ businessId, onClose, onDone }: { businessId
             disabled={!ok || blocked || busy}
             onClick={() => run.mutate(text.trim(), { onSuccess: (r) => onDone(r) })}
           >
-            {busy ? 'Temizleniyor…' : translate('Kataloğu temizle')}
+            {busy ? translate('Temizleniyor…') : translate('Kataloğu temizle')}
           </Button>
         )}
       </DialogActions>

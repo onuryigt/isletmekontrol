@@ -131,7 +131,7 @@ export function OptionGroupLinks({
             menu={menuQ.data}
             group={null}
             title={itemName ? t('{itemName}: bu ürüne özel seçenek', { itemName }) : t('Bu ürüne özel seçenek')}
-            template={{ kind: 'OPTION', name: itemName ? `${itemName} seçenekleri`.slice(0, 60) : '', prompt: '', options: [{ name: '', priceDelta: 0, isDefault: false }] }}
+            template={{ kind: 'OPTION', name: itemName ? t('{urun} seçenekleri', { urun: itemName }).slice(0, 60) : '', prompt: '', options: [{ name: '', priceDelta: 0, isDefault: false }] }}
             onClose={() => setOwnGroup(false)}
             onSaved={(id) => {
               if (!value.includes(id)) change([...value, id]);

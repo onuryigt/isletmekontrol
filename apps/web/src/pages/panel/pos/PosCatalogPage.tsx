@@ -322,7 +322,7 @@ export function PosCatalogPage() {
                 <Box role="tabpanel" id="pos-cat-panel-urunler" aria-labelledby="pos-cat-tab-urunler">
                   <Grid container spacing={1.5} sx={{ mb: 2 }}>
                     <Grid size={{ xs: 6, md: 4 }}>
-                      <StatTile label={translate('Satıştaki ürün')} value={live.filter((i) => i.active).length} note={`${data.categories.filter((c) => !c.archived).length} kategoride`} />
+                      <StatTile label={translate('Satıştaki ürün')} value={live.filter((i) => i.active).length} note={translate('{n} kategoride', { n: data.categories.filter((c) => !c.archived).length })} />
                     </Grid>
                     <Grid size={{ xs: 6, md: 4 }}>
                       <StatTile label={translate('Ortalama kâr marjı')} value={marginText(avgMargin)} note={margins.length ? translate('reçetesi olan {adet} üründe', { adet: margins.length }) : translate('maliyeti bilinen ürün yok')} />
@@ -1238,7 +1238,7 @@ function ItemList({
               </Stack>
               <Typography variant="body2" color="text.secondary">
                 {translate('{kategori} · KDV {oran}', { kategori: catName(i.menuCategoryId), oran: taxLabel(i.taxRateBp) })}
-                {i.code ? ` · Kod ${i.code}` : ''}
+                {i.code ? translate(' · Kod {kod}', { kod: i.code }) : ''}
                 {sales ? translate(' · {gun} gün: {satis}', { gun: sales.days, satis: salesText(i) }) : ''}
               </Typography>
               <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap alignItems="center">
@@ -1281,7 +1281,7 @@ function ItemList({
                 <TableCell>{translate('Satışta')}</TableCell>
                 <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
                   <Box component="span" sx={srOnly}>
-                    {translate('İşlemler')}
+                    {translate('İşlemler|eylem')}
                   </Box>
                 </TableCell>
               </TableRow>
@@ -1685,7 +1685,7 @@ export function ItemDialog({
                 <ToggleButtonGroup exclusive size="small" value={saleUnit} onChange={(_, v: SaleUnit | null) => v && setSaleUnit(v)} aria-labelledby="pos-unit-label">
                   {(['PIECE', 'KG', 'LODGING'] as const).map((u) => (
                     <ToggleButton key={u} value={u} sx={{ minHeight: 40, px: 2 }}>
-                      <span>{SALE_UNIT_LABEL[u]}</span>
+                      <span>{translate(SALE_UNIT_LABEL[u])}</span>
                       {u === 'LODGING' && <Box component="span" sx={{ ml: 0.5 }}>{translate('(gece)')}</Box>}
                     </ToggleButton>
                   ))}
@@ -1857,7 +1857,7 @@ export function ItemDialog({
                 }
                 disabled={links.isPending && !links.isError}
               >
-                <MenuItem value="">{item ? translate('Değiştirme') : translate('Bağlama')}</MenuItem>
+                <MenuItem value="">{item ? translate('Değiştirme') : translate('Bağlama|boş')}</MenuItem>
                 {choices.length === 0 && (
                   <MenuItem value="__empty__" disabled>
                     {translate('Bağlanabilecek reçete ya da ürün yok')}

@@ -80,7 +80,7 @@ export function PosStaffWalletsPage() {
                         <TableCell align="right">{translate('Bugün kalan')}</TableCell>
                         <TableCell align="right">{translate('Harcanabilir')}</TableCell>
                         <TableCell>{translate('Aylık limit')}</TableCell>
-                        <TableCell align="right">{translate('İşlem')}</TableCell>
+                        <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>

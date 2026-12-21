@@ -195,10 +195,10 @@ export function PosPromotionsPage() {
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography fontWeight={700}>{p.name}</Typography>
-              {p.kind && <StatusBadge status="ontrack" label={PROMO_KINDS[p.kind]} />}
+              {p.kind && <StatusBadge status="ontrack" label={translate(PROMO_KINDS[p.kind])} />}
               <KindBadges p={p} />
               <StatusChip p={p} />
-              {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? translate('Kupon: {couponCode}', { couponCode: p.couponCode }) : APPLY_MODE_LABEL[p.applyMode]} />}
+              {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? translate('Kupon: {couponCode}', { couponCode: p.couponCode }) : translate(APPLY_MODE_LABEL[p.applyMode])} />}
               <StatusBadge status="ontrack" label={translate('Öncelik {priority}', { priority: p.priority })} />
               {p.stackable && <StatusBadge status="ontrack" label={translate('Birleştirilebilir')} />}
             </Stack>

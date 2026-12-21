@@ -9,7 +9,7 @@ import { t as translate, tx } from '../../../../i18n';
 import { translatedOptions } from '../richText';
 
 const connections: Record<string, string> = { CLOUD: tx('Sunucu'), NETWORK: 'Ethernet', USB: 'USB' };
-const health: Record<string, string> = { unknown: tx('Denenmedi'), ok: tx('Çalışıyor'), warn: tx('Uyarı'), error: tx('Hata') };
+const health: Record<string, string> = { unknown: tx('Denenmedi'), ok: tx('Çalışıyor|cihaz'), warn: tx('Uyarı'), error: tx('Hata') };
 const blank = { name: '', kind: 'PRINTER', deviceType: 'THERMAL', connection: 'CLOUD', columns: 42, copies: 1, host: '', port: 9100, usbName: '', bridgeTerminalId: '', stationId: '', backupPrinterId: '', isDefault: false };
 export function PosPrintersPage() {
   return <KitchenPanel title={translate('Yazıcılar ve mutfak ekranları')}>{p => <Printers {...p} />}</KitchenPanel>;
@@ -46,8 +46,8 @@ function Printers({ branchId, businessId }: BranchProps) {
       </Row>
       {branch !== branchId && <Alert severity="warning">{translate('Taşımada istasyon, köprü, yedek ve varsayılan seçimleri temizlenir. Ürün bağlantıları cihazla taşınır.')}</Alert>}
       {draft.kind === 'PRINTER' && <Row>
-        <Pick label={translate('Yazıcı tipi')} value={draft.deviceType} options={{ THERMAL: translate('Termal fiş'), LABEL: translate('Etiket'), DOT_MATRIX: translate('Nokta vuruşlu') }} onChange={deviceType => set({ ...draft, deviceType, isDefault: deviceType !== 'LABEL' && draft.isDefault })} />
-        <Pick label={translate('Bağlantı')} value={draft.connection} options={translatedOptions(connections, translate)} onChange={connection => set({ ...draft, connection })} />
+        <Pick label={translate('Yazıcı tipi')} value={draft.deviceType} options={{ THERMAL: translate('Termal fiş'), LABEL: translate('Etiket|yazıcı'), DOT_MATRIX: translate('Nokta vuruşlu') }} onChange={deviceType => set({ ...draft, deviceType, isDefault: deviceType !== 'LABEL' && draft.isDefault })} />
+        <Pick label={translate('Bağlantı|bağlanma')} value={draft.connection} options={translatedOptions(connections, translate)} onChange={connection => set({ ...draft, connection })} />
         {draft.connection === 'NETWORK' && <>
           <TextField size="small" label={translate('IP veya cihaz adı')} value={draft.host} onChange={e => set({ ...draft, host: e.target.value })} />
           <Count label={translate('Port')} max={65535} value={draft.port} onChange={port => set({ ...draft, port })} />
@@ -80,7 +80,7 @@ function Printers({ branchId, businessId }: BranchProps) {
     <TerminalPrinters branchId={branchId} printers={list} />
     <Section tour="pos-yazici-liste" title={translate('Cihazlar')}>
       <Row><Check label={translate('Arşivi göster')} value={archive} onChange={setArchive} />
-        {Object.entries({ name: translate('Ad'), kind: translate('Tür'), connection: translate('Bağlantı') }).map(([k, v]) => <Button key={k} onClick={() => setSort(sort === k ? '-' + k : k)}>{v} {key === k ? sort === k ? '↑' : '↓' : ''}</Button>)}
+        {Object.entries({ name: translate('Ad'), kind: translate('Tür'), connection: translate('Bağlantı|bağlanma') }).map(([k, v]) => <Button key={k} onClick={() => setSort(sort === k ? '-' + k : k)}>{v} {key === k ? sort === k ? '↑' : '↓' : ''}</Button>)}
         <Button onClick={() => { setSort(''); setArchive(false); }}>{translate('Elle sırala')}</Button>
       </Row>
       <ErrorAlert error={q.error || stations.error || terminals.error} />

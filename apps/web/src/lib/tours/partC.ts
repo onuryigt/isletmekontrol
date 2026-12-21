@@ -219,7 +219,7 @@ const RAPORLAR: TourDef[] = [
     steps: [
       { target: anchor('c-ik-karnesi-suzgec'), title: tx('Dönem ve şube'), text: tx('İşletmeyi, şubeyi ve dönemi seçin.') },
       { target: anchor('c-ik-karnesi-eniyi'), optional: true, title: tx('Dönemin en iyisi'), text: tx('Seçili dönemde en yüksek puanı alan çalışan öne çıkar.') },
-      { target: TABLE, optional: true, title: tx('Puanlar'), text: tx('Dakiklik, devamsızlık, mola, görev, denetim ve kayıtlar ayrı ayrı puanlanır. Kişinin adına basınca karnesi açılır.') },
+      { target: TABLE, optional: true, title: tx('Puanlar|skor'), text: tx('Dakiklik, devamsızlık, mola, görev, denetim ve kayıtlar ayrı ayrı puanlanır. Kişinin adına basınca karnesi açılır.') },
       { target: anchor('c-ik-karnesi-agirlik'), optional: true, title: tx('Ağırlıklar'), text: tx('Ölçütlerin ağırlığını, geç kalma toleransını ve çalışanların kendi karnesini görüp görmeyeceğini ayarlayın.') },
     ],
   },

@@ -21,7 +21,7 @@ import { t } from '../../../i18n';
 function Cell({ c }: { c: MatrixCell }) {
   const ds = useDs();
   const alert = c.available && Math.abs(c.deviationBp ?? 0) >= DEVIATION_ALERT_BP;
-  if (!c.available) return <Typography component="span" sx={{ color: ds.ink3, fontSize: 13 }}>{t('Kapalı')}</Typography>;
+  if (!c.available) return <Typography component="span" sx={{ color: ds.ink3, fontSize: 13 }}>{t('Kapalı|anahtar')}</Typography>;
   return (
     <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end' }}>
       <Typography component="span" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: c.override ? 700 : 400, color: alert ? ds.warn : undefined, textDecoration: c.soldOut ? 'line-through' : undefined }}>

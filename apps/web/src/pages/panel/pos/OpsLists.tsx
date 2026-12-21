@@ -152,7 +152,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
               </Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary">
-              {DISCOUNT_SCOPE_LABEL[d.scope]} · {limits(d)}
+              {translate(DISCOUNT_SCOPE_LABEL[d.scope])} · {limits(d)}
             </Typography>
             <Typography variant="body2" sx={{ color: ds.ink2 }}>
               {translate('Son 30 gün: {kullanim}', { kullanim: usageText(d) })}
@@ -171,7 +171,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
               <TableCell>{translate('Kapsam')}</TableCell>
               <TableCell>{translate('Kısıtlar')}</TableCell>
               <TableCell align="right">{translate('Son 30 gün')}</TableCell>
-              <TableCell align="right">{translate('İşlemler')}</TableCell>
+              <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -188,7 +188,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
                 <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                   {valueText(d)}
                 </TableCell>
-                <TableCell>{DISCOUNT_SCOPE_LABEL[d.scope]}</TableCell>
+                <TableCell>{translate(DISCOUNT_SCOPE_LABEL[d.scope])}</TableCell>
                 <TableCell>{limits(d)}</TableCell>
                 <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                   {usageText(d)}
@@ -362,7 +362,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
             <TextField select label={translate('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={translate(SCOPE_HINT[scope])}>
               {(Object.keys(DISCOUNT_SCOPE_LABEL) as DiscountScope[]).map((k) => (
                 <MenuItem key={k} value={k}>
-                  {DISCOUNT_SCOPE_LABEL[k]}
+                  {translate(DISCOUNT_SCOPE_LABEL[k])}
                 </MenuItem>
               ))}
             </TextField>

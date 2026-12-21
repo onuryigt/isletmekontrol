@@ -72,7 +72,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
             {d.ticket && <Typography variant="body2" color="text.secondary">{t('Adisyon')} #{d.ticket.number} · {d.ticket.status === 'OPEN' ? t('Açık: uygulama ödemesi silinip kalan tutar yeniden işlenir.') : t('Kapalı: iade adisyonun kendi iadesiyle yapılır.')}</Typography>}
             <RadioGroup row value={active} onChange={(e) => setMode(e.target.value as 'amount' | 'lines')} aria-label={t('İade biçimi')}>
               <FormControlLabel value="amount" control={<Radio />} label={t('Tutar')} disabled={!!d.modes.amount} />
-              <FormControlLabel value="lines" control={<Radio />} label={t('Kalem')} disabled={!!d.modes.lines} />
+              <FormControlLabel value="lines" control={<Radio />} label={t('Kalem|belge')} disabled={!!d.modes.lines} />
             </RadioGroup>
             {block && <Alert severity="info">{block}</Alert>}
             {!block && active === 'amount' && (

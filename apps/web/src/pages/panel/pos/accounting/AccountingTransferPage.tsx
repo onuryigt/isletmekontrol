@@ -14,7 +14,7 @@ import { useNarrow } from '../common';
 import { KitchenPanel, Section, useRead, useSave } from '../KitchenPanel';
 import { t as translate, tx } from '../../../../i18n';
 
-export const PROVIDERS: Record<string, string> = { NONE: tx('Kapalı'), FAKE: tx('Deneme sağlayıcısı'), WEGS: 'WEGS', PARASUT: tx('Paraşüt'), WEFACT: tx('WeFact') };
+export const PROVIDERS: Record<string, string> = { NONE: tx('Kapalı|anahtar'), FAKE: tx('Deneme sağlayıcısı'), WEGS: 'WEGS', PARASUT: tx('Paraşüt'), WEFACT: tx('WeFact') };
 export const TYPES: Record<string, string> = {
   CASH: tx('Nakit tahsilat'), CARD: tx('Kredi kartı tahsilat'), TRANSFER: tx('Havale / EFT'), ACCOUNT: tx('Cari hesaba'), MEAL_CARD: tx('Yemek kartı tahsilat'), SKIP: tx('Aktarılmaz'),
 };
@@ -67,7 +67,7 @@ function Connection({ base, d }: { base: string; d: View }) {
     provider, autoHourly: d.settings.autoHourly, transferFrom: from, ...(apiKey ? { apiKey } : {}), ...body,
   }), ok).then(r => { if (r) setApiKey(''); });
   const blockers = d.autoBlockers;
-  return <Section title={translate('Bağlantı')} tour="g-muhasebe-baglanti">
+  return <Section title={translate('Bağlantı|bağlanma')} tour="g-muhasebe-baglanti">
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,230px),1fr))' }}>
       <TextField select label={translate('Muhasebe programı')} value={provider} onChange={e => setProvider(e.target.value)}>
         {Object.entries(PROVIDERS).map(([k, v]) => <MenuItem key={k} value={k} disabled={k === 'FAKE' && !d.fakeAvailable}>{translate(v)}</MenuItem>)}
@@ -207,7 +207,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
         {r.message && <Typography variant="body2" color={r.failed ? 'error' : 'text.secondary'}>{r.message}</Typography>}
       </CardContent></Card>)}</Stack>
         : <Table size="small" aria-label={translate('Aktarım günlüğü')}>
-          <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Tür')}</TableCell><TableCell>{translate('Program')}</TableCell><TableCell align="right">{translate('Kayıt')}</TableCell><TableCell align="right">{translate('Aktarılan')}</TableCell><TableCell align="right">{translate('Başarısız')}</TableCell><TableCell>{translate('Not')}</TableCell></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Tür')}</TableCell><TableCell>{translate('Program')}</TableCell><TableCell align="right">{translate('Kayıt')}</TableCell><TableCell align="right">{translate('Aktarılan|muhasebe')}</TableCell><TableCell align="right">{translate('Başarısız')}</TableCell><TableCell>{translate('Not')}</TableCell></TableRow></TableHead>
           <TableBody>{d.runs.map(r => <TableRow key={r.id}>
             <TableCell>{fmtDateTime(r.startedAt)}</TableCell><TableCell>{r.trigger === 'AUTO' ? translate('Saatlik') : translate('Elle')}</TableCell><TableCell>{PROVIDERS[r.provider] ? translate(PROVIDERS[r.provider]) : r.provider}</TableCell>
             <TableCell align="right">{r.total}</TableCell><TableCell align="right">{r.sent}</TableCell><TableCell align="right">{r.failed}</TableCell><TableCell>{r.message ?? ''}</TableCell>
@@ -217,7 +217,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
     {d.transfers.length === 0 ? <Typography color="text.secondary">{translate('Henüz aktarılan adisyon yok.')}</Typography>
       : <Stack spacing={1} role="list" aria-label={translate('Son aktarılan adisyonlar')}>{d.transfers.map(t => <Stack key={t.id} role="listitem" direction="row" useFlexGap flexWrap="wrap" spacing={1} alignItems="center"
         sx={{ borderBottom: 1, borderColor: 'divider', pb: 1 }}>
-        <Chip size="small" color={t.status === 'OK' ? 'success' : 'error'} label={t.status === 'OK' ? translate('Aktarıldı') : translate('Başarısız')} />
+        <Chip size="small" color={t.status === 'OK' ? 'success' : 'error'} label={t.status === 'OK' ? translate('Aktarıldı|muhasebe') : translate('Başarısız')} />
         <Typography variant="body2">#{t.ticketNumber}{t.kind === 'REFUND' ? translate(' · iade') : ''} · {fmtMoney(t.amount)} · {PROVIDERS[t.provider] ? translate(PROVIDERS[t.provider]) : t.provider}</Typography>
         {t.externalRef && <Typography variant="body2" color="text.secondary">{translate('Kayıt no {no}', { no: t.externalRef })}</Typography>}
         {t.error && <Typography variant="body2" color="error">{t.error}{t.attempts > 1 ? ' ' + (t.attempts >= d.maxAutoAttempts ? translate('({n}. deneme, elle aktarın)', { n: t.attempts }) : translate('({n}. deneme)', { n: t.attempts })) : ''}</Typography>}

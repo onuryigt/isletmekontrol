@@ -245,7 +245,7 @@ const BOY_TEMPLATE: GroupTemplate = {
 
 function KindChip({ g }: { g: OptionGroupAdmin }) {
   const t = groupTab(g);
-  return <StatusBadge status={t === 'portion' ? 'info' : t === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[t]} />;
+  return <StatusBadge status={t === 'portion' ? 'info' : t === 'required' ? 'behind' : 'ontrack'} label={translate(GROUP_TAB_LABEL[t])} />;
 }
 
 function OptionPreview({ g }: { g: OptionGroupAdmin }) {
@@ -265,7 +265,7 @@ function OptionPreview({ g }: { g: OptionGroupAdmin }) {
             {!o.active ? translate(' (tükendi)') : ''}
           </Box>
         ))}
-        {g.options.length > shown.length ? ` ve ${g.options.length - shown.length} tane daha` : ''}
+        {g.options.length > shown.length ? translate(' ve {n} tane daha', { n: g.options.length - shown.length }) : ''}
       </Typography>
     </Box>
   );
@@ -443,7 +443,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
                     <TableCell>{translate('Kullanan ürünler')}</TableCell>
                     <TableCell align="right">
                       <Box component="span" sx={visuallyHidden}>
-                        {translate('İşlemler')}
+                        {translate('İşlemler|eylem')}
                       </Box>
                     </TableCell>
                   </TableRow>
@@ -646,7 +646,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                       </Stack>
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         {slotComponents(s, menu)} · {slotSelection(s)}
-                        {s.allowRepeat ? ' · tekrar' : ''}
+                        {s.allowRepeat ? translate(' · tekrar') : ''}
                       </Typography>
                       <Box sx={{ mt: 0.5 }}>
                         <UsedBy names={used(s)} empty={translate('Hiçbir menüde kullanılmıyor')} unit="menu" />
@@ -674,12 +674,12 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                     </TableCell>
                     <TableCell>{translate('Bileşenler')}</TableCell>
                     <TableCell>{translate('Seçim')}</TableCell>
-                    <TableCell>{translate('Tekrar')}</TableCell>
+                    <TableCell>{translate('Tekrar|seçim')}</TableCell>
                     <TableCell>{translate('Durum')}</TableCell>
                     <TableCell>{translate('Kullanan menüler')}</TableCell>
                     <TableCell align="right">
                       <Box component="span" sx={visuallyHidden}>
-                        {translate('İşlemler')}
+                        {translate('İşlemler|eylem')}
                       </Box>
                     </TableCell>
                   </TableRow>

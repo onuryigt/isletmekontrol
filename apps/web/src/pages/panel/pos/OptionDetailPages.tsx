@@ -202,7 +202,7 @@ export function PosOptionGroupPage() {
         <SectionCard>
           <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
             <Fact label={t('Tür')}>
-              <StatusBadge status={tab === 'portion' ? 'info' : tab === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[tab]} />
+              <StatusBadge status={tab === 'portion' ? 'info' : tab === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[tab])} />
             </Fact>
             <Fact label={t('Durum')}>
               {group.archived ? <StatusBadge status="locked" label={t('Arşivde')} /> : group.paused ? <StatusBadge status="behind" label={t('Geçici kapalı')} /> : <StatusBadge status="ahead" label={t('Satışta')} />}
@@ -741,7 +741,7 @@ export function PosSetSlotPage() {
                     </Typography>
                     {c.priceDelta > 0 && <StatusBadge status="info" label={t('Fark {fark}', { fark: deltaText(c.priceDelta) })} />}
                     {c.isDefault && <StatusBadge status="ontrack" label={t('Varsayılan')} />}
-                    {!c.active && <StatusBadge status="behind" label={t('Kapalı')} />}
+                    {!c.active && <StatusBadge status="behind" label={t('Kapalı|anahtar')} />}
                     {c.archived && <StatusBadge status="locked" label={t('Arşivde')} />}
                   </Stack>
                 </Card>

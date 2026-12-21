@@ -15,7 +15,7 @@ export function TerminalSummary({ terminal: term, settings: s, profile }: {
   const [different, filter] = useState(false);
   const current = effectiveOf(s.defaults, s.settings, profile?.settings, term.settings);
   const b = term.summary;
-  const state = (v: boolean) => v ? t('Açık') : t('Kapalı');
+  const state = (v: boolean) => v ? t('Açık|anahtar') : t('Kapalı|anahtar');
   const rows = SETTING_META.filter(m => s.keys.includes(m.key) &&
     (m.key !== 'marketplaceWatch' || canSell(profile?.role ?? term.role ?? 'CASHIER'))).map(({ key, label, group }) => {
     const base = s.effective[key];
@@ -39,7 +39,7 @@ export function TerminalSummary({ terminal: term, settings: s, profile }: {
       <Typography variant="body2">{t('POS köprüsü · {kopru}', { kopru: term.bridgeTerminalName ?? t('Seçilmedi') })} · {profile?.name ?? t('Profilsiz')} · {t(ROLE_LABEL[profile?.role ?? 'CASHIER'])}</Typography>
       {s.offline && <Typography variant="body2">{s.offline.enabled
         ? t('İşletme · Çevrimdışı satış · {dk} dk · Nakit {nakit} · Kartı sonra eşle {kart}', { dk: s.offline.maxMinutes, nakit: state(s.offline.allowCash), kart: state(!!s.offline.cardLater) })
-        : t('İşletme · Çevrimdışı satış · {durum}', { durum: t('Kapalı') })}</Typography>}
+        : t('İşletme · Çevrimdışı satış · {durum}', { durum: t('Kapalı|anahtar') })}</Typography>}
       <TextField type="search" size="small" label={t('Özette ara')} value={query} onChange={e => search(e.target.value)} />
       <FormControlLabel label={t('Yalnız işletmeden farklı değerler')} control={<Switch checked={different} onChange={(_, v) => filter(v)} />} />
       <Box component="dl" sx={{ m: 0 }}>

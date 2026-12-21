@@ -157,7 +157,7 @@ function AreaList(props: {
   const restore = useAccountMutation((api, id: string) => api.patch(`/pos/areas/${id}`, { archived: false }), POS_FLOOR_INVALIDATE);
   const sort = useSortable<AreaAdmin>({ items: props.active, getId: (a) => a.id, getLabel: (a) => a.name, onReorder: (ids) => reorder.mutateAsync(ids) });
   return (
-    <Card variant="outlined" component="nav" aria-label={translate('Bölümler')} sx={{ p: 1.5, width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
+    <Card variant="outlined" component="nav" aria-label={translate('Bölümler|salon')} sx={{ p: 1.5, width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
       <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, px: 0.5, mb: 1 }}>
         {translate('Bölümler ({adet})', { adet: props.active.length })}
       </Typography>

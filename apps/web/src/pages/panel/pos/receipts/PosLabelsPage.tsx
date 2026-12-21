@@ -63,7 +63,7 @@ function Labels({ branchId, businessId }: BranchProps) {
   return <Section title={t('Barkod ve fiyat etiketleri')} tour="g-urun-etiket-bolum">
     <ErrorAlert error={menu.error || changed.error || printers.error} />{save.feedback}
     <Row>
-      <Pick label={t('Ölçü')} options={{ A4: 'A4 · 3 × 8', '60x40': '60 × 40 mm' }} value={body.size ?? 'A4'} onChange={width} />
+      <Pick label={t('Ölçü|boyut')} options={{ A4: 'A4 · 3 × 8', '60x40': '60 × 40 mm' }} value={body.size ?? 'A4'} onChange={width} />
       {Object.entries({ name: t('Ad'), price: t('KDV dahil fiyat'), unitPrice: t('Birim fiyat'), barcode: t('Barkod') }).map(([k, label]) => <Check key={k} label={label} value={fields[k]} onChange={v => edit({ ...fields, [k]: v })} />)}
       <Button data-tour="g-urun-etiket-pdf" disabled={tooMany || !items.length || save.busy} onClick={() => save.run(async a => {
         const { blob, filename } = await a.download('/pos/labels/pdf', 'etiketler.pdf', { postBody: body });

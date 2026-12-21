@@ -14,10 +14,10 @@ import { presetRange, RANGE_PRESETS, type RangePreset } from './loyaltyRange';
 import { currentLocale, t, tx } from '../../../i18n';
 
 const labels: Record<string, string> = {
-  POINTS: tx('Para puan'), PRODUCT: tx('Ürün puanı'), STAMP: tx('Damga'), DISCOUNT: tx('Yüzde indirim'),
-  EARN: tx('Kazanım'), REDEEM: tx('Harcama'), EXPIRE: tx('Süre dolumu'), ADJUST: tx('Düzeltme'),
+  POINTS: tx('Para puan|sadakat'), PRODUCT: tx('Ürün puanı'), STAMP: tx('Damga'), DISCOUNT: tx('Yüzde indirim'),
+  EARN: tx('Kazanım|sadakat'), REDEEM: tx('Harcama'), EXPIRE: tx('Süre dolumu'), ADJUST: tx('Düzeltme'),
   PENDING: tx('Beklemede'), SUCCESS: tx('Tamamlandı'), REJECTED: tx('Reddedildi'), REVERSED: tx('Geri alındı (iade)'),
-  OPEN: tx('Açık'), PAID: tx('Kapandı'), CANCELLED: tx('İptal'), MERGED: tx('Birleştirildi'),
+  OPEN: tx('Açık|durum'), PAID: tx('Kapandı'), CANCELLED: tx('İptal|durum'), MERGED: tx('Birleştirildi'),
 };
 interface Row {
   id: string;
@@ -53,11 +53,11 @@ type Sort = 'name' | 'balance' | 'visits' | 'lastVisit' | 'createdAt';
 const cardColumns: { label: string; sort?: Sort }[] = [
   { label: tx('Müşteri'), sort: 'name' }, { label: tx('Kod') }, { label: tx('Bakiye'), sort: 'balance' }, { label: tx('Ziyaret'), sort: 'visits' },
   { label: tx('Son ziyaret'), sort: 'lastVisit' }, { label: tx('E-posta') }, { label: tx('Kampanya izni') }, { label: tx('Kart durumu') },
-  { label: tx('Kayıt'), sort: 'createdAt' }, { label: tx('İşlemler') },
+  { label: tx('Kayıt'), sort: 'createdAt' }, { label: tx('İşlemler|eylem') },
 ];
 const headers = {
-  history: [tx('Tarih'), tx('Müşteri'), tx('Tür'), tx('Puan'), tx('Tutar'), tx('Durum'), tx('İşlemler')],
-  tickets: [tx('Adisyon no'), tx('Tarih'), tx('Müşteri'), tx('Mod'), tx('İndirim'), tx('İşlemler')],
+  history: [tx('Tarih'), tx('Müşteri'), tx('Tür'), tx('Puan'), tx('Tutar'), tx('Durum'), tx('İşlemler|eylem')],
+  tickets: [tx('Adisyon no'), tx('Tarih'), tx('Müşteri'), tx('Mod'), tx('İndirim'), tx('İşlemler|eylem')],
 };
 const searchLabel: Record<string, string> = {
   tickets: tx('Adisyon no veya müşteri'), cards: tx('Ad, telefon, kod veya izinli e-posta'), history: tx('Müşteri adı veya telefon'),
@@ -296,7 +296,7 @@ function Correction({ row, businessId, close }: { row: Row; businessId: string; 
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={() => close(false)}>{t('İptal')}</Button>
+      <Button onClick={() => close(false)}>{t('İptal|eylem')}</Button>
       <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => close(true) })}>{t('Talep aç')}</Button>
     </DialogActions>
   </Dialog>;
@@ -316,7 +316,7 @@ function Freeze({ row, businessId, close }: { row: Row; businessId: string; clos
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{t('İptal')}</Button>
+      <Button onClick={close}>{t('İptal|eylem')}</Button>
       <Button variant="contained" color="warning" disabled={reason.trim().length < 3 || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: close })}>{t('Dondur')}</Button>
     </DialogActions>
   </Dialog>;
@@ -339,7 +339,7 @@ function Wallet({ row, businessId, close }: { row: Row; businessId: string; clos
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{result ? t('Kapat') : t('İptal')}</Button>
+      <Button onClick={close}>{result ? t('Kapat') : t('İptal|eylem')}</Button>
       <Button variant="contained" disabled={save.isPending || !!result} onClick={() => save.mutate(undefined, {
         onSuccess: (r) => { const text = verifyText(r.verification); if (text) setResult(text); else close(); },
       })}>{t('Kaydet')}</Button>

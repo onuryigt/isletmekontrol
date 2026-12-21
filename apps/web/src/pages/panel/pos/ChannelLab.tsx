@@ -158,7 +158,7 @@ function Lab({ branch }: Props) {
         {outdated && <Alert severity="warning">{t('Paket kontrolleri güncellendi. Yeni deneme için yerel testi tekrarlayın.')}</Alert>}
         {row.localAt && <Box sx={{ display: 'grid', width: '100%', gap: .5, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}>
           {row.checks.map(item => <Typography key={item.key} variant="body2" color={item.passed ? 'text.primary' : 'error.main'}>
-            {item.passed ? t('Geçti') : t('Kaldı')} · {item.title}
+            {item.passed ? t('Geçti') : t('Kaldı|sınav')} · {item.title}
           </Typography>)}
         </Box>}
         {!view && <Stack direction="row" gap={1} flexWrap="wrap">

@@ -48,10 +48,10 @@ import { t, tx } from '../../../i18n';
 
 export function CategoryKindField({ value, onChange }: { value: CategoryKind; onChange(v: CategoryKind): void }) {
   return (
-    <TextField select label={t('Kategori tipi')} value={value} onChange={(e) => onChange(e.target.value as CategoryKind)} helperText={CATEGORY_KIND_HINT[value]}>
+    <TextField select label={t('Kategori tipi')} value={value} onChange={(e) => onChange(e.target.value as CategoryKind)} helperText={t(CATEGORY_KIND_HINT[value])}>
       {CATEGORY_KINDS.map((k) => (
         <MenuItem key={k} value={k}>
-          {CATEGORY_KIND_LABEL[k]}
+          {t(CATEGORY_KIND_LABEL[k])}
         </MenuItem>
       ))}
     </TextField>
@@ -62,7 +62,7 @@ export function CategoryKindField({ value, onChange }: { value: CategoryKind; on
 export function CategoryKindBadge({ category }: { category: Pick<MenuCategory, 'kind'> | undefined }) {
   const k = kindOf(category);
   if (k === 'MAIN') return null;
-  return <StatusBadge status={k === 'EXCLUDED' ? 'behind' : 'info'} label={CATEGORY_KIND_LABEL[k]} />;
+  return <StatusBadge status={k === 'EXCLUDED' ? 'behind' : 'info'} label={t(CATEGORY_KIND_LABEL[k])} />;
 }
 
 // ---- Satır menüsü ----

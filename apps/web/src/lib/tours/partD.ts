@@ -128,7 +128,7 @@ export const PART_D_TOURS: TourDef[] = [
     summary: tx('Bütün turlar, ilerlemeniz ve yarıda kalanlar.'),
     steps: [
       { target: TITLE, title: tx('Rehberler'), text: tx('Açabildiğiniz her sayfanın turu bölüm bölüm listelenir. Yarıda kalan turlar en üstte, kaldığınız adımla durur.') },
-      { target: 'main table', optional: true, title: tx('Turlar'), text: tx('Her turun adım sayısı ve durumu yazar. Başlat, Devam et ya da Yeniden izle ile açın.') },
+      { target: 'main table', optional: true, title: tx('Turlar|rehber'), text: tx('Her turun adım sayısı ve durumu yazar. Başlat, Devam et ya da Yeniden izle ile açın.') },
       { title: tx('Öneriler'), text: tx('Sayfalarda tur önerisini anahtarla kapatıp açabilir, ilerlemenizi sıfırlayabilirsiniz.') },
     ],
   },

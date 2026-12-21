@@ -84,7 +84,7 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(t.createdAt)}</TableCell>
                     <TableCell>{t.memberName}</TableCell>
                     <TableCell>
-                      {TX_KIND_LABEL[t.kind]}
+                      {translate(TX_KIND_LABEL[t.kind])}
                       {t.reversed && (
                         <Box component="span" sx={{ ml: 1 }}>
                           <StatusBadge status="info" label={translate('Geri alındı')} />

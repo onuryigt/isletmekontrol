@@ -184,7 +184,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
               <TextField
                 key={t}
                 size="small"
-                label={OWN_KEY_TASK_LABEL[t]}
+                label={translate(OWN_KEY_TASK_LABEL[t])}
                 placeholder={trimmed || p.defaultModel}
                 value={tasks[t]}
                 onChange={(e) => setTasks((prev) => ({ ...prev, [t]: e.target.value }))}
@@ -197,8 +197,8 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
         {p.configured && (
           <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            {p.requestCount ? `${num(p.requestCount)} istek · ${num(p.inputUnits + p.outputUnits)} jeton` : translate('Henüz kullanılmadı')}
-            {p.errorCount ? ` · ${num(p.errorCount)} hata` : ''}
+            {p.requestCount ? translate('{istek} istek · {jeton} jeton', { istek: num(p.requestCount), jeton: num(p.inputUnits + p.outputUnits) }) : translate('Henüz kullanılmadı')}
+            {p.errorCount ? translate(' · {n} hata', { n: num(p.errorCount) }) : ''}
             {p.lastUsedAt ? translate(' · son kullanım {tarih}', { tarih: fmtDateTime(p.lastUsedAt) }) : ''}
             {p.checkedAt ? translate(' · son sınama {tarih}', { tarih: fmtDateTime(p.checkedAt) }) : ''}
           </Typography>
@@ -207,7 +207,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
         <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="contained" size="small" disabled={!canSave || busy} onClick={onSave}>
-            {save.isPending ? 'Kaydediliyor…' : p.configured ? translate('Kaydet ve sına') : translate('Kaydet ve sına')}
+            {save.isPending ? translate('Kaydediliyor…') : p.configured ? translate('Kaydet ve sına') : translate('Kaydet ve sına')}
           </Button>
           {p.configured && (
             <Button
@@ -221,7 +221,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
           )}
           {p.configured && !p.active && (
             <Button size="small" variant="outlined" disabled={busy || dirty || p.status !== 'OK'} onClick={() => activate.mutate()}>
-              {translate('Kullan')}
+              {translate('Kullan|eylem')}
             </Button>
           )}
           {p.active && (

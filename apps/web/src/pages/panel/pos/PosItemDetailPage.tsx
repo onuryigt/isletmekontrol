@@ -139,13 +139,13 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
           </Stack>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
             {[...parents.map((c) => c.name), category?.name ?? t('Kategorisiz')].join(' › ')}
-            {item.code ? ` · Kod ${item.code}` : ''}
+            {item.code ? t(' · Kod {kod}', { kod: item.code }) : ''}
           </Typography>
           <Stack direction="row" spacing={0.75} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>
             {item.archived ? <StatusBadge status="locked" label={t('Arşivde')} /> : item.active ? <StatusBadge status="ontrack" label={t('Satışta')} /> : <StatusBadge status="behind" label={t('Satışa kapalı')} />}
             {isSet && <StatusBadge status="info" label={t('Menü ürünü')} />}
             {item.saleUnit === 'KG' && <StatusBadge status="info" label={t('Kilogramla satılır')} />}
-            {kindOf(category) !== 'MAIN' && <StatusBadge status={kindOf(category) === 'EXCLUDED' ? 'behind' : 'info'} label={CATEGORY_KIND_LABEL[kindOf(category)]} />}
+            {kindOf(category) !== 'MAIN' && <StatusBadge status={kindOf(category) === 'EXCLUDED' ? 'behind' : 'info'} label={t(CATEGORY_KIND_LABEL[kindOf(category)])} />}
           </Stack>
         </Box>
         {canEdit && (
@@ -177,7 +177,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
 
       <Grid container spacing={1.5} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={item.saleUnit === 'KG' ? t('Fiyat (1 kg)') : item.saleUnit === 'LODGING' ? t('Gecelik fiyat') : t('Fiyat')} value={fmtMoney(item.price)} note={`KDV ${taxLabel(item.taxRateBp)} · net ${fmtMoney(net)}`} />
+          <StatTile label={item.saleUnit === 'KG' ? t('Fiyat (1 kg)') : item.saleUnit === 'LODGING' ? t('Gecelik fiyat') : t('Fiyat')} value={fmtMoney(item.price)} note={t('KDV {oran} · net {tutar}', { oran: taxLabel(item.taxRateBp), tutar: fmtMoney(net) })} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label={t('Maliyet')} value={isSet ? (item.setCost ? fmtMoney(item.setCost.min) : '—') : cost !== null ? fmtMoney(cost) : '—'} note={isSet ? t('en ucuz bileşenlerle') : item.recipe ? item.recipe.name : t('reçete bağlı değil')} />
@@ -216,7 +216,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
             <MenuInfoCard menu={menu} item={item} canEdit={canEdit && !item.archived} onEdit={() => setEditing(true)} />
             <SectionCard title={t('Kiosk görseli')} subtitle={t('Kioskta ürün görseli yerine gösterilir (ör. dikey, daha büyük fotoğraf). Boşsa ürün görseli kullanılır.')}>
               {canEdit && !item.archived ? (
-                <ItemImageField itemId={item.id} imageUrl={item.kioskImageUrl ?? null} endpoint={`/pos/menu/items/${item.id}/kiosk-image`} resultKey="kioskImageUrl" label={t('Kiosk görseli')} noun="Kiosk" />
+                <ItemImageField itemId={item.id} imageUrl={item.kioskImageUrl ?? null} endpoint={`/pos/menu/items/${item.id}/kiosk-image`} resultKey="kioskImageUrl" label={t('Kiosk görseli')} noun={t('Kiosk')} />
               ) : item.kioskImageUrl ? (
                 <Box component="img" src={imageSrc(item.kioskImageUrl)} alt={t('{ad} kiosk görseli', { ad: item.name })} sx={{ width: 120, borderRadius: 2 }} />
               ) : (

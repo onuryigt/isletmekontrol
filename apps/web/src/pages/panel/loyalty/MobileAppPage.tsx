@@ -17,7 +17,7 @@ import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab, RatingsTab, ReportsTab } from './MobileAppExtras';
 import { PartialRefundDialog } from './MobilePaymentRefund';
-import { t, tx } from '../../../i18n';
+import { currentLocale, t, tx } from '../../../i18n';
 
 type Kind = 'STORY' | 'SLIDER' | 'POPUP';
 interface Content {
@@ -144,7 +144,7 @@ function ContentDialog({ businessId, kind, initial, onClose }: { businessId: str
     );
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{initial ? t('{KIND_LABEL} düzenle', { KIND_LABEL: t(KIND_LABEL[kind]) }) : `Yeni ${t(KIND_LABEL[kind]).toLocaleLowerCase('tr')}`}</DialogTitle>
+      <DialogTitle>{initial ? t('{KIND_LABEL} düzenle', { KIND_LABEL: t(KIND_LABEL[kind]) }) : t('Yeni {tur}', { tur: t(KIND_LABEL[kind]).toLocaleLowerCase(currentLocale()) })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField required label={t('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />
@@ -187,7 +187,7 @@ function ContentsTab({ businessId, data }: { businessId: string; data: Overview 
   const [edit, setEdit] = useState<{ kind: Kind; item: Content | null } | null>(null);
   const del = useAccountMutation((api, id: string) => api.delete(`/mobile-admin/contents/${id}?businessId=${businessId}`), KEYS);
   const now = Date.now();
-  const state = (c: Content) => (!c.active ? t('Kapalı') : c.startsAt && new Date(c.startsAt).getTime() > now ? t('Bekliyor') : c.endsAt && new Date(c.endsAt).getTime() <= now ? t('Süresi doldu') : t('Yayında'));
+  const state = (c: Content) => (!c.active ? t('Kapalı|anahtar') : c.startsAt && new Date(c.startsAt).getTime() > now ? t('Bekliyor') : c.endsAt && new Date(c.endsAt).getTime() <= now ? t('Süresi doldu') : t('Yayında'));
   return (
     <Stack spacing={2} data-tour="k-mobil-icerik">
       {(['STORY', 'SLIDER', 'POPUP'] as Kind[]).map((kind) => {
@@ -201,7 +201,7 @@ function ContentsTab({ businessId, data }: { businessId: string; data: Overview 
                 label={t('{KIND_LABEL} listesi', { KIND_LABEL: t(KIND_LABEL[kind]) })}
                 rows={rows}
                 rowKey={(r) => r.id}
-                card={(r) => ({ title: r.title, subtitle: state(r), badge: <StatusBadge status={state(r) === 'Yayında' ? 'ontrack' : 'info'} label={state(r)} />, fields: [kind !== 'SLIDER' && { label: t('Görüntülenme'), value: r.viewCount }, { label: t('Yayın'), value: `${r.startsAt ? fmtDateTime(r.startsAt) : 'hemen'} – ${r.endsAt ? fmtDateTime(r.endsAt) : 'süresiz'}` }], actions: <><Button size="small" onClick={() => setEdit({ kind, item: r })}>{t('Düzenle')}</Button><Button size="small" color="error" onClick={() => del.mutate(r.id)}>{t('Sil')}</Button></> })}
+                card={(r) => ({ title: r.title, subtitle: state(r), badge: <StatusBadge status={state(r) === 'Yayında' ? 'ontrack' : 'info'} label={state(r)} />, fields: [kind !== 'SLIDER' && { label: t('Görüntülenme'), value: r.viewCount }, { label: t('Yayın'), value: `${r.startsAt ? fmtDateTime(r.startsAt) : t('hemen')} – ${r.endsAt ? fmtDateTime(r.endsAt) : t('süresiz')}` }], actions: <><Button size="small" onClick={() => setEdit({ kind, item: r })}>{t('Düzenle')}</Button><Button size="small" color="error" onClick={() => del.mutate(r.id)}>{t('Sil')}</Button></> })}
               >
                 <Table size="small" aria-label={t('{KIND_LABEL} listesi', { KIND_LABEL: t(KIND_LABEL[kind]) })}>
                   <TableHead>
@@ -210,15 +210,15 @@ function ContentsTab({ businessId, data }: { businessId: string; data: Overview 
                       <TableCell>{t('Durum')}</TableCell>
                       <TableCell>{t('Yayın')}</TableCell>
                       {kind !== 'SLIDER' && <TableCell align="right">{t('Görüntülenme')}</TableCell>}
-                      <TableCell align="right">{t('İşlem')}</TableCell>
+                      <TableCell align="right">{t('İşlem|eylem')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {rows.map((r) => (
                       <TableRow key={r.id}>
-                        <TableCell>{r.title}{kind === 'STORY' ? ` · ${r.frames.length} kare` : ''}</TableCell>
+                        <TableCell>{r.title}{kind === 'STORY' ? t(' · {n} kare', { n: fmtNumber(r.frames.length) }) : ''}</TableCell>
                         <TableCell><StatusBadge status={state(r) === 'Yayında' ? 'ontrack' : 'info'} label={state(r)} /></TableCell>
-                        <TableCell>{r.startsAt ? fmtDateTime(r.startsAt) : 'hemen'} – {r.endsAt ? fmtDateTime(r.endsAt) : t('süresiz')}</TableCell>
+                        <TableCell>{r.startsAt ? fmtDateTime(r.startsAt) : t('hemen')} – {r.endsAt ? fmtDateTime(r.endsAt) : t('süresiz')}</TableCell>
                         {kind !== 'SLIDER' && <TableCell align="right">{r.viewCount}</TableCell>}
                         <TableCell align="right">
                           <Button size="small" onClick={() => setEdit({ kind, item: r })}>{t('Düzenle')}</Button>
@@ -302,10 +302,10 @@ function CampaignsTab({ businessId, data }: { businessId: string; data: Overview
             label={t('Bildirim kampanyaları')}
             rows={data.campaigns}
             rowKey={(r) => r.id}
-            card={(r) => ({ title: r.title, subtitle: r.body, badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : r.status === 'DRAFT' ? 'info' : 'behind'} label={t(CAMPAIGN_LABEL[r.status])} />, fields: [{ label: t('Kitle'), value: t(AUDIENCE_LABEL[r.audience]) + (r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : r.audienceValue + ' gün'}` : '') }, r.status !== 'DRAFT' && { label: t('Sonuç'), value: `${r.delivered}/${r.targeted} ulaştı · ${r.failed} başarısız · ${r.opened} açıldı` }], actions: r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>{t('Gönder')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{t('Sil')}</Button></> : <Button size="small" onClick={() => setLog(r)}>{t('Gönderim kaydı')}</Button> })}
+            card={(r) => ({ title: r.title, subtitle: r.body, badge: <StatusBadge status={r.status === 'SENT' ? 'ontrack' : r.status === 'DRAFT' ? 'info' : 'behind'} label={t(CAMPAIGN_LABEL[r.status])} />, fields: [{ label: t('Kitle'), value: t(AUDIENCE_LABEL[r.audience]) + (r.audienceValue !== null ? ` ${r.audience === 'MIN_BALANCE' ? fmtMoney(r.audienceValue) : t('{n} gün', { n: r.audienceValue })}` : '') }, r.status !== 'DRAFT' && { label: t('Sonuç'), value: `${r.delivered}/${r.targeted} ulaştı · ${r.failed} başarısız · ${r.opened} açıldı` }], actions: r.status === 'DRAFT' ? <><Button size="small" variant="contained" onClick={() => send.mutate(r.id)} disabled={send.isPending}>{t('Gönder')}</Button><Button size="small" color="error" onClick={() => remove.mutate(r.id)}>{t('Sil')}</Button></> : <Button size="small" onClick={() => setLog(r)}>{t('Gönderim kaydı')}</Button> })}
           >
             <Table size="small" aria-label={t('Bildirim kampanyaları')}>
-              <TableHead><TableRow><TableCell>{t('Kampanya')}</TableCell><TableCell>{t('Kitle')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell align="right">{t('Hedef')}</TableCell><TableCell align="right">{t('Ulaştı')}</TableCell><TableCell align="right">{t('Başarısız')}</TableCell><TableCell align="right">{t('Açıldı')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell>{t('Kampanya')}</TableCell><TableCell>{t('Kitle')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell align="right">{t('Hedef')}</TableCell><TableCell align="right">{t('Ulaştı')}</TableCell><TableCell align="right">{t('Başarısız')}</TableCell><TableCell align="right">{t('Açıldı')}</TableCell><TableCell align="right">{t('İşlem|eylem')}</TableCell></TableRow></TableHead>
               <TableBody>
                 {data.campaigns.map((r) => (
                   <TableRow key={r.id}>
