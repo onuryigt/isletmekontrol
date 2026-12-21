@@ -36,6 +36,19 @@ export function notesForItem<T extends ScopedNote>(notes: T[], item: { id: strin
   return notes.filter((n) => !isScoped(n) || !!n.itemIds?.includes(item.id) || !!n.categoryIds?.some((c) => chain.has(c)));
 }
 
+/**
+ * Ürün kimliğiyle görünen notlar (satış ekranı ve paket sipariş formu ortak):
+ * kimlik yoksa ya da üründe bulunamazsa yalnız kapsamsız notlar.
+ */
+export function notesForMenuItem<T extends ScopedNote>(
+  notes: T[],
+  items: { id: string; categoryId?: string | null }[],
+  categories: { id: string; parentId?: string | null }[],
+  menuItemId: string | null | undefined,
+): T[] {
+  return notesForItem(notes, menuItemId ? items.find((i) => i.id === menuItemId) ?? null : null, categories);
+}
+
 /** Panelde kapsamın kısa anlatımı. */
 export function scopeText(n: ScopedNote, names: { items: Map<string, string>; categories: Map<string, string> }) {
   if (!isScoped(n)) return 'Her üründe';

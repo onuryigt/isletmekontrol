@@ -15,7 +15,7 @@ function mount(customers: unknown[] = customersWithAddress, done = vi.fn()) {
   const menu = {
     items: [{ id: 'tea', name: 'Çay', code:'C-01', barcode:'123456', barcodes:['987654'], price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' },
       { id: 'coffee', name: 'Kahve', price: 10000, groupIds: ['size'], kind: 'ITEM', saleUnit: 'PIECE' }],
-    notePresets: [],
+    categories: [], notePresets: [],
     optionGroups: [{ id: 'size', name: 'Boy', kind: 'SINGLE', minSelect: 1, maxSelect: 1, allowRepeat: false,
       options: [{ id: 'big', name: 'Büyük', priceDelta: 2500, isDefault: false }] }],
   };
@@ -103,7 +103,7 @@ it('telefon siparişinde kilogramı zorunlu alır, düzenleyince kuruşa yuvarla
   const post = vi.fn(async (path: string) => path === '/customers' ? customersWithAddress : { id: 'order' });
   const api = { post, menu: async () => ({
     items: [{ id: 'kg', name: 'Baklava', price: 10001, groupIds: [], kind: 'ITEM', saleUnit: 'KG' }],
-    optionGroups: [], notePresets: [],
+    optionGroups: [], notePresets: [], categories: [],
   }) } as unknown as PosApi['delivery'];
   const b = { platforms: [], branch: { phone: true } } as unknown as Board;
   render(<OrderForm api={api} b={b} phone="" remote={false} done={vi.fn()} />);
@@ -229,4 +229,24 @@ it('kasa ile aynı ürün kodu ve birincil veya ek barkod aramasını kullanır'
     expect(screen.getByRole('button',{name:/Çay/})).toBeVisible();
     expect(screen.queryByRole('button',{name:/Kahve/})).toBeNull();
   }
+});
+
+it('k4-sadakat 4: kalem notunda yalnız ürünün ya da kategorisinin hazır notları çıkar', async () => {
+  const menu = {
+    categories: [{ id: 'drinks', name: 'İçecek', color: null, sortOrder: 0 }, { id: 'hot', name: 'Sıcak', color: null, sortOrder: 1, parentId: 'drinks' }, { id: 'food', name: 'Yemek', color: null, sortOrder: 2 }],
+    items: [{ id: 'tea', name: 'Çay', categoryId: 'hot', price: 3000, groupIds: [], kind: 'ITEM', saleUnit: 'PIECE' }],
+    notePresets: [{ id: 'n1', text: 'Şekersiz', itemIds: ['tea'] }, { id: 'n2', text: 'Az pişmiş', categoryIds: ['food'] },
+      { id: 'n3', text: 'Bol limon', categoryIds: ['drinks'] }, { id: 'n4', text: 'Acele' }],
+    optionGroups: [],
+  };
+  const post = vi.fn(async (path: string) => path === '/customers' ? [] : { id: 'order' });
+  const api = { menu: async () => menu, post, get: async () => [] } as unknown as PosApi['delivery'];
+  render(<OrderForm api={api} b={{ platforms: [], branch: { phone: true } } as unknown as Board} phone="" remote={false} done={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Çay/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /1 × Çay/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByRole('button', { name: 'Şekersiz' })).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Bol limon' })).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Acele' })).toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: 'Az pişmiş' })).toBeNull();
 });
