@@ -10325,3 +10325,229 @@ model ShiftDraft {
   @@index([membershipId, startsAt])
   @@map("shift_drafts")
 }
+
+// ---------------------------------------------------------------------------
+// Satın alma (Kardo üstünlük turu, ikinci tur): talep → sipariş → teslim alma →
+// fatura eşleme; tedarikçi teslim takvimi ve sipariş önerisi ayarları.
+// Hesap, işletme, depo, ürün, cari ve fatura dış anahtarları göçte tanımlıdır
+// (ortak modellere geri ilişki eklenmedi).
+// ---------------------------------------------------------------------------
+
+/// İşletme başına satın alma ayarları.
+model PurchaseSettings {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  businessId     String   @unique @map("business_id") @db.Uuid
+  /// Bu tutarın (kuruş) üstündeki siparişi oluşturan kişi onaylayamaz. Boş: sınır yok.
+  approvalLimit  Int?     @map("approval_limit")
+  coverDays      Int      @default(7) @map("cover_days")
+  historyDays    Int      @default(28) @map("history_days")
+  /// Fatura eşlemede fiyat farkı eşiği (binde).
+  priceTolerance Int      @default(20) @map("price_tolerance")
+  updatedByName  String   @default("") @map("updated_by_name")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("purchase_settings")
+}
+
+/// Tedarikçinin teslim takvimi (sipariş önerisi ve beklenen teslim tarihi bundan çıkar).
+model SupplierDeliverySchedule {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  supplierId     String   @map("supplier_id") @db.Uuid
+  /// 1 = Pazartesi … 7 = Pazar. Boş: her gün.
+  weekdays       Int[]    @default([])
+  leadDays       Int      @default(1) @map("lead_days")
+  minOrderAmount Int?     @map("min_order_amount")
+  email          String?
+  note           String?
+  updatedByName  String   @default("") @map("updated_by_name")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, supplierId])
+  @@index([accountId])
+  @@map("supplier_delivery_schedules")
+}
+
+model PurchaseRequest {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  warehouseId     String    @map("warehouse_id") @db.Uuid
+  number          Int
+  /// SUBMITTED, APPROVED, REJECTED, ORDERED, CANCELLED
+  status          String    @default("SUBMITTED")
+  neededBy        DateTime? @map("needed_by") @db.Date
+  note            String?
+  requestedById   String?   @map("requested_by_id") @db.Uuid
+  requestedByName String    @map("requested_by_name")
+  decidedById     String?   @map("decided_by_id") @db.Uuid
+  decidedByName   String?   @map("decided_by_name")
+  decidedAt       DateTime? @map("decided_at")
+  decisionNote    String?   @map("decision_note")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  lines PurchaseRequestLine[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, number])
+  @@index([accountId])
+  @@index([branchId, status])
+  @@map("purchase_requests")
+}
+
+model PurchaseRequestLine {
+  id        String  @id @default(uuid()) @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  requestId String  @map("request_id") @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  unitId    String  @map("unit_id") @db.Uuid
+  quantity  Decimal @db.Decimal(18, 4)
+  note      String?
+  /// Talepten üretilen sipariş.
+  orderId   String? @map("order_id") @db.Uuid
+  sortOrder Int     @default(0) @map("sort_order")
+
+  request PurchaseRequest @relation(fields: [accountId, requestId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([requestId])
+  @@index([orderId])
+  @@map("purchase_request_lines")
+}
+
+model PurchaseOrder {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  warehouseId    String    @map("warehouse_id") @db.Uuid
+  number         Int
+  supplierId     String    @map("supplier_id") @db.Uuid
+  /// DRAFT, APPROVED, SENT, PARTIAL, RECEIVED, CLOSED, CANCELLED
+  status         String    @default("DRAFT")
+  /// MANUAL, REQUEST, SUGGESTION
+  source         String    @default("MANUAL")
+  orderDate      DateTime  @map("order_date") @db.Date
+  expectedDate   DateTime? @map("expected_date") @db.Date
+  note           String?
+  totalAmount    Int       @default(0) @map("total_amount")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdByName  String    @map("created_by_name")
+  approvedById   String?   @map("approved_by_id") @db.Uuid
+  approvedByName String?   @map("approved_by_name")
+  approvedAt     DateTime? @map("approved_at")
+  sentAt         DateTime? @map("sent_at")
+  sentByName     String?   @map("sent_by_name")
+  closedAt       DateTime? @map("closed_at")
+  closedByName   String?   @map("closed_by_name")
+  closeReason    String?   @map("close_reason")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  lines    PurchaseOrderLine[]
+  receipts PurchaseReceipt[]
+  matches  PurchaseInvoiceMatch[]
+
+  @@unique([accountId, id])
+  @@unique([businessId, number])
+  @@index([accountId])
+  @@index([branchId, status])
+  @@index([supplierId, orderDate])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  orderId          String   @map("order_id") @db.Uuid
+  productId        String   @map("product_id") @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  quantity         Decimal  @db.Decimal(18, 4)
+  /// Satır birimi başına KDV hariç fiyat (kuruş).
+  unitPrice        Decimal? @map("unit_price") @db.Decimal(16, 2)
+  receivedQuantity Decimal  @default(0) @map("received_quantity") @db.Decimal(18, 4)
+  note             String?
+  sortOrder        Int      @default(0) @map("sort_order")
+
+  order        PurchaseOrder         @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+  receiptLines PurchaseReceiptLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([orderId])
+  @@index([productId])
+  @@map("purchase_order_lines")
+}
+
+model PurchaseReceipt {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  orderId         String    @map("order_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  warehouseId     String    @map("warehouse_id") @db.Uuid
+  stockEntryId    String?   @map("stock_entry_id") @db.Uuid
+  receiptDate     DateTime  @map("receipt_date") @db.Date
+  /// ACTIVE, CANCELLED
+  status          String    @default("ACTIVE")
+  note            String?
+  receivedById    String?   @map("received_by_id") @db.Uuid
+  receivedByName  String    @map("received_by_name")
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledByName String?   @map("cancelled_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  order PurchaseOrder         @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+  lines PurchaseReceiptLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([orderId])
+  @@map("purchase_receipts")
+}
+
+model PurchaseReceiptLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  receiptId   String   @map("receipt_id") @db.Uuid
+  orderLineId String   @map("order_line_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  quantity    Decimal  @db.Decimal(18, 4)
+  unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 2)
+
+  receipt   PurchaseReceipt   @relation(fields: [accountId, receiptId], references: [accountId, id], onDelete: Cascade)
+  orderLine PurchaseOrderLine @relation(fields: [accountId, orderLineId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([receiptId])
+  @@map("purchase_receipt_lines")
+}
+
+model PurchaseInvoiceMatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  invoiceId     String   @unique @map("invoice_id") @db.Uuid
+  quantityDiff  Boolean  @default(false) @map("quantity_diff")
+  priceDiff     Boolean  @default(false) @map("price_diff")
+  summary       Json
+  note          String?
+  matchedById   String?  @map("matched_by_id") @db.Uuid
+  matchedByName String   @map("matched_by_name")
+  matchedAt     DateTime @default(now()) @map("matched_at")
+
+  order PurchaseOrder @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([orderId])
+  @@map("purchase_invoice_matches")
+}
