@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -22,8 +23,12 @@ import {
   needSummary,
   normalizeCode,
   promotions,
+  REMINDER_LEAD_MS,
+  REMINDER_RSVPS,
+  reminderDue,
   RSVP_LABEL,
   Rsvp,
+  sessionIcs,
 } from './training-sessions';
 import {
   CancelSessionDto,
@@ -280,7 +285,14 @@ export class TrainingSessionService {
     return this.db.run(access, async (tx) => {
       const ctx = await this.training.context(tx);
       const course = await this.checkLinks(tx, access, ctx, dto);
-      const title = cleanText(dto.title ?? '') || course?.title;
+      // İhtiyaçtan kısayol: ihtiyaç görülebilir ve yönetilebilir olmalı, kapanmış olmamalı.
+      const need = dto.needId ? await tx.trainingNeed.findUnique({ where: { id: dto.needId } }) : null;
+      if (dto.needId) {
+        if (!need || !this.needVisible(access, need, ctx)) throw new NotFoundException('İhtiyaç bulunamadı.');
+        if (!this.needManageable(access, need, ctx)) throw new ForbiddenException('Bu ihtiyacı değiştirme yetkiniz yok.');
+        if (need.status === 'DONE' || need.status === 'REJECTED') throw new ConflictException('Bu ihtiyaç kapandı; yeni oturum bağlanamaz.');
+      }
+      const title = cleanText(dto.title ?? '') || course?.title || (need ? need.subject : undefined);
       if (!title) throw new BadRequestException('Oturuma bir ad verin ya da kurs seçin.');
       if (!dto.branchId && access.scopeOf(MANAGE) !== 'ACCOUNT' && (dto.membershipIds ?? []).length === 0) {
         // Şube kapsamlı yönetici şubesiz oturumu yalnız kendi kapsamındakilere açabilir; davetler aşağıda denetlenir.
@@ -306,7 +318,22 @@ export class TrainingSessionService {
         },
       });
       await audit(tx, access, { action: 'training.session_created', entityType: 'TRAINING_SESSION', entityId: s.id, meta: { title, startsAt: s.startsAt, course: course?.title ?? null } });
-      if (dto.membershipIds?.length) await this.inviteIn(tx, access, s, dto.membershipIds, ctx);
+      const invitees = [...(dto.membershipIds ?? []), ...(need?.membershipId ? [need.membershipId] : [])];
+      if (invitees.length) await this.inviteIn(tx, access, s, invitees, ctx);
+      if (need) {
+        const status = needStatusAfterLink(need.status, true);
+        await tx.trainingNeed.update({ where: { id: need.id }, data: { sessionId: s.id, courseId: need.courseId ?? s.courseId, status } });
+        await audit(tx, access, { action: 'training.need_updated', entityType: 'TRAINING_NEED', entityId: need.id, meta: { subject: need.subject, status, changed: ['sessionId'] } });
+        if (status !== need.status && need.requestedById && need.requestedById !== access.membershipId) {
+          await this.notifications.notify(tx, access.accountId, {
+            kind: 'TRAINING_NEED',
+            title: `Eğitim ihtiyacınız: ${NEED_STATUS_LABEL[status as keyof typeof NEED_STATUS_LABEL] ?? status}`,
+            body: need.subject,
+            link: '/m/egitim',
+            recipients: [need.requestedById],
+          });
+        }
+      }
       return { id: s.id };
     });
   }
@@ -583,6 +610,82 @@ export class TrainingSessionService {
         }),
       };
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Üstünlük turu (u-personel): takvim daveti (.ics) ve bir gün önce hatırlatma
+  // ---------------------------------------------------------------------------
+
+  /** Personel: davet edildiği oturumun takvim dosyası. */
+  async myIcs(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { s } = await this.myRow(tx, access, id);
+      const ctx = await this.training.context(tx);
+      return sessionIcs(s, { branchName: s.branchId ? (ctx.branchById.get(s.branchId)?.name ?? null) : null, now: ctx.now });
+    });
+  }
+
+  /** Yönetici: oturumun takvim dosyası (görebildiği oturum). */
+  async ics(access: Access, id: string) {
+    this.requireRead(access);
+    return this.db.run(access, async (tx) => {
+      const ctx = await this.training.context(tx);
+      const s = await this.loadSession(tx, id);
+      const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: id } });
+      if (!this.canSeeSession(access, s, rows, ctx)) throw new NotFoundException('Oturum bulunamadı.');
+      return sessionIcs(s, { branchName: s.branchId ? (ctx.branchById.get(s.branchId)?.name ?? null) : null, now: ctx.now });
+    });
+  }
+
+  private readonly logger = new Logger('TrainingReminder');
+
+  /**
+   * Bir gün önce hatırlatma: 24 saat içinde başlayacak planlı oturumun
+   * katılacak ya da henüz yanıt vermemiş davetlilerine bir kez bildirim
+   * gider (`reminderSentAt`). Bekleme listesi ve reddeden almaz.
+   */
+  async sendReminders(now = new Date()): Promise<{ sessions: number; people: number }> {
+    const until = new Date(now.getTime() + REMINDER_LEAD_MS);
+    const accounts = await this.db.run({}, (tx) =>
+      tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT training_reminder_account_ids AS id FROM training_reminder_account_ids(${now}::timestamp, ${until}::timestamp)`),
+    );
+    const total = { sessions: 0, people: 0 };
+    for (const { id: accountId } of accounts) {
+      try {
+        const r = await this.db.run({ accountId }, (tx) => this.remindIn(tx, accountId, now), { timeoutMs: 30_000 });
+        total.sessions += r.sessions;
+        total.people += r.people;
+      } catch (e) {
+        this.logger.error(`Eğitim hatırlatması gönderilemedi (${accountId}): ${(e as Error).message}`);
+      }
+    }
+    return total;
+  }
+
+  private async remindIn(tx: Tx, accountId: string, now: Date) {
+    const until = new Date(now.getTime() + REMINDER_LEAD_MS);
+    const due = (await tx.trainingSession.findMany({ where: { status: 'PLANNED', reminderSentAt: null, startsAt: { gt: now, lte: until } } })).filter((s) => reminderDue(s, now));
+    let people = 0;
+    let ctx: TrainingCtx | null = null;
+    for (const s of due) {
+      // Aynı anda iki sunucu çalışırsa ikinci kez gitmesin: damgayı koşullu at.
+      const claimed = await tx.trainingSession.updateMany({ where: { id: s.id, reminderSentAt: null }, data: { reminderSentAt: now } });
+      if (!claimed.count) continue;
+      const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: s.id, rsvp: { in: [...REMINDER_RSVPS] } }, select: { membershipId: true } });
+      if (!rows.length) continue;
+      ctx ??= await this.training.context(tx);
+      await this.notifications.notify(tx, accountId, {
+        kind: 'TRAINING_SESSION',
+        title: `Yarın eğitim: ${s.title}`,
+        body: `${this.whenText(s, ctx)} · ${s.location}. Takviminize eklemek ve katılımınızı bildirmek için Eğitimlerim ekranını açın.`,
+        link: '/m/egitim',
+        branchId: s.branchId,
+        recipients: rows.map((r) => r.membershipId),
+        staleAt: s.startsAt,
+      });
+      people += rows.length;
+    }
+    return { sessions: due.length, people };
   }
 
   private async myRow(tx: Tx, access: Access, id: string) {
