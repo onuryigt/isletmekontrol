@@ -119,6 +119,19 @@ export function businessClock(instant: Date, timeZone: string, h: OpenHours): { 
   return { day: local.day, minute: local.minute, open: local.minute >= span.open && local.minute < span.close };
 }
 
+/**
+ * Sessizliğin ölçüldüğü an: şube kapalıyken satış gelmemesi olağandır, bu
+ * yüzden kapalı saatte ve açılıştan sonraki ilk `graceMinutes` dakikada son
+ * kapanış anı, diğer zamanda (ya da çalışma saati girilmemişse) şimdi.
+ */
+export function silenceReference(now: Date, timeZone: string, hours: OpenHours | null, graceMinutes: number): Date {
+  if (!hours) return now;
+  const c = businessClock(now, timeZone, hours);
+  const { open, close } = openSpan(hours);
+  if (c.open && now.getTime() - zonedInstant(c.day, open, timeZone).getTime() >= graceMinutes * 60_000) return now;
+  return zonedInstant(!c.open && c.minute >= close ? c.day : addDays(c.day, -1), close, timeZone);
+}
+
 /** Çalışma saatlerinin dışındaki aralık (kapanıştan açılışa), dakika olarak. 24 saat açıksa null. */
 export function closedWindow(h: OpenHours): { start: number; end: number } | null {
   const start = (h.closeHour * 60) % MINUTES_PER_DAY;
