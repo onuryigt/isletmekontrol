@@ -118,7 +118,7 @@ describe('satın alma ekranı', () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp(PATH, { ...signedIn, routes: routes() });
     const tabs = await screen.findByRole('tablist', { name: 'Satın alma bölümleri' });
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Özet', 'Talepler', 'Siparişler', 'Sipariş önerisi', 'Tedarikçiler', 'Ayarlar']);
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Özet', 'Teslim alınacaklar', 'Talepler', 'Siparişler', 'Sipariş önerisi', 'Tedarikçiler', 'Ayarlar']);
     expect(within(tabs).getByRole('tab', { name: 'Özet' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('region', { name: 'Dikkat isteyen tedarikçiler' })).toHaveTextContent('Bereket Süt');
 
@@ -129,11 +129,21 @@ describe('satın alma ekranı', () => {
     expect(await screen.findByRole('table', { name: 'Satın alma siparişleri' })).toHaveTextContent('Bereket Süt');
   });
 
-  it('fiyat görme izni olmayan kişide özet, öneri ve karne sekmeleri yoktur', async () => {
-    renderApp(PATH, { ...signedIn, routes: routes({}, meta({ can: { request: true, manage: false, receive: true, prices: false }, businesses: [{ ...meta().businesses[0], canManage: false }] })) });
+  it('fiyat görme izni olmayan kişide özet, öneri ve karne sekmeleri yoktur; teslim alan kişi teslim listesini görür', async () => {
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({}, meta({ can: { request: true, manage: false, receive: true, prices: false }, businesses: [{ ...meta().businesses[0], canManage: false }] })) });
+    const tabs = await screen.findByRole('tablist', { name: 'Satın alma bölümleri' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Teslim alınacaklar', 'Talepler', 'Siparişler']);
+    expect(within(tabs).getByRole('tab', { name: 'Teslim alınacaklar' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(api.find('GET', '/purchasing/orders').some((c) => c.query.get('status') === 'TO_RECEIVE')).toBe(true));
+    const table = await screen.findByRole('table', { name: 'Teslim alınacak siparişler' });
+    expect(table).toHaveTextContent('Bereket Süt');
+    expect(table).not.toHaveTextContent('₺');
+  });
+
+  it('yalnız talep izni olan (teslim almayan) kişide teslim sekmesi yoktur', async () => {
+    renderApp(PATH, { ...signedIn, routes: routes({}, meta({ can: { request: true, manage: false, receive: false, prices: false }, businesses: [{ ...meta().businesses[0], canManage: false }] })) });
     const tabs = await screen.findByRole('tablist', { name: 'Satın alma bölümleri' });
     expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Talepler', 'Siparişler']);
-    expect(within(tabs).getByRole('tab', { name: 'Talepler' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('sipariş yoksa boş durumu ve ilk adımı gösterir', async () => {

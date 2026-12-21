@@ -210,6 +210,7 @@ export class PurchasingService {
             name: s.name,
             businessId: s.businessId,
             email: sch?.email || s.email || null,
+            phone: s.phone ?? null,
             schedule: sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays, minOrderAmount: sch.minOrderAmount, email: sch.email, note: sch.note } : null,
           };
         }),
@@ -496,7 +497,9 @@ export class PurchasingService {
             ? { status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } }
             : status === 'UNMATCHED'
               ? { status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } }
-              : { status }),
+              : status === 'TO_RECEIVE'
+                ? { status: { in: [...RECEIVABLE] } }
+                : { status }),
       ...(text
         ? {
             OR: [

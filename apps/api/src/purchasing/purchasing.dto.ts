@@ -11,7 +11,7 @@ const MAX_PRICE = 100_000_000_00;
 const num = ({ value }: { value: unknown }) => (value === undefined || value === '' ? undefined : Number(value));
 
 export const REQUEST_FILTERS = ['SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'CANCELLED', 'OPEN', 'ALL'] as const;
-export const ORDER_FILTERS = ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED', 'CANCELLED', 'OPEN', 'OVERDUE', 'UNMATCHED', 'ALL'] as const;
+export const ORDER_FILTERS = ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED', 'CANCELLED', 'OPEN', 'OVERDUE', 'UNMATCHED', 'TO_RECEIVE', 'ALL'] as const;
 
 export class ScopeQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
