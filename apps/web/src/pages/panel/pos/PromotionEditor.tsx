@@ -124,7 +124,7 @@ function DateField({ label, value, onChange, helperText, width = 150 }: { label:
     <TextField
       label={label}
       value={value}
-      placeholder="GG.AA.YYYY"
+      placeholder={translate('GG.AA.YYYY')}
       onChange={(e) => onChange(maskDate(e.target.value))}
       error={bad}
       helperText={bad ? translate('Geçersiz gün') : helperText}
@@ -142,7 +142,7 @@ function TimeField({ label, value, onChange, helperText, width = 120, size, aria
       label={label}
       size={size}
       value={value}
-      placeholder="SS:DD"
+      placeholder={translate('SS:DD')}
       onChange={(e) => onChange(maskTime(e.target.value))}
       error={bad}
       helperText={bad ? translate('Geçersiz saat') : helperText}

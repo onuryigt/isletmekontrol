@@ -57,7 +57,7 @@ export function MessageList({ messages, download }: { messages: SupportMessage[]
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }} flexWrap="wrap" useFlexGap>
             <Typography fontWeight={600}>{m.authorName}</Typography>
             {m.fromSupport && <Chip size="small" color="primary" label={t('Destek ekibi')} />}
-            {m.channel === 'EMAIL' && <Chip size="small" variant="outlined" label="E-postayla" />}
+            {m.channel === 'EMAIL' && <Chip size="small" variant="outlined" label={t('E-postayla')} />}
             <Typography variant="body2" color="text.secondary">
               {fmtDateTime(m.createdAt)}
             </Typography>
