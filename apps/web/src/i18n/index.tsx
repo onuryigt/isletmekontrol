@@ -138,6 +138,34 @@ function format(text: string, vars?: Vars): string {
 }
 
 /**
+ * Bağlamlı anahtar: `Metin|bağlam` (ör. `t('İptal|sayı')`, `t('Puan|sadakat')`).
+ * Aynı Türkçe sözcük farklı yerlerde farklı anlam taşıyorsa her anlam kendi
+ * çevirisini alır. Kural (betiklerdeki `splitContext` ile aynı):
+ * - yalnız SON `|` ayırıcıdır;
+ * - ondan sonrası 1–24 karakterlik, boşluksuz, küçük harfli bir etikettir
+ *   (harf ile başlar; harf, rakam ve tire);
+ * - `|`'dan önceki metin boş değildir ve boşlukla bitmez.
+ * Uymayan `|` metnin parçasıdır (ör. `'A | B'`, `'Nakit|Kart'`).
+ */
+const CONTEXT_RE = /^(.*\S)\|([a-zçğıöşü][a-zçğıöşü0-9-]{0,23})$/su;
+
+export function splitContext(key: string): { text: string; context?: string } {
+  const m = CONTEXT_RE.exec(key);
+  return m ? { text: m[1]!, context: m[2]! } : { text: key };
+}
+
+/**
+ * Sözlükte arama: önce tam anahtar (`'İptal|sayı'`), yoksa bağlamsız anahtarın
+ * (`'İptal'`) çevirisi, o da yoksa Türkçe metin (bağlam etiketi atılır).
+ */
+function lookup(dict: Dictionary, key: string): string {
+  const hit = dict[key];
+  if (hit !== undefined) return hit;
+  const { text, context } = splitContext(key);
+  return context ? (dict[text] ?? text) : key;
+}
+
+/**
  * Türkçe kaynak metni seçili dile çevirir. `{ad}` biçimindeki yer tutucular
  * `vars` ile doldurulur. Sözlükte yoksa Türkçe metin döner.
  *
@@ -147,8 +175,18 @@ function format(text: string, vars?: Vars): string {
  * çalışır, dil değişimini görmez); denetim testi bunu yakalar.
  */
 export function t(text: string, vars?: Vars): string {
-  return format(state.dict[text] ?? text, vars);
+  return format(lookup(state.dict, text), vars);
 }
+
+/** Etkin dilde bu anahtarın (bağlamsız düşüş dahil) çevirisi var mı? Türkçede her zaman hayır. */
+export function hasTranslation(text: string): boolean {
+  if (state.dict[text] !== undefined) return true;
+  const { text: base, context } = splitContext(text);
+  return !!context && state.dict[base] !== undefined;
+}
+
+/** Etkin dilin birleşik sözlüğü (salt okunur; Türkçede boş). */
+export const currentDictionary = (): Readonly<Dictionary> => state.dict;
 
 /**
  * Metni çevrilecek diye işaretler, çevirmez. Sabit listelerde (menü
@@ -159,7 +197,7 @@ export const tx = <S extends string>(text: S): S => text;
 
 export function useLanguage() {
   const s = useSyncExternalStore(subscribe, () => state, () => state);
-  const translate = useCallback((text: string, vars?: Vars) => format(s.dict[text] ?? text, vars), [s]);
+  const translate = useCallback((text: string, vars?: Vars) => format(lookup(s.dict, text), vars), [s]);
   return useMemo(() => ({
     t: translate,
     language: s.language,

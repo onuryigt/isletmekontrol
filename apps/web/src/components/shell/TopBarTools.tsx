@@ -29,6 +29,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
 import { pageTourFor, toursFor, useGuideProgress } from '../../lib/guides';
+import { tourTitle } from './tourText';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { can } from '../../lib/permissions';
 import { supportLink } from '../../lib/phase54';
@@ -102,7 +103,7 @@ export function HelpMenuButton({ access, bubbleHidden, onShowBubble, groups }: {
               startTour(tour.key);
             }}
           >
-            <ListItemText primary={translate('Bu sayfanın turu')} secondary={tour.title} />
+            <ListItemText primary={translate('Bu sayfanın turu')} secondary={tourTitle(tour)} />
           </MenuItem>
         )}
         <MenuItem onClick={() => go('/panel/rehberler')}>

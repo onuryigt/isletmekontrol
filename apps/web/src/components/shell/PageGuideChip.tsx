@@ -14,6 +14,7 @@ import { isUnfinished, pageTourFor, useGuideMutations, useGuideProgress, type To
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { startTour } from './events';
 import { t as translate } from '../../i18n';
+import { localizeTour } from './tourText';
 
 /** Rehberin tahmini süresi: adım başına ~20 saniye, en az 1 dakika. */
 export function tourMinutes(t: Pick<TourDef, 'steps'>): number {
@@ -23,7 +24,8 @@ export function tourMinutes(t: Pick<TourDef, 'steps'>): number {
 export function PageGuideChip({ access, compact, groups }: { access: MyAccess | undefined; compact?: boolean; groups?: readonly MenuGroupLike[] }) {
   const { pathname, search } = useLocation();
   // Elle yazılmış tur yoksa menüden türeyen kısa sayfa tanıtımı: çip her menü sayfasında görünür.
-  const tour = pageTourFor(access, pathname + search, groups);
+  const source = pageTourFor(access, pathname + search, groups);
+  const tour = source && localizeTour(source);
   const progress = useGuideProgress(!!tour);
   const { set } = useGuideMutations();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -31,8 +33,10 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
   const row = progress.data?.items.find((i) => i.guideKey === tour.key);
   const unfinished = isUnfinished(row);
   const minutes = tourMinutes(tour);
-  const text = `${'Rehber'} · ~${minutes} ${'dk'}`;
-  const label = `${'Sayfa rehberi'}: ${tour.title}, ~${minutes} ${'dk'}${unfinished ? (', bitirilmedi') : ''}`;
+  const text = translate('Rehber · ~{n} dk', { n: minutes });
+  const label = unfinished
+    ? translate('Sayfa rehberi: {ad}, ~{n} dk, bitirilmedi', { ad: tour.title, n: minutes })
+    : translate('Sayfa rehberi: {ad}, ~{n} dk', { ad: tour.title, n: minutes });
   const start = () => {
     setAnchor(null);
     // Yarıda kalan tur kaldığı adımdan sürer.
@@ -87,7 +91,7 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
         </Typography>
         <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} alignItems="center">
           <Button variant="contained" size="small" startIcon={<PlayArrowIcon />} onClick={start}>
-            {row?.status === 'DONE' || row?.status === 'SKIPPED' ? ('Tekrar izle') : row?.status === 'STARTED' ? ('Devam et') : translate('Başlat')}
+            {row?.status === 'DONE' || row?.status === 'SKIPPED' ? translate('Tekrar izle') : row?.status === 'STARTED' ? translate('Devam et') : translate('Başlat')}
           </Button>
           {unfinished && (
             <Button
@@ -99,7 +103,7 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
                 setAnchor(null);
               }}
             >
-              {'Atla'}
+              {translate('Atla')}
             </Button>
           )}
           <Box sx={{ flex: 1 }} />
