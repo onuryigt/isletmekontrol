@@ -65,10 +65,10 @@ import { t as translate, tx } from '../../../i18n';
 const ACTION_LABEL: Record<WorkOrderAction, string> = {
   start: tx('Başlat'),
   record: tx('Üretim kaydet'),
-  stop: 'Durdur',
-  complete: 'Tamamla',
+  stop: tx('Durdur'),
+  complete: tx('Tamamla'),
   cancel: tx('İptal et'),
-  reverse: 'Geri al',
+  reverse: tx('Geri al'),
 };
 
 // ---------------------------------------------------------------------------
@@ -503,10 +503,10 @@ export function StepsPanel({ orderId, steps, orderStatus }: { orderId: string; s
                 variant={a === 'skip' ? 'text' : 'outlined'}
                 color={a === 'skip' ? 'warning' : 'primary'}
                 disabled={act.isPending}
-                aria-label={translate('{stepNo}. adım: {STEP_ACTION_LABEL}', { stepNo: s.stepNo, STEP_ACTION_LABEL: STEP_ACTION_LABEL[a] })}
+                aria-label={translate('{sira}. adım: {islem}', { sira: s.stepNo, islem: translate(STEP_ACTION_LABEL[a]) })}
                 onClick={() => (a === 'skip' ? setSkipping(s) : act.mutate({ stepNo: s.stepNo, action: a }))}
               >
-                {STEP_ACTION_LABEL[a]}
+                {translate(STEP_ACTION_LABEL[a])}
               </Button>
             ))}
           </Stack>
@@ -675,7 +675,7 @@ export function WorkOrderDialog({ id, onClose }: { id: string; onClose(): void }
             onClick={() => click(a)}
             disabled={act.isPending}
           >
-            {a === 'start' && o?.status === 'PAUSED' ? 'Devam ettir' : ACTION_LABEL[a]}
+            {a === 'start' && o?.status === 'PAUSED' ? translate('Devam ettir') : translate(ACTION_LABEL[a])}
           </Button>
         ))}
         <Box sx={{ flex: 1 }} />

@@ -73,11 +73,12 @@ import {
   RecallDocuments,
   unconfirmedCountText,
 } from './LotsExtras';
+import { t as translate } from '../../../i18n';
 
 const STATE_OPTIONS = [...LOT_STATE_OPTIONS.slice(0, 4), QUARANTINE_OPTION, ...LOT_STATE_OPTIONS.slice(4)];
 
 function ExpiryChip({ lot }: { lot: Pick<LotX, 'expiryState' | 'daysLeft' | 'recalled' | 'quarantined'> }) {
-  if (lot.recalled) return <Chip size="small" color="error" variant="outlined" label="Geri çağrıldı" />;
+  if (lot.recalled) return <Chip size="small" color="error" variant="outlined" label={translate('Geri çağrıldı')} />;
   if (lot.quarantined) return <QuarantineChip lot={lot} />;
   const t = expiryText(lot);
   return <Chip size="small" color={t.tone} variant={t.tone === 'default' ? 'outlined' : 'filled'} label={t.label} />;
@@ -95,7 +96,7 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
   const [recallId, setRecallId] = useState<string | null>(null);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{d ? `Parti ${d.lot.lotNo}` : 'Parti'}</DialogTitle>
+      <DialogTitle>{d ? translate('Parti {parti}', { parti: d.lot.lotNo }) : translate('Parti')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
           <Loading rows={3} />
@@ -106,35 +107,34 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <Typography variant="subtitle1">{d.lot.product.name}</Typography>
               <ExpiryChip lot={d.lot} />
-              {d.lot.transferred && <Chip size="small" variant="outlined" label="Transferle geldi" />}
+              {d.lot.transferred && <Chip size="small" variant="outlined" label={translate('Transferle geldi')} />}
             </Stack>
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' } }}>
-              <StatTile size="md" label="Kalan" value={`${fmtQty(d.lot.remaining)} ${d.lot.product.unit}`} />
-              <StatTile size="md" label="Toplam giren" value={`${fmtQty(d.lot.received)} ${d.lot.product.unit}`} />
-              <StatTile size="md" label="Son kullanma" value={fmtDay(d.lot.expiryDate)} />
-              <StatTile size="md" label="Depo" value={d.lot.warehouse.name} note={d.lot.branch.name} />
+              <StatTile size="md" label={translate('Kalan')} value={`${fmtQty(d.lot.remaining)} ${d.lot.product.unit}`} />
+              <StatTile size="md" label={translate('Toplam giren')} value={`${fmtQty(d.lot.received)} ${d.lot.product.unit}`} />
+              <StatTile size="md" label={translate('Son kullanma')} value={fmtDay(d.lot.expiryDate)} />
+              <StatTile size="md" label={translate('Depo')} value={d.lot.warehouse.name} note={d.lot.branch.name} />
             </Box>
             {d.recall && (
               <Alert severity="error">
-                Bu parti geri çağrıldı ({d.recall.sourceLabel}): {d.recall.reason}. Satış, transfer ve sayım çıkışları bu partiden düşmez.
+                {translate('Bu parti geri çağrıldı ({kaynak}): {gerekce}. Satış, transfer ve sayım çıkışları bu partiden düşmez.', { kaynak: d.recall.sourceLabel, gerekce: d.recall.reason })}
               </Alert>
             )}
             {d.lot.quarantine && (
               <Alert severity="warning">
-                Karantinada: {d.lot.quarantine.reason} ({d.lot.quarantine.byName}, {fmtDateTime(d.lot.quarantine.at)}). Satış, transfer ve sayım çıkışları bu partiden düşmez; imha için Zayi
-                ekranında partiyi seçin.
+                {translate('Karantinada: {gerekce} ({kisi}, {zaman}). Satış, transfer ve sayım çıkışları bu partiden düşmez; imha için Zayi ekranında partiyi seçin.', { gerekce: d.lot.quarantine.reason, kisi: d.lot.quarantine.byName, zaman: fmtDateTime(d.lot.quarantine.at) })}
               </Alert>
             )}
             {d.transfers.length > 0 && (
               <Box>
                 <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                  Transferle gittiği depolar
+                  {translate('Transferle gittiği depolar')}
                 </Typography>
                 <Stack spacing={0.5}>
                   {d.transfers.map((t) => (
                     <Typography key={t.id} variant="body2">
-                      {t.branchName ?? 'Başka şube'} · {t.warehouse?.name ?? 'görme yetkiniz olmayan depo'}: {fmtQty(t.received)} {d.lot.product.unit} gitti
-                      {t.remaining !== null ? `, ${fmtQty(t.remaining)} ${d.lot.product.unit} kaldı` : ''}
+                      {t.branchName ?? translate('Başka şube')} · {t.warehouse?.name ?? translate('görme yetkiniz olmayan depo')}: {translate('{miktar} gitti', { miktar: `${fmtQty(t.received)} ${d.lot.product.unit}` })}
+                      {t.remaining !== null ? translate(', {miktar} {unit} kaldı', { miktar: fmtQty(t.remaining), unit: d.lot.product.unit }) : ''}
                     </Typography>
                   ))}
                 </Stack>
@@ -142,10 +142,10 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
             )}
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                Parti hareketleri
+                {translate('Parti hareketleri')}
               </Typography>
               <ResponsiveTable
-                label="Parti hareketleri"
+                label={translate('Parti hareketleri')}
                 rows={d.history}
                 rowKey={(h) => h.id}
                 card={(h) => ({
@@ -154,18 +154,18 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
                   subtitle: [fmtDateTime(h.at), h.by, h.note].filter(Boolean).join(' · '),
                   amount: `${h.quantity > 0 ? '+' : ''}${fmtQty(h.quantity)}`,
                   tone: h.quantity < 0 ? 'error' : 'success',
-                  fields: [{ label: 'Parti bakiyesi', value: fmtQty(h.balanceAfter) }],
+                  fields: [{ label: translate('Parti bakiyesi'), value: fmtQty(h.balanceAfter) }],
                 })}
               >
               <TableContainer component={Card} variant="outlined">
-                <Table size="small" aria-label="Parti hareketleri">
+                <Table size="small" aria-label={translate('Parti hareketleri')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Zaman</TableCell>
-                      <TableCell>Tür</TableCell>
-                      <TableCell align="right">Miktar</TableCell>
-                      <TableCell align="right">Parti bakiyesi</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Kaydeden</TableCell>
+                      <TableCell>{translate('Zaman')}</TableCell>
+                      <TableCell>{translate('Tür')}</TableCell>
+                      <TableCell align="right">{translate('Miktar')}</TableCell>
+                      <TableCell align="right">{translate('Parti bakiyesi')}</TableCell>
+                      <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Kaydeden')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -201,25 +201,25 @@ function LotDialog({ id, onClose }: { id: string; onClose(): void }) {
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         {d && (
           <Button component={RouterLink} to={productPath(d.lot.product.id, 'hareketler')}>
-            Ürün kartı
+            {translate('Ürün kartı')}
           </Button>
         )}
         {d?.recall && (
           <Button color="error" onClick={() => setRecallId(d.recall!.id)}>
-            Geri çağırmayı aç
+            {translate('Geri çağırmayı aç')}
           </Button>
         )}
         {d?.canRecall && d.businessId && (
           <Button color="error" variant="outlined" onClick={() => setRecalling(true)}>
-            Geri çağırma başlat
+            {translate('Geri çağırma başlat')}
           </Button>
         )}
         {d?.canQuarantine && (
           <Button color="warning" variant={d.lot.quarantined ? 'outlined' : 'contained'} onClick={() => setQuarantining(true)}>
-            {d.lot.quarantined ? 'Karantinadan çıkar' : 'Karantinaya al'}
+            {d.lot.quarantined ? translate('Karantinadan çıkar') : translate('Karantinaya al')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
       {quarantining && d && <QuarantineDialog lot={d.lot} onClose={() => setQuarantining(false)} />}
       {recalling && d?.businessId && (
@@ -257,34 +257,34 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
       <LotBlocksAlert businessId={scope.businessId || undefined} branchId={scope.branchId || undefined} />
       {s && (
         <Box sx={{ display: 'grid', gap: 1.5, mb: 2, gridTemplateColumns: { xs: '1fr 1fr', md: `repeat(${s.quarantined ? 5 : 4}, 1fr)` } }}>
-          <StatTile label="Stokta parti" value={s.active} />
-          <StatTile label={`${data!.soonDays} gün içinde bitecek`} value={s.soon} note={s.soonValue ? fmtMoney(s.soonValue) : undefined} />
-          <StatTile label="Son kullanması geçen" value={s.expired} note={s.expiredValue ? fmtMoney(s.expiredValue) : undefined} />
-          <StatTile label="Geri çağrılan" value={s.recalled} />
-          {!!s.quarantined && <StatTile label="Karantinada" value={s.quarantined} />}
+          <StatTile label={translate('Stokta parti')} value={s.active} />
+          <StatTile label={translate('{soonDays} gün içinde bitecek', { soonDays: data!.soonDays })} value={s.soon} note={s.soonValue ? fmtMoney(s.soonValue) : undefined} />
+          <StatTile label={translate('Son kullanması geçen')} value={s.expired} note={s.expiredValue ? fmtMoney(s.expiredValue) : undefined} />
+          <StatTile label={translate('Geri çağrılan')} value={s.recalled} />
+          {!!s.quarantined && <StatTile label={translate('Karantinada')} value={s.quarantined} />}
         </Box>
       )}
       <Filters>
-        <TextField data-tour="stok-parti-durum" select size="small" label="Durum" value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
+        <TextField data-tour="stok-parti-durum" select size="small" label={translate('Durum')} value={state} onChange={(e) => setState(e.target.value)} sx={{ minWidth: 220 }}>
           {STATE_OPTIONS.map((o) => (
             <MenuItem key={o.key} value={o.key}>
               {o.label}
             </MenuItem>
           ))}
         </TextField>
-        <WarehouseSelect warehouses={scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId)} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField data-tour="stok-parti-yaklasan" select size="small" label="Yaklaşan sayılır" value={soonDays} onChange={(e) => setSoonDays(Number(e.target.value))} sx={{ minWidth: 150 }}>
+        <WarehouseSelect warehouses={scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId)} value={validWarehouse} onChange={setWarehouseId} allLabel={translate('Bütün depolar')} />
+        <TextField data-tour="stok-parti-yaklasan" select size="small" label={translate('Yaklaşan sayılır')} value={soonDays} onChange={(e) => setSoonDays(Number(e.target.value))} sx={{ minWidth: 150 }}>
           {[3, 7, 14, 30].map((n) => (
             <MenuItem key={n} value={n}>
-              {n} gün kala
+              {translate('{n} gün kala', { n })}
             </MenuItem>
           ))}
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Parti no, ürün adı ya da kodu" />
+        <SearchField value={q} onChange={setQ} placeholder={translate('Parti no, ürün adı ya da kodu')} />
       </Filters>
       {s && s.expired > 0 && state !== 'EXPIRED' && (
-        <Alert severity="warning" sx={{ mb: 2 }} action={<Button size="small" color="inherit" onClick={() => setState('EXPIRED')}>Göster</Button>}>
-          Son kullanma tarihi geçmiş {s.expired} parti stokta görünüyor. Kullanılmayacaksa Zayi ekranından ilgili partiyi seçerek düşün.
+        <Alert severity="warning" sx={{ mb: 2 }} action={<Button size="small" color="inherit" onClick={() => setState('EXPIRED')}>{translate('Göster')}</Button>}>
+          {translate('Son kullanma tarihi geçmiş {n} parti stokta görünüyor. Kullanılmayacaksa Zayi ekranından ilgili partiyi seçerek düşün.', { n: s.expired })}
         </Alert>
       )}
       {lots.isPending ? (
@@ -293,44 +293,44 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
         <ErrorAlert error={lots.error} onRetry={() => lots.refetch()} />
       ) : !data || data.items.length === 0 ? (
         <EmptyState
-          title={state === 'ACTIVE' ? 'Stokta parti yok' : 'Bu süzgece uyan parti yok'}
-          text="Parti takibini ürün kartında açın; sonraki stok girişlerinde parti numarası ve son kullanma tarihi sorulur."
+          title={state === 'ACTIVE' ? translate('Stokta parti yok') : translate('Bu süzgece uyan parti yok')}
+          text={translate('Parti takibini ürün kartında açın; sonraki stok girişlerinde parti numarası ve son kullanma tarihi sorulur.')}
           action={
             <Button component={RouterLink} to="/panel/stok/urunler" variant="outlined">
-              Ürün kartlarına git
+              {translate('Ürün kartlarına git')}
             </Button>
           }
         />
       ) : (
         <ResponsiveTable
-          label="Partiler"
+          label={translate('Partiler')}
           rows={data.items}
           rowKey={(l) => l.id}
           card={(l) => ({
-            label: `${l.lotNo} partisi`,
+            label: translate('{lotNo} partisi', { lotNo: l.lotNo }),
             title: `${l.lotNo} · ${l.product.name}`,
-            subtitle: [l.product.code, `${l.warehouse.name} (${l.branch.name})`, l.transferred ? 'Transferle geldi' : null].filter(Boolean).join(' · '),
+            subtitle: [l.product.code, `${l.warehouse.name} (${l.branch.name})`, l.transferred ? translate('Transferle geldi') : null].filter(Boolean).join(' · '),
             amount: `${fmtQty(l.remaining)} ${l.product.unit}`,
-            amountLabel: 'Kalan',
+            amountLabel: translate('Kalan'),
             badge: <ExpiryChip lot={l} />,
             fields: [
-              { label: 'Son kullanma', value: fmtDay(l.expiryDate) },
-              { label: 'Değer', value: l.value === null ? '–' : fmtMoney(l.value) },
+              { label: translate('Son kullanma'), value: fmtDay(l.expiryDate) },
+              { label: translate('Değer'), value: l.value === null ? '–' : fmtMoney(l.value) },
             ],
             onOpen: () => setOpen(l.id),
           })}
         >
         <TableContainer component={Card}>
-          <Table data-tour="stok-parti-tablo" size="small" aria-label="Partiler">
+          <Table data-tour="stok-parti-tablo" size="small" aria-label={translate('Partiler')}>
             <TableHead>
               <TableRow>
-                <TableCell>Parti</TableCell>
-                <TableCell>Ürün</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
-                <TableCell>Son kullanma</TableCell>
-                <TableCell align="right">Kalan</TableCell>
+                <TableCell>{translate('Parti')}</TableCell>
+                <TableCell>{translate('Ürün')}</TableCell>
+                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Depo')}</TableCell>
+                <TableCell>{translate('Son kullanma')}</TableCell>
+                <TableCell align="right">{translate('Kalan')}</TableCell>
                 <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                  Değer
+                  {translate('Değer')}
                 </TableCell>
               </TableRow>
             </TableHead>
@@ -338,12 +338,12 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
               {data.items.map((l) => (
                 <TableRow key={l.id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpen(l.id)}>
                   <TableCell>
-                    <Link component="button" type="button" underline="hover" onClick={(e) => { e.stopPropagation(); setOpen(l.id); }} aria-label={`${l.lotNo} partisinin ayrıntısı`}>
+                    <Link component="button" type="button" underline="hover" onClick={(e) => { e.stopPropagation(); setOpen(l.id); }} aria-label={translate('{lotNo} partisinin ayrıntısı', { lotNo: l.lotNo })}>
                       {l.lotNo}
                     </Link>
                     {l.transferred && (
                       <Typography variant="caption" color="text.secondary" display="block">
-                        Transferle geldi
+                        {translate('Transferle geldi')}
                       </Typography>
                     )}
                   </TableCell>
@@ -380,17 +380,17 @@ function LotsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
       )}
       {data?.truncated && (
         <Alert severity="info" sx={{ mt: 1 }}>
-          İlk 500 parti gösteriliyor; süzgeçleri daraltın.
+          {translate('İlk 500 parti gösteriliyor; süzgeçleri daraltın.')}
         </Alert>
       )}
       {data && data.untracked.length > 0 && (
         <Alert severity="info" sx={{ mt: 2 }}>
-          Partiye dağılmamış miktar (takip açılmadan önceki stok ya da partisiz girişler):{' '}
+          {translate('Partiye dağılmamış miktar (takip açılmadan önceki stok ya da partisiz girişler):')}{' '}
           {data.untracked
             .slice(0, 5)
             .map((u) => `${u.productName} · ${u.warehouseName}: ${fmtQty(u.quantity)} ${u.unit}`)
             .join('; ')}
-          {data.untracked.length > 5 ? ` ve ${data.untracked.length - 5} kalem daha` : ''}. Bu miktar çıkışlarda partilerden sonra düşülür.
+          {data.untracked.length > 5 ? translate(' ve {n} kalem daha', { n: data.untracked.length - 5 }) : ''}{translate('. Bu miktar çıkışlarda partilerden sonra düşülür.')}
         </Alert>
       )}
       {open && <LotDialog id={open} onClose={() => setOpen(null)} />}
@@ -415,51 +415,51 @@ function OpenRecallDialog({ businessId, initial, onClose }: { businessId: string
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<RecallDetailX>('/stock/recalls', body), LOTS_INVALIDATE);
   const submit = () => {
-    if (!productId) return setError('Ürünü seçin.');
-    if (!lotNo) return setError('Partiyi seçin.');
-    if (reason.trim().length < 3) return setError('Gerekçeyi yazın (en az 3 karakter).');
+    if (!productId) return setError(translate('Ürünü seçin.'));
+    if (!lotNo) return setError(translate('Partiyi seçin.'));
+    if (reason.trim().length < 3) return setError(translate('Gerekçeyi yazın (en az 3 karakter).'));
     setError(null);
     save.mutate({ businessId, productId, lotNo, source, reason: reason.trim(), responsibleName: responsibleName.trim() || null }, { onSuccess: (r) => onClose(r.recall.id) });
   };
   return (
     <Dialog open onClose={() => onClose()} maxWidth="sm" fullWidth>
-      <DialogTitle>Parti geri çağır</DialogTitle>
+      <DialogTitle>{translate('Parti geri çağır')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {lookup.isPending ? (
             <Loading rows={1} />
           ) : products.length === 0 ? (
-            <Alert severity="info">Parti takibi açık ürün yok. Geri çağırma için ürün kartında parti takibini açın.</Alert>
+            <Alert severity="info">{translate('Parti takibi açık ürün yok. Geri çağırma için ürün kartında parti takibini açın.')}</Alert>
           ) : (
-            <ProductPicker products={products} value={productId} onChange={(p) => { setProductId(p?.id ?? ''); setLotNo(''); }} label="Ürün" fullWidth />
+            <ProductPicker products={products} value={productId} onChange={(p) => { setProductId(p?.id ?? ''); setLotNo(''); }} label={translate('Ürün')} fullWidth />
           )}
-          <TextField select size="small" label="Parti" value={lotNos.includes(lotNo) ? lotNo : ''} onChange={(e) => setLotNo(e.target.value)} disabled={!productId || lots.isPending} helperText="Yalnız bu işletmenin aldığı partiler; transferle gelen partiyi gönderen işletme geri çağırır." fullWidth>
+          <TextField select size="small" label={translate('Parti')} value={lotNos.includes(lotNo) ? lotNo : ''} onChange={(e) => setLotNo(e.target.value)} disabled={!productId || lots.isPending} helperText={translate('Yalnız bu işletmenin aldığı partiler; transferle gelen partiyi gönderen işletme geri çağırır.')} fullWidth>
             {lotNos.map((n) => (
               <MenuItem key={n} value={n}>
                 {n}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Kaynak" value={source} onChange={(e) => setSource(e.target.value as RecallSource)} fullWidth>
+          <TextField select size="small" label={translate('Kaynak')} value={source} onChange={(e) => setSource(e.target.value as RecallSource)} fullWidth>
             {RECALL_SOURCE_OPTIONS.map((o) => (
               <MenuItem key={o.key} value={o.key}>
                 {o.label}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Gerekçe" value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} required fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
-          <TextField size="small" label="Sorumlu" placeholder="Boş bırakılırsa siz" value={responsibleName} onChange={(e) => setResponsible(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField size="small" label={translate('Gerekçe')} value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} required fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
+          <TextField size="small" label={translate('Sorumlu')} placeholder={translate('Boş bırakılırsa siz')} value={responsibleName} onChange={(e) => setResponsible(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 120 } }} />
           <Alert severity="info">
-            Başlatınca partinin bütün depolardaki ve transferle gittiği şubelerdeki kopyaları kullanımdan çekilir: satış, transfer ve sayım çıkışları bu partiden düşmez. Kapatmayı ikinci bir yetkili yapar.
+            {translate('Başlatınca partinin bütün depolardaki ve transferle gittiği şubelerdeki kopyaları kullanımdan çekilir: satış, transfer ve sayım çıkışları bu partiden düşmez. Kapatmayı ikinci bir yetkili yapar.')}
           </Alert>
           {error && <Alert severity="error">{error}</Alert>}
           {save.error && <ErrorAlert error={save.error} />}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => onClose()}>Vazgeç</Button>
+        <Button onClick={() => onClose()}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color="error" onClick={submit} disabled={save.isPending}>
-          Geri çağırmayı başlat
+          {translate('Geri çağırmayı başlat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -478,7 +478,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
   const countWarning = d ? unconfirmedCountText(d) : null;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{r ? `Geri çağırma: ${r.product.name} · ${r.lotNo}` : 'Geri çağırma'}</DialogTitle>
+      <DialogTitle>{r ? translate('Geri çağırma: {name} · {lotNo}', { name: r.product.name, lotNo: r.lotNo }) : translate('Geri çağırma')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
           <Loading rows={3} />
@@ -487,14 +487,14 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
         ) : (
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-              <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? 'Sürüyor' : 'Kapandı'} />
+              <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : translate('Kapandı')} />
               <Chip size="small" variant="outlined" label={r.sourceLabel} />
             </Stack>
             <Typography variant="body2">
-              <strong>Gerekçe:</strong> {r.reason}
+              <strong>{translate('Gerekçe:')}</strong> {r.reason}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Açan: {r.openedByName} · {fmtDateTime(r.openedAt)} · Sorumlu: {r.responsibleName}
+              {translate('Açan:')}{' '}{r.openedByName} · {fmtDateTime(r.openedAt)}{' '}{translate('· Sorumlu:')}{' '}{r.responsibleName}
               {r.closedAt && ` · Kapatan: ${r.closedByName} · ${fmtDateTime(r.closedAt)}`}
             </Typography>
             {r.dispositionLabel && (
@@ -505,36 +505,36 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
               </Alert>
             )}
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
-              <StatTile size="md" label="Kapsanan depo" value={d.lots.length} />
-              <StatTile size="md" label="Şube" value={d.branchCount} />
-              <StatTile size="md" label="Kalan miktar" value={`${fmtQty(d.remaining)} ${r.product.unit}`} />
+              <StatTile size="md" label={translate('Kapsanan depo')} value={d.lots.length} />
+              <StatTile size="md" label={translate('Şube')} value={d.branchCount} />
+              <StatTile size="md" label={translate('Kalan miktar')} value={`${fmtQty(d.remaining)} ${r.product.unit}`} />
             </Box>
             <ResponsiveTable
-              label="Geri çağrılan partiler"
+              label={translate('Geri çağrılan partiler')}
               rows={d.lots}
               rowKey={(l) => l.id}
               card={(l) => ({
                 label: `${l.branch.name} ${l.warehouse.name}`,
                 title: `${l.branch.name} · ${l.warehouse.name}`,
-                subtitle: l.transferred ? 'Transferle gitti' : undefined,
+                subtitle: l.transferred ? translate('Transferle gitti') : undefined,
                 amount: `${fmtQty(l.remaining)} ${r.product.unit}`,
-                amountLabel: 'Kalan',
+                amountLabel: translate('Kalan'),
                 tone: l.usedAfterRecall ? 'error' : undefined,
                 fields: [
-                  { label: 'Son kullanma', value: fmtDay(l.expiryDate) },
-                  { label: 'Geri çağırmadan sonra çıkan', value: l.usedAfterRecall ? `${fmtQty(l.usedAfterRecall)} ${r.product.unit}` : '–' },
+                  { label: translate('Son kullanma'), value: fmtDay(l.expiryDate) },
+                  { label: translate('Geri çağırmadan sonra çıkan'), value: l.usedAfterRecall ? `${fmtQty(l.usedAfterRecall)} ${r.product.unit}` : '–' },
                 ],
               })}
             >
             <TableContainer component={Card} variant="outlined">
-              <Table size="small" aria-label="Geri çağrılan partiler">
+              <Table size="small" aria-label={translate('Geri çağrılan partiler')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Şube / depo</TableCell>
-                    <TableCell>Son kullanma</TableCell>
-                    <TableCell align="right">Kalan</TableCell>
+                    <TableCell>{translate('Şube / depo')}</TableCell>
+                    <TableCell>{translate('Son kullanma')}</TableCell>
+                    <TableCell align="right">{translate('Kalan')}</TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Geri çağırmadan sonra çıkan
+                      {translate('Geri çağırmadan sonra çıkan')}
                     </TableCell>
                   </TableRow>
                 </TableHead>
@@ -545,7 +545,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                         {l.branch.name} · {l.warehouse.name}
                         {l.transferred && (
                           <Typography variant="caption" color="text.secondary" display="block">
-                            Transferle gitti
+                            {translate('Transferle gitti')}
                           </Typography>
                         )}
                       </TableCell>
@@ -573,18 +573,18 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
             <PosBlocksSection blocks={d.posBlocks ?? []} />
             {d.menuItems.length > 0 && (
               <Box>
-                <Typography variant="subtitle2">Bu malzemeyi kullanan reçeteler</Typography>
+                <Typography variant="subtitle2">{translate('Bu malzemeyi kullanan reçeteler')}</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  {d.menuItems.map((m) => m.name).join(', ')}. Partinin kullanılmadığından emin olmak için bu ürünlerin hazırlığını kontrol edin.
+                  {d.menuItems.map((m) => m.name).join(', ')}{translate('. Partinin kullanılmadığından emin olmak için bu ürünlerin hazırlığını kontrol edin.')}
                 </Typography>
               </Box>
             )}
             {r.status === 'OPEN' && !r.canClose && (
-              <Alert severity="info">{r.openedByMe ? 'Geri çağırmayı siz açtınız; kapatmayı ikinci bir yetkili yapmalı (dört göz).' : 'Kapatmak için stok yönetimi yetkisi gerekir.'}</Alert>
+              <Alert severity="info">{r.openedByMe ? translate('Geri çağırmayı siz açtınız; kapatmayı ikinci bir yetkili yapmalı (dört göz).') : translate('Kapatmak için stok yönetimi yetkisi gerekir.')}</Alert>
             )}
             {r.status === 'OPEN' && r.canClose && closing && (
-              <Box role="group" aria-label="Kapatma">
-                <Typography variant="subtitle2">Kalan miktara ne yapıldı?</Typography>
+              <Box role="group" aria-label={translate('Kapatma')}>
+                <Typography variant="subtitle2">{translate('Kalan miktara ne yapıldı?')}</Typography>
                 <RadioGroup value={disposition} onChange={(e) => setDisposition(e.target.value as RecallDisposition)}>
                   {DISPOSITION_OPTIONS.map((o) => (
                     <FormControlLabel
@@ -602,7 +602,7 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
                     />
                   ))}
                 </RadioGroup>
-                <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
+                <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
                 {countWarning && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
                     {countWarning}
@@ -615,15 +615,15 @@ function RecallDialog({ id, onClose }: { id: string; onClose(): void }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
         {r?.status === 'OPEN' && r.canClose && !closing && (
           <Button variant="outlined" onClick={() => setClosing(true)}>
-            Geri çağırmayı sonuçlandır
+            {translate('Geri çağırmayı sonuçlandır')}
           </Button>
         )}
         {r?.status === 'OPEN' && r.canClose && closing && (
           <Button variant="contained" onClick={() => close.mutate({ disposition, note: note.trim() || null }, { onSuccess: (res) => setCloseWarning(res.warning ?? null) })} disabled={close.isPending}>
-            Onayla ve kapat
+            {translate('Onayla ve kapat')}
           </Button>
         )}
       </DialogActions>
@@ -640,15 +640,15 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
   return (
     <>
       <Filters>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="OPEN">Sürenler</MenuItem>
-          <MenuItem value="CLOSED">Kapananlar</MenuItem>
-          <MenuItem value="ALL">Tümü</MenuItem>
+        <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="OPEN">{translate('Sürenler')}</MenuItem>
+          <MenuItem value="CLOSED">{translate('Kapananlar')}</MenuItem>
+          <MenuItem value="ALL">{translate('Tümü')}</MenuItem>
         </TextField>
         <Box sx={{ flex: 1 }} />
         {data?.canManage && scope.businessId && (
           <Button variant="contained" color="error" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-            Geri çağırma başlat
+            {translate('Geri çağırma başlat')}
           </Button>
         )}
       </Filters>
@@ -658,34 +658,34 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
         <ErrorAlert error={recalls.error} onRetry={() => recalls.refetch()} />
       ) : !data || data.items.length === 0 ? (
         <EmptyState
-          title={status === 'OPEN' ? 'Süren geri çağırma yok' : 'Geri çağırma kaydı yok'}
-          text="Tedarikçiden ya da resmî kurumdan uyarı gelirse veya iç kontrolde sorun bulunursa partiyi buradan geri çağırın."
+          title={status === 'OPEN' ? translate('Süren geri çağırma yok') : translate('Geri çağırma kaydı yok')}
+          text={translate('Tedarikçiden ya da resmî kurumdan uyarı gelirse veya iç kontrolde sorun bulunursa partiyi buradan geri çağırın.')}
         />
       ) : (
         <ResponsiveTable
-          label="Geri çağırmalar"
+          label={translate('Geri çağırmalar')}
           rows={data.items}
           rowKey={(r) => r.id}
           card={(r) => ({
-            label: `${r.product.name} geri çağırması`,
+            label: translate('{name} geri çağırması', { name: r.product.name }),
             title: r.product.name,
             subtitle: `Parti ${r.lotNo} · ${r.lotCount} depo · ${r.sourceLabel}`,
             amount: r.remaining === null ? '–' : `${fmtQty(r.remaining)} ${r.product.unit}`,
-            amountLabel: 'Kalan',
-            badge: <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? 'Sürüyor' : (r.dispositionLabel ?? 'Kapandı')} />,
-            fields: [{ label: 'Açılış', value: `${fmtDateTime(r.openedAt)} · ${r.openedByName}` }],
+            amountLabel: translate('Kalan'),
+            badge: <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (r.dispositionLabel ?? translate('Kapandı'))} />,
+            fields: [{ label: translate('Açılış'), value: `${fmtDateTime(r.openedAt)} · ${r.openedByName}` }],
             onOpen: () => setOpen(r.id),
           })}
         >
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Geri çağırmalar">
+          <Table size="small" aria-label={translate('Geri çağırmalar')}>
             <TableHead>
               <TableRow>
-                <TableCell>Ürün / parti</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kaynak</TableCell>
-                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Açılış</TableCell>
-                <TableCell>Durum</TableCell>
-                <TableCell align="right">Kalan</TableCell>
+                <TableCell>{translate('Ürün / parti')}</TableCell>
+                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Kaynak')}</TableCell>
+                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Açılış')}</TableCell>
+                <TableCell>{translate('Durum')}</TableCell>
+                <TableCell align="right">{translate('Kalan')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -696,7 +696,7 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
                       {r.product.name}
                     </Link>
                     <Typography variant="caption" color="text.secondary" display="block">
-                      Parti {r.lotNo} · {r.lotCount} depo
+                      {translate('Parti {parti} · {n} depo', { parti: r.lotNo, n: r.lotCount })}
                     </Typography>
                   </TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.sourceLabel}</TableCell>
@@ -707,7 +707,7 @@ function RecallsTab({ scope }: { scope: ReturnType<typeof useStockScope> }) {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? 'Sürüyor' : (r.dispositionLabel ?? 'Kapandı')} />
+                    <Chip size="small" color={r.status === 'OPEN' ? 'error' : 'default'} label={r.status === 'OPEN' ? translate('Sürüyor') : (r.dispositionLabel ?? translate('Kapandı'))} />
                   </TableCell>
                   <TableCell align="right" sx={numCell}>
                     {r.remaining === null ? '–' : `${fmtQty(r.remaining)} ${r.product.unit}`}
@@ -739,14 +739,14 @@ export default function LotsPage() {
   const recalls = useRecalls({ businessId: scope.businessId, status: 'OPEN' });
   return (
     <>
-      <PageHeader title="Partiler ve geri çağırma" subtitle="Parti takipli ürünlerin son kullanma tarihleri, parti izi ve geri çağırmalar." />
+      <PageHeader title={translate('Partiler ve geri çağırma')} subtitle={translate('Parti takipli ürünlerin son kullanma tarihleri, parti izi ve geri çağırmalar.')} />
       <Filters>
         <BusinessSelect scope={scope} />
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} />
       </Filters>
       <Tabs data-tour="stok-parti-sekmeler" value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
-        <Tab value="partiler" label="Partiler" />
-        <Tab value="geri-cagirma" label={recalls.data?.openCount ? `Geri çağırmalar (${recalls.data.openCount})` : 'Geri çağırmalar'} />
+        <Tab value="partiler" label={translate('Partiler')} />
+        <Tab value="geri-cagirma" label={recalls.data?.openCount ? translate('Geri çağırmalar ({openCount})', { openCount: recalls.data.openCount }) : translate('Geri çağırmalar')} />
       </Tabs>
       {scope.list.isPending ? <Loading rows={3} /> : scope.list.isError ? <ErrorAlert error={scope.list.error} /> : tab === 'geri-cagirma' ? <RecallsTab scope={scope} /> : <LotsTab scope={scope} />}
     </>

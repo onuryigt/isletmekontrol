@@ -35,11 +35,11 @@ export interface PurchasingCtx {
 const TAB_LABELS: Record<TabKey, string> = {
   ozet: tx('Özet'),
   teslim: tx('Teslim alınacaklar'),
-  talepler: 'Talepler',
+  talepler: tx('Talepler'),
   siparisler: tx('Siparişler'),
   oneri: tx('Sipariş önerisi'),
   tedarikciler: tx('Tedarikçiler'),
-  ayarlar: 'Ayarlar',
+  ayarlar: tx('Ayarlar'),
 };
 
 /** Sekmeye özgü adres süzgeçleri: sekme değişince temizlenir. */
@@ -169,7 +169,7 @@ export default function PurchasingPage() {
         sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
       >
         {tabs.map((t) => (
-          <Tab key={t} value={t} label={TAB_LABELS[t]} id={`satin-alma-sekme-${t}`} aria-controls={`satin-alma-panel-${t}`} />
+          <Tab key={t} value={t} label={translate(TAB_LABELS[t])} id={`satin-alma-sekme-${t}`} aria-controls={`satin-alma-panel-${t}`} />
         ))}
       </Tabs>
       <Box role="tabpanel" id={`satin-alma-panel-${tab}`} aria-labelledby={`satin-alma-sekme-${tab}`}>

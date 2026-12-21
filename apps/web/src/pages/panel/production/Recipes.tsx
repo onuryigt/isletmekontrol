@@ -528,7 +528,7 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
       )}
       {v.status === 'PENDING' && !v.canDecide && (v.submittedByMe || canApprove) && (
         <Alert severity="info" sx={{ mt: 1 }}>
-          {v.submittedByMe ? FOUR_EYES_HINT : t('Bu sürüme karar veremezsiniz.')}
+          {v.submittedByMe ? t(FOUR_EYES_HINT) : t('Bu sürüme karar veremezsiniz.')}
         </Alert>
       )}
     </Card>
@@ -633,7 +633,7 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
   };
   return (
     <Stack spacing={2} sx={{ mt: 1 }} role="group" aria-label={t('Sürüm önerisi')}>
-      <Alert severity="info">{t('Öneri onaylanana kadar reçete değişmez.')}{' '}{FOUR_EYES_HINT}</Alert>
+      <Alert severity="info">{t('Öneri onaylanana kadar reçete değişmez.')}{' '}{t(FOUR_EYES_HINT)}</Alert>
       {lookup.isPending ? (
         <Loading rows={2} />
       ) : lookup.isError ? (
@@ -717,7 +717,7 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
                   </Stack>
                 ) : canApprove ? (
                   <Typography variant="caption" color="text.secondary">
-                    {FOUR_EYES_HINT}
+                    {t(FOUR_EYES_HINT)}
                   </Typography>
                 ) : null}
               </Stack>

@@ -100,7 +100,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
     },
     { id: 'flag', header: 'Durum', primary: true, cell: (l) => (l.over ? <Chip size="small" color="warning" label={t('Fazla teslim')} /> : l.remaining === 0 ? <Chip size="small" color="success" variant="outlined" label={t('Tamam')} /> : null), wideOnly: false },
     { id: 'ordered', header: t('Sipariş'), align: 'right', cell: (l) => `${fmtQty(l.quantity)} ${l.unit.abbreviation}` },
-    { id: 'received', header: 'Teslim', align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
+    { id: 'received', header: t('Teslim'), align: 'right', cell: (l) => `${fmtQty(l.receivedQuantity)} ${l.unit.abbreviation}` },
     { id: 'remaining', header: 'Kalan', align: 'right', cell: (l) => `${fmtQty(l.remaining)} ${l.unit.abbreviation}` },
     ...(prices
       ? [
@@ -569,10 +569,10 @@ export function FlagChips({ flags }: { flags: CompareRow['flags'] }) {
 
 const compareColumns: Column<CompareRow>[] = [
   { id: 'name', header: tx('Ürün'), primary: true, cell: (r) => r.name },
-  { id: 'flags', header: 'Fark', primary: true, cell: (r) => <FlagChips flags={r.flags} /> },
+  { id: 'flags', header: tx('Fark'), primary: true, cell: (r) => <FlagChips flags={r.flags} /> },
   { id: 'ordered', header: tx('Sipariş'), align: 'right', cell: (r) => `${fmtQty(r.ordered)} ${r.unit}`.trim() },
-  { id: 'received', header: 'Teslim', align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
-  { id: 'invoiced', header: 'Fatura', align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
+  { id: 'received', header: tx('Teslim'), align: 'right', cell: (r) => `${fmtQty(r.received)} ${r.unit}`.trim() },
+  { id: 'invoiced', header: tx('Fatura'), align: 'right', cell: (r) => `${fmtQty(r.invoiced)} ${r.unit}`.trim() },
   { id: 'orderPrice', header: tx('Sipariş fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.orderPrice) },
   { id: 'invoicePrice', header: tx('Fatura fiyatı'), align: 'right', cell: (r) => fmtUnitCost(r.invoicePrice) },
   { id: 'priceDiff', header: tx('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.priceDiffPermille) },

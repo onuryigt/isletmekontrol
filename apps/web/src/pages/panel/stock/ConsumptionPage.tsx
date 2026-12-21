@@ -143,7 +143,7 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
         <TextField select size="small" label={translate('Dönem')} value={period} onChange={(e) => onPeriod(e.target.value as UsagePeriod)} sx={{ minWidth: 140 }}>
           {(Object.keys(PERIOD_LABEL) as UsagePeriod[]).map((p) => (
             <MenuItem key={p} value={p}>
-              {PERIOD_LABEL[p]}
+              {translate(PERIOD_LABEL[p])}
             </MenuItem>
           ))}
         </TextField>

@@ -67,7 +67,7 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
                   .map((c) => (
                     <Box key={c.id} sx={{ display: 'contents' }}>
                       <Typography component="dt" variant="caption" color="text.secondary">
-                        {c.header}
+                        {t(c.header)}
                       </Typography>
                       <Typography component="dd" variant="body2" sx={{ m: 0, overflowWrap: 'anywhere' }}>
                         {c.cell(r)}
@@ -89,7 +89,7 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
           <TableRow>
             {props.columns.map((c) => (
               <TableCell key={c.id} align={c.align}>
-                {c.header}
+                {t(c.header)}
               </TableCell>
             ))}
           </TableRow>

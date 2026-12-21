@@ -3,6 +3,7 @@ import { MenuItem, TextField } from '@mui/material';
 
 import { fmtQty } from '../../../lib/stock';
 import { expiryText, fmtDay, useLots } from '../../../lib/stock-lots';
+import { t } from '../../../i18n';
 
 export function LotSelect({ warehouseId, productId, value, onChange, label = 'Parti', ariaLabel }: { warehouseId: string; productId: string; value: string; onChange(id: string): void; label?: string; ariaLabel?: string }) {
   const lots = useLots({ warehouseId, productId, state: 'ACTIVE' }, !!warehouseId && !!productId);
@@ -15,14 +16,14 @@ export function LotSelect({ warehouseId, productId, value, onChange, label = 'Pa
       value={items.some((l) => l.id === value) ? value : ''}
       onChange={(e) => onChange(e.target.value)}
       disabled={lots.isPending}
-      helperText={lots.isError ? 'Partiler yüklenemedi.' : undefined}
+      helperText={lots.isError ? t('Partiler yüklenemedi.') : undefined}
       slotProps={{ htmlInput: { 'aria-label': ariaLabel ?? label } }}
     >
-      <MenuItem value="">Otomatik (ilk biten ilk çıkar)</MenuItem>
+      <MenuItem value="">{t('Otomatik (ilk biten ilk çıkar)')}</MenuItem>
       {items.map((l) => (
         <MenuItem key={l.id} value={l.id}>
-          {l.lotNo} · SKT {fmtDay(l.expiryDate)} · {fmtQty(l.remaining)} {l.product.unit}
-          {l.recalled ? ' · geri çağrıldı' : l.expiryState === 'EXPIRED' || l.expiryState === 'SOON' ? ` · ${expiryText(l).label}` : ''}
+          {t('{parti} · SKT {tarih}', { parti: l.lotNo, tarih: fmtDay(l.expiryDate) })} · {fmtQty(l.remaining)} {l.product.unit}
+          {l.recalled ? t(' · geri çağrıldı') : l.expiryState === 'EXPIRED' || l.expiryState === 'SOON' ? ` · ${expiryText(l).label}` : ''}
         </MenuItem>
       ))}
     </TextField>
