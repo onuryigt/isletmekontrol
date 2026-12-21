@@ -1290,6 +1290,8 @@ model TaskRecurrence {
   monthDays       Int[]                   @default([]) @map("month_days")
   /// MULTI_DAILY: günün saatleri ("SS:DD", 1–24 adet, sıralı).
   times           String[]                @default([])
+  /// WEEKDAYS: güne özel saatler { "1": "08:00", "6": "10:30" }. Saati yazılmayan gün dueTime'ı kullanır.
+  dayTimes        Json                    @default("{}") @map("day_times")
   /// Hedef (43. aşama). PERSON: assigneeIds; ROLE: roleIds.
   targetKind      TaskTargetKind          @default(TEAM) @map("target_kind")
   assigneeIds     String[]                @default([]) @map("assignee_ids") @db.Uuid

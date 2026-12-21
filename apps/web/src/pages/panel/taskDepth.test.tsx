@@ -573,6 +573,47 @@ describe('Görevler ekranı: 43. aşama', () => {
     expect(api.find('POST', '/task-recurrences')[0].body).toMatchObject({ title: 'Stok sayımı', frequency: 'MONTHLY', monthDays: [1, 15], weekdays: [] });
   });
 
+  it('seçilen günlerde güne göre farklı saat tanımlanır; ortak saatle aynı ya da boş gün gönderilmez', async () => {
+    const { api } = renderApp('/panel/gorevler', { ...signedIn, routes: ruleRoutes() });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tekrarlı' }));
+    await screen.findByRole('region', { name: 'Kapanış temizliği' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tekrarlı görev ekle' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Başlık/), { target: { value: 'Açılış hazırlığı' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seçilen günler' }));
+    // Pazartesi varsayılan seçili; cumartesi ve çarşamba eklenir.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cmt' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Çar' }));
+    expect(within(dialog).queryByLabelText('Cumartesi saati')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Güne göre farklı saat' }));
+    fireEvent.change(within(dialog).getByLabelText('Ortak son saat'), { target: { value: '09:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Pazartesi saati'), { target: { value: '08:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Çarşamba saati'), { target: { value: '09:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Cumartesi saati'), { target: { value: '10:30' } });
+    expect(within(dialog).getByText(/ortak saati \(09:00\)/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/task-recurrences')).toHaveLength(1));
+    const body = api.find('POST', '/task-recurrences')[0].body;
+    expect(body).toMatchObject({ frequency: 'WEEKDAYS', weekdays: [1, 3, 6], dueTime: '09:00', dayTimes: { '1': '08:00', '6': '10:30' } });
+  });
+
+  it('güne göre saat kapatılınca düzenlemede güne özel saatler kaldırılır', async () => {
+    const weekly = { ...rule, frequency: 'WEEKDAYS', weekdays: [1, 6], dueTime: '09:00', dayTimes: { '6': '10:30' }, label: 'Pzt 09:00, Cmt 10:30' };
+    const { api } = renderApp('/panel/gorevler', {
+      ...signedIn,
+      routes: { ...ruleRoutes(), 'GET /task-recurrences': [weekly], 'PATCH /task-recurrences/r1': weekly },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tekrarlı' }));
+    await screen.findByText(/Pzt 09:00, Cmt 10:30/);
+    fireEvent.click(screen.getByRole('button', { name: 'Kapanış temizliği düzenle' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Cumartesi saati')).toHaveValue('10:30');
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Güne göre farklı saat' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/task-recurrences/r1')).toHaveLength(1));
+    expect(api.find('PATCH', '/task-recurrences/r1')[0].body).toMatchObject({ frequency: 'WEEKDAYS', weekdays: [1, 6], dayTimes: {} });
+  });
+
   it('tekrarlı görev günde birkaç kez tanımlanır; onayla arşive alınır', async () => {
     const { api } = renderApp('/panel/gorevler', { ...signedIn, routes: ruleRoutes() });
     fireEvent.click(await screen.findByRole('button', { name: 'Tekrarlı' }));

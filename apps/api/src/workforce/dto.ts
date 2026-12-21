@@ -10,6 +10,7 @@ import {
   IsLatitude,
   IsLongitude,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -301,6 +302,8 @@ export class CreateTaskRecurrenceDto {
   times?: string[];
   /** "SS:DD" */
   @IsOptional() @Matches(TIME, { message: 'dueTime must match' }) dueTime?: string;
+  /** WEEKDAYS: güne özel saat, { "1": "08:00", "6": "10:30" } (ayrıntılı denetim kuralda). */
+  @IsOptional() @IsObject() dayTimes?: Record<string, string | null>;
   /** "YYYY-MM-DD"; verilmezse bugün. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string;
@@ -331,6 +334,8 @@ export class UpdateTaskRecurrenceDto {
   times?: string[];
   /** null: saat yok. */
   @IsOptional() @Matches(TIME, { message: 'dueTime must match' }) dueTime?: string | null;
+  /** WEEKDAYS: güne özel saatler; {} hepsini kaldırır. */
+  @IsOptional() @IsObject() dayTimes?: Record<string, string | null>;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string;
   /** null: bitiş yok. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endsOn?: string | null;

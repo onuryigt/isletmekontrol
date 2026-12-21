@@ -996,6 +996,8 @@ export interface TaskRecurrence {
   /** 1 = Pazartesi … 7 = Pazar */
   weekdays: number[];
   dueTime: string | null;
+  /** Seçilen günlerde güne özel saatler: { "1": "08:00" } (ISO gün → "SS:DD"). */
+  dayTimes?: Record<string, string>;
   startsOn: string;
   endsOn: string | null;
   paused: boolean;

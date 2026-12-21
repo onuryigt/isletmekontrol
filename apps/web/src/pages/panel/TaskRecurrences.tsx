@@ -16,9 +16,11 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   IconButton,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -53,6 +55,7 @@ const ROLE_ONLY: ('TEAM' | 'PERSON' | 'ROLE')[] = ['ROLE'];
 const TEAM_OR_PERSON: ('TEAM' | 'PERSON' | 'ROLE')[] = ['TEAM', 'PERSON'];
 
 const DAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const WEEKDAY_FULL = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 export const MAX_DAILY_TIMES = 24;
 
 /** "YYYY-MM-DD" → "12 Ara Cum" */
@@ -240,6 +243,55 @@ export function TaskRecurrencesSection(props: BranchProps & { branchId: string; 
   );
 }
 
+/** Seçili günlerin güne özel saatleri; boş ya da ortak saatle aynı olanlar gönderilmez. */
+export function dayTimesFor(days: number[], value: Record<string, string>, fallback: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const d of days) {
+    const t = value[String(d)];
+    if (t && t !== fallback) out[String(d)] = t;
+  }
+  return out;
+}
+
+/** "Seçilen günler" tekrarında her güne ayrı son saat. */
+function DayTimesFields(props: { days: number[]; on: boolean; onToggle(v: boolean): void; value: Record<string, string>; onChange(v: Record<string, string>): void; fallback: string }) {
+  const { days, value, onChange } = props;
+  return (
+    <div>
+      <FormControlLabel
+        control={<Switch checked={props.on} onChange={(e) => props.onToggle(e.target.checked)} />}
+        label="Güne göre farklı saat"
+      />
+      {props.on && (
+        <>
+          {days.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              Önce gün seçin.
+            </Typography>
+          ) : (
+            <Box role="group" aria-label="Güne göre saatler" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1, mt: 0.5 }}>
+              {days.map((d) => (
+                <TextField
+                  key={d}
+                  type="time"
+                  size="small"
+                  label={WEEKDAY_FULL[d - 1]}
+                  value={value[String(d)] ?? ''}
+                  onChange={(e) => onChange({ ...value, [String(d)]: e.target.value })}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': `${WEEKDAY_FULL[d - 1]} saati` } }}
+                />
+              ))}
+            </Box>
+          )}
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+            Boş bıraktığınız gün {props.fallback ? `ortak saati (${props.fallback})` : 'saatsiz'} kullanır.
+          </Typography>
+        </>
+      )}
+    </div>
+  );
+}
+
 function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; defaultBranchId: string; onClose(): void }) {
   const r = props.rule;
   const [branchId, setBranchId] = useState(r?.branchId ?? props.defaultBranchId);
@@ -251,6 +303,9 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
   const [monthDays, setMonthDays] = useState<number[]>(r?.monthDays ?? []);
   const [times, setTimes] = useState<string[]>(r?.times?.length ? r.times : ['09:00', '13:00', '17:00']);
   const [dueTime, setDueTime] = useState(r?.dueTime ?? '');
+  // Seçilen günlerde güne göre farklı saat (ör. hafta içi 08:00, cumartesi 10:30).
+  const [dayTimes, setDayTimes] = useState<Record<string, string>>(r?.dayTimes ?? {});
+  const [perDay, setPerDay] = useState(() => Object.keys(r?.dayTimes ?? {}).length > 0);
   const [endsOn, setEndsOn] = useState(r?.endsOn ?? '');
   const [checklist, setChecklist] = useState(checklistFrom(r?.items ?? (r?.checklist ?? []).map((text) => ({ text }))));
   const [flags, setFlags] = useState({ photoRequired: r?.photoRequired ?? false, noteRequired: r?.noteRequired ?? false, urgent: r?.urgent ?? false });
@@ -275,6 +330,8 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
   const days = frequency === 'DAILY' || frequency === 'MONTHLY' ? [] : frequency === 'WEEKLY' ? weekdays.slice(0, 1) : weekdays;
   const cleanTimes = [...new Set(times.filter(Boolean))].sort();
   const timesInvalid = multi && (cleanTimes.length === 0 || cleanTimes.length !== times.length);
+  const usePerDay = frequency === 'WEEKDAYS' && perDay;
+  const dayTimesBody = usePerDay ? dayTimesFor(days, dayTimes, dueTime) : {};
   const invalid =
     title.trim().length < 2 ||
     !branchId ||
@@ -293,6 +350,8 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
       weekdays: days,
       ...(frequency === 'MONTHLY' ? { monthDays: [...monthDays].sort((a, b) => a - b) } : {}),
       ...(multi ? { times: cleanTimes } : {}),
+      // Düzenlemede boş nesne güne özel saatleri kaldırır; eklemede yalnız doluysa gider.
+      ...(r ? (frequency === 'WEEKDAYS' ? { dayTimes: dayTimesBody } : {}) : Object.keys(dayTimesBody).length ? { dayTimes: dayTimesBody } : {}),
     };
     if (r) {
       const t = targetBody(target);
@@ -449,9 +508,19 @@ function RecurrenceDialog(props: BranchProps & { rule: TaskRecurrence | null; de
                 )}
               </div>
             )}
+            {frequency === 'WEEKDAYS' && (
+              <DayTimesFields days={days} on={perDay} onToggle={setPerDay} value={dayTimes} onChange={setDayTimes} fallback={dueTime} />
+            )}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               {!multi && (
-                <TextInput type="time" label="Son saat" value={dueTime} onValue={setDueTime} helperText="Boşsa saat yok. Şubenin saatiyle." flex />
+                <TextInput
+                  type="time"
+                  label={usePerDay ? 'Ortak son saat' : 'Son saat'}
+                  value={dueTime}
+                  onValue={setDueTime}
+                  helperText={usePerDay ? 'Kendi saati yazılmayan günler bunu kullanır. Boşsa saat yok.' : 'Boşsa saat yok. Şubenin saatiyle.'}
+                  flex
+                />
               )}
               <TextInput type="date" label="Bitiş günü" value={endsOn} onValue={setEndsOn} helperText="Boşsa süresiz." flex />
             </Stack>

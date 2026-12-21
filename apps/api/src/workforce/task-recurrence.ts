@@ -69,12 +69,33 @@ export function lastDayOfMonth(day: string): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
+/** Haftanın günlerine özel saatler: { "1": "08:00", "6": "10:30" } (ISO gün → "SS:DD"). */
+export type DayTimes = Record<string, string>;
+
+/** Veritabanındaki JSON'u güvenle okur; bozuk girdiler atlanır. */
+export function readDayTimes(raw: unknown): DayTimes {
+  const out: DayTimes = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const d = Number(k);
+    if (Number.isInteger(d) && d >= 1 && d <= 7 && typeof v === 'string' && TIME_RE.test(v)) out[String(d)] = v;
+  }
+  return out;
+}
+
 /**
  * Kuralın bir günde açtığı görevler: tek görev (sıra 0, kuralın son saatiyle)
- * ya da günlük çokluda her saat için bir görev (sıra 1, 2, …).
+ * ya da günlük çokluda her saat için bir görev (sıra 1, 2, …). Seçilen
+ * günlerde gün verilirse o güne özel saat (varsa) ortak saatin yerine geçer.
  */
-export function slotsOf(rule: { frequency: RecurrenceFrequency; dueTime: string | null; times?: string[] }): { slot: number; time: string | null }[] {
-  if (rule.frequency !== 'MULTI_DAILY') return [{ slot: 0, time: rule.dueTime }];
+export function slotsOf(
+  rule: { frequency: RecurrenceFrequency; dueTime: string | null; times?: string[]; dayTimes?: unknown },
+  day?: string,
+): { slot: number; time: string | null }[] {
+  if (rule.frequency !== 'MULTI_DAILY') {
+    const own = rule.frequency === 'WEEKDAYS' && day ? readDayTimes(rule.dayTimes)[String(isoWeekday(day))] : undefined;
+    return [{ slot: 0, time: own ?? rule.dueTime }];
+  }
   return (rule.times ?? []).map((time, i) => ({ slot: i + 1, time }));
 }
 
@@ -98,6 +119,8 @@ export interface RuleInput {
   monthDays?: number[];
   times?: string[];
   dueTime?: string | null;
+  /** WEEKDAYS: güne özel saatler. Seçilmemiş günlerin saati atılır. */
+  dayTimes?: unknown;
   startsOn: string;
   endsOn?: string | null;
 }
@@ -108,6 +131,7 @@ export interface NormalizedRule {
   monthDays: number[];
   times: string[];
   dueTime: string | null;
+  dayTimes: DayTimes;
   startsOn: string;
   endsOn: string | null;
 }
@@ -127,6 +151,7 @@ export function normalizeRule(input: RuleInput): NormalizedRule {
   let monthDays: number[] = [];
   let times: string[] = [];
   let dueTime = input.dueTime || null;
+  let dayTimes: DayTimes = {};
   switch (input.frequency) {
     case 'DAILY':
       weekdays = [];
@@ -151,6 +176,17 @@ export function normalizeRule(input: RuleInput): NormalizedRule {
     case 'WEEKDAYS':
       if (days.length === 0) throw new Error('En az bir gün seçin.');
       weekdays = days;
+      if (input.dayTimes != null) {
+        if (typeof input.dayTimes !== 'object' || Array.isArray(input.dayTimes)) throw new Error('Güne özel saatler geçersiz.');
+        for (const [k, v] of Object.entries(input.dayTimes as Record<string, unknown>)) {
+          const d = Number(k);
+          if (!Number.isInteger(d) || d < 1 || d > 7) throw new Error('Hafta günü geçersiz.');
+          if (v === null || v === '') continue;
+          if (typeof v !== 'string' || !TIME_RE.test(v)) throw new Error('Saat SS:DD biçiminde olmalı (ör. 09:30).');
+          // Seçilmemiş güne saat yazılmaz; ortak saatle aynıysa ayrıca tutulmaz.
+          if (days.includes(d) && v !== dueTime) dayTimes[String(d)] = v;
+        }
+      }
       break;
     case 'WEEKLY':
       if (days.length !== 1) throw new Error('Haftalık tekrar için tek bir gün seçin.');
@@ -159,7 +195,7 @@ export function normalizeRule(input: RuleInput): NormalizedRule {
     default:
       throw new Error('Tekrar türü geçersiz.');
   }
-  return { frequency: input.frequency, weekdays, monthDays, times, dueTime, startsOn: input.startsOn, endsOn: input.endsOn || null };
+  return { frequency: input.frequency, weekdays, monthDays, times, dueTime, dayTimes, startsOn: input.startsOn, endsOn: input.endsOn || null };
 }
 
 function weekdaysText(weekdays: number[]): string {
@@ -169,8 +205,27 @@ function weekdaysText(weekdays: number[]): string {
 }
 
 /** Ekranda gösterilen kısa açıklama: "Her gün · 09:00", "Pzt, Çar, Cum", "Her Pazartesi". */
-export function describeRule(rule: { frequency: RecurrenceFrequency; weekdays: number[]; dueTime: string | null; monthDays?: number[]; times?: string[] }): string {
+export function describeRule(rule: {
+  frequency: RecurrenceFrequency;
+  weekdays: number[];
+  dueTime: string | null;
+  monthDays?: number[];
+  times?: string[];
+  dayTimes?: unknown;
+}): string {
   let text: string;
+  if (rule.frequency === 'WEEKDAYS') {
+    const own = readDayTimes(rule.dayTimes);
+    if (rule.weekdays.some((d) => own[String(d)])) {
+      // Güne göre saat: "Pzt 08:00, Cmt 10:30, Paz" (saati olmayan gün yalnız adıyla).
+      return rule.weekdays
+        .map((d) => {
+          const t = own[String(d)] ?? rule.dueTime;
+          return t ? `${WEEKDAY_SHORT[d - 1]} ${t}` : WEEKDAY_SHORT[d - 1];
+        })
+        .join(', ');
+    }
+  }
   if (rule.frequency === 'MULTI_DAILY') {
     const times = rule.times ?? [];
     const days = rule.weekdays.length ? weekdaysText(rule.weekdays) : 'Her gün';
