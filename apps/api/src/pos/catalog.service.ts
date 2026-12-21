@@ -23,6 +23,7 @@ import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
 import { saleProducts } from '../stock/stock-recipe-data';
 import { catalogSettings, checkTaxGroup, savePrinters } from './catalog-settings';
+import { expireStockOuts } from './stock-out-reopen';
 import { PosEventsService } from './events.service';
 import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
@@ -98,7 +99,17 @@ function changesOf(before: Record<string, unknown>, after: Record<string, unknow
   }
   return out;
 }
-const CATEGORY_AUDIT_KEYS = ['showOnQr', 'showOnKiosk', 'courseNo', 'parentId'];
+const CATEGORY_AUDIT_KEYS = ['showOnQr', 'showOnKiosk', 'courseNo', 'parentId', 'visibleFrom', 'visibleTo'];
+
+/** M10: saat aralığı iki ucuyla birlikte verilir ve iki uç aynı olamaz. */
+function categoryWindowInput(from: string | null | undefined, to: string | null | undefined, current?: { visibleFrom: string | null; visibleTo: string | null }) {
+  if (from === undefined && to === undefined) return {};
+  const f = from === undefined ? (current?.visibleFrom ?? null) : from;
+  const t = to === undefined ? (current?.visibleTo ?? null) : to;
+  if (!f !== !t) throw badCategory('Görünme saatinin başlangıcını ve bitişini birlikte girin.');
+  if (f && f === t) throw badCategory('Görünme saatinin başlangıcı ve bitişi aynı olamaz.');
+  return { visibleFrom: f, visibleTo: t };
+}
 const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit'];
 
 @Injectable()
@@ -194,6 +205,8 @@ export class PosCatalogService {
           showOnQr: c.showOnQr,
           showOnKiosk: c.showOnKiosk,
           courseNo: c.courseNo,
+          visibleFrom: c.visibleFrom,
+          visibleTo: c.visibleTo,
           // D1b
           kind: c.kind,
           imageUrl: imageUrlOf(c.imageKey),
@@ -421,6 +434,7 @@ export class PosCatalogService {
           showOnQr: dto.showOnQr ?? true,
           showOnKiosk: dto.showOnKiosk ?? true,
           courseNo: dto.courseNo ?? null,
+          ...categoryWindowInput(dto.visibleFrom, dto.visibleTo),
         },
       });
       await savePrinters(tx, { accountId: access.accountId, businessId: c.businessId }, { menuCategoryId: c.id }, dto.printerIds);
@@ -459,6 +473,7 @@ export class PosCatalogService {
           ...(dto.showOnQr !== undefined ? { showOnQr: dto.showOnQr } : {}),
           ...(dto.showOnKiosk !== undefined ? { showOnKiosk: dto.showOnKiosk } : {}),
           ...(dto.courseNo !== undefined ? { courseNo: dto.courseNo } : {}),
+          ...categoryWindowInput(dto.visibleFrom, dto.visibleTo, c),
         },
       });
       await savePrinters(tx, { accountId: access.accountId, businessId: c.businessId }, { menuCategoryId: id }, dto.printerIds);
@@ -714,48 +729,7 @@ export class PosCatalogService {
       const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true } });
       if (!branch || branch.businessId !== item.businessId || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
-      const prev = item.prices[0];
-      const before = effectivePrice(item, prev);
-      const name = await actorName(tx, access);
-      // Fiyat versiyonu açıksa şube fiyatı taslağa yazılır; satış durumu ve
-      // şube fiyatının kaldırılması (merkez fiyatına dönüş) hemen geçer.
-      const priceDraft = typeof dto.price === 'number' && dto.price !== before.price && (await priceVersioningOn(tx, item.businessId));
-      if (priceDraft) {
-        await draftPrice(tx, access, { businessId: item.businessId, itemId, branchId, price: dto.price!, current: before.price });
-        dto = { ...dto, price: undefined };
-      }
-      const next = {
-        price: dto.price !== undefined ? dto.price : (prev?.price ?? null),
-        available: dto.available !== undefined ? dto.available : (prev?.available ?? true),
-      };
-      if (next.price === null && next.available) await tx.posMenuItemPrice.deleteMany({ where: { itemId, branchId } });
-      else
-        await tx.posMenuItemPrice.upsert({
-          where: { itemId_branchId: { itemId, branchId } },
-          create: { accountId: access.accountId, itemId, branchId, price: next.price, available: next.available, updatedByName: name },
-          update: { price: next.price, available: next.available, updatedByName: name },
-        });
-      const after = effectivePrice(item, next);
-      const now = new Date();
-      if (after.price !== before.price) {
-        await recordPriceChanges(tx, { accountId: access.accountId, businessId: item.businessId }, [
-          {
-            branchId,
-            externalId: `pos:${item.id}:${branchId}:${now.getTime()}`,
-            productName: item.name,
-            productCode: item.code,
-            category: null,
-            oldPrice: before.price,
-            newPrice: after.price,
-            reason: dto.priceReason ?? null,
-            changedById: access.membershipId,
-            changedByName: name,
-            changedAt: now,
-          },
-        ]);
-      }
-      await audit(tx, access, { action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
-      return { branchId, price: next.price, available: next.available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
+      return applyBranchPrice(tx, access, item, branchId, dto, await actorName(tx, access));
     });
   }
 
@@ -791,10 +765,12 @@ export class PosCatalogService {
   // ---- Terminal ----
 
   /** Terminalin satış paketi: kategoriler, şubede satıştaki ürünler (geçerli fiyatla) ve ödeme yöntemleri. */
-  terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY') {
+  terminalPackage(ctx: TerminalCtx, channel = 'TAKEAWAY', opts: { preview?: boolean } = {}) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       // POS-1b: zamanı gelen ileri tarihli fiyat pakete girmeden uygulanır.
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
+      // M20: açılma zamanı gelen tükendi işareti pakete girmeden kalkar (zamanlayıcı kapalı olsa da).
+      if ((await expireStockOuts(tx, ctx.accountId, { branchId: ctx.branchId })).length) this.events.publish(ctx.branchId, { type: 'menu' });
       const [categories, items, methods, notes, defs, limits] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, archivedAt: null, active: true }, include: { prices: { where: { branchId: ctx.branchId } }, barcodes: { orderBy: { createdAt: 'asc' }, select: { barcode: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
@@ -857,9 +833,75 @@ export class PosCatalogService {
         notePresets: notes,
       };
       const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`;
-      return { etag, body: { ...body, version: etag.replace(/"/g, '') } };
+      const version = etag.replace(/"/g, '');
+      // M15: kasanın elindeki paket (fiyat versiyonu "ulaştı" durumu). Aynı sürüm dakikada bir kez yazılır.
+      if (!opts.preview) {
+        const now = new Date();
+        await tx.posTerminal.updateMany({
+          where: { id: ctx.terminalId, OR: [{ catalogVersion: null }, { catalogVersion: { not: version } }, { catalogFetchedAt: null }, { catalogFetchedAt: { lt: new Date(now.getTime() - 60_000) } }] },
+          data: { catalogVersion: version, catalogFetchedAt: now },
+        });
+      }
+      return { etag, body: { ...body, version } };
     });
   }
+}
+
+/**
+ * Şube fiyatı ve satış durumunu yazar (panel ürün kartı ve M6 Excel geri
+ * yüklemesi ortak kullanır). Yetki ve şube denetimi çağırandadır. Fiyat
+ * versiyonu açıksa fiyat taslağa yazılır; satış durumu hemen geçer.
+ */
+export async function applyBranchPrice(
+  tx: Tx,
+  access: Access,
+  item: { id: string; businessId: string; name: string; code: string | null; price: number; active: boolean; archivedAt: Date | null; prices: { price: number | null; available: boolean }[] },
+  branchId: string,
+  dto: BranchPriceDto,
+  name: string,
+) {
+  const itemId = item.id;
+  const prev = item.prices[0];
+  const before = effectivePrice(item, prev);
+  // Fiyat versiyonu açıksa şube fiyatı taslağa yazılır; satış durumu ve
+  // şube fiyatının kaldırılması (merkez fiyatına dönüş) hemen geçer.
+  const priceDraft = typeof dto.price === 'number' && dto.price !== before.price && (await priceVersioningOn(tx, item.businessId));
+  if (priceDraft) {
+    await draftPrice(tx, access, { businessId: item.businessId, itemId, branchId, price: dto.price!, current: before.price });
+    dto = { ...dto, price: undefined };
+  }
+  const next = {
+    price: dto.price !== undefined ? dto.price : (prev?.price ?? null),
+    available: dto.available !== undefined ? dto.available : (prev?.available ?? true),
+  };
+  if (next.price === null && next.available) await tx.posMenuItemPrice.deleteMany({ where: { itemId, branchId } });
+  else
+    await tx.posMenuItemPrice.upsert({
+      where: { itemId_branchId: { itemId, branchId } },
+      create: { accountId: access.accountId, itemId, branchId, price: next.price, available: next.available, updatedByName: name },
+      update: { price: next.price, available: next.available, updatedByName: name },
+    });
+  const after = effectivePrice(item, next);
+  const now = new Date();
+  if (after.price !== before.price) {
+    await recordPriceChanges(tx, { accountId: access.accountId, businessId: item.businessId }, [
+      {
+        branchId,
+        externalId: `pos:${item.id}:${branchId}:${now.getTime()}`,
+        productName: item.name,
+        productCode: item.code,
+        category: null,
+        oldPrice: before.price,
+        newPrice: after.price,
+        reason: dto.priceReason ?? null,
+        changedById: access.membershipId,
+        changedByName: name,
+        changedAt: now,
+      },
+    ]);
+  }
+  await audit(tx, access, { action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
+  return { branchId, price: next.price, available: next.available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
 }
 
 /** Satış paketinde ürünün seçim tanımı (POS-2). */

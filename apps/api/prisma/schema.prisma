@@ -7286,6 +7286,9 @@ model HrScoreSettings {
 /// Satış terminali: şubedeki kasa, tablet ya da el terminali. Kiosk gibi
 /// tek kullanımlık eşleme koduyla bağlanır; cihaz anahtarı yalnız özetiyle durur.
 model PosTerminal {
+  /// M15: kasanın son çektiği satış paketi sürümü ve zamanı.
+  catalogVersion   String?   @map("catalog_version") @db.VarChar(40)
+  catalogFetchedAt DateTime? @map("catalog_fetched_at")
   releaseVersion String?   @map("release_version") @db.VarChar(40)
   releaseHealth  String?   @map("release_health")
   releaseAppliedRevision Int? @map("release_applied_revision")
@@ -7471,6 +7474,9 @@ model PosMenuCategory {
   showOnKiosk       Boolean   @default(true) @map("show_on_kiosk")
   /// Varsayılan servis sırası (marş 1–9); ürün kendi değerini vermezse bu geçer.
   courseNo          Int?      @map("course_no")
+  /// M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD", şube saatiyle; gece yarısını aşabilir).
+  visibleFrom       String?   @map("visible_from") @db.VarChar(5)
+  visibleTo         String?   @map("visible_to") @db.VarChar(5)
 
   account         Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business        Business          @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -8703,6 +8709,8 @@ model PosStockOut {
   setByMembershipId String?  @map("set_by_membership_id") @db.Uuid
   setByName         String   @map("set_by_name")
   createdAt         DateTime @default(now()) @map("created_at")
+  /// M20: bu anda kendiliğinden kalkar (zamanlayıcı ve satış paketi okunurken). Boş: elle açılana dek.
+  reopenAt          DateTime? @map("reopen_at")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)

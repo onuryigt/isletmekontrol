@@ -15,7 +15,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { branchBlocks, branchModuleEnabled } from '../../modules/branch-policy';
 import { loadModuleState } from '../../modules/module-state';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
-import { categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
+import { categoryClosedText, categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
 import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
@@ -145,7 +145,9 @@ export class QrService {
         if (!def || meta?.hidden || hiddenByCategory(hiddenCats, row.menuCategoryId) || !effectivePrice(row, row.prices[0]).available) return [];
         if (!viewAllows(view, row, parents)) return [];
         const timed = hasWindow(meta) && !windowOpen(meta, now, timezone);
-        const availableAt = viewClosed && view ? windowText(viewWindow(view)) : timed ? windowText(meta!) : undefined;
+        // M10: kategorinin saat aralığı dışındaysa ürün "şu saatlerde" diye listelenir, sipariş edilemez.
+        const catClosed = categoryClosedText(cats, row.menuCategoryId, now, timezone);
+        const availableAt = viewClosed && view ? windowText(viewWindow(view)) : timed ? windowText(meta!) : (catClosed ?? undefined);
         if (def.kind === 'SET' && !setSellable(def.slots)) return [];
         if (def.kind !== 'SET' && pausedGroupBlocker(def.groups)) return [];
         const gross = def.price;

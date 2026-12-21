@@ -13,7 +13,7 @@ import { ticketPromoLines, ticketPromotions } from '../promo-ops';
 import { applyPromotions } from '../promotions';
 import { resolveSelection, SelectionError } from '../selection';
 import { livePayments, opsPolicy } from '../ticket-ops';
-import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories, type MenuChannel } from './visibility';
+import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories, type MenuChannel } from './visibility';
 import { autoServiceCharge } from '../tickets.service';
 
 export const unavailable = () => new BadRequestException('Ürün satışta değil veya tükendi.');
@@ -46,8 +46,15 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   if (rows.length !== ids.length || qr.products.some(p => p.hidden && ids.includes(p.itemId))) throw unavailable();
   // M22: kanalda kapalı kategorinin (ya da üst kategorisinin) ürünü sipariş edilemez.
   if (rows.some(r => r.menuCategoryId)) {
-    const hidden = hiddenCategoryIds(await loadVisibilityCategories(tx, businessId), channel);
+    const cats = await loadVisibilityCategories(tx, businessId);
+    const hidden = hiddenCategoryIds(cats, channel);
     if (rows.some(r => hiddenByCategory(hidden, r.menuCategoryId))) throw unavailable();
+    // M10: kategorisi saat aralığı dışında olan ürün sepete girmez.
+    const now = new Date();
+    for (const r of rows) {
+      const closed = categoryClosedText(cats, r.menuCategoryId, now, ctx.timezone);
+      if (closed) throw new BadRequestException(`Bu kategorideki ürünler yalnız şu saatlerde sipariş edilebilir: ${closed}.`);
+    }
   }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);
   await applyChannel(tx, branchId, 'QR_ORDER', defs);
