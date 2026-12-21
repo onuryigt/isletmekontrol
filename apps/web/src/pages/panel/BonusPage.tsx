@@ -1007,13 +1007,13 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
               onChange={(e) => set({ attribution: e.target.value as PlanForm['attribution'] })}
               helperText={
                 membersTarget
-                  ? 'Yeni üye, kaydı açan kişiye yazılır. Üyenin şubesi tutulmadığı için şube toplamı seçilemez.'
+                  ? 'Kaydedene: yeni üye kaydı açan kişiye yazılır. Şube toplamı: üyeliğin açıldığı şubedeki üyeler o şubedeki herkese sayılır; şubesi bilinmeyen eski üyeler sayılmaz.'
                   : 'Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.'
               }
             >
               {(['SHIFT', 'BRANCH'] as const).map((k) => (
-                <MenuItem key={k} value={k} disabled={membersTarget && k === 'BRANCH'}>
-                  {membersTarget && k === 'SHIFT' ? 'Üyeyi kaydeden kişiye' : ATTRIBUTION_LABEL[k]}
+                <MenuItem key={k} value={k}>
+                  {membersTarget ? (k === 'SHIFT' ? 'Üyeyi kaydeden kişiye' : 'Üyeliğin açıldığı şubenin toplamı herkese (takım hedefi)') : ATTRIBUTION_LABEL[k]}
                 </MenuItem>
               ))}
             </TextField>

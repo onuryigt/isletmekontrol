@@ -40,7 +40,7 @@ interface StoredItem {
 /** Taslağa yazılan öneri kalemi (geri alma için). */
 interface StoredDraft {
   draftId: string;
-  membershipId: string;
+  membershipId: string | null;
   startsAt: string;
   endsAt: string;
 }
