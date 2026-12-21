@@ -89,4 +89,13 @@ export class AccountController {
   logout(@CurrentUserId() userId: string, @CurrentSessionId() sessionId?: string) {
     return this.account.logout(userId, sessionId);
   }
+
+  /** Açık oturuma yeni jeton verir (boşta 1 saat, girişten en çok 12 saat). Gövde istemez. */
+  @UserOnly()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.sessionRenew)
+  @Post('auth/session/renew')
+  renewSession(@CurrentUserId() userId: string, @CurrentSessionId() sessionId?: string) {
+    return this.account.renewSession(userId, sessionId);
+  }
 }

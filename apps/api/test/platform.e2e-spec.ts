@@ -396,6 +396,9 @@ describe('platform yöneticisi paneli', () => {
 
       const w = await v().post('/businesses').send({ name: 'Yeni İşletme' }).expect(403);
       expect(w.body.code).toBe('PLATFORM_VIEW_READ_ONLY');
+      // Görüntüleme ve kod oturumu yenilenemez.
+      expect((await v().post('/auth/session/renew').expect(403)).body.code).toBe('PLATFORM_VIEW_READ_ONLY');
+      expect((await as(app, supportSession).post('/auth/session/renew').expect(401)).body.code).toBeUndefined();
       await v().get('/account/export').expect(403);
       await v().get('/account/EXPORT').expect(403);
       await v().get('/me/export').expect(403);

@@ -4,11 +4,16 @@
  * hemen geçersiz olur, kişi başkasının oturumuna dokunamaz.
  */
 import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { SessionsService } from '../src/account/sessions.service';
+import { MemoryRateLimiter } from '../src/common/rate-limit';
+import { TokenVerifier } from '../src/common/token-verifier';
 import { MemoryMailSender } from '../src/mail/mail';
-import { as, createTestApp, signup, testEnv, uniqueEmail } from './helpers';
+import { totpCode } from '../src/platform/totp';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 describe('Hesabım: profil ve güvenlik', () => {
   let app: INestApplication;
@@ -233,6 +238,439 @@ describe('Hesabım: profil ve güvenlik', () => {
       expect(rows[0]).toEqual({ s: 0, e: 0 });
     } finally {
       await db.end();
+    }
+  });
+});
+
+/**
+ * Oturum yenileme: `POST /auth/session/renew` aynı oturum satırına (`sid`)
+ * yeni jeton verir. Boşta kalma sınırı jeton ömrü (1 saat), kesin sınır
+ * girişten 12 saat sonrasıdır. Kapatılan oturum hiçbir yarışta uzamaz.
+ */
+describe('oturum yenileme', () => {
+  let app: INestApplication;
+  let db: Client;
+  let jwt: JwtService;
+  const mail = new MemoryMailSender();
+  const PASSWORD = 'parola-12345';
+  const RENEW = '/auth/session/renew';
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const EXPIRED = { statusCode: 401, code: 'SESSION_EXPIRED', message: 'Oturumunuzun süresi doldu, yeniden giriş yapın.' };
+  const CLOSED = { statusCode: 401, code: 'SESSION_ENDED', message: 'Oturum kapatıldı, yeniden giriş yapın.' };
+  const PASSWORD_CHANGED = { statusCode: 401, code: 'SESSION_ENDED', message: 'Parolanız değişti, yeniden giriş yapın.' };
+
+  beforeAll(async () => {
+    app = await createTestApp({ mail });
+    jwt = app.get(JwtService, { strict: false });
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+  });
+  afterEach(() => setClock(null));
+  afterAll(async () => {
+    await db.end();
+    await app.close();
+  });
+
+  /** Oturum servisinin ve jeton doğrulamanın saati. null: gerçek saat. */
+  function setClock(at: Date | null) {
+    const now = at ? () => at : () => new Date();
+    app.get(SessionsService, { strict: false }).now = now;
+    app.get(TokenVerifier, { strict: false }).now = now;
+  }
+  const claims = (token: string) => jwt.decode(token) as { sub: string; sid: string; iat: number; exp: number };
+  const login = async (email: string, password = PASSWORD) => (await request(app.getHttpServer()).post('/auth/login').send({ email, password }).expect(200)).body.accessToken as string;
+  const renew = (token: string) => as(app, token).post(RENEW);
+  const renewed = async (token: string) => (await renew(token).expect(200)).body.accessToken as string;
+  const row = async (sid: string) => (await db.query('SELECT created_at, last_seen_at, expires_at, revoked_at FROM user_sessions WHERE id = $1', [sid])).rows[0];
+  /** Aynı oturumun, süresi bir saat önce dolmuş jetonu. */
+  const expiredToken = (token: string) => {
+    const { sub, sid } = claims(token);
+    return jwt.signAsync({ sub, sid, iat: Math.floor(Date.now() / 1000) - 7200 }, { expiresIn: 3600 });
+  };
+  /** Eski ve yeni jetonların hepsi hem okumada hem yenilemede aynı 401'i alır. */
+  async function expectDead(tokens: string[], body: Record<string, unknown>) {
+    for (const token of tokens) {
+      expect((await as(app, token).get('/me').expect(401)).body).toEqual(body);
+      expect((await renew(token).expect(401)).body).toEqual(body);
+    }
+  }
+  async function invite(owner: SignedUp, email: string) {
+    const roles = await as(app, owner.token, owner.accountId).get('/roles').expect(200);
+    const role = roles.body.find((r: any) => r.name === 'Personel');
+    return (await as(app, owner.token, owner.accountId).post('/invitations').send({ email, roleId: role.id, units: [{ businessId: owner.businessId }] }).expect(201)).body.token as string;
+  }
+  async function join(owner: SignedUp) {
+    const email = uniqueEmail('uye');
+    const token = await invite(owner, email);
+    const res = await request(app.getHttpServer())
+      .post('/invitations/accept')
+      .send({ token, fullName: 'Ekip Üyesi', password: PASSWORD, acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    return { email, token: res.body.accessToken as string, membershipId: res.body.membershipId as string };
+  }
+
+  it('aynı oturuma yeni jeton verir; eski ve yeni jeton geçerli, oturum tek satır kalır', async () => {
+    const owner = await signup(app);
+    const before = await row(claims(owner.token).sid);
+    const res = await renew(owner.token).send({}).expect(200);
+    expect(res.body).toEqual({ accessToken: expect.any(String), renewAfterSeconds: 300 });
+    const fresh = res.body.accessToken as string;
+    expect(claims(fresh)).toMatchObject({ sub: owner.userId, sid: claims(owner.token).sid });
+    const after = await row(claims(fresh).sid);
+    expect(after.created_at).toEqual(before.created_at);
+    expect(after.expires_at.getTime()).toBeGreaterThan(before.expires_at.getTime());
+    expect(claims(fresh).exp * 1000).toBeLessThanOrEqual(after.expires_at.getTime());
+    // Bilinmeyen hesap başlığı önemsizdir; gövdesiz istek de geçer.
+    await as(app, fresh, '00000000-0000-4000-8000-000000000000').post(RENEW).expect(200);
+    for (const token of [owner.token, fresh]) {
+      await as(app, token).get('/me').expect(200);
+      const list = (await as(app, token).get('/me/sessions').expect(200)).body;
+      expect(list.items.map((s: any) => [s.id, s.current])).toEqual([[claims(owner.token).sid, true]]);
+    }
+    // Yenileme güvenlik olayı yazmaz.
+    const events = await db.query('SELECT count(*)::int AS n FROM user_security_events WHERE user_id = $1', [owner.userId]);
+    expect(events.rows[0].n).toBe(1);
+  });
+
+  it('e-postası doğrulanmamış kişi müşteri sitesinde yeniler', async () => {
+    const owner = await signup(app, 'Doğrulanmamış Kafe', undefined, { verified: false, salesModule: false });
+    await renew(owner.token).expect(200);
+  });
+
+  it('boşta kalma sınırı: son jetondan bir saat sonra oturum yenilenmez, bir dakika önce yenilenir', async () => {
+    const owner = await signup(app);
+    const start = (await row(claims(owner.token).sid)).created_at.getTime();
+    setClock(new Date(start + 59 * MINUTE));
+    const fresh = await renewed(owner.token);
+    expect(claims(fresh).exp).toBe(Math.floor((start + 59 * MINUTE) / 1000) + 3600);
+    // İlk jetonun süresi doldu, yenisi sürüyor.
+    setClock(new Date(start + 61 * MINUTE));
+    expect((await as(app, owner.token).get('/me').expect(401)).body).toEqual(EXPIRED);
+    await as(app, fresh).get('/me').expect(200);
+    setClock(new Date(start + 119 * MINUTE));
+    await expectDead([owner.token, fresh], EXPIRED);
+  });
+
+  it('kesin sınır: sürekli kullanan kişi de girişten 12 saat sonra yeniden giriş yapar', async () => {
+    const owner = await signup(app);
+    const sid = claims(owner.token).sid;
+    const start = (await row(sid)).created_at.getTime();
+    const end = start + 12 * HOUR;
+    let token = owner.token;
+    let previous = (await row(sid)).expires_at.getTime();
+    for (let at = start + 50 * MINUTE; at < end; at += 50 * MINUTE) {
+      setClock(new Date(at));
+      token = await renewed(token);
+      const expires = (await row(sid)).expires_at.getTime();
+      expect(expires).toBe(Math.max(previous, Math.min(at + HOUR, end)));
+      expect(claims(token).exp * 1000).toBeLessThanOrEqual(expires);
+      previous = expires;
+    }
+    // Bitişe 10 dakika kala yenilenen jeton 10 dakikadan uzun yaşamaz.
+    setClock(new Date(end - 10 * MINUTE));
+    token = await renewed(token);
+    const c = claims(token);
+    expect(c.exp - c.iat).toBeLessThanOrEqual(600);
+    expect(c.exp - c.iat).toBeGreaterThan(590);
+    expect(previous).toBe(end);
+    setClock(new Date(end - 2000));
+    await as(app, token).get('/me').expect(200);
+    token = await renewed(token);
+    setClock(new Date(end));
+    await expectDead([token], EXPIRED);
+  });
+
+  it('SESSION_MAX_SECONDS jeton ömrüne indirilince açık oturum uzamaz, kısalmaz da', async () => {
+    const owner = await signup(app);
+    const sid = claims(owner.token).sid;
+    const before = await row(sid);
+    process.env.SESSION_MAX_SECONDS = '3600';
+    try {
+      setClock(new Date(before.created_at.getTime() + 30 * MINUTE));
+      const fresh = await renewed(owner.token);
+      expect((await row(sid)).expires_at).toEqual(before.expires_at);
+      expect(claims(fresh).exp * 1000).toBeLessThanOrEqual(before.expires_at.getTime());
+    } finally {
+      delete process.env.SESSION_MAX_SECONDS;
+    }
+  });
+
+  it('çıkış, başka cihazdan kapatma ve diğerlerini kapatma: önceki ve yenilenmiş jeton hemen ölür', async () => {
+    const owner = await signup(app);
+    const keep = await login(owner.email);
+
+    const a = await login(owner.email);
+    const a2 = await renewed(a);
+    await as(app, a2).post('/auth/logout').expect(200);
+    await expectDead([a, a2], CLOSED);
+
+    const b = await login(owner.email);
+    const b2 = await renewed(b);
+    await as(app, keep).delete(`/me/sessions/${claims(b).sid}`).expect(200);
+    await expectDead([b, b2], CLOSED);
+
+    const c = await login(owner.email);
+    const c2 = await renewed(c);
+    await as(app, keep).post('/me/sessions/revoke-others').expect(200);
+    await expectDead([c, c2, owner.token], CLOSED);
+    await renew(keep).expect(200);
+  });
+
+  it('parola değişikliği ve sıfırlama bütün eski oturumları kapatır; yeni oturum yenilenir', async () => {
+    const owner = await signup(app);
+    const other = await renewed(await login(owner.email));
+    const mine = await renewed(owner.token);
+    // Jeton zamanı saniyedir: değişiklik bir sonraki saniyede olsun.
+    await new Promise((r) => setTimeout(r, 1100));
+    const changed = await as(app, mine).post('/me/password').send({ currentPassword: PASSWORD, newPassword: 'yeni-parola-123' }).expect(200);
+    await expectDead([owner.token, mine, other], PASSWORD_CHANGED);
+    const next = await renewed(changed.body.accessToken);
+
+    mail.sent.length = 0;
+    await request(app.getHttpServer()).post('/auth/password/forgot').send({ email: owner.email }).expect(200);
+    await new Promise((r) => setTimeout(r, 1100));
+    const reset = /sifre-yenile#(\S+)/.exec(mail.sent.find((m) => m.to === owner.email)!.text)![1];
+    await request(app.getHttpServer()).post('/auth/password/reset').send({ token: reset, password: 'sifirlandi-123' }).expect(200);
+    await expectDead([changed.body.accessToken, next], PASSWORD_CHANGED);
+    await renew(await login(owner.email, 'sifirlandi-123')).expect(200);
+  });
+
+  it('parola değişmiş ama oturum satırı açık kalmışsa sonradan verilmiş jeton da geçmez', async () => {
+    const owner = await signup(app);
+    const { sid } = claims(owner.token);
+    await db.query("UPDATE user_sessions SET created_at = created_at - interval '1 hour' WHERE id = $1", [sid]);
+    await db.query("UPDATE users SET password_changed_at = date_trunc('second', (now() AT TIME ZONE 'UTC') - interval '1 minute') WHERE id = $1", [owner.userId]);
+    expect((await row(sid)).revoked_at).toBeNull();
+    await expectDead([owner.token], CLOSED);
+  });
+
+  it('iki adımlı doğrulama açılınca diğer oturum ölür, açan oturum ve kodla giren kişi yeniler; ara jeton yenilenmez', async () => {
+    const owner = await signup(app);
+    const other = await login(owner.email);
+    const other2 = await renewed(other);
+    const secret = (await as(app, owner.token).post('/me/two-factor/setup').send({ password: PASSWORD }).expect(200)).body.secret;
+    await as(app, owner.token).post('/me/two-factor/confirm').send({ code: totpCode(secret) }).expect(200);
+    await expectDead([other, other2], CLOSED);
+    await renew(owner.token).expect(200);
+
+    const step = await request(app.getHttpServer()).post('/auth/login').send({ email: owner.email, password: PASSWORD }).expect(200);
+    const refused = await renew(step.body.challenge).expect(401);
+    expect(refused.body.code).toBeUndefined();
+    await db.query('UPDATE users SET totp_last_step = NULL WHERE id = $1', [owner.userId]);
+    const done = await request(app.getHttpServer()).post('/auth/login/2fa').send({ challenge: step.body.challenge, code: totpCode(secret) }).expect(200);
+    await renew(done.body.accessToken).expect(200);
+  });
+
+  it('kendini silen kişinin jetonu ve yenilenmiş jetonu SESSION_ENDED alır', async () => {
+    const member = await join(await signup(app));
+    const fresh = await renewed(member.token);
+    await as(app, member.token).post('/me/delete').send({ password: PASSWORD }).expect(200);
+    for (const token of [member.token, fresh]) {
+      expect((await renew(token).expect(401)).body.code).toBe('SESSION_ENDED');
+      expect((await as(app, token).get('/me').expect(401)).body.code).toBe('SESSION_ENDED');
+    }
+  });
+
+  it('401 kodları: süresi dolan ile kapatılan ayrılır; süresi dolmuş jeton hiçbir şey yazmaz', async () => {
+    const owner = await signup(app);
+    const { sid, sub } = claims(owner.token);
+    await db.query("UPDATE user_sessions SET last_seen_at = last_seen_at - interval '30 minutes' WHERE id = $1", [sid]);
+    const before = await row(sid);
+    const old = await expiredToken(owner.token);
+    await expectDead([old], EXPIRED);
+
+    // Yazma uçları: işlem başlamadan 401.
+    const counts = async () => (await db.query(
+      `SELECT (SELECT count(*) FROM businesses WHERE account_id = $1)::int AS b, (SELECT count(*) FROM email_change_requests WHERE user_id = $2)::int AS e,
+        (SELECT count(*) FROM user_security_events WHERE user_id = $2)::int AS s, (SELECT count(*) FROM memberships WHERE user_id = $2)::int AS m`,
+      [owner.accountId, sub])).rows[0];
+    const rows = await counts();
+    const host = await signup(app);
+    const invitation = await invite(host, owner.email);
+    for (const res of [
+      await as(app, old, owner.accountId).post('/businesses').send({ name: 'Yazılmamalı' }),
+      await as(app, old).post('/me/email-change').send({ newEmail: uniqueEmail('yazma'), currentPassword: PASSWORD }),
+      await as(app, old).post('/invitations/accept').send({ token: invitation }),
+    ]) {
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual(EXPIRED);
+    }
+    expect(await counts()).toEqual(rows);
+    expect(await row(sid)).toEqual(before);
+
+    // Jeton geçerli, satırın süresi dolmuş.
+    await db.query("UPDATE user_sessions SET expires_at = (now() AT TIME ZONE 'UTC') - interval '1 second' WHERE id = $1", [sid]);
+    await expectDead([owner.token, old], EXPIRED);
+    // Hem süresi dolmuş hem kapatılmış: kapatılmış sayılır.
+    await db.query("UPDATE user_sessions SET revoked_at = now() AT TIME ZONE 'UTC' WHERE id = $1", [sid]);
+    await expectDead([owner.token, old], CLOSED);
+    const seen = await row(sid);
+    expect(seen.last_seen_at).toEqual(before.last_seen_at);
+  });
+
+  it('kodsuz 401: bozuk, imzası yanlış, başka türden ya da başka sitenin jetonu (süresi dolmuş olsa da)', async () => {
+    const owner = await signup(app);
+    const { sub, sid } = claims(owner.token);
+    const past = Math.floor(Date.now() / 1000) - 7200;
+    const refused = [
+      'bozuk',
+      owner.token.slice(0, -4) + 'AAAA',
+      await jwt.signAsync({ sub, sid }, { secret: 'baska-anahtar-baska-anahtar-baska-anahtar' }),
+      await jwt.signAsync({ sub, sid, iat: past }, { secret: 'baska-anahtar-baska-anahtar-baska-anahtar', expiresIn: 60 }),
+      await jwt.signAsync({ sub, typ: 'login-2fa' }),
+      await jwt.signAsync({ sub, typ: 'login-2fa', iat: past }, { expiresIn: 60 }),
+      await jwt.signAsync({ sub, sid, portal: 'hq' }),
+      await jwt.signAsync({ sub, sid, portal: 'team', iat: past }, { expiresIn: 60 }),
+      await jwt.signAsync({ sub, sid: 'gecersiz' }),
+      await jwt.signAsync({ sub: '00000000-0000-4000-8000-000000000000', sid }),
+    ];
+    for (const token of refused) {
+      for (const res of [await renew(token), await as(app, token).get('/me')]) {
+        expect(res.status).toBe(401);
+        expect(res.body.code).toBeUndefined();
+      }
+    }
+    expect((await request(app.getHttpServer()).post(RENEW).expect(401)).body.code).toBeUndefined();
+  });
+
+  it('oturum kimliği olmayan eski jeton çalışır ama yenilenmez', async () => {
+    const owner = await signup(app);
+    const legacy = await jwt.signAsync({ sub: owner.userId });
+    await as(app, legacy).get('/me').expect(200);
+    expect((await renew(legacy).expect(403)).body.code).toBe('SESSION_RENEWAL_DENIED');
+    await as(app, legacy).get('/me').expect(200);
+    const old = await jwt.signAsync({ sub: owner.userId, iat: Math.floor(Date.now() / 1000) - 7200 }, { expiresIn: 3600 });
+    await expectDead([old], EXPIRED);
+  });
+
+  it('başka kişinin oturum kimliğiyle imzalı jeton o oturumu uzatamaz', async () => {
+    const one = await signup(app);
+    const two = await signup(app);
+    const target = claims(two.token).sid;
+    const before = await row(target);
+    const mixed = await jwt.signAsync({ sub: one.userId, sid: target });
+    await expectDead([mixed], CLOSED);
+    await expect(app.get(SessionsService, { strict: false }).renew(one.userId, target)).rejects.toMatchObject({ status: 401 });
+    expect(await row(target)).toEqual(before);
+  });
+
+  it('hesaptan çıkarılan kişi yenileyemez; ikinci etkin hesabı varsa yeniler, çıkarıldığı hesap yine kapalıdır', async () => {
+    const owner = await signup(app);
+    const member = await join(owner);
+    await renew(member.token).expect(200);
+    const sid = claims(member.token).sid;
+    await as(app, owner.token, owner.accountId).patch(`/members/${member.membershipId}`).send({ status: 'DISABLED' }).expect(200);
+    const before = await row(sid);
+    const denied = await renew(member.token).expect(403);
+    expect(denied.body).toEqual({ statusCode: 403, code: 'SESSION_RENEWAL_DENIED', message: expect.any(String) });
+    expect(await row(sid)).toEqual(before);
+    // Eldeki jeton kendi süresi dolana kadar geçer, hesap verisi vermez.
+    await as(app, member.token).get('/me').expect(200);
+    await as(app, member.token, owner.accountId).get('/me/access').expect(403);
+
+    const second = await signup(app);
+    await as(app, member.token).post('/invitations/accept').send({ token: await invite(second, member.email) }).expect(200);
+    const fresh = await renewed(member.token);
+    await as(app, fresh, second.accountId).get('/me/access').expect(200);
+    await as(app, fresh, owner.accountId).get('/me/access').expect(403);
+  });
+
+  it('askıdaki hesapta yenilenmez, geri açılınca yenilenir; salt okunur hesapta yenilenir', async () => {
+    const owner = await signup(app);
+    const status = (value: string) => db.query('UPDATE accounts SET status = $2::"AccountStatus" WHERE id = $1', [owner.accountId, value]);
+    await status('SUSPENDED');
+    expect((await renew(owner.token).expect(403)).body.code).toBe('SESSION_RENEWAL_DENIED');
+    await as(app, owner.token).get('/me').expect(200);
+    await status('ACTIVE');
+    await renew(owner.token).expect(200);
+    await status('READ_ONLY');
+    await renew(owner.token).expect(200);
+  });
+
+  it('aynı anda on yenileme: hepsi başarılı, bütün jetonlar çalışır, süre kısalmaz', async () => {
+    const owner = await signup(app);
+    const sid = claims(owner.token).sid;
+    const results = await Promise.all(Array.from({ length: 10 }, () => renew(owner.token)));
+    expect(results.map((r) => r.status)).toEqual(Array(10).fill(200));
+    const expires = (await row(sid)).expires_at.getTime();
+    for (const r of results) {
+      expect(claims(r.body.accessToken).sid).toBe(sid);
+      expect(claims(r.body.accessToken).exp * 1000).toBeLessThanOrEqual(expires);
+      await as(app, r.body.accessToken).get('/me').expect(200);
+    }
+    expect((await as(app, owner.token).get('/me/sessions').expect(200)).body.items).toHaveLength(1);
+  });
+
+  it('yarış: kapatma satırı tutarken bekleyen yenileme, kapatma kaydedilince 401 alır', async () => {
+    const owner = await signup(app);
+    const sid = claims(owner.token).sid;
+    const before = await row(sid);
+    const other = new Client({ connectionString: testEnv().ownerUrl });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query("UPDATE user_sessions SET revoked_at = now() AT TIME ZONE 'UTC', revoked_reason = 'USER' WHERE id = $1", [sid]);
+      const waiting = renew(owner.token).then((r) => r);
+      const pid = (await other.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      // Yenileme gerçekten satır kilidini beklemeye başlasın.
+      let blocked = 0;
+      for (let i = 0; i < 100 && !blocked; i++) {
+        blocked = (await db.query('SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid])).rows[0].n;
+        if (!blocked) await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(blocked).toBe(1);
+      await other.query('COMMIT');
+      const res = await waiting;
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual(CLOSED);
+    } finally {
+      await other.end();
+    }
+    expect((await row(sid)).expires_at).toEqual(before.expires_at);
+  });
+
+  it('yarış: yenileme ile çıkış, parola değişikliği ya da diğerlerini kapatma aynı anda; sonra hiçbir jeton çalışmaz', async () => {
+    const owner = await signup(app);
+    let keep = owner.token;
+    let password = PASSWORD;
+    for (let i = 0; i < 9; i++) {
+      const token = await login(owner.email, password);
+      const next = `yarisma-parola-${i}`;
+      const close = [
+        () => as(app, token).post('/auth/logout'),
+        () => as(app, keep).post('/me/sessions/revoke-others'),
+        () => as(app, keep).post('/me/password').send({ currentPassword: password, newPassword: next }),
+      ][i % 3];
+      const [first, closed, second] = await Promise.all([renew(token), close(), renew(token)]);
+      expect(closed.status).toBe(200);
+      if (closed.body.accessToken) {
+        keep = closed.body.accessToken;
+        password = next;
+      }
+      for (const r of [first, second]) expect([200, 401]).toContain(r.status);
+      for (const t of [token, first.body.accessToken, second.body.accessToken].filter(Boolean)) {
+        expect((await as(app, t).get('/me').expect(401)).body.code).toBe('SESSION_ENDED');
+        expect((await renew(t).expect(401)).body.code).toBe('SESSION_ENDED');
+      }
+    }
+    await renew(keep).expect(200);
+  });
+
+  it('15 dakikada 60 yenileme; 61. istek 429 ve bekleme süresi, başka kişi etkilenmez', async () => {
+    const limited = await createTestApp({ rateLimiter: new MemoryRateLimiter() });
+    try {
+      const one = await signup(limited);
+      const two = await signup(limited);
+      for (let i = 0; i < 60; i++) await as(limited, one.token).post(RENEW).expect(200);
+      const res = await as(limited, one.token).post(RENEW).expect(429);
+      expect(res.body.retryAfterSec).toBeGreaterThan(0);
+      expect(res.body.retryAfterSec).toBeLessThanOrEqual(900);
+      expect(Number(res.headers['retry-after'])).toBe(res.body.retryAfterSec);
+      await as(limited, one.token).get('/me').expect(200);
+      await as(limited, two.token).post(RENEW).expect(200);
+    } finally {
+      await limited.close();
     }
   });
 });

@@ -100,7 +100,7 @@ export class AuthGuard implements CanActivate {
 
     // Platform logins do not double as customer sessions. A consented,
     // read-only support view is authenticated separately above.
-    if (portal && !['/me', '/platform/me', '/auth/logout'].includes(req.route?.path)) throw portalDenied();
+    if (portal && !['/me', '/platform/me', '/auth/logout', '/auth/session/renew'].includes(req.route?.path)) throw portalDenied();
     if (this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets)) return true;
 
     const accountId = req.headers['x-account-id'];

@@ -234,6 +234,10 @@ export class AccountService {
     });
   }
 
+  renewSession(userId: string, sessionId: string | undefined) {
+    return this.sessions.renew(userId, sessionId);
+  }
+
   async logout(userId: string, sessionId: string | undefined) {
     if (sessionId) await this.sessions.revoke(userId, sessionId, 'LOGOUT');
     return { ok: true };

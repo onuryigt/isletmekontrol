@@ -105,6 +105,35 @@ describe('Roof POS HQ ve Team', () => {
     expect(JSON.stringify(mail.sent[1])).toContain('https://hq.roofpos.com/sifre-yenile#');
   });
 
+  it('yenileme aynı oturumla sürer: kod oturumu geçerli kalır ve uzamaz; görevi kapanan kişi yenileyemez', async () => {
+    const renew = (host: string, token: string) => post(host, '/auth/session/renew', token);
+    const exp = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).exp as number;
+    for (const [host, who] of [[hq, owner], [team, ops]] as const) {
+      const base = (await login(host, who).expect(200)).body.accessToken;
+      const setup = await post(host, '/platform/2fa/setup', base).send({ password: 'parola-12345' }).expect(200);
+      const session = (await post(host, '/platform/2fa/confirm', base).send({ code: totpCode(setup.body.secret, new Date()) }).expect(200)).body.platformSession;
+      const res = await renew(host, base).expect(200);
+      expect(res.body).toEqual({ accessToken: expect.any(String), renewAfterSeconds: 300 });
+      const fresh = res.body.accessToken;
+      await get(host, '/me', fresh).expect(200);
+      await get(host, '/platform/overview', fresh, session).expect(200);
+      expect(exp(session) - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(120 * 60);
+      // Kod oturumu temel girişin yerine geçmez, başka adreste ve müşteri sitesinde yenilenmez.
+      expect((await renew(host, session).expect(401)).body.code).toBeUndefined();
+      for (const wrong of [host === hq ? team : hq, 'app.roofpos.com']) expect((await renew(wrong, fresh).expect(401)).body.code).toBeUndefined();
+      // Kod kurulumu bu testte kalır; sonraki test baştan kurar.
+      await db.query('UPDATE platform_admins SET totp_enabled_at=NULL, totp_secret=NULL, totp_last_step=NULL WHERE user_id=$1', [who.userId]);
+    }
+    const token = (await login(team, support).expect(200)).body.accessToken;
+    await renew(team, token).expect(200);
+    await db.query('UPDATE platform_admins SET disabled_at=now() WHERE user_id=$1', [support.userId]);
+    expect((await renew(team, token).expect(403)).body.code).toBe('PORTAL_DENIED');
+    await db.query('UPDATE platform_admins SET disabled_at=NULL WHERE user_id=$1', [support.userId]);
+    await post(team, '/auth/logout', token).expect(200);
+    expect((await renew(team, token).expect(401)).body.code).toBe('SESSION_ENDED');
+    await renew('app.roofpos.com', customer.token).expect(200);
+  });
+
   it('oturumlar adrese bağlı, görev değişikliği ve kapatma anında geçerli', async () => {
     const a = await enter(hq, owner);
     const b = await enter(team, support);
