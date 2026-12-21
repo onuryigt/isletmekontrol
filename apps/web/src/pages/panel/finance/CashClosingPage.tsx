@@ -35,21 +35,22 @@ import { type ClosingBranch, type ClosingListRow, CLOSING_STATUS_BADGE, diffLabe
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { ClosingFormDialog } from './ClosingFormDialog';
 import { DayField, FilterBar, filterOf, Money, useFinanceScope, useRange } from './common';
+import { t, tx } from '../../../i18n';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
-  { value: '', label: 'Bütün durumlar' },
-  { value: 'NOT_ENTERED', label: 'Girilmedi' },
-  { value: 'DRAFT', label: 'Taslak' },
-  { value: 'SUBMITTED', label: 'Onay bekliyor' },
-  { value: 'APPROVED', label: 'Onaylandı' },
-  { value: 'REOPENED', label: 'Yeniden açıldı' },
+  { value: '', label: tx('Bütün durumlar') },
+  { value: 'NOT_ENTERED', label: tx('Girilmedi') },
+  { value: 'DRAFT', label: tx('Taslak') },
+  { value: 'SUBMITTED', label: tx('Onay bekliyor') },
+  { value: 'APPROVED', label: tx('Onaylandı') },
+  { value: 'REOPENED', label: tx('Yeniden açıldı') },
 ];
 
 function statusLabel(r: ClosingListRow): string {
-  return r.missing ? 'Girilmedi (eksik gün)' : r.statusLabel;
+  return r.missing ? t('Girilmedi (eksik gün)') : r.statusLabel;
 }
 
 /** Yeni kapanış: şube ve gün seçimi. */
@@ -59,13 +60,13 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
   const [day, setDay] = useState(() => branch?.today ?? '');
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Kapanış gir</DialogTitle>
+      <DialogTitle>{t('Kapanış gir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          {branches.length === 1 && branch ? <Typography>Şube · {branch.name}</Typography> : <BranchTextField
+          {branches.length === 1 && branch ? <Typography>{t('Şube ·')}{' '}{branch.name}</Typography> : <BranchTextField
             branches={branches}
             size="small"
-            label="Şube"
+            label={t('Şube')}
             value={branchId}
             onChange={(e) => {
               setBranchId(e.target.value);
@@ -73,16 +74,16 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
             }}
             fullWidth
           />}
-          <DayField label="İş günü" value={day} onChange={setDay} max={branch?.today} fullWidth />
+          <DayField label={t('İş günü')} value={day} onChange={setDay} max={branch?.today} fullWidth />
           <Typography variant="body2" color="text.secondary">
-            Kapanış, gün bittikten sonra girilir. Düzenleme yetkisi olmayanlar en fazla 2 gün geriye girebilir.
+            {t('Kapanış, gün bittikten sonra girilir. Düzenleme yetkisi olmayanlar en fazla 2 gün geriye girebilir.')}
           </Typography>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!branch || !DAY_RE.test(day)} onClick={() => onPick(branchId, day)}>
-          Formu aç
+          {t('Formu aç')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -118,22 +119,22 @@ export function CashClosingPage() {
   return (
     <>
       <PageHeader
-        title="Kasa kapanışı"
-        subtitle="Gün sonunda kasayı sayın, ödeme kalemlerini beyan edin; yönetici satış verisiyle karşılaştırıp onaylar."
+        title={t('Kasa kapanışı')}
+        subtitle={t('Gün sonunda kasayı sayın, ödeme kalemlerini beyan edin; yönetici satış verisiyle karşılaştırıp onaylar.')}
         action={
           submitBranches.length > 0 && (
             <Button data-tour="muh-kasa-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setPicking(true)}>
-              Kapanış gir
+              {t('Kapanış gir')}
             </Button>
           )
         }
       />
-      <Button data-tour="muh-kasa-yazdir" onClick={() => window.print()}>Kapanışları yazdır / PDF</Button>
+      <Button data-tour="muh-kasa-yazdir" onClick={() => window.print()}>{t('Kapanışları yazdır / PDF')}</Button>
       <FilterBar branches={scope.branches} branchId={scope.branchId} onBranch={scope.setBranchId} range={range} onRange={setRange}>
-        <TextField data-tour="muh-kasa-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
+        <TextField data-tour="muh-kasa-durum" select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 170 }}>
           {STATUS_FILTERS.map((s) => (
             <MenuItem key={s.value} value={s.value}>
-              {s.label}
+              {t(s.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -150,42 +151,42 @@ export function CashClosingPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Girilen kapanış" value={String(data.summary.entered)} />
+              <StatTile label={t('Girilen kapanış')} value={String(data.summary.entered)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Eksik gün" value={String(data.summary.missing)} trend={data.summary.missing ? 'bad' : 'neutral'} note={data.summary.missing ? 'Günü biten ama kapanışı girilmeyen' : undefined} />
+              <StatTile label={t('Eksik gün')} value={String(data.summary.missing)} trend={data.summary.missing ? 'bad' : 'neutral'} note={data.summary.missing ? t('Günü biten ama kapanışı girilmeyen') : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Onay bekleyen" value={String(data.summary.pendingApproval)} />
+              <StatTile label={t('Onay bekleyen')} value={String(data.summary.pendingApproval)} />
             </Grid>
             {seesSystem && (
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label="Toplam fark" value={diffLabel(data.summary.totalDiff, fmtMoney)} note={`${data.summary.diffDays} günde fark var`} trend={data.summary.diffDays ? 'bad' : 'neutral'} />
+                <StatTile label={t('Toplam fark')} value={diffLabel(data.summary.totalDiff, fmtMoney)} note={t('{diffDays} günde fark var', { diffDays: data.summary.diffDays })} trend={data.summary.diffDays ? 'bad' : 'neutral'} />
               </Grid>
             )}
           </Grid>
 
           {data.items.length === 0 ? (
-            <EmptyState title="Bu aralıkta gösterilecek gün yok" text="Tarih aralığını ya da durum süzgecini değiştirin." />
+            <EmptyState title={t('Bu aralıkta gösterilecek gün yok')} text={t('Tarih aralığını ya da durum süzgecini değiştirin.')} />
           ) : (
             <TableContainer component={Card}>
-              <Table data-tour="muh-kasa-tablo" size="small" aria-label="Kasa kapanışları">
+              <Table data-tour="muh-kasa-tablo" size="small" aria-label={t('Kasa kapanışları')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Şube</TableCell>
-                    <TableCell>Durum</TableCell>
+                    <TableCell>{t('Gün')}</TableCell>
+                    <TableCell>{t('Şube')}</TableCell>
+                    <TableCell>{t('Durum')}</TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Sayılan nakit
+                      {t('Sayılan nakit')}
                     </TableCell>
-                    <TableCell align="right">Beyan toplamı</TableCell>
+                    <TableCell align="right">{t('Beyan toplamı')}</TableCell>
                     {seesSystem && (
                       <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        Sistem
+                        {t('Sistem')}
                       </TableCell>
                     )}
-                    {seesSystem && <TableCell>Fark</TableCell>}
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Giren</TableCell>
+                    {seesSystem && <TableCell>{t('Fark')}</TableCell>}
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren')}</TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
@@ -211,7 +212,7 @@ export function CashClosingPage() {
                       {seesSystem && (
                         <TableCell>
                           {r.verdict && r.verdict !== 'NO_SYSTEM' ? (
-                            <StatusBadge status={VERDICT_BADGE[r.verdict]} label={r.verdict === 'OK' ? 'Fark yok' : diffLabel(r.totalDiff, fmtMoney)} />
+                            <StatusBadge status={VERDICT_BADGE[r.verdict]} label={r.verdict === 'OK' ? t('Fark yok') : diffLabel(r.totalDiff, fmtMoney)} />
                           ) : (
                             '–'
                           )}
@@ -220,8 +221,8 @@ export function CashClosingPage() {
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.enteredByName ?? '–'}</TableCell>
                       <TableCell align="right">
                         {(r.closingId || canSubmitIn.has(r.branchId)) && (
-                          <Button size="small" onClick={() => setOpen({ branchId: r.branchId, day: r.businessDate })} aria-label={`${r.branchName} ${fmtDate(r.businessDate)} kapanışını aç`}>
-                            {r.closingId ? 'Aç' : 'Gir'}
+                          <Button size="small" onClick={() => setOpen({ branchId: r.branchId, day: r.businessDate })} aria-label={t('{branchName} {tarih} kapanışını aç', { branchName: r.branchName, tarih: fmtDate(r.businessDate) })}>
+                            {r.closingId ? t('Aç') : 'Gir'}
                           </Button>
                         )}
                       </TableCell>

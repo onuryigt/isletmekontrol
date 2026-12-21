@@ -15,6 +15,7 @@ import { regionOptions, useRegionMap } from '../../../lib/network';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
 import { useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 /** Bugünün yerel günü. Şubenin iş günü sunucudan gelir; bu yalnızca süzgecin başlangıcıdır. */
 export const todayKey = () => dayKey(new Date());
@@ -52,7 +53,7 @@ export function FinanceBranchSelect(props: {
     <TextField
       select
       size="small"
-      label={props.label ?? 'Şube'}
+      label={props.label ?? t('Şube')}
       value={props.branches.some((b) => b.id === props.value) ? props.value : ''}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}
@@ -78,7 +79,7 @@ export function defaultRange(days?: number): { from: string; to: string } {
 
 export function useRange(days?: number) {
   const [range, setRange] = useState(() => defaultRange(days));
-  const error = range.from && range.to && range.from > range.to ? 'Başlangıç günü bitişten sonra olamaz.' : null;
+  const error = range.from && range.to && range.from > range.to ? t('Başlangıç günü bitişten sonra olamaz.') : null;
   return { range, setRange, error };
 }
 
@@ -108,10 +109,10 @@ export function FilterBar(props: {
   children?: ReactNode;
 }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
-      <FinanceBranchSelect branches={props.branches} value={props.branchId} onChange={props.onBranch} allLabel="Bütün şubeler" />
-      <DayField label="Başlangıç" value={props.range.from} onChange={(from) => props.onRange({ ...props.range, from })} />
-      <DayField label="Bitiş" value={props.range.to} onChange={(to) => props.onRange({ ...props.range, to })} />
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
+      <FinanceBranchSelect branches={props.branches} value={props.branchId} onChange={props.onBranch} allLabel={t('Bütün şubeler')} />
+      <DayField label={t('Başlangıç')} value={props.range.from} onChange={(from) => props.onRange({ ...props.range, from })} />
+      <DayField label={t('Bitiş')} value={props.range.to} onChange={(to) => props.onRange({ ...props.range, to })} />
       {props.children}
     </Stack>
   );
@@ -163,10 +164,10 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
     <Box>
       <Stack direction="row" spacing={1}>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('csv')}>
-          CSV
+          {t('CSV')}
         </Button>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('xlsx')}>
-          Excel
+          {t('Excel')}
         </Button>
       </Stack>
       {!!error && (
@@ -216,23 +217,23 @@ export function Documents(props: {
             key={d.id}
             size="small"
             icon={<AttachFileIcon />}
-            label={`Belge ${i + 1}`}
+            label={t('Belge {n}', { n: i + 1 })}
             onClick={() => void open(d)}
             onDelete={props.canManage ? () => remove.mutate(d.id) : undefined}
-            aria-label={`Belge ${i + 1}: indir`}
+            aria-label={t('Belge {n}: indir', { n: i + 1 })}
           />
         ))}
         {props.canManage && props.documents.length < 3 && (
           <>
             <Button size="small" startIcon={<AttachFileIcon />} disabled={upload.isPending} onClick={() => input.current?.click()}>
-              Fiş ya da fatura ekle
+              {t('Fiş ya da fatura ekle')}
             </Button>
             <input
               ref={input}
               type="file"
               hidden
               accept="image/png,image/jpeg,image/webp,application/pdf"
-              aria-label="Belge dosyası"
+              aria-label={t('Belge dosyası')}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
@@ -243,7 +244,7 @@ export function Documents(props: {
         )}
         {!props.canManage && props.documents.length === 0 && (
           <Typography variant="body2" color="text.secondary">
-            Belge yok
+            {t('Belge yok')}
           </Typography>
         )}
       </Stack>
