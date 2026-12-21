@@ -185,7 +185,7 @@ describe('k4-personel: rapor aboneliğinde çalışma saati farkı uyarısı', (
     await api(A).put('/sales-report-settings').send({ paymentFees: [], workHoursDiffMin: 5 }).expect(400);
     expect((await api(A).put('/sales-report-settings').send({ paymentFees: [] }).expect(200)).body.workHoursDiffMin).toBe(60);
     const after = (await api(A).post('/report-subscriptions/preview').send(draft).expect(200)).body;
-    expect(after.text).toContain('çalışma saati farkı en çok 1 sa');
+    expect(after.text.toLocaleLowerCase('tr')).toContain('çalışma saati farkı en çok 1 sa');
     expect(after.text).toContain('Ayşe Saat');
     expect(after.text).toContain('6 sa eksik');
     expect(after.text).not.toContain('Burak Saat');

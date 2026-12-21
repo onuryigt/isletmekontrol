@@ -191,7 +191,7 @@ describe('üstünlük turu: personel', () => {
       expect(s.questions[0]).toMatchObject({ questionId: qNo, no: 1, yesPct: 50, weight: 1 });
       expect(s.questions[1]).toMatchObject({ questionId: qYes, weight: 3 });
       // Ağırlık gönderim anında yanıta yazılır: soru ağırlığı sonradan değişse de geçmiş yüzde oynamaz.
-      await api(A).patch(`/inspections/questions/${qYes}`).send({ weight: 10 }).expect(200);
+      await api(A).patch(`/inspections/questions/${qYes}`).send({ text: 'Üniformam temiz mi?', weight: 10 }).expect(200);
       const later = (await api(A).get('/inspection-surveys/summary').query({ formId, from, to }).expect(200)).body;
       expect(later.totals.weightedYesPct).toBe(87.5);
       expect(s.people.map((p: any) => p.personName)).toEqual(['Ayşe Üstün', 'Burak Üstün']);
