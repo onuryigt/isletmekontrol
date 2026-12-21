@@ -366,6 +366,7 @@ export const AUDIT_ACTIONS = {
   'ai.own_key_activated': 'Kendi yapay zekâ anahtarı kullanıma alındı',
   'ai.own_key_deactivated': 'Kendi yapay zekâ anahtarı bırakıldı',
   'ai.own_key_removed': 'Kendi yapay zekâ anahtarı kaldırıldı',
+  'ai.own_key_cap_set': 'Kendi yapay zekâ anahtarının aylık tavanı değişti',
   'ai.connection_write_toggled': 'Dış asistan bağlantısında yazma izni değişti',
   'ai.oauth_authorized': 'Dış asistana onay ekranından erişim verildi',
   'ai.write_applied': 'Yapay zekâ bir taslak yazdı',

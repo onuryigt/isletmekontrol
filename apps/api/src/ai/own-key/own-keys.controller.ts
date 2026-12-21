@@ -5,7 +5,7 @@
  */
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsObject, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsBoolean, IsInt, IsNumber, IsObject, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -21,6 +21,14 @@ export class SaveOwnKeyDto {
   @IsOptional() @IsBoolean() activate?: boolean;
   /** Görev başına model: { ASSISTANT?, INVOICE_READ?, SHIFT_EXPLAIN? }; boş değer ana modeli kullanır. Değerler serviste denetlenir. */
   @IsOptional() @IsObject() taskModels?: Record<string, string | null>;
+}
+
+/** u-ai: aylık harcama tavanı; `monthlyCapUsd: null` tavanı kaldırır. */
+export class OwnKeyCapDto {
+  @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(1_000_000) monthlyCapUsd!: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) inputPricePerMillionUsd?: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) outputPricePerMillionUsd?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(99) warnPercent?: number;
 }
 
 @Controller('ai/own-keys')
@@ -40,6 +48,13 @@ export class OwnKeysController {
   @RateLimit({ name: 'ai-own-key-save', by: ['user'], limit: 10, windowSec: 60 })
   save(@CurrentAccess() access: Access, @Param('provider') provider: string, @Body() dto: SaveOwnKeyDto) {
     return this.keys.save(access, provider, dto);
+  }
+
+  @Put(':provider/cap')
+  @RequirePermission('AI_MANAGE')
+  @Header('Cache-Control', 'no-store')
+  setCap(@CurrentAccess() access: Access, @Param('provider') provider: string, @Body() dto: OwnKeyCapDto) {
+    return this.keys.setCap(access, provider, dto);
   }
 
   @Post(':provider/test')
