@@ -425,5 +425,38 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       expect(pdf.headers['content-disposition']).toContain('iade-tutanagi_');
       await api(B, B).get(`/stock/transfers/${t.id}/difference-note`).expect(404);
     });
+
+    it('faturalı transferde teslim farkından iki taraflı taslak iade faturası açılır; tutanak taslağa eklenir; ikinci kez açılmaz', async () => {
+      const t = (await api(bm).post('/stock/transfers').send({ sourceWarehouseId: merkezDepo, targetWarehouseId: kadikoyDepo, invoiced: true, vatRate: 10, lines: [{ productId: un, quantity: 10, unitId: unit.kg, unitPrice: 1_000 }] }).expect(201)).body;
+      expect(t.invoiced).toBe(true);
+      // Farksız teslimde ya da teslimden önce açılmaz.
+      await api(kmgr).post(`/stock/transfers/${t.id}/difference-invoice`).expect(409);
+      await api(kmgr)
+        .post(`/stock/transfers/${t.id}/receive`)
+        .send({ shortageAction: 'RETURN_TO_SOURCE', lines: [{ lineId: t.lines[0].id, receivedQuantity: 8, damagedQuantity: 1, reason: 'DAMAGED' }] })
+        .expect(200);
+      const before = (await api(kmgr).get(`/stock/transfers/${t.id}`).expect(200)).body;
+      expect(before.can.differenceInvoice).toBe(true);
+      const stockBefore = await level(kadikoyDepo, un);
+      // Gönderen şube taslağı açamaz (teslim alan açar).
+      await api(bm).post(`/stock/transfers/${t.id}/difference-invoice`).expect(403);
+      const d = await api(kmgr).post(`/stock/transfers/${t.id}/difference-invoice`).expect(201);
+      expect(d.body.invoices.map((i: any) => i.kind).sort()).toEqual(['PURCHASE', 'SALES']);
+      // Eksik 2 + hasarlı 1 = 3 kg × 10,00 TL + %10 KDV = 33,00 TL.
+      expect(d.body.invoices.every((i: any) => i.grandTotal === 3_300 && i.status === 'DRAFT')).toBe(true);
+      expect(d.body.documentAttached).toBe(true);
+      const rows = (await db.query(`SELECT status, is_return, difference_of_transfer_id FROM ledger_invoices WHERE difference_of_transfer_id = $1`, [t.id])).rows;
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.status === 'DRAFT' && r.is_return)).toBe(true);
+      const docs = (await db.query(`SELECT mime_type FROM finance_documents WHERE owner_type = 'INVOICE' AND owner_id = ANY($1::uuid[])`, [d.body.invoices.map((i: any) => i.id)])).rows;
+      expect(docs).toEqual([{ mime_type: 'application/pdf' }, { mime_type: 'application/pdf' }]);
+      // Taslak stok hareketi yazmaz; ayrıntıda görünür; ikinci taslak açılmaz.
+      expect(await level(kadikoyDepo, un)).toBe(stockBefore);
+      const after = (await api(kmgr).get(`/stock/transfers/${t.id}`).expect(200)).body;
+      expect(after.differenceInvoices).toHaveLength(1);
+      const again = await api(kmgr).post(`/stock/transfers/${t.id}/difference-invoice`).expect(409);
+      expect(again.body.code).toBe('DIFFERENCE_DRAFT_EXISTS');
+      expect((await auditActions('stock.transfer_difference_invoice_drafted')).some((l) => l.entityId === t.id)).toBe(true);
+    });
   });
 });

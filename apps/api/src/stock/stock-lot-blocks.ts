@@ -12,6 +12,9 @@
  * Eşitleme yalnız kendi koyduğu satırları siler; başka sebepli (elle konmuş)
  * işaretlere dokunmaz, elle işaretli ürüne ikinci satır da açmaz.
  *
+ * Aynı satış anahtarlı seçenek birden çok menü reçetesinde tanımlıysa yalnız
+ * hepsinin malzemesi engelliyken kapanır (işaret şube genelidir).
+ *
  * Seçenek grubundaki satırlar (opsiyon reçeteleri) ürünü kapatmaz: aynı ürün
  * başka seçenekle satılabilir. Bunun yerine o seçenek kapanır: menü
  * reçetesindeki opsiyonun satırlarında kullanılabilir stoğu kalmayan hammadde
@@ -32,12 +35,28 @@ export const BLOCKED_LOT_WHERE: Prisma.StockLotWhereInput = { OR: [{ recallId: {
 
 /**
  * Satış ekranı için engelli parti: geri çağrılmış, karantinada ya da son
- * kullanma tarihi geçmiş (bugünden önce; gün UTC takvimiyle). Son kullanma
- * engeli yalnız eşitleme anında değerlendirilir (gece kendiliğinden çalışmaz).
+ * kullanma tarihi geçmiş. `today`, deponun şubesinin (yoksa işletmenin) saat
+ * dilimindeki bugünün UTC gece yarısıdır (son kullanma tarihi DATE olarak
+ * UTC gece yarısında tutulur); tarihi bugünden önce olan parti engellidir.
+ * Gün dönümünde engel `LotExpiryScheduler` ile kendiliğinden konur.
  */
-export function blockedLotWhere(now = new Date()): Prisma.StockLotWhereInput {
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+export function blockedLotWhere(today: Date): Prisma.StockLotWhereInput {
   return { OR: [{ recallId: { not: null } }, { quarantinedAt: { not: null } }, { expiryDate: { lt: today } }] };
+}
+
+/** Saat dilimindeki bugünün UTC gece yarısı (DATE karşılaştırması için). */
+export function localToday(timeZone: string, now = new Date()): Date {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return new Date(`${day}T00:00:00Z`);
+}
+
+/** Depoların "bugün"ü: şubenin, yoksa işletmenin saat dilimiyle. */
+async function warehouseTodays(tx: Tx, warehouseIds: string[], now = new Date()): Promise<Map<string, Date>> {
+  const rows = await tx.stockWarehouse.findMany({
+    where: { id: { in: warehouseIds } },
+    select: { id: true, branch: { select: { timezone: true, business: { select: { timezone: true } } } } },
+  });
+  return new Map(rows.map((w) => [w.id, localToday(w.branch.timezone ?? w.branch.business.timezone ?? 'Europe/Istanbul', now)]));
 }
 
 export interface LotBlockScope {
@@ -53,14 +72,25 @@ export interface LotBlockResult {
 }
 
 /** Depo × ürün başına engelli parti kalanı. */
-async function blockedSums(tx: Tx, warehouseIds: string[], productIds?: string[]) {
-  if (!warehouseIds.length) return new Map<string, Dec>();
-  const rows = await tx.stockLot.groupBy({
-    by: ['warehouseId', 'productId'],
-    where: { warehouseId: { in: warehouseIds }, remaining: { gt: 0 }, ...(productIds ? { productId: { in: productIds } } : {}), ...blockedLotWhere() },
-    _sum: { remaining: true },
-  });
-  return new Map(rows.map((r) => [`${r.warehouseId}|${r.productId}`, r._sum.remaining ?? ZERO]));
+async function blockedSums(tx: Tx, warehouseIds: string[], productIds?: string[], now = new Date()) {
+  const out = new Map<string, Dec>();
+  if (!warehouseIds.length) return out;
+  // Saat dilimine göre aynı "bugün"ü paylaşan depolar tek sorguda.
+  const todays = await warehouseTodays(tx, warehouseIds, now);
+  const byDay = new Map<number, string[]>();
+  for (const id of warehouseIds) {
+    const t = (todays.get(id) ?? localToday('Europe/Istanbul', now)).getTime();
+    byDay.set(t, [...(byDay.get(t) ?? []), id]);
+  }
+  for (const [t, ids] of byDay) {
+    const rows = await tx.stockLot.groupBy({
+      by: ['warehouseId', 'productId'],
+      where: { warehouseId: { in: ids }, remaining: { gt: 0 }, ...(productIds ? { productId: { in: productIds } } : {}), ...blockedLotWhere(new Date(t)) },
+      _sum: { remaining: true },
+    });
+    for (const r of rows) out.set(`${r.warehouseId}|${r.productId}`, r._sum.remaining ?? ZERO);
+  }
+  return out;
 }
 
 /**
@@ -143,7 +173,12 @@ export async function syncLotBlocks(tx: Tx, accountId: string, scope: LotBlockSc
     }
     const keys = new Set(mine.filter((r) => r.kind === 'MENU' && r.productKey && r.lines.some((l) => set.has(l.productId))).map((r) => r.productKey!));
     if (keys.size) keysOf.set(b.id, keys);
-    const optKeys = new Set(mine.filter((r) => r.kind === 'MENU').flatMap((r) => r.options.filter((o) => o.lines.some((l) => set.has(l.productId))).map((o) => o.saleKey!)));
+    // Seçenek kapanması şube genelidir (ürün başına değil): aynı satış anahtarlı
+    // seçenek başka bir menü reçetesinde engelsiz malzemeyle tanımlıysa o üründe
+    // hâlâ satılabilir, kapatılmaz. Yalnız bütün tanımları engelliyse kapanır.
+    const menuOptions = mine.filter((r) => r.kind === 'MENU').flatMap((r) => r.options);
+    const blockedOpt = (o: (typeof menuOptions)[number]) => o.lines.some((l) => set.has(l.productId));
+    const optKeys = new Set(menuOptions.filter(blockedOpt).map((o) => o.saleKey!).filter((k) => menuOptions.every((o) => o.saleKey !== k || blockedOpt(o))));
     if (optKeys.size) optionKeysOf.set(b.id, optKeys);
   }
   const allKeys = [...new Set([...keysOf.values()].flatMap((s) => [...s]))];
@@ -237,8 +272,10 @@ export async function branchesNeedingLotSync(tx: Tx, touched: Map<string, Set<st
   if (!warehouseIds.length) return [];
   const productIds = [...new Set([...touched.values()].flatMap((s) => [...s]))];
   if (!productIds.length) return [];
+  // Aday seçimi: en ileri saat dilimindeki bugün (UTC+14) bile kapsansın; kesin hesap eşitlemede.
+  const widest = new Date(Date.now() + 14 * 3_600_000);
   const hits = await tx.stockLot.findMany({
-    where: { warehouseId: { in: warehouseIds }, productId: { in: productIds }, remaining: { gt: 0 }, ...blockedLotWhere() },
+    where: { warehouseId: { in: warehouseIds }, productId: { in: productIds }, remaining: { gt: 0 }, ...blockedLotWhere(new Date(Date.UTC(widest.getUTCFullYear(), widest.getUTCMonth(), widest.getUTCDate()))) },
     select: { warehouseId: true, productId: true, branchId: true },
   });
   return [...new Set(hits.filter((h) => touched.get(h.warehouseId)?.has(h.productId)).map((h) => h.branchId))];

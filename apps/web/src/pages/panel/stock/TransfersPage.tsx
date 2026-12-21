@@ -34,6 +34,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from '../../../api/client';
@@ -41,7 +42,9 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { saveBlob } from '../../../lib/download';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSession } from '../../../lib/session';
 import { fmtQty, type LookupProduct, parseQty, stockQs, useProductLookup } from '../../../lib/stock';
 import {
   INVOICE_KIND_LABEL,
@@ -328,10 +331,19 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
 function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: StockScope; onClose(): void }) {
   const transfer = useTransfer(id);
   const t = transfer.data;
+  const { api: sessionApi } = useSession();
   const [cancelling, setCancelling] = useState(false);
   const [editing, setEditing] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const act = useAccountMutation((api, v: { path: string; body?: unknown }) => api.post<TransferDetail>(`/stock/transfers/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
+  // Teslim farkı iade tutanağı: indirilir (kayıt yazmaz).
+  const note = useMutation({
+    mutationFn: async () => {
+      const r = await sessionApi.download(`/stock/transfers/${id}/difference-note`, 'iade-tutanagi.pdf');
+      saveBlob(r.blob, r.filename);
+    },
+  });
+  const draft = useAccountMutation((api) => api.post<{ invoices: { id: string }[] }>(`/stock/transfers/${id}/difference-invoice`, {}), [...STOCK2_INVALIDATE, 'ledger-invoices']);
   if (editing && t) return <TransferDialog scope={scope} editing={t} onClose={() => setEditing(false)} />;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth sx={t?.handover ? {
@@ -447,6 +459,18 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 ))}
               </>
             )}
+            {(t.differenceInvoices ?? []).length > 0 && (
+              <Stack spacing={0.5} aria-label="Fark faturası taslakları">
+                <Typography variant="subtitle2">Fark (iade) faturası</Typography>
+                {(t.differenceInvoices ?? []).map((inv) => (
+                  <Typography key={inv.id} variant="body2">
+                    {inv.kind === 'PURCHASE' ? 'Alış iadesi' : 'Satış iadesi'} {inv.documentNo} · {fmtMoney(inv.grandTotal)} · {inv.status === 'DRAFT' ? 'Taslak (onayınızı bekliyor)' : inv.status === 'CANCELLED' ? 'İptal' : inv.status === 'APPROVED' ? 'Onaylı' : inv.status}
+                  </Typography>
+                ))}
+              </Stack>
+            )}
+            {(note.error || draft.error) && <ErrorAlert error={note.error ?? draft.error} />}
+            {draft.data && <Alert severity="success">Fark faturası taslağı açıldı; tutanak taslağa eklendi. Onay için fatura ekranına geçin.</Alert>}
             {t.handover && (
               <Stack sx={{ display: 'none', displayPrint: 'flex', mt: 3, breakInside: 'avoid' }} spacing={4}>
                 <Typography variant="h6">Teslim ve gönderim formu</Typography>
@@ -466,6 +490,16 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
         <Button onClick={onClose}>Kapat</Button>
         {t?.handover && <Button onClick={() => window.print()}>Teslim ve gönderim formu</Button>}
         {t?.can.edit && <Button onClick={() => setEditing(true)}>Düzenle</Button>}
+        {t?.status === 'RECEIVED' && t.hasDifference && (
+          <Button onClick={() => note.mutate()} disabled={note.isPending}>
+            İade tutanağı (PDF)
+          </Button>
+        )}
+        {t?.can.differenceInvoice && !(t.differenceInvoices ?? []).some((i) => i.status !== 'CANCELLED') && (
+          <Button onClick={() => draft.mutate()} disabled={draft.isPending}>
+            Fark faturası taslağı
+          </Button>
+        )}
         {t?.can.invoice && (
           <Button onClick={() => act.mutate({ path: 'invoice' })} disabled={act.isPending}>
             Fatura oluştur

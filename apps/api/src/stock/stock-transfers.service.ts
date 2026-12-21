@@ -741,12 +741,15 @@ export class StockTransfersService {
       photos: await tx.stockTransferPhoto.findMany({ where: { transferId: id }, select: { id: true, lineId: true, createdByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
       requests: await requestsOfTransfer(tx, id),
       invoices: invoices.filter((i) => seen.has(i.branchId)),
+      /** Teslim farkından açılmış fark (iade) faturası taslakları. */
+      differenceInvoices: (await tx.ledgerInvoice.findMany({ where: { differenceOfTransferId: id }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } })).filter((i) => seen.has(i.branchId)),
       can: {
         edit: t.status === 'IN_TRANSIT' && !t.invoiced && coversSource,
         receive: t.status === 'IN_TRANSIT' && coversTarget,
         addPhoto: t.status === 'RECEIVED' && coversTarget,
         cancel: t.status !== 'CANCELLED' && coversSource && (t.status !== 'RECEIVED' || coversTarget),
         invoice: t.status !== 'CANCELLED' && !t.invoiced && coversSource && t.sourceBranchId !== t.targetBranchId,
+        differenceInvoice: t.status === 'RECEIVED' && t.invoiced && t.hasDifference && coversTarget,
       },
     };
   }
