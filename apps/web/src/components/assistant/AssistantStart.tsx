@@ -10,9 +10,10 @@ import { AI_PATH, filterPresets, type AiCategory, type AiOverview, type AiPreset
 import { moduleOn } from '../../lib/modules';
 import { can, isOwner } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
+import { ReportFinder } from './ReportFinder';
 
 /** Kısayol bir işlem başlatmaz. Hedef ekran kendi izinlerini ayrıca denetler. */
-export function AssistantActions({ compact }: { compact: boolean }) {
+export function AssistantActions({ compact, enabled }: { compact: boolean; enabled: boolean }) {
   const { data: access } = useAccess();
   const { view } = useSession();
   if (view || !can(access, 'AI_USE')) return null;
@@ -28,6 +29,7 @@ export function AssistantActions({ compact }: { compact: boolean }) {
           {owner ? t('Kurulum rehberi') : t('Şube kurulumu')}
         </Button>
       )}
+      {alerts && enabled && <ReportFinder />}
       {alerts && (
         <Button component={Link} to={AI_PATH + '?sekme=bildirimler'} startIcon={<MailIcon />} sx={{ minHeight: 44 }}>
           {t('Bildirimler ve e-posta')}

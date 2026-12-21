@@ -157,7 +157,16 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
             <ToggleButton value="chart">{translate('Grafik')}</ToggleButton>
           </ToggleButtonGroup>
         )}
-        {chart && asChart && <AnswerChart data={chart} />}
+        {chart && asChart && (
+          <>
+            <AnswerChart data={chart} />
+            {m.table && chart.points.length < m.table.rows.length && (
+              <Typography variant="caption" color="text.secondary">
+                {translate('Grafik ilk {n} satırı gösteriyor. Tümü için tabloya geçin.', { n: chart.points.length })}
+              </Typography>
+            )}
+          </>
+        )}
         {m.table && m.table.rows.length > 0 && !(chart && asChart) && (
           <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
             <Table size="small" aria-label={translate('Yanıt tablosu')}>
@@ -232,6 +241,51 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
 }
 
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
+
+/** Yalnız bu konuşmada art arda tamamlanmış metin çiftlerini kullan.
+ * Belge, fatura ve eksik yanıtlar yeniden gönderilemez. */
+function questionPair(messages: AiMessage[], offset: number) {
+  const answer = messages.at(-1 - offset);
+  const question = messages.at(-2 - offset);
+  if (question?.role !== 'USER' || answer?.role !== 'ASSISTANT' || !question.content.trim()
+      || question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document') return null;
+  return { question, answer };
+}
+
+function CompareAnswers({ messages, models }: { messages: AiMessage[]; models: { key: string; label: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const previous = questionPair(messages, 2);
+  const latest = questionPair(messages, 0);
+  if (!previous || !latest) return null;
+  const title = translate('Son iki yanıtı karşılaştır');
+  return (
+    <>
+      <Button sx={{ minHeight: 44 }} onClick={() => setOpen(true)}>{title}</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} aria-label={title} maxWidth="lg" fullWidth
+        sx={{ '& .MuiDialog-paper': { m: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: '100%' } } }}>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogContent dividers sx={{ px: { xs: 1.5, sm: 3 } }}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
+            {[previous, latest].map(({ question, answer }, i) => (
+              <Stack component="section" key={answer.id} spacing={1} sx={{ minWidth: 0 }}>
+                <Typography component="h3" variant="subtitle2">
+                  {i === 0 ? translate('Önceki yanıt') : translate('Son yanıt')}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                  {fmtDateTime(answer.createdAt)}
+                  {answer.model && ' · ' + (models.find((m) => m.key === answer.model)?.label ?? answer.model)}
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{question.content}</Typography>
+                <MessageBubble m={{ ...answer, suggestions: null }} disabled onPick={() => {}} />
+              </Stack>
+            ))}
+          </Box>
+        </DialogContent>
+        <DialogActions><Button sx={{ minHeight: 44 }} onClick={() => setOpen(false)}>{translate('Kapat')}</Button></DialogActions>
+      </Dialog>
+    </>
+  );
+}
 
 /** s-ai: konuşmayı yeniden adlandırma ve konusunu değiştirme penceresi. */
 function EditConversationDialog({ row, onClose }: { row: AiConversationRow | null; onClose(): void }) {
@@ -408,6 +462,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const conversation = useConversation(conversationId);
   const [pending, setPending] = useState<AiMessage[]>([]);
   const [text, setText] = useState('');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [model, setModel] = useState('auto');
   const [effort, setEffort] = useState<AiEffort>('medium');
   const [listening, setListening] = useState(false);
@@ -451,7 +507,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     onSuccess: async (res, body) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
-      if (!body.tool) {
+      if (!body.tool || editingId) {
+        setEditingId(null);
         setText('');
         setAttachment(null);
       }
@@ -494,6 +551,10 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const busy = ask.isPending || invoiceDraft.isPending || readingFile;
   const disabled = busy || !o.features.assistant || !!supportView;
   const composingInvoice = !!invoiceFile && canInvoice;
+  const last = questionPair(messages, 0);
+  const editing = last && editingId === last.question.id ? last : null;
+  const repeatTool = editing && text.trim() === editing.question.content.trim() && !attachment
+    ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
 
   const send = (body: { text: string; tool?: string }) => {
     if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
@@ -511,7 +572,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
-    send({ text: t });
+    send({ text: t, ...(repeatTool ? { tool: repeatTool } : {}) });
   };
   const onInvoiceFile = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -575,6 +636,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   };
   const selectConversation = (id: string | null) => {
     setConversationId(id);
+    setEditingId(null);
     setText('');
     setAttachment(null);
     setAttachError(null);
@@ -636,7 +698,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <>
           <Stack spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
             overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
-            {!messages.length && <AssistantActions compact={compact} />}
+            {!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
             {conversationId && !messages.length && conversation.isFetching ? (
               <Loading rows={2} />
             ) : messages.length === 0 ? (
@@ -647,7 +709,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 {messages.map((m) => (
                   <MessageBubble
                     key={m.id}
-                    disabled={disabled || composingInvoice}
+                    disabled={disabled || composingInvoice || !!editing}
                     m={{
                       ...m,
                       rating: m.id in rated ? rated[m.id] : m.rating,
@@ -659,7 +721,19 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 ))}
               </Stack>
             )}
-            {!!messages.length && <AssistantActions compact={compact} />}
+            {last && !supportView && !conversation.error && (
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                {canFree && !invoiceFile && !attachment && !text && !listening && (
+                  <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => {
+                    setText(last.question.content);
+                    setEditingId(last.question.id);
+                    inputRef.current?.focus();
+                  }}>{translate('Soruyu düzenle')}</Button>
+                )}
+                <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
+              </Stack>
+            )}
+            {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
             {ask.isPending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
 
             <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
@@ -755,6 +829,16 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             <div ref={endRef} />
           </Stack>
           <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
+            {editing && text && !composingInvoice && (
+              <Stack direction="row" alignItems="center" sx={{ mb: 1, gap: 1 }}>
+                <Typography variant="caption" role="status" color="text.secondary" sx={{ flex: 1 }}>
+                  {repeatTool ? translate('Hazır sorular kredi harcamaz.') : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
+                </Typography>
+                <Button sx={{ minHeight: 44 }} disabled={busy} onClick={() => { setEditingId(null); setText(''); }}>
+                  {translate('Vazgeç')}
+                </Button>
+              </Stack>
+            )}
             {attachment && (
               <Chip size="small" sx={{ mb: 1, maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
             )}
@@ -763,9 +847,13 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
               size="small"
               multiline
               maxRows={4}
+              inputRef={inputRef}
               label={translate('Sorunuzu yazın')}
               value={text}
-              onChange={(e) => setText(e.target.value.slice(0, 2000))}
+              onChange={(e) => {
+                setText(e.target.value.slice(0, 2000));
+                if (!e.target.value) setEditingId(null);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
               }}
@@ -776,7 +864,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                     <InputAdornment position="end">
                       <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!canDoc && !canInvoice) || !!attachment}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>

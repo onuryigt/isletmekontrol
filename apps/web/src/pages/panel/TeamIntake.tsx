@@ -52,7 +52,7 @@ function TeamEditor({ branch, roles }: { branch: { id: string; name: string }; r
   const members = useMembers(pending.length > 0);
   const taken = new Set([
     user?.email ?? '', ...(members.data ?? []).map((m) => m.user.email),
-    ...(invitations.data ?? []).map((i) => i.email),
+    ...(invitations.data ?? []).filter((i) => !i.expired).map((i) => i.email),
   ].map(address));
   const loaded = members.isSuccess && invitations.isSuccess && !members.isFetching && !invitations.isFetching;
   const queryError = members.error ?? invitations.error;
