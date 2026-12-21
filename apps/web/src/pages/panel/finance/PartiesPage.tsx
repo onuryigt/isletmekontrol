@@ -294,7 +294,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
       )}
       {p.canManage && (
         <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={p.archived ? translate('{name} kartını arşivden geri al', { name: p.name }) : translate('{name} kartını arşivle', { name: p.name })}>
-          {p.archived ? 'Geri al' : translate('Arşivle')}
+          {p.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
         </Button>
       )}
     </>
@@ -529,7 +529,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
               : translate('{name} listeden kalkar ve yeni belge girilemez. Eski belgeleri ve bakiyesi silinmez; kartı istediğiniz zaman geri alabilirsiniz.', { name: toggling.name })
             : ''
         }
-        confirmLabel={toggling?.archived ? translate('Geri al') : translate('Arşivle')}
+        confirmLabel={toggling?.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
         danger={!toggling?.archived}
         busy={toggle.isPending}
         error={toggle.error}

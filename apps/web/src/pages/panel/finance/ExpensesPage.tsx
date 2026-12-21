@@ -42,7 +42,7 @@ const SOURCES = [
   { value: '', label: tx('Bütün kaynaklar') },
   { value: 'MANUAL', label: tx('Elle girilen') },
   { value: 'RECURRING', label: tx('Sabit maliyetten') },
-  { value: 'POS', label: tx('Satış ekranı') },
+  { value: 'POS', label: tx('Satış ekranı|kaynak') },
   { value: 'CLOSING', label: tx('Kasa kapanışından') },
   { value: 'INVOICE', label: tx('Onaylı faturadan') },
 ];
@@ -391,7 +391,7 @@ export function ExpensesPage() {
                             {e.categoryName}
                             {e.source !== 'MANUAL' && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                {e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel}
+                                {e.recurring ? translate('Sabit maliyet: {ad}', { ad: e.recurring.name }) : e.sourceLabel}
                               </Typography>
                             )}
                             <TagChips tags={e.tags ?? []} />
@@ -451,13 +451,13 @@ function ExpenseView({ expense: e, onClose }: { expense: Expense; onClose(): voi
   const rows: [string, string][] = [
     [translate('Gün'), fmtDate(e.businessDate)],
     [translate('Şube'), e.branchName],
-    ['Kategori', e.categoryName],
-    ['Tutar', fmtMoney(e.amount)],
+    [translate('Kategori'), e.categoryName],
+    [translate('Tutar'), fmtMoney(e.amount)],
     [translate('Ödeme şekli'), e.paymentMethodLabel],
     [translate('Tedarikçi'), e.supplierName ?? '–'],
     [translate('Açıklama'), e.description ?? '–'],
-    ['Kaynak', e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel],
-    ['Giren', e.createdByName ?? '–'],
+    [translate('Kaynak'), e.recurring ? translate('Sabit maliyet: {ad}', { ad: e.recurring.name }) : e.sourceLabel],
+    [translate('Giren|kişi'), e.createdByName ?? '–'],
   ];
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>

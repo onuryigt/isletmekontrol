@@ -88,7 +88,7 @@ function Summary({ p }: { p: PartyDetail }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <SectionCard title={translate('Vergi ve ödeme bilgileri')}>
             <Info k={translate('Vergi dairesi')} v={p.taxOffice} />
-            <Info k="VKN / TCKN" v={p.taxId} />
+            <Info k={translate('VKN / TCKN')} v={p.taxId} />
             <Info k="IBAN" v={p.iban} />
             <Info k={translate('Vade')} v={p.paymentTermDays !== null ? translate('{n} gün', { n: p.paymentTermDays }) : null} />
             <Info k={translate('İşletme')} v={p.businessName} />
@@ -248,8 +248,8 @@ function StatementTab({ p, onOpen }: { p: PartyDetail; onOpen(id: string): void 
                   <TableCell>{translate('Tarih')}</TableCell>
                   <TableCell>{translate('Belge')}</TableCell>
                   <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Açıklama')}</TableCell>
-                  <TableCell align="right">{s.side === 'PAYABLE' ? translate('Borç') : 'Alacak'}</TableCell>
-                  <TableCell align="right">{s.side === 'PAYABLE' ? translate('Ödeme') : 'Tahsilat'}</TableCell>
+                  <TableCell align="right">{s.side === 'PAYABLE' ? translate('Borç') : translate('Alacak')}</TableCell>
+                  <TableCell align="right">{s.side === 'PAYABLE' ? translate('Ödeme') : translate('Tahsilat')}</TableCell>
                   <TableCell align="right" title={translate('Ödeme ve tahsilatta borcu kapatan iskonto; soldaki sütunun içindedir.')}>{translate('İskonto')}</TableCell>
                   <TableCell align="right">{translate('Bakiye')}</TableCell>
                 </TableRow>
@@ -351,7 +351,7 @@ function PosStatement({ pos }: { pos: NonNullable<Statement['pos']> }) {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.date)}</TableCell>
                 <TableCell>
                   {r.kindLabel}
-                  {r.reversed ? translate(' (geri alındı)') : ''}
+                  {r.reversed ? translate(' (geri alındı)|kayıt') : ''}
                   <Typography variant="caption" color="text.secondary" component="div">
                     {[r.methodLabel, r.note, r.byName].filter(Boolean).join(' · ')}
                   </Typography>

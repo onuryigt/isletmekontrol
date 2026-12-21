@@ -71,7 +71,7 @@ export const RECEIPT_SORTS: Option<ReceiptSort>[] = [
   { value: 'total', slug: 'tutar', label: tx('Toplam') },
   { value: 'discount', slug: 'indirim', label: tx('İndirim') },
   { value: 'table', slug: 'masa', label: tx('Masa') },
-  { value: 'guests', slug: 'kisi', label: tx('Kişi') },
+  { value: 'guests', slug: 'kisi', label: tx('Kişi|sayı') },
   { value: 'openedAt', slug: 'acilis', label: tx('Açılış') },
   { value: 'closedAt', slug: 'kapanis', label: tx('Kapanış') },
   { value: 'receipt', slug: 'fisno', label: tx('Fiş no') },
@@ -262,7 +262,7 @@ export function receiptTableText(r: { tableName?: string | null; tableSection?: 
 
 export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
   CANCELLED_AFTER_CLOSE: tx('Kapandıktan sonra iptal'),
-  CANCELLED: tx('İptal'),
+  CANCELLED: tx('İptal|durum'),
   RETURN: tx('İade'),
   HIGH_DISCOUNT: tx('Yüksek indirim'),
 };

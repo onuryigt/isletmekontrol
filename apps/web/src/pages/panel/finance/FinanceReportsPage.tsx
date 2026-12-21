@@ -393,7 +393,7 @@ function Daily({ params }: { params: Record<string, string> }) {
                         </TableCell>
                         <TableCell align="right">
                           <Button size="small" onClick={() => setOpenDay(openDay === day.date ? null : day.date)} aria-expanded={openDay === day.date} aria-label={translate('{tarih} şube kırılımı', { tarih: fmtDate(day.date) })}>
-                            {openDay === day.date ? 'Gizle' : translate('Şubeler')}
+                            {openDay === day.date ? translate('Gizle') : translate('Şubeler')}
                           </Button>
                         </TableCell>
                       </TableRow>

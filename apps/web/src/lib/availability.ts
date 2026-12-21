@@ -28,7 +28,7 @@ export const rangeText = (s: Pick<AvailabilitySlot, 'start' | 'end'>) => (isWhol
 
 /** Bir kaydın kısa yazısı: "Uygun değil · tüm gün", "Uygun · 09:00–17:00". */
 export function slotText(s: Pick<AvailabilitySlot, 'start' | 'end' | 'kind'>): string {
-  const what = s.kind === 'AVAILABLE' ? t('Uygun') : t('Uygun değil');
+  const what = s.kind === 'AVAILABLE' ? t('Uygun|müsait') : t('Uygun değil');
   return isWholeDay(s) ? t('{what} · tüm gün', { what }) : `${what} · ${s.start}–${s.end}`;
 }
 

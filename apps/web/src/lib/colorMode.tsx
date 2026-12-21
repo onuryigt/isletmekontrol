@@ -3,15 +3,15 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 
 import { type ColorMode, tokensFor } from '../design/tokens';
 import { makeTheme } from '../theme';
-import { tx } from '../i18n';
+import { t as translate, tx } from '../i18n';
 
 /** Kullanıcının görünüm seçimi: açık, koyu ya da cihazın ayarı. */
 export type ColorPref = 'light' | 'dark' | 'system';
 
 export const COLOR_PREF_KEY = 'gorunum';
 
-const PREF_LABEL: Record<ColorPref, string> = { light: tx('Açık'), dark: tx('Koyu'), system: tx('Cihaz ayarı') };
-export const colorPrefLabel = (p: ColorPref) => PREF_LABEL[p];
+const PREF_LABEL: Record<ColorPref, string> = { light: tx('Açık|tema'), dark: tx('Koyu'), system: tx('Cihaz ayarı') };
+export const colorPrefLabel = (p: ColorPref) => translate(PREF_LABEL[p]);
 
 interface Ctx {
   pref: ColorPref;

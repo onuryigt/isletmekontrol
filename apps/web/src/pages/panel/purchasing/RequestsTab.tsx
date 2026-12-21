@@ -71,7 +71,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
           },
         ]
       : []),
-    { id: 'no', header: t('Talep'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.no}</Typography> },
+    { id: 'no', header: t('Talep|stok'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.no}</Typography> },
     { id: 'status', header: t('Durum'), primary: true, cell: (r) => <RequestStatusChip status={r.status} label={r.statusLabel} /> },
     { id: 'where', header: t('Şube · depo'), cell: (r) => `${r.branch.name} · ${r.warehouse.name}` },
     {
@@ -116,7 +116,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
     },
     {
       id: 'actions',
-      header: t('İşlemler'),
+      header: t('İşlemler|eylem'),
       cell: (r) =>
         r.can.decide || r.can.cancel ? (
           <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
@@ -156,7 +156,7 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
         )}
         {meta.can.request && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-            {t('Yeni talep')}
+            {t('Yeni talep|stok')}
           </Button>
         )}
       </SectionBar>
@@ -196,17 +196,17 @@ export function RequestsTab({ ctx }: { ctx: PurchasingCtx }) {
       {toOrders.error && apiCode(toOrders.error) !== 'SUPPLIER_REQUIRED' ? <ErrorAlert error={toOrders.error} /> : null}
       <ErrorAlert error={approve.error} />
       {q.isPending ? (
-        <Loading label={t('Talepler yükleniyor')} />
+        <Loading label={t('Talepler yükleniyor|stok')} />
       ) : q.isError || !q.data ? (
         <ErrorAlert error={q.error} />
       ) : !items.length ? (
         <EmptyState
-          title={filter === 'OPEN' ? t('Açık talep yok') : t('Bu durumda talep yok')}
+          title={filter === 'OPEN' ? t('Açık talep yok|stok') : t('Bu durumda talep yok')}
           text={t('Şube ihtiyacını talep olarak açar; yetkili onaylar ve onaylı talepler siparişe dönüştürülür.')}
           action={
             meta.can.request ? (
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-                {t('Yeni talep')}
+                {t('Yeni talep|stok')}
               </Button>
             ) : undefined
           }
@@ -323,7 +323,7 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
   };
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{t('Yeni talep')}</DialogTitle>
+      <DialogTitle>{t('Yeni talep|stok')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
@@ -349,7 +349,7 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          {t('Talebi gönder')}
+          {t('Talebi gönder|stok')}
         </Button>
       </DialogActions>
     </Dialog>

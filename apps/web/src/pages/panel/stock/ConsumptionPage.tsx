@@ -82,13 +82,13 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
                 <SortCell id="product" sort={sort} onSort={onSort}>
                   {translate('Ürün')}
                 </SortCell>
-                <TableCell align="right">{translate('Açılış')}</TableCell>
+                <TableCell align="right">{translate('Açılış|stok')}</TableCell>
                 {d.types.map((t) => (
                   <TableCell key={t.key} align="right">
                     {t.label}
                   </TableCell>
                 ))}
-                <TableCell align="right">{translate('Kapanış')}</TableCell>
+                <TableCell align="right">{translate('Kapanış|stok')}</TableCell>
                 <SortCell id="consumption" sort={sort} onSort={onSort} align="right">
                   {translate('Tüketim')}
                 </SortCell>

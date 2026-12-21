@@ -186,7 +186,7 @@ export function CashClosingPage() {
                       </TableCell>
                     )}
                     {seesSystem && <TableCell>{t('Fark')}</TableCell>}
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren|kişi')}</TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
@@ -222,7 +222,7 @@ export function CashClosingPage() {
                       <TableCell align="right">
                         {(r.closingId || canSubmitIn.has(r.branchId)) && (
                           <Button size="small" onClick={() => setOpen({ branchId: r.branchId, day: r.businessDate })} aria-label={t('{branchName} {tarih} kapanışını aç', { branchName: r.branchName, tarih: fmtDate(r.businessDate) })}>
-                            {r.closingId ? t('Aç') : 'Gir'}
+                            {r.closingId ? t('Aç') : t('Gir')}
                           </Button>
                         )}
                       </TableCell>

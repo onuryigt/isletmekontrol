@@ -163,8 +163,8 @@ function ItemRow({ name, detail, archived, canManage, onEdit, onToggle, busy }: 
         </Button>
       )}
       {canManage && onToggle && (
-        <Button size="small" onClick={onToggle} disabled={busy} aria-label={`${name}: ${archived ? translate('geri al') : translate('arşivle')}`}>
-          {archived ? 'Geri al' : translate('Arşivle')}
+        <Button size="small" onClick={onToggle} disabled={busy} aria-label={`${name}: ${archived ? translate('geri al|arşiv') : translate('arşivle')}`}>
+          {archived ? translate('Geri al|arşiv') : translate('Arşivle')}
         </Button>
       )}
     </Stack>

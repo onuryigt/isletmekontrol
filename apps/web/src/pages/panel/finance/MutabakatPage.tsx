@@ -190,8 +190,8 @@ function MailDialog({ letter, canManage, onClose }: { letter: StatementLetter; c
           )}
           <TextField size="small" label={translate('Alıcı')} type="email" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ input: { readOnly: !canEmail } }} />
           <Stack direction="row" spacing={1} alignItems="flex-start">
-            <TextField size="small" label={translate('Konu')} value={letter.mail.subject} fullWidth slotProps={{ input: { readOnly: true } }} />
-            <Button size="small" startIcon={<ContentCopyIcon />} onClick={() => void copy('Konu', letter.mail.subject)} aria-label={translate('Konuyu kopyala')}>
+            <TextField size="small" label={translate('Konu|eposta')} value={letter.mail.subject} fullWidth slotProps={{ input: { readOnly: true } }} />
+            <Button size="small" startIcon={<ContentCopyIcon />} onClick={() => void copy(translate('Konu|eposta'), letter.mail.subject)} aria-label={translate('Konuyu kopyala')}>
               {translate('Kopyala')}
             </Button>
           </Stack>
@@ -362,7 +362,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
             )}
             {r.canManage && r.status === 'OPEN' && (
               <Button variant="outlined" onClick={() => setClosing(true)}>
-                {translate('Turu kapat')}
+                {translate('Turu kapat|mutabakat')}
               </Button>
             )}
           </Stack>
@@ -521,7 +521,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
           <ErrorAlert error={bulk.error ?? mailSettings.error} />
           <ConfirmDialog
             open={closing}
-            title={translate('Turu kapat')}
+            title={translate('Turu kapat|mutabakat')}
             text={translate('Cevap gelmeyen {pending} mektup "cevapsız" olarak işaretlenir. Sonradan gelen cevaplar yine girilebilir.', { pending: r.summary.pending })}
             confirmLabel={translate('Kapat')}
             busy={close.isPending}

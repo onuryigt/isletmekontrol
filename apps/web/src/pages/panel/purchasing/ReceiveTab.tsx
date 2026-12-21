@@ -52,7 +52,7 @@ export function ReceiveTab({ ctx }: { ctx: PurchasingCtx }) {
       align: 'right',
       cell: (o) => (
         <Button size="small" variant={when(o) === 'today' || when(o) === 'late' ? 'contained' : 'outlined'} onClick={() => setOpenId(o.id)} aria-label={t('{no} siparişini teslim al', { no: o.no })}>
-          {t('Teslim al')}
+          {t('Teslim al|stok')}
         </Button>
       ),
     },
