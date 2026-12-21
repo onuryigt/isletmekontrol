@@ -285,7 +285,6 @@ export const AUDIT_ACTIONS = {
   'ai.write_approved': 'Yapay zekâ önerisi onaylandı',
   'ai.write_rejected': 'Yapay zekâ önerisi reddedildi',
   'ai.write_undone': 'Yapay zekâ yazması geri alındı',
-  'ai.task_models_updated': 'Görev başına yapay zekâ modeli değişti',
   'planning_limit.updated': 'Kişi ya da rol planlama sınırları değişti',
   'shift_suggestion.applied': 'Önerilen vardiya planı uygulandı',
   'shift_suggestion.undone': 'Uygulanan vardiya önerisi geri alındı',

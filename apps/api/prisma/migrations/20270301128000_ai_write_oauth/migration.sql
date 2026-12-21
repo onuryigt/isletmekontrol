@@ -14,7 +14,6 @@ ALTER TABLE "ai_connections" ADD CONSTRAINT "ai_connections_client_kind_check" C
 ALTER TABLE "ai_settings" ADD COLUMN "task_model_order" JSONB NOT NULL DEFAULT '{}';
 
 -- 3) Kendi anahtarda görev başına model: { "invoice": "model-adi" }.
-ALTER TABLE "ai_own_keys" ADD COLUMN "task_models" JSONB NOT NULL DEFAULT '{}';
 
 -- 4) Asistan yanıtının puanı: 1 (işe yaradı) ya da -1 (yaramadı) ve kısa not.
 ALTER TABLE "ai_messages"
