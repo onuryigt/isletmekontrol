@@ -24,6 +24,7 @@ import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, M
 import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
+import { draftPrice, priceVersioningOn } from './price-versions.service';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -81,6 +82,13 @@ export class PosCatalogToolsService {
     return d;
   }
 
+  /** Fiyat versiyonu açık mı; açıkken ileri tarih versiyonda seçilir. */
+  private async versioning(tx: Tx, businessId: string, at: Date | null, pricesChange: boolean) {
+    const on = await priceVersioningOn(tx, businessId);
+    if (on && at && pricesChange) throw bad('POS_VERSION_DATE', 'Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.');
+    return on;
+  }
+
   // ---- İleri tarihli fiyat ----
 
   schedulePrice(access: Access, itemId: string, dto: SchedulePriceDto, now = new Date()) {
@@ -136,11 +144,13 @@ export class PosCatalogToolsService {
       if (items.length !== ids.length) throw bad('POS_BULK_INVALID', 'Listede bu işletmeye ait olmayan ürün var.');
       const byId = new Map(items.map((i) => [i.id, i]));
       const a = await this.actor(tx, access, dto.businessId);
-      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now);
+      const draft = await this.versioning(tx, dto.businessId, at, dto.items.some((x) => x.price !== undefined && x.price !== byId.get(x.id)!.price));
+      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now, draft);
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'BULK', reason: dto.priceReason?.trim() || null, effectiveFrom: at, createdByName: a.changedByName, entries });
       await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId } });
-      return { ...r, batchId };
+      const { drafted, ...rest } = r;
+      return { ...rest, batchId, ...(draft ? { priceDraft: true, drafted } : {}) };
     });
   }
 
@@ -153,10 +163,12 @@ export class PosCatalogToolsService {
     reason: string | null,
     at: Date | null,
     now: Date,
+    draft = false,
   ) {
     let updated = 0;
     let scheduled = 0;
     let unchanged = 0;
+    let drafted = 0;
     const entries: PriceBatchEntry[] = [];
     for (const { item, price, taxRateBp } of list) {
       let touched = false;
@@ -168,7 +180,12 @@ export class PosCatalogToolsService {
         touched = true;
         entry.newTaxRateBp = taxRateBp;
       }
-      if (price !== undefined && price !== item.price) {
+      if (price !== undefined && price !== item.price && draft) {
+        // Fiyat versiyonu açık: fiyat açık taslağa yazılır, geri alma kaydına girmez.
+        await draftPrice(tx, access, { businessId: a.businessId, itemId: item.id, branchId: null, price, current: item.price });
+        drafted += 1;
+        later = true;
+      } else if (price !== undefined && price !== item.price) {
         entry.newPrice = price;
         if (at) {
           // Aynı an için bekleyen varsayılan fiyat varsa yenisi onun yerine geçer.
@@ -188,9 +205,9 @@ export class PosCatalogToolsService {
       }
       if (touched) updated += 1;
       else if (!later) unchanged += 1;
-      if (touched || later) entries.push(entry);
+      if (touched || entry.scheduleId) entries.push(entry);
     }
-    return { updated, scheduled, unchanged, entries };
+    return { updated, scheduled, unchanged, drafted, entries };
   }
 
   // ---- Excel ile fiyat ----
@@ -351,14 +368,15 @@ export class PosCatalogToolsService {
         errors: results.filter((x) => x.status === 'error').length,
         notFound: results.filter((x) => x.status === 'notFound').length,
       };
-      if (dto.dryRun) return { summary, rows: results, applied: 0 };
+      const draft = await this.versioning(tx, dto.businessId, at, changes.some((c) => c.price !== undefined));
+      if (dto.dryRun) return { summary, rows: results, applied: 0, ...(draft ? { priceDraft: true } : {}) };
       const a = await this.actor(tx, access, dto.businessId);
       const reason = dto.priceReason?.trim() || 'Excel ile fiyat';
-      const { entries, ...r } = await this.applyChanges(tx, access, a, changes, reason, at, now);
+      const { entries, ...r } = await this.applyChanges(tx, access, a, changes, reason, at, now, draft);
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'IMPORT', reason, effectiveFrom: at, createdByName: a.changedByName, entries });
       await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId } });
-      return { summary, rows: results, applied: r.updated + r.scheduled, batchId };
+      return { summary, rows: results, applied: r.updated + r.scheduled + r.drafted, batchId, ...(draft ? { priceDraft: true, drafted: r.drafted } : {}) };
     });
   }
 
