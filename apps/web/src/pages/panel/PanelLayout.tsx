@@ -390,6 +390,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: TREASURY_PATHS.treasury, label: 'Hazine ve nakit akışı', icon: <ShowChartIcon />, anyOf: TREASURY_READERS },
       { to: TREASURY_PATHS.tax, label: 'Vergi takvimi', icon: <EventNoteIcon />, anyOf: TREASURY_READERS },
       { to: '/panel/finans/anlasmali-sirketler', label: 'Anlaşmalı şirketler', icon: <BadgeIcon />, anyOf: LEDGER_READERS },
+      // k-merkez: genel merkez ile şubeler arası cari, mahsup, ekstre ve ücret faturaları.
+      { to: '/panel/finans/merkez-ofis', label: 'Merkez ofis muhasebesi', icon: <AccountBalanceIcon />, permission: 'FINANCE_VIEW', models: WITH_BRANCHES, desc: 'Şube carileri, mahsup, ekstre ve şube ücret faturaları', keywords: 'franchise genel merkez şube cari mahsup ekstre royalty hizmet pazarlama payı ücret faturası ortak gider' },
     ],
   },
   {
@@ -452,6 +454,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: INSPECTION_PATHS.report, label: 'Denetim raporu', icon: <LeaderboardIcon />, anyOf: INSPECTION_REPORT, section: 'Operasyon' },
       // rapor3: şube gelir raporu (ciro) kısayolu; yalnız şubeli işletmede.
       { to: '/panel/satis-raporlari/branches', label: 'Ciro', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', models: WITH_BRANCHES, keywords: 'şube gelir raporu ciro servis zayi', section: 'Satış' },
+      // k-merkez: bütün şubelerin günlük özeti.
+      { to: '/panel/raporlar/franchise-gunluk', label: 'Franchise günlük raporu', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', models: WITH_BRANCHES, desc: 'Bütün şubelerin günlük özeti ve uyarılar', keywords: 'şube günlük özet genel merkez uyarı geçen hafta', section: 'Satış' },
       { to: '/panel/raporlar/dosyalar', label: 'Rapor dosyaları ve abonelikler', icon: <DownloadForOfflineIcon />, permission: 'SALES_VIEW', keywords: 'arka plan dışa aktarma excel csv indir e-posta abonelik özet gönderim', section: 'Satış' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
