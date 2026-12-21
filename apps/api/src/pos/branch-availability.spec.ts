@@ -40,6 +40,10 @@ function fixture(restriction = 'POS') {
       findMany: async () => [{ branchId: off, branch: { name: 'Kapalı' } }, { branchId: on, branch: { name: 'Açık' } }],
     },
     branchWorkingHours: { findMany: async () => [] },
+    // u-merkez F4: tatil takvimi (bugünün geçerli saati)
+    businessHoliday: { findMany: async () => [] },
+    branchSpecialDay: { findMany: async () => [] },
+    branchHolidayPolicy: { findUnique: async () => null },
   };
   const db = {
     run: (ctx: { accountId?: string }, fn: Function) => fn(ctx.accountId ? tx : { $queryRaw: resolver }),
