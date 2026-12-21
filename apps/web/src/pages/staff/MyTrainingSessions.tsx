@@ -195,7 +195,7 @@ function FeedbackDialog({ sessionId, title, onClose }: { sessionId: string; titl
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2">{t('Oturum işinize yaradı mı? Değerlendirmeniz adınız olmadan gösterilir.')}</Typography>
-          <Rating value={value} onChange={(_, v) => setValue(v)} size="large" aria-label={t('Puan')} />
+          <Rating value={value} onChange={(_, v) => setValue(v)} size="large" aria-label={t('Puan|skor')} />
           <TextField label={t('Kısa yorum (isteğe bağlı)')} value={comment} onChange={(e) => setComment(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 1000 }} />
           <ErrorAlert error={send.error} />
         </Stack>
@@ -241,7 +241,7 @@ export function MyNeedsSection() {
               </Stack>
               {(n.sessionTitle || n.courseTitle) && (
                 <Typography variant="body2" color="text.secondary">
-                  {n.sessionTitle ? `Oturum: ${n.sessionTitle}` : `Kurs: ${n.courseTitle}`}
+                  {n.sessionTitle ? t('Oturum: {baslik}', { baslik: n.sessionTitle }) : t('Kurs: {baslik}', { baslik: n.courseTitle ?? '' })}
                 </Typography>
               )}
               {n.note && (

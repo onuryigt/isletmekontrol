@@ -324,7 +324,7 @@ function PlanView({ id, scope, onBack }: { id: string; scope: StockScope; onBack
                       <TableCell sx={sticky}>{translate('Malzeme')}</TableCell>
                       <TableCell align="right">{translate('Gereken')}</TableCell>
                       <TableCell align="right">{translate('Depoda')}</TableCell>
-                      <TableCell align="right">{translate('Eksik')}</TableCell>
+                      <TableCell align="right">{translate('Eksik|miktar')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>

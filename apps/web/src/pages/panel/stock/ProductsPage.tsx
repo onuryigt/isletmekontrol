@@ -501,7 +501,7 @@ export function StockProductsPage() {
                   amount: showQty(p.quantity, p.unit, p.displayUnit),
                   amountLabel: translate('Miktar'),
                   tone: !p.archived && (p.critical || p.quantity < 0) ? 'error' : undefined,
-                  badge: p.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : p.critical ? <StatusBadge status="critical" label={translate('Kritik')} /> : p.quantity < 0 ? <StatusBadge status="behind" label={translate('Eksi bakiye')} /> : <StatusBadge status="ontrack" label={translate('Yeterli')} />,
+                  badge: p.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : p.critical ? <StatusBadge status="critical" label={translate('Kritik')} /> : p.quantity < 0 ? <StatusBadge status="behind" label={translate('Eksi bakiye|stok')} /> : <StatusBadge status="ontrack" label={translate('Yeterli')} />,
                   fields: [
                     { label: translate('Tip'), value: p.typeLabel },
                     { label: translate('Kritik seviye'), value: p.criticalLevel === null ? '–' : showQty(p.criticalLevel, p.unit, p.displayUnit) },
@@ -512,7 +512,7 @@ export function StockProductsPage() {
                   actions: data.canManage ? (
                     p.archived ? (
                       <Button size="small" onClick={() => setConfirm({ p, action: 'restore' })} aria-label={translate('{name}: arşivden geri al', { name: p.name })}>
-                        {translate('Geri al')}
+                        {translate('Geri al|arşiv')}
                       </Button>
                     ) : (
                       <>
@@ -554,7 +554,7 @@ export function StockProductsPage() {
                           {translate('Stok değeri')}
                         </SortCell>
                         <TableCell>{translate('Durum')}</TableCell>
-                        {data.canManage && <TableCell align="right">{translate('İşlemler')}</TableCell>}
+                        {data.canManage && <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -586,13 +586,13 @@ export function StockProductsPage() {
                             <Money v={p.stockValue} />
                           </TableCell>
                           <TableCell>
-                            {p.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : p.critical ? <StatusBadge status="critical" label={translate('Kritik')} /> : p.quantity < 0 ? <StatusBadge status="behind" label={translate('Eksi bakiye')} /> : <StatusBadge status="ontrack" label={translate('Yeterli')} />}
+                            {p.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : p.critical ? <StatusBadge status="critical" label={translate('Kritik')} /> : p.quantity < 0 ? <StatusBadge status="behind" label={translate('Eksi bakiye|stok')} /> : <StatusBadge status="ontrack" label={translate('Yeterli')} />}
                           </TableCell>
                           {data.canManage && (
                             <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
                               {p.archived ? (
                                 <Button size="small" onClick={() => setConfirm({ p, action: 'restore' })}>
-                                  {translate('Geri al')}
+                                  {translate('Geri al|arşiv')}
                                 </Button>
                               ) : (
                                 <>
@@ -640,7 +640,7 @@ export function StockProductsPage() {
               ? translate('"{name}" listelerden ve ürün seçeneklerinden kalkar; hareket geçmişi korunur. Bakiyesi sıfır olmayan ürün arşivlenemez.', { name: confirm.p.name })
               : translate('"{name}" yeniden listelerde ve ürün seçeneklerinde görünür.', { name: confirm.p.name })
           }
-          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al')}
+          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al|arşiv')}
           danger={confirm.action === 'archive'}
           busy={act.isPending}
           error={act.error}

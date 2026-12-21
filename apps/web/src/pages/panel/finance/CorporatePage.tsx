@@ -80,7 +80,7 @@ export function FillBar({ used, limit, fill, label }: { used: number; limit: num
       <Typography variant="body2">
         {fmtMoney(used)}
         <Typography component="span" variant="body2" color="text.secondary">
-          {limit !== null ? ` / ${fmtMoney(limit)}` : ' · limitsiz'}
+          {limit !== null ? ` / ${fmtMoney(limit)}` : translate(' · limitsiz')}
         </Typography>
       </Typography>
       {fill !== null && (
@@ -121,7 +121,7 @@ function StatementButtons({ companyId, month, title }: { companyId: string; mont
     <Stack spacing={0.5}>
       <Stack direction="row" spacing={1}>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy !== null} onClick={() => run('xlsx')} aria-label={translate('{title} {ay} ekstresini Excel olarak indir', { title, ay: monthLabel(month) })}>
-          {busy === 'xlsx' ? translate('Hazırlanıyor') : 'Ekstre (Excel)'}
+          {busy === 'xlsx' ? translate('Hazırlanıyor') : translate('Ekstre (Excel)')}
         </Button>
         <Button size="small" disabled={busy !== null} onClick={() => run('pdf')} aria-label={translate('{title} {ay} ekstresini PDF olarak indir', { title, ay: monthLabel(month) })}>
           {busy === 'pdf' ? translate('Hazırlanıyor') : 'PDF'}
@@ -322,7 +322,7 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
               <Stack spacing={0.5}>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Chip size="small" label={CONTRACT_STATE[c.contractState].label} color={CONTRACT_STATE[c.contractState].color} />
+                  <Chip size="small" label={translate(CONTRACT_STATE[c.contractState].label)} color={CONTRACT_STATE[c.contractState].color} />
                   <Typography variant="body2" color="text.secondary">
                     {subsidyLabel(c, fmtMoney)} · {c.overLimit === 'REJECT' ? translate('Limit aşımı reddedilir') : translate('Limit aşımı onayla')}
                   </Typography>
@@ -603,7 +603,7 @@ export function CorporatePage() {
                 <CardContent sx={{ pb: 1 }}>
                   <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
                     <Typography fontWeight={600}>{c.title}</Typography>
-                    <Chip size="small" label={CONTRACT_STATE[c.contractState].label} color={CONTRACT_STATE[c.contractState].color} />
+                    <Chip size="small" label={translate(CONTRACT_STATE[c.contractState].label)} color={CONTRACT_STATE[c.contractState].color} />
                   </Stack>
                   <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
                     {translate('{calisan} etkin çalışan · {ogun} öğün · bakiye {tutar}', { calisan: c.activeEmployees, ogun: c.meals, tutar: fmtMoney(c.balance) })}
@@ -642,7 +642,7 @@ export function CorporatePage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Chip size="small" label={CONTRACT_STATE[c.contractState].label} color={CONTRACT_STATE[c.contractState].color} />
+                      <Chip size="small" label={translate(CONTRACT_STATE[c.contractState].label)} color={CONTRACT_STATE[c.contractState].color} />
                       {c.contractEnd && (
                         <Typography variant="caption" display="block" color="text.secondary">
                           {translate('Bitiş')}{' '}{c.contractEnd.split('-').reverse().join('.')}

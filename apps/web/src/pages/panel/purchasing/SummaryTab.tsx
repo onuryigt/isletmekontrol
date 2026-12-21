@@ -45,7 +45,7 @@ function Tile(props: { label: string; value: string | number; note?: string; ton
 const gradeTone = (g: string | null) => (g === 'A' ? 'success' : g === 'B' ? 'info' : g === 'C' ? 'warning' : g === 'D' ? 'error' : 'default');
 
 export function GradeChip({ grade, score }: { grade: string | null; score: number | null }) {
-  if (!grade) return <Chip size="small" variant="outlined" label={translate('Puan yok')} />;
+  if (!grade) return <Chip size="small" variant="outlined" label={translate('Puan yok|skor')} />;
   return <Chip size="small" color={gradeTone(grade)} label={`${grade} · ${score ?? '–'}`} aria-label={translate('Not {not}, puan {puan}', { not: grade, puan: score ?? translate('yok') })} />;
 }
 
@@ -62,7 +62,7 @@ export function SummaryTab({ ctx }: { ctx: PurchasingCtx }) {
         <Tile label={translate('Açık siparişler')} value={s.openOrders} note={translate('Teslim bekleyen')} onClick={to('siparisler', { durum: 'OPEN' })} />
         <Tile label={translate('Geciken siparişler')} value={s.overdueOrders} tone="error" note={translate('Beklenen gün geçti')} onClick={to('siparisler', { durum: 'OVERDUE' })} />
         <Tile label={translate('Faturası eşlenmemiş')} value={s.unmatchedOrders} tone="warning" note={translate('Teslim alındı, fatura yok')} onClick={to('siparisler', { durum: 'UNMATCHED' })} />
-        <Tile label={translate('Onay bekleyen talepler')} value={s.pendingRequests} tone="warning" onClick={to('talepler', { talep: 'SUBMITTED' })} />
+        <Tile label={translate('Onay bekleyen talepler|stok')} value={s.pendingRequests} tone="warning" onClick={to('talepler', { talep: 'SUBMITTED' })} />
         <Tile label={translate('Siparişe dönüşecek talepler')} value={s.approvedRequests} note={translate('Onaylı talepler')} onClick={to('talepler', { talep: 'APPROVED' })} />
         <Tile label={translate('Taslak siparişler')} value={s.draftOrders} note={translate('Onay bekliyor')} onClick={to('siparisler', { durum: 'DRAFT' })} />
       </Box>

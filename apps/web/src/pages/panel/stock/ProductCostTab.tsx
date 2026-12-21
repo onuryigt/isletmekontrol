@@ -155,7 +155,7 @@ export function ProductCostTab({ product }: { product: Product }) {
                     <TableCell>{t('Gün')}</TableCell>
                     <TableCell>{t('Kaynak')}</TableCell>
                     <TableCell align="right">{t('Birim maliyet')}</TableCell>
-                    <TableCell align="right">{t('Önceki')}</TableCell>
+                    <TableCell align="right">{t('Önceki|değer')}</TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren')}</TableCell>
                   </TableRow>
                 </TableHead>

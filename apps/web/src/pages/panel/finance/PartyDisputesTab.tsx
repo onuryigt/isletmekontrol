@@ -127,10 +127,10 @@ export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenIn
               <TableCell>
                 {onOpenInvoice ? (
                   <Button size="small" sx={{ p: 0, minWidth: 0, textTransform: 'none' }} onClick={() => onOpenInvoice(d.invoiceId)} aria-label={t('{no} faturasını aç', { no: d.invoice?.documentNo ?? '' })}>
-                    {d.invoice?.documentNo ?? 'Fatura'}
+                    {d.invoice?.documentNo ?? t('Fatura')}
                   </Button>
                 ) : (
-                  (d.invoice?.documentNo ?? 'Fatura')
+                  (d.invoice?.documentNo ?? t('Fatura'))
                 )}
                 <Typography variant="caption" color="text.secondary" component="div">
                   {d.invoice ? `${d.invoice.kindLabel} · ${fmtDate(d.invoice.documentDate)} · ${fmtMoney(d.invoice.grandTotal)}` : ''}

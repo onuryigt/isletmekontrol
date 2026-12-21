@@ -230,7 +230,7 @@ type View = (typeof VIEWS)[number];
 
 function levelBadge(r: LevelRow) {
   if (r.critical) return <StatusBadge status="critical" label={t('Kritik')} />;
-  if (r.quantity < 0) return <StatusBadge status="behind" label={t('Eksi bakiye')} />;
+  if (r.quantity < 0) return <StatusBadge status="behind" label={t('Eksi bakiye|stok')} />;
   if (!r.hasLevel) return <StatusBadge status="locked" label={t('Hareket yok')} />;
   return <StatusBadge status="ontrack" label={t('Yeterli')} />;
 }
@@ -422,7 +422,7 @@ export function StockLevelsPage() {
               <StatTile label={t('Sıfır bakiye')} value={data.total.zeroCount} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Eksi bakiye')} value={data.total.negativeCount} trend={data.total.negativeCount > 0 ? 'bad' : 'neutral'} note={data.total.negativeCount > 0 ? t('Sayım ya da giriş eksik') : undefined} />
+              <StatTile label={t('Eksi bakiye|stok')} value={data.total.negativeCount} trend={data.total.negativeCount > 0 ? 'bad' : 'neutral'} note={data.total.negativeCount > 0 ? t('Sayım ya da giriş eksik') : undefined} />
             </Grid>
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
@@ -573,7 +573,7 @@ export function StockLevelsPage() {
                         {t('Değer')}
                       </SortCell>
                       <TableCell>{t('Durum')}</TableCell>
-                      {adjustable.length > 0 && <TableCell align="right">{t('İşlem')}</TableCell>}
+                      {adjustable.length > 0 && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
                     </TableRow>
                   </TableHead>
                   <TableBody>

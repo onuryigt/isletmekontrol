@@ -203,12 +203,12 @@ export function TreasuryPage() {
                       <TableCell>{t('Hafta')}</TableCell>
                       <TableCell align="right">{t('Fatura tahsilatı')}</TableCell>
                       <TableCell align="right">{t('Çek tahsilatı')}</TableCell>
-                      <TableCell align="right">{t('Giriş')}</TableCell>
+                      <TableCell align="right">{t('Giriş|para')}</TableCell>
                       <TableCell align="right">{t('Fatura ödemesi')}</TableCell>
                       <TableCell align="right">{t('Çek ödemesi')}</TableCell>
                       <TableCell align="right">{t('Sabit maliyet')}</TableCell>
                       <TableCell align="right">{t('Vergi')}</TableCell>
-                      <TableCell align="right">{t('Çıkış')}</TableCell>
+                      <TableCell align="right">{t('Çıkış|para')}</TableCell>
                       <TableCell align="right">{t('Net')}</TableCell>
                       <TableCell align="right">{t('Kapanış')}</TableCell>
                     </TableRow>

@@ -198,7 +198,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
 
               {inv.lines.length > 0 && (
                 <TableContainer>
-                  <Table size="small" aria-label={translate('Kalemler')}>
+                  <Table size="small" aria-label={translate('Kalemler|belge')}>
                     <TableHead>
                       <TableRow>
                         <TableCell>{translate('Ürün')}</TableCell>
@@ -262,7 +262,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 )}
                 {inv.open !== null && (
                   <>
-                    <Row k={translate('Kapanan')} v={fmtMoney(inv.paid ?? 0)} />
+                    <Row k={translate('Kapanan|tutar')} v={fmtMoney(inv.paid ?? 0)} />
                     <Row k={translate('Açık tutar')} v={fmtMoney(inv.open)} />
                     {inv.pendingPayments > 0 && <Row k={translate('Onay bekleyen ödemelerde')} v={fmtMoney(inv.pendingPayments)} />}
                   </>

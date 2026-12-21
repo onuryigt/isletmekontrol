@@ -69,7 +69,7 @@ export function LinesTab({ scope, canManage }: { scope: StockScope; canManage: b
                 <TableCell>{t('Hat')}</TableCell>
                 <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Şube / depo')}</TableCell>
                 <TableCell align="right">{t('Günlük süre')}</TableCell>
-                <TableCell align="right">{t('İşlem')}</TableCell>
+                <TableCell align="right">{t('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -104,7 +104,7 @@ export function LinesTab({ scope, canManage }: { scope: StockScope; canManage: b
                           </Button>
                         )}
                         <Button size="small" color={l.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: l.id, archived: !l.archived })} disabled={archive.isPending} aria-label={(l.archived ? t('{hat} hattını arşivden çıkar', { hat: l.name }) : t('{hat} hattını arşive al', { hat: l.name }))}>
-                          {l.archived ? t('Geri al') : t('Arşive al')}
+                          {l.archived ? t('Geri al|arşiv') : t('Arşive al')}
                         </Button>
                       </>
                     )}
@@ -213,7 +213,7 @@ export function CategoriesTab({ businessId }: { businessId: string | undefined }
                 <TableCell>{t('Kategori')}</TableCell>
                 <TableCell align="right">{t('Sıra')}</TableCell>
                 <TableCell align="right">{t('Reçete')}</TableCell>
-                <TableCell align="right">{t('İşlem')}</TableCell>
+                <TableCell align="right">{t('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -235,7 +235,7 @@ export function CategoriesTab({ businessId }: { businessId: string | undefined }
                           </Button>
                         )}
                         <Button size="small" color={c.archived ? 'primary' : 'inherit'} onClick={() => archive.mutate({ id: c.id, archived: !c.archived })} disabled={archive.isPending} aria-label={(c.archived ? t('{kategori} kategorisini arşivden çıkar', { kategori: c.name }) : t('{kategori} kategorisini arşive al', { kategori: c.name }))}>
-                          {c.archived ? t('Geri al') : t('Arşive al')}
+                          {c.archived ? t('Geri al|arşiv') : t('Arşive al')}
                         </Button>
                       </>
                     )}

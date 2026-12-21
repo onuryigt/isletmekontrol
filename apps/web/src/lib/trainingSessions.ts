@@ -15,7 +15,7 @@ export type NeedPriority = 'LOW' | 'MEDIUM' | 'HIGH';
 export type NeedStatus = 'OPEN' | 'PLANNED' | 'DONE' | 'REJECTED';
 export type NeedSource = 'INSPECTION' | 'COMPLAINT';
 
-export const SESSION_STATUS_LABEL: Record<SessionStatus, string> = { PLANNED: tx('Planlandı'), DONE: tx('Bitti'), CANCELLED: tx('İptal') };
+export const SESSION_STATUS_LABEL: Record<SessionStatus, string> = { PLANNED: tx('Planlandı'), DONE: tx('Bitti'), CANCELLED: tx('İptal|durum') };
 export const RSVP_LABEL: Record<Rsvp, string> = { INVITED: tx('Yanıt bekleniyor'), ACCEPTED: tx('Katılacak'), DECLINED: tx('Katılmayacak'), WAITLIST: tx('Bekleme listesinde') };
 export const NEED_PRIORITY_LABEL: Record<NeedPriority, string> = { LOW: tx('Düşük'), MEDIUM: tx('Orta'), HIGH: tx('Yüksek') };
 export const NEED_STATUS_LABEL: Record<NeedStatus, string> = { OPEN: tx('Açık'), PLANNED: tx('Planlandı'), DONE: tx('Karşılandı'), REJECTED: tx('Reddedildi') };

@@ -133,7 +133,7 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const series: Series[] = [
-    { key: 'in', label: translate('Giriş'), color: ds.series1 },
+    { key: 'in', label: translate('Giriş|stok'), color: ds.series1 },
     { key: 'sale', label: translate('Satış tüketimi'), color: ds.warn },
     { key: 'waste', label: translate('Zayi'), color: ds.crit },
     { key: 'other', label: translate('Diğer çıkış'), color: ds.series0 },
@@ -268,7 +268,7 @@ function TimelineTable({ data, conv }: { data: ProductTimeline; conv(n: number):
         <TableHead>
           <TableRow>
             <TableCell>{translate('Dönem')}</TableCell>
-            <TableCell align="right">{translate('Giriş')}</TableCell>
+            <TableCell align="right">{translate('Giriş|stok')}</TableCell>
             <TableCell align="right">{translate('Satış tüketimi')}</TableCell>
             <TableCell align="right">{translate('Zayi')}</TableCell>
             <TableCell align="right" sx={hideXs}>
@@ -277,7 +277,7 @@ function TimelineTable({ data, conv }: { data: ProductTimeline; conv(n: number):
             <TableCell align="right" sx={hideXs}>
               {translate('Tüketim')}
             </TableCell>
-            <TableCell align="right">{translate('Bakiye')}</TableCell>
+            <TableCell align="right">{translate('Bakiye|stok')}</TableCell>
             {cost && (
               <TableCell align="right" sx={hideXs}>
                 {translate('Tüketim maliyeti')}

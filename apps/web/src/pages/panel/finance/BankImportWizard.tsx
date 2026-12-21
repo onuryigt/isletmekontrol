@@ -164,7 +164,7 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
             </Typography>
             <Box>
               <Button variant="contained" startIcon={<UploadFileIcon />} disabled={reading} onClick={() => input.current?.click()}>
-                {reading ? 'Okunuyor…' : t('Dosya seç')}
+                {reading ? t('Okunuyor…') : t('Dosya seç')}
               </Button>
               <input
                 ref={input}
@@ -261,10 +261,10 @@ export function ImportWizard({ account, onClose }: { account: BankAccount; onClo
                 <StatTile label={t('Hatalı satır')} value={String(built.errors.length)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={t('Giriş')} value={fmtMoney(built.inflow)} />
+                <StatTile label={t('Giriş|para')} value={fmtMoney(built.inflow)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label={t('Çıkış')} value={fmtMoney(built.outflow)} />
+                <StatTile label={t('Çıkış|para')} value={fmtMoney(built.outflow)} />
               </Grid>
             </Grid>
             {built.ignored > 0 && (

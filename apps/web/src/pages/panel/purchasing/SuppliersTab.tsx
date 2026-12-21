@@ -31,7 +31,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'name', header: t('Tedarikçi'), primary: true, cell: (r) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.supplier.name}</Typography> },
     {
       id: 'score',
-      header: t('Puan'),
+      header: t('Puan|skor'),
       primary: true,
       cell: (r) => (
         <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
@@ -74,7 +74,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'email', header: t('Sipariş e-postası'), cell: (s) => s.email ?? '–' },
     {
       id: 'edit',
-      header: t('İşlem'),
+      header: t('İşlem|eylem'),
       cell: (s) =>
         canManage(s.businessId) ? (
           <Button size="small" onClick={() => setEditing(s)} aria-label={t('{name} teslim takvimini düzenle', { name: s.name })}>

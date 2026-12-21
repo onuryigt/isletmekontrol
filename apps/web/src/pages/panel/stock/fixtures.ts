@@ -59,15 +59,15 @@ export const meta = {
   ],
   resetConfirmWord: 'SIFIRLA',
   productColumns: [
-    { key: 'code', header: 'Stok kodu' },
+    { key: 'code', header: 'Stok kodu' }, // i18n-ignore: test verisi
     { key: 'name', header: 'Ürün adı' }, // i18n-ignore: test verisi
-    { key: 'category', header: 'Kategori' },
-    { key: 'unit', header: 'Stok birimi' },
+    { key: 'category', header: 'Kategori' }, // i18n-ignore: test verisi
+    { key: 'unit', header: 'Stok birimi' }, // i18n-ignore: test verisi
   ],
   openingColumns: [
-    { key: 'code', header: 'Stok kodu' },
+    { key: 'code', header: 'Stok kodu' }, // i18n-ignore: test verisi
     { key: 'name', header: 'Ürün adı' }, // i18n-ignore: test verisi
-    { key: 'quantity', header: 'Miktar' },
+    { key: 'quantity', header: 'Miktar' }, // i18n-ignore: test verisi
   ],
 };
 

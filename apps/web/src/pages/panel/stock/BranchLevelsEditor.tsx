@@ -111,7 +111,7 @@ function BranchLevelsForm({ productId }: { productId: string }) {
                   onChange={(critical) => set(r.branchId, { critical })}
                   unit={unit.abbreviation}
                   disabled={!r.canEdit || !data.canEdit}
-                  placeholder={qtyText(data.product.criticalLevel) || t('Kart')}
+                  placeholder={qtyText(data.product.criticalLevel) || t('Kart|stok')}
                   slotProps={{ htmlInput: { 'aria-label': t('{branchName} kritik seviye', { branchName: r.branchName }) } }}
                   fullWidth
                 />
@@ -121,7 +121,7 @@ function BranchLevelsForm({ productId }: { productId: string }) {
                   onChange={(max) => set(r.branchId, { max })}
                   unit={unit.abbreviation}
                   disabled={!r.canEdit || !data.canEdit}
-                  placeholder={qtyText(data.product.maxLevel) || t('Kart')}
+                  placeholder={qtyText(data.product.maxLevel) || t('Kart|stok')}
                   slotProps={{ htmlInput: { 'aria-label': t('{branchName} azami seviye', { branchName: r.branchName }) } }}
                   fullWidth
                 />
