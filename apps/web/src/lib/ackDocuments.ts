@@ -1,32 +1,33 @@
 /** Belge ve sözleşme onayı (45. aşama): ekranların ortak yardımcıları. */
 import type { AckAudience, AckDocumentStatus, AckPersonState } from '../api/types';
 import type { Status } from '../components/ui';
+import { tx } from '../i18n';
 
 export const ACK_PANEL_PATH = '/panel/belge-onaylari';
 export const ACK_STAFF_PATH = '/m/belgelerim';
 
 /** Kişinin belgedeki durumu: yazı ve rozet biçimi. */
 export const ACK_STATE: Record<AckPersonState, { label: string; status: Status }> = {
-  CONFIRMED: { label: 'Onayladı', status: 'ahead' },
-  PENDING: { label: 'Bekliyor', status: 'ontrack' },
-  OVERDUE: { label: 'Süresi geçti', status: 'critical' },
-  REJECTED: { label: 'İtiraz etti', status: 'behind' },
-  INFO: { label: 'Onay istenmiyor', status: 'info' },
+  CONFIRMED: { label: tx('Onayladı'), status: 'ahead' },
+  PENDING: { label: tx('Bekliyor'), status: 'ontrack' },
+  OVERDUE: { label: tx('Süresi geçti'), status: 'critical' },
+  REJECTED: { label: tx('İtiraz etti'), status: 'behind' },
+  INFO: { label: tx('Onay istenmiyor'), status: 'info' },
 };
 
 /** Personelin kendi listesinde durum yazısı (kendisine hitap eder). */
 export const MY_ACK_STATE: Record<AckPersonState, string> = {
-  CONFIRMED: 'Onayladınız',
-  PENDING: 'Onayınız bekleniyor',
-  OVERDUE: 'Süresi geçti',
-  REJECTED: 'İtiraz ettiniz',
+  CONFIRMED: tx('Onayladınız'),
+  PENDING: tx('Onayınız bekleniyor'),
+  OVERDUE: tx('Süresi geçti'),
+  REJECTED: tx('İtiraz ettiniz'),
   INFO: 'Bilgilendirme',
 };
 
 export const ACK_DOC_STATUS: Record<AckDocumentStatus, { label: string; status: Status }> = {
-  DRAFT: { label: 'Taslak', status: 'ontrack' },
-  PUBLISHED: { label: 'Yayında', status: 'ahead' },
-  ARCHIVED: { label: 'Arşivde', status: 'locked' },
+  DRAFT: { label: tx('Taslak'), status: 'ontrack' },
+  PUBLISHED: { label: tx('Yayında'), status: 'ahead' },
+  ARCHIVED: { label: tx('Arşivde'), status: 'locked' },
 };
 
 export const emptyAudience = (): AckAudience => ({ all: false, businessIds: [], branchIds: [], roleIds: [], membershipIds: [] });

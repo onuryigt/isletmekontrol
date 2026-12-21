@@ -11,6 +11,7 @@
 import { type Cell, decodeText, guessDecimal, MAX_FILE_BYTES, parseCsv, readXlsx, SheetError, type Table } from './sheet';
 import { looksLikeMt940, mt940ToTable } from './mt940';
 import type { StatementRowInput } from './treasury';
+import { t as translate, tx } from '../i18n';
 
 export type StatementField =
   | 'date'
@@ -25,16 +26,16 @@ export type StatementField =
   | 'reference';
 
 export const STATEMENT_FIELDS: { key: StatementField; label: string; hint?: string }[] = [
-  { key: 'date', label: 'İşlem tarihi', hint: 'Zorunlu' },
-  { key: 'valueDate', label: 'Valör', hint: 'İşlem tarihi yoksa kullanılır' },
-  { key: 'description', label: 'Açıklama' },
-  { key: 'amount', label: 'Tutar (tek sütun)', hint: 'Eksi tutar çıkıştır' },
-  { key: 'debit', label: 'Borç (çıkış)', hint: 'Ayrı sütunlu ekstrede' },
-  { key: 'credit', label: 'Alacak (giriş)', hint: 'Ayrı sütunlu ekstrede' },
-  { key: 'balance', label: 'Bakiye' },
-  { key: 'counterpartyIban', label: 'Karşı IBAN', hint: 'Yoksa açıklamadaki IBAN aranır' },
-  { key: 'counterpartyName', label: 'Karşı taraf' },
-  { key: 'reference', label: 'Dekont / referans no' },
+  { key: 'date', label: tx('İşlem tarihi'), hint: tx('Zorunlu') },
+  { key: 'valueDate', label: tx('Valör'), hint: tx('İşlem tarihi yoksa kullanılır') },
+  { key: 'description', label: tx('Açıklama') },
+  { key: 'amount', label: tx('Tutar (tek sütun)'), hint: tx('Eksi tutar çıkıştır') },
+  { key: 'debit', label: tx('Borç (çıkış)'), hint: tx('Ayrı sütunlu ekstrede') },
+  { key: 'credit', label: tx('Alacak (giriş)'), hint: tx('Ayrı sütunlu ekstrede') },
+  { key: 'balance', label: tx('Bakiye') },
+  { key: 'counterpartyIban', label: tx('Karşı IBAN'), hint: tx('Yoksa açıklamadaki IBAN aranır') },
+  { key: 'counterpartyName', label: tx('Karşı taraf') },
+  { key: 'reference', label: tx('Dekont / referans no') },
 ];
 
 export type AmountMode = 'SINGLE' | 'SPLIT';
@@ -91,10 +92,10 @@ type FileLike = { name: string; size: number; arrayBuffer(): Promise<ArrayBuffer
 
 /** Ekstre dosyasını (CSV, TXT ya da XLSX) okur; dosya sunucuya gönderilmez. */
 export async function readStatementFile(file: FileLike): Promise<Table> {
-  if (file.size > MAX_FILE_BYTES) throw new SheetError('Dosya 15 MB’tan büyük. Ekstreyi daha kısa bir tarih aralığıyla indirin.');
+  if (file.size > MAX_FILE_BYTES) throw new SheetError(translate('Dosya 15 MB’tan büyük. Ekstreyi daha kısa bir tarih aralığıyla indirin.'));
   const bytes = new Uint8Array(await file.arrayBuffer());
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-  if (file.name.toLowerCase().endsWith('.xls') && !isZip) throw new SheetError('Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel’de .xlsx ya da CSV olarak kaydedip yükleyin.');
+  if (file.name.toLowerCase().endsWith('.xls') && !isZip) throw new SheetError(translate('Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel’de .xlsx ya da CSV olarak kaydedip yükleyin.'));
   if (!isZip) {
     // s-finans: MT940 (SWIFT) metin ekstresi; .sta, .940, .mt940 ya da .txt uzantılı olabilir.
     const text = decodeText(bytes);
@@ -102,7 +103,7 @@ export async function readStatementFile(file: FileLike): Promise<Table> {
       try {
         return squareTable(mt940ToTable(text));
       } catch (e) {
-        throw new SheetError(e instanceof Error ? e.message : 'MT940 dosyası okunamadı.');
+        throw new SheetError(e instanceof Error ? e.message : translate('MT940 dosyası okunamadı.'));
       }
     }
     return squareTable(parseCsv(text));
@@ -326,10 +327,10 @@ const NON_TX = /^(toplam|genel toplam|ara toplam|devir|devreden|onceki bakiye|ac
 
 /** Eşlemenin eksiği: içe aktarmadan önce gösterilir. */
 export function mappingProblem(m: StatementMapping): string | null {
-  if (m.columns.date === undefined) return 'Tarih sütununu seçin.';
-  if (m.amountMode === 'SINGLE' && m.columns.amount === undefined) return 'Tutar sütununu seçin ya da ayrı Borç / Alacak düzenine geçin.';
-  if (m.amountMode === 'SPLIT' && m.columns.debit === undefined && m.columns.credit === undefined) return 'Borç ya da alacak sütunlarından en az birini seçin.';
-  if (m.columns.description === undefined && m.columns.counterpartyName === undefined && m.columns.reference === undefined) return 'Açıklama sütununu seçin.';
+  if (m.columns.date === undefined) return translate('Tarih sütununu seçin.');
+  if (m.amountMode === 'SINGLE' && m.columns.amount === undefined) return translate('Tutar sütununu seçin ya da ayrı Borç / Alacak düzenine geçin.');
+  if (m.amountMode === 'SPLIT' && m.columns.debit === undefined && m.columns.credit === undefined) return translate('Borç ya da alacak sütunlarından en az birini seçin.');
+  if (m.columns.description === undefined && m.columns.counterpartyName === undefined && m.columns.reference === undefined) return translate('Açıklama sütununu seçin.');
   return null;
 }
 
@@ -357,7 +358,7 @@ export function buildStatementRows(table: Table, headerIndex: number, m: Stateme
     }
     const date = parseDay(dateCell, m.dateOrder);
     if (!date) {
-      out.errors.push({ line, message: dateCell === null ? 'Tarih boş.' : `Tarih okunamadı: “${textCell(dateCell)}”.` });
+      out.errors.push({ line, message: dateCell === null ? translate('Tarih boş.') : translate('Tarih okunamadı: “{textCell}”.', { textCell: textCell(dateCell) }) });
       continue;
     }
     let amount: number | null;
@@ -365,7 +366,7 @@ export function buildStatementRows(table: Table, headerIndex: number, m: Stateme
       const raw = col(r, 'amount');
       amount = parseMoney(raw, m.decimal);
       if (amount === null) {
-        out.errors.push({ line, message: raw === null ? 'Tutar boş.' : `Tutar okunamadı: “${textCell(raw)}”.` });
+        out.errors.push({ line, message: raw === null ? translate('Tutar boş.') : translate('Tutar okunamadı: “{textCell}”.', { textCell: textCell(raw) }) });
         continue;
       }
     } else {
@@ -374,13 +375,13 @@ export function buildStatementRows(table: Table, headerIndex: number, m: Stateme
       const debit = parseMoney(dRaw, m.decimal);
       const credit = parseMoney(cRaw, m.decimal);
       if ((dRaw !== null && debit === null) || (cRaw !== null && credit === null)) {
-        out.errors.push({ line, message: `Borç / alacak okunamadı: “${textCell(debit === null ? dRaw : cRaw)}”.` });
+        out.errors.push({ line, message: translate('Borç / alacak okunamadı: “{textCell}”.', { textCell: textCell(debit === null ? dRaw : cRaw) }) });
         continue;
       }
       amount = Math.abs(credit ?? 0) - Math.abs(debit ?? 0);
     }
     if (amount === 0) {
-      out.errors.push({ line, message: 'Tutar sıfır.' });
+      out.errors.push({ line, message: translate('Tutar sıfır.') });
       continue;
     }
     const balanceRaw = col(r, 'balance');
@@ -390,7 +391,7 @@ export function buildStatementRows(table: Table, headerIndex: number, m: Stateme
     const iban = cleanIban(col(r, 'counterpartyIban')) ?? ibanInText(description);
     out.rows.push({
       date,
-      description: (description || name || reference || 'Açıklamasız işlem').slice(0, 500),
+      description: (description || name || reference || translate('Açıklamasız işlem')).slice(0, 500),
       amount,
       balance,
       counterpartyIban: iban,
@@ -402,7 +403,7 @@ export function buildStatementRows(table: Table, headerIndex: number, m: Stateme
     else out.outflow += -amount;
   }
   if (out.rows.length > MAX_STATEMENT_ROWS) {
-    out.errors.unshift({ line: out.lines[MAX_STATEMENT_ROWS], message: `Bir dosyada en çok ${MAX_STATEMENT_ROWS} satır aktarılabilir; dosyayı tarih aralığına bölün.` });
+    out.errors.unshift({ line: out.lines[MAX_STATEMENT_ROWS], message: translate('Bir dosyada en çok {MAX_STATEMENT_ROWS} satır aktarılabilir; dosyayı tarih aralığına bölün.', { MAX_STATEMENT_ROWS }) });
   }
   return out;
 }

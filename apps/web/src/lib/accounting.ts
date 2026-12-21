@@ -5,6 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { t as translate, tx } from '../i18n';
 
 export const ACCOUNTING_INVALIDATE = ['accounting-periods', 'accounting-period', 'accounting-preview', 'accounting-maps', 'accounting-journal', 'fixed-assets', 'fixed-asset', 'fixed-asset-lines'];
 export const ACCOUNTING_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
@@ -114,21 +115,21 @@ export const usePeriod = (id: string | null) => useAcc<PeriodDetail>('accounting
 /** Kapanış tablosunun satırları (ekranda ve testte aynı sıra). */
 export function costRows(f: CostFigures): { label: string; value: number; strong?: boolean; sign: '' | '+' | '−' | '±' | '=' }[] {
   return [
-    { label: 'Dönem başı stok değeri', value: f.opening, sign: '' },
-    { label: 'Alışlar (stok girişi)', value: f.purchases, sign: '+' },
-    { label: 'Satılan malın maliyeti', value: f.cogs, sign: '−' },
-    { label: 'Zayi ve fire', value: f.waste, sign: '−' },
-    { label: 'Sayım farkı', value: f.countDiff, sign: '±' },
-    { label: 'Elle düzeltme ve açılış', value: f.adjustment, sign: '±' },
-    { label: 'Diğer (transfer ve değerleme farkı)', value: f.other, sign: '±' },
-    { label: 'Dönem sonu stok değeri', value: f.closing, sign: '=', strong: true },
+    { label: translate('Dönem başı stok değeri'), value: f.opening, sign: '' },
+    { label: translate('Alışlar (stok girişi)'), value: f.purchases, sign: '+' },
+    { label: translate('Satılan malın maliyeti'), value: f.cogs, sign: '−' },
+    { label: translate('Zayi ve fire'), value: f.waste, sign: '−' },
+    { label: translate('Sayım farkı'), value: f.countDiff, sign: '±' },
+    { label: translate('Elle düzeltme ve açılış'), value: f.adjustment, sign: '±' },
+    { label: translate('Diğer (transfer ve değerleme farkı)'), value: f.other, sign: '±' },
+    { label: translate('Dönem sonu stok değeri'), value: f.closing, sign: '=', strong: true },
   ];
 }
 
 export const MONTH_STATUS: Record<MonthStatus, { label: string; color: 'success' | 'warning' | 'default' }> = {
-  CLOSED: { label: 'Kapalı', color: 'success' },
-  OPEN: { label: 'Açık', color: 'warning' },
-  RUNNING: { label: 'Sürüyor', color: 'default' },
+  CLOSED: { label: tx('Kapalı'), color: 'success' },
+  OPEN: { label: tx('Açık'), color: 'warning' },
+  RUNNING: { label: tx('Sürüyor'), color: 'default' },
 };
 
 // --- Eşleme ---
