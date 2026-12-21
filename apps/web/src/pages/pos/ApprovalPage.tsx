@@ -6,7 +6,7 @@ import { DateRangeField } from '../../components/table/DateRangeField';
 import { isDay, parseDay, presetRange, type DayRange } from '../../lib/dateRange';
 import { errorText } from '../../components/common';
 import { useSession } from '../../lib/session';
-import { actions, approvalQuery, metrics, pushHandler, recentMonths, type RequestList, states, waitingForVoid } from './approvals';
+import { actions, approvalQuery, metrics, pushHandler, recentMonths, type RequestList, sortRequests, states, waitingForVoid } from './approvals';
 import { ApprovalCard } from './ApprovalCard';
 import { ApprovalNotices } from './ApprovalNotices';
 import { ApprovalSettings } from './ApprovalSettings';
@@ -95,8 +95,9 @@ export function ApprovalPage() {
       (!get('islem') || r.action === get('islem')) && (!get('kisi') || r.requesterName?.toLocaleLowerCase('tr').includes(get('kisi').toLocaleLowerCase('tr'))) &&
       date >= range.from && date <= range.to;
   });
-  const ascending = get('sira') === 'artan';
-  filtered.sort((a, b) => (Date.parse(a.createdAt!) - Date.parse(b.createdAt!)) * (ascending ? 1 : -1));
+  // u-pano: bekleyenler sekmesinde varsayılan sıra en uzun bekleyenden başlar (süresi dolanlar sona).
+  const ascending = get('sira') ? get('sira') === 'artan' : !history;
+  sortRequests(filtered, ascending, Date.now());
   return <Stack spacing={2}
     onTouchStart={e => {
       const scroll = e.currentTarget.closest('main');
@@ -159,7 +160,7 @@ export function ApprovalPage() {
           }}
           renderInput={props => <TextField {...props} label="Talep eden" />} />
         <TextField select label="Tarih sırası" value={ascending ? 'artan' : 'azalan'} onChange={e => change('sira', e.target.value)}>
-          <MenuItem value="azalan">Önce en yeni</MenuItem><MenuItem value="artan">Önce en eski</MenuItem>
+          <MenuItem value="azalan">Önce en yeni</MenuItem><MenuItem value="artan">{history ? 'Önce en eski' : 'Önce en uzun bekleyen'}</MenuItem>
         </TextField>
       </Box>
       <Stack direction="row" gap={1} flexWrap="wrap">

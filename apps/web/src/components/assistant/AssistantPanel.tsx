@@ -86,6 +86,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
+import { AnswerText, GroundingNote } from './AnswerSources';
 
 type View = 'chat' | 'history';
 
@@ -142,8 +143,9 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
           </Typography>
         )}
         <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-          {m.content}
+          {mine ? m.content : <AnswerText content={m.content} sources={m.sources} />}
         </Typography>
+        {!mine && <GroundingNote grounding={m.grounding} asOf={m.asOf} intent={m.intent} />}
         {chart && (
           <ToggleButtonGroup size="small" exclusive value={asChart ? 'chart' : 'table'} onChange={(_e, v) => v && setAsChart(v === 'chart')} sx={{ mt: 1 }} aria-label={translate('Yanıt görünümü')}>
             <ToggleButton value="table">{translate('Tablo')}</ToggleButton>
@@ -188,8 +190,8 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
           {m.sources
             .filter((s) => s.path)
             .map((s) => (
-              <Button key={s.path + s.label} size="small" component={RouterLink} to={s.path} sx={{ px: 0.5, minWidth: 0 }}>
-                {s.label}
+              <Button key={s.path + s.label} size="small" component={RouterLink} to={s.path} sx={{ px: 0.5, minWidth: 0, fontWeight: s.cited ? 700 : undefined }}>
+                {s.ref ? `${s.ref} · ${s.label}` : s.label}
               </Button>
             ))}
           <Typography variant="caption" color="text.secondary">

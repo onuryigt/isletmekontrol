@@ -26,6 +26,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { AI_INVALIDATE, COST_LABEL, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
 import { fmtDateTime } from '../../../lib/format';
+import { OwnKeyCapForm } from './OwnKeyCap';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 
@@ -201,6 +202,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
             {p.checkedAt ? ` · son sınama ${fmtDateTime(p.checkedAt)}` : ''}
           </Typography>
         )}
+        {p.configured && <OwnKeyCapForm key={`${p.provider}-${p.cap?.monthlyCapUsd ?? 'yok'}`} provider={p.provider} label={p.label} cap={p.cap} />}
 
         <Stack direction="row" gap={1} flexWrap="wrap">
           <Button variant="contained" size="small" disabled={!canSave || busy} onClick={onSave}>

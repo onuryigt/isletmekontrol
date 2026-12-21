@@ -135,7 +135,7 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       expect(res.body.leaves.onLeaveToday).toBe(1);
       expect(res.body.leaves.approved[0]).toMatchObject({ personName: 'Selin Kasa', typeLabel: 'Yıllık izin', startDate: today });
       expect(res.body.leaves.pendingCount).toBe(1);
-      expect(res.body.birthdays.items).toEqual([{ membershipId: staff.membershipId, personName: 'Selin Kasa', date: today, monthDay: today.slice(5), inDays: 0 }]);
+      expect(res.body.birthdays.items).toEqual([{ membershipId: staff.membershipId, personName: 'Selin Kasa', date: today, monthDay: today.slice(5), inDays: 0, canCelebrate: true, celebrated: false }]);
       expect(JSON.stringify(res.body)).not.toContain('1990');
 
       const own = await api(staff).get('/overview/people').expect(200);
@@ -143,6 +143,37 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       const other = await api(B, B).get('/overview/people').expect(200);
       expect(other.body.leaves.approvedCount).toBe(0);
       expect(other.body.birthdays.items).toEqual([]);
+    });
+
+    it('u-pano: bekleyen talepte karar yetkisi kartta; karar izin ucunda', async () => {
+      const res = await api(A).get('/overview/people').expect(200);
+      const pending = res.body.leaves.pending[0];
+      expect(pending).toMatchObject({ personName: 'Selin Kasa', canDecide: true });
+      await api(staff).post(`/leaves/${pending.id}/decide`).send({ decision: 'APPROVED' }).expect(403);
+      await api(A).post(`/leaves/${pending.id}/decide`).send({ decision: 'REJECTED', note: 'Kadro dar' }).expect(201);
+      const after = await api(A).get('/overview/people').expect(200);
+      expect(after.body.leaves.pendingCount).toBe(0);
+    });
+
+    it('u-pano: doğum günü kutlaması; günde bir kez, yalnız bugün, yetkiyle', async () => {
+      const before = await api(A).get('/overview/people').expect(200);
+      expect(before.body.birthdays.items[0]).toMatchObject({ membershipId: staff.membershipId, canCelebrate: true, celebrated: false });
+      const url = `/overview/birthdays/${staff.membershipId}/celebrate`;
+      await api(staff).post(url).send({}).expect(403);
+      await api(B, B).post(url).send({}).expect(404);
+      await api(A).post(url).send({ message: 'x'.repeat(201) }).expect(400);
+      const sent = await api(A).post(url).send({ message: 'İyi ki doğdun' }).expect(200);
+      expect(sent.body).toEqual({ delivered: true });
+      await api(A).post(url).send({}).expect(409);
+      const inbox = await api(staff).get('/notifications').expect(200);
+      const items = (inbox.body.items ?? inbox.body) as { kind: string; title: string; body: string }[];
+      expect(items.find((x) => x.kind === 'ANNOUNCEMENT_BIRTHDAY')).toMatchObject({ title: 'Doğum gününüz kutlu olsun!' });
+      expect(items.find((x) => x.kind === 'ANNOUNCEMENT_BIRTHDAY')!.body).toContain('İyi ki doğdun');
+      const after = await api(A).get('/overview/people').expect(200);
+      expect(after.body.birthdays.items[0]).toMatchObject({ celebrated: true });
+      // Doğum günü bugün olmayan kişiye gönderilmez.
+      await api(A).put(`/personnel/people/${staff.membershipId}/profile`).send({ birthDate: `1990-${istDay(-3).slice(5)}` }).expect(200);
+      await api(A).post(url).send({}).expect(400);
     });
   });
 
