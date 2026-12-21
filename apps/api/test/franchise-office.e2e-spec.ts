@@ -117,6 +117,18 @@ describe('merkez ofis muhasebesi ve franchise günlük raporu', () => {
     await api({ token: mgrToken }).put(`/franchise-office/branches/${kadikoyId}/statement/answer`).send({ from: '2027-01-01', to: '2027-01-31', status: 'DISPUTED' }).expect(400);
     const ack = await api({ token: mgrToken }).put(`/franchise-office/branches/${kadikoyId}/statement/answer`).send({ from: '2027-01-01', to: '2027-01-31', status: 'DISPUTED', note: 'Reklam payı fazla' }).expect(200);
     expect(ack.body.closingBalance).toBe(61_000);
+    const mine = await api({ token: mgrToken }).get(`/franchise-office/branches/${kadikoyId}/statement`).query({ from: '2027-01-01', to: '2027-01-31' }).expect(200);
+    expect(mine.body.canAnswer).toBe(true);
+  });
+
+  it('merkez kullanıcısı şube adına ekstreye yanıt veremez', async () => {
+    const s = await api(A).get(`/franchise-office/branches/${kadikoyId}/statement`).query({ from: '2027-01-01', to: '2027-01-31' }).expect(200);
+    expect(s.body.canAnswer).toBe(false);
+    const res = await api(A).put(`/franchise-office/branches/${kadikoyId}/statement/answer`).send({ from: '2027-01-01', to: '2027-01-31', status: 'CONFIRMED' }).expect(403);
+    expect(res.body.message).toContain('şubenin kendi yetkilisi');
+    // Şubenin itirazı yerinde durur.
+    const after = await api(A).get(`/franchise-office/branches/${kadikoyId}/statement`).query({ from: '2027-01-01', to: '2027-01-31' }).expect(200);
+    expect(after.body.ack).toMatchObject({ status: 'DISPUTED', userName: 'Müdür Kadıköy' });
   });
 
   it('tarihli ücret çizelgesi: ay ortası oran değişimi, şube oranına düşme, asgari tutar, sabit kalem; kesme cariye yazar, iptal geri alır', async () => {
@@ -154,20 +166,62 @@ describe('merkez ofis muhasebesi ve franchise günlük raporu', () => {
     ]);
     expect(b.lines[2].note).toContain('Asgari tutar');
 
+    // Merkez şubesi seçilmeden fatura kesilmez.
+    expect((await api(A).post(`/franchise-office/bills/${k.id}/issue`).expect(400)).body.message).toContain('merkez şubesini');
+    await api({ token: mgrToken }).put('/franchise-office/settings').send({ hqBranchId: A.branchId, vatRate: 20 }).expect(403);
+    await api(A).put('/franchise-office/settings').send({ hqBranchId: kadikoyId, vatRate: 20 }).expect(409);
+    await api(A).put('/franchise-office/settings').send({ hqBranchId: A.branchId, vatRate: 20 }).expect(200);
+    expect((await api(A).get('/franchise-office/settings').expect(200)).body).toMatchObject({ hqBranchId: A.branchId, hqBranchName: 'Merkez', vatRate: 20, canManage: true });
+    // Merkez şubesine ücret kalemi yazılmaz; carisi tutulmaz.
+    await api(A).post('/franchise-office/fees').send({ branchId: A.branchId, kind: 'OTHER', name: 'x', basis: 'FIXED', amount: 1, validFrom: '2027-01-01' }).expect(400);
+    expect((await api(A).get('/franchise-office/balances').expect(200)).body.rows.map((r: any) => r.branchName)).not.toContain('Merkez');
+
     const issued = await api(A).post(`/franchise-office/bills/${k.id}/issue`).expect(200);
-    expect(issued.body.number).toBe('MRK-202701-0001');
+    expect(issued.body).toMatchObject({ number: 'MRK-202701-0001', total: 27_100, vatTotal: 5_420, grandTotal: 32_520 });
     await api(A).post(`/franchise-office/bills/${k.id}/issue`).expect(409);
+    // Fatura defteri: merkezde satış, şubede alış; ikisi de ücret faturasına bağlı ve onaylı.
+    const inv = await db.query(`SELECT kind, status, branch_id, counter_branch_id, party_type, document_no, grand_total, vat_total FROM ledger_invoices WHERE franchise_fee_bill_id = $1 ORDER BY kind::text`, [k.id]);
+    expect(inv.rows).toEqual([
+      { kind: 'PURCHASE', status: 'APPROVED', branch_id: kadikoyId, counter_branch_id: A.branchId, party_type: 'BRANCH', document_no: 'MRK-202701-0001', grand_total: 32_520, vat_total: 5_420 },
+      { kind: 'SALES', status: 'APPROVED', branch_id: A.branchId, counter_branch_id: kadikoyId, party_type: 'BRANCH', document_no: 'MRK-202701-0001', grand_total: 32_520, vat_total: 5_420 },
+    ]);
+    // Belgeler fatura ekranından iptal edilemez: tek kaynak ücret faturası.
+    const purchaseId = (await db.query(`SELECT id FROM ledger_invoices WHERE franchise_fee_bill_id = $1 AND kind = 'PURCHASE'`, [k.id])).rows[0].id;
+    expect((await api(A).post(`/finance/invoices/${purchaseId}/cancel`).send({ reason: 'deneme' }).expect(409)).body.message).toContain('ücret faturasından');
+
+    // Yevmiye: ücret faturası iki belgeyle, cari hareketler iki tarafta şube kırılımlı.
+    const j = (await api(A).get('/accounting/journal').query({ businessId: A.businessId, from: '2027-01-01', to: '2027-01-31' }).expect(200)).body;
+    const fee = j.entries.filter((e: any) => e.documentNo === 'MRK-202701-0001');
+    const acc = (e: any, code: string) => e.lines.filter((l: any) => l.account.code === code).reduce((a: number, l: any) => a + l.debit - l.credit, 0);
+    const sale = fee.find((e: any) => e.source === 'SALES');
+    const buy = fee.find((e: any) => e.source === 'PURCHASE');
+    expect([sale.branchName, sale.partyName, acc(sale, '136')]).toEqual(['Merkez', 'Kadıköy', 32_520]);
+    expect([buy.branchName, buy.partyName, acc(buy, '336')]).toEqual(['Kadıköy', 'Merkez', -32_520]);
+    const fr = j.entries.filter((e: any) => e.source === 'FRANCHISE');
+    // Şube tarafı: Kadıköy borç, ödeme, ortak gider; Beşiktaş ortak gider. Merkez tarafı aynası (iptal edilen mahsup yok).
+    expect(fr.filter((e: any) => e.branchName !== 'Merkez').map((e: any) => e.branchName).sort()).toEqual(['Beşiktaş', 'Kadıköy', 'Kadıköy', 'Kadıköy']);
+    expect(fr.filter((e: any) => e.branchName === 'Merkez').map((e: any) => e.partyName).sort()).toEqual(['Beşiktaş', 'Kadıköy', 'Kadıköy', 'Kadıköy']);
+    const kadikoyBranchSide = fr.filter((e: any) => e.branchName === 'Kadıköy').reduce((a: number, e: any) => a + acc(e, '336'), 0);
+    expect(kadikoyBranchSide).toBe(-(50_000 - 20_000 + 31_000));
+    const hqSide = fr.filter((e: any) => e.branchName === 'Merkez').reduce((a: number, e: any) => a + acc(e, '136'), 0);
+    expect(hqSide).toBe(50_000 - 20_000 + 31_000 + 30_000);
+    expect(j.totals.debit).toBe(j.totals.credit);
     // Yeniden hesap kesilmiş faturayı değiştirmez.
     const again = await api(A).post('/franchise-office/bills/generate').send({ month: M }).expect(200);
     expect(again.body).toMatchObject({ created: 0, refreshed: 1, skippedIssued: 1 });
     const st = await api(A).get(`/franchise-office/branches/${kadikoyId}/statement`).query({ from: '2027-01-01', to: '2027-01-31' }).expect(200);
     const feeLine = st.body.lines.find((l: any) => l.kind === 'FEE_BILL');
-    expect(feeLine).toMatchObject({ debit: 27_100, reference: 'MRK-202701-0001' });
-    expect(st.body.closing).toBe(61_000 + 27_100);
+    expect(feeLine).toMatchObject({ debit: 32_520, reference: 'MRK-202701-0001' });
+    expect(st.body.closing).toBe(61_000 + 32_520);
     await api(A).post(`/franchise-office/entries/${feeLine.id}/void`).send({ reason: 'olmaz' }).expect(400);
     await api(A).post(`/franchise-office/bills/${k.id}/void`).send({ reason: 'Oran yanlış' }).expect(200);
     const st2 = await api(A).get(`/franchise-office/branches/${kadikoyId}/statement`).query({ from: '2027-01-01', to: '2027-01-31' }).expect(200);
     expect(st2.body.closing).toBe(61_000);
+    const cancelled = await db.query(`SELECT status, decision_reason FROM ledger_invoices WHERE franchise_fee_bill_id = $1`, [k.id]);
+    expect(cancelled.rows.map((r: any) => r.status)).toEqual(['CANCELLED', 'CANCELLED']);
+    expect(cancelled.rows[0].decision_reason).toContain('Oran yanlış');
+    const j2 = (await api(A).get('/accounting/journal').query({ businessId: A.businessId, from: '2027-01-01', to: '2027-01-31' }).expect(200)).body;
+    expect(j2.entries.filter((e: any) => e.documentNo === 'MRK-202701-0001')).toEqual([]);
     // İptalden sonra aynı dönem için yeni taslak açılabilir.
     expect((await api(A).post('/franchise-office/bills/generate').send({ month: M, branchIds: [kadikoyId] }).expect(200)).body.created).toBe(1);
   });
@@ -193,6 +247,16 @@ describe('merkez ofis muhasebesi ve franchise günlük raporu', () => {
     expect([res.status, res.body.message]).toEqual([200, undefined]);
     expect(res.body.html).toContain('Franchise günlük raporu');
     expect(res.body.text).toContain('Kadıköy');
+  });
+
+  it('finans modülü kapalıyken merkez ofis kapalı, franchise günlük raporu açık', async () => {
+    await api(A).put('/modules/FINANCE').send({ enabled: false }).expect(200);
+    try {
+      expect((await api(A).get('/franchise-office/balances').expect(403)).body.message).toContain('modül');
+      await api(A).get('/franchise-daily').query({ day: '2027-01-12' }).expect(200);
+    } finally {
+      await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    }
   });
 
   it('hesap yalıtımı: başka hesap şubenin carisini ve faturasını göremez', async () => {
