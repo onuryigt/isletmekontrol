@@ -517,6 +517,12 @@ function DataTable(props: { columns: ReportCol[]; rows: ReportRow[]; totals?: Re
                         <ReportCell row={row} col={col} previous={props.columns[i - 1]}/>
                       </Link>
                     ) : <ReportCell row={row} col={col} previous={props.columns[i - 1]}/>}
+                    {col.key === 'coverage' && typeof row._recipe === 'string' && (
+                      <Link component={RouterLink} to={row._recipe} underline="hover" className="no-print" sx={{ display: 'block', fontSize: 12 }}
+                        onClick={(e: { stopPropagation(): void }) => e.stopPropagation()}>
+                        Reçeteye git
+                      </Link>
+                    )}
                     {row[`pair_${col.key}`] !== undefined && <Typography display="block" variant="caption">{cellText(col.kind === 'money' ? 'number' : 'money',row[`pair_${col.key}`])}</Typography>}
                     {row[`share_${col.key}`] !== undefined && <Typography display="block" variant="caption">{cellText('percent',row[`share_${col.key}`])}</Typography>}
                   </TableCell>

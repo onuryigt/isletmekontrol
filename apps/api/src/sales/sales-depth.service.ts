@@ -1154,6 +1154,49 @@ export class SalesDepthService {
     }
   }
 
+  /**
+   * Önceki haftanın aynı günüyle kıyas (s-rapor): saat kırılımında dönemin
+   * her saati ile 7 gün önceki aynı aralığın aynı saati; gün kırılımında her
+   * gün ile bir hafta önceki aynı gün. Ölçü net ciro (ürün süzgeci varsa
+   * kalem cirosu).
+   */
+  private async weekAgo(ctx: Ctx, range: DayRange, bucket: 'hour' | 'day', itemLevel: boolean): Promise<Section> {
+    const prev: DayRange = { fromDay: addDays(range.fromDay, -7), toDay: addDays(range.toDay, -7) };
+    const join = itemLevel ? sql`JOIN sale_items i ON i.account_id=s.account_id AND i.sale_id=s.id` : Prisma.empty;
+    const value = itemLevel ? sql`SUM(${signed(ITEM_REVENUE)})` : sql`SUM(${SIGNED})`;
+    const filters = itemLevel ? this.itemFilters(ctx.q) : this.saleFilters(ctx.q);
+    const bk = this.bucket(bucket);
+    const run = (r: DayRange) =>
+      ctx.tx.$queryRaw<{ k: string; v: number }[]>(sql`SELECT ${bk.key} AS k, COALESCE(${value}, 0)::float8 AS v ${FROM} ${join} WHERE ${and([this.ids(ctx.scope), this.days(r), DONE, ...filters])} GROUP BY 1`);
+    const [cur, old] = await Promise.all([run(range), run(prev)]);
+    const at = (rows: { k: string; v: number }[], k: string) => num(rows.find((x) => x.k === k)?.v);
+    const change = (a: number, b: number) => (b ? Math.round(((a - b) / Math.abs(b)) * 1000) / 10 : null);
+    if (bucket === 'hour') {
+      const startHour = await this.dayStartHour(ctx);
+      const all = bk.fill!(range);
+      const keys = all.map((_, i) => all[(i + startHour) % all.length]);
+      const rows = keys
+        .map((k) => ({ label: bk.label(k), current: Math.round(at(cur, k)), previous: Math.round(at(old, k)) }))
+        .filter((r) => r.current || r.previous)
+        .map((r) => ({ ...r, diff: r.current - r.previous, change: change(r.current, r.previous) }));
+      return {
+        title: `Önceki haftanın aynı günüyle kıyas (${prev.fromDay === prev.toDay ? prev.fromDay : `${prev.fromDay} – ${prev.toDay}`})`,
+        columns: [c('label', 'Saat'), c('current', 'Bu dönem', 'money'), c('previous', 'Bir hafta önce', 'money'), c('diff', 'Fark', 'money'), c('change', 'Değişim', 'percent')],
+        rows,
+      };
+    }
+    const rows = bk.fill!(range).map((k) => {
+      const current = Math.round(at(cur, k));
+      const previous = Math.round(at(old, addDays(k, -7)));
+      return { label: k, previousDay: addDays(k, -7), current, previous, diff: current - previous, change: change(current, previous) };
+    });
+    return {
+      title: 'Önceki haftanın aynı günüyle kıyas',
+      columns: [c('label', 'Gün'), c('previousDay', 'Bir hafta önceki gün'), c('current', 'Ciro', 'money'), c('previous', 'Bir hafta önce', 'money'), c('diff', 'Fark', 'money'), c('change', 'Değişim', 'percent')],
+      rows,
+    };
+  }
+
   private async matrix(ctx: Ctx): Promise<ReportResult> {
     const bucket = ctx.q.bucket ?? 'day';
     const dim = ctx.q.dim ?? 'total';
@@ -1254,6 +1297,8 @@ export class SalesDepthService {
       sections.push({ title: 'Saatlik ürün satışları', columns: [c('hour','Saat'), c('units','Adet','number'), c('revenue','Ciro','money'), c('share','Pay','percent'),
         c('avgUnits','Günlük ortalama adet','number'), c('avgRevenue','Günlük ortalama ciro','money')], rows: byHour });
     }
+    // s-rapor: önceki haftanın aynı günüyle kıyas (saat ve gün kırılımında, ödeme dışı).
+    if ((bucket === 'hour' || bucket === 'day') && dim !== 'payment' && !weekly) sections.push(await this.weekAgo(ctx, range, bucket, itemLevel));
     if (bucket === 'hour') {
       const grand = num(totals.total);
       for (const k of keys) totals[`share_b_${k}`] = pct(num(totals[`b_${k}`]), grand);
@@ -1933,9 +1978,9 @@ export class SalesDepthService {
         COUNT(*)::int AS lines, array_agg(DISTINCT s.id::text) AS sales
       ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1, 2, 3`);
     const costs = await this.unitCosts(ctx, parts);
-    const groups = new Map<string, { label: unknown; quantity: number; value: number; cost: number; lines: number; known: number; sales: Set<string> }>();
+    const groups = new Map<string, { label: unknown; quantity: number; value: number; cost: number; lines: number; known: number; sales: Set<string>; unknownKeys: Set<string> }>();
     for (const p of parts) {
-      const g = groups.get(String(p.label)) ?? groups.set(String(p.label), { label: p.label, quantity: 0, value: 0, cost: 0, lines: 0, known: 0, sales: new Set() }).get(String(p.label))!;
+      const g = groups.get(String(p.label)) ?? groups.set(String(p.label), { label: p.label, quantity: 0, value: 0, cost: 0, lines: 0, known: 0, sales: new Set(), unknownKeys: new Set() }).get(String(p.label))!;
       g.quantity += num(p.quantity);
       g.value += num(p.value);
       g.lines += num(p.lines);
@@ -1944,7 +1989,7 @@ export class SalesDepthService {
       if (unit !== undefined && unit !== null) {
         g.cost += Math.round(unit * num(p.quantity));
         g.known += num(p.lines);
-      }
+      } else if (p.product_key) g.unknownKeys.add(String(p.product_key));
     }
     const sorted = [...groups.values()].sort((a, b) => (by === 'day' ? String(b.label).localeCompare(String(a.label)) : b.value - a.value)).slice(0, MAX_ROWS);
     const total = sorted.reduce((a, r) => a + r.value, 0);
@@ -1952,6 +1997,8 @@ export class SalesDepthService {
     const rows = sorted.map((r) => ({
       label: r.label, quantity: qty(r.quantity), value: r.value, cost: stockOn && r.known ? r.cost : null, coverage: stockOn ? `${r.known}/${r.lines}` : null,
       receipts: r.sales.size, share: pct(r.value, total),
+      // s-rapor: maliyeti bilinmeyen ürün satırı reçete sayfasına bağlanır (ürün adıyla aranır).
+      ...(stockOn && by === 'product' && r.known < r.lines ? { _recipe: `/panel/stok/receteler?ara=${encodeURIComponent(String(r.label))}` } : {}),
     }));
     const lines = sorted.reduce((a, r) => a + r.lines, 0);
     const known = sorted.reduce((a, r) => a + r.known, 0);
