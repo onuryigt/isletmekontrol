@@ -5149,6 +5149,8 @@ enum AnnouncementAudience {
   ON_SHIFT
 }
 
+  /// Gönderim anında mesaiye giriş yapmış (çıkış yapmamış) olanlar
+  CLOCKED_IN
 enum AnnouncementStatus {
   /// Hazırlanıyor ya da zamanlaması kaldırıldı; personel görmez.
   DRAFT
