@@ -377,7 +377,7 @@ export const MEASURES: Opt[] = [
 export const STATES: Opt[] = [
   { value: 'done', label: tx('Tamamlanan') },
   { value: 'all', label: tx('Hepsi') },
-  { value: 'cancelled', label: tx('İptal') },
+  { value: 'cancelled', label: tx('İptal|durum') },
   { value: 'open', label: tx('Açık adisyon') },
 ];
 

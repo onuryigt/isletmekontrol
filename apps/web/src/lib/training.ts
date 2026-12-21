@@ -20,7 +20,7 @@ export type LessonKind = 'TEXT' | 'LINK' | 'FILE';
 export type TrainingState = 'NOT_STARTED' | 'IN_PROGRESS' | 'QUIZ' | 'FAILED' | 'COMPLETED' | 'EXPIRED';
 
 export const COURSE_STATUS_LABEL: Record<CourseStatus, string> = { DRAFT: tx('Taslak'), PUBLISHED: tx('Yayında'), ARCHIVED: tx('Arşivde') };
-export const LESSON_KIND_LABEL: Record<LessonKind, string> = { TEXT: tx('Metin'), LINK: tx('Bağlantı'), FILE: tx('Dosya') };
+export const LESSON_KIND_LABEL: Record<LessonKind, string> = { TEXT: tx('Metin'), LINK: tx('Bağlantı|ders'), FILE: tx('Dosya') };
 
 export interface TrainingAudience {
   all: boolean;

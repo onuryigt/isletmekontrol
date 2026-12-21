@@ -150,3 +150,20 @@ Yazım: ru `{n}` + çekimli ad kalıbı 40 anahtarda sayıdan bağımsız biçim
 - `node scripts/i18n-parca.mjs durum finans|stok|lib`: hepsi 0.
 - Web `npx tsc --noEmit -p tsconfig.json`: 0 hata (birleştirmeden sonra).
 - `npx vitest run src/i18n src/lib src/pages/staff src/pages/panel/finance src/pages/panel/stock src/pages/panel/purchasing src/pages/panel/production` + değişen lib dosyalarını içe aktaran diğer 16 test dosyası: 69 dosya, 535 test geçti (birleştirmeden sonra). Test dosyası değiştirilmedi.
+
+## İkinci tur (b-panel `b4cc34fe` birleştikten sonra)
+
+Çizim yerleri artık `t()`/`translate()` ile sarılı olan lib sabitlerine bağlam verildi (çizim yerleri tek tek doğrulandı; Türkçede ham `Metin|bağlam` görünmez):
+
+| sabit | anahtar | çizim yeri | en / de / fr / es / ru / ar |
+|---|---|---|---|
+| `phase54.ts SUPPORT_CATEGORY_OPTIONS` SETUP | `Kurulum|destek` | SupportPage, HqConversationPage | Setup / Einrichtung / Configuration / Configuración / Настройка / الإعداد |
+| `training.ts LESSON_KIND_LABEL.LINK` | `Bağlantı|ders` | TrainingCoursePage, MyTrainingPage | Link / Link / Lien / Enlace / Ссылка / رابط |
+| `format.ts SHIFT_REQUEST_TYPE_LABEL.HANDOVER` | `Devir|vardiya` | ShiftRequestsPage, MyShiftsPage | Handover / Übergabe / Passation / Traspaso de turno / Передача смены / تسليم المناوبة |
+| `franchiseOffice.ts BILL_STATUS_LABEL.VOID` | `İptal|durum` | franchise/BillsTab | kanon |
+| `salesReports.ts STATES` cancelled | `İptal|durum` | SalesReportPage `Pick` | kanon |
+| `apiAccess.ts OUTCOME_LABEL.ACCEPTED` | `Kabul|durum` | posAgent | Accepted / Angenommen / Accepté / Aceptado / Принято / مقبول |
+
+Dokunulmayan: `posFloor.ts FIXTURE_LABEL.POOL` ("Havuz") — `pages/pos/FloorScreen.tsx:671`, `lib/posFloor.ts fixtureName` (424'teki iletiye ham girer) ve `pos/floorLayout.ts fixtureName` değeri hâlâ `t()`'siz döndürüyor/çiziyor.
+
+Sınama: `i18n-denetim` 0 eksik/uyumsuz/çelişki; web `tsc` 0 hata; `vitest run src/i18n` + bu sabitleri içe aktaran sayfa testleri: 77 dosya, 838 test geçti.
