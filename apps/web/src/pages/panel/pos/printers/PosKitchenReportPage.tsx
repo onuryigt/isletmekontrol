@@ -13,9 +13,9 @@ function Report({ branchId }: BranchProps) {
   return <>
     <ErrorAlert error={q.error || calls.error} />
     {q.data && <>
-      <Section title="Ürünler">{date(q.data.from)} – {date(q.data.to)}{table(q.data.products)}</Section>
-      <Section title="İstasyonlar">{table(q.data.stations)}</Section>
+      <Section title="Ürünler" tour="g-mutfak-rapor-urunler">{date(q.data.from)} – {date(q.data.to)}{table(q.data.products)}</Section>
+      <Section title="İstasyonlar" tour="g-mutfak-rapor-istasyonlar">{table(q.data.stations)}</Section>
     </>}
-    {calls.data && <Section title="Garson çağrıları"><GridList columns={['İstek', 'Çağrı', 'Yanıt', 'Ort. yanıt (sn)']} rows={[calls.data.total, ...calls.data.byKind].map(r => [r.label || 'Şube', r.count, r.answered, r.avgResponseMs === null ? '—' : Math.round(r.avgResponseMs / 1000)])} /></Section>}
+    {calls.data && <Section title="Garson çağrıları" tour="g-mutfak-rapor-cagrilar"><GridList columns={['İstek', 'Çağrı', 'Yanıt', 'Ort. yanıt (sn)']} rows={[calls.data.total, ...calls.data.byKind].map(r => [r.label || 'Şube', r.count, r.answered, r.avgResponseMs === null ? '—' : Math.round(r.avgResponseMs / 1000)])} /></Section>}
   </>;
 }

@@ -241,7 +241,10 @@ export function TicketMenuDialog({
     items.push({ action: 'GUESTS', label: 'Kişi sayısı', hint: ticket.guestCount ? `${ticket.guestCount} kişi` : 'Girilmedi', icon: <PeopleOutlineIcon />, disabled: off });
     items.push({ action: 'WAITER', label: canAssignWaiter ? 'Başka personele ata' : 'Garson', hint: ticket.waiterName ? (canAssignWaiter ? `Garson: ${ticket.waiterName}` : ticket.waiterName) : undefined, icon: <BadgeOutlinedIcon />, disabled: off });
   }
-  items.push({ action: 'CANCEL', label: 'Adisyonu iptal et', hint: 'Sebep ile; satış kaydında iptal görünür', icon: <CancelOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'void'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır' : null) });
+  // Adisyon iptali yetkisi (POS_TICKET_CANCEL) olmayana düğme hiç gösterilmez; sunucu da yetkiyi ayrıca denetler.
+  const cancelKnown = ops?.can.cancelTicket !== undefined;
+  if (!cancelKnown || ops?.can.cancelTicket)
+    items.push({ action: 'CANCEL', label: 'Adisyonu iptal et', hint: 'Sebep ile; satış kaydında iptal görünür', icon: <CancelOutlinedIcon />, danger: true, needsApproval: !cancelKnown && lacks(ops, 'void'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır' : null) });
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0 }}>

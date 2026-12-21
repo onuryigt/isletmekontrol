@@ -58,7 +58,7 @@ export function PosStaffWalletsPage() {
             <EmptyState title="Personel yok" text="Bu işletmede satış ekranı kullanan personel olunca burada listelenir." />
           ) : (
             <>
-              <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid container spacing={2} sx={{ mb: 2 }} data-tour="f-personel-indirim-ozet">
                 <Grid size={{ xs: 6, md: 3 }}>
                   <StatTile label="Personel" value={String(rows.length)} note={`${rows.filter((w) => w.dailyPoints > 0).length} kişide günlük puan var`} />
                 </Grid>

@@ -144,7 +144,7 @@ export function TreasuryPage() {
               değerlendirin.{negWeeks.length > 1 ? ` Toplam ${negWeeks.length} hafta eksi kapanıyor.` : ''}
             </Alert>
           )}
-          <Grid container spacing={1.5} sx={{ mb: 2 }}>
+          <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-hazine-ozet">
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
               <StatTile label="Kasa" value={fmtMoney(d.cash.total)} note={`${d.cash.branches.length} şube`} />
             </Grid>
@@ -173,7 +173,7 @@ export function TreasuryPage() {
           {d.weeks.length === 0 ? (
             <EmptyState title="Projeksiyon için kayıt yok" text="Vadeli fatura, çek, sabit maliyet ya da vergi kaydı girildikçe haftalık nakit akışı burada oluşur." />
           ) : (
-            <Card variant="outlined" sx={{ mb: 2 }}>
+            <Card variant="outlined" sx={{ mb: 2 }} data-tour="h-hazine-grafik">
               <CardContent>
                 <ClosingChart weeks={d.weeks} />
               </CardContent>

@@ -109,7 +109,7 @@ export function InvoicesPage() {
         subtitle={copy.subtitle}
         action={
           data?.canCreate && (
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} data-tour="h-fatura-islemler">
               <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.newInvoice('alis')}>
                 Tam sayfa alış faturası
               </Button>
@@ -125,7 +125,7 @@ export function InvoicesPage() {
       />
 
       {s && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="h-fatura-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="Tedarikçilere borç" value={fmtMoney(s.payable)} note={s.overduePayable.count ? `${s.overduePayable.count} faturanın vadesi geçti: ${fmtMoney(s.overduePayable.amount)}` : 'Vadesi geçen yok'} />
           </Grid>
@@ -193,7 +193,7 @@ export function InvoicesPage() {
 
       {data && (
         <>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }} data-tour="h-fatura-toplam">
             <Typography variant="body2" color="text.secondary">
               {data.totals.count} belge
               {data.totals.byKind.length > 0 ? ` · ${data.totals.byKind.map((k) => `${k.label}: ${fmtMoney(k.amount)}`).join(' · ')}` : ''}

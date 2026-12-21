@@ -549,7 +549,7 @@ export function CorporatePage() {
           )
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} data-tour="h-anlasmali-suzgec">
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
         <TextField size="small" label="Ay" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField size="small" label="Ara" placeholder="Ünvan, vergi no, ilgili kişi" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
@@ -669,7 +669,7 @@ export function CorporatePage() {
           </TableContainer>
         ))}
       {scope.businessId && data && data.items.length > 0 && (
-        <Box sx={{ mt: 4 }}>
+        <Box sx={{ mt: 4 }} data-tour="h-anlasmali-kullanim">
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
             Aylık kullanım (son altı ay)
           </Typography>

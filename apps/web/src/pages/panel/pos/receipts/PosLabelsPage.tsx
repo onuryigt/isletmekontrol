@@ -59,12 +59,12 @@ function Labels({ branchId, businessId }: BranchProps) {
   }
   const save = useSave();
   const body = { items, branchId, size: size || changed.data?.size, fields };
-  return <Section title="Barkod ve fiyat etiketleri">
+  return <Section title="Barkod ve fiyat etiketleri" tour="g-urun-etiket-bolum">
     <ErrorAlert error={menu.error || changed.error || printers.error} />{save.feedback}
     <Row>
       <Pick label="Ölçü" options={{ A4: 'A4 · 3 × 8', '60x40': '60 × 40 mm' }} value={body.size ?? 'A4'} onChange={width} />
       {Object.entries({ name: 'Ad', price: 'KDV dahil fiyat', unitPrice: 'Birim fiyat', barcode: 'Barkod' }).map(([k, label]) => <Check key={k} label={label} value={fields[k]} onChange={v => edit({ ...fields, [k]: v })} />)}
-      <Button disabled={tooMany || !items.length || save.busy} onClick={() => save.run(async a => {
+      <Button data-tour="g-urun-etiket-pdf" disabled={tooMany || !items.length || save.busy} onClick={() => save.run(async a => {
         const { blob, filename } = await a.download('/pos/labels/pdf', 'etiketler.pdf', { postBody: body });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob); link.download = filename; link.click();
@@ -76,7 +76,7 @@ function Labels({ branchId, businessId }: BranchProps) {
       <Button disabled={tooMany || !items.length || !printerId || save.busy} onClick={() => save.run(a => a.post('/pos/labels/print', { branchId, items, printerId, clientRequestId: crypto.randomUUID() }), 'Etiketler kuyruğa alındı.')}>Etkin şablonla yazdır</Button>
     </Row>
     <Row><TextField size="small" label="Ürün ara" value={search} onChange={e => filter(e.target.value)} />
-      <Button onClick={() => { set(Object.fromEntries((changed.data?.items ?? []).map(i => [i.menuItemId, 1]))); filter(''); }}>Fiyatı değişenleri seç ({changed.data?.items.length ?? 0})</Button>
+      <Button data-tour="g-urun-etiket-degisen" onClick={() => { set(Object.fromEntries((changed.data?.items ?? []).map(i => [i.menuItemId, 1]))); filter(''); }}>Fiyatı değişenleri seç ({changed.data?.items.length ?? 0})</Button>
       <Button onClick={() => showPaste(!paste)} aria-expanded={paste}>Barkod listesi yapıştır</Button>
       <Button disabled={!defaults.length} onClick={() => { set(Object.fromEntries(defaults.map(i => [i.id, 1]))); filter(''); }}>Etiket tercihi açık olanlar ({defaults.length})</Button>
       <Button onClick={() => set({})}>Seçimi temizle ({items.length})</Button>

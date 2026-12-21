@@ -471,7 +471,7 @@ export function ChequesPage() {
       <ErrorAlert error={scope.scope.error ?? list.error} />
 
       {t && (
-        <Grid container spacing={1.5} sx={{ mb: 2 }}>
+        <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-cek-ozet">
           <Grid size={{ xs: 6, md: 'grow' }}>
             <StatTile label="Portföyde" value={fmtMoney(t.receivedPortfolio)} note={`${t.receivedPortfolioCount} adet`} />
           </Grid>

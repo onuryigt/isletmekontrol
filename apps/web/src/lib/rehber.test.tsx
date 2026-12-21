@@ -6,13 +6,20 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import type { MyAccess } from '../api/types';
 import { NAV_GROUPS, navFor } from '../pages/panel/PanelLayout';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { findTour, introTourFor, pageTourFor, pathSlug, sectionProgress, TOUR_SECTIONS, TOURS } from './guides';
+import { canSeeTour, findTour, introTourFor, pageTourFor, pathSlug, sectionProgress, suggestedTour, TOUR_SECTIONS, tourForPath, tourIsHere, TOURS } from './guides';
 
 const KEY_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
+
+/** Bütün izinleri olan hesap sahibi (izin anahtarı listesinden bağımsız). */
+function fullOwner(businessModel: 'FRANCHISE' | 'SINGLE'): MyAccess {
+  const base = ownerAccess();
+  return { ...base, account: { ...base.account, businessModel }, permissions: new Proxy({}, { get: () => 'ACCOUNT' }) as MyAccess['permissions'] };
+}
 
 describe('tur listesi', () => {
   it('anahtarlar sunucunun kabul ettiği biçimde, benzersiz; her tur en az iki adım', () => {
@@ -39,12 +46,17 @@ describe('tur listesi', () => {
   });
 
   it('sahibin menüsündeki her sayfanın elle yazılmış turu var; alt sayfada tanıtım çıkar', () => {
-    const access = ownerAccess();
-    const groups = navFor(access).groups;
-    const items = groups.flatMap((g) => g.items).filter((i) => !i.to.startsWith('/pos'));
-    const withTour = items.filter((i) => TOURS.some((t) => t.path === i.to));
-    expect(items.filter((i) => !withTour.includes(i)).map((i) => i.to)).toEqual([]);
-    for (const i of items) expect(pageTourFor(access, i.to, groups), i.to).toBeTruthy();
+    // Gerçek hesap sahibi bütün izinlere sahiptir (deneme verisindeki izin listesi eksik kalabiliyor);
+    // şubeli ve tek şubeli işletmenin menüsü birlikte denetlenir.
+    for (const businessModel of ['FRANCHISE', 'SINGLE'] as const) {
+      const access = fullOwner(businessModel);
+      const groups = navFor(access).groups;
+      // `/satis` satış ekranını yeni sekmede açar; sayfası panelde değil.
+      const items = groups.flatMap((g) => g.items).filter((i) => !i.to.startsWith('/pos') && i.to !== '/satis');
+      const missing = items.filter((i) => !TOURS.some((t) => t.path === i.to && canSeeTour(access, t)));
+      expect(missing.map((i) => i.to), businessModel).toEqual([]);
+      for (const i of items) expect(pageTourFor(access, i.to, groups), i.to).toBeTruthy();
+    }
   });
 });
 
@@ -66,6 +78,77 @@ describe('sayfa tanıtımı', () => {
     expect(findTour(access, 'sayfa-akis', '/panel/akis', groups)?.intro).toBe(true);
     expect(findTour(access, 'sayfa-akis', '/panel/kisiler', groups)).toBeUndefined();
     expect(pageTourFor(undefined, '/panel/akis', groups)).toBeUndefined();
+  });
+});
+
+describe('sekmesi menüde ayrı satır olan sayfa', () => {
+  const PR = '/panel/satis-ekrani/odeme-raporlari';
+
+  it('sekme turu yalnız o sekmede açılır; sekmesiz adreste genel tur', () => {
+    const access = ownerAccess();
+    expect(tourForPath(access, `${PR}?sekme=gunluk-hesap`)?.key).toBe('e-odeme-gunluk-hesap');
+    // Süzgeçler adrese eklense de sekme turu bulunur.
+    expect(tourForPath(access, `${PR}?baslangic=2026-12-01&sekme=tutar-hatali&sayfa=2`)?.key).toBe('e-odeme-tutar-hatali');
+    expect(tourForPath(access, PR)?.key).toBe('c-odeme-raporlari');
+    expect(tourForPath(access, `${PR}/?sekme=iadeler`)?.key).toBe('c-odeme-raporlari');
+    const daily = TOURS.find((t) => t.key === 'e-odeme-gunluk-hesap')!;
+    expect(tourIsHere(daily, `${PR}?sekme=gunluk-hesap`)).toBe(true);
+    expect(tourIsHere(daily, PR)).toBe(false);
+    expect(tourIsHere(TOURS.find((t) => t.key === 'c-odeme-raporlari')!, `${PR}?sekme=gunluk-hesap`)).toBe(true);
+  });
+
+  it('öneri kutusu sekme turunu yalnız kendi sekmesinde önerir', () => {
+    const access = ownerAccess();
+    const progress = { suggestionsOff: false, done: 0, items: [] };
+    expect(suggestedTour(access, `${PR}?sekme=cari`, progress)?.key).toBe('e-odeme-cari');
+    expect(suggestedTour(access, PR, progress)?.key).toBe('c-odeme-raporlari');
+  });
+
+  it('çip sekmenin turunu gösterir', async () => {
+    renderApp(`${PR}?sekme=gunluk-hesap`, { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /guides/progress': { suggestionsOff: true, items: [], done: 0 } } });
+    expect(await screen.findByTestId('page-guide')).toHaveAccessibleName(/Sayfa rehberi: Günlük hesap,/);
+  });
+});
+
+describe('diğer ekiplerin ekleyeceği sayfalar', () => {
+  const access = ownerAccess();
+  const base = navFor(access).groups;
+  // Bu turda başka ekiplerin menüye ekleyebileceği türden satırlar: düz, sekmeli ve Türkçe harfli.
+  const added = [
+    { to: '/panel/uretim/rotalar', label: 'Üretim rotaları', section: 'Üretim' },
+    { to: '/panel/asistan/konular?sekme=arsiv', label: 'Arşivlenen konular' },
+    { to: '/panel/finans/döviz-hesapları', label: 'Döviz hesapları' },
+  ];
+  const groups = base.map((g, i) => (i === 0 ? { ...g, items: [...g.items, ...added] } : g));
+
+  it('menüye eklendiği anda tanıtım turu türer; alt sayfada ve sekmesinde de çıkar', () => {
+    for (const item of added) {
+      const t = pageTourFor(access, item.to, groups);
+      expect(t, item.to).toBeTruthy();
+      expect(t!.intro, item.to).toBe(true);
+      expect(t!.title).toBe(item.label);
+      expect(t!.key, item.to).toMatch(KEY_RE);
+      expect(t!.key.length).toBeLessThanOrEqual(60);
+      // Tur başlatma olayı aynı anahtarla aynı tanıtımı bulur.
+      expect(findTour(access, t!.key, item.to, groups)?.title).toBe(item.label);
+    }
+    expect(pageTourFor(access, '/panel/uretim/rotalar/r-1', groups)?.title).toBe('Üretim rotaları');
+    expect(pageTourFor(access, '/panel/finans/döviz-hesapları', groups)?.key).toBe('sayfa-finans-doviz-hesaplari');
+    // Sekmeli satırın tanıtımı yalnız o sekmede; sekmesiz adres menüde yoksa çip çıkmaz.
+    expect(pageTourFor(access, '/panel/asistan/konular?sekme=arsiv', groups)?.key).toBe('sayfa-asistan-konular-sekme-arsiv');
+    expect(pageTourFor(access, '/panel/asistan/konular', groups)).toBeUndefined();
+  });
+
+  it('menüdeki her satırın tanıtım anahtarı geçerli ve benzersiz (elle yazılmış tur olmasa da)', () => {
+    const items = groups.flatMap((g) => g.items).filter((i) => !i.to.startsWith('/pos') && !/^https?:/.test(i.to));
+    const keys = items.map((i) => introTourFor(groups, i.to)?.key);
+    for (const [n, k] of keys.entries()) {
+      expect(k, items[n]!.to).toMatch(KEY_RE);
+      expect(k!.length).toBeLessThanOrEqual(60);
+    }
+    expect(new Set(keys).size).toBe(keys.length);
+    // Tanıtım anahtarı elle yazılmış bir turun anahtarıyla çakışmaz.
+    for (const k of keys) expect(TOURS.some((t) => t.key === k), k).toBe(false);
   });
 });
 
