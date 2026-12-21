@@ -15,7 +15,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
-import { menuLinks, menuPdf } from '../qr/menu';
+import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
 import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
@@ -78,10 +78,17 @@ export class DeliveryAdminController {
     return { url: imageUrlOf(key) };
   }
   @Get('codes')
-  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('card') card?: string) {
+  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('card') card?: string, @Query('format') format?: string) {
+    // u-sadakat-qr 22: pdf (varsayılan), tek masa için svg, bütün masalar için svg'lerden zip.
+    const kind = format ?? 'pdf';
+    if (!['pdf', 'svg', 'zip'].includes(kind)) throw new BadRequestException('Biçim pdf, svg ya da zip olmalı.');
+    if (kind === 'svg' && !card) throw new BadRequestException('SVG tek masa için indirilir; bütün masalar için zip seçin.');
+    if (kind === 'zip' && card) throw new BadRequestException('Zip bütün masalar içindir.');
     const cards = await this.run(a, id, async (tx, s) => menuLinks(s, await tables(tx, s)));
     const selected = card ? cards.filter(c => (c.id ?? 'branch') === card) : cards;
     if (!selected.length) throw new NotFoundException('Masa bulunamadı.');
+    if (kind === 'svg') return new StreamableFile(Buffer.from(await menuSvg(selected[0]), 'utf8'), { type: 'image/svg+xml; charset=utf-8', disposition: 'attachment; filename="menu-kodu.svg"' });
+    if (kind === 'zip') return new StreamableFile(await menuSvgZip(selected), { type: 'application/zip', disposition: 'attachment; filename="masa-kodlari-svg.zip"' });
     return new StreamableFile(await menuPdf(selected), { type: 'application/pdf', disposition: card ? 'attachment; filename="menu-kodu.pdf"' : 'attachment; filename="masa-kodlari.pdf"' });
   }
   @Post('settlement/:platform')

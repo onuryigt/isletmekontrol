@@ -35,6 +35,7 @@ import {
   UpdateOptionGroupDto,
   UpdateSlotDto,
 } from './pos.dto';
+import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
 
 export { optionSaleKey } from './options-source';
@@ -673,7 +674,9 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, businessId);
       const rows = await tx.posNotePreset.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }] });
-      return { notes: rows.map((n) => ({ id: n.id, text: n.text, sortOrder: n.sortOrder, archived: !!n.archivedAt })) };
+      // u-sadakat-qr 9: son 30 günde kaç satırda kullanıldı (satış ekranında öne çıkma bununla).
+      const usage = await noteUsage(tx, access.accountId, businessId);
+      return { usageDays: NOTE_USAGE_DAYS, top: NOTE_TOP, notes: rows.map((n) => ({ ...noteView(n), uses: usage.get(n.id) ?? 0 })) };
     });
   }
 
@@ -682,10 +685,12 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, dto.businessId);
       await this.uniqueNote(tx, dto.businessId, dto.text, null);
+      const itemIds = dto.itemIds ?? [], categoryIds = dto.categoryIds ?? [];
+      await checkNoteScope(tx, dto.businessId, itemIds, categoryIds);
       const max = await tx.posNotePreset.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
-      const n = await tx.posNotePreset.create({ data: { accountId: access.accountId, businessId: dto.businessId, text: dto.text, sortOrder: (max._max.sortOrder ?? -1) + 1 } });
-      await audit(tx, access, { action: 'pos.note_preset_created', entityType: 'PosNotePreset', entityId: n.id, meta: { text: n.text } });
-      return { id: n.id, text: n.text, sortOrder: n.sortOrder, archived: false };
+      const n = await tx.posNotePreset.create({ data: { accountId: access.accountId, businessId: dto.businessId, text: dto.text, sortOrder: (max._max.sortOrder ?? -1) + 1, itemIds, categoryIds } });
+      await audit(tx, access, { action: 'pos.note_preset_created', entityType: 'PosNotePreset', entityId: n.id, meta: { text: n.text, itemIds: itemIds.length, categoryIds: categoryIds.length } });
+      return { ...noteView(n), uses: 0 };
     });
   }
 
@@ -701,12 +706,16 @@ export class PosOptionsService {
       this.assertBusiness(access, n.businessId);
       const restoring = dto.archived === false && !!n.archivedAt;
       if (dto.text !== undefined || restoring) await this.uniqueNote(tx, n.businessId, dto.text ?? n.text, id);
+      if (dto.itemIds !== undefined || dto.categoryIds !== undefined) await checkNoteScope(tx, n.businessId, dto.itemIds ?? [], dto.categoryIds ?? []);
       const row = await tx.posNotePreset.update({
         where: { id },
-        data: { ...(dto.text !== undefined ? { text: dto.text } : {}), ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (n.archivedAt ?? new Date()) : null } : {}) },
+        data: {
+          ...(dto.text !== undefined ? { text: dto.text } : {}), ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (n.archivedAt ?? new Date()) : null } : {}),
+          ...(dto.itemIds !== undefined ? { itemIds: dto.itemIds } : {}), ...(dto.categoryIds !== undefined ? { categoryIds: dto.categoryIds } : {}),
+        },
       });
-      await audit(tx, access, { action: dto.archived ? 'pos.note_preset_archived' : 'pos.note_preset_updated', entityType: 'PosNotePreset', entityId: id, meta: { text: row.text } });
-      return { id: row.id, text: row.text, sortOrder: row.sortOrder, archived: !!row.archivedAt };
+      await audit(tx, access, { action: dto.archived ? 'pos.note_preset_archived' : 'pos.note_preset_updated', entityType: 'PosNotePreset', entityId: id, meta: { text: row.text, itemIds: row.itemIds.length, categoryIds: row.categoryIds.length } });
+      return noteView(row);
     });
   }
 
@@ -720,6 +729,11 @@ export class PosOptionsService {
       return { ok: true };
     });
   }
+}
+
+/** Panel listesindeki hazır not. */
+function noteView(n: { id: string; text: string; sortOrder: number; archivedAt: Date | null; itemIds: string[]; categoryIds: string[] }) {
+  return { id: n.id, text: n.text, sortOrder: n.sortOrder, archived: !!n.archivedAt, itemIds: n.itemIds, categoryIds: n.categoryIds };
 }
 
 function checkVisible(g: GroupRules & { name: string; options: { id: string; active: boolean }[] }, ids: string[]) {

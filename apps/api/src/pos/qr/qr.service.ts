@@ -31,6 +31,7 @@ import { categoryParents, checkOrderRules, guestNameOf, hasWindow, tableView, vi
 import { guestTranslations } from './guest-i18n';
 import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
+import { guestWifi } from './wifi';
 
 const closed = () => new ForbiddenException('Bu masada açık adisyon gerekli.');
 const kioskKey = (term: TerminalCtx, session: string) => ['kiosk', term.accountId, term.branchId, term.terminalId, session].join(':');
@@ -186,14 +187,16 @@ export class QrService {
         }];
       }).sort((a, b) => a.rank - b.rank);
       const { products, slides, kiosk, ...style } = qr;
+      // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
+      const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
       if (term) {
         const session = randomUUID();
         // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
         const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product }));
         return { name: branch.name, minimum, open, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
-          style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items };
+          style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
-      return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items };
+      return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
     });
   }
 

@@ -36,6 +36,12 @@ class DecideDto extends LoyaltyBusinessQueryDto {
   @IsOptional() @IsString() @Length(0, 300) note?: string;
 }
 
+class CorrectionDto extends LoyaltyBusinessQueryDto {
+  /** Bakiyeye eklenecek (eksi: düşülecek) damga ya da puan. Hareketin tersi yönünde ve en çok onun kadar. */
+  @IsInt() @Min(-100_000_000) @Max(100_000_000) points!: number;
+  @IsString() @Length(3, 200) note!: string;
+}
+
 class FreezeDto extends LoyaltyBusinessQueryDto {
   @IsString() @Length(3, 200) reason!: string;
 }
@@ -128,9 +134,42 @@ export class PosLoyaltyControlController {
           id: r.id, memberId: r.memberId, memberName: r.member.name, memberCode: r.member.code, balance: r.member.balance,
           points: r.points, note: r.note, status: r.status, requestedByName: r.requestedByName, createdAt: r.createdAt,
           decidedByName: r.decidedByName, decidedAt: r.decidedAt, decisionNote: r.decisionNote,
-          mine: r.requestedById === access.membershipId,
+          mine: r.requestedById === access.membershipId, sourceTransactionId: r.sourceTransactionId,
         })),
       };
+    });
+  }
+
+  /**
+   * u-sadakat-qr 18: hareket satırından düzeltme talebi. Tutar eşiğinden
+   * bağımsız olarak her zaman dört göz onayına gider (talep eden onaylayamaz).
+   * Düzeltme hareketin tersi yönündedir ve hareketten büyük olamaz; aynı
+   * hareket için bekleyen ya da onaylanmış ikinci talep açılamaz (veritabanı
+   * tekil dizini de bunu zorlar).
+   */
+  @Post('transactions/:id/correction')
+  correction(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CorrectionDto) {
+    const note = dto.note.trim();
+    if (note.length < 3) throw new BadRequestException('Düzeltme nedenini yazın.');
+    return this.run(access, dto.businessId, async (tx) => {
+      const t = await tx.loyaltyTransaction.findFirst({ where: { id, businessId: dto.businessId }, include: { member: { select: { id: true, code: true, balance: true, deletedAt: true } } } });
+      if (!t || t.member.deletedAt) throw new NotFoundException('Hareket bulunamadı.');
+      if (t.reversedAt) throw new ConflictException('Bu hareket iadeyle zaten geri alınmış.');
+      if (!t.points) throw new BadRequestException('Puanı olmayan hareket düzeltilemez.');
+      if (!dto.points || Math.sign(dto.points) === Math.sign(t.points) || Math.abs(dto.points) > Math.abs(t.points)) {
+        throw new BadRequestException(`Düzeltme hareketin tersi yönünde ve en çok ${Math.abs(t.points)} olmalı.`);
+      }
+      await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, t.memberId);
+      if (await tx.loyaltyAdjustRequest.count({ where: { sourceTransactionId: id, status: { in: ['PENDING', 'APPROVED'] } } })) throw new ConflictException('Bu hareket için açılmış bir düzeltme var.');
+      if (await tx.loyaltyAdjustRequest.count({ where: { memberId: t.memberId, status: 'PENDING' } })) throw new ConflictException('Bu üyenin onay bekleyen bir düzeltmesi var.');
+      if (t.member.balance + dto.points < 0) throw new BadRequestException('Düzeltme bakiyeyi eksiye düşürür.');
+      const by = await actorName(tx, access);
+      const when = t.createdAt.toISOString().slice(0, 10);
+      const request = await tx.loyaltyAdjustRequest.create({
+        data: { accountId: access.accountId, businessId: dto.businessId, memberId: t.memberId, points: dto.points, note: `${note} · Hareket ${when}`.slice(0, 300), requestedById: access.membershipId, requestedByName: by, sourceTransactionId: id },
+      });
+      await audit(tx, access, { action: 'loyalty.adjust_requested', entityType: 'LOYALTY_MEMBER', entityId: t.memberId, meta: { code: t.member.code, points: dto.points, requestId: request.id, sourceTransactionId: id, sourceKind: t.kind } });
+      return { id: request.id, status: request.status, points: request.points };
     });
   }
 

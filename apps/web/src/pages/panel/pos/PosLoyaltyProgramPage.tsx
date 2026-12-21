@@ -29,6 +29,8 @@ interface Rules {
   theme: keyof typeof themes;
   icon: keyof typeof icons;
   location: string;
+  /** u-sadakat-qr 15: kartta harita bağlantısı verilen şube. */
+  locationBranchId?: string | null;
   verifyEmail: boolean;
   appleLogo: string;
   samsungLogo: string;
@@ -46,6 +48,7 @@ interface Setup {
   canEdit: boolean;
   qr: string;
   qrTopUp: boolean;
+  branches?: { id: string; name: string; address: string | null; mapUrl: string | null }[];
 }
 const empty: Rules = {
   productMode: false, earn: [], rewards: [], theme: 'Kahve', icon: 'Kahve',
@@ -62,6 +65,8 @@ export function PosLoyaltyProgramPage() {
     queryFn: () => api.get<Setup>('/pos-admin/loyalty?businessId=' + businessId),
   });
   const [view, setView] = useState('setup');
+  // u-sadakat-qr 17: adisyondan üyenin hareketlerine geçiş.
+  const [member, setMember] = useState<{ id: string; name: string } | null>(null);
   return <Stack spacing={2}>
     <PageHeader title="Kasada sadakat" subtitle="Ürün puanları, üyelik kartları ve kasadaki hareketler" />
     <UnitSelects units={units} showBranch={false} />
@@ -73,7 +78,8 @@ export function PosLoyaltyProgramPage() {
     <ErrorAlert error={units.scope.error ?? program.error ?? setup.error} />
     {!businessId && !units.scope.isPending && <Alert severity="info">Yetkili olduğunuz işletme bulunamadı.</Alert>}
     {businessId && view === 'control' && <PosLoyaltyControl key={accountId + businessId} businessId={businessId} />}
-    {businessId && view !== 'setup' && view !== 'control' && <PosLoyaltyRecords key={accountId + businessId + view} businessId={businessId} view={view} />}
+    {businessId && view !== 'setup' && view !== 'control' && <PosLoyaltyRecords key={accountId + businessId + view + (member?.id ?? '')} businessId={businessId} view={view}
+      member={member} openMember={(m) => { setMember(m); setView('history'); }} clearMember={() => setMember(null)} />}
     {view === 'setup' && (units.scope.isPending || !!businessId && (program.isPending || setup.isPending)) && <Loading />}
     {view === 'setup' && businessId && program.data?.businessId === businessId && setup.data &&
       <Program key={accountId + businessId} program={program.data} data={setup.data} openControl={() => setView('control')} />}
@@ -104,7 +110,8 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
   const thresholdOk = Number.isInteger(f.stampThreshold) && f.stampThreshold >= 2 && f.stampThreshold <= 100;
   const firstOk = !!f.name.trim() && f.name.length <= 80 && thresholdOk
     && f.earnRateBp >= 1 && f.earnRateBp <= 5000 && f.discountRateBp >= 1 && f.discountRateBp <= 10000;
-  const cardOk = f.cardTitle.length <= 60 && f.location.length <= 120;
+  const mapLink = data.branches?.find((b) => b.id === f.locationBranchId)?.mapUrl ?? null;
+  const cardOk = f.cardTitle.length <= 60 && f.location.length <= 120 && (!f.locationBranchId || !!mapLink);
   const earningOk = f.earn.length > 0 && f.earn.every((r) => Number.isInteger(r.points) && r.points > 0 && r.points <= 1_000_000);
   const lastStep = !firstOk ? 0 : !cardOk ? 1 : !earningOk ? 2 : 3;
   const target = f.productMode ? f.rewards[0]?.points ?? 1 : f.stampThreshold;
@@ -158,6 +165,13 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
               {Object.entries(icons).map(([name, icon]) => <MenuItem key={name} value={name}>{icon} {name}</MenuItem>)}
             </TextField>
             <TextField label="Kartta işletme konumu" value={f.location} onChange={(e) => patch({ location: e.target.value })} />
+            <TextField select label="Harita bağlantısı verilecek şube" value={f.locationBranchId ?? ''} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+              helperText={mapLink ? 'Kartta "Yol tarifi" bağlantısı çıkar; telefon haritalar uygulamasında açar.' : f.locationBranchId ? 'Bu şubenin adresi ya da konumu yok; şube ayarlarından girin.' : 'Seçilmezse kartta yalnız konum metni görünür.'}
+              error={!!f.locationBranchId && !mapLink}
+              onChange={(e) => patch({ locationBranchId: e.target.value || null })}>
+              <MenuItem value="">Bağlantı yok</MenuItem>
+              {(data.branches ?? []).map((b) => <MenuItem key={b.id} value={b.id}>{b.name}{b.mapUrl ? '' : ' (adres yok)'}</MenuItem>)}
+            </TextField>
             <CardLogo brand="Apple" value={f.appleLogo} change={(appleLogo) => patch({ appleLogo })} />
             <CardLogo brand="Samsung" value={f.samsungLogo} change={(samsungLogo) => patch({ samsungLogo })} />
             <TextField label="Samsung arka planı" type="color" value={f.samsungColor} onChange={(e) => patch({ samsungColor: e.target.value })} />
@@ -182,6 +196,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
               ? <Box component="img" src={logo} alt={preview === 1 ? 'Apple kart logosu' : 'Samsung kart logosu'} sx={{ maxWidth: '100%', maxHeight: 56 }} />
               : <Typography fontWeight={700}>{logo || f.cardTitle || f.name}</Typography>}
             <Typography variant="caption">{f.location}</Typography>
+            {mapLink && <Typography variant="caption" display="block"><Box component="a" href={mapLink} target="_blank" rel="noopener" sx={{ color: 'inherit' }}>Yol tarifi ↗</Box></Typography>}
             <Typography sx={{ mt: 2 }}>ÜYE · {code}</Typography>
             {f.codeFormat === 'BARCODE' && code.length > 0 && <Box sx={{ my: 1 }}><Barcode128 value={code} height={48} label={'Örnek kart barkodu ' + code} /></Box>}
             <Typography>ÖDÜL · {example} / {target}</Typography>
@@ -200,7 +215,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
     <SectionCard>
       <FormControlLabel data-tour="c-sadakat-kasa-etkin" control={<Switch checked={f.active} onChange={(_, active) => patch({ active })} />} label="Program etkin" />
       {!firstOk && <Alert severity="warning">Program adını, damga eşiğini ve oranları kontrol edin.</Alert>}
-      {!cardOk && <Alert severity="warning">Kart başlığı en çok 60, konum 120 karakter olmalı.</Alert>}
+      {!cardOk && <Alert severity="warning">Kart başlığı en çok 60, konum 120 karakter olmalı; harita için seçilen şubenin adresi olmalı.</Alert>}
       {incomplete && <Alert severity="warning">Kazanım ve ödül için en az birer ürün seçin.</Alert>}
       {invalid && <Alert severity="warning">Ürün puanı 1 ile 1.000.000 arasında tam sayı olmalı.</Alert>}
       {!data.canEdit && <Alert severity="info">Kaydetmek için satış ekranı yönetme yetkisi gerekli.</Alert>}

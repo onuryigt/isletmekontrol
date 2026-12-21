@@ -437,6 +437,10 @@ export interface NotePresetAdmin {
   text: string;
   sortOrder: number;
   archived: boolean;
+  /** u-sadakat-qr 9: kapsam (boş: her üründe) ve son 30 gündeki kullanım. */
+  itemIds?: string[];
+  categoryIds?: string[];
+  uses?: number;
 }
 
 /** GET /pos/menu?businessId= */
@@ -630,7 +634,8 @@ export interface SalePackage {
   items: SaleItem[];
   paymentMethods: SalePaymentMethod[];
   optionGroups: SaleOptionGroup[];
-  notePresets: { id: string; text: string }[];
+  /** Sıra sunucudan (en çok kullanılanlar önde); kapsam ürün/kategori kimlikleriyle. */
+  notePresets: { id: string; text: string; itemIds?: string[]; categoryIds?: string[] }[];
 }
 
 /** POS-4: MERGED — başka adisyonla birleştirildi (`mergedIntoId`). */

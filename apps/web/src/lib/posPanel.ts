@@ -160,7 +160,7 @@ export const usePosStockOptions = (businessId: string | undefined, enabled = tru
 export const usePosSetSlots = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ slots: SetSlotAdmin[] }>('pos-set-slots', `/pos/set-slots${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosNotePresets = (businessId: string | undefined, enabled = true) =>
-  usePosQuery<{ notes: NotePresetAdmin[] }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
+  usePosQuery<{ notes: NotePresetAdmin[]; usageDays?: number; top?: number }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
 
 /** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
 export const usePosFloorPlan = (branchId: string | undefined) =>
