@@ -8,7 +8,9 @@
  * özeti, garson çağrısı, terminal olay akışı.
  * Oturumsuz: numaratör TV ekranı (gizli anahtarla).
  */
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { AccountFileStorage, LOGO_MAX_BYTES, sendStoredFile } from '../../account/account-files';
+import { detectImage } from '../../workforce/task-photo-storage';
 import QRCode from 'qrcode';
 import type { Request, Response } from 'express';
 
@@ -375,6 +377,21 @@ export class PosBoardController {
   async screen(@Param('key') key: string) {
     const { accountId: _a, branchId: _b, ...screen } = await this.boards.screen(key);
     return screen;
+  }
+
+  @Inject(AccountFileStorage) private readonly logoFiles!: AccountFileStorage;
+
+  /** İşletme logosu ("logo göster" açıksa); yoksa 204. */
+  @Get(':key/logo')
+  async logo(@Param('key') key: string, @Res() res: Response) {
+    const hit = await this.boards.logoKey(key);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (!hit) return res.status(204).end();
+    const data = await this.logoFiles.read(hit.fileKey).catch(() => null);
+    if (!data) return res.status(503).end(); // Geçici okuma hatası.
+    const image = data.length <= LOGO_MAX_BYTES && detectImage(data);
+    if (!image || image.mime !== hit.mime) return res.status(204).end();
+    sendStoredFile(res, { data, mime: image.mime, name: `logo.${image.ext}` });
   }
 
   /**

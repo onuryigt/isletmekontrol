@@ -9219,6 +9219,18 @@ model PosOrderBoard {
   archivedAt   DateTime? @map("archived_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
+  /// Görünüm (kardo/u-cihaz): tema üstüne özel renkler {bg, ink, ready}; null: tema.
+  colors       Json?
+  /// TV'de işletme logosu.
+  showLogo     Boolean   @default(false) @map("show_logo")
+  /// "Hazır" sesi: BELL, CHIME, DING, TRIPLE.
+  soundKind    String    @default("BELL") @map("sound_kind")
+  /// Masalı siparişte numaranın yanında masa adı.
+  showTables   Boolean   @default(false) @map("show_tables")
+  /// Sipariş türü rozetleri {placement, items}; null: varsayılan (kapalı).
+  badges       Json?
+  /// Paket siparişler: INLINE, STRIP (ayrı şerit), HIDDEN.
+  deliveryMode String    @default("INLINE") @map("delivery_mode")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
