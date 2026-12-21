@@ -154,8 +154,9 @@ it('E·P-04/16,17,24–32 · numaratörde sıra, tema, ad uyarısı ve yetkili b
     'POST /pos/order-boards/a/link': link,
   });
   expect(await screen.findByText('Ekran adı zorunludur.')).toBeVisible();
-  await screen.findByText('Zemin');
-  const first = () => screen.getAllByText(/^(Zemin|Asma)$/)[0].textContent;
+  // Ekran adları listede kalın yazılır; görünüm düzenleyicisindeki "Zemin" renk alanıyla karışmasın.
+  await screen.findByText('Zemin', { selector: 'strong' });
+  const first = () => screen.getAllByText(/^(Zemin|Asma)$/, { selector: 'strong' })[0].textContent;
   expect(first()).toBe('Asma');
   fireEvent.click(screen.getByRole('button', { name: /Ad ↑/ }));
   expect(first()).toBe('Zemin');
