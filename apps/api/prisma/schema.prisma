@@ -11436,3 +11436,206 @@ model PosQrMenuSlug {
   @@index([accountId, branchId])
   @@map("pos_qr_menu_slugs")
 }
+
+// ---------------------------------------------------------------------------
+// Kardo üstünlük turu 2 (banka): banka hesapları, ekstre eşleme, çek/senet,
+// vergi takvimi. Tutarlar kuruş. Mevcut modellere geri ilişki eklenmez;
+// yabancı anahtarlar göçtedir (20270301123000_treasury).
+// ---------------------------------------------------------------------------
+
+/// Banka hesabı kartı. Belgeleri (ödeme/tahsilat) bağlı şubeye yazılır.
+model BankAccount {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  name           String
+  bankName       String?   @map("bank_name")
+  iban           String?
+  currency       String    @default("TRY")
+  /// Açılış bakiyesi (kuruş, eksi olabilir) ve tarihi: bakiye bu tarihten sonraki satırlarla yürür.
+  openingBalance Int       @default(0) @map("opening_balance")
+  openingDate    DateTime  @map("opening_date") @db.Date
+  archivedAt     DateTime? @map("archived_at")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdByName  String    @map("created_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  imports BankStatementImport[]
+  lines   BankStatementLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId])
+  @@map("bank_accounts")
+}
+
+/// Bir ekstre dosyasının içe aktarılması: geri alınabilsin diye satırlar buna bağlanır.
+model BankStatementImport {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  bankAccountId String   @map("bank_account_id") @db.Uuid
+  fileName      String   @map("file_name")
+  created       Int      @default(0)
+  duplicates    Int      @default(0)
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  bankAccount BankAccount         @relation(fields: [accountId, bankAccountId], references: [accountId, id], onDelete: Cascade)
+  lines       BankStatementLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([bankAccountId, createdAt])
+  @@map("bank_statement_imports")
+}
+
+/// Ekstre satırı. Tutar: + giriş, - çıkış. Durum: OPEN, MATCHED, IGNORED.
+model BankStatementLine {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  businessId       String    @map("business_id") @db.Uuid
+  bankAccountId    String    @map("bank_account_id") @db.Uuid
+  importId         String?   @map("import_id") @db.Uuid
+  txnDate          DateTime  @map("txn_date") @db.Date
+  description      String
+  amount           Int
+  balance          Int?
+  counterpartyIban String?   @map("counterparty_iban")
+  counterpartyName String?   @map("counterparty_name")
+  reference        String?
+  /// Aynı satır ikinci kez içe aktarılmasın: tarih, tutar, açıklama, referans ve dosyadaki sırası.
+  fingerprint      String
+  status           String    @default("OPEN")
+  /// PARTY, EXPENSE, CHEQUE ya da IGNORED.
+  matchKind        String?   @map("match_kind")
+  partyId          String?   @map("party_id") @db.Uuid
+  /// Eşlemede oluşan ödeme ya da tahsilat belgesi.
+  documentId       String?   @map("document_id") @db.Uuid
+  expenseId        String?   @map("expense_id") @db.Uuid
+  chequeId         String?   @map("cheque_id") @db.Uuid
+  matchNote        String?   @map("match_note")
+  matchedById      String?   @map("matched_by_id") @db.Uuid
+  matchedByName    String?   @map("matched_by_name")
+  matchedAt        DateTime? @map("matched_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  bankAccount BankAccount          @relation(fields: [accountId, bankAccountId], references: [accountId, id], onDelete: Cascade)
+  import      BankStatementImport? @relation(fields: [accountId, importId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([bankAccountId, fingerprint])
+  @@index([accountId])
+  @@index([bankAccountId, txnDate])
+  @@index([businessId, status])
+  @@map("bank_statement_lines")
+}
+
+/// Bilinen IBAN: ekstrede bu IBAN görülünce cari kendiliğinden önerilir.
+model KnownIban {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  iban          String
+  partyId       String   @map("party_id") @db.Uuid
+  label         String?
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([businessId, iban])
+  @@index([accountId])
+  @@map("known_ibans")
+}
+
+/// Çek ya da senet. Yön: RECEIVED (alınan) / ISSUED (verilen).
+model Cheque {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  direction         String
+  /// CHEQUE ya da NOTE (senet).
+  instrument        String
+  status            String
+  partyId           String    @map("party_id") @db.Uuid
+  serialNo          String    @map("serial_no")
+  bankName          String?   @map("bank_name")
+  drawerName        String?   @map("drawer_name")
+  amount            Int
+  issueDate         DateTime  @map("issue_date") @db.Date
+  dueDate           DateTime  @map("due_date") @db.Date
+  endorsedToId      String?   @map("endorsed_to_id") @db.Uuid
+  bankAccountId     String?   @map("bank_account_id") @db.Uuid
+  /// Kayıtta oluşan cari belgesi (alınanda tahsilat, verilende ödeme).
+  documentId        String?   @map("document_id") @db.Uuid
+  /// Ciroda oluşan tedarikçi ödemesi.
+  endorseDocumentId String?   @map("endorse_document_id") @db.Uuid
+  note              String?
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String    @map("created_by_name")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  events ChequeEvent[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, direction, status, dueDate])
+  @@index([partyId])
+  @@map("cheques")
+}
+
+/// Çekin durum geçmişi: her geçiş, kimin yaptığı ve cariye etkisi.
+model ChequeEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  chequeId   String   @map("cheque_id") @db.Uuid
+  fromStatus String?  @map("from_status")
+  toStatus   String   @map("to_status")
+  eventDate  DateTime @map("event_date") @db.Date
+  note       String?
+  documentId String?  @map("document_id") @db.Uuid
+  effect     String?
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorName  String   @map("actor_name")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  cheque Cheque @relation(fields: [accountId, chequeId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([chequeId, createdAt])
+  @@map("cheque_events")
+}
+
+/// Vergi takvimi kaydı: beyanname ve ödeme son günleri. Aynı dönem iki kez üretilmez.
+model TaxCalendarEntry {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  kind            String
+  period          String
+  title           String
+  dueDate         DateTime  @map("due_date") @db.Date
+  originalDueDate DateTime  @map("original_due_date") @db.Date
+  status          String    @default("OPEN")
+  amount          Int?
+  paidAmount      Int?      @map("paid_amount")
+  note            String?
+  doneById        String?   @map("done_by_id") @db.Uuid
+  doneByName      String?   @map("done_by_name")
+  doneAt          DateTime? @map("done_at")
+  /// Gönderilen hatırlatmalar (kalan gün: 3, 1).
+  remindedDays    Int[]     @default([]) @map("reminded_days")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String    @map("created_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, kind, period])
+  @@index([accountId])
+  @@index([businessId, dueDate])
+  @@map("tax_calendar_entries")
+}

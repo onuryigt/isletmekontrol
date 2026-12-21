@@ -653,6 +653,23 @@ export const AUDIT_ACTIONS = {
   'pos.qr_form_activated': 'QR geri bildirim formu misafirlere açıldı',
   'pos.qr_form_deactivated': 'QR geri bildirim formu kapatıldı',
   'pos.qr_form_archived': 'QR geri bildirim formu arşivlendi',
+  // Kardo üstünlük turu 2 (banka)
+  'bank.account_saved': 'Banka hesabı eklendi ya da değişti',
+  'bank.account_archived': 'Banka hesabı arşivlendi ya da geri alındı',
+  'bank.statement_imported': 'Banka ekstresi içe aktarıldı',
+  'bank.import_undone': 'Banka ekstresi içe aktarması geri alındı',
+  'bank.line_matched': 'Ekstre satırı eşlendi',
+  'bank.line_ignored': 'Ekstre satırı yok sayıldı',
+  'bank.line_unmatched': 'Ekstre satırının eşlemesi geri alındı',
+  'bank.known_iban_saved': 'Bilinen IBAN eklendi ya da değişti',
+  'bank.known_iban_removed': 'Bilinen IBAN silindi',
+  'cheque.created': 'Çek ya da senet kaydedildi',
+  'cheque.transitioned': 'Çek ya da senedin durumu değişti',
+  'tax.calendar_generated': 'Vergi takvimi üretildi',
+  'tax.entry_saved': 'Vergi takvimi kaydı eklendi ya da değişti',
+  'tax.entry_done': 'Vergi takvimi kaydı tamamlandı',
+  'tax.entry_reopened': 'Vergi takvimi kaydı yeniden açıldı',
+  'tax.entry_deleted': 'Vergi takvimi kaydı silindi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

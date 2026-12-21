@@ -15,6 +15,9 @@ import AccountBalanceIcon from '@mui/icons-material/AccountBalanceOutlined';
 import RunningLateIcon from '@mui/icons-material/RunCircleOutlined';
 import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import EventNoteIcon from '@mui/icons-material/EventNote';
+import AccountBalanceIcon from '@mui/icons-material/AccountBalanceOutlined';
+import ChequeIcon from '@mui/icons-material/LocalAtmOutlined';
+import ShowChartIcon from '@mui/icons-material/ShowChart';
 import LeaderboardIcon from '@mui/icons-material/LeaderboardOutlined';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import QuizIcon from '@mui/icons-material/QuizOutlined';
@@ -129,6 +132,7 @@ import { PanelIdentity } from '../../components/shell/PanelIdentity';
 import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
+import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
 import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../../lib/ebelge';
 import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
@@ -381,6 +385,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: EBELGE_PATHS.matches, label: 'Fatura eşleşmeleri', icon: <LinkIcon />, anyOf: LINE_MATCH_READERS, needsModule: 'STOCK' },
       { to: '/panel/finans/etiketler', label: 'Etiketler', icon: <LabelIcon />, anyOf: DEFINITION_READERS },
       { to: '/panel/finans/muhasebe-kapanisi', label: 'Muhasebe kapanışı', icon: <CalculateIcon />, anyOf: FINANCE_READERS },
+      { to: TREASURY_PATHS.bank, label: 'Banka hesapları', icon: <AccountBalanceIcon />, anyOf: TREASURY_READERS },
+      { to: TREASURY_PATHS.cheques, label: 'Çek ve senet', icon: <ChequeIcon />, anyOf: TREASURY_READERS },
+      { to: TREASURY_PATHS.treasury, label: 'Hazine ve nakit akışı', icon: <ShowChartIcon />, anyOf: TREASURY_READERS },
+      { to: TREASURY_PATHS.tax, label: 'Vergi takvimi', icon: <EventNoteIcon />, anyOf: TREASURY_READERS },
     ],
   },
   {

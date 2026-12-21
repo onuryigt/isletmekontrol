@@ -365,6 +365,14 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',
   ReportDelivery: 'accountId',
+  // Kardo üstünlük turu 2 (banka): banka, çek/senet, vergi takvimi.
+  BankAccount: 'accountId',
+  BankStatementImport: 'accountId',
+  BankStatementLine: 'accountId',
+  KnownIban: 'accountId',
+  Cheque: 'accountId',
+  ChequeEvent: 'accountId',
+  TaxCalendarEntry: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
