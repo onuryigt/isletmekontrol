@@ -42,6 +42,7 @@ import { can } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
 import { ShiftListSendDialog } from './ShiftListSendDialog';
 import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
+import { t as translate, dateFormat } from '../../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -103,7 +104,7 @@ export function QuickHoursInput(props: {
     if (!text.trim() || save.isPending) return;
     const hours = parseQuickHours(text);
     if (!hours) {
-      setProblem('Saat aralığı okunamadı. Örnek: 09-17 ya da 09:30-18:00.');
+      setProblem(translate('Saat aralığı okunamadı. Örnek: 09-17 ya da 09:30-18:00.'));
       return;
     }
     const { startsAt, endsAt } = shiftTimes(props.day, hours.start, hours.end);
@@ -182,7 +183,7 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
             note: shift.note ?? undefined,
             ...(allowWarnings ? { allowWarnings: true } : {}),
           });
-          out.push({ day, ok: true, message: 'Eklendi' });
+          out.push({ day, ok: true, message: translate('Eklendi') });
         } catch (err) {
           const issues = shiftBlockConflict(err) ?? shiftWarningConflict(err);
           const message = issues?.map((i) => i.message).join(' ') ?? availabilityConflict(err) ?? (err instanceof ApiError ? err.message : 'Eklenemedi.');
@@ -204,16 +205,16 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
 
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Vardiyayı haftaya kopyala</DialogTitle>
+      <DialogTitle>{translate('Vardiyayı haftaya kopyala')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={copy.error} />
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {shift.personName} için {start}–{end} vardiyası, seçtiğiniz günlere aynı saatlerle eklenir.
+          {translate('{kisi} için {baslangic}–{bitis} vardiyası, seçtiğiniz günlere aynı saatlerle eklenir.', { kisi: shift.personName ?? '', baslangic: start, bitis: end })}
         </Typography>
         {results ? (
           <Stack spacing={1} sx={{ mt: 1 }}>
             <Alert severity={added === results.length ? 'success' : added ? 'warning' : 'error'}>
-              {results.length} günden {added} tanesine vardiya eklendi.
+              {translate('{toplam} günden {eklenen} tanesine vardiya eklendi.', { toplam: results.length, eklenen: added })}
             </Alert>
             {results.map((r) => (
               <Typography key={r.day} variant="body2" color={r.ok ? 'text.primary' : 'error'}>
@@ -232,7 +233,7 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
                     {fmtLongDay(`${d}T12:00:00`)}
                     {busy.has(d) && (
                       <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                        Bu gün vardiyası var
+                        {translate('Bu gün vardiyası var')}
                       </Typography>
                     )}
                   </>
@@ -242,19 +243,19 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
             <FormControlLabel
               sx={{ mt: 1 }}
               control={<Checkbox checked={allowWarnings} onChange={(e) => setAllowWarnings(e.target.checked)} />}
-              label="Uyarı çıkan günlere de ekle (kısa dinlenme, haftalık süre)"
+              label={translate('Uyarı çıkan günlere de ekle (kısa dinlenme, haftalık süre)')}
             />
             <Typography variant="caption" color="text.secondary">
-              Aynı saatte vardiya ya da onaylı izin olan günlere eklenmez; bu günler sonuçta ayrıca yazılır.
+              {translate('Aynı saatte vardiya ya da onaylı izin olan günlere eklenmez; bu günler sonuçta ayrıca yazılır.')}
             </Typography>
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{results ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={props.onClose}>{results ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!results && (
           <Button variant="contained" disabled={!days.length || copy.isPending} onClick={() => copy.mutate(days, { onSuccess: setResults })}>
-            {days.length ? `${days.length} güne kopyala` : 'Gün seçin'}
+            {days.length ? translate('{n} güne kopyala', { n: days.length }) : translate('Gün seçin')}
           </Button>
         )}
       </DialogActions>
@@ -262,7 +263,7 @@ export function CopyShiftToWeekDialog(props: { shift: Shift; branchId: string; w
   );
 }
 
-const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+const monthFmt = { format: (d: Date | number) => dateFormat({ month: 'long', year: 'numeric' }).format(d) };
 
 /** Haftalık ya da aylık vardiya listesi: Excel olarak iner ya da yazdırma görünümünde açılır (oradan PDF'e alınır). */
 export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string }) {
@@ -276,8 +277,8 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
   const [sending, setSending] = useState<{ from: string; to: string; label: string } | null>(null);
   const monthStart = new Date(week.getFullYear(), week.getMonth(), 1);
   const ranges = {
-    week: { from: dayKey(week), to: dayKey(addDays(week, 6)), label: `Hafta (${fmtDay(week)} – ${fmtDay(addDays(week, 6))})` },
-    month: { from: dayKey(monthStart), to: dayKey(new Date(week.getFullYear(), week.getMonth() + 1, 0)), label: `Ay (${monthFmt.format(monthStart)})` },
+    week: { from: dayKey(week), to: dayKey(addDays(week, 6)), label: translate('Hafta ({baslangic} – {bitis})', { baslangic: fmtDay(week), bitis: fmtDay(addDays(week, 6)) }) },
+    month: { from: dayKey(monthStart), to: dayKey(new Date(week.getFullYear(), week.getMonth() + 1, 0)), label: translate('Ay ({format})', { format: monthFmt.format(monthStart) }) },
   };
 
   async function download(r: { from: string; to: string }, format: 'xlsx' | 'pdf' = 'xlsx') {
@@ -300,7 +301,7 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
   return (
     <>
       <Button size="small" startIcon={<DownloadIcon />} disabled={busy} aria-haspopup="menu" onClick={(e) => setAnchor(e.currentTarget)}>
-        Vardiya listesi
+        {translate('Vardiya listesi')}
       </Button>
       {/* Menü yalnız açılınca kurulur; plan sayfasının ilk çizimine yük olmaz. */}
       {anchor && (
@@ -310,7 +311,7 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
               <ListItemIcon>
                 <DownloadIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={`${ranges[k].label}: Excel indir`} />
+              <ListItemText primary={translate('{label}: Excel indir', { label: ranges[k].label })} />
             </MenuItem>
           ))}
           {(['week', 'month'] as const).map((k) => (
@@ -318,7 +319,7 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
               <ListItemIcon>
                 <PictureAsPdfIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={`${ranges[k].label}: PDF indir`} secondary="İmza kutulu, haftalara bölünmüş" />
+              <ListItemText primary={translate('{label}: PDF indir', { label: ranges[k].label })} secondary={translate('İmza kutulu, haftalara bölünmüş')} />
             </MenuItem>
           ))}
           {(['week', 'month'] as const).map((k) => (
@@ -326,7 +327,7 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
               <ListItemIcon>
                 <PrintIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={`${ranges[k].label}: yazdır ya da PDF`} />
+              <ListItemText primary={translate('{label}: yazdır ya da PDF', { label: ranges[k].label })} />
             </MenuItem>
           ))}
           {canSend &&
@@ -341,7 +342,7 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
                 <ListItemIcon>
                   <SendIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText primary={`${ranges[k].label}: personele gönder`} secondary="Kişiye kendi listesi, PDF ekli e-posta ve bildirim" />
+                <ListItemText primary={translate('{label}: personele gönder', { label: ranges[k].label })} secondary={translate('Kişiye kendi listesi, PDF ekli e-posta ve bildirim')} />
               </MenuItem>
             ))}
         </Menu>
@@ -361,7 +362,7 @@ export function QuickShiftChips({ businessId, onPick }: { businessId?: string; o
   const quick = useQuickShifts(businessId);
   if (!quick.data?.length) return null;
   return (
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır vardiyalar">
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Hazır vardiyalar')}>
       {quick.data.map((q) => (
         <Chip key={q.id} size="small" variant="outlined" label={`${q.name} ${q.start}–${q.end}`} onClick={() => onPick(q.start, q.end, q.stationId)} />
       ))}
@@ -377,8 +378,8 @@ export function StationField({ businessId, value, onChange }: { businessId?: str
   // Arşive kalkmış istasyon seçiliyse seçim boşa düşmesin.
   const known = list.some((x) => x.id === value);
   return (
-    <TextField select label="İstasyon" value={known ? value : ''} onChange={(e) => onChange(e.target.value)}>
-      <MenuItem value="">İstasyon yok</MenuItem>
+    <TextField select label={translate('İstasyon')} value={known ? value : ''} onChange={(e) => onChange(e.target.value)}>
+      <MenuItem value="">{translate('İstasyon yok')}</MenuItem>
       {list.map((x) => (
         <MenuItem key={x.id} value={x.id}>
           {x.name}
@@ -394,20 +395,20 @@ export function StaffingGapsAlert({ branchId, weekStart, enabled }: { branchId: 
   const [open, setOpen] = useState(false);
   const data = gaps.data;
   if (!data || data.branchId !== branchId || data.weekStart !== weekStart || !data.items.length) return null;
-  const parts = [data.under ? `${data.under} aralıkta kadro eksik` : '', data.over ? `${data.over} aralıkta kadro fazla` : ''].filter(Boolean);
+  const parts = [data.under ? translate('{under} aralıkta kadro eksik', { under: data.under }) : '', data.over ? translate('{over} aralıkta kadro fazla', { over: data.over }) : ''].filter(Boolean);
   return (
     <Alert
       severity="warning"
       sx={{ mb: 2, '@media print': { display: 'none' } }}
       action={
         <Button color="inherit" size="small" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Gizle' : 'Ayrıntı'}
+          {open ? 'Gizle' : translate('Ayrıntı')}
         </Button>
       }
     >
-      Kadro kurallarına göre bu hafta {parts.join(', ')}.
+      {translate('Kadro kurallarına göre bu hafta {ozet}.', { ozet: parts.join(', ') })}
       {open && (
-        <Stack component="ul" spacing={0.25} sx={{ pl: 2.5, mt: 1, mb: 0 }} aria-label="Kadro uyarıları">
+        <Stack component="ul" spacing={0.25} sx={{ pl: 2.5, mt: 1, mb: 0 }} aria-label={translate('Kadro uyarıları')}>
           {data.items.map((it) => (
             <Typography component="li" variant="body2" key={`${it.ruleId}-${it.day}-${it.kind}`}>
               {fmtLongDay(new Date(`${it.day}T12:00:00`))}: {it.message}

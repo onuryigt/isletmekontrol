@@ -42,6 +42,7 @@ import { usePhotoUrl } from '../staff/TaskPhotos';
 import { activePreset, presetRange, RANGE_PRESETS } from './reportInsights';
 import { Row, SimpleTable } from './SalesInsights';
 import { ExportButtons, rateText, ratingText, TaskSubNav, useUrlFilters, validDay } from './taskPages';
+import { t as translate } from '../../i18n';
 
 type Occurrence = TaskSingleReport['occurrences'][number];
 type StatusFilter = 'ALL' | 'DONE' | 'OPEN' | 'LATE';
@@ -58,11 +59,11 @@ function Photo({ taskId, photoId, label }: { taskId: string; photoId: string; la
         aria-label={label}
         sx={{ width: 44, height: 44, borderRadius: 1, overflow: 'hidden', bgcolor: 'action.hover', border: 1, borderColor: 'divider' }}
       >
-        {url ? <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : loading ? <CircularProgress size={16} /> : <Typography variant="caption">Foto</Typography>}
+        {url ? <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : loading ? <CircularProgress size={16} /> : <Typography variant="caption">{translate('Foto')}</Typography>}
       </ButtonBase>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label="Fotoğraf">
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label={translate('Fotoğraf')}>
         <DialogContent sx={{ p: 1, position: 'relative' }}>
-          <IconButton aria-label="Kapat" onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
+          <IconButton aria-label={translate('Kapat')} onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
             <CloseIcon />
           </IconButton>
           {url && <Box component="img" src={url} alt={label} sx={{ width: '100%', display: 'block', borderRadius: 1 }} />}
@@ -73,23 +74,23 @@ function Photo({ taskId, photoId, label }: { taskId: string; photoId: string; la
 }
 
 function occurrenceStatus(o: Occurrence): { status: 'ahead' | 'behind' | 'critical' | 'info'; label: string } {
-  if (o.status === 'DONE') return o.onTime === false ? { status: 'behind', label: 'Geç yapıldı' } : { status: 'ahead', label: 'Yapıldı' };
-  return o.overdue ? { status: 'critical', label: 'Yapılmadı' } : { status: 'info', label: 'Açık' };
+  if (o.status === 'DONE') return o.onTime === false ? { status: 'behind', label: translate('Geç yapıldı') } : { status: 'ahead', label: translate('Yapıldı') };
+  return o.overdue ? { status: 'critical', label: translate('Yapılmadı') } : { status: 'info', label: translate('Açık') };
 }
 
 function History({ rows }: { rows: Occurrence[] }) {
   return (
     <TableContainer component={Card}>
-      <Table size="small" aria-label="Görev geçmişi">
+      <Table size="small" aria-label={translate('Görev geçmişi')}>
         <TableHead>
           <TableRow>
-            <TableCell>Gün</TableCell>
-            <TableCell>Durum</TableCell>
-            <TableCell>Kim</TableCell>
-            <TableCell>Ne zaman</TableCell>
-            <TableCell>Açıklama ve notlar</TableCell>
-            <TableCell>Fotoğraf</TableCell>
-            <TableCell>Puan</TableCell>
+            <TableCell>{translate('Gün')}</TableCell>
+            <TableCell>{translate('Durum')}</TableCell>
+            <TableCell>{translate('Kim')}</TableCell>
+            <TableCell>{translate('Ne zaman')}</TableCell>
+            <TableCell>{translate('Açıklama ve notlar')}</TableCell>
+            <TableCell>{translate('Fotoğraf')}</TableCell>
+            <TableCell>{translate('Puan')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -101,7 +102,7 @@ function History({ rows }: { rows: Occurrence[] }) {
                   {fmtDate(o.day)}
                   {o.dueAt && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      son zaman {timeOf(o.dueAt)}
+                      {translate('son zaman {saat}', { saat: timeOf(o.dueAt) })}
                     </Typography>
                   )}
                 </TableCell>
@@ -111,7 +112,7 @@ function History({ rows }: { rows: Occurrence[] }) {
                 <TableCell>
                   {o.completedByName ?? '–'}
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    hedef: {o.targetLabel}
+                    {translate('hedef:')} {o.targetLabel}
                   </Typography>
                 </TableCell>
                 <TableCell>{o.completedAt ? fmtDateTime(o.completedAt) : '–'}</TableCell>
@@ -119,7 +120,7 @@ function History({ rows }: { rows: Occurrence[] }) {
                   {o.note && <Typography variant="body2">{o.note}</Typography>}
                   {o.itemsTotal > 0 && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                      {o.itemsDone}/{o.itemsTotal} madde işaretli
+                      {translate('{isaretli}/{toplam} madde işaretli', { isaretli: o.itemsDone, toplam: o.itemsTotal })}
                     </Typography>
                   )}
                   {o.itemNotes.map((n, i) => (
@@ -135,7 +136,7 @@ function History({ rows }: { rows: Occurrence[] }) {
                   ) : (
                     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                       {o.photos.map((p, i) => (
-                        <Photo key={p.id} taskId={o.id} photoId={p.id} label={`${fmtDate(o.day)} fotoğraf ${i + 1}`} />
+                        <Photo key={p.id} taskId={o.id} photoId={p.id} label={translate('{tarih} fotoğraf {sira}', { tarih: fmtDate(o.day), sira: i + 1 })} />
                       ))}
                     </Stack>
                   )}
@@ -157,7 +158,7 @@ function History({ rows }: { rows: Occurrence[] }) {
                     </>
                   ) : o.status === 'DONE' ? (
                     <Typography variant="caption" color="text.secondary">
-                      puanlanmadı
+                      {translate('puanlanmadı')}
                     </Typography>
                   ) : (
                     '–'
@@ -198,14 +199,14 @@ export function TaskSingleReportPage() {
   if (!validKey) {
     return (
       <>
-        <PageHeader title="Görev geçmişi" />
+        <PageHeader title={translate('Görev geçmişi')} />
         <TaskSubNav current="report" />
         <EmptyState
-          title="Görev seçilmedi"
-          text="Geçmişini görmek istediğiniz görevi görev raporundaki Görevler tablosundan seçin."
+          title={translate('Görev seçilmedi')}
+          text={translate('Geçmişini görmek istediğiniz görevi görev raporundaki Görevler tablosundan seçin.')}
           action={
             <Button component={RouterLink} to="/panel/gorevler/rapor?tablo=gorevler" variant="outlined">
-              Görev raporuna git
+              {translate('Görev raporuna git')}
             </Button>
           }
         />
@@ -216,17 +217,17 @@ export function TaskSingleReportPage() {
   return (
     <>
       <PageHeader
-        title={r ? r.title : 'Görev geçmişi'}
+        title={r ? r.title : translate('Görev geçmişi')}
         subtitle={r ? [r.typeLabel, `${r.targetKindLabel}: ${r.targetLabel}`, r.branchName].join(' · ') : undefined}
         action={<ExportButtons path={exportPath} name="gorev-gecmisi" disabled={!r} />}
       />
       <TaskSubNav current="report" />
       <Button component={RouterLink} to="/panel/gorevler/rapor?tablo=gorevler" size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1.5 }}>
-        Görev raporuna dön
+        {translate('Görev raporuna dön')}
       </Button>
 
-      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label="Hazır aralıklar">
-        <Chip label="Tüm geçmiş" clickable color={!from && !to ? 'primary' : 'default'} variant={!from && !to ? 'filled' : 'outlined'} onClick={() => patch({ from: null, to: null })} />
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label={translate('Hazır aralıklar')}>
+        <Chip label={translate('Tüm geçmiş')} clickable color={!from && !to ? 'primary' : 'default'} variant={!from && !to ? 'filled' : 'outlined'} onClick={() => patch({ from: null, to: null })} />
         {RANGE_PRESETS.map((p) => (
           <Chip
             key={p.value}
@@ -239,22 +240,22 @@ export function TaskSingleReportPage() {
         ))}
       </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-        <TextField label="Başlangıç" type="date" size="small" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField label="Bitiş" type="date" size="small" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField label={translate('Başlangıç')} type="date" size="small" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField label={translate('Bitiş')} type="date" size="small" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
       </Stack>
 
-      {invalid && <Alert severity="warning">Başlangıç tarihi bitiş tarihinden sonra olamaz.</Alert>}
+      {invalid && <Alert severity="warning">{translate('Başlangıç tarihi bitiş tarihinden sonra olamaz.')}</Alert>}
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       {!invalid && !r && (q.isPending || q.isFetching) && <Loading />}
 
       {r && t && (
         <>
           <Stack direction="row" spacing={0.75} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-            {r.archived && <Chip size="small" color="warning" variant="outlined" label="Arşivde" />}
-            {r.paused && <Chip size="small" variant="outlined" label="Durduruldu" />}
-            {r.urgent && <Chip size="small" color="error" label="Acil" />}
-            {r.photoRequired && <Chip size="small" variant="outlined" label="Fotoğraf ister" />}
-            {r.noteRequired && <Chip size="small" variant="outlined" label="Açıklama ister" />}
+            {r.archived && <Chip size="small" color="warning" variant="outlined" label={translate('Arşivde')} />}
+            {r.paused && <Chip size="small" variant="outlined" label={translate('Durduruldu')} />}
+            {r.urgent && <Chip size="small" color="error" label={translate('Acil')} />}
+            {r.photoRequired && <Chip size="small" variant="outlined" label={translate('Fotoğraf ister')} />}
+            {r.noteRequired && <Chip size="small" variant="outlined" label={translate('Açıklama ister')} />}
             {r.from && r.to && <Chip size="small" variant="outlined" label={`${fmtDate(r.from)} – ${fmtDate(r.to)}`} />}
           </Stack>
           {r.description && (
@@ -265,34 +266,34 @@ export function TaskSingleReportPage() {
 
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Toplam" value={String(t.total)} note="bu aralıktaki görev sayısı" />
+              <StatTile label={translate('Toplam')} value={String(t.total)} note={translate('bu aralıktaki görev sayısı')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Yapıldı" value={String(t.done)} note={`${rateText(t.completionRate)} tamamlanma`} />
+              <StatTile label={translate('Yapıldı')} value={String(t.done)} note={`${rateText(t.completionRate)} tamamlanma`} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Yapılmadı" value={String(t.notDone)} change={t.overdue ? `${t.overdue} gecikti` : undefined} trend="bad" note={t.overdue ? undefined : 'geciken yok'} />
+              <StatTile label={translate('Yapılmadı')} value={String(t.notDone)} change={t.overdue ? translate('{n} gecikti', { n: t.overdue }) : undefined} trend="bad" note={t.overdue ? undefined : translate('geciken yok')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label="Zamanında" value={rateText(t.onTimeRate)} note={`${t.late} geç yapıldı`} />
+              <StatTile label={translate('Zamanında')} value={rateText(t.onTimeRate)} note={translate('{late} geç yapıldı', { late: t.late })} />
             </Grid>
             <Grid size={{ xs: 12, md: 2.4 }}>
-              <StatTile label="Ortalama puan" value={ratingText(t.averageRating)} note={`${t.reviewed} değerlendirildi · ${t.reviewPending} bekliyor`} />
+              <StatTile label={translate('Ortalama puan')} value={ratingText(t.averageRating)} note={translate('{reviewed} değerlendirildi · {reviewPending} bekliyor', { reviewed: t.reviewed, reviewPending: t.reviewPending })} />
             </Grid>
           </Grid>
 
           {t.total === 0 ? (
-            <EmptyState title="Bu aralıkta kayıt yok" text="Tarihleri değiştirerek ya da 'Tüm geçmiş' ile tekrar bakabilirsiniz." />
+            <EmptyState title={translate('Bu aralıkta kayıt yok')} text={translate('Tarihleri değiştirerek ya da \'Tüm geçmiş\' ile tekrar bakabilirsiniz.')} />
           ) : (
             <Stack spacing={2}>
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, md: 7 }}>
-                  <SectionCard title="Kim yaptı" subtitle="Tamamlayan kişilere göre dağılım">
+                  <SectionCard title={translate('Kim yaptı')} subtitle={translate('Tamamlayan kişilere göre dağılım')}>
                     <SimpleTable
-                      label="Kişi bazında tamamlama"
-                      head={['Kişi', 'Tamamladığı', 'Zamanında', 'Geç', 'Payı', 'Ortalama puan']}
+                      label={translate('Kişi bazında tamamlama')}
+                      head={[translate('Kişi'), translate('Tamamladığı'), translate('Zamanında'), translate('Geç'), translate('Payı'), translate('Ortalama puan')]}
                       empty={r.people.length === 0}
-                      emptyText="Bu aralıkta görevi tamamlayan olmadı."
+                      emptyText={translate('Bu aralıkta görevi tamamlayan olmadı.')}
                     >
                       {r.people.map((p) => (
                         <Row key={p.membershipId} cells={[p.name, p.completed, p.onTime, p.late, rateText(p.share), ratingText(p.averageRating)]} />
@@ -301,8 +302,8 @@ export function TaskSingleReportPage() {
                   </SectionCard>
                 </Grid>
                 <Grid size={{ xs: 12, md: 5 }}>
-                  <SectionCard title="Gün gün" subtitle="Her gün kaç görevden kaçı yapıldı">
-                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label="Günlük durum">
+                  <SectionCard title={translate('Gün gün')} subtitle={translate('Her gün kaç görevden kaçı yapıldı')}>
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label={translate('Günlük durum')}>
                       {r.days.slice(-42).map((d) => (
                         <Chip
                           key={d.day}
@@ -315,7 +316,7 @@ export function TaskSingleReportPage() {
                     </Stack>
                     {r.days.length > 42 && (
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                        Son 42 gün gösteriliyor. Tamamı için dışa aktarın.
+                        {translate('Son 42 gün gösteriliyor. Tamamı için dışa aktarın.')}
                       </Typography>
                     )}
                   </SectionCard>
@@ -324,17 +325,17 @@ export function TaskSingleReportPage() {
 
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
                 <Typography variant="h6" component="h2">
-                  Geçmiş ({rows.length})
+                  {translate('Geçmiş ({n})', { n: rows.length })}
                 </Typography>
-                <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_e, v: StatusFilter | null) => v && setFilter(v)} aria-label="Durum süzgeci">
-                  <ToggleButton value="ALL">Hepsi</ToggleButton>
-                  <ToggleButton value="DONE">Yapılan</ToggleButton>
-                  <ToggleButton value="OPEN">Yapılmayan</ToggleButton>
-                  <ToggleButton value="LATE">Geciken</ToggleButton>
+                <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_e, v: StatusFilter | null) => v && setFilter(v)} aria-label={translate('Durum süzgeci')}>
+                  <ToggleButton value="ALL">{translate('Hepsi')}</ToggleButton>
+                  <ToggleButton value="DONE">{translate('Yapılan')}</ToggleButton>
+                  <ToggleButton value="OPEN">{translate('Yapılmayan')}</ToggleButton>
+                  <ToggleButton value="LATE">{translate('Geciken')}</ToggleButton>
                 </ToggleButtonGroup>
               </Stack>
-              {rows.length === 0 ? <EmptyState title="Bu süzgece uyan kayıt yok" text="Durum süzgecini değiştirerek tekrar bakabilirsiniz." /> : <History rows={rows} />}
-              {r.occurrencesTruncated && <Alert severity="info">En yeni 500 kayıt gösteriliyor. Daha eskiler için tarih aralığını daraltın ya da dışa aktarın.</Alert>}
+              {rows.length === 0 ? <EmptyState title={translate('Bu süzgece uyan kayıt yok')} text={translate('Durum süzgecini değiştirerek tekrar bakabilirsiniz.')} /> : <History rows={rows} />}
+              {r.occurrencesTruncated && <Alert severity="info">{translate('En yeni 500 kayıt gösteriliyor. Daha eskiler için tarih aralığını daraltın ya da dışa aktarın.')}</Alert>}
             </Stack>
           )}
         </>

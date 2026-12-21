@@ -11,10 +11,10 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { fmtDate } from '../../lib/format';
 import { hoursLabel, useShiftList } from '../../lib/phase41';
+import { t, dateFormat } from '../../i18n';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const weekday = new Intl.DateTimeFormat('tr-TR', { weekday: 'short', timeZone: 'UTC' });
-const dayHead = (day: string) => ({ number: Number(day.slice(8)), name: weekday.format(new Date(`${day}T00:00:00Z`)) });
+const dayHead = (day: string) => ({ number: Number(day.slice(8)), name: dateFormat({ weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`)) });
 
 export function ShiftListPrintPage() {
   const [search] = useSearchParams();
@@ -33,31 +33,31 @@ export function ShiftListPrintPage() {
       <Box sx={{ maxWidth: dense ? 1500 : 1100, mx: 'auto' }}>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mb: 2, displayPrint: 'none' }}>
           <Button variant="contained" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!r || r.rows.length === 0}>
-            Yazdır ya da PDF olarak kaydet
+            {t('Yazdır ya da PDF olarak kaydet')}
           </Button>
         </Stack>
         <ErrorAlert error={q.error} />
         {!valid ? (
-          <EmptyState title="Dönem seçilmedi" text="Vardiya listesini yazdırmak için vardiya planı sayfasındaki Vardiya listesi düğmesini kullanın." />
+          <EmptyState title={t('Dönem seçilmedi')} text={t('Vardiya listesini yazdırmak için vardiya planı sayfasındaki Vardiya listesi düğmesini kullanın.')} />
         ) : q.isPending ? (
           <Loading />
         ) : r ? (
           <Box component="article" sx={{ bgcolor: 'background.paper', border: `1px solid ${ds.line}`, borderRadius: 2, p: { xs: 2, md: 3 }, '@media print': { border: 'none', p: 0, borderRadius: 0 } }}>
             <Typography variant="h6" component="h1">
-              Vardiya listesi
+              {t('Vardiya listesi')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {r.title} · {fmtDate(r.from)} – {fmtDate(r.to)} · {r.totals.people} kişi, {r.totals.shiftCount} vardiya, {hoursLabel(r.totals.totalMinutes)}
+              {r.title} · {fmtDate(r.from)} – {fmtDate(r.to)} · {t('{kisi} kişi, {vardiya} vardiya, {saat}', { kisi: r.totals.people, vardiya: r.totals.shiftCount, saat: hoursLabel(r.totals.totalMinutes) })}
             </Typography>
             {r.rows.length === 0 ? (
-              <Typography>Bu dönemde planlanmış vardiya yok.</Typography>
+              <Typography>{t('Bu dönemde planlanmış vardiya yok.')}</Typography>
             ) : (
               <Box sx={{ overflowX: 'auto', '@media print': { overflow: 'visible' } }}>
-                <Box component="table" aria-label="Vardiya listesi" sx={{ borderCollapse: 'collapse', width: '100%' }}>
+                <Box component="table" aria-label={t('Vardiya listesi')} sx={{ borderCollapse: 'collapse', width: '100%' }}>
                   <thead>
                     <tr>
                       <Box component="th" scope="col" sx={{ ...cell, textAlign: 'left', minWidth: dense ? 90 : 150 }}>
-                        Kişi
+                        {t('Kişi')}
                       </Box>
                       {r.days.map((d) => {
                         const h = dayHead(d);
@@ -71,7 +71,7 @@ export function ShiftListPrintPage() {
                         );
                       })}
                       <Box component="th" scope="col" sx={{ ...cell, textAlign: 'right' }}>
-                        Toplam
+                        {t('Toplam')}
                       </Box>
                     </tr>
                   </thead>
@@ -102,11 +102,11 @@ export function ShiftListPrintPage() {
                   <tfoot>
                     <tr>
                       <Box component="th" scope="row" sx={{ ...cell, textAlign: 'left' }}>
-                        Günlük toplam
+                        {t('Günlük toplam')}
                       </Box>
                       {r.days.map((d) => (
                         <Box component="td" key={d} sx={{ ...cell, textAlign: 'center', fontWeight: 600 }}>
-                          {r.dayTotals[d].people ? `${r.dayTotals[d].people} kişi` : ''}
+                          {r.dayTotals[d].people ? t('{people} kişi', { people: r.dayTotals[d].people }) : ''}
                           {r.dayTotals[d].people > 0 && (
                             <Box component="span" sx={{ display: 'block', fontWeight: 400 }}>
                               {hoursLabel(r.dayTotals[d].minutes)}
@@ -123,7 +123,7 @@ export function ShiftListPrintPage() {
               </Box>
             )}
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
-              Saatler şubenin saat dilimine göredir ({r.timeZone}). Bitişi başlangıcından küçük olan vardiyalar ertesi gün biter.
+              {t('Saatler şubenin saat dilimine göredir ({dilim}). Bitişi başlangıcından küçük olan vardiyalar ertesi gün biter.', { dilim: r.timeZone })}
             </Typography>
           </Box>
         ) : null}
