@@ -179,3 +179,16 @@ export const customerDisplayColors = {
 
 /** Fotoğraf üzerindeki beyaz menü ve başlık için koyu örtü. */
 export const storefrontShade = `linear-gradient(180deg, ${brandColors.graphite}, transparent 28%)`;
+
+/**
+ * Temadan bağımsız "kâğıt" renkleri: yazdırılan barkod, indirilen grafik
+ * görselinin zemini, e-posta önizlemesinin zemini (e-posta istemcide beyaz
+ * açılır).
+ */
+export const PAPER_COLORS = { paper: '#FFFFFF', ink: '#000000' } as const;
+
+/** Asistan yanıtındaki küçük çubuk grafiğin artı ve eksi renkleri. */
+export const ASSISTANT_CHART_COLORS = { positive: '#2F6FDF', negative: '#C0504D' } as const;
+
+/** Takvim gövdesinde gün sütunlarını ayıran ince çizgiler. */
+export const columnStripes = (line: string, span: number) => `repeating-linear-gradient(to right, ${line} 0 1px, transparent 1px calc(100% / ${span}))`;

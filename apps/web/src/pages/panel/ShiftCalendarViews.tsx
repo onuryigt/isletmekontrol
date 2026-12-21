@@ -49,6 +49,7 @@ import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { LeaveBadge } from './ShiftWeekInsights';
+import { columnStripes } from '../../design/tokens';
 
 // ---------------------------------------------------------------------------
 // Görünüm seçimi (adres çubuğunda)
@@ -668,7 +669,7 @@ export function ShiftDayView({
                       position: 'relative',
                       flex: 1,
                       height: 40,
-                      backgroundImage: `repeating-linear-gradient(to right, ${dsOf(t).line} 0 1px, transparent 1px calc(100% / ${span}))`,
+                      backgroundImage: columnStripes(dsOf(t).line, span),
                     })}
                   >
                     {r.blocks.map((b) => {

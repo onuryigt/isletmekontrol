@@ -66,6 +66,7 @@ import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
 import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
+import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 
 type View = 'chat' | 'history';
 
@@ -88,7 +89,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
               <text x={labelW - 6} y={y + 14} textAnchor="end" fontSize="11" fill="currentColor">
                 {p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}
               </text>
-              <rect x={labelW} y={y + 3} width={w} height={row - 8} rx={3} fill={p.value < 0 ? '#c0504d' : '#2f6fdf'} />
+              <rect x={labelW} y={y + 3} width={w} height={row - 8} rx={3} fill={p.value < 0 ? ASSISTANT_CHART_COLORS.negative : ASSISTANT_CHART_COLORS.positive} />
               <text x={labelW + w + 4} y={y + 14} fontSize="11" fill="currentColor">
                 {fmt.format(p.value)}
               </text>
