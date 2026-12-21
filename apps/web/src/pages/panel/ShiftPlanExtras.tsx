@@ -5,6 +5,7 @@
  */
 import DownloadIcon from '@mui/icons-material/DownloadOutlined';
 import PrintIcon from '@mui/icons-material/PrintOutlined';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import {
   Alert,
   Button,
@@ -272,12 +273,14 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
     month: { from: dayKey(monthStart), to: dayKey(new Date(week.getFullYear(), week.getMonth() + 1, 0)), label: `Ay (${monthFmt.format(monthStart)})` },
   };
 
-  async function download(r: { from: string; to: string }) {
+  async function download(r: { from: string; to: string }, format: 'xlsx' | 'pdf' = 'xlsx') {
     setAnchor(null);
     setError(null);
     setBusy(true);
     try {
-      const out = await api.download(shiftListPath({ from: r.from, to: r.to, branchId }, 'xlsx'), `vardiya-listesi_${r.from}_${r.to}.xlsx`);
+      // PDF sunucuda üretilir: haftalara bölünmüş tablo, günlük kişi/saat toplamı, imza kutuları (kapanış turu).
+      const path = format === 'pdf' ? shiftListPath({ from: r.from, to: r.to, branchId }, 'pdf', { signatures: true }) : shiftListPath({ from: r.from, to: r.to, branchId }, 'xlsx');
+      const out = await api.download(path, `vardiya-listesi_${r.from}_${r.to}.${format}`);
       saveBlob(out.blob, out.filename);
     } catch (e) {
       setError(e);
@@ -301,6 +304,14 @@ export function ShiftListMenu({ week, branchId }: { week: Date; branchId: string
                 <DownloadIcon fontSize="small" />
               </ListItemIcon>
               <ListItemText primary={`${ranges[k].label}: Excel indir`} />
+            </MenuItem>
+          ))}
+          {(['week', 'month'] as const).map((k) => (
+            <MenuItem key={`f-${k}`} onClick={() => download(ranges[k], 'pdf')}>
+              <ListItemIcon>
+                <PictureAsPdfIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary={`${ranges[k].label}: PDF indir`} secondary="İmza kutulu, haftalara bölünmüş" />
             </MenuItem>
           ))}
           {(['week', 'month'] as const).map((k) => (
