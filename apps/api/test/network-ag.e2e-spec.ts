@@ -114,7 +114,7 @@ describe('genel merkez ağ yönetimi', () => {
       const src = await api(A).post('/sales-sources').send({ businessId: A.businessId, name: `Kasa ${branchId.slice(0, 4)}`, kind: 'API' }).expect(201);
       return (await api(A).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
     };
-    const push = (k: string, body: unknown) => request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${k}`).send(body).expect(200);
+    const push = (k: string, body: object) => request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${k}`).send(body).expect(200);
     const D = dayOf(-2);
     const P = dayOf(-4);
     const sale = (id: string, day: string, total: number) => ({ externalId: id, receiptNo: id, soldAt: ist(day, '12:00'), total, items: [{ name: 'Latte', quantity: 1, unitPrice: total, category: 'Kahve' }], payments: [{ method: 'Nakit', amount: total }] });
@@ -206,6 +206,9 @@ describe('genel merkez ağ yönetimi', () => {
     expect(kad.auto.find((c: any) => c.key === 'auto:recipe').ok).toBe(false);
     expect(l.atRisk).toContain('Kadıköy');
     await api(mgr).post('/network/launches').send({ name: 'Yasak', launchOn: dayOf(1), branchIds: [kadikoy] }).expect(403);
+    const items = (await api(A).get('/network/launch-items').expect(200)).body;
+    expect(items.map((i: any) => i.id)).toContain(item);
+    await api(mgr).get('/network/launch-items').expect(403);
     await api(mgr).put(`/network/launches/${l.id}/branches/${kadikoy}/checks`).send({ item: 'Afiş', done: true }).expect(200);
     await api(mgr).put(`/network/launches/${l.id}/branches/${A.branchId}/checks`).send({ item: 'Afiş', done: true }).expect(404);
     await api(mgr).put(`/network/launches/${l.id}/branches/${kadikoy}/checks`).send({ item: 'Yok', done: true }).expect(400);

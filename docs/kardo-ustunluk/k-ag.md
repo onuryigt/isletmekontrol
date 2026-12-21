@@ -1,6 +1,6 @@
 # Kapanış turu: k-ag (genel merkez ağ yönetimi)
 
-Dal: `kardo/k-ag` (`origin/kardo/ustunluk` ucundan; `2215d55e` ve `30392409` birleştirildi). Göç aralığı 20270301151000–151999; kullanılan: `20270301151000_ag_sube_agi`. Kardo'ya girilmedi; iş `05-kapanis-turu.md` satırından ve haritadan yapıldı.
+Dal: `kardo/k-ag` (`origin/kardo/ustunluk` ucundan; ortak dal en son `f87c902c` ucunda birleştirildi, `2215d55e` ve `30392409` dahil). Göç aralığı 20270301151000–151999; kullanılan: `20270301151000_ag_sube_agi`. Kardo'ya girilmedi; iş `05-kapanis-turu.md` satırından ve haritadan yapıldı.
 
 Yeni sayfa: **Yönetim › Şube ağı** (`/panel/sube-agi`, izin `BRANCH_VIEW`, yalnız şubeli işletme modelleri). Sekmeler `?sekme=` ile adreste kalır: `subeler`, `bolgeler`, `acilis`, `belgeler`, `lansman`, `gorev`. Menüye tek satır eklendi; sayfanın elle yazılmış turu `apps/web/src/lib/tours/partAg.ts`.
 
@@ -20,10 +20,10 @@ Sunucu: `apps/api/src/network/` (`network.logic.ts` saf kurallar, `network.servi
 ## Testler
 
 - Sunucu tip denetimi (`tsc --noEmit`, 8 GB): hatasız.
-- Sunucu birim testleri (`--selectProjects unit`): 233 takım, 2242/2242 geçti (yeni `src/network/network.spec.ts` dahil).
-- Veritabanı testleri (PG 54461): `test/network-ag.e2e-spec.ts` 7/7 geçti (tek şube 403; bölge/format/profil/durum geçmişi ve hesap yalıtımı; bölge cirosu; açılış şablonu ve görev eşzamanlaması; belge uyumu, dosya, bildirim ve yenilemede yeniden uyarı; lansman hedefi, otomatik ve elle hazırlık; toplu görev, yönetici kapsamı, hatırlatma, başka hesap boş). `test/rls-coverage.e2e-spec.ts` 3/3 geçti.
-- Web tip denetimi: SONUÇ_WEB_TSC
-- Web: SONUÇ_WEB_TEST
+- Sunucu birim testleri (`--selectProjects unit`, son birleştirmeden sonra): 238 takım, 2277/2277 geçti, 11 anlık görüntü (yeni `src/network/network.spec.ts` dahil).
+- Veritabanı testleri (PG 54461, son birleştirmeden sonra): 2 takım, 10/10 geçti. `test/network-ag.e2e-spec.ts` 7/7 (tek şube 403; bölge/format/profil/durum geçmişi ve hesap yalıtımı; bölge cirosu; açılış şablonu ve görev eşzamanlaması; belge uyumu, dosya, bildirim ve yenilemede yeniden uyarı; lansman hedefi, bağlanabilir kasa ürünleri, otomatik ve elle hazırlık; toplu görev, yönetici kapsamı, hatırlatma, başka hesap boş). `test/rls-coverage.e2e-spec.ts` 3/3 geçti.
+- Web tip denetimi (`tsc --noEmit`): hatasız.
+- Web (`vitest run src/lib/rehber.test.tsx src/design/design.test.tsx src/lib/network.test.ts src/pages/panel/sales.test.tsx src/pages/panel/reports.test.tsx`): 5 dosya, 61/61 geçti. Rehber testi (menüdeki her satırın elle yazılmış turu) ve tasarım testi (sabit renk yok) geçiyor. Web'in bütün test takımı koşulmadı.
 
 ## Göç
 
@@ -31,7 +31,7 @@ Sunucu: `apps/api/src/network/` (`network.logic.ts` saf kurallar, `network.servi
 
 ## Çakışma beklenen dosyalar (yalnız ekleme yapıldı)
 
-`apps/api/prisma/schema.prisma` (dosya sonuna yeni modeller), `apps/api/src/db/tenant-filter.ts`, `apps/api/src/audit/audit.ts`, `apps/api/src/app.module.ts`, `apps/api/scripts/apply-app-role.js`, `apps/web/src/pages/panel/PanelLayout.tsx` (Yönetim'de "Şubeler"in altına bir satır), `apps/web/src/routes.tsx`, `apps/web/src/lib/guides.ts`, `apps/web/src/pages/panel/BranchFilter.tsx` (isteğe bağlı `regions` ve `RegionBranchSelect`), `SalesPage.tsx` ve `ReportsPage.tsx` (seçici bileşen adı).
+`apps/api/prisma/schema.prisma` (yeni modeller; son birleştirmede k-iletisim/k-mobil eklemeleriyle aynı yere düştü, ikisi de korundu), `apps/api/src/db/tenant-filter.ts`, `apps/api/src/audit/audit.ts`, `apps/api/src/app.module.ts`, `apps/api/scripts/apply-app-role.js`, `apps/web/src/pages/panel/PanelLayout.tsx` (Yönetim'de "Şubeler"in altına bir satır), `apps/web/src/routes.tsx`, `apps/web/src/lib/guides.ts`, `apps/web/src/pages/panel/BranchFilter.tsx` (isteğe bağlı `regions` ve `RegionBranchSelect`), `SalesPage.tsx` ve `ReportsPage.tsx` (seçici bileşen adı).
 
 ## Yapılmayanlar
 

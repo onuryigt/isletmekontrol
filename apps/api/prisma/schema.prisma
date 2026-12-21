@@ -12422,6 +12422,8 @@ model NetworkTaskDispatch {
 
   @@index([accountId, createdAt])
   @@map("network_task_dispatches")
+}
+
 /// Genel merkez ile şube arasındaki yazışma dizisi. Bir yanı genel merkez
 /// (hesap ya da işletme kapsamlı yönetici), öbür yanı şube.
 model HqConversation {
