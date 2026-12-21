@@ -122,6 +122,7 @@ function LoyaltyStaff() {
       {creating && units.businessId && (
         <MemberCreateDialog
           businessId={units.businessId}
+          branchId={units.branch?.id}
           onClose={() => setCreating(false)}
           onCreated={(x) => {
             setCreating(false);

@@ -6995,6 +6995,8 @@ model LoyaltyMember {
   deletedAt      DateTime? @map("deleted_at")
   createdById    String?   @map("created_by_id") @db.Uuid
   createdByName  String    @map("created_by_name")
+  /// Üyeliğin açıldığı şube (personel kaydında). Eski kayıt ve katılım bağlantısında boş.
+  branchId       String?   @map("branch_id") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -7011,6 +7013,7 @@ model LoyaltyMember {
   @@index([businessId, phoneHash])
   @@index([businessId, name])
   @@index([partyId])
+  @@index([businessId, branchId, createdAt])
   @@map("loyalty_members")
 }
 
@@ -10449,7 +10452,8 @@ model ShiftDraft {
   id           String   @id @default(uuid()) @db.Uuid
   accountId    String   @map("account_id") @db.Uuid
   branchId     String   @map("branch_id") @db.Uuid
-  membershipId String   @map("membership_id") @db.Uuid
+  /// Boş: kişisi atanmamış taslak; onaylanınca açık vardiya olarak yayınlanır.
+  membershipId String?  @map("membership_id") @db.Uuid
   startsAt     DateTime @map("starts_at")
   endsAt       DateTime @map("ends_at")
   note         String?
