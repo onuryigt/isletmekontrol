@@ -505,6 +505,26 @@ describe('Excel ile fiyat (POS-1b)', () => {
     expect(await within(dialog).findByText('1 satır uygulandı.')).toBeInTheDocument();
   });
 
+  it('fiyat versiyonu açıkken ön izlemede uyarır, uygulayınca taslağa eklendiğini söyler', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, {
+      ...signedIn,
+      routes: routes({
+        'POST /pos/menu/price-import': (r: FakeRequest) => (r.body.dryRun ? { ...preview, priceDraft: true } : { ...preview, applied: 1, priceDraft: true, drafted: 1 }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Excel ile fiyat' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Excel ile fiyat' });
+    const csv = ['Kimlik;Ürün;Fiyat (TL);KDV (%)', `${LATTE};Latte;95,50;10`].join('\n');
+    fireEvent.change(within(dialog).getByLabelText('Fiyat dosyası'), { target: { files: [new File([csv], 'fiyatlar.csv', { type: 'text/csv' })] } });
+    await user.click(await screen.findByRole('button', { name: 'Devam et' }));
+    expect(await within(dialog).findByText(/Fiyat versiyonları açık: uygulanan fiyatlar önce taslağa yazılır/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Uygula (1 değişiklik)' }));
+    await waitFor(() => expect(api.find('POST', '/pos/menu/price-import')).toHaveLength(2));
+    expect(await within(dialog).findByText(/1 fiyat açık taslağa eklendi/)).toBeInTheDocument();
+    expect(within(dialog).queryByText('1 satır uygulandı.')).not.toBeInTheDocument();
+  });
+
   it('sürükleyip bırakılan dosyayı yalnız ön izlemeye gönderir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'POST /pos/menu/price-import': preview }) });

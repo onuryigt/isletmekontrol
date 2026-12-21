@@ -347,6 +347,8 @@ export class CreateOptionGroupDto {
   @IsOptional() @IsBoolean() allowRepeat?: boolean;
   @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionInputDto) options!: OptionInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
 }
 
 export class UpdateOptionGroupDto {
@@ -361,6 +363,8 @@ export class UpdateOptionGroupDto {
   /** Bu gruba bağlı ürünler (verilirse tam liste; ürünün grup sırasının sonuna eklenir). */
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) itemIds?: string[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
 }
 
 /** POS-2b koşullu seçim: grup yalnız bu seçeneklerden biri seçilince sorulur. */
@@ -421,6 +425,8 @@ export class CreateSlotDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin (açıklama) diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
 }
 
 export class UpdateSlotDto {
@@ -433,6 +439,8 @@ export class UpdateSlotDto {
   @IsOptional() @IsBoolean() archived?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin (açıklama) diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
   /** Geçici kapalı: arşivlemeden satıştan çekilir. */
   @IsOptional() @IsBoolean() paused?: boolean;
 }

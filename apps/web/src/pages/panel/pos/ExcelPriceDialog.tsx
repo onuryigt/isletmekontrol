@@ -2,6 +2,8 @@
  * POS-1b Excel ile fiyat: fiyat listesini (xlsx/csv) indir, düzenlenmiş
  * dosyayı tarayıcıda oku, başlıkları eşle, önce ön izle (dryRun), sonra uygula.
  * Dosyanın kendisi sunucuya gitmez; yalnız okunan satırlar gönderilir.
+ * Ayrıca: Excel'den yeni ürün içe aktarma ve tam katalog dışa aktarımı
+ * (`ProductImportStep.tsx`).
  */
 import DownloadIcon from '@mui/icons-material/Download';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -43,10 +45,14 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { readSheetFile, SheetError } from '../../../lib/sheet';
 import { useNarrow } from './common';
+import { CatalogExportStep, ProductImportStep } from './ProductImportStep';
 
 type Status = PriceImportResult['rows'][number]['status'];
 const STATUS_LABEL: Record<Status, string> = { change: 'Değişecek', same: 'Aynı', error: 'Hatalı', notFound: 'Bulunamadı' };
 const MAX_ROWS = 5000;
+
+type Mode = 'price' | 'import' | 'export';
+const MODE_TITLE: Record<Mode, string> = { price: 'Excel ile fiyat', import: 'Excel ile ürün içe aktarma', export: 'Kataloğu dışa aktar' };
 
 export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose(): void }) {
   const narrow = useNarrow();
@@ -74,6 +80,8 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
   const [when, setWhen] = useState('');
   const [applyProblem, setApplyProblem] = useState<string | null>(null);
   const [applied, setApplied] = useState<number | null>(null);
+  const [drafted, setDrafted] = useState<number | null>(null);
+  const [mode, setMode] = useState<Mode>('price');
 
   const run = useAccountMutation(
     (a, body: { dryRun: boolean; rows: PriceImportRow[]; priceReason?: string | null; effectiveFrom?: string | null }) => a.post<PriceImportResult>('/pos/menu/price-import', { businessId, ...body }),
@@ -147,6 +155,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
       {
         onSuccess: (res) => {
           setApplied(res.applied ?? res.summary.changes);
+          setDrafted(res.priceDraft ? (res.drafted ?? 0) : null);
           setPreview(null);
           setRows(null);
         },
@@ -159,8 +168,16 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-excel-title">
-      <DialogTitle id="pos-excel-title">Excel ile fiyat</DialogTitle>
+      <DialogTitle id="pos-excel-title">{MODE_TITLE[mode]}</DialogTitle>
       <DialogContent>
+        <Tabs value={mode} onChange={(_, v: Mode) => setMode(v)} aria-label="Excel işlemi" variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <Tab value="price" label="Fiyatları güncelle" />
+          <Tab value="import" label="Yeni ürünleri içe al" />
+          <Tab value="export" label="Kataloğu dışa aktar" />
+        </Tabs>
+        {mode === 'import' && <ProductImportStep businessId={businessId} />}
+        {mode === 'export' && <CatalogExportStep businessId={businessId} />}
+        {mode === 'price' && (<>
         <Typography fontWeight={600} sx={{ mb: 1 }}>
           1. Fiyat listesini indirin
         </Typography>
@@ -240,7 +257,14 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
           )}
           {applied !== null && (
             <Alert severity="success" sx={{ mt: 1 }}>
-              {applied} satır uygulandı.
+              {drafted !== null
+                ? `${drafted} fiyat açık taslağa eklendi; kasalara geçmesi için Fiyat versiyonları sayfasından yayınlayın.`
+                : `${applied} satır uygulandı.`}
+            </Alert>
+          )}
+          {preview?.priceDraft && (
+            <Alert severity="info" sx={{ mt: 1 }}>
+              Fiyat versiyonları açık: uygulanan fiyatlar önce taslağa yazılır, yayınlanınca bütün kasalara birlikte geçer.
             </Alert>
           )}
         </Box>
@@ -310,10 +334,11 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
             )}
           </Box>
         )}
+        </>)}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Kapat</Button>
-        {preview && (
+        {mode === 'price' && preview && (
           <Button variant="contained" onClick={apply} disabled={run.isPending || preview.summary.changes === 0}>
             {preview.summary.changes ? `Uygula (${preview.summary.changes} değişiklik)` : 'Uygulanacak değişiklik yok'}
           </Button>

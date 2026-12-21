@@ -30,10 +30,13 @@ import { type LiveHub } from './floorHooks';
 import { LockBanner, TableContext } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
+import type { StockOutReason } from '../../lib/stockOutReasons';
 import { useLease } from './useLease';
 import {
   defaultOptionSelection,
   itemGroups,
+  localizeGroups,
+  localizeSlots,
   type OptionSelection,
   toggleOption,
   NEEDS_CHOICE_CODES,
@@ -143,7 +146,7 @@ export function SaleScreen({
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
-    const list = localize(pkg?.items ?? [], language);
+    const list = localize(pkg?.items ?? [], language).map((item) => localizeSlots(item, language));
     return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
   }, [pkg, language, settings.showImages]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
@@ -152,7 +155,7 @@ export function SaleScreen({
   const colors = nav.colors;
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
-  const groupMap = useMemo(() => new Map((pkg?.optionGroups ?? []).map((g) => [g.id, g])), [pkg]);
+  const groupMap = useMemo(() => new Map(localizeGroups(pkg?.optionGroups ?? [], language).map((g) => [g.id, g])), [pkg, language]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
   useEffect(() => rt.setItemNames(items), [rt, items]);
 
@@ -1011,9 +1014,9 @@ export function SaleScreen({
   );
 
   const toggleStockOut = useCallback(
-    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
+    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) => {
       try {
-        await api.setStockOut(target, out, remaining);
+        await api.setStockOut(target, out, remaining, reason);
       } catch (err) {
         if (onFatal(err)) return;
         throw err;

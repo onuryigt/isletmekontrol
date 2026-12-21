@@ -30,11 +30,12 @@ import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
 import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
 import { applyDuePrices } from './price-schedule';
+import { draftPrice, priceVersioningOn } from './price-versions.service';
 import { applyChannel } from './delivery/channels';
 import { dailyLimits } from './daily-limits.service';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
-import { type CatalogGroup, type CatalogItem, setSellable, visibleSlots } from './selection';
+import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
 
 const PERM = 'POS_MANAGE';
 
@@ -530,6 +531,12 @@ export class PosCatalogService {
       }
       if (dto.kind && dto.kind !== item.kind) await this.changeKind(tx, item.id, dto.kind);
       const name = await actorName(tx, access);
+      // Fiyat versiyonu açıksa yeni fiyat hemen geçmez, açık taslağa yazılır.
+      const priceDraft = dto.price !== undefined && dto.price !== item.price && (await priceVersioningOn(tx, item.businessId));
+      if (priceDraft) {
+        await draftPrice(tx, access, { businessId: item.businessId, itemId: id, branchId: null, price: dto.price!, current: item.price });
+        dto = { ...dto, price: undefined };
+      }
       const row = await tx.posMenuItem.update({
         where: { id },
         data: {
@@ -591,7 +598,7 @@ export class PosCatalogService {
         entityId: id,
         meta: { name: row.name, ...(dto.deliveryPrices?.length ? { deliveryPrices: dto.deliveryPrices } : {}), ...(dto.price !== undefined && dto.price !== item.price ? { oldPrice: item.price, newPrice: dto.price } : {}) },
       });
-      return row;
+      return priceDraft ? { ...row, priceDraft: true } : row;
     });
   }
 
@@ -628,6 +635,13 @@ export class PosCatalogService {
       const prev = item.prices[0];
       const before = effectivePrice(item, prev);
       const name = await actorName(tx, access);
+      // Fiyat versiyonu açıksa şube fiyatı taslağa yazılır; satış durumu ve
+      // şube fiyatının kaldırılması (merkez fiyatına dönüş) hemen geçer.
+      const priceDraft = typeof dto.price === 'number' && dto.price !== before.price && (await priceVersioningOn(tx, item.businessId));
+      if (priceDraft) {
+        await draftPrice(tx, access, { businessId: item.businessId, itemId, branchId, price: dto.price!, current: before.price });
+        dto = { ...dto, price: undefined };
+      }
       const next = {
         price: dto.price !== undefined ? dto.price : (prev?.price ?? null),
         available: dto.available !== undefined ? dto.available : (prev?.available ?? true),
@@ -659,7 +673,7 @@ export class PosCatalogService {
         ]);
       }
       await audit(tx, access, { action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
-      return { branchId, price: next.price, available: next.available, effectivePrice: after.price };
+      return { branchId, price: next.price, available: next.available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
     });
   }
 
@@ -712,7 +726,7 @@ export class PosCatalogService {
       const optionGroups = new Map<string, unknown>();
       const groupIds = (groups: CatalogGroup[]) =>
         groups.map((g) => {
-          optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
+          optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
           // Koşul ürünün bağına özgüdür: grup tanımı ortak, koşul ürünün `conditions` alanında.
           return g.id;
         });
@@ -746,7 +760,9 @@ export class PosCatalogService {
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan ya da tükenen), zorunlu bölümü geçici kapalı ya da
         // alternatif grubunun bütün dalları boşalan set menü satılamaz.
-        .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []));
+        .filter((i) => i.kind !== 'SET' || setSellable(defs.items.get(i.id)?.slots ?? []))
+        // Koşulsuz zorunlu seçim grubu geçici kapalı ürün satılamaz.
+        .filter((i) => i.kind === 'SET' || !pausedGroupBlocker(defs.items.get(i.id)?.groups ?? []));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey) })),
@@ -783,6 +799,8 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGro
     id: s.id,
     name: s.name,
     prompt: s.prompt ?? null,
+    ...(s.nameI18n ? { nameI18n: s.nameI18n } : {}),
+    ...(s.promptI18n ? { promptI18n: s.promptI18n } : {}),
     minSelect: s.minSelect,
     maxSelect: s.maxSelect,
     allowRepeat: s.allowRepeat,

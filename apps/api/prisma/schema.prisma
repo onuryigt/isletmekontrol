@@ -7519,6 +7519,52 @@ model PosPriceBatch {
   @@map("pos_price_batches")
 }
 
+/// Fiyat versiyonu: fiyat değişiklikleri tek açık taslakta toplanır, birlikte
+/// hemen ya da ileri tarihte yayınlanır (yayın `PosMenuPriceSchedule` ile).
+/// İşletmede en çok bir DRAFT (göçte kısmi tekil dizin). Bağlar göçte (FK).
+model PosPriceVersion {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  number          Int
+  name            String?
+  /// DRAFT, SCHEDULED, PUBLISHED, FAILED, DISCARDED.
+  status          String    @default("DRAFT")
+  effectiveAt     DateTime? @map("effective_at")
+  publishedAt     DateTime? @map("published_at")
+  failure         String?
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String?   @map("created_by_name")
+  publishedByName String?   @map("published_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, number])
+  @@index([accountId])
+  @@index([businessId, status])
+  @@map("pos_price_versions")
+}
+
+/// Fiyat versiyonunun kalemi: ürünün merkez (şube boş) ya da şube fiyatı.
+model PosPriceVersionItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  versionId  String   @map("version_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  branchId   String?  @map("branch_id") @db.Uuid
+  oldPrice   Int      @map("old_price")
+  newPrice   Int      @map("new_price")
+  scheduleId String?  @map("schedule_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([versionId])
+  @@index([itemId])
+  @@map("pos_price_version_items")
+}
+
 /// Eşleme öncesinde hesapsız, kısa ömürlü cihaz isteği. Yalnız özetler saklanır.
 model PosActivation {
   codeHash   String   @id @map("code_hash")
@@ -8190,8 +8236,12 @@ model PosOptionGroup {
   allowRepeat   Boolean   @default(false) @map("allow_repeat")
   /// POS-2b: diğer dillerde ad.
   nameI18n      Json?     @map("name_i18n")
+  /// Soru metninin diğer dillerdeki karşılığı.
+  promptI18n    Json?     @map("prompt_i18n")
   sortOrder     Int       @default(0) @map("sort_order")
   archivedAt    DateTime? @map("archived_at")
+  /// Geçici kapalı: arşivlemeden satıştan çekilir; zorunluysa bağlı ürün satılamaz.
+  pausedAt      DateTime? @map("paused_at")
   updatedByName String?   @map("updated_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
@@ -8276,6 +8326,8 @@ model PosSetMenuSlot {
   sourceCategoryId String?   @map("source_category_id") @db.Uuid
   /// POS-2b: diğer dillerde ad.
   nameI18n         Json?     @map("name_i18n")
+  /// Soru metninin (açıklama) diğer dillerdeki karşılığı.
+  promptI18n       Json?     @map("prompt_i18n")
   sortOrder        Int       @default(0) @map("sort_order")
   archivedAt       DateTime? @map("archived_at")
   /// POS-2 geriye dönük (d1c): geçici kapalı (arşivlemeden satıştan çekilir; zorunluysa menü satılamaz).
@@ -8438,6 +8490,8 @@ model PosSettings {
   settings      Json
   /// POS-10a: çevrimdışı satış ayarları (işletme düzeyi; bkz. settings.ts `OfflineSettings`).
   offline       Json?
+  /// Fiyat versiyonları: açıkken panelden girilen fiyat açık taslağa yazılır.
+  priceVersioning Boolean @default(false) @map("price_versioning")
   updatedByName String?  @map("updated_by_name")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -8489,6 +8543,8 @@ model PosStockOut {
   remaining         Int?
   /// Tam adet veya kilograma eklenen binde birlik kısım (KG için gram).
   remainingMilli    Int      @default(0) @map("remaining_milli")
+  /// Kapatma sebebi (NOT_DELIVERED, SOLD_OUT, MACHINE_FAULT, MERGED_MENU, CLOSED_PERMANENTLY). Boş: sebepsiz.
+  reason            String?
   setByMembershipId String?  @map("set_by_membership_id") @db.Uuid
   setByName         String   @map("set_by_name")
   createdAt         DateTime @default(now()) @map("created_at")
