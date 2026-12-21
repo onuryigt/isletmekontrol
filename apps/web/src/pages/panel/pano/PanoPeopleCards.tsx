@@ -4,18 +4,19 @@
  * Her kart kendi ucundan dolar; izni olmayan kart hiç görünmez (sunucu
  * 403 verir ya da bölümü boş döner).
  */
-import { Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { ErrorAlert } from '../../../components/common';
+import { ErrorAlert, errorText } from '../../../components/common';
 import { useSession } from '../../../lib/session';
 import { connectLive } from '../../pos/liveStream';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { isMissing, type PanoFilter } from '../../../lib/pano';
+import { useAccountMutation } from '../../../lib/queries';
 import { birthdayText, clockOf, coverageText, type HomeLeave, PANO_QUERY_NAMES, pulseHref, type RecentEntry, useHomePeople, useRecentEntries, useStockPulse } from '../../../lib/panoHome';
 
 const num = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
@@ -83,7 +84,7 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
                     </TableCell>
                     <TableCell align="right" sx={num}>
                       {l.value === null ? (
-                        <Tooltip title="Zayi stok kartından düşülür; liste fiyatı yoktur.">
+                        <Tooltip title="Stok kartlarında liste fiyatı girilmemiş; satış değeri hesaplanamadı.">
                           <span>–</span>
                         </Tooltip>
                       ) : (
@@ -150,6 +151,9 @@ function leaveSpan(l: HomeLeave) {
   return l.startTime ? `${days}, ${l.startTime}–${l.endTime}` : days;
 }
 
+/** Karttan izin kararı sonrası tazelenen listeler (izin sayfası ve pano). */
+const LEAVE_INVALIDATE = ['pano-people', 'leaves', 'approvals-inbox'];
+
 function LeaveRow({ l }: { l: HomeLeave }) {
   return (
     <Box component="li" sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
@@ -160,6 +164,78 @@ function LeaveRow({ l }: { l: HomeLeave }) {
         {' '}
         · {l.typeLabel} · {leaveSpan(l)}
       </Box>
+    </Box>
+  );
+}
+
+/**
+ * u-pano: bekleyen izin talebine karttan karar. Onay tek dokunuş; ret
+ * isteğe bağlı notla onay penceresinden. Kural (kapsam, kendi talebi,
+ * sonuçlanmış talep) izin ucunda zorlanır; düğme yalnız `canDecide` ise çıkar.
+ */
+export function PendingLeaveRow({ l }: { l: HomeLeave }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState('');
+  const decide = useAccountMutation((api, v: { decision: 'APPROVED' | 'REJECTED'; note?: string }) => api.post(`/leaves/${l.id}/decide`, v), LEAVE_INVALIDATE);
+  const who = `${l.personName}, ${l.typeLabel}, ${leaveSpan(l)}`;
+  return (
+    <Box component="li" sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0.5, sm: 1 }} alignItems={{ sm: 'center' }} justifyContent="space-between">
+        <Box sx={{ minWidth: 0 }}>
+          <Box component="span" sx={{ fontWeight: 500 }}>
+            {l.personName}
+          </Box>
+          <Box component="span" sx={{ color: 'text.secondary' }}>
+            {' '}
+            · {l.typeLabel} · {leaveSpan(l)}
+          </Box>
+        </Box>
+        {l.canDecide && (
+          <Stack direction="row" spacing={0.5} sx={{ flex: 'none' }}>
+            <Button size="small" variant="outlined" disabled={decide.isPending} onClick={() => decide.mutate({ decision: 'APPROVED' })} aria-label={`Onayla: ${who}`}>
+              Onayla
+            </Button>
+            <Button size="small" color="error" disabled={decide.isPending} onClick={() => setRejecting(true)} aria-label={`Reddet: ${who}`}>
+              Reddet
+            </Button>
+          </Stack>
+        )}
+      </Stack>
+      {decide.error && !rejecting && (
+        <Alert severity="error" sx={{ mt: 0.5 }}>
+          {errorText(decide.error)}
+        </Alert>
+      )}
+      <Dialog open={rejecting} onClose={() => setRejecting(false)} fullWidth maxWidth="xs">
+        <DialogTitle>İzin talebi reddedilsin mi?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            {who}
+          </Typography>
+          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText="Not kişiye bildirimle gider." />
+          {decide.error && (
+            <Alert severity="error" sx={{ mt: 1 }}>
+              {errorText(decide.error)}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRejecting(false)}>Vazgeç</Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={decide.isPending}
+            onClick={() =>
+              decide.mutate(
+                { decision: 'REJECTED', ...(note.trim() ? { note: note.trim() } : {}) },
+                { onSuccess: () => setRejecting(false) },
+              )
+            }
+          >
+            Reddet
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
@@ -200,7 +276,7 @@ export function LeavesCard({ branchId }: { branchId?: string }) {
           </Link>
           <Box component="ul" aria-label="Bekleyen izin talepleri" sx={{ m: 0, mt: 0.5, p: 0 }}>
             {l.pending.map((x) => (
-              <LeaveRow key={x.id} l={x} />
+              <PendingLeaveRow key={x.id} l={x} />
             ))}
           </Box>
           {l.pendingCount > l.pending.length && (
@@ -235,6 +311,65 @@ export function LeavesCard({ branchId }: { branchId?: string }) {
   );
 }
 
+/**
+ * u-pano: doğum günü bugün olan kişiye kutlama bildirimi. Kısa not
+ * isteğe bağlı; aynı kişiye günde bir kez (sunucu zorlar). Kişi
+ * duyuruları kapattıysa bildirim gitmez ve bu söylenir.
+ */
+export function CelebrateButton({ membershipId, personName, celebrated }: { membershipId: string; personName: string; celebrated: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('');
+  const [result, setResult] = useState<string | null>(null);
+  const send = useAccountMutation(
+    (api, v: { message?: string }) => api.post<{ delivered: boolean }>(`/overview/birthdays/${membershipId}/celebrate`, v),
+    ['pano-people'],
+  );
+  if (celebrated)
+    return (
+      <Typography component="span" variant="caption" color="text.secondary">
+        {result ?? 'Kutlandı'}
+      </Typography>
+    );
+  return (
+    <>
+      <Button size="small" variant="outlined" onClick={() => setOpen(true)} aria-label={`${personName} için kutlama gönder`}>
+        Kutla
+      </Button>
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>{personName} için kutlama</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Kişiye uygulamada ve telefonunda bildirim gider; adınız mesajın sonunda görünür.
+          </Typography>
+          <TextField label="Not (isteğe bağlı)" placeholder="İyi ki varsın!" value={message} onChange={(e) => setMessage(e.target.value)} fullWidth inputProps={{ maxLength: 200 }} helperText={`${message.length} / 200`} />
+          {send.error && (
+            <Alert severity="error" sx={{ mt: 1 }}>
+              {errorText(send.error)}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+          <Button
+            variant="contained"
+            disabled={send.isPending}
+            onClick={() =>
+              send.mutate(message.trim() ? { message: message.trim() } : {}, {
+                onSuccess: (r) => {
+                  setResult(r.delivered ? 'Kutlandı' : 'Kişi duyuruları kapatmış');
+                  setOpen(false);
+                },
+              })
+            }
+          >
+            Gönder
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  );
+}
+
 export function BirthdaysCard({ branchId }: { branchId?: string }) {
   const q = useHomePeople(branchId);
   if (q.error) return null; // İzinler kartı hatayı gösterir; aynı uç.
@@ -249,13 +384,16 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
       ) : (
         <Box component="ul" aria-label="Yaklaşan doğum günleri" sx={{ m: 0, p: 0 }}>
           {b.items.map((x) => (
-            <Stack key={x.membershipId} component="li" direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
+            <Stack key={x.membershipId} component="li" direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
               <Link component={RouterLink} to={`/panel/kisiler/${x.membershipId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
                 {x.personName}
               </Link>
-              <Box component="span" sx={{ ...num, color: x.inDays === 0 ? 'success.main' : 'text.secondary', fontWeight: x.inDays === 0 ? 600 : 400 }}>
-                {birthdayText(x)}
-              </Box>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: 'none' }}>
+                <Box component="span" sx={{ ...num, color: x.inDays === 0 ? 'success.main' : 'text.secondary', fontWeight: x.inDays === 0 ? 600 : 400 }}>
+                  {birthdayText(x)}
+                </Box>
+                {x.canCelebrate && <CelebrateButton membershipId={x.membershipId} personName={x.personName} celebrated={!!x.celebrated} />}
+              </Stack>
             </Stack>
           ))}
         </Box>

@@ -184,6 +184,7 @@ model Account {
   payRates                MemberPayRate[]
   salesTargets            BranchSalesTarget[]
   salesTargetResults      BranchSalesTargetResult[]
+  revenueBudgets          BranchRevenueBudget[]
   salesAlerts             BranchSalesAlert[]
   branchQuietHours        BranchQuietHours[]
   notificationOutbox      NotificationOutbox[]
@@ -481,6 +482,7 @@ model Branch {
   posDayCloses         PosDayClose[]
   salesTarget          BranchSalesTarget?
   salesTargetResults   BranchSalesTargetResult[]
+  revenueBudgets       BranchRevenueBudget[]
   salesAlerts          BranchSalesAlert[]
   quietHours           BranchQuietHours?
   countTemplates       CountTemplate[]
@@ -690,6 +692,10 @@ model Invitation {
   /// Davet e-postasının kaç kez gönderildiği (ilk gönderim dahil) ve son gönderim.
   sendCount   Int       @default(1) @map("send_count")
   lastSentAt  DateTime? @map("last_sent_at")
+  /// Üstünlük turu (u-personel): bağlantının ilk ve son açılışı ve açılış sayısı ("görüldü").
+  firstOpenedAt DateTime? @map("first_opened_at")
+  lastOpenedAt  DateTime? @map("last_opened_at")
+  openCount     Int       @default(0) @map("open_count")
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
@@ -2321,6 +2327,32 @@ model BranchSalesTargetResult {
   @@unique([branchId, day])
   @@index([accountId])
   @@map("branch_sales_target_results")
+}
+
+/// Aylık ciro bütçesi (u-rapor-isletme): şube-ay başına net ciro bütçesi.
+model BranchRevenueBudget {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  year              Int
+  /// 1-12.
+  month             Int
+  /// Kuruş, en çok 20 milyon TL.
+  amount            Int
+  /// Gerçekleşen, bu güne kadar beklenenin bu yüzdesinin altındaysa sapma uyarısı (1-100).
+  alertThresholdPct Int       @default(90) @map("alert_threshold_pct")
+  /// Bu ay için sapma uyarısı gönderildiyse zamanı (ayda bir kez).
+  alertedAt         DateTime? @map("alerted_at")
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([branchId, year, month])
+  @@index([accountId, year])
+  @@map("branch_revenue_budgets")
 }
 
 enum SalesAlertKind {
@@ -5411,6 +5443,8 @@ model InspectionForm {
   autoTasks   Boolean   @default(true) @map("auto_tasks")
   /// Düzeltici görevin son günü: tamamlanmadan kaç gün sonra.
   taskDueDays Int       @default(3) @map("task_due_days")
+  /// Üstünlük turu (u-personel): personelin vardiya başında doldurduğu günlük evet/hayır anketi.
+  dailySurvey Boolean   @default(false) @map("daily_survey")
   archivedAt  DateTime? @map("archived_at")
   createdById String    @map("created_by_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at")
@@ -8198,6 +8232,8 @@ model PosAccountEntry {
 model PosStaffPoints {
   freeItemLimit Int @default(1) @map("free_item_limit")
   freeItemUsed Int @default(0) @map("free_item_used")
+  /// Kişinin bir takvim ayında puanla alabileceği en yüksek tutar (kuruş); boş: sınır yok (u-rapor-isletme).
+  monthlyLimit Int? @map("monthly_limit")
   drinkItemId String? @map("drink_item_id") @db.Uuid
   drinkDate DateTime? @map("drink_date") @db.Date
   id            String    @id @default(uuid()) @db.Uuid
@@ -10377,6 +10413,18 @@ model AiOwnKey {
   createdById   String?   @map("created_by_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
+  /// u-ai: aylık harcama tavanı (ABD doları sent); boşsa tavan yok. Tavan fiyatları ister.
+  monthlyCapCents  Int?    @map("monthly_cap_cents")
+  /// Milyon girdi/çıktı birimi başına sağlayıcı fiyatı (sent); yöneticinin girdiği değer.
+  inputPriceCents  Int?    @map("input_price_cents")
+  outputPriceCents Int?    @map("output_price_cents")
+  /// Tavanın yüzde kaçında uyarılır.
+  capWarnPercent   Int     @default(80) @map("cap_warn_percent")
+  /// Harcamanın ait olduğu ay (YYYY-AA, Türkiye saati) ve o ayki tahmini harcama (mikro dolar).
+  spendPeriod      String? @map("spend_period")
+  spendMicros      BigInt  @default(0) @map("spend_micros")
+  /// Son gönderilen tavan uyarısı: "YYYY-AA:yüzde".
+  capWarned        String? @map("cap_warned")
 
   @@unique([accountId, provider])
   @@map("ai_own_keys")
@@ -13401,9 +13449,34 @@ model TrainingSession {
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
   @@unique([accountId, id])
+  /// Üstünlük turu (u-personel): bir gün önce hatırlatmanın gönderildiği an.
+  reminderSentAt      DateTime? @map("reminder_sent_at")
+
   @@index([accountId, startsAt])
   @@index([courseId])
   @@map("training_sessions")
+}
+
+/// Üstünlük turu (u-personel): günlük anket yanıtı. Kişi başına form ve gün için tek kayıt;
+/// sorular soru bankasından gelir, yanıtlar o anki soru metniyle kopyalanır.
+model InspectionSurveyResponse {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  formId       String   @map("form_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  membershipId String   @map("membership_id") @db.Uuid
+  personName   String   @map("person_name")
+  /// Şubenin yerel günü.
+  day          DateTime @db.Date
+  /// [{ questionId, text, yes }]
+  answers      Json     @default("[]")
+  yesCount     Int      @map("yes_count")
+  total        Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([formId, membershipId, day])
+  @@index([accountId, formId, day])
+  @@map("inspection_survey_responses")
 }
 
 model TrainingSessionAttendee {

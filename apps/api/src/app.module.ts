@@ -122,6 +122,7 @@ import { PosHubService } from './pos-hub/pos-hub.service';
 import { PosSyncService } from './pos-hub/pos-sync.service';
 import { ShiftRequestExpiryScheduler } from './workforce/shift-request-expiry.scheduler';
 import { SalesTargetsService } from './sales/targets.service';
+import { SalesBudgetsService } from './sales/budgets.service';
 import { SalesSourcesService } from './sales/sources.service';
 import { AccountPrivacyController, MePrivacyController } from './privacy/privacy.controller';
 import { PrivacyService } from './privacy/privacy.service';
@@ -215,6 +216,7 @@ import { DownloadStorage } from './downloads/download-storage';
     LaborReportService,
     SalesTargetsService,
     SalesTargetScheduler,
+    SalesBudgetsService,
     PosHubService,
     PosSyncService,
     PosHubScheduler,

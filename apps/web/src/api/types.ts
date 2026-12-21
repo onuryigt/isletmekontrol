@@ -488,6 +488,10 @@ export interface Invitation {
   lastSentAt?: string;
   /** Süresi doldu mu (yeniden gönderilebilir). */
   expired?: boolean;
+  /** u-personel: bağlantının ilk ve son açılışı, açılış sayısı ("görüldü"). */
+  firstOpenedAt?: string | null;
+  lastOpenedAt?: string | null;
+  openCount?: number;
 }
 
 export interface ResentInvitation extends CreatedInvitation {

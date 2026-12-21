@@ -1,10 +1,10 @@
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from './NoteKeyboard';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
 import { countdownText } from '../../lib/posPanel';
-import { actions, channels, dailyText, type Decide, failures, type RequestRow, states, waitingForVoid } from './approvals';
+import { actions, channels, dailyText, type Decide, failures, type RequestRow, states, waitingForVoid, waitText } from './approvals';
 import { useLanguage } from './terminalLanguage';
 import { useClock } from './hooks';
 
@@ -18,6 +18,9 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   const { t } = useLanguage();
   const s = r.snapshot;
   const now = useClock().getTime();
+  // Sunucunun ölçtüğü bekleme süresine satırın geldiği andan beri geçen süre eklenir.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const loadedAt = useMemo(() => Date.now(), [r.waitedSeconds]);
   const [note, setNote] = useState('');
   const [reject, setReject] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,6 +48,10 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
     {s && <Typography>{s.branchName} · {s.tableName || s.terminalName} · #{s.number}</Typography>}
     <Typography variant="body2">{r.summary}</Typography>
     <Typography variant="body2" color="text.secondary">{r.requesterName} · {time(r.createdAt)}</Typography>
+    {pending && !expired && r.waitedSeconds != null && <Stack direction="row" spacing={1} alignItems="center">
+      <Chip size="small" color={r.longWait ? 'error' : 'default'} variant={r.longWait ? 'filled' : 'outlined'} label={waitText(r.waitedSeconds, now - loadedAt)} />
+      {r.longWait && <Typography variant="body2" color="error.main" fontWeight={600}>Uzun süredir bekliyor</Typography>}
+    </Stack>}
     {pending && !expired && <Typography color="warning.main" fontWeight={600}>
       {r.smsSentAt ? 'SMS gönderildi' : r.scheduled ? 'Zamanlanmış onay bekliyor' : 'Onay bekliyor'} · {countdownText(r.expiresAt, now)}
       {r.smsAt && !r.smsSentAt && r.smsAt !== r.expiresAt && ' · SMS yedeği ' + countdownText(r.smsAt, now)}

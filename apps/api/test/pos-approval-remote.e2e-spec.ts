@@ -76,6 +76,10 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     const current = panel.rows.find((r: { id: string }) => r.id === id);
     const at = new Date(current.smsAt);
     expect(Date.parse(current.expiresAt) - at.getTime()).toBe(5 * 60000);
+    // u-pano: açık talepte sunucu saatiyle bekleme süresi; yeni talep uzun beklemiyor.
+    expect(current).toMatchObject({ longWait: false });
+    expect(current.waitedSeconds).toBeGreaterThanOrEqual(0);
+    expect(current.waitedSeconds).toBeLessThan(60);
     await service.tick(new Date(at.getTime() - 1));
     expect(devices.sms.sent.some(s => s.text.includes(id))).toBe(false);
     await Promise.all([service.tick(at), service.tick(at)]);

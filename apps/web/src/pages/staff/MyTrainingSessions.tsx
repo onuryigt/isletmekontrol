@@ -98,6 +98,16 @@ function MySessionCard({ s }: { s: MySession }) {
     ) : (
       <StatusBadge status={s.status === 'DONE' && s.completedAt ? 'ontrack' : 'locked'} label={s.status === 'DONE' ? (s.completedAt ? 'Tamamladınız' : 'Katılmadınız') : SESSION_STATUS_LABEL[s.status]} />
     );
+  // u-personel: oturumu telefon takvimine ekleme (.ics; bir gün ve bir saat önce uyarır).
+  async function addToCalendar() {
+    setPdfError(null);
+    try {
+      const out = await api.download(`/training-sessions/my/${s.id}/ics`, 'egitim.ics');
+      saveBlob(out.blob, out.filename);
+    } catch (e) {
+      setPdfError(e);
+    }
+  }
   async function download() {
     setPdfError(null);
     try {
@@ -133,6 +143,11 @@ function MySessionCard({ s }: { s: MySession }) {
         {s.canRespond && s.rsvp !== 'DECLINED' && (
           <Button size="small" onClick={() => setDeclining(true)} disabled={respond.isPending}>
             Katılamayacağım
+          </Button>
+        )}
+        {s.status === 'PLANNED' && s.rsvp !== 'DECLINED' && new Date(s.endsAt).getTime() > Date.now() && (
+          <Button size="small" variant="outlined" onClick={addToCalendar} aria-label={`${s.title} oturumunu takvime ekle`}>
+            Takvime ekle
           </Button>
         )}
         {s.certificateId && (
