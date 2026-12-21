@@ -55,14 +55,34 @@ export class AiInvoiceDraftService {
     let sources: { label: string; path: string }[] = [];
     let result: Record<string, unknown>;
     try {
-      const body = draftToInvoiceBody({ draft: read.draft, branchId: branch.id, kind, partyId: read.party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
+      // Alış faturası cari ister. Vergi numarasıyla bulunamadıysa adla aranır; o da yoksa
+      // okunan adla tedarikçi kartı açılır (yazma günlüğüne düşer, ayrıca geri alınabilir).
+      let party = read.party;
+      const extra: string[] = [];
+      const supplierName = read.draft.supplierName?.trim().slice(0, 120);
+      if (kind === 'PURCHASE' && !party && supplierName) {
+        const found = await this.db.run(access, (tx) =>
+          tx.ledgerParty.findFirst({ where: { businessId: branch.businessId, isSupplier: true, archivedAt: null, name: { equals: supplierName, mode: 'insensitive' } }, select: { id: true, name: true } }),
+        );
+        if (found) party = found;
+        else {
+          const taxId = read.draft.supplierTaxId?.trim() || null;
+          const p = await this.writes.writeAssistantDraft(access, TOOL, 'PARTY_CREATE', { businessId: branch.businessId, name: supplierName, isSupplier: true, ...(taxId ? { taxId } : {}) }, `Tedarikçi kartı: ${supplierName}`);
+          if (p.ok) {
+            party = { id: p.entityId, name: supplierName };
+            extra.push(`Belgedeki tedarikçi için yeni cari kart açıldı (${supplierName}); bilgilerini tamamlayın.`);
+          }
+        }
+      }
+      const body = draftToInvoiceBody({ draft: read.draft, branchId: branch.id, kind, partyId: party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
+      body.notes.push(...extra);
       await check(CreateInvoiceDto, body.payload);
       const w = await this.writes.writeAssistantDraft(access, TOOL, 'INVOICE_DRAFT', body.payload, body.summary);
       if (w.ok) {
         const notes = [...body.notes, ...w.warnings];
         answer = [
           `${body.summary} yazıldı. Taslak kesinleşmedi; bakiye ve stok etkilenmez.`,
-          read.party ? `Cari: ${read.party.name}.` : '',
+          party ? `Cari: ${party.name}.` : '',
           notes.length ? `Kontrol edin:\n${notes.map((n) => `• ${n}`).join('\n')}` : '',
           'Taslağı açıp kontrol ettikten sonra onaya gönderebilirsiniz. Yanlışsa Yapay zekâ ▸ Bağlantı ▸ Son yazma işlemleri’nden geri alabilirsiniz.',
         ]
