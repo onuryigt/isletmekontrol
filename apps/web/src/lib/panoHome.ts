@@ -12,7 +12,7 @@ export interface PulseLine {
   kind: PulseKind;
   label: string;
   quantity: number;
-  /** Liste fiyatıyla değer (kuruş); zayide yok. */
+  /** Liste fiyatıyla değer (kuruş); stok kartında liste fiyatı yoksa null. */
   value: number | null;
   /** Satışta ciroya giren tutar (kuruş). */
   revenue: number | null;
@@ -44,6 +44,8 @@ export interface HomeLeave {
   startTime: string | null;
   endTime: string | null;
   onLeaveToday: boolean;
+  /** Bekleyen talebe bu kişi karar verebilir mi (kendi talebine yalnız hesap sahibi). */
+  canDecide?: boolean;
 }
 
 export interface HomePeople {
@@ -60,7 +62,7 @@ export interface HomePeople {
   birthdays: {
     from: string;
     to: string;
-    items: { membershipId: string; personName: string; date: string; monthDay: string; inDays: number }[];
+    items: { membershipId: string; personName: string; date: string; monthDay: string; inDays: number; canCelebrate?: boolean; celebrated?: boolean }[];
   } | null;
 }
 

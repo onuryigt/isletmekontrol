@@ -24,10 +24,11 @@ import { CsvColumn } from '../reports/csv';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
-import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LABEL, KIND_LABEL, memberUsage, walletLock } from './ai-ledger';
+import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
+import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { completionCredits } from './credits';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
@@ -158,8 +159,10 @@ export class AiService {
     return [...models].sort((a, b) => idx(a.key) - idx(b.key) || Number(b.recommended) - Number(a.recommended) || a.label.localeCompare(b.label, 'tr'));
   }
 
-  private resolveModel(requested: string | undefined, order: string[]): AiModel {
-    const models = this.orderedModels(order);
+  private resolveModel(requested: string | undefined, order: string[], task?: ModelTask): AiModel {
+    // Hesabın kendi sırası yoksa platformun görev varsayılanı öne alınır.
+    const platformDefault = !order.length && task ? this.provider.taskModel?.(task) : null;
+    const models = this.orderedModels(platformDefault ? [platformDefault] : order);
     if (!models.length) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
     if (!requested || requested === 'auto') return models[0];
     const m = models.find((x) => x.key === requested);
@@ -198,6 +201,32 @@ export class AiService {
   }
 
   /**
+   * u-ai: platform sağlayıcısına gitmeden önce tahmini krediyi ayırır. Ayırma
+   * ayrı işlemde yapılır; sağlayıcı çağrısı boyunca kilit tutulmaz.
+   */
+  private async reserve(access: Access, settings: AiSettingsValue, feature: AiFeatureKey, model: AiModel, chars: number, maxOutput: number) {
+    const est = estimateUnits(chars, maxOutput);
+    return this.db.run(access, async (tx) => {
+      const now = this.now();
+      await this.assertCanSpend(tx, access, settings, now);
+      return reserveCall(tx, {
+        accountId: access.accountId,
+        membershipId: access.membershipId,
+        credits: completionCredits(est.input, est.output, model.creditMultiplier),
+        feature,
+        model: model.key,
+        now,
+        perUserMonthlyLimit: settings.perUserMonthlyLimit,
+      });
+    });
+  }
+
+  /** Sağlayıcı hata verdi ya da zaman aşımına uğradı: ayrılan kredi geri bırakılır. */
+  private async release(access: Access, holdId: string) {
+    await this.db.run(access, (tx) => releaseCall(tx, access.accountId, holdId, this.now())).catch(() => undefined);
+  }
+
+  /**
    * Fatura okuma bu hesapta kullanılabilir mi (55. aşamanın okuyucu durumu
    * için). Kredi bitmişse de kapalı sayılır; neden metni ekranda gösterilir.
    */
@@ -230,7 +259,6 @@ export class AiService {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
     const own = await this.ownKeys.route(access, feature === 'INVOICE_READ' || feature === 'SHIFT_EXPLAIN' ? feature : 'ASSISTANT');
     if (!own && !this.provider.available) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
-    const now = this.now();
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (feature === 'INVOICE_READ' && !settings.invoiceReadEnabled) throw featureOff('Fatura okuma yapay zekâ ayarlarında kapalı.');
     if (feature === 'SHIFT_EXPLAIN' && !settings.shiftExplainEnabled) throw featureOff('Vardiya önerisi açıklaması yapay zekâ ayarlarında kapalı.');
@@ -240,21 +268,27 @@ export class AiService {
       const out = await this.ownKeys.run(access, own, () => work(ownModel, own.client));
       return { result: out.result, credits: 0 };
     }
-    await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
-    const model = this.resolveModel(undefined, orderFor(settings, feature === 'DOCUMENT' ? 'ASSISTANT' : feature));
-    const out = await work(model, this.provider);
+    const task: ModelTask = feature === 'DOCUMENT' ? 'ASSISTANT' : feature;
+    const model = this.resolveModel(undefined, orderFor(settings, task), task);
+    // Belge okumada girdi bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
+    const hold = await this.reserve(access, settings, feature, model, 8_000, 4096);
+    let out: Awaited<ReturnType<typeof work>>;
+    try {
+      out = await work(model, this.provider);
+    } catch (e) {
+      await this.release(access, hold.holdId);
+      throw e;
+    }
     const credits = await this.db.run(access, async (tx) => {
-      await walletLock(tx, access.accountId);
       const now = this.now();
-      const bal = await this.credit(tx, access.accountId, settings, now);
-      const spent = await chargeCredits(tx, {
+      const spent = await settleCall(tx, {
         accountId: access.accountId,
         membershipId: access.membershipId,
+        holdId: hold.holdId,
         credits: completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier),
         feature,
         model: model.key,
         now,
-        balance: bal.balance,
       });
       await warnIfLow(tx, access.accountId, now, this.notifications);
       return spent;
@@ -519,48 +553,62 @@ export class AiService {
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const toolKey = dto.tool ?? matchTool(dto.text);
 
-    let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number };
+    let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string };
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
     const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       const r = await this.tools.run(toolKey, access, now);
-      reply = { content: r.text, sources: r.sources, data: r.table ? { table: r.table } : null, intent: toolKey, model: null, credits: 0 };
+      reply = { content: r.text, sources: r.sources, data: { ...(r.table ? { table: r.table } : {}), grounding: r.denied ? 'none' : 'data', asOf: now.toISOString() }, intent: toolKey, model: null, credits: 0 };
     } else if (!own && !this.provider.available) {
-      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.available(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })) }, intent: 'help', model: null, credits: 0 };
+      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.available(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
     } else {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
       // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
-      const bal = own ? null : await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
-      const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'));
+      const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
       const context = toolKey ? await this.tools.run(toolKey, access, now) : null;
+      // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
+      const usable = context && !context.denied ? context : null;
+      const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
       const history = dto.conversationId
         ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY }))).reverse()
         : [];
       const input = {
         model: model.key,
-        system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint,
+        system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
         maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
         effort: dto.effort ?? 'medium',
         messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
         document: attachment,
-        context: context && !context.denied ? { tool: context.tool, text: context.text, table: context.table ?? null, data: context.data ?? null } : null,
+        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: usable.data ?? null } : {}), kaynaklar: numbered.list } : null,
       };
-      const out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
-      const credits = bal ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
+      // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
+      const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
+      const chars = input.system.length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
+      const hold = own ? null : await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens);
+      let out: Awaited<ReturnType<AiProvider['complete']>>;
+      try {
+        out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
+      } catch (e) {
+        if (hold) await this.release(access, hold.holdId);
+        throw e;
+      }
+      const credits = hold ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
+      const cited = applyCitations(out.text, numbered.sources);
       reply = {
-        content: out.text,
-        sources: [...(context && !context.denied ? context.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])],
-        data: null,
+        content: cited.text,
+        sources: cited.sources,
+        data: { grounding: groundingOf(!!usable, !!attachment), asOf: now.toISOString() },
         intent: attachment ? 'document' : 'free',
         model: model.key,
-        credits: bal ? Math.min(credits, bal.balance) : 0,
+        credits,
+        holdId: hold?.holdId,
       };
     }
 
     return this.db.run(access, async (tx) => {
-      if (reply.credits > 0) await walletLock(tx, access.accountId);
+      if (reply.holdId) await walletLock(tx, access.accountId);
       const now = this.now();
       await this.purgeOld(tx, now);
       const conv = dto.conversationId
@@ -569,17 +617,16 @@ export class AiService {
             data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, toolKey), lastMessageAt: now },
           });
       let spent = 0;
-      if (reply.credits > 0) {
-        const bal = await this.credit(tx, access.accountId, settings, now);
-        spent = await chargeCredits(tx, {
+      if (reply.holdId) {
+        spent = await settleCall(tx, {
           accountId: access.accountId,
           membershipId: access.membershipId,
+          holdId: reply.holdId,
           credits: reply.credits,
           feature: reply.intent === 'document' ? 'DOCUMENT' : 'ASSISTANT',
           conversationId: conv.id,
-          model: reply.model,
+          model: reply.model ?? '',
           now,
-          balance: bal.balance,
         });
       }
       const userMsg = await tx.aiMessage.create({
@@ -796,9 +843,12 @@ function messageView(m: { id: string; role: string; content: string; sources: un
     rating: m.rating ?? null,
     role: m.role,
     content: m.content,
-    sources: (m.sources ?? []) as { label: string; path: string }[],
+    sources: (m.sources ?? []) as AnswerSource[],
     table: (m.data as { table?: unknown } | null)?.table ?? null,
     suggestions: (m.data as { suggestions?: unknown } | null)?.suggestions ?? null,
+    /** u-ai: yanıtın dayanağı ve verinin okunduğu an (eski kayıtlarda yok). */
+    grounding: ((m.data as { grounding?: string } | null)?.grounding ?? null) as Grounding | null,
+    asOf: (m.data as { asOf?: string } | null)?.asOf ?? null,
     intent: m.intent,
     model: m.model,
     credits: m.credits,
