@@ -18,8 +18,10 @@ Dal `kardo/u-merkez` (`origin/kardo/ustunluk` üzerinden). Göç aralığı 2027
 
 ## Sınama
 
-- **Sunucu birim:** 2390/2390. `src/pos/branch-availability.spec.ts` sahte veritabanına tatil tabloları eklendi; F4'ün QR yolu bu tabloları okuduğu için gerekti. Yeni birim testleri: `settings/holiday-hours.spec.ts` (9), `pos-hub/agent-faults.spec.ts` (3), `account/two-factor.spec.ts` (4).
-- **Veritabanı (kapı 54480):** 98/98. Kendi dosyalarım: `test/u-merkez-tatil.e2e-spec.ts` (4), `u-merkez-ariza.e2e-spec.ts` (4), `u-merkez-2fa.e2e-spec.ts` (9). Ayrıca `rls-coverage`, `pos-agent`, `account-security`, `mobile-extras`, `mobile-app`, `api`, `platform-without-account`, `demo-seed`. Bunlardan sonra yalnız `u-merkez-tatil` (4/4) ve `mobile-extras` yeniden koşuldu (son F4 değişikliği).
+Son birleştirmeden sonra (`origin/kardo/ustunluk` ile) koşuldu.
+
+- **Sunucu birim:** 2407/2407. `src/pos/branch-availability.spec.ts` sahte veritabanına tatil tabloları eklendi; F4'ün QR yolu bu tabloları okuduğu için gerekti. Yeni birim testleri: `settings/holiday-hours.spec.ts` (9), `pos-hub/agent-faults.spec.ts` (3), `account/two-factor.spec.ts` (4).
+- **Veritabanı (kapı 54480):** 88/88. Kendi dosyalarım: `test/u-merkez-tatil.e2e-spec.ts` (4), `u-merkez-ariza.e2e-spec.ts` (4), `u-merkez-2fa.e2e-spec.ts` (9). Ayrıca `rls-coverage`, `pos-agent`, `account-security`, `mobile-extras`, `api`, `platform-without-account`. Birleştirmeden önce `mobile-app` ve `demo-seed` de geçti.
 - **Tip denetimi:** sunucu ve web 0 hata.
 - **Web:** 18 dosya, 141/141. Kapsam: `settings`, `account`, `auth`, `posAgent`, `posAgentFaults`, roller, `rehber.test.tsx`, `design.test.tsx`, `kabuk2.test.tsx`, `src/i18n` (21/21).
 
