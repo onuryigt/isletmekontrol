@@ -73,6 +73,7 @@ export function PosLoyaltyProgramPage() {
     <Tabs variant="scrollable" value={view} onChange={(_, v) => setView(v)} aria-label="Sadakat bölümleri">
       <Tab value="setup" label="Genel bakış" /><Tab value="tickets" label="Sadakat adisyonları" />
       <Tab value="history" label="Hareketler" /><Tab value="cards" label="Kartlar" />
+      <Tab value="products" label="Ürünler" />
     </Tabs>
     <ErrorAlert error={units.scope.error ?? program.error ?? setup.error} />
     {!businessId && !units.scope.isPending && <Alert severity="info">Yetkili olduğunuz işletme bulunamadı.</Alert>}
