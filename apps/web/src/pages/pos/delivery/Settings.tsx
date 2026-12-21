@@ -195,7 +195,9 @@ export function ChannelPrices({ p, save }: SettingsProps) {
   </section>;
 }
 
-export function MenuSettings({ p, save, download, upload }: { download: (card?: string) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
+/** Masa kodu biçimi (u-sadakat-qr 22): PDF, tek masa SVG, bütün masalar SVG zip. */
+export type CodeFormat = 'pdf' | 'svg' | 'zip';
+export function MenuSettings({ p, save, download, upload }: { download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> } & SettingsProps) {
   const q = p.qr;
   const [products, setProducts] = useState(q.products);
   const [images, setImages] = useState({ logo: q.logo, cover: q.cover });
@@ -218,7 +220,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
   return <>
     <form className="stack card" onSubmit={submit(f => save('/menu', {
       ...q, ...images, slides, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
-      showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'),
+      showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), wifiQr: checked(f, 'wifiQr'),
       ...Object.fromEntries(['start', 'end', 'theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
     }))}>
       <h2>QR ve mobil menü</h2>
@@ -231,7 +233,9 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
         <Check name="validate" label="Göndermeden önce müşteriye doğrulat" value={q.validateProductRequest} />
         <Check name="gps" label="Şube konumunu doğrula" value={q.gps} />
         <Check name="requireName" label="Siparişte ad zorunlu" value={!!q.requireName} />
+        <Check name="wifiQr" label="Wi-Fi karekodunu menüde göster" value={!!q.wifiQr} />
       </div>
+      <small>Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.</small>
       <small>Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.</small>
       <small>Bildirim alan terminaller · {p.receivers.join(', ') || 'Henüz yok'} · <a href="/panel/satis-ekrani/terminaller">Terminal tercihleri</a></small>
       <div className="grid">
@@ -296,9 +300,12 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
       </details>
       <button className="go" disabled={busy} data-tour="c-qr-kaydet">Menüyü kaydet</button>
     </form>
-    <section className="card stack" data-tour="c-qr-masa-kodlari"><div className="row spread"><h2>Kalıcı masa kodları</h2><button onClick={() => download()}>Toplu QR PDF indir</button></div>
+    <section className="card stack" data-tour="c-qr-masa-kodlari"><div className="row spread"><h2>Kalıcı masa kodları</h2>
+      <div className="row"><button onClick={() => download()}>Toplu QR PDF indir</button><button onClick={() => download(undefined, 'zip')}>Toplu SVG indir (zip)</button></div></div>
+      <small>SVG vektördür; basımevinde istenen boyuta bozulmadan büyütülür. Zip her masa için ayrı SVG dosyası içerir.</small>
       <div className="row">{p.links.map(l => <div key={l.url} className="row"><a className="link" target="_blank" rel="noreferrer" href={l.url}>{l.name} ↗</a>
-        <button onClick={() => download(l.id ?? 'branch')}>{l.name} QR indir</button></div>)}</div>
+        <button onClick={() => download(l.id ?? 'branch')}>{l.name} QR indir</button>
+        <button onClick={() => download(l.id ?? 'branch', 'svg')} aria-label={l.name + ' QR SVG indir'}>SVG</button></div>)}</div>
     </section>
   </>;
 }

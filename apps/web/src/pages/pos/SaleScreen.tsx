@@ -22,6 +22,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
+import { notesForItem } from '../../lib/noteScope';
 import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
 import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
@@ -159,6 +160,10 @@ export function SaleScreen({
   const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
   const groupMap = useMemo(() => new Map(localizeGroups(pkg?.optionGroups ?? [], language).map((g) => [g.id, g])), [pkg, language]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
+  // u-sadakat-qr 9: kapsamlı not yalnız kendi ürün/kategorisinde; adisyon geneli notunda kapsamsızlar.
+  const notesFor = useCallback((menuItemId: string | null | undefined) =>
+    notesForItem(notePresets, menuItemId ? items.find((i) => i.id === menuItemId) ?? null : null, categories), [notePresets, items, categories]);
+  const ticketNotes = useMemo(() => notesFor(null), [notesFor]);
   useEffect(() => rt.setItemNames(items), [rt, items]);
 
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
@@ -387,7 +392,7 @@ export function SaleScreen({
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
-    notePresets,
+    notePresets: ticketNotes,
     api,
     server: ticket.server,
     run: ticket.run,
@@ -1660,7 +1665,7 @@ export function SaleScreen({
             key={choice.seq}
             item={choice.item}
             groups={groupMap}
-            notePresets={notePresets}
+            notePresets={notesFor(choice.item.id)}
             mode={choice.mode}
             initial={editInitial ? { selection: editInitial.set, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' && choice.quantity ? { quantity: choice.quantity } : undefined}
             lastChoice={lastChoice}
@@ -1677,7 +1682,7 @@ export function SaleScreen({
             key={choice.seq}
             item={settings.splitOptionsPerUnit && !choice.item.splitOptionsPerUnit ? { ...choice.item, splitOptionsPerUnit: true } : choice.item}
             groups={groupMap}
-            notePresets={notePresets}
+            notePresets={notesFor(choice.item.id)}
             mode={choice.mode}
             initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' ? { quantity: choice.quantity, selection: choice.selection } : undefined}
             lastChoice={lastChoice}
@@ -1719,7 +1724,7 @@ export function SaleScreen({
         <DetailAddDialog
           key={detail.item.id}
           item={detail.item}
-          presets={notePresets}
+          presets={notesFor(detail.item.id)}
           initialQuantity={detail.quantity}
           busy={detailBusy}
           error={detailError}
@@ -1731,7 +1736,7 @@ export function SaleScreen({
         <NoteDialog
           lineName={noteLine.name}
           initial={noteLine.note}
-          presets={notePresets}
+          presets={notesFor(noteLine.menuItemId)}
           busy={noteBusy}
           error={noteError}
           onClose={() => setNoteLine(null)}

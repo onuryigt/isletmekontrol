@@ -11,7 +11,7 @@ import { Reconcile } from './Reconcile';
 import { OrderHistory } from './OrderHistory';
 import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
-import { BranchSettings, ChannelPrices, Connection, MenuSettings } from './Settings';
+import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
 import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
@@ -38,9 +38,10 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   const base = '/pos/delivery/' + branchId;
   const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
   const [error, setError] = useState('');
-  async function download(type: 'codes' | 'export', card?: string) {
+  async function download(type: 'codes' | 'export', card?: string, format: CodeFormat = 'pdf') {
     try {
-      const file = await api.download(base + '/' + type + (card ? '?card=' + encodeURIComponent(card) : ''), type === 'codes' ? 'masalar.pdf' : 'adresler.xlsx');
+      const query = [card ? 'card=' + encodeURIComponent(card) : '', format !== 'pdf' ? 'format=' + format : ''].filter(Boolean).join('&');
+      const file = await api.download(base + '/' + type + (query ? '?' + query : ''), type === 'codes' ? 'masalar.' + format : 'adresler.xlsx');
       saveBlob(file.blob, file.filename);
     } catch (e) { setError(errorText(e)); }
   }
@@ -51,7 +52,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
-    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={card => download('codes', card)} upload={async file => {
+    {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
         const form = new FormData();
         form.append('file', file);
         return (await api.upload<{ url: string }>(base + '/image', form)).url;
@@ -64,7 +65,7 @@ export function saveNotice(r: unknown): string {
   const draft = (r as { draft?: { number?: number } } | null)?.draft;
   return draft ? `Fiyat henüz yayında değil: fiyat versiyonu #${draft.number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.` : 'Değişiklikler kaydedildi.';
 }
-function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string) => void; upload: (file: File) => Promise<string> }) {
+function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
   const [notice, setNotice] = useState('');
   async function save(path: string, body: unknown) {

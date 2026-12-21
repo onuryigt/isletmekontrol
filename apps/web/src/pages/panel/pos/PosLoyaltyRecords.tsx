@@ -1,5 +1,5 @@
 import DownloadIcon from '@mui/icons-material/Download';
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableFooter, TableHead, TableRow, TableSortLabel, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableFooter, TableHead, TableRow, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
@@ -38,6 +38,10 @@ interface Row {
   frozenAt?: string | null;
   frozenReason?: string | null;
   campaignReady?: boolean;
+  /** u-sadakat-qr 17-18 */
+  memberId?: string;
+  missingPoints?: boolean;
+  correction?: 'PENDING' | 'APPROVED' | null;
   posWallet?: { email: string | null; verifiedAt: string | null; consentAt: string | null };
 }
 interface ProductRow { itemId: string | null; name: string; category: string | null; quantity: number; uses: number; discount: number }
@@ -51,7 +55,7 @@ const cardColumns: { label: string; sort?: Sort }[] = [
   { label: 'Kayıt', sort: 'createdAt' }, { label: 'İşlemler' },
 ];
 const headers = {
-  history: ['Tarih', 'Müşteri', 'Tür', 'Puan', 'Tutar', 'Durum'],
+  history: ['Tarih', 'Müşteri', 'Tür', 'Puan', 'Tutar', 'Durum', 'İşlemler'],
   tickets: ['Adisyon no', 'Tarih', 'Müşteri', 'Mod', 'İndirim', 'İşlemler'],
 };
 const searchLabel: Record<string, string> = {
@@ -66,9 +70,16 @@ const empty: Record<string, string> = {
   tickets: 'Bu süzgeçlere uyan sadakat adisyonu yok.',
 };
 
-export function PosLoyaltyRecords({ businessId, view }: { businessId: string; view: string }) {
+export function PosLoyaltyRecords({ businessId, view, member, openMember, clearMember }: {
+  businessId: string; view: string;
+  /** u-sadakat-qr 17: tek üyeye süzülmüş adisyon ve hareketler. */
+  member?: { id: string; name: string } | null;
+  openMember?(m: { id: string; name: string }): void;
+  clearMember?(): void;
+}) {
   const { api, accountId } = useSession();
-  const [filters, setFilters] = useState({ q: '', cardState: '', consent: '', verified: '', status: '', kind: '', categoryId: '', offset: 0 });
+  const [filters, setFilters] = useState({ q: '', cardState: '', consent: '', verified: '', status: '', kind: '', categoryId: '', missing: '', offset: 0 });
+  const [correcting, setCorrecting] = useState<Row | null>(null);
   const [preset, setPreset] = useState<RangePreset>(view === 'products' ? '30d' : '');
   const [order, setOrder] = useState<{ sort: Sort; dir: 'asc' | 'desc' }>({ sort: 'name', dir: 'asc' });
   const [selected, select] = useState<Row | null>(null);
@@ -89,7 +100,7 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
   const products = view === 'products';
   // Hazır aralık, seçildiği an sabitlenir; sorgu anahtarı her çizimde değişmesin.
   const range = useMemo(() => presetRange(preset), [preset]);
-  const query = { businessId, view, ...filters, ...range, ...(cards ? order : {}) };
+  const query = { businessId, view, ...filters, ...range, ...(cards ? order : {}), ...(member && !cards && !products ? { memberId: member.id } : {}) };
   const path = '/pos-admin/loyalty/records' + financeQs(query);
   const records = useQuery({ queryKey: ['pos-loyalty-records', accountId, path], queryFn: () => api.get<{ items: Row[]; verifyEmail?: boolean } & Partial<ProductReport>>(path) });
   const rows = records.data?.items ?? [];
@@ -122,8 +133,16 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
         <Button aria-haspopup="menu" aria-label={r.name + ' kart işlemleri'} onClick={(e) => setMenu({ anchor: e.currentTarget, row: r })}>⋮</Button>
       </Stack>];
     const amount = r.amount === null ? '—' : fmtMoney(r.amount);
-    if (tickets) return ['#' + r.number, fmtDateTime(r.createdAt), r.name, r.mode ? labels[r.mode] : '—', amount, <Button onClick={() => select(r)}>Ayrıntı</Button>];
-    return [fmtDateTime(r.createdAt), r.name, labels[r.kind], r.points, amount, labels[r.status]];
+    if (tickets) return ['#' + r.number, fmtDateTime(r.createdAt),
+      <Stack spacing={0.5} alignItems="flex-start">{r.name}{r.missingPoints && <Chip size="small" color="warning" label="Puan yazılmadı" title="Adisyonun müşterisi üye ama kapanışta kazanım yazılmadı" />}</Stack>,
+      r.mode ? labels[r.mode] : '—', amount,
+      <Stack direction="row" flexWrap="wrap">
+        <Button onClick={() => select(r)}>Ayrıntı</Button>
+        {r.memberId && openMember && <Button onClick={() => openMember({ id: r.memberId!, name: r.name })} aria-label={r.name + ' hareketleri'}>Hareketleri</Button>}
+      </Stack>];
+    return [fmtDateTime(r.createdAt), r.name, labels[r.kind], r.points, amount, labels[r.status],
+      r.correction === 'PENDING' ? 'Düzeltme onay bekliyor' : r.correction === 'APPROVED' ? 'Düzeltildi'
+        : r.status === 'SUCCESS' && r.points ? <Button onClick={() => setCorrecting(r)} aria-label={r.name + ' hareketi için düzeltme talebi'}>Düzeltme talebi</Button> : '—'];
   };
   return <SectionCard>
     <Stack spacing={2}>
@@ -160,6 +179,7 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
           <MenuItem value="">Defter hareketleri</MenuItem>
           {['PENDING', 'SUCCESS', 'REJECTED', 'REVERSED'].map((s) => <MenuItem key={s} value={s}>{labels[s]}</MenuItem>)}
         </TextField>}
+        {tickets && <FormControlLabel label="Yalnız puanı yazılmamış üyeli adisyonlar" control={<Checkbox checked={filters.missing === 'yes'} onChange={(_, v) => set({ missing: v ? 'yes' : '' })} />} />}
         {!products && <Button variant="outlined" startIcon={<DownloadIcon />} disabled={exporting} aria-haspopup="menu" onClick={(e) => setExportMenu(e.currentTarget)}>Dışa aktar</Button>}
       </Stack>
       <Menu anchorEl={exportMenu} open={!!exportMenu} onClose={() => setExportMenu(null)}>
@@ -167,6 +187,8 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
         <MenuItem onClick={() => download('csv')}>CSV</MenuItem>
       </Menu>
       {cards && <Typography variant="body2" color="text.secondary">Dosyaya e-posta yalnız kampanya izni veren{records.data?.verifyEmail ? ' ve adresini doğrulayan' : ''} üyeler için yazılır.</Typography>}
+      {member && !cards && !products && <Alert severity="info" action={clearMember && <Button color="inherit" size="small" onClick={clearMember}>Süzgeci kaldır</Button>}>Yalnız {member.name} gösteriliyor.</Alert>}
+      {tickets && rows.some((r) => r.missingPoints) && <Alert severity="warning">"Puan yazılmadı" işaretli adisyonların müşterisi üye ama kapanışta kazanım yazılmamış. Alt tutar sınırı ya da sadakate kapalı ödeme yöntemi bunun nedeni olabilir; değilse üyenin hareketlerinden düzeltme isteyin.</Alert>}
       {notice && <Alert severity="info" onClose={() => setNotice('')}>{notice}</Alert>}
       <ErrorAlert error={records.error ?? archive.error ?? exportError ?? verify.error ?? unfreeze.error} />
       <Menu anchorEl={menu?.anchor} open={!!menu} onClose={() => setMenu(null)}>
@@ -201,6 +223,7 @@ export function PosLoyaltyRecords({ businessId, view }: { businessId: string; vi
       </Box>}
     </Stack>
     {freezing && <Freeze row={freezing} businessId={businessId} close={() => setFreezing(null)} />}
+    {correcting && <Correction row={correcting} businessId={businessId} close={(sent) => { setCorrecting(null); if (sent) setNotice('Düzeltme talebi açıldı. Başka bir yönetici Denetim sekmesinden onaylayınca bakiyeye işlenir.'); }} />}
     {selected && (cards ? <Wallet row={selected} businessId={businessId} close={() => select(null)} /> : (
       <Dialog open onClose={() => select(null)}>
         <DialogTitle>Adisyon #{selected.number} · {labels[selected.status]}</DialogTitle>
@@ -246,6 +269,34 @@ export function verifyText(status: string, retryAfterSec?: number) {
     cooldown: `Bağlantı az önce gönderildi; ${retryAfterSec ?? 60} saniye sonra yeniden deneyin.`,
     failed: 'Doğrulama iletisi gönderilemedi. Posta ayarlarını kontrol edip yeniden deneyin.',
   } as Record<string, string>)[status] ?? '';
+}
+
+/** u-sadakat-qr 18: hareketi düzeltme talebine çevirme (her zaman ikinci yöneticinin onayıyla). */
+function Correction({ row, businessId, close }: { row: Row; businessId: string; close(sent: boolean): void }) {
+  const max = Math.abs(row.points ?? 0);
+  const sign = (row.points ?? 0) > 0 ? -1 : 1;
+  const [size, setSize] = useState(String(max));
+  const [note, setNote] = useState('');
+  const n = Number(size);
+  const valid = Number.isInteger(n) && n >= 1 && n <= max && note.trim().length >= 3;
+  const save = useAccountMutation((api) => api.post('/pos-admin/loyalty/control/transactions/' + row.id + '/correction', { businessId, points: sign * n, note: note.trim() }),
+    ['pos-loyalty-records', 'pos-loyalty-control']);
+  return <Dialog open onClose={() => close(false)} fullWidth maxWidth="xs">
+    <DialogTitle>{row.name} · Düzeltme talebi</DialogTitle>
+    <DialogContent>
+      <Stack spacing={1.5} sx={{ mt: 1 }}>
+        <Typography variant="body2">{fmtDateTime(row.createdAt)} tarihli {labels[row.kind]?.toLocaleLowerCase('tr')} hareketi ({row.points}) {sign < 0 ? 'bakiyeden düşülerek' : 'bakiyeye eklenerek'} düzeltilir. Talep başka bir yöneticinin onayından sonra işlenir.</Typography>
+        <TextField label={sign < 0 ? 'Düşülecek miktar' : 'Eklenecek miktar'} type="number" value={size} onChange={(e) => setSize(e.target.value)}
+          helperText={`1 ile ${max} arasında`} slotProps={{ htmlInput: { min: 1, max, step: 1 } }} error={!!size && !(Number.isInteger(n) && n >= 1 && n <= max)} />
+        <TextField label="Neden" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 180 } }} />
+        <ErrorAlert error={save.error} />
+      </Stack>
+    </DialogContent>
+    <DialogActions>
+      <Button onClick={() => close(false)}>İptal</Button>
+      <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => close(true) })}>Talep aç</Button>
+    </DialogActions>
+  </Dialog>;
 }
 
 function Freeze({ row, businessId, close }: { row: Row; businessId: string; close(): void }) {

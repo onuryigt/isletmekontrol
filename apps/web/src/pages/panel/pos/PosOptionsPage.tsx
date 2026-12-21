@@ -52,10 +52,12 @@ import {
   usePosOptionGroups,
   usePosSetSlots,
 } from '../../../lib/posPanel';
+import { scopeText } from '../../../lib/noteScope';
 import { useAccountMutation } from '../../../lib/queries';
 import { srOnly } from '../srOnly';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
+import { NoteScopeDialog } from './NoteScopeDialog';
 import { draggingSx, useSortable } from './Sortable';
 import { StockOptionDialog } from './StockOptionDialog';
 import { alphabeticalOrder, GROUP_TAB_PARAM, groupTabFromParam, NAME_SORT_PARAM, type NameSort, nameSortFromParam, optionGroupPath, setSlotPath, sortByName, sourceBadgeLabel } from '../../../lib/posOptionPages';
@@ -755,6 +757,13 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
 
 function NotesTab({ businessId }: { businessId: string }) {
   const q = usePosNotePresets(businessId);
+  // u-sadakat-qr 9: kapsam seçimi için katalog (sayfa zaten aynı sorguyu kullanıyor).
+  const menu = usePosMenu(businessId);
+  const scopeOptions = {
+    items: (menu.data?.items ?? []).filter((i) => !i.archived).map((i) => ({ id: i.id, name: i.name })),
+    categories: (menu.data?.categories ?? []).filter((c) => !c.archived).map((c) => ({ id: c.id, name: c.name })),
+  };
+  const [scoping, setScoping] = useState<NotePresetAdmin | null>(null);
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const add = useAccountMutation(async (api, lines: string[]) => {
@@ -800,7 +809,7 @@ function NotesTab({ businessId }: { businessId: string }) {
   return (
     <SectionCard
       title="Hazır notlar"
-      subtitle="Satış ekranında kalem notu yazarken tek dokunuşla eklenir. Sık yazılanları buraya koyun; sırası satış ekranındaki sıradır."
+      subtitle={`Satış ekranında kalem notu yazarken tek dokunuşla eklenir. Son ${q.data?.usageDays ?? 30} günde en çok kullanılan ${q.data?.top ?? 5} not satış ekranında öne çıkar; gerisi buradaki sırayla gelir. Kapsam verilen not yalnız o ürün ya da kategoride görünür.`}
       action={
         <Tooltip title={alpha ? 'Notları bir kez alfabetik sıraya dizer; sonra sürükleyerek değiştirebilirsiniz.' : 'Notlar zaten alfabetik sırada.'}>
           <span>
@@ -861,7 +870,9 @@ function NotesTab({ businessId }: { businessId: string }) {
           {sort.live}
           <Stack component="ul" aria-label="Hazır notlar" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {sort.ordered.map((n) => (
-              <NoteRow key={n.id} note={n} handle={sort.handle(n)} rowProps={sort.rowProps(n)} onArchive={() => archive.mutate({ id: n.id, archived: true })} busy={archive.isPending} />
+              <NoteRow key={n.id} note={n} handle={sort.handle(n)} rowProps={sort.rowProps(n)} onArchive={() => archive.mutate({ id: n.id, archived: true })} busy={archive.isPending}
+                scope={scopeText(n, { items: new Map(scopeOptions.items.map((o) => [o.id, o.name])), categories: new Map(scopeOptions.categories.map((o) => [o.id, o.name])) })}
+                onScope={() => setScoping(n)} />
             ))}
           </Stack>
         </>
@@ -885,11 +896,12 @@ function NotesTab({ businessId }: { businessId: string }) {
           </Stack>
         </Box>
       )}
+      {scoping && <NoteScopeDialog key={scoping.id} note={scoping} items={scopeOptions.items} categories={scopeOptions.categories} onClose={() => setScoping(null)} />}
     </SectionCard>
   );
 }
 
-function NoteRow({ note, handle, rowProps, onArchive, busy }: { note: NotePresetAdmin; handle: ReactNode; rowProps: Record<string, string | undefined>; onArchive(): void; busy: boolean }) {
+function NoteRow({ note, handle, rowProps, onArchive, busy, scope, onScope }: { note: NotePresetAdmin; handle: ReactNode; rowProps: Record<string, string | undefined>; onArchive(): void; busy: boolean; scope: string; onScope(): void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(note.text);
   const save = useAccountMutation((api, t: string) => api.patch(`/pos/note-presets/${note.id}`, { text: t }), POS_NOTES_INVALIDATE);
@@ -941,9 +953,17 @@ function NoteRow({ note, handle, rowProps, onArchive, busy }: { note: NotePreset
       ) : (
         <Stack direction="row" alignItems="center" spacing={1}>
           {handle}
-          <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-            {note.text}
-          </Typography>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+              {note.text}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+              {scope} · {note.uses ? `son 30 günde ${note.uses} satırda` : 'son 30 günde kullanılmadı'}
+            </Typography>
+          </Box>
+          <Button size="small" onClick={onScope} aria-label={`"${note.text}" notunun kapsamı`} sx={touchSx}>
+            Kapsam
+          </Button>
           <Button size="small" onClick={() => setEditing(true)} aria-label={`"${note.text}" notunu düzenle`} sx={touchSx}>
             Düzenle
           </Button>
