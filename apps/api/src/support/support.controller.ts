@@ -92,6 +92,14 @@ export class SupportController {
     return this.service.close(access, id);
   }
 
+  /** Destek henüz yanıt vermemişse talebi açan kişi iptal eder. */
+  @RequirePermission('SUPPORT_CREATE')
+  @HttpCode(200)
+  @Post('tickets/:id/cancel')
+  cancel(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.cancel(access, id);
+  }
+
   @RequirePermission('SUPPORT_CREATE')
   @Get('attachments/:id')
   async attachment(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {

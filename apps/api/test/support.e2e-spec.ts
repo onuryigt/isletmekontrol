@@ -171,6 +171,38 @@ describe('Destek talebi', () => {
     expect(st.body).toMatchObject({ status: 'CLOSED', closedBySupport: true });
   });
 
+  it('iptal: yalnız açan kişi, destek yanıt vermeden; sayaçlar listede gelir', async () => {
+    const t = await api(branchMgr2).post('/support/tickets').send({ category: 'SETUP', subject: 'Yanlışlıkla açtım', body: 'Vazgeçtim, gerek kalmadı.' }).expect(201);
+    expect(t.body.cancellable).toBe(true);
+    // Sahip görür ama başkasının talebini iptal edemez.
+    const ownerView = await api(A).get(`/support/tickets/${t.body.id}`).expect(200);
+    expect(ownerView.body.cancellable).toBe(false);
+    await api(A).post(`/support/tickets/${t.body.id}/cancel`).expect(403);
+    // Başka müdür talebi göremez bile.
+    await api(branchMgr).post(`/support/tickets/${t.body.id}/cancel`).expect(404);
+    await api(B, B).post(`/support/tickets/${t.body.id}/cancel`).expect(404);
+
+    const before = (await api(branchMgr2).get('/support/tickets').expect(200)).body.counts;
+    expect(before).toMatchObject({ open: 1, closed: 0, total: 1 });
+
+    const c = await api(branchMgr2).post(`/support/tickets/${t.body.id}/cancel`).expect(200);
+    expect(c.body).toMatchObject({ status: 'CLOSED', closedBySupport: false, cancellable: false });
+    expect(c.body.messages.at(-1).body).toContain('iptal edildi');
+    await api(branchMgr2).post(`/support/tickets/${t.body.id}/cancel`).expect(400);
+    const after = (await api(branchMgr2).get('/support/tickets?status=open').expect(200)).body;
+    expect(after.items).toHaveLength(0);
+    expect(after.counts).toMatchObject({ open: 0, closed: 1, total: 1 });
+
+    const log = await api(A).get('/audit-trail?action=support.ticket_cancelled').expect(200);
+    expect(log.body.items.some((i: any) => i.entityId === t.body.id)).toBe(true);
+
+    // Destek yanıt verdiyse iptal yok (kapatma açık).
+    const answered = await api(branchMgr).get(`/support/tickets/${ticketId}`).expect(200);
+    expect(answered.body.lastSupportReplyAt).toBeTruthy();
+    expect(answered.body.cancellable).toBe(false);
+    await api(branchMgr).post(`/support/tickets/${ticketId}/cancel`).expect(400);
+  });
+
   it('e-postayla yanıt ucu varsayılan kapalıdır', async () => {
     await request(app.getHttpServer()).post('/support/inbound-email').send({ to: 'x@y.z', from: 'a@b.c', text: 'merhaba' }).expect(404);
   });

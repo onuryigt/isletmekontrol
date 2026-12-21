@@ -134,7 +134,15 @@ export class SupportService {
     };
     return this.db.run(access, async (tx) => {
       const rows = await tx.supportTicket.findMany({ where, orderBy: [{ lastMessageAt: 'desc' }], take: 200 });
-      return { items: rows.map(ticketView), seesAll: this.canSeeAll(access) };
+      // Başlıktaki sayaçlar süzgeçten bağımsızdır: kişinin görebildiği tüm talepler.
+      const grouped = await tx.supportTicket.groupBy({
+        by: ['status'],
+        where: this.canSeeAll(access) ? {} : { createdByMembershipId: access.membershipId },
+        _count: { _all: true },
+      });
+      const by = (s: string) => grouped.find((g) => g.status === s)?._count._all ?? 0;
+      const counts = { open: by('OPEN'), answered: by('ANSWERED'), closed: by('CLOSED'), total: grouped.reduce((n, g) => n + g._count._all, 0) };
+      return { items: rows.map((t) => this.accountView(access, t)), seesAll: this.canSeeAll(access), counts };
     });
   }
 
@@ -142,7 +150,7 @@ export class SupportService {
     this.assertCanUse(access);
     return this.db.run(access, async (tx) => {
       const t = await this.visibleTicket(tx, access, id);
-      return { ...ticketView(t), messages: await ticketThread(tx, t.id) };
+      return { ...this.accountView(access, t), messages: await ticketThread(tx, t.id) };
     });
   }
 
@@ -214,7 +222,7 @@ export class SupportService {
           });
           onCommit(() => this.send(team, mail));
         }
-        return { ...ticketView(t), messages: await ticketThread(tx, ticketId) };
+        return { ...this.accountView(access, t), messages: await ticketThread(tx, ticketId) };
       });
       return out;
     } catch (e) {
@@ -246,7 +254,7 @@ export class SupportService {
           data: { status: 'OPEN', messageCount: { increment: 1 }, lastMessageAt: new Date(), ...(reopened ? { closedAt: null, closedBySupport: false } : {}) },
         });
         await audit(tx, access, { action: reopened ? 'support.ticket_reopened' : 'support.message_added', entityType: 'SUPPORT_TICKET', entityId: id, meta: { number: t.number } });
-        return { ...ticketView(u), messages: await ticketThread(tx, id) };
+        return { ...this.accountView(access, u), messages: await ticketThread(tx, id) };
       });
     } catch (e) {
       if (stored) await this.files.remove(stored.key);
@@ -258,10 +266,46 @@ export class SupportService {
     this.assertCanUse(access);
     return this.db.run(access, async (tx) => {
       const t = await this.visibleTicket(tx, access, id);
-      if (t.status === 'CLOSED') return ticketView(t);
+      if (t.status === 'CLOSED') return this.accountView(access, t);
       const u = await tx.supportTicket.update({ where: { id }, data: { status: 'CLOSED', closedAt: new Date(), closedBySupport: false } });
       await audit(tx, access, { action: 'support.ticket_closed', entityType: 'SUPPORT_TICKET', entityId: id, meta: { number: t.number } });
-      return ticketView(u);
+      return this.accountView(access, u);
+    });
+  }
+
+  /**
+   * İptal yalnız talebi açan kişiye ve destek henüz hiç yanıt vermemişken
+   * açıktır. Yeni bir durum değil: talep "Kapandı" olur, yazışmaya iptal notu
+   * düşer ve işlem kaydı ayrı eylemle tutulur. Kişi sonra yazarsa talep
+   * mevcut akışla yeniden açılır.
+   */
+  private cancellable(access: Access, t: TicketRow) {
+    return t.status === 'OPEN' && !t.lastSupportReplyAt && t.createdByMembershipId === access.membershipId;
+  }
+
+  private accountView(access: Access, t: TicketRow) {
+    return { ...ticketView(t), cancellable: this.cancellable(access, t) };
+  }
+
+  async cancel(access: Access, id: string) {
+    this.assertCanUse(access);
+    return this.db.run(access, async (tx) => {
+      const t = await this.visibleTicket(tx, access, id);
+      if (t.createdByMembershipId !== access.membershipId) throw new ForbiddenException('Talebi yalnız açan kişi iptal edebilir.');
+      if (!this.cancellable(access, t)) {
+        throw new BadRequestException('Destek ekibi yanıt verdiği ya da talep kapandığı için iptal edilemez. Talebi kapatabilirsiniz.');
+      }
+      const user = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
+      await tx.supportMessage.create({
+        data: { accountId: access.accountId, ticketId: id, fromSupport: false, authorUserId: access.userId, authorName: user?.fullName ?? 'Kişi', channel: 'PANEL', body: 'Talep, açan kişi tarafından iptal edildi.' },
+      });
+      const now = new Date();
+      const u = await tx.supportTicket.update({
+        where: { id },
+        data: { status: 'CLOSED', closedAt: now, closedBySupport: false, messageCount: { increment: 1 }, lastMessageAt: now },
+      });
+      await audit(tx, access, { action: 'support.ticket_cancelled', entityType: 'SUPPORT_TICKET', entityId: id, meta: { number: t.number } });
+      return { ...this.accountView(access, u), messages: await ticketThread(tx, id) };
     });
   }
 

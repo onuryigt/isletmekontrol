@@ -419,6 +419,7 @@ export const AUDIT_ACTIONS = {
   'support.message_added': 'Destek talebine yanıt yazıldı',
   'support.replied': 'Destek ekibi talebi yanıtladı',
   'support.ticket_closed': 'Destek talebi kapatıldı',
+  'support.ticket_cancelled': 'Destek talebi açan kişi tarafından iptal edildi',
   'support.ticket_reopened': 'Destek talebi yeniden açıldı',
   'hr_score.settings_updated': 'İK karnesi ağırlıkları değişti',
   'audit.exported': 'İşlem geçmişi dışa aktarıldı',

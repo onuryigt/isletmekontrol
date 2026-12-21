@@ -177,6 +177,8 @@ export interface SupportTicket {
   closedAt: string | null;
   closedBySupport: boolean;
   createdAt: string;
+  /** Hesap tarafı: talebi açan kişi, destek henüz yanıt vermemişken iptal edebilir. */
+  cancellable?: boolean;
 }
 
 export interface SupportMessage {
@@ -197,6 +199,8 @@ export interface SupportTicketDetail extends SupportTicket {
 export interface SupportTicketList {
   items: SupportTicket[];
   seesAll: boolean;
+  /** Süzgeçten bağımsız sayaçlar (kişinin görebildiği tüm talepler). */
+  counts?: { open: number; answered: number; closed: number; total: number };
 }
 
 export interface PlatformSupportRow {

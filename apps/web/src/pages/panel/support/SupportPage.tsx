@@ -30,7 +30,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
-import type { SupportTicketDetail } from '../../../api/phase54';
+import type { SupportTicketDetail, SupportTicketList } from '../../../api/phase54';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
 import {
@@ -57,10 +57,25 @@ const FILTERS = [
   { key: 'all', label: 'Hepsi' },
 ];
 
+/** Başlık: "Destek talepleri (2 açık / 12)". Sayaç yoksa (eski sunucu) düz başlık. */
+export function supportTitle(counts: { open: number; answered: number; total: number } | undefined) {
+  if (!counts) return 'Destek talepleri';
+  const active = counts.open + counts.answered;
+  return active ? `Destek talepleri (${active} süren / ${counts.total})` : `Destek talepleri (${counts.total})`;
+}
+
+/** Sekme etiketinde sayı: "Süren (2)". */
+function filterLabel(key: string, label: string, counts: SupportTicketList['counts']) {
+  if (!counts) return label;
+  const n = key === 'active' ? counts.open + counts.answered : key === 'closed' ? counts.closed : counts.total;
+  return `${label} (${n})`;
+}
+
 export function SupportPage() {
   const [params, setParams] = useSearchParams();
   const status = FILTERS.find((f) => f.key === params.get('durum'))?.key ?? 'active';
   const tickets = useSupportTickets(status);
+  const counts = tickets.data?.counts;
   const creating = params.get('yeni') === '1';
   const fromPage = params.get('sayfa') ?? '/panel/destek';
   const navigate = useNavigate();
@@ -75,7 +90,7 @@ export function SupportPage() {
   return (
     <Box sx={{ maxWidth: 900 }}>
       <PageHeader
-        title="Destek talepleri"
+        title={supportTitle(counts)}
         subtitle="Destek ekibine yazın; yanıt geldiğinde bildirim ve e-postayla haber verilir."
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setParam('yeni', '1')}>
@@ -86,7 +101,7 @@ export function SupportPage() {
       <SupportAccess />
       <Tabs value={status} onChange={(_, v: string) => setParam('durum', v === 'active' ? null : v)} sx={{ mb: 2 }}>
         {FILTERS.map((f) => (
-          <Tab key={f.key} value={f.key} label={f.label} />
+          <Tab key={f.key} value={f.key} label={filterLabel(f.key, f.label, counts)} />
         ))}
       </Tabs>
       <ErrorAlert error={tickets.error} />
