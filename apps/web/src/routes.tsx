@@ -9,6 +9,7 @@ import { FRANCHISE_ONLY, modelAllows } from './lib/businessModel';
 import type { BusinessModel } from './api/types';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from './lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from './lib/ledger';
+import { TREASURY_READERS } from './lib/treasury';
 import { EBELGE_READERS, LINE_MATCH_READERS } from './lib/ebelge';
 import { REMINDER_SETTINGS_READERS } from './lib/notices';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_WASTE_READERS } from './lib/stock';
@@ -168,6 +169,11 @@ const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPa
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
 const FinanceSettingsPage = lazy(() => import('./pages/panel/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })));
+// Banka, çek-senet, hazine ve vergi takvimi.
+const BankAccountsPage = lazy(() => import('./pages/panel/finance/BankAccountsPage').then((m) => ({ default: m.BankAccountsPage })));
+const ChequesPage = lazy(() => import('./pages/panel/finance/ChequesPage').then((m) => ({ default: m.ChequesPage })));
+const TreasuryPage = lazy(() => import('./pages/panel/finance/TreasuryPage').then((m) => ({ default: m.TreasuryPage })));
+const TaxCalendarPage = lazy(() => import('./pages/panel/finance/TaxCalendarPage').then((m) => ({ default: m.TaxCalendarPage })));
 const StockOverviewPage = lazy(() => import('./pages/panel/stock/OverviewPage').then((m) => ({ default: m.StockOverviewPage })));
 const StockProductsPage = lazy(() => import('./pages/panel/stock/ProductsPage').then((m) => ({ default: m.StockProductsPage })));
 const StockProductDetailPage = lazy(() => import('./pages/panel/stock/ProductDetailPage').then((m) => ({ default: m.StockProductDetailPage })));
@@ -562,6 +568,10 @@ export function AppRoutes() {
           <Route path="finans/fatura-kalemleri" element={<RequireAnyPermission anyOf={LEDGER_READERS}><InvoiceLinesPage /></RequireAnyPermission>} />
           <Route path="finans/kdv-raporlari" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><VatReportsPage /></RequireAnyPermission>} />
           <Route path="finans/etiketler" element={<RequireAnyPermission anyOf={DEFINITION_READERS}><LedgerTagsPage /></RequireAnyPermission>} />
+          <Route path="finans/banka" element={<RequireAnyPermission anyOf={TREASURY_READERS}><BankAccountsPage /></RequireAnyPermission>} />
+          <Route path="finans/cekler" element={<RequireAnyPermission anyOf={TREASURY_READERS}><ChequesPage /></RequireAnyPermission>} />
+          <Route path="finans/hazine" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TreasuryPage /></RequireAnyPermission>} />
+          <Route path="finans/vergi-takvimi" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TaxCalendarPage /></RequireAnyPermission>} />
           <Route path="stok/genel" element={<RequirePermission permission="STOCK_VIEW"><StockOverviewPage /></RequirePermission>} />
           <Route path="stok/durum" element={<RequirePermission permission="STOCK_VIEW"><StockLevelsPage /></RequirePermission>} />
           <Route path="stok/giris" element={<RequireAnyPermission anyOf={STOCK_ENTRY_READERS}><StockEntriesPage /></RequireAnyPermission>} />
