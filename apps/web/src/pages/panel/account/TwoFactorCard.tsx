@@ -11,6 +11,7 @@ import { FormEvent, useState } from 'react';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 export interface TwoFactorStatus {
   enabled: boolean;
@@ -48,9 +49,9 @@ export function TwoFactorCard() {
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <Typography variant="h6" component="h2">
-            İki adımlı doğrulama
+            {t('İki adımlı doğrulama')}
           </Typography>
-          {s && <Chip size="small" color={s.enabled ? 'success' : 'default'} label={s.enabled ? 'Açık' : 'Kapalı'} />}
+          {s && <Chip size="small" color={s.enabled ? 'success' : 'default'} label={s.enabled ? t('Açık') : t('Kapalı')} />}
         </Stack>
         <ErrorAlert error={status.error} />
         {status.isPending && <Loading />}
@@ -58,55 +59,55 @@ export function TwoFactorCard() {
           <Stack spacing={2}>
             {!s.enabled && s.requiredBy.length > 0 && (
               <Alert severity="warning">
-                {s.requiredBy.map((r) => `${r.accountName} (${r.roleName})`).join(', ')} hesabında rolünüz için iki adımlı doğrulama zorunlu. Açmadan o hesaba giremezsiniz.
+                {t('{hesaplar} hesabında rolünüz için iki adımlı doğrulama zorunlu. Açmadan o hesaba giremezsiniz.', { hesaplar: s.requiredBy.map((r) => `${r.accountName} (${r.roleName})`).join(', ') })}
               </Alert>
             )}
             <Typography color="text.secondary">
               {s.enabled
-                ? `${fmtDateTime(s.enabledAt!)} tarihinden beri açık. Girişte parolanın ardından telefonunuzdaki doğrulayıcı uygulamanın 6 haneli kodu sorulur. Kalan yedek kod: ${s.backupCodesLeft}.`
-                : 'Parolanız ele geçse bile hesabınıza girilemesin: girişte telefonunuzdaki doğrulayıcı uygulamanın (Google Authenticator, Microsoft Authenticator, 1Password vb.) ürettiği kod da sorulur.'}
+                ? t('{fmtDateTime} tarihinden beri açık. Girişte parolanın ardından telefonunuzdaki doğrulayıcı uygulamanın 6 haneli kodu sorulur. Kalan yedek kod: {backupCodesLeft}.', { fmtDateTime: fmtDateTime(s.enabledAt!), backupCodesLeft: s.backupCodesLeft })
+                : t('Parolanız ele geçse bile hesabınıza girilemesin: girişte telefonunuzdaki doğrulayıcı uygulamanın (Google Authenticator, Microsoft Authenticator, 1Password vb.) ürettiği kod da sorulur.')}
             </Typography>
-            {s.enabled && s.backupCodesLeft <= 2 && <Alert severity="warning">Yedek kodunuz azaldı. Telefonunuzu kaybederseniz girebilmek için yedek kodları yenileyin.</Alert>}
+            {s.enabled && s.backupCodesLeft <= 2 && <Alert severity="warning">{t('Yedek kodunuz azaldı. Telefonunuzu kaybederseniz girebilmek için yedek kodları yenileyin.')}</Alert>}
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               {s.enabled ? (
                 <>
                   <Button variant="outlined" onClick={() => setDialog('renew')}>
-                    Yedek kodları yenile
+                    {t('Yedek kodları yenile')}
                   </Button>
                   <Button color="error" onClick={() => setDialog('disable')}>
-                    Kapat
+                    {t('Kapat')}
                   </Button>
                 </>
               ) : (
                 <Button variant="contained" onClick={() => setDialog('setup')}>
-                  İki adımlı doğrulamayı aç
+                  {t('İki adımlı doğrulamayı aç')}
                 </Button>
               )}
             </Stack>
             {s.enabled && (
               <Box>
-                <Typography variant="subtitle2">Hatırlanan cihazlar</Typography>
+                <Typography variant="subtitle2">{t('Hatırlanan cihazlar')}</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Girişte "Bu cihazı hatırla" seçilen cihazlarda 30 gün kod sorulmaz.
+                  {t('Girişte "Bu cihazı hatırla" seçilen cihazlarda 30 gün kod sorulmaz.')}
                 </Typography>
                 <ErrorAlert error={removeDevice.error} />
                 {s.trustedDevices.length === 0 ? (
                   <Typography variant="body2" sx={{ mt: 1 }}>
-                    Hatırlanan cihaz yok.
+                    {t('Hatırlanan cihaz yok.')}
                   </Typography>
                 ) : (
-                  <List dense aria-label="Hatırlanan cihazlar">
+                  <List dense aria-label={t('Hatırlanan cihazlar')}>
                     {s.trustedDevices.map((d) => (
                       <ListItem
                         key={d.id}
                         disableGutters
                         secondaryAction={
                           <Button size="small" onClick={() => removeDevice.mutate(d.id)} disabled={removeDevice.isPending}>
-                            Kaldır
+                            {t('Kaldır')}
                           </Button>
                         }
                       >
-                        <ListItemText primary={d.label ?? 'Bilinmeyen cihaz'} secondary={`Son kullanım ${fmtDateTime(d.lastUsedAt)} · ${fmtDateTime(d.expiresAt)} tarihine kadar${d.ip ? ` · ${d.ip}` : ''}`} />
+                        <ListItemText primary={d.label ?? t('Bilinmeyen cihaz')} secondary={t('Son kullanım {kullanim} · {bitis} tarihine kadar', { kullanim: fmtDateTime(d.lastUsedAt), bitis: fmtDateTime(d.expiresAt) }) + (d.ip ? ` · ${d.ip}` : '')} />
                       </ListItem>
                     ))}
                   </List>
@@ -155,7 +156,7 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>İki adımlı doğrulamayı aç</DialogTitle>
+      <DialogTitle>{t('İki adımlı doğrulamayı aç')}</DialogTitle>
       {!setup ? (
         <form
           onSubmit={(e: FormEvent) => {
@@ -165,13 +166,13 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
         >
           <DialogContent>
             <ErrorAlert error={start.error} />
-            <Typography sx={{ mb: 2 }}>Devam etmek için parolanızı girin.</Typography>
-            <TextField label="Parola" type="password" autoComplete="current-password" fullWidth value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+            <Typography sx={{ mb: 2 }}>{t('Devam etmek için parolanızı girin.')}</Typography>
+            <TextField label={t('Parola')} type="password" autoComplete="current-password" fullWidth value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{t('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={!password || start.isPending}>
-              Devam
+              {t('Devam')}
             </Button>
           </DialogActions>
         </form>
@@ -184,16 +185,16 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
         >
           <DialogContent>
             <ErrorAlert error={confirm.error} />
-            <Typography sx={{ mb: 1 }}>1. Telefonunuzdaki doğrulayıcı uygulamayla bu kodu okutun.</Typography>
+            <Typography sx={{ mb: 1 }}>{t('1. Telefonunuzdaki doğrulayıcı uygulamayla bu kodu okutun.')}</Typography>
             <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1 }}>
-              <img src={`data:image/svg+xml;utf8,${encodeURIComponent(setup.qrSvg)}`} alt="Doğrulayıcı uygulama için QR kod" width={200} height={200} />
+              <img src={`data:image/svg+xml;utf8,${encodeURIComponent(setup.qrSvg)}`} alt={t('Doğrulayıcı uygulama için QR kod')} width={200} height={200} />
             </Box>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Okutamıyorsanız anahtarı elle girin: <Box component="code" sx={{ wordBreak: 'break-all' }} data-testid="totp-secret">{setup.secret}</Box>
+              {t('Okutamıyorsanız anahtarı elle girin:')}{' '}<Box component="code" sx={{ wordBreak: 'break-all' }} data-testid="totp-secret">{setup.secret}</Box>
             </Typography>
-            <Typography sx={{ mb: 1 }}>2. Uygulamanın gösterdiği 6 haneli kodu yazın.</Typography>
+            <Typography sx={{ mb: 1 }}>{t('2. Uygulamanın gösterdiği 6 haneli kodu yazın.')}</Typography>
             <TextField
-              label="Doğrulama kodu"
+              label={t('Doğrulama kodu')}
               inputMode="numeric"
               autoComplete="one-time-code"
               fullWidth
@@ -203,13 +204,13 @@ function SetupDialog({ onClose, onDone }: { onClose(): void; onDone(codes: strin
               autoFocus
             />
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Açılınca bu cihaz dışındaki oturumlarınız kapanır.
+              {t('Açılınca bu cihaz dışındaki oturumlarınız kapanır.')}
             </Typography>
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{t('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={code.replace(/\s/g, '').length !== 6 || confirm.isPending}>
-              Aç
+              {t('Aç')}
             </Button>
           </DialogActions>
         </form>
@@ -237,23 +238,23 @@ function ConfirmCodeDialog({ mode, onClose, onDone }: { mode: 'disable' | 'renew
           run.mutate();
         }}
       >
-        <DialogTitle>{mode === 'disable' ? 'İki adımlı doğrulamayı kapat' : 'Yedek kodları yenile'}</DialogTitle>
+        <DialogTitle>{mode === 'disable' ? t('İki adımlı doğrulamayı kapat') : t('Yedek kodları yenile')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={run.error} />
           <Typography sx={{ mb: 2 }}>
             {mode === 'disable'
-              ? 'Kapatınca girişte yalnız parola sorulur ve hatırlanan cihazlar silinir. Rolünüz için zorunlu olan hesaplara giremezsiniz.'
-              : 'Eski yedek kodlar geçersiz olur; yenileri yalnız bir kez gösterilir.'}
+              ? t('Kapatınca girişte yalnız parola sorulur ve hatırlanan cihazlar silinir. Rolünüz için zorunlu olan hesaplara giremezsiniz.')
+              : t('Eski yedek kodlar geçersiz olur; yenileri yalnız bir kez gösterilir.')}
           </Typography>
           <Stack spacing={2}>
-            <TextField label="Parola" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
-            <TextField label="Doğrulama kodu ya da yedek kod" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
+            <TextField label={t('Parola')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+            <TextField label={t('Doğrulama kodu ya da yedek kod')} autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={mode === 'disable' ? 'error' : 'primary'} disabled={!password || !code || run.isPending}>
-            {mode === 'disable' ? 'Kapat' : 'Yenile'}
+            {mode === 'disable' ? t('Kapat') : t('Yenile')}
           </Button>
         </DialogActions>
       </form>
@@ -264,21 +265,21 @@ function ConfirmCodeDialog({ mode, onClose, onDone }: { mode: 'disable' | 'renew
 function BackupCodesDialog({ codes, onClose }: { codes: string[]; onClose(): void }) {
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Yedek kodlarınız</DialogTitle>
+      <DialogTitle>{t('Yedek kodlarınız')}</DialogTitle>
       <DialogContent>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Bu kodlar yalnız şimdi gösteriliyor. Güvenli bir yere yazın; telefonunuz yanınızda değilken her biri bir kez giriş için kullanılabilir.
+          {t('Bu kodlar yalnız şimdi gösteriliyor. Güvenli bir yere yazın; telefonunuz yanınızda değilken her biri bir kez giriş için kullanılabilir.')}
         </Alert>
-        <Box component="ul" aria-label="Yedek kodlar" sx={{ fontFamily: 'monospace', columns: 2, pl: 3, m: 0 }}>
+        <Box component="ul" aria-label={t('Yedek kodlar')} sx={{ fontFamily: 'monospace', columns: 2, pl: 3, m: 0 }}>
           {codes.map((c) => (
             <li key={c}>{c}</li>
           ))}
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => void navigator.clipboard?.writeText(codes.join('\n'))}>Kopyala</Button>
+        <Button onClick={() => void navigator.clipboard?.writeText(codes.join('\n'))}>{t('Kopyala')}</Button>
         <Button variant="contained" onClick={onClose}>
-          Yazdım, kapat
+          {t('Yazdım, kapat')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -29,8 +29,9 @@ import { fmtDate, fmtMoney } from '../../../lib/format';
 import { fmtQty, stockQs, useCategories } from '../../../lib/stock';
 import { useConsumption, type UsagePeriod, useUsage } from '../../../lib/stock2';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { t as translate, tx } from '../../../i18n';
 
-const PERIOD_LABEL: Record<UsagePeriod, string> = { day: 'Günlük', week: 'Haftalık', month: 'Aylık', year: 'Yıllık' };
+const PERIOD_LABEL: Record<UsagePeriod, string> = { day: tx('Günlük'), week: tx('Haftalık'), month: tx('Aylık'), year: tx('Yıllık') };
 const SORT_KEYS = ['product', 'consumption', 'value', 'purchase'] as const;
 
 function ConsumptionTable({ filter }: { filter: Record<string, string | undefined> }) {
@@ -50,43 +51,43 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
     <>
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Tüketim tutarı" value={fmtMoney(d.total.consumptionValue)} note={`${d.total.products} ürün`} />
+          <StatTile label={translate('Tüketim tutarı')} value={fmtMoney(d.total.consumptionValue)} note={translate('{products} ürün', { products: d.total.products })} />
         </Grid>
         <Grid size={{ xs: 6, sm: 4 }}>
-          <StatTile label="Alış tutarı" value={fmtMoney(d.total.purchaseValue)} />
+          <StatTile label={translate('Alış tutarı')} value={fmtMoney(d.total.purchaseValue)} />
         </Grid>
         <Grid size={{ xs: 6, sm: 4 }}>
-          <StatTile label="Kapanış stok değeri" value={fmtMoney(d.total.closingValue)} />
+          <StatTile label={translate('Kapanış stok değeri')} value={fmtMoney(d.total.closingValue)} />
         </Grid>
       </Grid>
       <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
         <ExportButtons path={`/stock/consumption/export${stockQs(filter)}`} name={`tuketim-${d.from}_${d.to}`} disabled={d.items.length === 0} />
       </Stack>
       {d.items.length === 0 ? (
-        <EmptyState title="Bu aralıkta stok hareketi yok" text="Tarih aralığını genişletin ya da süzgeçleri değiştirin." />
+        <EmptyState title={translate('Bu aralıkta stok hareketi yok')} text={translate('Tarih aralığını genişletin ya da süzgeçleri değiştirin.')} />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Tüketim">
+          <Table size="small" aria-label={translate('Tüketim')}>
             <TableHead>
               <TableRow>
                 <SortCell id="product" sort={sort} onSort={onSort}>
-                  Ürün
+                  {translate('Ürün')}
                 </SortCell>
-                <TableCell align="right">Açılış</TableCell>
+                <TableCell align="right">{translate('Açılış')}</TableCell>
                 {d.types.map((t) => (
                   <TableCell key={t.key} align="right">
                     {t.label}
                   </TableCell>
                 ))}
-                <TableCell align="right">Kapanış</TableCell>
+                <TableCell align="right">{translate('Kapanış')}</TableCell>
                 <SortCell id="consumption" sort={sort} onSort={onSort} align="right">
-                  Tüketim
+                  {translate('Tüketim')}
                 </SortCell>
                 <SortCell id="value" sort={sort} onSort={onSort} align="right">
-                  Tüketim tutarı
+                  {translate('Tüketim tutarı')}
                 </SortCell>
                 <SortCell id="purchase" sort={sort} onSort={onSort} align="right">
-                  Alış tutarı
+                  {translate('Alış tutarı')}
                 </SortCell>
               </TableRow>
             </TableHead>
@@ -139,10 +140,10 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
   return (
     <>
       <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-        <TextField select size="small" label="Dönem" value={period} onChange={(e) => onPeriod(e.target.value as UsagePeriod)} sx={{ minWidth: 140 }}>
+        <TextField select size="small" label={translate('Dönem')} value={period} onChange={(e) => onPeriod(e.target.value as UsagePeriod)} sx={{ minWidth: 140 }}>
           {(Object.keys(PERIOD_LABEL) as UsagePeriod[]).map((p) => (
             <MenuItem key={p} value={p}>
-              {PERIOD_LABEL[p]}
+              {translate(PERIOD_LABEL[p])}
             </MenuItem>
           ))}
         </TextField>
@@ -151,33 +152,33 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
       <ErrorAlert error={report.error} />
       {d &&
         (d.periods.length === 0 || !d.total ? (
-          <EmptyState title="Bu aralıkta satış düşümü, zayi ya da sayım farkı yok" text="Satıştan düşüm açıksa reçeteli satışlar burada görünür." />
+          <EmptyState title={translate('Bu aralıkta satış düşümü, zayi ya da sayım farkı yok')} text={translate('Satıştan düşüm açıksa reçeteli satışlar burada görünür.')} />
         ) : (
           <>
             <Grid container spacing={2} sx={{ mb: 2 }}>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Reçeteden" value={fmtMoney(d.total.recipeValue)} />
+                <StatTile label={translate('Reçeteden')} value={fmtMoney(d.total.recipeValue)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Zayi" value={fmtMoney(d.total.wasteValue)} />
+                <StatTile label={translate('Zayi')} value={fmtMoney(d.total.wasteValue)} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Sayım farkı" value={fmtMoney(d.total.countValue)} note="Eksik pozitif, fazla negatif" />
+                <StatTile label={translate('Sayım farkı')} value={fmtMoney(d.total.countValue)} note={translate('Eksik pozitif, fazla negatif')} />
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <StatTile label="Sapma" value={d.total.deviation === null ? '–' : `%${d.total.deviation}`} note="Sayım farkı / reçeteden" />
+                <StatTile label={translate('Sapma')} value={d.total.deviation === null ? '–' : `%${d.total.deviation}`} note={translate('Sayım farkı / reçeteden')} />
               </Grid>
             </Grid>
             <TableContainer component={Card} sx={{ mb: 2 }}>
-              <Table size="small" aria-label="Dönemlere göre kullanım">
+              <Table size="small" aria-label={translate('Dönemlere göre kullanım')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Dönem</TableCell>
-                    <TableCell align="right">Reçeteden</TableCell>
-                    <TableCell align="right">Zayi</TableCell>
-                    <TableCell align="right">Sayım farkı</TableCell>
-                    <TableCell align="right">Gerçek kullanım</TableCell>
-                    <TableCell align="right">Sapma</TableCell>
+                    <TableCell>{translate('Dönem')}</TableCell>
+                    <TableCell align="right">{translate('Reçeteden')}</TableCell>
+                    <TableCell align="right">{translate('Zayi')}</TableCell>
+                    <TableCell align="right">{translate('Sayım farkı')}</TableCell>
+                    <TableCell align="right">{translate('Gerçek kullanım')}</TableCell>
+                    <TableCell align="right">{translate('Sapma')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -205,15 +206,15 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
               </Table>
             </TableContainer>
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Ürünlere göre kullanım">
+              <Table size="small" aria-label={translate('Ürünlere göre kullanım')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Ürün</TableCell>
-                    <TableCell align="right">Reçeteden</TableCell>
-                    <TableCell align="right">Zayi</TableCell>
-                    <TableCell align="right">Sayım farkı</TableCell>
-                    <TableCell align="right">Gerçek kullanım</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
+                    <TableCell>{translate('Ürün')}</TableCell>
+                    <TableCell align="right">{translate('Reçeteden')}</TableCell>
+                    <TableCell align="right">{translate('Zayi')}</TableCell>
+                    <TableCell align="right">{translate('Sayım farkı')}</TableCell>
+                    <TableCell align="right">{translate('Gerçek kullanım')}</TableCell>
+                    <TableCell align="right">{translate('Tutar')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -262,19 +263,19 @@ export function StockConsumptionPage() {
   const filter = { branchId: scope.branchId || undefined, warehouseId: validWarehouse || undefined, categoryId: validCategory || undefined, q: q || undefined, from: range.from, to: range.to };
   return (
     <>
-      <PageHeader title="Tüketim" subtitle="Ürünlerin aralıktaki girişi, çıkışı ve tüketimi; hareket türüne ve döneme göre." />
+      <PageHeader title={translate('Tüketim')} subtitle={translate('Ürünlerin aralıktaki girişi, çıkışı ve tüketimi; hareket türüne ve döneme göre.')} />
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField data-tour="stok-tuketim-kategori" select size="small" label="Kategori" value={validCategory} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel={translate('Bütün depolar')} />
+        <TextField data-tour="stok-tuketim-kategori" select size="small" label={translate('Kategori')} value={validCategory} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {cats.map((c) => (
             <MenuItem key={c.id} value={c.id}>
               {c.name}
             </MenuItem>
           ))}
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Ürün ara" />
+        <SearchField value={q} onChange={setQ} placeholder={translate('Ürün ara')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
       {rangeError && (
@@ -284,8 +285,8 @@ export function StockConsumptionPage() {
       )}
       <ErrorAlert error={scope.list.error} />
       <Tabs data-tour="stok-tuketim-sekmeler" value={tab === 'kullanim' ? 'kullanim' : 'tur'} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab value="tur" label="Hareket türüne göre" />
-        <Tab value="kullanim" label="Reçete, zayi ve sayım" />
+        <Tab value="tur" label={translate('Hareket türüne göre')} />
+        <Tab value="kullanim" label={translate('Reçete, zayi ve sayım')} />
       </Tabs>
       {tab === 'kullanim' ? (
         <UsageTable filter={filter} period={(Object.keys(PERIOD_LABEL).includes(period) ? period : 'day') as UsagePeriod} onPeriod={setPeriod} />

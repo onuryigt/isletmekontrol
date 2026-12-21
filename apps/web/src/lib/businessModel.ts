@@ -1,4 +1,5 @@
 import type { BusinessModel, MyAccess } from '../api/types';
+import { tx } from '../i18n';
 
 /**
  * Hesabın işletme türü (tek işletme, çok şubeli, franchise). Panel hangi
@@ -10,9 +11,9 @@ import type { BusinessModel, MyAccess } from '../api/types';
  * Sunucu türü göndermiyorsa (eski sürüm) bugünkü görünüm (hepsi açık) korunur.
  */
 export const BUSINESS_MODEL_LABEL: Record<BusinessModel, string> = {
-  SINGLE: 'Tek işletme',
-  MULTI_BRANCH: 'Çok şubeli',
-  FRANCHISE: 'Franchise',
+  SINGLE: tx('Tek işletme'),
+  MULTI_BRANCH: tx('Çok şubeli'),
+  FRANCHISE: tx('Franchise'),
 };
 
 export function businessModelOf(access: MyAccess | undefined | null): BusinessModel {

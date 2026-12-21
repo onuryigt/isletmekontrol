@@ -23,6 +23,7 @@ Birinci aşamada kabuk, menü, ⌘K, ortak bileşenler, giriş ve kayıt ekranla
 | --- | --- |
 | `node scripts/i18n-denetim.mjs` | Alan alan sarılmamış metin; her dilin parçaları, eksik anahtar, yer tutucu uyumsuzluğu, **parçalar arası çelişki**; çevrilecek listeleri |
 | `node scripts/i18n-denetim.mjs --dosya <yol>…` | Dosyada kalan sarılmamış metinler, satır satır |
+| `node scripts/i18n-denetim.mjs --genis [--dosya <yol>…]` | Geniş kip: Türkçe harf içermeyen görünür metni ("Kapat", "Gider ekle", `Row k="Tutar"`, `{açık ? 'Kapat' : 'Aç'}`) ve `tx()` sabitinin `t()` olmadan çizildiği yeri (`{DURUM[x]}`) de sayar. Ölçüt `scripts/i18n-lib.mjs` `looksVisibleWide` yorumunda. Varsayılan sayım ve birinci aşama bekçisi değişmez. |
 | `node scripts/i18n-sar.mjs --kuru --alan <parça> <klasör/dosya>…` | Ne sarılacağını gösterir, dokunmaz |
 | `node scripts/i18n-sar.mjs --alan <parça> <klasör/dosya>…` | Sarar (`t`/`tx`/şablon dizgi), içe aktarmayı ekler, çevrilecekleri `cevrilecek/<parça>.json`'a yazar |
 | `node scripts/i18n-parca.mjs durum <parça>` | Listede kaç anahtar, dil başına kaç eksik |
@@ -78,6 +79,22 @@ Birinci aşamada kabuk, menü, ⌘K, ortak bileşenler, giriş ve kayıt ekranla
   - Arama sözcüğü tabloları (`keywords`) sarılmaz.
 - **İçe aktarma çakışması.** Dosyada `t` adında başka bir değişken varsa araç `import { t as translate }` ekler. Elle sararken de aynısını yapın.
 - **Tur metinleri** (`lib/tours/`): menü ve sayfa adlarını anar. Turdaki ad, menüdeki adın kabuk çevirisiyle **aynı** olmalı. Önce `kabuk.ts`'te nasıl çevrildiğine bakın.
+
+### Bağlamlı anahtar (`Metin|bağlam`)
+
+Aynı Türkçe sözcük farklı yerlerde farklı anlam taşıyorsa (ör. "İptal": vazgeç düğmesi / iptal sayısı; "Puan": sadakat puanı / değerlendirme puanı; "İşlem": hareket / eylem sütunu; "Kurulum": yükleme / kurulum sihirbazı; "Aralık": ay adı / aralık; "İzin": personel izni / yetki; "Son gün") anahtara bağlam etiketi ekleyin:
+
+```ts
+t('İptal|sayı')          // iptal sayısı sütunu
+t('Puan|değerlendirme')  // denetim puanı
+tx('Aralık|ay')          // ay adı (sabit listede)
+```
+
+- **Kural:** yalnız SON `|` ayırıcıdır; ondan sonrası 1–24 karakterlik, boşluksuz, küçük harfli bir etikettir (harfle başlar; harf, rakam, tire). `|`'dan önceki metin boş olmaz ve boşlukla bitmez. Uymayan `|` metnin parçasıdır (`'Nakit | Kart'`, `'Nakit|Kart'`).
+- **Görünüm:** Türkçede ve çevirisi olmayan dilde etiket atılır, "İptal" görünür. Çalışma anında sözlükte önce tam anahtar (`'İptal|sayı'`), yoksa bağlamsız anahtarın (`'İptal'`) çevirisi aranır.
+- **Sözlük:** bağlamlı anahtar ayrı anahtardır ve kendi çevirisini ister (`i18n.test.ts`, `i18n-denetim`, `i18n-parca eksik/durum` tam anahtara bakar). Çevirisi bağlamsızdan farklı olabilir; bu çelişki sayılmaz. `i18n-parca eksik` bağlamlı anahtarları bağlamsız çevirisiyle birlikte ipucu olarak yazar.
+- Yer tutucular aynen çalışır: `t('{n} iptal|sayı', { n })`.
+- Ne zaman: yalnız aynı Türkçe metin başka yerde **farklı** çevrilmesi gereken anlamdaysa. Etiket kısa ve açıklayıcı olsun (`sayı`, `sadakat`, `yetki`, `ay`). `i18n-sar` metni zaten bu biçime uyan dizgiyi sarmaz, uyarır.
 
 ## 5. Çeviri kuralları
 

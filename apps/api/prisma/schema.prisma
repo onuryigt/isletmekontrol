@@ -2937,6 +2937,8 @@ enum BonusMetric {
   RECEIPTS
   /// Dönemde kişinin kaydettiği yeni sadakat üyesi (LoyaltyMember.createdById).
   LOYALTY_MEMBERS
+  /// Abonelik/üyelik satışı: plandaki abonelik ürünlerinin satış adedi + yeni sadakat üyesi (kapatma turu, P14).
+  SUBSCRIPTIONS
 }
 
 enum BonusAttribution {
@@ -13619,6 +13621,8 @@ model SalesReportSettings {
   treatFactorBp       Int?     @map("treat_factor_bp")
   treatMin            Int?     @map("treat_min")
   staffHourMin        Int?     @map("staff_hour_min")
+  /// Planlanan–gerçekleşen çalışma farkı eşiği (dakika); aşan kişi rapor aboneliği uyarısına yazılır (kapatma turu, 51). Boş: uyarı yok.
+  workHoursDiffMin    Int?     @map("work_hours_diff_min")
   updatedByName       String?  @map("updated_by_name") @db.VarChar(200)
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at")
 

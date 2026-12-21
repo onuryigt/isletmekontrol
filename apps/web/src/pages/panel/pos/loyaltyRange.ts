@@ -1,14 +1,15 @@
+import { tx } from '../../../i18n';
 /** Kasada sadakat kayıtlarında hazır tarih aralıkları (yerel gün sınırları, bitiş hariç). */
 export const RANGE_PRESETS = [
-  { key: '', label: 'Tüm zamanlar' },
-  { key: 'today', label: 'Bugün' },
-  { key: 'yesterday', label: 'Dün' },
-  { key: '7d', label: 'Son 7 gün' },
-  { key: '30d', label: 'Son 30 gün' },
-  { key: '90d', label: 'Son 90 gün' },
-  { key: 'month', label: 'Bu ay' },
-  { key: 'lastMonth', label: 'Geçen ay' },
-  { key: 'year', label: 'Son 1 yıl' },
+  { key: '', label: tx('Tüm zamanlar') },
+  { key: 'today', label: tx('Bugün') },
+  { key: 'yesterday', label: tx('Dün') },
+  { key: '7d', label: tx('Son 7 gün') },
+  { key: '30d', label: tx('Son 30 gün') },
+  { key: '90d', label: tx('Son 90 gün') },
+  { key: 'month', label: tx('Bu ay') },
+  { key: 'lastMonth', label: tx('Geçen ay') },
+  { key: 'year', label: tx('Son 1 yıl') },
 ] as const;
 export type RangePreset = (typeof RANGE_PRESETS)[number]['key'];
 

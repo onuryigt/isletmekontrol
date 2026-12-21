@@ -22,6 +22,8 @@ import { TaxCertificateDialog } from './settings/TaxCertificate';
 import { BusinessModelSwitch } from './BusinessModelSwitch';
 import { hasBranches } from '../../lib/businessModel';
 import { businessStaff, invoiceReadiness, invoiceReady, taxNumberProblem } from './businessInsights';
+import { t, t as translate, tx } from '../../i18n';
+import { fmtNumber } from '../../lib/format';
 
 type Form = {
   name: string;
@@ -42,11 +44,11 @@ const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sec
 
 /** Şirket türleri (54. aşama). */
 export const COMPANY_TYPE_LABEL: Record<string, string> = {
-  SOLE: 'Şahıs şirketi',
-  LIMITED: 'Limited şirket',
-  JOINT_STOCK: 'Anonim şirket',
-  ORDINARY_PARTNERSHIP: 'Adi ortaklık',
-  COOPERATIVE: 'Kooperatif',
+  SOLE: tx('Şahıs şirketi'),
+  LIMITED: tx('Limited şirket'),
+  JOINT_STOCK: tx('Anonim şirket'),
+  ORDINARY_PARTNERSHIP: tx('Adi ortaklık'),
+  COOPERATIVE: tx('Kooperatif'),
 };
 
 function toForm(b: Business): Form {
@@ -88,7 +90,7 @@ export function businessBody(f: Form, editing: boolean) {
 /** İşletme kartındaki iletişim satırı. */
 export function businessContactLine(b: Business): string {
   const place = [b.district, b.city].filter(Boolean).join(' / ');
-  return [b.companyType ? COMPANY_TYPE_LABEL[b.companyType] : null, b.address, place || null, b.phone, b.contactEmail].filter(Boolean).join(' · ');
+  return [b.companyType ? t(COMPANY_TYPE_LABEL[b.companyType]) : null, b.address, place || null, b.phone, b.contactEmail].filter(Boolean).join(' · ');
 }
 
 export function BusinessesPage() {
@@ -123,14 +125,14 @@ export function BusinessesPage() {
   return (
     <>
       <PageHeader
-        title={single ? 'İşletme bilgileri' : 'İşletmeler'}
-        subtitle={single ? 'İşletmenizin adı, vergi ve iletişim bilgileri.' : 'Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.'}
+        title={single ? t('İşletme bilgileri') : t('İşletmeler')}
+        subtitle={single ? t('İşletmenizin adı, vergi ve iletişim bilgileri.') : t('Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.')}
         action={
           <Stack direction="row" spacing={1} alignItems="center">
             <BusinessModelSwitch />
             {canCreate && !single && (
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-                İşletme ekle
+                {t('İşletme ekle')}
               </Button>
             )}
           </Stack>
@@ -140,30 +142,30 @@ export function BusinessesPage() {
       {businesses.isPending ? (
         <Loading />
       ) : businesses.data?.length === 0 ? (
-        <EmptyState title="Görebildiğiniz bir işletme yok" />
+        <EmptyState title={t('Görebildiğiniz bir işletme yok')} />
       ) : (
         <>
         <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-isletme-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="İşletme" value={list.length} note={[...new Set(list.map((b) => b.sector).filter(Boolean))].join(', ') || 'Sektör seçilmedi'} />
+            <StatTile label={t('İşletme')} value={list.length} note={[...new Set(list.map((b) => b.sector).filter(Boolean))].join(', ') || t('Sektör seçilmedi')} />
           </Grid>
           {tiles.branches !== undefined && !single && (
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Şube" value={tiles.branches} note={list.length ? `İşletme başına ${Math.round((tiles.branches / list.length) * 10) / 10}` : undefined} />
+              <StatTile label={t('Şube')} value={tiles.branches} note={list.length ? t('İşletme başına {n}', { n: fmtNumber(Math.round((tiles.branches / list.length) * 10) / 10, 1) }) : undefined} />
             </Grid>
           )}
           {tiles.staff !== undefined && (
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Ekip" value={tiles.staff} note="Sahip dışındaki etkin kişiler" />
+              <StatTile label={t('Ekip')} value={tiles.staff} note={t('Sahip dışındaki etkin kişiler')} />
             </Grid>
           )}
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Fatura bilgisi"
+              label={t('Fatura bilgisi')}
               value={`${list.length - tiles.missing.length}/${list.length}`}
               trend={tiles.missing.length ? 'bad' : 'good'}
-              change={tiles.missing.length ? `${tiles.missing.map((b) => b.name).join(', ')} eksik` : 'Hepsi tamam'}
-              note="e-Arşiv faturası için unvan, vergi dairesi ve numara"
+              change={tiles.missing.length ? translate('{isletmeler} eksik', { isletmeler: tiles.missing.map((b) => b.name).join(', ') }) : translate('Hepsi tamam')}
+              note={t('e-Arşiv faturası için unvan, vergi dairesi ve numara')}
             />
           </Grid>
         </Grid>
@@ -175,7 +177,7 @@ export function BusinessesPage() {
             const checks = invoiceReadiness(b);
             return (
               <Grid key={b.id} size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Card component="section" aria-label={`${b.name} işletmesi`} sx={{ height: '100%' }}>
+                <Card component="section" aria-label={t('{name} işletmesi', { name: b.name })} sx={{ height: '100%' }}>
                   <CardContent>
                     <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
                       <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
@@ -185,25 +187,25 @@ export function BusinessesPage() {
                         </Typography>
                       </Stack>
                       <Stack direction="row">
-                        <Tooltip title="Vergi levhası">
-                          <IconButton size="small" onClick={() => setTaxOf(b)} aria-label={`${b.name} vergi levhası`}>
+                        <Tooltip title={t('Vergi levhası')}>
+                          <IconButton size="small" onClick={() => setTaxOf(b)} aria-label={t('{name} vergi levhası', { name: b.name })}>
                             <TaxIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
                       {canUpdate && (
                         <Stack direction="row">
-                          <Tooltip title="Logo">
-                            <IconButton size="small" onClick={() => setLogoOf(b.id)} aria-label={`${b.name} logosu`}>
+                          <Tooltip title={t('Logo')}>
+                            <IconButton size="small" onClick={() => setLogoOf(b.id)} aria-label={t('{name} logosu', { name: b.name })}>
                               <ImageIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                          <Tooltip title="Mola türleri">
-                            <IconButton size="small" onClick={() => setBreakTypesOf(b)} aria-label={`${b.name} mola türleri`}>
+                          <Tooltip title={t('Mola türleri')}>
+                            <IconButton size="small" onClick={() => setBreakTypesOf(b)} aria-label={t('{name} mola türleri', { name: b.name })}>
                               <BreakIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                          <Tooltip title="Düzenle">
-                            <IconButton size="small" onClick={() => setEditing(b)} aria-label={`${b.name} düzenle`}>
+                          <Tooltip title={t('Düzenle')}>
+                            <IconButton size="small" onClick={() => setEditing(b)} aria-label={t('{name} düzenle', { name: b.name })}>
                               <EditIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
@@ -213,8 +215,8 @@ export function BusinessesPage() {
                     </Stack>
                     <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
                       {b.sector && <Chip size="small" label={b.sector} />}
-                      {count !== undefined && !single && <Chip size="small" variant="outlined" label={`${count} şube`} />}
-                      {staff !== undefined && <Chip size="small" variant="outlined" label={`${staff} kişi`} />}
+                      {count !== undefined && !single && <Chip size="small" variant="outlined" label={t('{count} şube', { count })} />}
+                      {staff !== undefined && <Chip size="small" variant="outlined" label={t('{staff} kişi', { staff })} />}
                       {b.currency !== 'TRY' && <Chip size="small" variant="outlined" label={b.currency} />}
                     </Stack>
                     {own && own.length > 0 && (
@@ -227,7 +229,7 @@ export function BusinessesPage() {
                             </Link>
                           </Box>
                         ))}
-                        {own.length > 4 && ` ve ${own.length - 4} şube daha`}
+                        {own.length > 4 && ` ${t('ve {n} şube daha', { n: own.length - 4 })}`}
                       </Typography>
                     )}
                     {(b.legalName || b.taxNumber) && (
@@ -240,7 +242,7 @@ export function BusinessesPage() {
                         {businessContactLine(b)}
                       </Typography>
                     )}
-                    <Box component="ul" aria-label={`${b.name} fatura bilgisi`} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
+                    <Box component="ul" aria-label={t('{name} fatura bilgisi', { name: b.name })} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
                       {checks.map((c) => (
                         <Stack component="li" key={c.label} direction="row" spacing={0.75} alignItems="center">
                           {c.done ? <CheckIcon fontSize="small" color="success" /> : <MissingIcon fontSize="small" color="warning" />}
@@ -252,8 +254,8 @@ export function BusinessesPage() {
                       ))}
                     </Box>
                     {canUpdate && checks.some((c) => !c.done) && (
-                      <Button size="small" sx={{ mt: 1 }} onClick={() => setEditing(b)} aria-label={`${b.name} eksik bilgileri tamamla`}>
-                        Eksikleri tamamla
+                      <Button size="small" sx={{ mt: 1 }} onClick={() => setEditing(b)} aria-label={t('{name} eksik bilgileri tamamla', { name: b.name })}>
+                        {t('Eksikleri tamamla')}
                       </Button>
                     )}
                   </CardContent>
@@ -289,59 +291,59 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{business ? 'İşletmeyi düzenle' : 'Yeni işletme'}</DialogTitle>
+        <DialogTitle>{business ? t('İşletmeyi düzenle') : t('Yeni işletme')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField label="İşletme adı" value={f.name} onChange={set('name')} autoFocus />
-            <TextField select label="Sektör" value={f.sector} onChange={set('sector')}>
-              <MenuItem value="">Seçilmedi</MenuItem>
+            <TextField label={t('İşletme adı')} value={f.name} onChange={set('name')} autoFocus />
+            <TextField select label={t('Sektör')} value={f.sector} onChange={set('sector')}>
+              <MenuItem value="">{t('Seçilmedi')}</MenuItem>
               {[...new Set([...SECTORS, ...(f.sector ? [f.sector] : [])])].map((s) => (
                 <MenuItem key={s} value={s}>
                   {s}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Ticari unvan" value={f.legalName} onChange={set('legalName')} helperText="Faturada görünen tam unvan, örn. Yılmaz Gıda Ltd. Şti." />
+            <TextField label={t('Ticari unvan')} value={f.legalName} onChange={set('legalName')} helperText={t('Faturada görünen tam unvan, örn. Yılmaz Gıda Ltd. Şti.')} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="Vergi dairesi" value={f.taxOffice} onChange={set('taxOffice')} />
+              <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
               <TextField
-                label="Vergi numarası"
+                label={t('Vergi numarası')}
                 value={f.taxNumber}
                 onChange={set('taxNumber')}
                 inputProps={{ inputMode: 'numeric', maxLength: 20 }}
                 error={!!taxProblem}
-                helperText={taxProblem ?? 'Şahıs şirketinde T.C. kimlik numarası'}
+                helperText={taxProblem ?? t('Şahıs şirketinde T.C. kimlik numarası')}
               />
             </Stack>
-            <TextField select label="Şirket türü" value={f.companyType ?? ''} onChange={set('companyType')}>
-              <MenuItem value="">Seçilmedi</MenuItem>
+            <TextField select label={t('Şirket türü')} value={f.companyType ?? ''} onChange={set('companyType')}>
+              <MenuItem value="">{t('Seçilmedi')}</MenuItem>
               {Object.entries(COMPANY_TYPE_LABEL).map(([k, v]) => (
                 <MenuItem key={k} value={k}>
-                  {v}
+                  {t(v)}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Adres" value={f.address ?? ''} onChange={set('address')} multiline minRows={2} />
+            <TextField label={t('Adres')} value={f.address ?? ''} onChange={set('address')} multiline minRows={2} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="İlçe" value={f.district ?? ''} onChange={set('district')} fullWidth />
-              <TextField label="İl" value={f.city ?? ''} onChange={set('city')} fullWidth />
+              <TextField label={t('İlçe')} value={f.district ?? ''} onChange={set('district')} fullWidth />
+              <TextField label={t('İl')} value={f.city ?? ''} onChange={set('city')} fullWidth />
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="Telefon" type="tel" value={f.phone ?? ''} onChange={set('phone')} fullWidth />
-              <TextField label="İletişim e-postası" type="email" value={f.contactEmail ?? ''} onChange={set('contactEmail')} fullWidth />
+              <TextField label={t('Telefon')} type="tel" value={f.phone ?? ''} onChange={set('phone')} fullWidth />
+              <TextField label={t('İletişim e-postası')} type="email" value={f.contactEmail ?? ''} onChange={set('contactEmail')} fullWidth />
             </Stack>
-            <TextField select label="Para birimi" value={f.currency} onChange={set('currency')}>
-              <MenuItem value="TRY">Türk lirası (TRY)</MenuItem>
-              <MenuItem value="EUR">Euro (EUR)</MenuItem>
-              <MenuItem value="USD">ABD doları (USD)</MenuItem>
+            <TextField select label={t('Para birimi')} value={f.currency} onChange={set('currency')}>
+              <MenuItem value="TRY">{t('Türk lirası (TRY)')}</MenuItem>
+              <MenuItem value="EUR">{t('Euro (EUR)')}</MenuItem>
+              <MenuItem value="USD">{t('ABD doları (USD)')}</MenuItem>
             </TextField>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || f.name.trim().length < 2}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>

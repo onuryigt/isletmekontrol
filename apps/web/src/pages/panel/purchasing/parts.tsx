@@ -19,6 +19,7 @@ import {
 import { type LookupProduct, parseQty, type UnitRef } from '../../../lib/stock';
 import { kurusOf, MoneyField, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
 import type { useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 /** 600 px altı: tablolar kart listesine döner. */
 export function useNarrow() {
@@ -66,7 +67,7 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
                   .map((c) => (
                     <Box key={c.id} sx={{ display: 'contents' }}>
                       <Typography component="dt" variant="caption" color="text.secondary">
-                        {c.header}
+                        {t(c.header)}
                       </Typography>
                       <Typography component="dd" variant="body2" sx={{ m: 0, overflowWrap: 'anywhere' }}>
                         {c.cell(r)}
@@ -88,7 +89,7 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
           <TableRow>
             {props.columns.map((c) => (
               <TableCell key={c.id} align={c.align}>
-                {c.header}
+                {t(c.header)}
               </TableCell>
             ))}
           </TableRow>
@@ -125,7 +126,7 @@ export function SupplierSelect(props: { suppliers: PurchaseSupplier[]; value: st
     <TextField
       select
       size="small"
-      label={props.label ?? 'Tedarikçi'}
+      label={props.label ?? t('Tedarikçi')}
       value={props.suppliers.some((s) => s.id === props.value) ? props.value : ''}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}
@@ -174,13 +175,13 @@ export const newLine = (over: Partial<LineDraft> = {}): LineDraft => ({ key: ++l
 /** Satırları sunucu biçimine çevirir; eksik ya da hatalı satırda açıklayıcı hata döner. */
 export function buildLines(lines: LineDraft[], withPrice: boolean): { lines: { productId: string; unitId: string; quantity: number; unitPrice?: number | null }[]; error: string | null } {
   const filled = lines.filter((l) => l.productId || l.qty.trim());
-  if (!filled.length) return { lines: [], error: 'En az bir ürün ekleyin.' };
+  if (!filled.length) return { lines: [], error: t('En az bir ürün ekleyin.') };
   const out = [];
   for (const [i, l] of filled.entries()) {
-    if (!l.productId) return { lines: [], error: `${i + 1}. satırda ürün seçin.` };
+    if (!l.productId) return { lines: [], error: t('{sira}. satırda ürün seçin.', { sira: i + 1 }) };
     const q = parseQty(l.qty);
-    if (q === null || q <= 0) return { lines: [], error: `${i + 1}. satırda miktarı yazın.` };
-    if (withPrice && l.price.trim() && kurusOf(l.price) === null) return { lines: [], error: `${i + 1}. satırda fiyat geçersiz.` };
+    if (q === null || q <= 0) return { lines: [], error: t('{sira}. satırda miktarı yazın.', { sira: i + 1 }) };
+    if (withPrice && l.price.trim() && kurusOf(l.price) === null) return { lines: [], error: t('{sira}. satırda fiyat geçersiz.', { sira: i + 1 }) };
     out.push({ productId: l.productId, unitId: l.unitId, quantity: q, ...(withPrice ? { unitPrice: l.price.trim() ? kurusOf(l.price) : null } : {}) });
   }
   return { lines: out, error: null };
@@ -195,11 +196,11 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
         const p = props.products.find((x) => x.id === l.productId);
         const units = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
         return (
-          <Box key={l.key} sx={{ display: 'grid', gap: 1, gridTemplateColumns: cols, alignItems: 'start' }} role="group" aria-label={`${i + 1}. satır`}>
+          <Box key={l.key} sx={{ display: 'grid', gap: 1, gridTemplateColumns: cols, alignItems: 'start' }} role="group" aria-label={t('{sira}. satır', { sira: i + 1 })}>
             <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
               <ProductPicker
                 fullWidth
-                label={`${i + 1}. ürün`}
+                label={t('{sira}. ürün', { sira: i + 1 })}
                 products={props.products}
                 value={l.productId}
                 onChange={(prod) => set(l.key, { productId: prod?.id ?? '', unitId: prod ? (prod.displayUnitId ?? prod.unitId) : '' })}
@@ -208,7 +209,7 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
             <TextField
               select
               size="small"
-              label={`${i + 1}. satır birim`}
+              label={t('{sira}. satır birim', { sira: i + 1 })}
               value={units.some((u) => u.id === l.unitId) ? l.unitId : ''}
               onChange={(e) => set(l.key, { unitId: e.target.value })}
               disabled={!p}
@@ -220,12 +221,12 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
                 </MenuItem>
               ))}
             </TextField>
-            <QtyField label={`${i + 1}. satır miktar`} value={l.qty} onChange={(qty) => set(l.key, { qty })} fullWidth />
+            <QtyField label={t('{sira}. satır miktar', { sira: i + 1 })} value={l.qty} onChange={(qty) => set(l.key, { qty })} fullWidth />
             {props.withPrice && (
-              <MoneyField label={`${i + 1}. satır birim fiyat`} value={l.price} onChange={(price) => set(l.key, { price })} fullWidth placeholder="Son alış" />
+              <MoneyField label={t('{sira}. satır birim fiyat', { sira: i + 1 })} value={l.price} onChange={(price) => set(l.key, { price })} fullWidth placeholder={t('Son alış')} />
             )}
             <IconButton
-              aria-label={`${i + 1}. satırı sil`}
+              aria-label={t('{sira}. satırı sil', { sira: i + 1 })}
               disabled={props.lines.length < 2}
               onClick={() => props.onChange(props.lines.filter((x) => x.key !== l.key))}
               sx={{ justifySelf: { xs: 'end', sm: 'auto' } }}
@@ -237,7 +238,7 @@ export function LinesEditor(props: { products: LookupProduct[]; units: UnitRef[]
       })}
       <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
         <Button size="small" startIcon={<AddIcon />} onClick={() => props.onChange([...props.lines, newLine()])}>
-          Satır ekle
+          {t('Satır ekle')}
         </Button>
         {props.priceHelp && (
           <Typography variant="caption" color="text.secondary">

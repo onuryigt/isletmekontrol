@@ -6,16 +6,17 @@
  */
 import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
+import { tx } from '../i18n';
 
 export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI' | 'POS';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   SALES: 'Satış ve kasa',
-  BONUS: 'Prim ve hedef',
+  BONUS: tx('Prim ve hedef'),
   POS_HUB: 'Kasa bağlantı merkezi',
-  FINANCE: 'Gider ve kasa',
-  STOCK: 'Stok',
-  LOYALTY: 'Sadakat',
+  FINANCE: tx('Gider ve kasa'),
+  STOCK: tx('Stok'),
+  LOYALTY: tx('Sadakat'),
   API_ACCESS: "Veri API'si ve dış bağlantılar",
   AI: 'Yapay zekâ asistanı',
   POS: 'Satış ekranı',
@@ -70,8 +71,8 @@ export const MODULES_PATH = '/panel/ayarlar/moduller';
  */
 export const MODULE_CATEGORIES = [
   { key: 'sales', slug: 'satis', label: 'Satış ve müşteri' },
-  { key: 'staff', slug: 'personel', label: 'Personel' },
-  { key: 'finance', slug: 'finans', label: 'Finans ve stok' },
+  { key: 'staff', slug: 'personel', label: tx('Personel') },
+  { key: 'finance', slug: 'finans', label: tx('Finans ve stok') },
   { key: 'connections', slug: 'baglantilar', label: 'Bağlantılar ve yapay zekâ' },
 ] as const;
 

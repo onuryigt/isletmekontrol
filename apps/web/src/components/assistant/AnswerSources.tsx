@@ -65,9 +65,9 @@ export function AnswerText({ content, sources }: { content: string; sources: AiS
 }
 
 const GROUNDING_TEXT: Record<Exclude<AiGrounding, 'none'>, string> = {
-  data: 'Dayanak: panel verisi',
-  document: 'Dayanak: eklenen belge',
-  mixed: 'Dayanak: panel verisi ve eklenen belge',
+  data: tx('Dayanak: panel verisi'),
+  document: tx('Dayanak: eklenen belge'),
+  mixed: tx('Dayanak: panel verisi ve eklenen belge'),
 };
 
 /** Dayanak satırı: yanıt verisiz üretildiyse kullanıcı açıkça uyarılır. */

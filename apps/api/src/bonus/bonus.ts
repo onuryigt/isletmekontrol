@@ -35,7 +35,17 @@ export const MAX_CUSTOM_DAYS = 366;
  * (`LoyaltyMember.branchId`) toplamı o şubedeki her uygun kişiye sayılır;
  * şubesi bilinmeyen (eski kayıt, katılım bağlantısı) üye "yazılamayan" kalır.
  */
-export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
+/**
+ * SUBSCRIPTIONS (kapatma turu, P14: "Abonelik/üyelik satışı"): bizde ayrı bir
+ * abonelik ya da ön ödemeli paket kaydı yok. Sayılan iki gerçek kayıt:
+ * 1) planın "abonelik ürünleri" listesine (`productMatch`, ad ya da kod)
+ *    uyan satış kalemlerinin adedi (`SaleItem`, iade eksi, ikram sayılmaz;
+ *    satışın atfı planın atıf biçimiyle),
+ * 2) dönemde kişinin kaydettiği yeni sadakat üyeleri (`LoyaltyMember`,
+ *    LOYALTY_MEMBERS ile aynı atıf).
+ * Ürün listesi boşsa yalnız üyelikler sayılır.
+ */
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS' | 'SUBSCRIPTIONS';
 export type BonusAttribution = 'BRANCH' | 'SHIFT';
 
 export const MAX_TIERS = 10;
@@ -69,6 +79,7 @@ export const METRIC_LABEL: Record<BonusMetric, string> = {
   QUANTITY: 'Satılan ürün adedi',
   RECEIPTS: 'Fiş (adisyon) sayısı',
   LOYALTY_MEMBERS: 'Yeni sadakat üyesi',
+  SUBSCRIPTIONS: 'Abonelik/üyelik satışı',
 };
 
 export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
@@ -76,13 +87,21 @@ export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
   BRANCH: 'Şubenin toplamı herkese sayılır (takım hedefi)',
 };
 
-/** Ölçüt satışa bağlı mı? Yeni üye hedefi satış verisi istemez. */
-export const isSalesMetric = (metric: BonusMetric) => metric !== 'LOYALTY_MEMBERS';
+/** Ölçüt satışa bağlı mı? Yeni üye hedefi satış verisi istemez; abonelik satışı yalnız ürün listesi varsa ister. */
+export const isSalesMetric = (metric: BonusMetric, productMatch: string[] = []) =>
+  metric === 'LOYALTY_MEMBERS' ? false : metric === 'SUBSCRIPTIONS' ? productMatch.length > 0 : true;
+
+/** Ölçüt yeni sadakat üyelerini sayar mı? */
+export const countsJoins = (metric: BonusMetric) => metric === 'LOYALTY_MEMBERS' || metric === 'SUBSCRIPTIONS';
 
 /** Planın atıf açıklaması; yeni üye hedefinde üye, kaydı açan kişiye yazılır. */
 export function attributionLabel(kind: BonusPlanKind, metric: BonusMetric, attribution: BonusAttribution): string {
   if (kind === 'TARGET' && metric === 'LOYALTY_MEMBERS')
     return attribution === 'BRANCH' ? 'Üyeliğin açıldığı şubenin toplamı herkese sayılır (takım hedefi)' : 'Üyeyi kaydeden kişiye yazılır';
+  if (kind === 'TARGET' && metric === 'SUBSCRIPTIONS')
+    return attribution === 'BRANCH'
+      ? 'Şubenin abonelik satışı ve yeni üyeleri herkese sayılır (takım hedefi)'
+      : 'Abonelik ürününü satana, üyeyi kaydeden kişiye yazılır';
   return ATTRIBUTION_LABEL[attribution];
 }
 
@@ -320,6 +339,12 @@ export interface TargetFilter {
 export function targetMeasure(metric: BonusMetric, productMatch: string[], filter: TargetFilter = {}): (s: SaleFact) => number {
   const sign = (s: SaleFact) => (s.type === 'RETURN' ? -1 : 1);
   const scope = filter.scope ?? 'ALL';
+  if (metric === 'SUBSCRIPTIONS') {
+    // Abonelik ürünü adedi; liste boşsa satıştan hiçbir şey sayılmaz (yalnız üyelikler).
+    if (productMatch.length === 0) return () => 0;
+    const m = matcher(productMatch);
+    return (s) => (s.type === 'RETURN' ? -1 : 1) * s.items.filter(m).reduce((a, i) => a + i.quantity, 0);
+  }
   const isReceipt = (s: SaleFact) => s.type === 'SALE' && s.receipt !== false;
   if (scope === 'PAYMENT') {
     const methods = new Set(filter.paymentMethods ?? []);

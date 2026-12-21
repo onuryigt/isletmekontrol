@@ -37,15 +37,16 @@ import { durationText, LATE_STATE, lateRowNote, type LateRow, type LateStatus, R
 import { can } from '../../lib/permissions';
 import { useAccountMutation } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { t, tx } from '../../i18n';
 
 type Filter = 'ALL' | 'ATTENTION' | LateStatus;
 type SortKey = 'status' | 'name' | 'start' | 'late';
 
 const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'ATTENTION', label: 'Dikkat isteyenler' },
-  { value: 'ALL', label: 'Tümü' },
-  { value: 'ON_TIME', label: 'Zamanında' },
-  { value: 'UPCOMING', label: 'Başlamadı' },
+  { value: 'ATTENTION', label: tx('Dikkat isteyenler') },
+  { value: 'ALL', label: tx('Tümü') },
+  { value: 'ON_TIME', label: tx('Zamanında') },
+  { value: 'UPCOMING', label: tx('Başlamadı') },
 ];
 
 const STATUS_ORDER: Record<LateStatus, number> = { NOT_STARTED: 0, LATE: 1, ABSENT: 2, UPCOMING: 3, ON_TIME: 4, ON_LEAVE: 5 };
@@ -98,7 +99,7 @@ export function LateTodayPage() {
 
   function exportCsv() {
     const out = toCsvText(
-      ['Kişi', 'Şube', 'Vardiya', 'Durum', 'Gecikme (dk)', 'İlk giriş', 'Son bildirim'],
+      [t('Kişi'), t('Şube'), t('Vardiya'), t('Durum'), t('Gecikme (dk)'), t('İlk giriş'), t('Son bildirim')],
       rows.map((r) => [
         r.personName,
         r.branchName,
@@ -118,17 +119,17 @@ export function LateTodayPage() {
   return (
     <>
       <PageHeader
-        title="Bugün geç kalanlar"
-        subtitle="Vardiyası başladığı halde giriş yapmayanlar, geç gelenler ve zamanında gelenler. Ekran dakikada bir kendiliğinden tazelenir."
+        title={t('Bugün geç kalanlar')}
+        subtitle={t('Vardiyası başladığı halde giriş yapmayanlar, geç gelenler ve zamanında gelenler. Ekran dakikada bir kendiliğinden tazelenir.')}
         action={
           <Stack direction="row" spacing={1}>
             {can(access, 'BUSINESS_UPDATE') && (
               <Button component={RouterLink} to={REMINDER_SETTINGS_PATH} variant="outlined" startIcon={<AlarmOnIcon />}>
-                Hatırlatma ayarları
+                {t('Hatırlatma ayarları')}
               </Button>
             )}
             <Button variant="outlined" startIcon={<DownloadIcon />} disabled={!rows.length} onClick={exportCsv}>
-              CSV indir
+              {t('CSV indir')}
             </Button>
           </Stack>
         }
@@ -141,43 +142,43 @@ export function LateTodayPage() {
       )}
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
-          <ToggleButtonGroup size="small" exclusive value={dayChoice} aria-label="Gün">
+          <ToggleButtonGroup size="small" exclusive value={dayChoice} aria-label={t('Gün')}>
             <ToggleButton value="today" onClick={() => set('gun', '')}>
-              Bugün
+              {t('Bugün')}
             </ToggleButton>
             <ToggleButton value="yesterday" onClick={() => set('gun', yesterday)}>
-              Dün
+              {t('Dün')}
             </ToggleButton>
           </ToggleButtonGroup>
           <TextField
             size="small"
             type="date"
-            label="Gün"
+            label={t('Gün')}
             value={day || today}
             onChange={(e) => set('gun', e.target.value && e.target.value !== today ? e.target.value : '')}
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today } }}
           />
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => set('sube', e.target.value)} sx={{ minWidth: 200 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => set('sube', e.target.value)} sx={{ minWidth: 200 }}>
+            <MenuItem value="">{t('Bütün şubeler')}</MenuItem>
             {(data?.branches ?? []).map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.businessName} › {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Durum" value={filter} onChange={(e) => set('durum', e.target.value === 'ATTENTION' ? '' : e.target.value)} sx={{ minWidth: 180 }}>
+          <TextField select size="small" label={t('Durum')} value={filter} onChange={(e) => set('durum', e.target.value === 'ATTENTION' ? '' : e.target.value)} sx={{ minWidth: 180 }}>
             {FILTERS.map((f) => (
               <MenuItem key={f.value} value={f.value}>
-                {f.label}
+                {t(f.label)}
               </MenuItem>
             ))}
           </TextField>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: { md: 'auto' } }}>
             <Typography variant="body2" color="text.secondary">
-              {data ? `${live ? 'Canlı' : fmtDate(data.day)} · ${timeOf(data.generatedAt)} itibarıyla` : ''}
+              {data ? t('{gun} · {saat} itibarıyla', { gun: live ? t('Canlı') : fmtDate(data.day), saat: timeOf(data.generatedAt) }) : ''}
             </Typography>
             <Button size="small" startIcon={<RefreshIcon />} onClick={() => void list.refetch()} disabled={list.isFetching}>
-              Tazele
+              {t('Tazele')}
             </Button>
           </Stack>
         </Stack>
@@ -186,16 +187,16 @@ export function LateTodayPage() {
       {s && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Henüz gelmeyen" value={String(s.notStarted)} note={s.notStarted ? <StatusBadge status="critical" label="Ulaşın" /> : 'herkes geldi'} />
+            <StatTile label={t('Henüz gelmeyen')} value={String(s.notStarted)} note={s.notStarted ? <StatusBadge status="critical" label={t('Ulaşın')} /> : t('herkes geldi')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Geç gelen" value={String(s.late)} note={s.averageLateMinutes !== null ? `ortalama ${durationText(s.averageLateMinutes)}` : 'geç gelen yok'} />
+            <StatTile label={t('Geç gelen')} value={String(s.late)} note={s.averageLateMinutes !== null ? t('ortalama {sure}', { sure: durationText(s.averageLateMinutes) }) : t('geç gelen yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Zamanında gelme" value={s.onTimePercent === null ? '-' : `%${s.onTimePercent}`} note={`${s.onTime} / ${s.started} kişi`} />
+            <StatTile label={t('Zamanında gelme')} value={s.onTimePercent === null ? '-' : `%${s.onTimePercent}`} note={t('{zamaninda} / {gelen} kişi', { zamaninda: s.onTime, gelen: s.started })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Vardiyası olan" value={String(s.scheduled)} note={[s.upcoming ? `${s.upcoming} başlamadı` : null, s.absent ? `${s.absent} gelmedi` : null, s.onLeave ? `${s.onLeave} izinli` : null].filter(Boolean).join(', ') || undefined} />
+            <StatTile label={t('Vardiyası olan')} value={String(s.scheduled)} note={[s.upcoming ? t('{n} başlamadı', { n: s.upcoming }) : null, s.absent ? t('{n} gelmedi', { n: s.absent }) : null, s.onLeave ? t('{n} izinli', { n: s.onLeave }) : null].filter(Boolean).join(', ') || undefined} />
           </Grid>
         </Grid>
       )}
@@ -206,22 +207,22 @@ export function LateTodayPage() {
         !list.error && (
           <EmptyState
             icon={<NotificationsActiveIcon />}
-            title={data?.rows.length ? 'Bu süzgece uyan kimse yok' : 'Bu gün vardiyası olan yok'}
-            text={data?.rows.length ? 'Durum seçimini "Tümü" yapın.' : 'Vardiya planında bu güne vardiya yazıldığında kişiler burada görünür.'}
+            title={data?.rows.length ? t('Bu süzgece uyan kimse yok') : t('Bu gün vardiyası olan yok')}
+            text={data?.rows.length ? t('Durum seçimini "Tümü" yapın.') : t('Vardiya planında bu güne vardiya yazıldığında kişiler burada görünür.')}
           />
         )
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label="Geç kalanlar">
+            <Table size="small" aria-label={t('Geç kalanlar')}>
               <TableHead>
                 <TableRow>
-                  {header('name', 'Kişi')}
-                  <TableCell>Şube</TableCell>
-                  {header('start', 'Vardiya')}
-                  {header('status', 'Durum')}
-                  {header('late', 'Gecikme', 'right')}
-                  <TableCell>Son bildirim</TableCell>
+                  {header('name', t('Kişi'))}
+                  <TableCell>{t('Şube')}</TableCell>
+                  {header('start', t('Vardiya'))}
+                  {header('status', t('Durum'))}
+                  {header('late', t('Gecikme'), 'right')}
+                  <TableCell>{t('Son bildirim')}</TableCell>
                   <TableCell align="right" />
                 </TableRow>
               </TableHead>
@@ -232,7 +233,7 @@ export function LateTodayPage() {
                       <Typography fontWeight={600}>{r.personName}</Typography>
                       {!r.confirmed && (
                         <Typography variant="body2" color="text.secondary">
-                          Vardiyayı onaylamadı
+                          {t('Vardiyayı onaylamadı')}
                         </Typography>
                       )}
                     </TableCell>
@@ -251,7 +252,7 @@ export function LateTodayPage() {
                     <TableCell align="right">
                       {r.status === 'NOT_STARTED' && live && (r.canRemind || r.remindWaitMinutes > 0) && (
                         <Button size="small" variant="outlined" disabled={!r.canRemind} onClick={() => setRemindRow(r)}>
-                          {r.canRemind ? 'Hatırlat' : `${r.remindWaitMinutes} dk sonra`}
+                          {r.canRemind ? t('Hatırlat') : t('{n} dk sonra', { n: r.remindWaitMinutes })}
                         </Button>
                       )}
                     </TableCell>
@@ -266,14 +267,14 @@ export function LateTodayPage() {
       {data && data.perBranch.length > 1 && (
         <Card sx={{ mt: 2 }}>
           <TableContainer>
-            <Table size="small" aria-label="Şube özeti">
+            <Table size="small" aria-label={t('Şube özeti')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Vardiya</TableCell>
-                  <TableCell align="right">Geç</TableCell>
-                  <TableCell align="right">Gelmedi / gelmeyen</TableCell>
-                  <TableCell align="right">Zamanında</TableCell>
+                  <TableCell>{t('Şube')}</TableCell>
+                  <TableCell align="right">{t('Vardiya')}</TableCell>
+                  <TableCell align="right">{t('Geç')}</TableCell>
+                  <TableCell align="right">{t('Gelmedi / gelmeyen')}</TableCell>
+                  <TableCell align="right">{t('Zamanında')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -296,9 +297,9 @@ export function LateTodayPage() {
 
       <ConfirmDialog
         open={!!remindRow}
-        title="Hatırlatma gönderilsin mi?"
-        text={remindRow ? `${remindRow.personName} kişisinin telefonuna "Vardiyanız başladı, giriş yapmadınız" bildirimi gider. Aynı kişiye 15 dakikada bir gönderilebilir.` : ''}
-        confirmLabel="Hatırlat"
+        title={t('Hatırlatma gönderilsin mi?')}
+        text={remindRow ? t('{kisi} kişisinin telefonuna "Vardiyanız başladı, giriş yapmadınız" bildirimi gider. Aynı kişiye 15 dakikada bir gönderilebilir.', { kisi: remindRow.personName }) : ''}
+        confirmLabel={t('Hatırlat')}
         busy={remind.isPending}
         error={remind.error}
         onClose={() => {
@@ -309,7 +310,7 @@ export function LateTodayPage() {
           remindRow &&
           remind.mutate(remindRow.shiftId, {
             onSuccess: () => {
-              setDone(`${remindRow.personName} kişisine hatırlatma gönderildi.`);
+              setDone(t('{kisi} kişisine hatırlatma gönderildi.', { kisi: remindRow.personName }));
               setRemindRow(null);
             },
           })

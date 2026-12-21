@@ -16,6 +16,8 @@ import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, STOCK_INVALIDATE, stockQs } from '../../../lib/stock';
 import { fmtDay, type Lot, type LotDetail, type LotList, type LotState, type RecallDetail } from '../../../lib/stock-lots';
+import { currentLocale, t, tx } from '../../../i18n';
+import { BOLD_MARK, withBold } from './common';
 
 // ---------------------------------------------------------------------------
 // Tipler (sunucunun ikinci turda eklediği alanlar; eski yanıtlarda olmayabilir)
@@ -80,12 +82,12 @@ export interface LotBlockList {
 
 export const LOTS_INVALIDATE = [...STOCK_INVALIDATE, 'stock-lot-blocks'];
 
-export const QUARANTINE_OPTION = { key: 'QUARANTINE' as const, label: 'Karantinadakiler' };
+export const QUARANTINE_OPTION = { key: 'QUARANTINE' as const, label: tx('Karantinadakiler') };
 
 const DOC_TYPES = 'application/pdf,image/jpeg,image/png,image/webp';
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
-export const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024)).toLocaleString('tr-TR')} KB`);
+export const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024)).toLocaleString(currentLocale())} KB`);
 
 // ---------------------------------------------------------------------------
 // Karantina
@@ -93,7 +95,7 @@ export const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).t
 
 export function QuarantineChip({ lot }: { lot: Pick<LotX, 'quarantined'> }) {
   if (!lot.quarantined) return null;
-  return <Chip size="small" color="warning" label="Karantinada" />;
+  return <Chip size="small" color="warning" label={t('Karantinada')} />;
 }
 
 /** Karantinaya alma (gerekçe zorunlu) ya da karantinadan çıkarma penceresi. */
@@ -106,34 +108,34 @@ export function QuarantineDialog({ lot, onClose }: { lot: LotX; onClose(): void 
     LOTS_INVALIDATE,
   );
   const submit = () => {
-    if (!releasing && text.trim().length < 3) return setError('Gerekçeyi yazın (en az 3 karakter).');
+    if (!releasing && text.trim().length < 3) return setError(t('Gerekçeyi yazın (en az 3 karakter).'));
     setError(null);
     save.mutate(releasing ? { note: text.trim() || null } : { reason: text.trim() }, { onSuccess: onClose });
   };
-  const title = releasing ? `${lot.lotNo} partisini karantinadan çıkar` : `${lot.lotNo} partisini karantinaya al`;
+  const title = releasing ? t('{parti} partisini karantinadan çıkar', { parti: lot.lotNo }) : t('{parti} partisini karantinaya al', { parti: lot.lotNo });
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="karantina-baslik">
       <DialogTitle id="karantina-baslik">{title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2" color="text.secondary">
-            {lot.product.name} · {lot.warehouse.name} · kalan {fmtQty(lot.remaining)} {lot.product.unit}
+            {lot.product.name} · {lot.warehouse.name}{' '}{t('· kalan {miktar}', { miktar: `${fmtQty(lot.remaining)} ${lot.product.unit}` })}
           </Typography>
           {releasing ? (
             <>
               {lot.quarantine && (
                 <Alert severity="info">
-                  Karantina gerekçesi: {lot.quarantine.reason} ({lot.quarantine.byName}, {fmtDateTime(lot.quarantine.at)})
+                  {t('Karantina gerekçesi:')}{' '}{lot.quarantine.reason} ({lot.quarantine.byName}, {fmtDateTime(lot.quarantine.at)})
                 </Alert>
               )}
-              <TextField size="small" label="Not" placeholder="Ör. laboratuvar sonucu temiz" value={text} onChange={(e) => setText(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
-              <Alert severity="success">Çıkarınca parti yeniden satış, transfer ve sayım çıkışlarında kullanılır.</Alert>
+              <TextField size="small" label={t('Not')} placeholder={t('Ör. laboratuvar sonucu temiz')} value={text} onChange={(e) => setText(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
+              <Alert severity="success">{t('Çıkarınca parti yeniden satış, transfer ve sayım çıkışlarında kullanılır.')}</Alert>
             </>
           ) : (
             <>
               <TextField
                 size="small"
-                label="Karantina gerekçesi"
+                label={t('Karantina gerekçesi')}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 multiline
@@ -143,8 +145,7 @@ export function QuarantineDialog({ lot, onClose }: { lot: LotX; onClose(): void 
                 slotProps={{ htmlInput: { maxLength: 500 } }}
               />
               <Alert severity="warning">
-                Karantinadaki parti otomatik çıkışlarda (satış, transfer, sayım) kullanılmaz. Satış deposunda başka kullanılabilir stok kalmazsa bu malzemeyi kullanan ürünler satış ekranında
-                &quot;tükendi&quot; görünür.
+                {t('Karantinadaki parti otomatik çıkışlarda (satış, transfer, sayım) kullanılmaz. Satış deposunda başka kullanılabilir stok kalmazsa bu malzemeyi kullanan ürünler satış ekranında "tükendi" görünür.')}
               </Alert>
             </>
           )}
@@ -153,9 +154,9 @@ export function QuarantineDialog({ lot, onClose }: { lot: LotX; onClose(): void 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" color={releasing ? 'primary' : 'warning'} onClick={submit} disabled={save.isPending}>
-          {releasing ? 'Karantinadan çıkar' : 'Karantinaya al'}
+          {releasing ? t('Karantinadan çıkar') : t('Karantinaya al')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -175,9 +176,9 @@ export function LotBlocksAlert({ businessId, branchId }: { businessId?: string; 
   const branches = new Set(items.map((i) => i.branchId)).size;
   return (
     <Alert severity="warning" sx={{ mb: 2 }} role="status">
-      Satış ekranında parti engeliyle &quot;tükendi&quot; görünen {items.length} ürün var
-      {branches > 1 ? ` (${branches} şube)` : ''}: {items.slice(0, 6).map((i) => (branches > 1 ? `${i.name} (${i.branchName})` : i.name)).join(', ')}
-      {items.length > 6 ? ` ve ${items.length - 6} ürün daha` : ''}. Engel, geri çağrılan ya da karantinadaki parti dışında kullanılabilir stok gelince kendiliğinden kalkar.
+      {t('Satış ekranında parti engeliyle "tükendi" görünen {n} ürün var', { n: items.length })}
+      {branches > 1 ? t(' ({n} şube)', { n: branches }) : ''}: {items.slice(0, 6).map((i) => (branches > 1 ? `${i.name} (${i.branchName})` : i.name)).join(', ')}
+      {items.length > 6 ? t(' ve {n} ürün daha', { n: items.length - 6 }) : ''}{t('. Engel, geri çağrılan ya da karantinadaki parti dışında kullanılabilir stok gelince kendiliğinden kalkar.')}
     </Alert>
   );
 }
@@ -185,10 +186,10 @@ export function LotBlocksAlert({ businessId, branchId }: { businessId?: string; 
 export function PosBlocksSection({ blocks }: { blocks: NonNullable<RecallDetailX['posBlocks']> }) {
   if (!blocks.length) return null;
   return (
-    <Box component="section" aria-label="Satış ekranında kapanan ürünler">
-      <Typography variant="subtitle2">Satış ekranında kapanan ürünler</Typography>
+    <Box component="section" aria-label={t('Satış ekranında kapanan ürünler')}>
+      <Typography variant="subtitle2">{t('Satış ekranında kapanan ürünler')}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-        Kullanılabilir stok kalmadığı için bu ürünler satış ekranında &quot;tükendi&quot; görünüyor; engel kalkınca kendiliğinden açılır.
+        {t('Kullanılabilir stok kalmadığı için bu ürünler satış ekranında "tükendi" görünüyor; engel kalkınca kendiliğinden açılır.')}
       </Typography>
       <Stack spacing={0.5}>
         {blocks.map((b) => (
@@ -220,7 +221,7 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
   const remove = useAccountMutation((a, docId: string) => a.delete(`/stock/recalls/${recallId}/documents/${docId}`), LOTS_INVALIDATE);
   const pick = (file: File | undefined) => {
     if (!file) return;
-    if (file.size > MAX_DOC_BYTES) return setError('Belge en fazla 10 MB olabilir.');
+    if (file.size > MAX_DOC_BYTES) return setError(t('Belge en fazla 10 MB olabilir.'));
     setError(null);
     upload.mutate(file);
   };
@@ -234,14 +235,14 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
     }
   };
   return (
-    <Box component="section" aria-label="Belgeler">
+    <Box component="section" aria-label={t('Belgeler')}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
         <Typography variant="subtitle2" sx={{ flex: 1 }}>
-          Belgeler{docs.length ? ` (${docs.length})` : ''}
+          {t('Belgeler')}{docs.length ? ` (${docs.length})` : ''}
         </Typography>
         {detail.canAddDocuments && (
           <Button size="small" variant="outlined" startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} disabled={upload.isPending}>
-            {upload.isPending ? 'Yükleniyor…' : 'Belge ekle'}
+            {upload.isPending ? t('Yükleniyor…') : t('Belge ekle')}
           </Button>
         )}
         <input
@@ -249,7 +250,7 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
           type="file"
           hidden
           accept={DOC_TYPES}
-          aria-label="Geri çağırma belgesi seç"
+          aria-label={t('Geri çağırma belgesi seç')}
           onChange={(e) => {
             pick(e.target.files?.[0]);
             e.target.value = '';
@@ -258,7 +259,7 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
       </Stack>
       {docs.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Henüz belge yok. Tedarikçi yazısı, resmî yazı, laboratuvar sonucu ya da fotoğraf ekleyin (PDF, JPEG, PNG, WebP; en çok 10 MB).
+          {t('Henüz belge yok. Tedarikçi yazısı, resmî yazı, laboratuvar sonucu ya da fotoğraf ekleyin (PDF, JPEG, PNG, WebP; en çok 10 MB).')}
         </Typography>
       ) : (
         <Stack spacing={0.5}>
@@ -272,11 +273,11 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
                   {fmtSize(d.size)} · {d.uploadedByName} · {fmtDateTime(d.createdAt)}
                 </Typography>
               </Box>
-              <IconButton size="small" aria-label={`${d.fileName} belgesini indir`} onClick={() => void download(d)}>
+              <IconButton size="small" aria-label={t('{fileName} belgesini indir', { fileName: d.fileName })} onClick={() => void download(d)}>
                 <DownloadIcon fontSize="small" />
               </IconButton>
               {detail.canRemoveDocuments && (
-                <IconButton size="small" aria-label={`${d.fileName} belgesini kaldır`} onClick={() => setRemoving(d)}>
+                <IconButton size="small" aria-label={t('{fileName} belgesini kaldır', { fileName: d.fileName })} onClick={() => setRemoving(d)}>
                   <DeleteOutlineIcon fontSize="small" />
                 </IconButton>
               )}
@@ -286,7 +287,7 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
       )}
       {detail.recall.status !== 'OPEN' && docs.length > 0 && (
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-          Kapanmış geri çağırmaya belge eklenebilir ama belgeler silinemez.
+          {t('Kapanmış geri çağırmaya belge eklenebilir ama belgeler silinemez.')}
         </Typography>
       )}
       {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
@@ -294,15 +295,15 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
       {downloadError ? <ErrorAlert error={downloadError} /> : null}
       {removing && (
         <Dialog open onClose={() => setRemoving(null)} maxWidth="xs" fullWidth aria-labelledby="belge-sil-baslik">
-          <DialogTitle id="belge-sil-baslik">Belgeyi kaldır</DialogTitle>
+          <DialogTitle id="belge-sil-baslik">{t('Belgeyi kaldır')}</DialogTitle>
           <DialogContent>
-            <Typography variant="body2">{removing.fileName} belgesi kaldırılsın mı? Bu işlem geri alınamaz.</Typography>
+            <Typography variant="body2">{t('{dosya} belgesi kaldırılsın mı? Bu işlem geri alınamaz.', { dosya: removing.fileName })}</Typography>
             {remove.error && <ErrorAlert error={remove.error} />}
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRemoving(null)}>Vazgeç</Button>
+            <Button onClick={() => setRemoving(null)}>{t('Vazgeç')}</Button>
             <Button color="error" variant="contained" disabled={remove.isPending} onClick={() => remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })}>
-              Kaldır
+              {t('Kaldır')}
             </Button>
           </DialogActions>
         </Dialog>
@@ -316,9 +317,9 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
 // ---------------------------------------------------------------------------
 
 const STATUS: Record<CountStatus, { label: string; color: 'default' | 'warning' | 'success' }> = {
-  NOT_COUNTED: { label: 'Sayılmadı', color: 'default' },
-  PENDING: { label: 'Onay bekliyor', color: 'warning' },
-  CONFIRMED: { label: 'Onaylandı', color: 'success' },
+  NOT_COUNTED: { label: tx('Sayılmadı'), color: 'default' },
+  PENDING: { label: tx('Onay bekliyor'), color: 'warning' },
+  CONFIRMED: { label: tx('Onaylandı'), color: 'success' },
 };
 
 function CountForm({ recallId, lot, unit, onDone }: { recallId: string; lot: RecallLotX; unit: string; onDone(): void }) {
@@ -329,32 +330,32 @@ function CountForm({ recallId, lot, unit, onDone }: { recallId: string; lot: Rec
   const label = `${lot.branch.name} · ${lot.warehouse.name}`;
   const submit = () => {
     const n = Number(qty.replace(',', '.'));
-    if (qty.trim() === '' || !Number.isFinite(n) || n < 0) return setError('Sayılan miktarı yazın (0 ya da daha büyük).');
+    if (qty.trim() === '' || !Number.isFinite(n) || n < 0) return setError(t('Sayılan miktarı yazın (0 ya da daha büyük).'));
     setError(null);
     save.mutate({ lotId: lot.id, countedQuantity: n, note: note.trim() || null }, { onSuccess: onDone });
   };
   return (
-    <Stack spacing={1} sx={{ mt: 1 }} role="group" aria-label={`${label} sayımı`}>
+    <Stack spacing={1} sx={{ mt: 1 }} role="group" aria-label={t('{label} sayımı', { label })}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         <TextField
           size="small"
-          label={`Sayılan kalan (${unit})`}
+          label={t('Sayılan kalan ({unit})', { unit })}
           value={qty}
           onChange={(e) => setQty(e.target.value)}
           inputMode="decimal"
-          slotProps={{ htmlInput: { 'aria-label': `${label} sayılan miktar` } }}
+          slotProps={{ htmlInput: { 'aria-label': t('{label} sayılan miktar', { label }) } }}
           sx={{ minWidth: 160 }}
         />
-        <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
+        <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
       {save.error && <ErrorAlert error={save.error} />}
       <Stack direction="row" spacing={1} justifyContent="flex-end">
         <Button size="small" onClick={onDone}>
-          Vazgeç
+          {t('Vazgeç')}
         </Button>
         <Button size="small" variant="contained" onClick={submit} disabled={save.isPending}>
-          Sayımı kaydet
+          {t('Sayımı kaydet')}
         </Button>
       </Stack>
     </Stack>
@@ -370,12 +371,12 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
   if (!s || !lots.length) return null;
   const open = detail.recall.status === 'OPEN';
   return (
-    <Box component="section" aria-label="Depo sayımı">
-      <Typography variant="subtitle2">Depo sayımı</Typography>
+    <Box component="section" aria-label={t('Depo sayımı')}>
+      <Typography variant="subtitle2">{t('Depo sayımı')}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Partinin bulunduğu her depo kalan miktarı sayar; ikinci bir yetkili onaylar (sayan kişi onaylayamaz). Onayda fark partiye sayım düzeltmesi olarak yazılır.{' '}
+        {t('Partinin bulunduğu her depo kalan miktarı sayar; ikinci bir yetkili onaylar (sayan kişi onaylayamaz). Onayda fark partiye sayım düzeltmesi olarak yazılır.')}{' '}
         <strong>
-          {s.total} depo: {s.notCounted} sayılmadı, {s.pending} onay bekliyor, {s.confirmed} onaylandı.
+          {t('{toplam} depo: {sayilmadi} sayılmadı, {bekleyen} onay bekliyor, {onaylanan} onaylandı.', { toplam: s.total, sayilmadi: s.notCounted, bekleyen: s.pending, onaylanan: s.confirmed })}
         </strong>
       </Typography>
       <Stack spacing={1}>
@@ -388,26 +389,25 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
                 <Typography variant="body2" sx={{ flex: 1, minWidth: 160 }}>
                   {l.branch.name} · {l.warehouse.name}
                   <Typography component="span" variant="caption" color="text.secondary" display="block">
-                    Sistemde kalan: {fmtQty(l.remaining)} {unit}
+                    {t('Sistemde kalan:')}{' '}{fmtQty(l.remaining)} {unit}
                   </Typography>
                 </Typography>
-                <Chip size="small" color={st.color} variant={st.color === 'default' ? 'outlined' : 'filled'} label={st.label} />
+                <Chip size="small" color={st.color} variant={st.color === 'default' ? 'outlined' : 'filled'} label={t(st.label)} />
               </Stack>
               {c && (
                 <Typography variant="body2" sx={{ mt: 0.5 }}>
-                  Sayılan {fmtQty(c.countedQuantity)} {unit} (sayım anında sistem {fmtQty(c.systemQuantity)}, fark {c.difference > 0 ? '+' : ''}
-                  {fmtQty(c.difference)}) · {c.countedByName}, {fmtDateTime(c.countedAt)}
-                  {c.confirmedAt && ` · Onaylayan: ${c.confirmedByName}, ${fmtDateTime(c.confirmedAt)}`}
+                  {t('Sayılan {sayilan} (sayım anında sistem {sistem}, fark {fark})', { sayilan: `${fmtQty(c.countedQuantity)} ${unit}`, sistem: fmtQty(c.systemQuantity), fark: `${c.difference > 0 ? '+' : ''}${fmtQty(c.difference)}` })} · {c.countedByName}, {fmtDateTime(c.countedAt)}
+                  {c.confirmedAt && t(' · Onaylayan: {kisi}, {zaman}', { kisi: c.confirmedByName ?? '', zaman: fmtDateTime(c.confirmedAt) })}
                   {c.note && (
                     <Typography component="span" variant="caption" color="text.secondary" display="block">
-                      Not: {c.note}
+                      {t('Not:')}{' '}{c.note}
                     </Typography>
                   )}
                 </Typography>
               )}
               {c && !c.confirmedAt && c.countedByMe && open && (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                  Sayımı siz girdiniz; onayı ikinci bir yetkili vermeli (dört göz).
+                  {t('Sayımı siz girdiniz; onayı ikinci bir yetkili vermeli (dört göz).')}
                 </Typography>
               )}
               {counting === l.id ? (
@@ -416,13 +416,13 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
                 (l.canCount || c?.canConfirm) && (
                   <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1 }}>
                     {l.canCount && (
-                      <Button size="small" variant="outlined" onClick={() => setCounting(l.id)} aria-label={`${l.branch.name} · ${l.warehouse.name} ${c ? 'yeniden say' : 'say'}`}>
-                        {c ? 'Yeniden say' : 'Say'}
+                      <Button size="small" variant="outlined" onClick={() => setCounting(l.id)} aria-label={`${l.branch.name} · ${l.warehouse.name} ${c ? t('yeniden say') : t('say')}`}>
+                        {c ? t('Yeniden say') : t('Say')}
                       </Button>
                     )}
                     {c?.canConfirm && (
-                      <Button size="small" variant="contained" disabled={confirm.isPending} onClick={() => confirm.mutate(c.id)} aria-label={`${l.branch.name} · ${l.warehouse.name} sayımını onayla`}>
-                        Onayla
+                      <Button size="small" variant="contained" disabled={confirm.isPending} onClick={() => confirm.mutate(c.id)} aria-label={t('{name} · {name2} sayımını onayla', { name: l.branch.name, name2: l.warehouse.name })}>
+                        {t('Onayla')}
                       </Button>
                     )}
                   </Stack>
@@ -441,8 +441,8 @@ export function RecallCounts({ recallId, detail }: { recallId: string; detail: R
 export function unconfirmedCountText(detail: RecallDetailX): string | null {
   const s = detail.countSummary;
   if (!s || s.confirmed === s.total) return null;
-  const parts = [s.pending ? `${s.pending} depoda sayım onay bekliyor` : '', s.notCounted ? `${s.notCounted} depo sayılmadı` : ''].filter(Boolean);
-  return `Depo sayımı tamamlanmadı: ${parts.join(', ')}. Yine de kapatabilirsiniz; durum kayda geçer.`;
+  const parts = [s.pending ? t('{pending} depoda sayım onay bekliyor', { pending: s.pending }) : '', s.notCounted ? t('{notCounted} depo sayılmadı', { notCounted: s.notCounted }) : ''].filter(Boolean);
+  return t('Depo sayımı tamamlanmadı: {liste}. Yine de kapatabilirsiniz; durum kayda geçer.', { liste: parts.join(', ') });
 }
 
 /** Geri çağırmanın satışa etkisi: partiden satışla düşen miktar ve tahmini porsiyon. */
@@ -450,31 +450,31 @@ export function RecallSalesImpactCard({ impact, unit }: { impact: RecallSalesImp
   if (!impact.saleCount) {
     return (
       <Alert severity="success" variant="outlined">
-        Bu partiden satışla düşüm yok: müşteriye ulaşmış porsiyon görünmüyor.
+        {t('Bu partiden satışla düşüm yok: müşteriye ulaşmış porsiyon görünmüyor.')}
       </Alert>
     );
   }
   return (
-    <Box component="section" aria-label="Satış etkisi">
+    <Box component="section" aria-label={t('Satış etkisi')}>
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        Satış etkisi (tahmin)
+        {t('Satış etkisi (tahmin)')}
       </Typography>
       <Alert severity="warning" sx={{ mb: 1 }}>
-        {impact.firstDay && impact.lastDay ? `${fmtDay(impact.firstDay)}${impact.firstDay !== impact.lastDay ? ` – ${fmtDay(impact.lastDay)}` : ''} arasında ` : ''}
-        {impact.saleCount} fişte bu partiden {fmtQty(impact.soldQuantity)} {unit} satışla düştü; tahminen <strong>{fmtQty(impact.portions)} porsiyon</strong> müşteriye ulaştı.
+        {impact.firstDay && impact.lastDay ? t('{donem} arasında ', { donem: `${fmtDay(impact.firstDay)}${impact.firstDay !== impact.lastDay ? ` – ${fmtDay(impact.lastDay)}` : ''}` }) : ''}
+        {withBold(t('{fis} fişte bu partiden {miktar} satışla düştü; tahminen {porsiyon} müşteriye ulaştı.', { fis: impact.saleCount, miktar: `${fmtQty(impact.soldQuantity)} ${unit}`, porsiyon: BOLD_MARK }), t('{n} porsiyon', { n: fmtQty(impact.portions) }))}
       </Alert>
       {impact.items.length > 0 && (
-        <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label="Ürün başına tahmini porsiyon">
+        <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label={t('Ürün başına tahmini porsiyon')}>
           {impact.items.map((i) => (
             <Typography key={i.name} component="li" variant="body2">
-              {i.name}: {fmtQty(i.portions)} porsiyon
+              {i.name}: {t('{n} porsiyon', { n: fmtQty(i.portions) })}
             </Typography>
           ))}
         </Stack>
       )}
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-        Fişteki reçeteli satırlar partiden düşen paya göre bölünür; aynı fişte ürünü içeren birden çok satır varsa pay aynı oranla dağıtılır.
-        {impact.unmatchedQuantity > 0 ? ` ${fmtQty(impact.unmatchedQuantity)} ${unit} reçetesi eşlenemeyen satıştan düştü.` : ''}
+        {t('Fişteki reçeteli satırlar partiden düşen paya göre bölünür; aynı fişte ürünü içeren birden çok satır varsa pay aynı oranla dağıtılır.')}
+        {impact.unmatchedQuantity > 0 ? t(' {miktar} {unit} reçetesi eşlenemeyen satıştan düştü.', { miktar: fmtQty(impact.unmatchedQuantity), unit }) : ''}
       </Typography>
     </Box>
   );

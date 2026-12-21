@@ -1,6 +1,7 @@
 /** Personelin kendi vardiyaları: sıradaki vardiya, hafta hafta saat. */
 import type { Shift } from '../../api/types';
 import { addDays, startOfWeek } from '../../lib/format';
+import { numberFormat, t as translate } from '../../i18n';
 
 type ShiftLike = Pick<Shift, 'membershipId' | 'startsAt' | 'endsAt' | 'branchName'>;
 
@@ -9,20 +10,20 @@ export const shiftMinutes = (s: Pick<Shift, 'startsAt' | 'endsAt'>) => Math.max(
 /** "8 sa", "7,5 sa". */
 export function hoursText(minutes: number): string {
   const h = Math.round((minutes / 60) * 10) / 10;
-  return `${String(h).replace('.', ',')} sa`;
+  return translate('{n} sa', { n: numberFormat({ maximumFractionDigits: 1, useGrouping: false }).format(h) });
 }
 
 /** "45 dk", "3 sa 20 dk", "2 gün 4 sa". */
 export function untilText(minutes: number): string {
-  if (minutes < 60) return `${Math.max(1, minutes)} dk`;
+  if (minutes < 60) return translate('{n} dk', { n: Math.max(1, minutes) });
   if (minutes < 24 * 60) {
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
-    return m ? `${h} sa ${m} dk` : `${h} sa`;
+    return m ? translate('{h} sa {m} dk', { h, m }) : translate('{h} sa', { h });
   }
   const d = Math.floor(minutes / 1440);
   const h = Math.floor((minutes % 1440) / 60);
-  return h ? `${d} gün ${h} sa` : `${d} gün`;
+  return h ? translate('{d} gün {h} sa', { d, h }) : translate('{d} gün', { d });
 }
 
 export type NextShift = { shift: ShiftLike; state: 'now'; minutesLeft: number } | { shift: ShiftLike; state: 'next'; minutesUntil: number };
@@ -47,8 +48,8 @@ export interface WeekTotal {
 export function weekTotals(shifts: ShiftLike[], me: string | undefined, now = new Date()): WeekTotal[] {
   const thisWeek = startOfWeek(now);
   const weeks = [
-    { label: 'Bu hafta', from: thisWeek, to: addDays(thisWeek, 7) },
-    { label: 'Gelecek hafta', from: addDays(thisWeek, 7), to: addDays(thisWeek, 14) },
+    { label: translate('Bu hafta'), from: thisWeek, to: addDays(thisWeek, 7) },
+    { label: translate('Gelecek hafta'), from: addDays(thisWeek, 7), to: addDays(thisWeek, 14) },
   ];
   return weeks.map((w) => {
     const list = shifts.filter((s) => (!me || s.membershipId === me) && new Date(s.startsAt) >= w.from && new Date(s.startsAt) < w.to);

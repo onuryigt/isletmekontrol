@@ -340,4 +340,28 @@ describe('u-muhasebe: muhasebe denetimleri', () => {
     const relaxed = (await api(A).get('/stock/costs').query({ businessId: A.businessId, jump: true }).expect(200)).body;
     expect(relaxed.items).toHaveLength(0);
   });
+
+  it('A8 (t-onarim): onay penceresinden geçmeyen transfer alış faturası durmaz, sapması denetim kaydına düşer', async () => {
+    const kg = ((await api(A).get('/stock/units').expect(200)).body.items as { abbreviation: string; id: string }[]).find((u) => u.abbreviation === 'kg')!.id;
+    const catId = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Kuru gıda' }).expect(201)).body.id;
+    const un = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: catId, name: 'Un', unitId: kg }).expect(201)).body.id;
+    const branch2 = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Şube iki' }).expect(201)).body.id;
+    const whs = (await api(A).get('/stock/warehouses').expect(200)).body.items as { id: string; branchId: string; isSales: boolean }[];
+    const source = whs.find((w) => w.branchId === A.branchId && w.isSales)!.id;
+    const target = whs.find((w) => w.branchId === branch2 && w.isSales)!.id;
+    const bought = await create(purchase({ stockWarehouseId: source, lines: [{ productName: 'Un', quantity: 10, unit: 'kg', unitPrice: 2_000, vatRate: 1, stockProductId: un, stockUnitId: kg }] }));
+    await api(A).post(`/finance/invoices/${bought.id}/approve`).expect(200);
+    const recorded = async () => (await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'ledger.invoice_price_deviation_recorded'`, [A.accountId])).rows;
+    expect(await recorded()).toHaveLength(0);
+    // Eşik %50 (önceki test): iç transfer fiyatı son alışın üç katı.
+    const res = await api(A)
+      .post('/stock/transfers')
+      .send({ sourceWarehouseId: source, targetWarehouseId: target, receiveNow: true, invoiced: true, vatRate: 1, lines: [{ productId: un, quantity: 1, unitId: kg, unitPrice: 6_000 }] })
+      .expect(201);
+    const purchaseInv = res.body.invoices.find((i: { kind: string }) => i.kind === 'PURCHASE');
+    expect(purchaseInv.status).toBe('APPROVED');
+    const rows = await recorded();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].meta).toMatchObject({ source: 'STOCK_TRANSFER', threshold: 50, lines: [{ product: 'Un', changePct: 200 }] });
+  });
 });

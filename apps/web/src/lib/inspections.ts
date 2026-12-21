@@ -7,6 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
+import { numberFormat, t, tx } from '../i18n';
 
 export type AnswerType = 'YES_NO' | 'SCALE' | 'NUMBER' | 'TEXT';
 export type PhotoRule = 'NONE' | 'ALWAYS' | 'ON_FAIL';
@@ -378,63 +379,63 @@ export interface InspectionReport {
 /** "%86,5" ya da "–". */
 export function pctText(v: number | null | undefined): string {
   if (v === null || v === undefined) return '–';
-  return `%${(Math.round(v * 10) / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
+  return `%${numberFormat({ maximumFractionDigits: 1 }).format(Math.round(v * 10) / 10)}`;
 }
 
 /** Puan farkı: "+4,2 puan" / "−3 puan". */
 export function deltaText(v: number | null | undefined): string | undefined {
   if (v === null || v === undefined) return undefined;
-  if (v === 0) return '0 puan';
-  const abs = Math.abs(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
-  return `${v > 0 ? '+' : '−'}${abs} puan`;
+  if (v === 0) return t('{n} puan', { n: 0 });
+  const abs = numberFormat({ maximumFractionDigits: 1 }).format(Math.abs(v));
+  return t('{n} puan', { n: `${v > 0 ? '+' : '−'}${abs}` });
 }
 
 /** Sonuç rozeti için durum. */
 export function resultStatus(r: Pick<InspectionRow, 'status' | 'passed' | 'criticalFailed' | 'overdue'>): { status: 'ahead' | 'ontrack' | 'behind' | 'critical' | 'info' | 'locked'; label: string } {
-  if (r.status === 'CANCELLED') return { status: 'locked', label: 'İptal edildi' };
+  if (r.status === 'CANCELLED') return { status: 'locked', label: t('İptal edildi') };
   if (r.status === 'COMPLETED') {
-    if (r.criticalFailed > 0) return { status: 'critical', label: 'Kritik uygunsuzluk' };
-    return r.passed ? { status: 'ahead', label: 'Geçti' } : { status: 'behind', label: 'Kaldı' };
+    if (r.criticalFailed > 0) return { status: 'critical', label: t('Kritik uygunsuzluk') };
+    return r.passed ? { status: 'ahead', label: t('Geçti') } : { status: 'behind', label: t('Kaldı') };
   }
-  if (r.overdue) return { status: 'critical', label: 'Gecikti' };
-  return r.status === 'IN_PROGRESS' ? { status: 'info', label: 'Sürüyor' } : { status: 'ontrack', label: 'Planlandı' };
+  if (r.overdue) return { status: 'critical', label: t('Gecikti') };
+  return r.status === 'IN_PROGRESS' ? { status: 'info', label: t('Sürüyor') } : { status: 'ontrack', label: t('Planlandı') };
 }
 
 /** Soru kurallarının kısa özeti: "Ağırlık 3 · Kritik · Uygunsuzsa fotoğraf". */
 export function ruleSummary(q: Pick<Question, 'weight' | 'critical' | 'photoRule' | 'noteOnFail' | 'answerType' | 'numberMin' | 'numberMax' | 'numberUnit' | 'allowNa'>): string {
   const parts: string[] = [];
-  if (q.answerType === 'TEXT') parts.push('Puansız');
-  else if (q.answerType === 'NUMBER' && q.numberMin === null && q.numberMax === null) parts.push('Puansız (aralık yok)');
-  else parts.push(`Ağırlık ${q.weight}`);
+  if (q.answerType === 'TEXT') parts.push(t('Puansız'));
+  else if (q.answerType === 'NUMBER' && q.numberMin === null && q.numberMax === null) parts.push(t('Puansız (aralık yok)'));
+  else parts.push(t('Ağırlık {weight}', { weight: q.weight }));
   if (q.answerType === 'NUMBER' && (q.numberMin !== null || q.numberMax !== null)) parts.push(`Uygun: ${rangeText(q.numberMin, q.numberMax, q.numberUnit)}`);
-  if (q.critical) parts.push('Kritik');
-  if (q.photoRule === 'ALWAYS') parts.push('Fotoğraf zorunlu');
-  if (q.photoRule === 'ON_FAIL') parts.push('Uygunsuzsa fotoğraf');
-  if (q.noteOnFail) parts.push('Uygunsuzsa not');
-  if (!q.allowNa) parts.push('Uygulanmaz seçilemez');
+  if (q.critical) parts.push(t('Kritik'));
+  if (q.photoRule === 'ALWAYS') parts.push(t('Fotoğraf zorunlu'));
+  if (q.photoRule === 'ON_FAIL') parts.push(t('Uygunsuzsa fotoğraf'));
+  if (q.noteOnFail) parts.push(t('Uygunsuzsa not'));
+  if (!q.allowNa) parts.push(t('Uygulanmaz seçilemez'));
   return parts.join(' · ');
 }
 
 export function rangeText(min: number | null, max: number | null, unit: string | null): string {
   const u = unit ? ` ${unit}` : '';
-  const n = (v: number) => v.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+  const n = (v: number) => numberFormat({ maximumFractionDigits: 2 }).format(v);
   if (min !== null && max !== null) return `${n(min)}–${n(max)}${u}`;
-  if (min !== null) return `en az ${n(min)}${u}`;
-  if (max !== null) return `en çok ${n(max)}${u}`;
-  return 'aralık yok';
+  if (min !== null) return t('en az {n}{u}', { n: n(min), u });
+  if (max !== null) return t('en çok {n}{u}', { n: n(max), u });
+  return t('aralık yok');
 }
 
 /** Yanıtın kısa metni: "Evet", "4 / 5", "6,5 °C", "Uygulanmaz". */
 export function answerText(a: Pick<InspectionAnswer, 'answered' | 'na' | 'answerType' | 'yes' | 'scale' | 'number' | 'numberUnit' | 'textValue'>): string {
-  if (!a.answered) return 'Yanıtlanmadı';
-  if (a.na) return 'Uygulanmaz';
-  if (a.answerType === 'YES_NO') return a.yes ? 'Evet' : 'Hayır';
+  if (!a.answered) return t('Yanıtlanmadı');
+  if (a.na) return t('Uygulanmaz');
+  if (a.answerType === 'YES_NO') return a.yes ? t('Evet') : t('Hayır');
   if (a.answerType === 'SCALE') return `${a.scale} / 5`;
-  if (a.answerType === 'NUMBER') return `${(a.number ?? 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}${a.numberUnit ? ` ${a.numberUnit}` : ''}`;
+  if (a.answerType === 'NUMBER') return `${numberFormat({ maximumFractionDigits: 2 }).format(a.number ?? 0)}${a.numberUnit ? ` ${a.numberUnit}` : ''}`;
   return a.textValue ?? '';
 }
 
-export const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+export const WEEKDAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 
 export function inspectionQs(params: object): string {
   const p = new URLSearchParams();
@@ -450,7 +451,7 @@ export function inspectionQs(params: object): string {
 export function groupBySection<T extends { sectionName: string | null }>(rows: T[]): { name: string; rows: T[] }[] {
   const out: { name: string; rows: T[] }[] = [];
   for (const r of rows) {
-    const name = r.sectionName ?? 'Genel';
+    const name = r.sectionName ?? t('Genel');
     const g = out.find((x) => x.name === name);
     if (g) g.rows.push(r);
     else out.push({ name, rows: [r] });

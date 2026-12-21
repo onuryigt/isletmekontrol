@@ -16,6 +16,7 @@ import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { convertQty, fmtQty, type Product, stockQs } from '../../../lib/stock';
 import { ExportButtons, Filters, numCell, RangeFields, shiftDayKey, todayKey } from './common';
+import { currentLocale, t as translate, tx } from '../../../i18n';
 
 export type Granularity = 'day' | 'week' | 'month';
 
@@ -58,10 +59,10 @@ export interface ProductTimeline {
   totals: { in: Record<InKey, number>; out: Record<OutKey, number>; totalIn: number; totalOut: number; consumption: number; avgDailyConsumption: number; value: Money | null };
 }
 
-const GRANULARITY_LABEL: Record<Granularity, string> = { day: 'Gün', week: 'Hafta', month: 'Ay' };
+const GRANULARITY_LABEL: Record<Granularity, string> = { day: tx('Gün'), week: tx('Hafta'), month: tx('Ay') };
 /** Varsayılan aralık (gün): 30 gün, 12 hafta, 12 ay. */
 const DEFAULT_DAYS: Record<Granularity, number> = { day: 30, week: 84, month: 365 };
-const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const MONTHS = [tx('Oca'), tx('Şub'), tx('Mar'), tx('Nis'), tx('May'), tx('Haz'), tx('Tem'), tx('Ağu'), tx('Eyl'), tx('Eki'), tx('Kas'), tx('Ara')];
 
 /** Grafikte "diğer çıkış": sayım eksiği, transfer çıkışı ve eksi düzeltme. */
 export const otherOut = (p: Pick<TimelinePeriod, 'out'>) => p.out.production + p.out.countLoss + p.out.transfer + p.out.adjustment;
@@ -69,8 +70,8 @@ export const otherOut = (p: Pick<TimelinePeriod, 'out'>) => p.out.production + p
 /** Dönemin eksendeki kısa adı: gün "14", hafta "14 Ara", ay "Ara 26". */
 export function periodLabel(p: Pick<TimelinePeriod, 'key' | 'from' | 'to'>, g: Granularity): string {
   const [y, m, d] = p.from.split('-').map(Number);
-  if (g === 'month') return `${MONTHS[m - 1]} ${String(y).slice(2)}`;
-  if (g === 'week') return `${d} ${MONTHS[m - 1]}`;
+  if (g === 'month') return `${translate(MONTHS[m - 1])} ${String(y).slice(2)}`;
+  if (g === 'week') return `${d} ${translate(MONTHS[m - 1])}`;
   return String(d);
 }
 
@@ -103,7 +104,7 @@ const PAD_LEFT = 52;
 const PAD_RIGHT = 8;
 const PAD_BOTTOM = 22;
 const PAD_TOP = 8;
-const compactFmt = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
+const compactFmt = () => new Intl.NumberFormat(currentLocale(), { notation: 'compact', maximumFractionDigits: 1 });
 
 function useWidth(fallback = 640) {
   const ref = useRef<HTMLDivElement>(null);
@@ -132,10 +133,10 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const series: Series[] = [
-    { key: 'in', label: 'Giriş', color: ds.series1 },
-    { key: 'sale', label: 'Satış tüketimi', color: ds.warn },
-    { key: 'waste', label: 'Zayi', color: ds.crit },
-    { key: 'other', label: 'Diğer çıkış', color: ds.series0 },
+    { key: 'in', label: translate('Giriş'), color: ds.series1 },
+    { key: 'sale', label: translate('Satış tüketimi'), color: ds.warn },
+    { key: 'waste', label: translate('Zayi'), color: ds.crit },
+    { key: 'other', label: translate('Diğer çıkış'), color: ds.series0 },
   ];
   const pts = data.periods.map((p) => ({
     p,
@@ -160,7 +161,7 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
   const hp = hover === null ? null : pts[hover];
   const ticks = bottom < 0 ? [bottom, 0, top / 2, top] : [0, top / 2, top];
   const t = data.totals;
-  const summary = `${data.product.name}: ${periodTitle(data)} arasında toplam giriş ${fmtQty(conv(t.totalIn))} ${unit}, tüketim ${fmtQty(conv(t.consumption))} ${unit}, zayi ${fmtQty(conv(t.out.waste))} ${unit}; dönem sonu bakiye ${fmtQty(conv(data.closing))} ${unit}. Ayrıntı aşağıdaki tabloda.`;
+  const summary = translate('{name}: {periodTitle} arasında toplam giriş {miktar} {unit}, tüketim {fmtQty2} {unit2}, zayi {fmtQty3} {unit3}; dönem sonu bakiye {fmtQty4} {unit4}. Ayrıntı aşağıdaki tabloda.', { name: data.product.name, periodTitle: periodTitle(data), miktar: fmtQty(conv(t.totalIn)), unit, fmtQty2: fmtQty(conv(t.consumption)), unit2: unit, fmtQty3: fmtQty(conv(t.out.waste)), unit3: unit, fmtQty4: fmtQty(conv(data.closing)), unit4: unit });
 
   return (
     <Box>
@@ -173,7 +174,7 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
         ))}
         <Stack direction="row" spacing={0.75} alignItems="center">
           <Box sx={{ width: 14, height: 0, borderTop: 2, borderColor: ds.ink }} />
-          <span>Dönem sonu bakiye</span>
+          <span>{translate('Dönem sonu bakiye')}</span>
         </Stack>
       </Stack>
       <Box ref={ref} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
@@ -185,7 +186,7 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
             <g key={v}>
               <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(v)} y2={y(v)} stroke={v === 0 ? ds.line2 : ds.line} strokeWidth={1} />
               <text x={PAD_LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
-                {compactFmt.format(v)}
+                {compactFmt().format(v)}
               </text>
             </g>
           ))}
@@ -239,11 +240,11 @@ function TimelineSvg({ data, conv, unit }: { data: ProductTimeline; conv(n: numb
             }}
           >
             <Box sx={{ fontWeight: 600, mb: 0.5 }}>{periodTitle(hp.p)}</Box>
-            <Box>Giriş: {fmtQty(hp.in)} {unit}</Box>
-            <Box>Satış tüketimi: {fmtQty(hp.sale)} {unit}</Box>
-            <Box>Zayi: {fmtQty(hp.waste)} {unit}</Box>
-            <Box>Diğer çıkış: {fmtQty(hp.other)} {unit}</Box>
-            <Box sx={{ fontWeight: 600 }}>Bakiye: {fmtQty(hp.balance)} {unit}</Box>
+            <Box>{translate('Giriş:')}{' '}{fmtQty(hp.in)} {unit}</Box>
+            <Box>{translate('Satış tüketimi:')}{' '}{fmtQty(hp.sale)} {unit}</Box>
+            <Box>{translate('Zayi:')}{' '}{fmtQty(hp.waste)} {unit}</Box>
+            <Box>{translate('Diğer çıkış:')}{' '}{fmtQty(hp.other)} {unit}</Box>
+            <Box sx={{ fontWeight: 600 }}>{translate('Bakiye:')}{' '}{fmtQty(hp.balance)} {unit}</Box>
           </Box>
         )}
       </Box>
@@ -263,23 +264,23 @@ function TimelineTable({ data, conv }: { data: ProductTimeline; conv(n: number):
   const cost = data.seesCost;
   return (
     <TableContainer component={Card} sx={{ mt: 2 }}>
-      <Table size="small" aria-label="Dönemlere göre giriş, tüketim ve bakiye">
+      <Table size="small" aria-label={translate('Dönemlere göre giriş, tüketim ve bakiye')}>
         <TableHead>
           <TableRow>
-            <TableCell>Dönem</TableCell>
-            <TableCell align="right">Giriş</TableCell>
-            <TableCell align="right">Satış tüketimi</TableCell>
-            <TableCell align="right">Zayi</TableCell>
+            <TableCell>{translate('Dönem')}</TableCell>
+            <TableCell align="right">{translate('Giriş')}</TableCell>
+            <TableCell align="right">{translate('Satış tüketimi')}</TableCell>
+            <TableCell align="right">{translate('Zayi')}</TableCell>
             <TableCell align="right" sx={hideXs}>
-              Diğer çıkış
+              {translate('Diğer çıkış')}
             </TableCell>
             <TableCell align="right" sx={hideXs}>
-              Tüketim
+              {translate('Tüketim')}
             </TableCell>
-            <TableCell align="right">Bakiye</TableCell>
+            <TableCell align="right">{translate('Bakiye')}</TableCell>
             {cost && (
               <TableCell align="right" sx={hideXs}>
-                Tüketim maliyeti
+                {translate('Tüketim maliyeti')}
               </TableCell>
             )}
           </TableRow>
@@ -319,7 +320,7 @@ function TimelineTable({ data, conv }: { data: ProductTimeline; conv(n: number):
         </TableBody>
         <TableFooter>
           <TableRow sx={{ '& td': { fontWeight: 600, color: 'text.primary' } }}>
-            <TableCell>Toplam</TableCell>
+            <TableCell>{translate('Toplam')}</TableCell>
             <TableCell align="right" sx={numCell}>
               {q(t.totalIn)}
             </TableCell>
@@ -377,7 +378,7 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
           size="small"
           exclusive
           value={granularity}
-          aria-label="Dönem"
+          aria-label={translate('Dönem')}
           onChange={(_, v: Granularity | null) => {
             if (!v) return;
             setGranularity(v);
@@ -386,7 +387,7 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
         >
           {(['day', 'week', 'month'] as const).map((g) => (
             <ToggleButton key={g} value={g} sx={{ px: 1.75 }}>
-              {GRANULARITY_LABEL[g]}
+              {translate(GRANULARITY_LABEL[g])}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
@@ -395,7 +396,7 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
           <TextField
             select
             size="small"
-            label="Şube"
+            label={translate('Şube')}
             value={branchId}
             onChange={(e) => {
               setBranchId(e.target.value);
@@ -403,7 +404,7 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
             }}
             sx={{ minWidth: 170 }}
           >
-            <MenuItem value="">Bütün şubeler</MenuItem>
+            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {data!.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -412,45 +413,45 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
           </TextField>
         )}
         {(data?.warehouses.length ?? 0) > 1 && (
-          <TextField select size="small" label="Depo" value={warehouses.some((w) => w.id === warehouseId) ? warehouseId : ''} onChange={(e) => setWarehouseId(e.target.value)} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Bütün depolar</MenuItem>
+          <TextField select size="small" label={translate('Depo')} value={warehouses.some((w) => w.id === warehouseId) ? warehouseId : ''} onChange={(e) => setWarehouseId(e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Bütün depolar')}</MenuItem>
             {warehouses.map((w) => (
               <MenuItem key={w.id} value={w.id}>
                 {manyBranches && !branchId ? `${data!.branches.find((b) => b.id === w.branchId)?.name ?? ''} · ` : ''}
                 {w.name}
-                {w.archived ? ' (arşivli)' : ''}
+                {w.archived ? translate(' (arşivli)') : ''}
               </MenuItem>
             ))}
           </TextField>
         )}
       </Filters>
-      {range.from > range.to && <ErrorAlert error={new Error('Başlangıç tarihi bitişten sonra olamaz.')} />}
-      {q.isPending && range.from <= range.to && <Loading label="Grafik yükleniyor" />}
+      {range.from > range.to && <ErrorAlert error={new Error(translate('Başlangıç tarihi bitişten sonra olamaz.'))} />}
+      {q.isPending && range.from <= range.to && <Loading label={translate('Grafik yükleniyor')} />}
       <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
       {data && (
         <Box sx={{ opacity: q.isFetching ? 0.7 : 1, transition: 'opacity .15s' }} aria-busy={q.isFetching}>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Toplam giriş" value={qty(data.totals.totalIn)} note={data.totals.value ? `Alış ${fmtMoney(data.totals.value.purchase)}` : undefined} />
+              <StatTile label={translate('Toplam giriş')} value={qty(data.totals.totalIn)} note={data.totals.value ? translate('Alış {tutar}', { tutar: fmtMoney(data.totals.value.purchase) }) : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Toplam tüketim" value={qty(data.totals.consumption)} note={data.totals.value ? `Maliyet ${fmtMoney(data.totals.value.consumption)}` : 'Satış, zayi ve sayım farkı'} />
+              <StatTile label={translate('Toplam tüketim')} value={qty(data.totals.consumption)} note={data.totals.value ? translate('Maliyet {tutar}', { tutar: fmtMoney(data.totals.value.consumption) }) : translate('Satış, zayi ve sayım farkı')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Ortalama günlük tüketim" value={qty(data.totals.avgDailyConsumption)} note={`${data.days} gün üzerinden`} />
+              <StatTile label={translate('Ortalama günlük tüketim')} value={qty(data.totals.avgDailyConsumption)} note={translate('{days} gün üzerinden', { days: data.days })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Dönem sonu bakiye" value={qty(data.closing)} note={`Dönem başı ${qty(data.opening)}`} trend={data.closing < 0 ? 'bad' : 'neutral'} />
+              <StatTile label={translate('Dönem sonu bakiye')} value={qty(data.closing)} note={translate('Dönem başı {miktar}', { miktar: qty(data.opening) })} trend={data.closing < 0 ? 'bad' : 'neutral'} />
             </Grid>
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1.5 }}>
             <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600 }}>
-              {GRANULARITY_LABEL[data.granularity]} bazında giriş, tüketim ve zayi · {periodTitle(data)}
+              {translate('{olcek} bazında giriş, tüketim ve zayi · {donem}', { olcek: translate(GRANULARITY_LABEL[data.granularity]), donem: periodTitle(data) })}
             </Typography>
             <ExportButtons path={`/stock/products/${product.id}/timeline/export${stockQs(filter)}`} name="urun-zaman-grafigi" disabled={!hasMoves} />
           </Stack>
           {!hasMoves ? (
-            <EmptyState title="Bu aralıkta hareket yok" text={data.opening !== 0 ? `Bakiye aralık boyunca ${qty(data.opening)} olarak kaldı. Tarih aralığını genişletin.` : 'Tarih aralığını genişletin ya da başka şube veya depo seçin.'} />
+            <EmptyState title={translate('Bu aralıkta hareket yok')} text={data.opening !== 0 ? translate('Bakiye aralık boyunca {miktar} olarak kaldı. Tarih aralığını genişletin.', { miktar: qty(data.opening) }) : translate('Tarih aralığını genişletin ya da başka şube veya depo seçin.')} />
           ) : (
             <>
               <Card sx={{ p: { xs: 1.5, sm: 2 } }}>
@@ -458,7 +459,7 @@ export function ProductTimelineTab({ product }: { product: Pick<Product, 'id' | 
               </Card>
               <TimelineTable data={data} conv={conv} />
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-                Miktarlar {unit.abbreviation} cinsindendir. Tüketim, tüketim raporuyla aynı hesaplanır: satış (reçeteden) + zayi + sayım farkı. Diğer çıkış: sayım eksiği, depo transferi ve elle düzeltme.
+                {translate('Miktarlar {birim} cinsindendir. Tüketim, tüketim raporuyla aynı hesaplanır: satış (reçeteden) + zayi + sayım farkı. Diğer çıkış: sayım eksiği, depo transferi ve elle düzeltme.', { birim: unit.abbreviation })}
               </Typography>
             </>
           )}

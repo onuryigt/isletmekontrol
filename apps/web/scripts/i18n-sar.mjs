@@ -15,7 +15,7 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-import { LANGS, listSources, pendingDir, readLanguage, readPending, scanFile } from './i18n-lib.mjs';
+import { LANGS, listSources, pendingDir, readLanguage, readPending, scanFile, splitContext } from './i18n-lib.mjs';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = resolve(web, 'src');
@@ -65,7 +65,11 @@ function varName(expr, used) {
 
 function rewrite(path, text, T = 't') {
   const rel = relative(src, path).split(sep).join('/');
-  const flagged = scanFile(rel, text).unwrapped;
+  // Metni zaten `Metin|bağlam` biçimine uyan yer sarılmaz: t() onu bağlamlı anahtar sayar
+  // ve `|…` kısmını göstermez. Elle bakılsın diye yazılır.
+  const all = scanFile(rel, text).unwrapped;
+  for (const u of all) if (splitContext(u.text).context) console.warn(`${rel}:${u.line}: "${u.text}" bağlamlı anahtar biçiminde; elle sarın`);
+  const flagged = all.filter((u) => !splitContext(u.text).context);
   if (!flagged.length) return { text, n: 0, usedT: false, usedTx: false };
   const lines = new Set(flagged.map((u) => u.line));
   const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);

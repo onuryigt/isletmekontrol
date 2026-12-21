@@ -57,6 +57,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { PromotionDialog } from './PromotionEditor';
 import { draggingSx, useSortable } from './Sortable';
+import { t as translate, tx, currentLocale } from '../../../i18n';
 
 type Editing = { id: string | null; draft: PromoDraft; title: string };
 type Period = 'last30' | 'allTime';
@@ -73,21 +74,21 @@ function StatusChip({ p }: { p: Promotion }) {
   const s = statusOf(p);
   switch (s) {
     case 'ACTIVE':
-      return <StatusBadge status="ahead" label="Etkin şimdi" />;
+      return <StatusBadge status="ahead" label={translate('Etkin şimdi')} />;
     case 'SCHEDULED':
-      return <StatusBadge status="info" label={startsInText(p.startsInMinutes) ?? 'Şu an saat/gün dışında'} />;
+      return <StatusBadge status="info" label={startsInText(p.startsInMinutes) ?? translate('Şu an saat/gün dışında')} />;
     case 'ENDED':
-      return <StatusBadge status="locked" label="Bitti" />;
+      return <StatusBadge status="locked" label={translate('Bitti')} />;
     case 'INACTIVE':
-      return <StatusBadge status="behind" label="Pasif" />;
+      return <StatusBadge status="behind" label={translate('Pasif')} />;
     case 'ARCHIVED':
-      return <StatusBadge status="locked" label="Arşivde" />;
+      return <StatusBadge status="locked" label={translate('Arşivde')} />;
   }
 }
 
 type View = 'ALL' | PromoKind;
-const views = { ALL: 'Tümü', CAMPAIGN: 'Kampanyalar', HAPPY_HOUR: 'Happy Hour', TIMED: 'Süreli indirimler' };
-const emptyTitles = { ALL: 'Henüz promosyon yok', CAMPAIGN: 'Henüz kampanya yok', HAPPY_HOUR: 'Henüz Happy Hour yok', TIMED: 'Henüz süreli indirim yok' };
+const views = { ALL: tx('Tümü'), CAMPAIGN: tx('Kampanyalar'), HAPPY_HOUR: tx('Happy Hour'), TIMED: tx('Süreli indirimler') };
+const emptyTitles = { ALL: tx('Henüz promosyon yok'), CAMPAIGN: tx('Henüz kampanya yok'), HAPPY_HOUR: tx('Henüz Happy Hour yok'), TIMED: tx('Henüz süreli indirim yok') };
 
 function KindBadges({ p }: { p: Promotion }) {
   if (p.kind === 'HAPPY_HOUR') {
@@ -100,9 +101,9 @@ function KindBadges({ p }: { p: Promotion }) {
   if (p.kind !== 'TIMED') return null;
   return <>
     {p.display && <StatusBadge status="info" label={p.display.period} />}
-    {!!p.itemIds.length && <StatusBadge status="ontrack" label={'Ürün · ' + p.itemIds.length} />}
-    {!!p.categoryIds.length && <StatusBadge status="ontrack" label={'Kategori · ' + p.categoryIds.length} />}
-    {!p.itemIds.length && !p.categoryIds.length && <StatusBadge status="ontrack" label="Tüm ürünler" />}
+    {!!p.itemIds.length && <StatusBadge status="ontrack" label={translate('Ürün · ') + p.itemIds.length} />}
+    {!!p.categoryIds.length && <StatusBadge status="ontrack" label={translate('Kategori · ') + p.categoryIds.length} />}
+    {!p.itemIds.length && !p.categoryIds.length && <StatusBadge status="ontrack" label={translate('Tüm ürünler')} />}
   </>;
 }
 
@@ -158,26 +159,26 @@ export function PosPromotionsPage() {
   const add = () => {
     const template = view === 'HAPPY_HOUR' ? 'happy-hour' : view === 'TIMED' ? 'timed' : null;
     const draft = PROMO_TEMPLATES.find(t => t.key === template)?.draft(new Date(), tz) ?? EMPTY_DRAFT;
-    open(null, draft, view === 'ALL' ? 'Promosyon ekle' : PROMO_KINDS[view] + ' ekle');
+    open(null, draft, view === 'ALL' ? translate('Promosyon ekle') : translate('{tur} ekle', { tur: translate(PROMO_KINDS[view]) }));
   };
 
   if (detailId) {
     const p = all.find(x => x.id === detailId);
     return <Stack spacing={2}>
-      <Box><Button onClick={() => setParams(businessId ? { isletme: businessId } : {})}>← Promosyonlara dön</Button></Box>
+      <Box><Button onClick={() => setParams(businessId ? { isletme: businessId } : {})}>{translate('← Promosyonlara dön')}</Button></Box>
       {promos.isError || menu.isError ? <ErrorAlert error={promos.error ?? menu.error} /> :
-        businessId && !ready ? <Loading /> : !p ? <EmptyState title="Promosyon bulunamadı" /> : <>
+        businessId && !ready ? <Loading /> : !p ? <EmptyState title={translate('Promosyon bulunamadı')} /> : <>
           <PageHeader title={p.name} subtitle={p.description || p.display?.period} action={!p.archived &&
-            <Button variant="contained" onClick={() => open(p, draftOf(p, tz), p.name + ' promosyonu')}>Düzenle</Button>} />
-          <SectionCard title="Koşullar" subtitle={promoSummary(p, names)}>
+            <Button variant="contained" onClick={() => open(p, draftOf(p, tz), translate('{ad} promosyonu', { ad: p.name }))}>{translate('Düzenle')}</Button>} />
+          <SectionCard title={translate('Koşullar')} subtitle={promoSummary(p, names)}>
             <Stack spacing={1.5}>
               {p.conditions?.map((c, i) => <Box key={i}>
                 <Typography fontWeight={600}>{c.title}</Typography>
                 <Typography>{conditionText(c, names)}</Typography>
               </Box>)}
-              <Typography>{p.branchIds.length ? menuData?.branches.filter(b => p.branchIds.includes(b.id)).map(b => b.name).join(', ') : 'Tüm şubeler'}</Typography>
+              <Typography>{p.branchIds.length ? menuData?.branches.filter(b => p.branchIds.includes(b.id)).map(b => b.name).join(', ') : translate('Tüm şubeler')}</Typography>
               {p.display && <Typography>{p.display.period} · {p.display.days} · {p.display.hours}</Typography>}
-              <Typography>Öncelik {p.priority} · {p.stackable ? 'Birleştirilebilir' : 'Tek başına uygulanır'}</Typography>
+              <Typography>{translate('Öncelik {n}', { n: p.priority })} · {p.stackable ? translate('Birleştirilebilir') : translate('Tek başına uygulanır')}</Typography>
               <UsageLine p={p} period="allTime" />
             </Stack>
           </SectionCard>
@@ -197,16 +198,16 @@ export function PosPromotionsPage() {
               {p.kind && <StatusBadge status="ontrack" label={PROMO_KINDS[p.kind]} />}
               <KindBadges p={p} />
               <StatusChip p={p} />
-              {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? `Kupon: ${p.couponCode}` : APPLY_MODE_LABEL[p.applyMode]} />}
-              <StatusBadge status="ontrack" label={`Öncelik ${p.priority}`} />
-              {p.stackable && <StatusBadge status="ontrack" label="Birleştirilebilir" />}
+              {p.applyMode && p.applyMode !== 'AUTO' && <StatusBadge status="ontrack" label={p.applyMode === 'COUPON' && p.couponCode ? translate('Kupon: {couponCode}', { couponCode: p.couponCode }) : APPLY_MODE_LABEL[p.applyMode]} />}
+              <StatusBadge status="ontrack" label={translate('Öncelik {priority}', { priority: p.priority })} />
+              {p.stackable && <StatusBadge status="ontrack" label={translate('Birleştirilebilir')} />}
             </Stack>
             <Typography variant="body2" sx={{ mt: 0.5 }}>
               {promoSummary(p, names)}
             </Typography>
             {p.display && (p.schedule ?? []).length > 0 && (
               <Typography variant="body2" sx={{ color: ds.ink2 }}>
-                Program: {p.display.hours}
+                {translate('Program: {saatler}', { saatler: p.display.hours })}
               </Typography>
             )}
             {p.effectType === 'CONDITIONS' &&
@@ -222,36 +223,36 @@ export function PosPromotionsPage() {
             )}
             <UsageLine p={p} period={period} />
             {p.endSummary && (
-              <Alert severity="info" icon={false} sx={{ mt: 1, py: 0.25 }} aria-label={`${p.name} özeti`}>
+              <Alert severity="info" icon={false} sx={{ mt: 1, py: 0.25 }} aria-label={translate('{name} özeti', { name: p.name })}>
                 <Typography sx={{ fontSize: 13 }}>
-                  <strong>Bitti — özet:</strong> {p.endSummary.tickets.toLocaleString('tr-TR')} adisyon, {p.endSummary.items.toLocaleString('tr-TR')} adet, {fmtMoney(p.endSummary.discount)} indirim, {fmtMoney(p.endSummary.revenue)} ciro.
+                  <strong>{translate('Bitti — özet:')}</strong> {translate('{adisyon} adisyon, {adet} adet, {indirim} indirim, {ciro} ciro.', { adisyon: p.endSummary.tickets.toLocaleString(currentLocale()), adet: p.endSummary.items.toLocaleString(currentLocale()), indirim: fmtMoney(p.endSummary.discount), ciro: fmtMoney(p.endSummary.revenue) })}
                 </Typography>
               </Alert>
             )}
             {p.updatedByName && p.updatedAt && (
               <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>
-                Son değişiklik: {p.updatedByName}, {fmtDateTime(p.updatedAt)}
+                {translate('Son değişiklik: {kisi}, {tarih}', { kisi: p.updatedByName, tarih: fmtDateTime(p.updatedAt) })}
               </Typography>
             )}
           </Box>
         </Stack>
         <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ maxWidth: { md: 360 }, justifyContent: { md: 'flex-end' } }}>
           {p.archived ? (
-            <Button disabled={patch.isPending} onClick={() => patch.mutate({ id: p.id, archived: false })} aria-label={`${p.name} promosyonunu arşivden çıkar`} sx={{ minHeight: 44 }}>
-              Arşivden çıkar
+            <Button disabled={patch.isPending} onClick={() => patch.mutate({ id: p.id, archived: false })} aria-label={translate('{name} promosyonunu arşivden çıkar', { name: p.name })} sx={{ minHeight: 44 }}>
+              {translate('Arşivden çıkar')}
             </Button>
           ) : (
             <>
               <FormControlLabel
-                control={<Switch checked={p.active} disabled={patch.isPending} onChange={(e) => patch.mutate({ id: p.id, active: e.target.checked })} slotProps={{ input: { 'aria-label': `${p.name}: etkin` } }} />}
-                label={p.active ? 'Aktif' : 'Pasif'}
+                control={<Switch checked={p.active} disabled={patch.isPending} onChange={(e) => patch.mutate({ id: p.id, active: e.target.checked })} slotProps={{ input: { 'aria-label': translate('{name}: etkin', { name: p.name }) } }} />}
+                label={p.active ? translate('Aktif') : translate('Pasif')}
                 sx={{ mr: 0.5, minHeight: 44 }}
               />
-              <Button onClick={() => open(p, draftOf(p, tz), `${p.name} promosyonu`)} aria-label={`${p.name} promosyonunu düzenle`} sx={{ minHeight: 44 }}>
-                Düzenle
+              <Button onClick={() => open(p, draftOf(p, tz), translate('{ad} promosyonu', { ad: p.name }))} aria-label={translate('{name} promosyonunu düzenle', { name: p.name })} sx={{ minHeight: 44 }}>
+                {translate('Düzenle')}
               </Button>
-              <Button onClick={() => open(null, { ...draftOf(p, tz), name: `${p.name} (kopya)`, couponCode: '' }, 'Promosyon ekle')} aria-label={`${p.name} promosyonunu kopyala`} sx={{ minHeight: 44 }}>
-                Kopyala
+              <Button onClick={() => open(null, { ...draftOf(p, tz), name: translate('{ad} (kopya)', { ad: p.name }), couponCode: '' }, translate('Promosyon ekle'))} aria-label={translate('{name} promosyonunu kopyala', { name: p.name })} sx={{ minHeight: 44 }}>
+                {translate('Kopyala')}
               </Button>
               <Button
                 color="error"
@@ -259,21 +260,21 @@ export function PosPromotionsPage() {
                   patch.reset();
                   setArchiving(p);
                 }}
-                aria-label={`${p.name} promosyonunu arşivle`}
+                aria-label={translate('{name} promosyonunu arşivle', { name: p.name })}
                 sx={{ minHeight: 44 }}
               >
-                Arşivle
+                {translate('Arşivle')}
               </Button>
             </>
           )}
-          <Button onClick={() => setParams({ isletme: businessId!, ayrinti: p.id })} aria-label={p.name + ' koşulları'} sx={{ minHeight: 44 }}>
-            Koşullar
+          <Button onClick={() => setParams({ isletme: businessId!, ayrinti: p.id })} aria-label={p.name + translate(' koşulları')} sx={{ minHeight: 44 }}>
+            {translate('Koşullar')}
           </Button>
-          <Button color="error" onClick={() => { remove.reset(); setDeleting(p); }} aria-label={p.name + ' kalıcı sil'} sx={{ minHeight: 44 }}>
-            Kalıcı sil
+          <Button color="error" onClick={() => { remove.reset(); setDeleting(p); }} aria-label={p.name + translate(' kalıcı sil')} sx={{ minHeight: 44 }}>
+            {translate('Kalıcı sil')}
           </Button>
-          <Button onClick={() => setDetail(p)} aria-label={`${p.name} günlük kullanım`} sx={{ minHeight: 44 }}>
-            Günlük kullanım
+          <Button onClick={() => setDetail(p)} aria-label={translate('{name} günlük kullanım', { name: p.name })} sx={{ minHeight: 44 }}>
+            {translate('Günlük kullanım')}
           </Button>
         </Stack>
       </Stack>
@@ -283,12 +284,12 @@ export function PosPromotionsPage() {
   return (
     <>
       <PageHeader
-        title="Promosyonlar"
-        subtitle="Saatli, süreli ve ürüne bağlı indirimler; otomatik, kasiyerin seçtiği ya da kupon kodlu. Onay istemez; kalemde hangi promosyonun neden uygulandığı (ya da uygulanmadığı) görünür."
+        title={translate('Promosyonlar')}
+        subtitle={translate('Saatli, süreli ve ürüne bağlı indirimler; otomatik, kasiyerin seçtiği ya da kupon kodlu. Onay istemez; kalemde hangi promosyonun neden uygulandığı (ya da uygulanmadığı) görünür.')}
         action={
           businessId && (
             <Button variant="contained" startIcon={<AddIcon />} disabled={!ready} onClick={add} sx={{ whiteSpace: 'nowrap', flexShrink: 0, minHeight: 44 }}>
-              {view === 'ALL' ? 'Promosyon ekle' : PROMO_KINDS[view] + ' ekle'}
+              {view === 'ALL' ? translate('Promosyon ekle') : translate('{tur} ekle', { tur: translate(PROMO_KINDS[view]) })}
             </Button>
           )
         }
@@ -299,39 +300,39 @@ export function PosPromotionsPage() {
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={id => setParams({ isletme: id })} />
-            <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label="Arşivi göster" sx={{ minHeight: 44 }} />
-            <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, v: Period | null) => v && setPeriod(v)} aria-label="Kullanım dönemi">
+            <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={translate('Arşivi göster')} sx={{ minHeight: 44 }} />
+            <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, v: Period | null) => v && setPeriod(v)} aria-label={translate('Kullanım dönemi')}>
               <ToggleButton value="last30" sx={{ minHeight: 44 }}>
-                Son 30 gün
+                {translate('Son 30 gün')}
               </ToggleButton>
               <ToggleButton value="allTime" sx={{ minHeight: 44 }}>
-                Tüm zamanlar
+                {translate('Tüm zamanlar')}
               </ToggleButton>
             </ToggleButtonGroup>
           </Stack>
           <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
-            <ToggleButtonGroup data-tour="pos-promo-gorunum" exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label="Promosyon görünümü" sx={{ flexWrap: 'wrap' }}>
-              {Object.entries(views).map(([key, label]) => <ToggleButton key={key} value={key}>{label}</ToggleButton>)}
+            <ToggleButtonGroup data-tour="pos-promo-gorunum" exclusive size="small" value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label={translate('Promosyon görünümü')} sx={{ flexWrap: 'wrap' }}>
+              {Object.entries(views).map(([key, label]) => <ToggleButton key={key} value={key}>{translate(label)}</ToggleButton>)}
             </ToggleButtonGroup>
-            <TextField select size="small" label="Liste sırası" value={listing} onChange={e => setListing(e.target.value)} sx={{ minWidth: 210 }}>
-              <MenuItem value="priority">Öncelik</MenuItem>
-              <MenuItem value="name">Başlık A–Z</MenuItem>
-              <MenuItem value="nameDesc">Başlık Z–A</MenuItem>
-              <MenuItem value="date">{view === 'TIMED' ? 'Dönem' : 'Tarih'} artan</MenuItem>
-              <MenuItem value="dateDesc">{view === 'TIMED' ? 'Dönem' : 'Tarih'} azalan</MenuItem>
+            <TextField select size="small" label={translate('Liste sırası')} value={listing} onChange={e => setListing(e.target.value)} sx={{ minWidth: 210 }}>
+              <MenuItem value="priority">{translate('Öncelik')}</MenuItem>
+              <MenuItem value="name">{translate('Başlık A–Z')}</MenuItem>
+              <MenuItem value="nameDesc">{translate('Başlık Z–A')}</MenuItem>
+              <MenuItem value="date">{view === 'TIMED' ? translate('Dönem artan') : translate('Tarih artan')}</MenuItem>
+              <MenuItem value="dateDesc">{view === 'TIMED' ? translate('Dönem azalan') : translate('Tarih azalan')}</MenuItem>
             </TextField>
           </Stack>
           {promos.isError || menu.isError ? (
             <ErrorAlert error={promos.error ?? menu.error} onRetry={() => void (promos.isError ? promos.refetch() : menu.refetch())} />
           ) : !ready ? (
-            <Loading label="Promosyonlar yükleniyor" />
+            <Loading label={translate('Promosyonlar yükleniyor')} />
           ) : (
             <Stack spacing={2}>
-              {view === 'ALL' && <SectionCard title="Hazır şablonlar" subtitle="Bir şablonla başlayın; ürünleri ve değerleri düzenleyip kaydedin.">
+              {view === 'ALL' && <SectionCard title={translate('Hazır şablonlar')} subtitle={translate('Bir şablonla başlayın; ürünleri ve değerleri düzenleyip kaydedin.')}>
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                   {PROMO_TEMPLATES.map((t) => (
                     <Tooltip key={t.key} title={t.hint}>
-                      <Button variant="outlined" onClick={() => open(null, t.draft(new Date(), tz), `Promosyon ekle: ${t.label}`)} aria-label={`Şablon: ${t.label}`} sx={{ minHeight: 44 }}>
+                      <Button variant="outlined" onClick={() => open(null, t.draft(new Date(), tz), translate('Promosyon ekle: {sablon}', { sablon: t.label }))} aria-label={translate('Şablon: {label}', { label: t.label })} sx={{ minHeight: 44 }}>
                         {t.label}
                       </Button>
                     </Tooltip>
@@ -341,29 +342,29 @@ export function PosPromotionsPage() {
               <ErrorAlert error={archiving ? null : (patch.error ?? order.error)} />
               {liveNow > 0 && (
                 <Typography role="status" sx={{ fontSize: 13, color: ds.ink2 }}>
-                  Şu an {liveNow} promosyon geçerli ({data.business.timezone} saatine göre).
+                  {translate('Şu an {n} promosyon geçerli ({saatDilimi} saatine göre).', { n: liveNow, saatDilimi: data.business.timezone })}
                 </Typography>
               )}
               {shown.length === 0 ? (
                 <EmptyState
-                  title={emptyTitles[view]}
-                  text={view === 'ALL' ? 'Yukarıdaki şablonlardan biriyle başlayın.' : 'Üstteki ekleme düğmesiyle ilk kaydı oluşturun.'}
+                  title={translate(emptyTitles[view])}
+                  text={view === 'ALL' ? translate('Yukarıdaki şablonlardan biriyle başlayın.') : translate('Üstteki ekleme düğmesiyle ilk kaydı oluşturun.')}
                 />
               ) : (
                 <>
                   {sort.live}
-                  {canReorder ? <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>Yukarıdaki önce değerlendirilir. Sırayı tutamaktan sürükleyerek ya da tutamağa odaklanıp Boşluk ve oklarla değiştirin.</Typography> : <Typography variant="body2">Liste sırası uygulama önceliğini değiştirmez.</Typography>}
-                  <Stack component="ul" spacing={1.5} aria-label={view === 'ALL' ? 'Promosyonlar' : views[view]} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                  {canReorder ? <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>{translate('Yukarıdaki önce değerlendirilir. Sırayı tutamaktan sürükleyerek ya da tutamağa odaklanıp Boşluk ve oklarla değiştirin.')}</Typography> : <Typography variant="body2">{translate('Liste sırası uygulama önceliğini değiştirmez.')}</Typography>}
+                  <Stack component="ul" spacing={1.5} aria-label={view === 'ALL' ? translate('Promosyonlar') : translate(views[view])} sx={{ listStyle: 'none', p: 0, m: 0 }}>
                     {shown.map((p) => row(p, canReorder && live.length > 1))}
                   </Stack>
                 </>
               )}
               {showArchived && (
-                <SectionCard title="Arşivdeki promosyonlar" subtitle="Satış ekranında uygulanmaz. Arşivden çıkarınca pasif ya da etkin haliyle geri gelir.">
+                <SectionCard title={translate('Arşivdeki promosyonlar')} subtitle={translate('Satış ekranında uygulanmaz. Arşivden çıkarınca pasif ya da etkin haliyle geri gelir.')}>
                   {archived.length === 0 ? (
-                    <EmptyState title="Arşivde promosyon yok" />
+                    <EmptyState title={translate('Arşivde promosyon yok')} />
                   ) : (
-                    <Stack component="ul" spacing={1.5} aria-label="Arşivdeki promosyonlar" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                    <Stack component="ul" spacing={1.5} aria-label={translate('Arşivdeki promosyonlar')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
                       {archived.map((p) => row(p, false))}
                     </Stack>
                   )}
@@ -371,8 +372,7 @@ export function PosPromotionsPage() {
               )}
               <Alert severity="info" icon={false}>
                 <Typography sx={{ fontSize: 13 }}>
-                  Nasıl uygulanır: öncelik yüksek olan önce değerlendirilir. Birleştirilemeyen promosyon başka promosyon almış kaleme uygulanmaz. Elle indirim ya da ikram yapılmış kalem promosyon almaz. Kalem promosyonu kalemin sipariş saatine, adisyon promosyonu o anki saate
-                  bakar; gece yarısını aşan saat aralığı (ör. 22:00–02:00) başladığı günün sayılır. Kullanım ve ciro ödenmiş adisyonlardan sayılır.
+                  {translate('Nasıl uygulanır: öncelik yüksek olan önce değerlendirilir. Birleştirilemeyen promosyon başka promosyon almış kaleme uygulanmaz. Elle indirim ya da ikram yapılmış kalem promosyon almaz. Kalem promosyonu kalemin sipariş saatine, adisyon promosyonu o anki saate bakar; gece yarısını aşan saat aralığı (ör. 22:00–02:00) başladığı günün sayılır. Kullanım ve ciro ödenmiş adisyonlardan sayılır.')}
                 </Typography>
               </Alert>
             </Stack>
@@ -385,9 +385,9 @@ export function PosPromotionsPage() {
       {detail && <SummaryDialog promotion={detail} onClose={() => setDetail(null)} />}
       <ConfirmDialog
         open={!!deleting}
-        title="Promosyonu kalıcı sil"
-        text={deleting ? `${deleting.name} kalıcı olarak silinsin mi? Bu işlem geri alınamaz. Geçmiş satışlarda promosyonun adı ve indirim tutarı korunur.` : ''}
-        confirmLabel="Kalıcı sil"
+        title={translate('Promosyonu kalıcı sil')}
+        text={deleting ? translate('{name} kalıcı olarak silinsin mi? Bu işlem geri alınamaz. Geçmiş satışlarda promosyonun adı ve indirim tutarı korunur.', { name: deleting.name }) : ''}
+        confirmLabel={translate('Kalıcı sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -396,9 +396,9 @@ export function PosPromotionsPage() {
       />
       <ConfirmDialog
         open={!!archiving}
-        title="Promosyonu arşivle"
-        text={archiving ? `${archiving.name} arşivlensin mi? Satış ekranında artık uygulanmaz; geçmiş adisyonlar değişmez. "Arşivi göster" ile görüp arşivden çıkarabilirsiniz.` : ''}
-        confirmLabel="Arşivle"
+        title={translate('Promosyonu arşivle')}
+        text={archiving ? translate('{name} arşivlensin mi? Satış ekranında artık uygulanmaz; geçmiş adisyonlar değişmez. "Arşivi göster" ile görüp arşivden çıkarabilirsiniz.', { name: archiving.name }) : ''}
+        confirmLabel={translate('Arşivle')}
         danger
         busy={patch.isPending}
         error={patch.error}
@@ -409,7 +409,7 @@ export function PosPromotionsPage() {
   );
 }
 
-const diffText = (v: number | null) => (v === null ? null : `ort. sepet ${v >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v))}`);
+const diffText = (v: number | null) => (v === null ? null : translate('ort. sepet {fark}', { fark: `${v >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v))}` }));
 
 function UsageLine({ p, period }: { p: Promotion; period: Period }) {
   const ds = useDs();
@@ -418,13 +418,13 @@ function UsageLine({ p, period }: { p: Promotion; period: Period }) {
   if (!s && !u) return null;
   const parts = s
     ? s.tickets
-      ? [`${s.tickets.toLocaleString('tr-TR')} adisyon`, `${s.items.toLocaleString('tr-TR')} adet`, `${fmtMoney(s.discount)} indirim`, `${fmtMoney(s.revenue)} ciro`, diffText(s.avgBasketDiff)].filter(Boolean)
-      : ['kullanılmadı']
+      ? [translate('{n} adisyon', { n: s.tickets.toLocaleString(currentLocale()) }), translate('{n} adet', { n: s.items.toLocaleString(currentLocale()) }), translate('{tutar} indirim', { tutar: fmtMoney(s.discount) }), translate('{tutar} ciro', { tutar: fmtMoney(s.revenue) }), diffText(s.avgBasketDiff)].filter(Boolean)
+      : [translate('kullanılmadı')]
     : [];
   return (
-    <Typography sx={{ fontSize: 12.5, color: ds.ink2, mt: 0.5 }} aria-label={`${p.name} kullanımı`}>
-      {s && `${period === 'last30' ? 'Son 30 gün' : 'Tüm zamanlar'}: ${parts.join(' · ')}`}
-      {u && u.limit !== null ? `${s ? ' · ' : ''}Kullanım ${u.used.toLocaleString('tr-TR')} / ${u.limit.toLocaleString('tr-TR')} (${(u.left ?? 0).toLocaleString('tr-TR')} kaldı)` : ''}
+    <Typography sx={{ fontSize: 12.5, color: ds.ink2, mt: 0.5 }} aria-label={translate('{name} kullanımı', { name: p.name })}>
+      {s && (period === 'last30' ? translate('Son 30 gün: {ozet}', { ozet: parts.join(' · ') }) : translate('Tüm zamanlar: {ozet}', { ozet: parts.join(' · ') }))}
+      {u && u.limit !== null ? `${s ? ' · ' : ''}${translate('Kullanım {kullanilan} / {sinir} ({kalan} kaldı)', { kullanilan: u.used.toLocaleString(currentLocale()), sinir: u.limit.toLocaleString(currentLocale()), kalan: (u.left ?? 0).toLocaleString(currentLocale()) })}` : ''}
     </Typography>
   );
 }
@@ -438,34 +438,34 @@ function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose()
   const total = days.reduce((a, d) => ({ tickets: a.tickets + d.tickets, discount: a.discount + d.discount, revenue: a.revenue + d.revenue }), { tickets: 0, discount: 0, revenue: 0 });
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-promo-summary-title">
-      <DialogTitle id="pos-promo-summary-title">{promotion.name}: günlük kullanım</DialogTitle>
+      <DialogTitle id="pos-promo-summary-title">{translate('{promosyon}: günlük kullanım', { promosyon: promotion.name })}</DialogTitle>
       <DialogContent dividers>
         {q.isError ? (
           <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
         ) : !q.data ? (
-          <Loading label="Günlük kullanım yükleniyor" />
+          <Loading label={translate('Günlük kullanım yükleniyor')} />
         ) : (
           <Stack spacing={1.5}>
             {q.data.promotion?.display && (
               <Typography variant="body2" sx={{ color: ds.ink2 }}>
-                Dönem: {q.data.promotion.display.period} · {q.data.promotion.display.days} · {q.data.promotion.display.hours}
+                {translate('Dönem: {donem}', { donem: q.data.promotion.display.period })} · {q.data.promotion.display.days} · {q.data.promotion.display.hours}
               </Typography>
             )}
             {days.length === 0 ? (
-              <EmptyState title={`Son ${q.data.windowDays} günde kullanılmadı`} text="Promosyonun uygulandığı ödenmiş adisyon yok." />
+              <EmptyState title={translate('Son {windowDays} günde kullanılmadı', { windowDays: q.data.windowDays })} text={translate('Promosyonun uygulandığı ödenmiş adisyon yok.')} />
             ) : (
               <>
                 <Typography variant="body2">
-                  Son {q.data.windowDays} gün: {total.tickets.toLocaleString('tr-TR')} adisyon, {fmtMoney(total.discount)} indirim, {fmtMoney(total.revenue)} ciro.
+                  {translate('Son {gun} gün: {adisyon} adisyon, {indirim} indirim, {ciro} ciro.', { gun: q.data.windowDays, adisyon: total.tickets.toLocaleString(currentLocale()), indirim: fmtMoney(total.discount), ciro: fmtMoney(total.revenue) })}
                 </Typography>
-                <Box component="table" aria-label="Günlük kullanım" sx={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5, '& td, & th': { py: 0.5, px: 0.75, borderBottom: `1px solid ${ds.line}`, textAlign: 'right' }, '& th:first-of-type, & td:first-of-type': { textAlign: 'left' } }}>
+                <Box component="table" aria-label={translate('Günlük kullanım')} sx={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5, '& td, & th': { py: 0.5, px: 0.75, borderBottom: `1px solid ${ds.line}`, textAlign: 'right' }, '& th:first-of-type, & td:first-of-type': { textAlign: 'left' } }}>
                   <thead>
                     <tr>
-                      <th>Gün</th>
-                      <th>Adisyon</th>
-                      <th>Adet</th>
-                      <th>İndirim</th>
-                      <th>Ciro</th>
+                      <th>{translate('Gün')}</th>
+                      <th>{translate('Adisyon')}</th>
+                      <th>{translate('Adet')}</th>
+                      <th>{translate('İndirim')}</th>
+                      <th>{translate('Ciro')}</th>
                       <th aria-hidden />
                     </tr>
                   </thead>
@@ -473,8 +473,8 @@ function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose()
                     {days.map((d) => (
                       <tr key={d.date}>
                         <td>{fmtDate(d.date)}</td>
-                        <td>{d.tickets.toLocaleString('tr-TR')}</td>
-                        <td>{d.items.toLocaleString('tr-TR')}</td>
+                        <td>{d.tickets.toLocaleString(currentLocale())}</td>
+                        <td>{d.items.toLocaleString(currentLocale())}</td>
                         <td>{fmtMoney(d.discount)}</td>
                         <td>{fmtMoney(d.revenue)}</td>
                         <td aria-hidden style={{ width: 80 }}>
@@ -491,7 +491,7 @@ function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose()
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} sx={{ minHeight: 44 }}>
-          Kapat
+          {translate('Kapat')}
         </Button>
       </DialogActions>
     </Dialog>

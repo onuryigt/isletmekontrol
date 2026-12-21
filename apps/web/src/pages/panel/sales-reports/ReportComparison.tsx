@@ -5,6 +5,7 @@ import { dsOf } from '../../../design/ds';
 import { extraSeriesColor } from '../../../design/tokens';
 import { ChartDownloads } from '../../../components/charts/chartExport';
 import { cellText, productKeys, productsParam, type ReportChart } from '../../../lib/salesReports';
+import { currentLocale, t as translate } from '../../../i18n';
 
 type Series = ReportChart['series'][number] & { axis?: 'right' };
 
@@ -45,8 +46,8 @@ export function ReportComparison({ title, labels, series, kind, stacked = false 
   return <Box sx={{ mb: 2 }}>
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={1}>
       <Typography variant="subtitle2">{title}</Typography>
-      <Button size="small" aria-pressed={!line} onClick={() => setLine(false)}>Çubuk</Button>
-      <Button size="small" aria-pressed={line} onClick={() => setLine(true)}>Çizgi</Button>
+      <Button size="small" aria-pressed={!line} onClick={() => setLine(false)}>{translate('Çubuk')}</Button>
+      <Button size="small" aria-pressed={line} onClick={() => setLine(true)}>{translate('Çizgi')}</Button>
       <ChartDownloads svg={svg} title={title} background={ds.surface} />
     </Stack>
     <Box sx={{ overflowX: 'auto', bgcolor: ds.surface, borderRadius: 2 }}>
@@ -65,7 +66,7 @@ export function ReportComparison({ title, labels, series, kind, stacked = false 
           const { y } = s.axis ? right : left;
           const size = Math.min(32, step*0.8/series.length);
           return <g key={j} fill={color}>
-            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ' · sağ' : ''} · Toplam {cellText(s.axis ? 'money' : kind, seriesTotal(s.values))}{!s.axis && stack && grand ? ` (%${(Math.round(seriesTotal(s.values) / grand * 1000) / 10).toLocaleString('tr-TR')})` : ''}</text>
+            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ` · ${translate('sağ')}` : ''} · {translate('Toplam {tutar}', { tutar: cellText(s.axis ? 'money' : kind, seriesTotal(s.values)) })}{!s.axis && stack && grand ? ` (%${(Math.round(seriesTotal(s.values) / grand * 1000) / 10).toLocaleString(currentLocale())})` : ''}</text>
             {line && complete && <polyline stroke={color} strokeWidth={2} fill="none" points={s.values.map((v,i) => x(i)+','+y(v)).join(' ')}/>}
             {s.values.map((v,i) => !Number.isFinite(v) ? null : <g key={i}>
               {line && i > 0 && !complete && Number.isFinite(s.values[i-1]) &&
@@ -109,12 +110,12 @@ export function ReportSelection({ title, options, value, parents = [], onChange 
   }
   const toggle = (list: string[], yes: boolean) => setPending(yes ? [...new Set([...pending,...list])] : pending.filter(x => !list.includes(x)));
   return <Box>
-    <Button size="small" aria-expanded={open} onClick={() => { setPending(productKeys(value)); setQuery(''); setOpen(!open); }}>{title} · {value ? productKeys(value).length : 'Tümü'}</Button>
+    <Button size="small" aria-expanded={open} onClick={() => { setPending(productKeys(value)); setQuery(''); setOpen(!open); }}>{title} · {value ? productKeys(value).length : translate('Tümü')}</Button>
     {open && <Box role="group" aria-label={title} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 2, maxWidth: 320 }}>
       <TextField size="small" label={title + ' ara'} value={query} onChange={e => setQuery(e.target.value)}/>
       <Stack direction="row">
-        <Button onClick={() => setPending(visible)}>Tümünü seç</Button>
-        <Button onClick={() => setPending([])}>Temizle</Button>
+        <Button onClick={() => setPending(visible)}>{translate('Tümünü seç')}</Button>
+        <Button onClick={() => setPending([])}>{translate('Temizle')}</Button>
       </Stack>
       <Box sx={{ maxHeight: 210, overflowY: 'auto' }}>
         {[...groups].map(([group,list]) => <Stack key={group}>
@@ -122,9 +123,9 @@ export function ReportSelection({ title, options, value, parents = [], onChange 
           {list.map(o => <FormControlLabel key={o} sx={{ pl: group ? 2 : 0 }} label={o} control={<Checkbox size="small" checked={pending.includes(o)} onChange={e => toggle([o],e.target.checked)}/>}/>)}
         </Stack>)}
       </Box>
-      {pending.length > 100 && pending.length !== options.length && <Typography color="error">En fazla 100 seçim ya da tümü</Typography>}
-      <Button disabled={pending.length > 100 && pending.length !== options.length} onClick={() => { onChange(pending.length === options.length ? undefined : productsParam(pending)); setOpen(false); }}>Tamam</Button>
-      <Button onClick={() => setOpen(false)}>Kapat</Button>
+      {pending.length > 100 && pending.length !== options.length && <Typography color="error">{translate('En fazla 100 seçim ya da tümü')}</Typography>}
+      <Button disabled={pending.length > 100 && pending.length !== options.length} onClick={() => { onChange(pending.length === options.length ? undefined : productsParam(pending)); setOpen(false); }}>{translate('Tamam')}</Button>
+      <Button onClick={() => setOpen(false)}>{translate('Kapat')}</Button>
     </Box>}
   </Box>;
 }

@@ -14,6 +14,7 @@ import { fmtDateTime } from '../../lib/format';
 import { MY_ANNOUNCEMENTS_PATH, type MyAnnouncement, useAuthImage, useMyAnnouncement, useMyAnnouncements } from '../../lib/notices';
 import { useAccountMutation } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 const READ_INVALIDATE = ['my-announcements', 'notifications', 'notifications-count'];
 
@@ -23,17 +24,17 @@ export function MyAnnouncementsPage() {
   const unread = items.filter((a) => !a.read);
   const read = items.filter((a) => a.read);
   return (
-    <StaffShell title="Duyurular">
+    <StaffShell title={t('Duyurular')}>
       <ErrorAlert error={my.error} onRetry={() => void my.refetch()} />
       {my.isPending ? (
         <Loading />
       ) : items.length === 0 ? (
-        !my.error && <EmptyState icon={<CampaignIcon />} title="Henüz duyuru yok" text="Yöneticiniz bir duyuru gönderdiğinde burada görünür ve telefonunuza bildirim gelir." />
+        !my.error && <EmptyState icon={<CampaignIcon />} title={t('Henüz duyuru yok')} text={t('Yöneticiniz bir duyuru gönderdiğinde burada görünür ve telefonunuza bildirim gelir.')} />
       ) : (
         <Stack spacing={2.5}>
           {unread.length > 0 && (
-            <Box component="section" aria-label="Okunmamış duyurular">
-              <SectionTitle text={`Okunmamış (${unread.length})`} />
+            <Box component="section" aria-label={t('Okunmamış duyurular')}>
+              <SectionTitle text={t('Okunmamış ({n})', { n: unread.length })} />
               <Stack spacing={1.25}>
                 {unread.map((a) => (
                   <AnnouncementCard key={a.id} item={a} />
@@ -42,8 +43,8 @@ export function MyAnnouncementsPage() {
             </Box>
           )}
           {read.length > 0 && (
-            <Box component="section" aria-label="Okunan duyurular">
-              <SectionTitle text={unread.length ? 'Okuduklarınız' : 'Duyurular'} />
+            <Box component="section" aria-label={t('Okunan duyurular')}>
+              <SectionTitle text={unread.length ? t('Okuduklarınız') : t('Duyurular')} />
               <Stack spacing={1.25}>
                 {read.map((a) => (
                   <AnnouncementCard key={a.id} item={a} />
@@ -69,7 +70,7 @@ function AnnouncementCard({ item }: { item: MyAnnouncement }) {
   const navigate = useNavigate();
   return (
     <Card>
-      <CardActionArea onClick={() => navigate(`${MY_ANNOUNCEMENTS_PATH}/${item.id}`)} sx={{ p: 2 }} aria-label={`${item.title}: ${item.read ? 'okundu' : 'okunmadı'}`}>
+      <CardActionArea onClick={() => navigate(`${MY_ANNOUNCEMENTS_PATH}/${item.id}`)} sx={{ p: 2 }} aria-label={`${item.title}: ${item.read ? t('okundu') : t('okunmadı')}`}>
         <Stack direction="row" spacing={1.5} alignItems="center">
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography fontWeight={item.read ? 500 : 700} sx={{ overflowWrap: 'anywhere' }}>
@@ -79,9 +80,9 @@ function AnnouncementCard({ item }: { item: MyAnnouncement }) {
               {item.body}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-              {!item.read && <StatusBadge status="info" label="Yeni" />}
+              {!item.read && <StatusBadge status="info" label={t('Yeni')} />}
               <Typography variant="body2" color="text.secondary">
-                {[item.createdByName, item.sentAt ? fmtDateTime(item.sentAt) : null, item.hasImage ? 'görselli' : null].filter(Boolean).join(' · ')}
+                {[item.createdByName, item.sentAt ? fmtDateTime(item.sentAt) : null, item.hasImage ? t('görselli') : null].filter(Boolean).join(' · ')}
               </Typography>
             </Stack>
           </Box>
@@ -106,7 +107,7 @@ export function MyAnnouncementPage() {
   }, [a, markRead]);
   const image = useAuthImage(a?.hasImage ? `/announcements/my/${a.id}/image` : null, a?.id);
   return (
-    <StaffShell title="Duyuru" back={MY_ANNOUNCEMENTS_PATH}>
+    <StaffShell title={t('Duyuru')} back={MY_ANNOUNCEMENTS_PATH}>
       <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />
       {detail.isPending ? (
         <Loading />
@@ -119,10 +120,10 @@ export function MyAnnouncementPage() {
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               {[a.createdByName, a.sentAt ? fmtDateTime(a.sentAt) : null].filter(Boolean).join(' · ')}
             </Typography>
-            {image && <Box component="img" src={image} alt="Duyuru görseli" sx={{ display: 'block', width: '100%', maxHeight: 360, objectFit: 'contain', borderRadius: 1, mt: 2 }} />}
+            {image && <Box component="img" src={image} alt={t('Duyuru görseli')} sx={{ display: 'block', width: '100%', maxHeight: 360, objectFit: 'contain', borderRadius: 1, mt: 2 }} />}
             <Typography sx={{ mt: 2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{a.body}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              {a.read || markRead.isSuccess ? 'Okundu olarak işaretlendi; yöneticiniz duyuruyu okuduğunuzu görür.' : 'Okundu olarak işaretleniyor.'}
+              {a.read || markRead.isSuccess ? t('Okundu olarak işaretlendi; yöneticiniz duyuruyu okuduğunuzu görür.') : t('Okundu olarak işaretleniyor.')}
             </Typography>
             <ErrorAlert error={markRead.error} onRetry={() => a && markRead.mutate(a.id)} />
           </Card>

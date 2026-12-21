@@ -11,6 +11,7 @@ import { Box, IconButton } from '@mui/material';
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { srOnly } from '../srOnly';
+import { t } from '../../../i18n';
 
 
 export function SrOnly({ children, id }: { children: string; id?: string }) {
@@ -70,7 +71,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
     setPending(true);
     Promise.resolve()
       .then(() => onReorder(next))
-      .catch(() => setMessage('Sıralama kaydedilemedi; eski sıraya dönüldü.'))
+      .catch(() => setMessage(t('Sıralama kaydedilemedi; eski sıraya dönüldü.')))
       .finally(() => {
         setPending(false);
         setDraft(null);
@@ -82,7 +83,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
     const from = cur.indexOf(id);
     if (from < 0 || to < 0 || to >= cur.length || from === to) return;
     setDraft(move(cur, from, to));
-    setMessage(`${label(id)}: ${to + 1}. sıra, toplam ${cur.length}.`);
+    setMessage(t('{ad}: {sira}. sıra, toplam {n}.', { ad: label(id), sira: to + 1, n: cur.length }));
   };
 
   const onKeyDown = (id: string) => (e: KeyboardEvent) => {
@@ -93,10 +94,10 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
       if (!picked) {
         setDraft(ids);
         setActive({ id, mode: 'key' });
-        setMessage(`${label(id)} alındı, ${ids.indexOf(id) + 1}. sırada. Yukarı ve aşağı oklarla taşıyın; bırakmak için Boşluk, vazgeçmek için Escape.`);
+        setMessage(t('{ad} alındı, {sira}. sırada. Yukarı ve aşağı oklarla taşıyın; bırakmak için Boşluk, vazgeçmek için Escape.', { ad: label(id), sira: ids.indexOf(id) + 1 }));
       } else {
         const next = draft ?? ids;
-        setMessage(`${label(id)} ${next.indexOf(id) + 1}. sıraya bırakıldı.`);
+        setMessage(t('{ad} {sira}. sıraya bırakıldı.', { ad: label(id), sira: next.indexOf(id) + 1 }));
         commit(next);
       }
       return;
@@ -121,7 +122,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
       e.stopPropagation();
       setDraft(null);
       setActive(null);
-      setMessage(`Vazgeçildi; ${label(id)} yerinde kaldı.`);
+      setMessage(t('Vazgeçildi; {ad} yerinde kaldı.', { ad: label(id) }));
     }
   };
 
@@ -168,7 +169,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
             if (el) handles.current.set(id, el);
             else handles.current.delete(id);
           }}
-          aria-label={`${getLabel(item)}: sırasını değiştir`}
+          aria-label={t('{getLabel}: sırasını değiştir', { getLabel: getLabel(item) })}
           aria-describedby={helpId}
           aria-pressed={picked}
           disabled={disabled || (pending && !picked)}
@@ -197,7 +198,7 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
     /** Ekran okuyucu yönergesi ve duyurular; listenin yanında bir kez çizilir. */
     live: (
       <>
-        <SrOnly id={helpId}>Sıralamak için sürükleyin ya da Boşluk ile alıp oklarla taşıyın.</SrOnly>
+        <SrOnly id={helpId}>{t('Sıralamak için sürükleyin ya da Boşluk ile alıp oklarla taşıyın.')}</SrOnly>
         <Box role="status" aria-live="assertive" sx={srOnly}>
           {message}
         </Box>

@@ -14,14 +14,15 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { SectionCard, StatTile } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
-import { fmtDate, fmtMoney, fmtPct } from '../../lib/format';
+import { fmtDate, fmtMoney, fmtNumber, fmtPct } from '../../lib/format';
 import { useDiscountReport } from '../../lib/queries';
 import { type AlertExportTable, alertExportPath, discountsPath, type ReceiptFilters } from '../../lib/receipts';
 import { useSession } from '../../lib/session';
+import { numberFormat, t as translate } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
-const count = (n: number) => n.toLocaleString('tr-TR');
-const compactMoney = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
+const count = (n: number) => fmtNumber(n, 3);
+const compactMoney = { format: (v: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(v) };
 
 type Update = (patch: Partial<ReceiptFilters>) => void;
 
@@ -48,7 +49,7 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
   const toReceipts = (patch: Partial<ReceiptFilters> = {}) => update({ tab: 'fisler', kind: 'DISCOUNTED', method: '', q: '', ...patch });
   const csvButton = (table: AlertExportTable, label: string) => (
     <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv(table)} disabled={downloading !== null} aria-label={label}>
-      CSV
+      {translate('CSV')}
     </Button>
   );
 
@@ -57,35 +58,35 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
     <>
       <ErrorAlert error={report.error} />
       <ErrorAlert error={downloadError} />
-      {enabled && report.isPending && <Loading label="İndirim raporu yükleniyor" />}
+      {enabled && report.isPending && <Loading label={translate('İndirim raporu yükleniyor')} />}
       {data && (
         <Box sx={{ opacity: report.isPlaceholderData ? 0.6 : 1 }}>
           <Totals data={data} onHigh={() => update({ tab: 'supheli', alertKind: 'HIGH_DISCOUNT', review: 'ALL' })} onDiscounted={() => toReceipts()} />
           {data.totals.discountedReceipts === 0 ? (
-            <EmptyState title="Bu aralıkta indirimli fiş yok" text="Kasada indirim yapılan tamamlanmış satış fişleri burada toplanır. Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz." />
+            <EmptyState title={translate('Bu aralıkta indirimli fiş yok')} text={translate('Kasada indirim yapılan tamamlanmış satış fişleri burada toplanır. Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />
           ) : (
             <Stack spacing={2}>
               {data.days.length > 1 && (
                 <Card sx={{ p: 2.5 }}>
                   <BarChart
-                    title="Günlere göre indirim"
+                    title={translate('Günlere göre indirim')}
                     axis={(v) => `₺${compactMoney.format(v / 100)}`}
                     points={data.days.map((d) => ({
                       key: d.day,
                       label: d.day.slice(8),
                       value: d.discountTotal,
                       title: fmtDate(d.day),
-                      detail: `${fmtMoney(d.discountTotal)} · ${count(d.receipts)} indirimli fiş`,
+                      detail: translate('{tutar} · {n} indirimli fiş', { tutar: fmtMoney(d.discountTotal), n: count(d.receipts) }),
                     }))}
                   />
                 </Card>
               )}
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, lg: 5 }}>
-                  <SectionCard title="İndirim oranına göre" subtitle="İndirimin, fişin indirimsiz tutarına oranı.">
+                  <SectionCard title={translate('İndirim oranına göre')} subtitle={translate('İndirimin, fişin indirimsiz tutarına oranı.')}>
                     <ReportTable
-                      label="İndirim oranına göre"
-                      head={['Oran dilimi', 'Fiş', 'İndirim', 'Pay', '']}
+                      label={translate('İndirim oranına göre')}
+                      head={[translate('Oran dilimi'), translate('Fiş'), translate('İndirim'), translate('Pay'), '']}
                       rows={data.bands.map((b) => ({
                         key: b.label,
                         cells: [b.label, count(b.receipts), fmtMoney(b.discountTotal), fmtPct(b.share), <ShareBar key="bar" share={b.share} />],
@@ -94,14 +95,14 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                   </SectionCard>
                 </Grid>
                 <Grid size={{ xs: 12, lg: 7 }}>
-                  <SectionCard title="Personele göre" subtitle="Ada dokununca o kişinin indirimli fişleri açılır." action={csvButton('discount-staff', 'Personele göre indirim: CSV indir')}>
+                  <SectionCard title={translate('Personele göre')} subtitle={translate('Ada dokununca o kişinin indirimli fişleri açılır.')} action={csvButton('discount-staff', translate('Personele göre indirim: CSV indir'))}>
                     <ReportTable
-                      label="Personele göre indirim"
-                      head={['Personel', 'İndirimli fiş', 'İndirim', 'Ortalama oran', 'Pay']}
+                      label={translate('Personele göre indirim')}
+                      head={[translate('Personel'), translate('İndirimli fiş'), translate('İndirim'), translate('Ortalama oran'), translate('Pay')]}
                       rows={data.staff.map((s) => ({
                         key: s.membershipId ?? `ad:${s.name ?? ''}`,
                         cells: [
-                          s.membershipId ? <PickLink key="n" text={s.name ?? 'Belirtilmemiş'} onClick={() => toReceipts({ staffId: s.membershipId! })} /> : (s.name ?? 'Belirtilmemiş'),
+                          s.membershipId ? <PickLink key="n" text={s.name ?? translate('Belirtilmemiş')} onClick={() => toReceipts({ staffId: s.membershipId! })} /> : (s.name ?? translate('Belirtilmemiş')),
                           count(s.receipts),
                           fmtMoney(s.discountTotal),
                           fmtPct(s.avgPct),
@@ -112,10 +113,10 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                   </SectionCard>
                 </Grid>
                 <Grid size={{ xs: 12, lg: 5 }}>
-                  <SectionCard title="Şubeye göre" subtitle="Ada dokununca o şubenin indirimli fişleri açılır.">
+                  <SectionCard title={translate('Şubeye göre')} subtitle={translate('Ada dokununca o şubenin indirimli fişleri açılır.')}>
                     <ReportTable
-                      label="Şubeye göre indirim"
-                      head={['Şube', 'İndirimli fiş', 'İndirim', 'Ortalama oran', 'Pay']}
+                      label={translate('Şubeye göre indirim')}
+                      head={[translate('Şube'), translate('İndirimli fiş'), translate('İndirim'), translate('Ortalama oran'), translate('Pay')]}
                       rows={data.branches.map((b) => ({
                         key: b.branchId,
                         cells: [
@@ -130,17 +131,17 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                   </SectionCard>
                 </Grid>
                 <Grid size={{ xs: 12, lg: 7 }}>
-                  <SectionCard title="Günlere göre" subtitle="Güne dokununca o günün indirimli fişleri açılır." action={csvButton('discount-days', 'Günlere göre indirim: CSV indir')}>
+                  <SectionCard title={translate('Günlere göre')} subtitle={translate('Güne dokununca o günün indirimli fişleri açılır.')} action={csvButton('discount-days', translate('Günlere göre indirim: CSV indir'))}>
                     <ReportTable
-                      label="Günlere göre indirim"
-                      head={['Gün', 'İndirimli fiş', 'İndirim']}
+                      label={translate('Günlere göre indirim')}
+                      head={[translate('Gün'), translate('İndirimli fiş'), translate('İndirim')]}
                       rows={data.days
                         .filter((d) => d.receipts > 0)
                         .map((d) => ({
                           key: d.day,
                           cells: [<PickLink key="n" text={fmtDate(d.day)} onClick={() => toReceipts({ from: d.day, to: d.day })} />, count(d.receipts), fmtMoney(d.discountTotal)],
                         }))}
-                      foot={['Toplam', count(data.totals.discountedReceipts), fmtMoney(data.totals.discountTotal)]}
+                      foot={[translate('Toplam'), count(data.totals.discountedReceipts), fmtMoney(data.totals.discountTotal)]}
                     />
                   </SectionCard>
                 </Grid>
@@ -158,32 +159,32 @@ function Totals({ data, onHigh, onDiscounted }: { data: DiscountReport; onHigh()
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Toplam indirim" value={fmtMoney(t.discountTotal)} note={t.discountTotal ? `indirimsiz cironun ${fmtPct(t.discountRate)} kadarı` : 'indirim yok'} />
+        <StatTile label={translate('Toplam indirim')} value={fmtMoney(t.discountTotal)} note={t.discountTotal ? translate('indirimsiz cironun {oran} kadarı', { oran: fmtPct(t.discountRate) }) : translate('indirim yok')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="İndirimli fiş"
+          label={translate('İndirimli fiş')}
           value={count(t.discountedReceipts)}
           note={
             t.discountedReceipts ? (
               <>
-                {count(t.receipts)} fişin {fmtPct(t.discountedShare)} kadarı · <PickLink text="fişleri aç" onClick={onDiscounted} />
+                {translate('{n} fişin {oran} kadarı', { n: count(t.receipts), oran: fmtPct(t.discountedShare) })} ·{' '}<PickLink text={translate('fişleri aç')} onClick={onDiscounted} />
               </>
             ) : (
-              `${count(t.receipts)} fişte indirim yok`
+              translate('{count} fişte indirim yok', { count: count(t.receipts) })
             )
           }
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Ortalama indirim oranı" value={fmtPct(t.avgDiscountPct)} note="indirimli fişlerde" />
+        <StatTile label={translate('Ortalama indirim oranı')} value={fmtPct(t.avgDiscountPct)} note={translate('indirimli fişlerde')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Yüksek indirim"
+          label={translate('Yüksek indirim')}
           value={count(t.highCount)}
           trend={t.highCount ? 'bad' : 'neutral'}
-          note={t.highCount ? <PickLink text="şüpheli işlemlerde gör" onClick={onHigh} /> : 'kurala takılan fiş yok'}
+          note={t.highCount ? <PickLink text={translate('şüpheli işlemlerde gör')} onClick={onHigh} /> : translate('kurala takılan fiş yok')}
         />
       </Grid>
     </Grid>

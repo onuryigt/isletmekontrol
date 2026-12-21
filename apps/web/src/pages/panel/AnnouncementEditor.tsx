@@ -40,6 +40,7 @@ import {
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
+import { t as translate } from '../../i18n';
 
 type Mode = 'draft' | 'send' | 'schedule';
 
@@ -140,16 +141,16 @@ export function AnnouncementEditor({
   }, NOTICE_INVALIDATE);
 
   function validate(m: Mode): string | null {
-    if (!title.trim()) return 'Başlık yazın.';
-    if (!body.trim()) return 'Duyuru metnini yazın.';
-    if (audience === 'MEMBERS' && memberIds.length === 0) return 'En az bir kişi seçin.';
+    if (!title.trim()) return translate('Başlık yazın.');
+    if (!body.trim()) return translate('Duyuru metnini yazın.');
+    if (audience === 'MEMBERS' && memberIds.length === 0) return translate('En az bir kişi seçin.');
     if (m === 'schedule') {
       const iso = localInputToIso(scheduleAt);
-      if (!iso) return 'Gönderim zamanını seçin.';
-      if (new Date(iso).getTime() <= Date.now() + 60_000) return 'Gönderim zamanı ileri bir an olmalı.';
-      if (opts && new Date(iso).getTime() > Date.now() + opts.limits.scheduleDays * 86_400_000) return `Duyuru en çok ${opts.limits.scheduleDays} gün ileriye zamanlanabilir.`;
+      if (!iso) return translate('Gönderim zamanını seçin.');
+      if (new Date(iso).getTime() <= Date.now() + 60_000) return translate('Gönderim zamanı ileri bir an olmalı.');
+      if (opts && new Date(iso).getTime() > Date.now() + opts.limits.scheduleDays * 86_400_000) return translate('Duyuru en çok {scheduleDays} gün ileriye zamanlanabilir.', { scheduleDays: opts.limits.scheduleDays });
     }
-    if (m === 'send' && count && count.count === 0) return 'Bu hedef kitlede şu an kimse yok. Hedefi değiştirin ya da zamanlayın.';
+    if (m === 'send' && count && count.count === 0) return translate('Bu hedef kitlede şu an kimse yok. Hedefi değiştirin ya da zamanlayın.');
     return null;
   }
 
@@ -166,7 +167,7 @@ export function AnnouncementEditor({
       onSuccess: (res) =>
         onSaved(
           res.id,
-          m === 'send' ? `Duyuru ${res.recipientCount} kişiye gönderildi.` : m === 'schedule' ? 'Duyuru zamanlandı.' : 'Taslak kaydedildi.',
+          m === 'send' ? translate('Duyuru {recipientCount} kişiye gönderildi.', { recipientCount: res.recipientCount }) : m === 'schedule' ? translate('Duyuru zamanlandı.') : translate('Taslak kaydedildi.'),
         ),
       onSettled: () => setConfirmSend(false),
     });
@@ -174,13 +175,13 @@ export function AnnouncementEditor({
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{announcement ? 'Duyuruyu düzenle' : 'Yeni duyuru'}</DialogTitle>
+      <DialogTitle>{announcement ? translate('Duyuruyu düzenle') : translate('Yeni duyuru')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={options.error} />
         <Stack spacing={2.25} sx={{ mt: 1 }}>
           {!announcement && (templates.data?.length ?? 0) > 0 && (
-            <TextField select size="small" label="Şablondan başla" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <MenuItem value="">Şablon kullanma</MenuItem>
+            <TextField select size="small" label={translate('Şablondan başla')} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+              <MenuItem value="">{translate('Şablon kullanma')}</MenuItem>
               {templates.data!.map((t) => (
                 <MenuItem key={t.id} value={t.id}>
                   {t.name}
@@ -189,7 +190,7 @@ export function AnnouncementEditor({
             </TextField>
           )}
           <TextField
-            label="Başlık"
+            label={translate('Başlık')}
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -197,7 +198,7 @@ export function AnnouncementEditor({
             helperText={`${title.length} / ${opts?.limits.title ?? 120}`}
           />
           <TextField
-            label="Metin"
+            label={translate('Metin')}
             required
             multiline
             minRows={4}
@@ -209,20 +210,20 @@ export function AnnouncementEditor({
 
           <Box>
             <Typography fontWeight={600} sx={{ mb: 0.5 }}>
-              Görsel
+              {translate('Görsel')}
             </Typography>
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
               {preview ? (
-                <Box component="img" src={preview} alt="Duyuru görseli" sx={{ maxHeight: 120, maxWidth: 220, borderRadius: 1, border: '1px solid', borderColor: 'divider' }} />
+                <Box component="img" src={preview} alt={translate('Duyuru görseli')} sx={{ maxHeight: 120, maxWidth: 220, borderRadius: 1, border: '1px solid', borderColor: 'divider' }} />
               ) : (
                 (file || (announcement?.hasImage && !removeImage) || (template?.hasImage && !removeImage)) && (
                   <Typography variant="body2" color="text.secondary">
-                    Görsel ekli
+                    {translate('Görsel ekli')}
                   </Typography>
                 )
               )}
               <Button variant="outlined" size="small" startIcon={<ImageIcon />} onClick={() => fileInput.current?.click()}>
-                {file || (announcement?.hasImage && !removeImage) || (template?.hasImage && !removeImage) ? 'Görseli değiştir' : 'Görsel ekle'}
+                {file || (announcement?.hasImage && !removeImage) || (template?.hasImage && !removeImage) ? translate('Görseli değiştir') : translate('Görsel ekle')}
               </Button>
               {(file || (announcement?.hasImage && !removeImage) || (template?.hasImage && !removeImage)) && (
                 <Button
@@ -233,7 +234,7 @@ export function AnnouncementEditor({
                     setRemoveImage(true);
                   }}
                 >
-                  Görseli kaldır
+                  {translate('Görseli kaldır')}
                 </Button>
               )}
               <input
@@ -241,7 +242,7 @@ export function AnnouncementEditor({
                 type="file"
                 hidden
                 accept="image/jpeg,image/png,image/webp"
-                aria-label="Görsel dosyası"
+                aria-label={translate('Görsel dosyası')}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
@@ -256,16 +257,16 @@ export function AnnouncementEditor({
               />
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              JPG, PNG ya da WebP, en fazla 5 MB.
+              {translate('JPG, PNG ya da WebP, en fazla 5 MB.')}
             </Typography>
           </Box>
 
           <Box>
-            <Typography fontWeight={600}>Kime gidecek?</Typography>
-            <RadioGroup value={audience} onChange={(e) => setAudience(e.target.value as AnnouncementAudience)} aria-label="Hedef kitle">
+            <Typography fontWeight={600}>{translate('Kime gidecek?')}</Typography>
+            <RadioGroup value={audience} onChange={(e) => setAudience(e.target.value as AnnouncementAudience)} aria-label={translate('Hedef kitle')}>
               {(['ALL', 'MEMBERS', 'ON_SHIFT', 'CLOCKED_IN'] as AnnouncementAudience[]).map((a) => (
                 <Box key={a}>
-                  <FormControlLabel value={a} control={<Radio />} label={AUDIENCE_LABEL[a]} />
+                  <FormControlLabel value={a} control={<Radio />} label={translate(AUDIENCE_LABEL[a])} />
                   <Typography variant="body2" color="text.secondary" sx={{ ml: 4, mt: -0.75 }}>
                     {AUDIENCE_HELP[a]}
                   </Typography>
@@ -282,12 +283,12 @@ export function AnnouncementEditor({
             getOptionLabel={(b) => `${b.businessName} › ${b.name}`}
             isOptionEqualToValue={(a, b) => a.id === b.id}
             disableCloseOnSelect
-            noOptionsText="Şube yok"
+            noOptionsText={translate('Şube yok')}
             renderInput={(params) => (
               <TextField
                 {...params}
-                label="Şubeler"
-                helperText={branchIds.length ? undefined : opts?.accountScope ? 'Boş bırakırsanız bütün şubeler.' : 'Boş bırakırsanız sorumlu olduğunuz bütün şubeler.'}
+                label={translate('Şubeler')}
+                helperText={branchIds.length ? undefined : opts?.accountScope ? translate('Boş bırakırsanız bütün şubeler.') : translate('Boş bırakırsanız sorumlu olduğunuz bütün şubeler.')}
               />
             )}
           />
@@ -301,59 +302,59 @@ export function AnnouncementEditor({
               getOptionLabel={(p) => `${p.name} (${p.roleName})`}
               isOptionEqualToValue={(a, b) => a.id === b.id}
               disableCloseOnSelect
-              noOptionsText="Kişi yok"
-              renderInput={(params) => <TextField {...params} label="Kişiler" />}
+              noOptionsText={translate('Kişi yok')}
+              renderInput={(params) => <TextField {...params} label={translate('Kişiler')} />}
             />
           )}
           <Alert severity={count && count.count === 0 ? 'warning' : 'info'} icon={false}>
             {countError
-              ? 'Kişi sayısı hesaplanamadı.'
+              ? translate('Kişi sayısı hesaplanamadı.')
               : count === null
-                ? 'Kişi sayısı hesaplanıyor…'
+                ? translate('Kişi sayısı hesaplanıyor…')
                 : count.count === 0
                   ? audience === 'ON_SHIFT'
-                    ? 'Bugün bu şubelerde vardiyası olan kimse yok. Zamanlarsanız gönderim günü yeniden bakılır.'
+                    ? translate('Bugün bu şubelerde vardiyası olan kimse yok. Zamanlarsanız gönderim günü yeniden bakılır.')
                     : audience === 'CLOCKED_IN'
-                      ? 'Şu an bu şubelerde mesaide kimse yok. Zamanlarsanız gönderim anında yeniden bakılır.'
-                      : 'Bu seçimle duyuru kimseye gitmez.'
-                  : `Şu an ${count.count} kişiye gider${count.names.length ? `: ${count.names.join(', ')}${count.count > count.names.length ? ' ve diğerleri' : ''}` : ''}.`}
+                      ? translate('Şu an bu şubelerde mesaide kimse yok. Zamanlarsanız gönderim anında yeniden bakılır.')
+                      : translate('Bu seçimle duyuru kimseye gitmez.')
+                  : !count.names.length ? translate('Şu an {n} kişiye gider.', { n: count.count }) : count.count > count.names.length ? translate('Şu an {n} kişiye gider: {kisiler} ve diğerleri.', { n: count.count, kisiler: count.names.join(', ') }) : translate('Şu an {n} kişiye gider: {kisiler}.', { n: count.count, kisiler: count.names.join(', ') })}
           </Alert>
 
           <Box>
             <Typography fontWeight={600} sx={{ mb: 0.5 }}>
-              Zamanla (isteğe bağlı)
+              {translate('Zamanla (isteğe bağlı)')}
             </Typography>
             <TextField
               size="small"
               type="datetime-local"
-              label="Gönderim zamanı"
+              label={translate('Gönderim zamanı')}
               value={scheduleAt}
               onChange={(e) => setScheduleAt(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
-              helperText="Seçerseniz duyuru o an gönderilir; o zamana kadar düzenleyebilir ya da zamanlamayı kaldırabilirsiniz."
+              helperText={translate('Seçerseniz duyuru o an gönderilir; o zamana kadar düzenleyebilir ya da zamanlamayı kaldırabilirsiniz.')}
             />
           </Box>
           {formError && <Alert severity="warning">{formError}</Alert>}
           {confirmSend && (
             <Alert severity="info">
-              Duyuru şimdi {count?.count ?? 0} kişiye gönderilecek ve telefonlarına bildirim gidecek. Gönderilen duyuru değiştirilemez. Onaylamak için yeniden "Şimdi gönder"e basın.
+              {translate('Duyuru şimdi {n} kişiye gönderilecek ve telefonlarına bildirim gidecek. Gönderilen duyuru değiştirilemez. Onaylamak için yeniden "Şimdi gönder"e basın.', { n: count?.count ?? 0 })}
             </Alert>
           )}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button onClick={() => run('draft')} disabled={save.isPending}>
-          {mode === 'draft' && save.isPending ? 'Kaydediliyor…' : 'Taslak olarak kaydet'}
+          {mode === 'draft' && save.isPending ? translate('Kaydediliyor…') : translate('Taslak olarak kaydet')}
         </Button>
         {scheduleAt ? (
           <Button variant="contained" onClick={() => run('schedule')} disabled={save.isPending}>
-            Zamanla
+            {translate('Zamanla')}
           </Button>
         ) : (
           <Button variant="contained" onClick={() => run('send')} disabled={save.isPending}>
-            Şimdi gönder
+            {translate('Şimdi gönder')}
           </Button>
         )}
       </DialogActions>

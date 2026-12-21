@@ -25,6 +25,7 @@ import { dayKey, fmtDate } from '../../lib/format';
 import { useAccountMutation, useMyAvailability } from '../../lib/queries';
 import { dayLabel, dayState, daysAway, weekText } from './myAvailabilityInsights';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 /** Haftalık düzenleyicide bir saat aralığı. Bitiş "00:00" gece yarısı demektir. */
 type Row = { key: number; start: string; end: string; kind: AvailabilityKind; note: string };
@@ -47,7 +48,7 @@ const wholeDayOff = (rows: Row[]) => rows.length === 1 && rows[0].kind === 'UNAV
 
 /** Bir günün aralıkları; "Tüm gün uygun değilim" seçiliyse saat kutuları gizlenir. */
 function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; onChange(rows: Row[]): void }) {
-  const name = WEEKDAY_LONG[weekday];
+  const name = t(WEEKDAY_LONG[weekday]);
   const off = wholeDayOff(rows);
   const label = dayLabel(dayState(rows));
   const patch = (key: number, p: Partial<Row>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...p } : r)));
@@ -71,7 +72,7 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
                 onChange={(e) => onChange(e.target.checked ? [row({ start: '00:00', end: '00:00', kind: 'UNAVAILABLE', note: rows[0]?.note ?? '' })] : [])}
               />
             }
-            label="Tüm gün uygun değilim"
+            label={t('Tüm gün uygun değilim')}
             slotProps={{ typography: { variant: 'body2' } }}
             sx={{ mr: 0 }}
           />
@@ -80,8 +81,8 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
           <TextField
             size="small"
             fullWidth
-            label="Not (isteğe bağlı)"
-            placeholder="Ör. okul"
+            label={t('Not (isteğe bağlı)')}
+            placeholder={t('Ör. okul')}
             value={rows[0].note}
             onChange={(e) => patch(rows[0].key, { note: e.target.value })}
             slotProps={{ htmlInput: { maxLength: 120 } }}
@@ -89,7 +90,7 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
           />
         ) : rows.length === 0 ? (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Bilgi girilmedi.
+            {t('Bilgi girilmedi.')}
           </Typography>
         ) : (
           <Stack spacing={1.5} sx={{ mt: 1 }}>
@@ -101,17 +102,17 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
                     exclusive
                     value={r.kind}
                     onChange={(_, v: AvailabilityKind | null) => v && patch(r.key, { kind: v })}
-                    aria-label={`${name} ${i + 1}. aralık durumu`}
+                    aria-label={t('{name} {deger}. aralık durumu', { name, deger: i + 1 })}
                     sx={{ flex: 1 }}
                   >
                     <ToggleButton value="AVAILABLE" color="success">
-                      {KIND_LABEL.AVAILABLE}
+                      {t(KIND_LABEL.AVAILABLE)}
                     </ToggleButton>
                     <ToggleButton value="UNAVAILABLE" color="error">
-                      {KIND_LABEL.UNAVAILABLE}
+                      {t(KIND_LABEL.UNAVAILABLE)}
                     </ToggleButton>
                   </ToggleButtonGroup>
-                  <IconButton aria-label={`${name} ${i + 1}. aralığı sil`} onClick={() => onChange(rows.filter((x) => x.key !== r.key))}>
+                  <IconButton aria-label={t('{name} {deger}. aralığı sil', { name, deger: i + 1 })} onClick={() => onChange(rows.filter((x) => x.key !== r.key))}>
                     <DeleteIcon fontSize="small" />
                   </IconButton>
                 </Stack>
@@ -120,7 +121,7 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
                     size="small"
                     fullWidth
                     type="time"
-                    label="Başlangıç"
+                    label={t('Başlangıç')}
                     value={r.start}
                     onChange={(e) => patch(r.key, { start: e.target.value })}
                     slotProps={{ inputLabel: { shrink: true } }}
@@ -129,17 +130,17 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
                     size="small"
                     fullWidth
                     type="time"
-                    label="Bitiş"
+                    label={t('Bitiş')}
                     value={r.end}
                     onChange={(e) => patch(r.key, { end: e.target.value })}
-                    helperText={r.end === '00:00' ? 'Gece yarısına kadar' : undefined}
+                    helperText={r.end === '00:00' ? t('Gece yarısına kadar') : undefined}
                     slotProps={{ inputLabel: { shrink: true } }}
                   />
                 </Stack>
                 <TextField
                   size="small"
                   fullWidth
-                  label="Not (isteğe bağlı)"
+                  label={t('Not (isteğe bağlı)')}
                   value={r.note}
                   onChange={(e) => patch(r.key, { note: e.target.value })}
                   slotProps={{ htmlInput: { maxLength: 120 } }}
@@ -150,8 +151,8 @@ function DayEditor({ weekday, rows, onChange }: { weekday: number; rows: Row[]; 
           </Stack>
         )}
         {!off && (
-          <Button size="small" startIcon={<AddIcon />} onClick={() => onChange([...rows, row()])} sx={{ mt: 1, px: 0 }} aria-label={`${name} için aralık ekle`}>
-            Aralık ekle
+          <Button size="small" startIcon={<AddIcon />} onClick={() => onChange([...rows, row()])} sx={{ mt: 1, px: 0 }} aria-label={t('{name} için aralık ekle', { name })}>
+            {t('Aralık ekle')}
           </Button>
         )}
       </CardContent>
@@ -174,14 +175,14 @@ function DateSlotForm() {
   function submit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
-    if (!date) return setFormError('Tarih seçin.');
-    if (date < today) return setFormError('Geçmiş bir tarih için müsaitlik girilemez.');
+    if (!date) return setFormError(t('Tarih seçin.'));
+    if (date < today) return setFormError(t('Geçmiş bir tarih için müsaitlik girilemez.'));
     const range = whole ? { start: '00:00', end: '24:00' } : { start, end: endForApi(end) };
     if (!whole) {
       const a = clockMinutes(range.start);
       const b = clockMinutes(range.end, true);
-      if (a === null || b === null) return setFormError('Saatleri SS:DD biçiminde yazın.');
-      if (b <= a) return setFormError('Bitiş saati başlangıçtan sonra olmalı.');
+      if (a === null || b === null) return setFormError(t('Saatleri SS:DD biçiminde yazın.'));
+      if (b <= a) return setFormError(t('Bitiş saati başlangıçtan sonra olmalı.'));
     }
     add.mutate(
       { date, ...range, kind, ...(note.trim() ? { note: note.trim() } : {}) },
@@ -195,9 +196,9 @@ function DateSlotForm() {
   }
 
   return (
-    <Card component="form" onSubmit={submit} noValidate aria-label="Tek seferlik kayıt ekle">
+    <Card component="form" onSubmit={submit} noValidate aria-label={t('Tek seferlik kayıt ekle')}>
       <CardContent>
-        <Typography fontWeight={700}>Tek seferlik kayıt ekle</Typography>
+        <Typography fontWeight={700}>{t('Tek seferlik kayıt ekle')}</Typography>
         {formError && (
           <Alert severity="error" sx={{ mt: 1 }}>
             {formError}
@@ -210,46 +211,46 @@ function DateSlotForm() {
           <TextField
             size="small"
             type="date"
-            label="Tarih"
+            label={t('Tarih')}
             value={date}
             onChange={(e) => setDate(e.target.value)}
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: today } }}
           />
-          <ToggleButtonGroup size="small" exclusive value={kind} onChange={(_, v: AvailabilityKind | null) => v && setKind(v)} aria-label="Tek seferlik kaydın durumu">
+          <ToggleButtonGroup size="small" exclusive value={kind} onChange={(_, v: AvailabilityKind | null) => v && setKind(v)} aria-label={t('Tek seferlik kaydın durumu')}>
             <ToggleButton value="AVAILABLE" color="success">
-              {KIND_LABEL.AVAILABLE}
+              {t(KIND_LABEL.AVAILABLE)}
             </ToggleButton>
             <ToggleButton value="UNAVAILABLE" color="error">
-              {KIND_LABEL.UNAVAILABLE}
+              {t(KIND_LABEL.UNAVAILABLE)}
             </ToggleButton>
           </ToggleButtonGroup>
-          <FormControlLabel control={<Checkbox size="small" checked={whole} onChange={(e) => setWhole(e.target.checked)} />} label="Tüm gün" />
+          <FormControlLabel control={<Checkbox size="small" checked={whole} onChange={(e) => setWhole(e.target.checked)} />} label={t('Tüm gün')} />
           {!whole && (
             <Stack direction="row" spacing={1}>
-              <TextField size="small" fullWidth type="time" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" fullWidth type="time" label={t('Başlangıç')} value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField
                 size="small"
                 fullWidth
                 type="time"
-                label="Bitiş"
+                label={t('Bitiş')}
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
-                helperText={end === '00:00' ? 'Gece yarısına kadar' : undefined}
+                helperText={end === '00:00' ? t('Gece yarısına kadar') : undefined}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
           )}
           <TextField
             size="small"
-            label="Not (isteğe bağlı)"
-            placeholder="Ör. sınav günü"
+            label={t('Not (isteğe bağlı)')}
+            placeholder={t('Ör. sınav günü')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 120 } }}
           />
           <Stack direction="row" justifyContent="flex-end">
             <Button type="submit" variant="contained" disabled={add.isPending}>
-              Ekle
+              {t('Ekle')}
             </Button>
           </Stack>
         </Stack>
@@ -305,9 +306,9 @@ export function MyAvailabilityPage() {
   const dates = [...(mine.data?.dates ?? [])].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.start.localeCompare(b.start));
 
   return (
-    <StaffShell title="Müsaitliğim">
+    <StaffShell title={t('Müsaitliğim')}>
       <Typography color="text.secondary" sx={{ mb: 2 }}>
-        Hangi gün ve saatlerde çalışabileceğinizi bildirin. Yöneticiniz vardiya yazarken bunu görür; uygun olmadığınız saate vardiya yazmadan önce uyarılır. Bilmediğiniz günleri boş bırakabilirsiniz.
+        {t('Hangi gün ve saatlerde çalışabileceğinizi bildirin. Yöneticiniz vardiya yazarken bunu görür; uygun olmadığınız saate vardiya yazmadan önce uyarılır. Bilmediğiniz günleri boş bırakabilirsiniz.')}
       </Typography>
       <ErrorAlert error={mine.error} />
       {mine.isPending || (!week && !mine.error) ? (
@@ -315,9 +316,9 @@ export function MyAvailabilityPage() {
       ) : week ? (
         <>
           <Typography variant="subtitle1" component="h2" fontWeight={700}>
-            Haftalık
+            {t('Haftalık')}
           </Typography>
-          <Typography aria-label="Haftalık özet" variant="body2" sx={{ mb: 1 }}>
+          <Typography aria-label={t('Haftalık özet')} variant="body2" sx={{ mb: 1 }}>
             {weekText(week)}
           </Typography>
           <Stack spacing={1.5}>
@@ -334,32 +335,32 @@ export function MyAvailabilityPage() {
             <ErrorAlert error={save.error} />
             {saved && (
               <Alert severity="success" sx={{ mb: 2 }}>
-                Haftalık müsaitliğiniz kaydedildi.
+                {t('Haftalık müsaitliğiniz kaydedildi.')}
               </Alert>
             )}
             {dirty && (
               <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>
-                Kaydedilmemiş değişiklikleriniz var.
+                {t('Kaydedilmemiş değişiklikleriniz var.')}
               </Typography>
             )}
             <Button fullWidth variant="contained" size="large" onClick={submit} disabled={save.isPending}>
-              Kaydet
+              {t('Kaydet')}
             </Button>
           </Box>
 
           <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mt: 4 }}>
-            Tek seferlik
+            {t('Tek seferlik')}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Belirli bir gün için (ör. sınav, doktor randevusu). Tek seferlik kayıt, o günün haftalık kaydının yerine geçer.
+            {t('Belirli bir gün için (ör. sınav, doktor randevusu). Tek seferlik kayıt, o günün haftalık kaydının yerine geçer.')}
           </Typography>
           <ErrorAlert error={remove.error} />
           {dates.length === 0 ? (
-            <EmptyState title="Tek seferlik kayıt yok" />
+            <EmptyState title={t('Tek seferlik kayıt yok')} />
           ) : (
             <Stack spacing={1} sx={{ mb: 2 }}>
               {dates.map((s) => (
-                <Card key={s.id} component="section" aria-label={`${fmtDate(s.date!)} kaydı`}>
+                <Card key={s.id} component="section" aria-label={t('{tarih} kaydı', { tarih: fmtDate(s.date!) })}>
                   <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
                     <Stack direction="row" spacing={1} alignItems="center">
                       <Box sx={{ flex: 1 }}>
@@ -375,8 +376,8 @@ export function MyAvailabilityPage() {
                           </Typography>
                         )}
                       </Box>
-                      <Chip size="small" color={s.kind === 'AVAILABLE' ? 'success' : 'error'} variant="outlined" label={KIND_LABEL[s.kind]} />
-                      <IconButton aria-label={`${fmtDate(s.date!)} ${rangeText(s)} kaydını sil`} onClick={() => remove.mutate(s.id)} disabled={remove.isPending}>
+                      <Chip size="small" color={s.kind === 'AVAILABLE' ? 'success' : 'error'} variant="outlined" label={t(KIND_LABEL[s.kind])} />
+                      <IconButton aria-label={t('{tarih} {rangeText} kaydını sil', { tarih: fmtDate(s.date!), rangeText: rangeText(s) })} onClick={() => remove.mutate(s.id)} disabled={remove.isPending}>
                         <DeleteIcon fontSize="small" />
                       </IconButton>
                     </Stack>

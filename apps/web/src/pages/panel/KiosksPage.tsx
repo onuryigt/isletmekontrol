@@ -30,12 +30,14 @@ import { useAccess } from '../../lib/session';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { branchesWithoutKiosk, entryMethods, kioskHealth, silentText } from './kioskInsights';
 import { Row, SimpleTable } from './SalesInsights';
+import { t, tx } from '../../i18n';
+import { rich, slot } from './richText';
 
 const STATUS: Record<KioskStatus, { label: string; color: 'success' | 'warning' | 'default' | 'error' }> = {
-  PAIRED: { label: 'Eşleşti', color: 'success' },
-  PAIRING: { label: 'Kod bekliyor', color: 'warning' },
-  NOT_PAIRED: { label: 'Eşleşmedi', color: 'default' },
-  REVOKED: { label: 'Kaldırıldı', color: 'error' },
+  PAIRED: { label: tx('Eşleşti'), color: 'success' },
+  PAIRING: { label: tx('Kod bekliyor'), color: 'warning' },
+  NOT_PAIRED: { label: tx('Eşleşmedi'), color: 'default' },
+  REVOKED: { label: tx('Kaldırıldı'), color: 'error' },
 };
 
 /** Kiosk adresi: tablet/ekranda bu sayfa açılır, kod bir kez girilir. */
@@ -79,52 +81,52 @@ export function KiosksPage() {
   return (
     <>
       <Button component={RouterLink} to="/panel/giris-cikis" startIcon={<ArrowBackIcon />} sx={{ mb: 1 }}>
-        Giriş-çıkış
+        {t('Giriş-çıkış')}
       </Button>
       <PageHeader
-        title="Kiosk ve QR"
-        subtitle="Şubedeki tablet ya da ekran her 20 saniyede değişen bir QR gösterir. Personel telefonundan okutup giriş-çıkış yapar; QR'ın fotoğrafı başka yerde işe yaramaz."
+        title={t('Kiosk ve QR')}
+        subtitle={t('Şubedeki tablet ya da ekran her 20 saniyede değişen bir QR gösterir. Personel telefonundan okutup giriş-çıkış yapar; QR\'ın fotoğrafı başka yerde işe yaramaz.')}
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)} disabled={(branches.data?.length ?? 0) === 0}>
-            Kiosk ekle
+            {t('Kiosk ekle')}
           </Button>
         }
       />
       <Alert severity="info" sx={{ mb: 2 }}>
-        Kurulum: kioskta kullanılacak cihazda <strong>{kioskAddress()}</strong> adresini açın ve burada verilen kodu girin. Kod 15 dakika geçerlidir ve bir kez kullanılır.
+        {rich(t('Kurulum: kioskta kullanılacak cihazda {adres} adresini açın ve burada verilen kodu girin. Kod 15 dakika geçerlidir ve bir kez kullanılır.', { adres: slot('adres') }), { adres: <strong>{kioskAddress()}</strong> })}
       </Alert>
       {(branches.data?.length ?? 0) > 1 && (
         <Box sx={{ mb: 2 }}>
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={t('Bütün şubeler')} />
         </Box>
       )}
       <ErrorAlert error={kiosks.error ?? newCode.error} />
       {kiosks.isSuccess && (list.length > 0 || scopedBranches.length > 0) && (
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Kiosk" value={list.length} note={list.length ? `${online} tanesi şu an çalışıyor` : 'henüz cihaz yok'} />
+            <StatTile label={t('Kiosk')} value={list.length} note={list.length ? t('{online} tanesi şu an çalışıyor', { online }) : t('henüz cihaz yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Çevrimdışı"
+              label={t('Çevrimdışı')}
               value={offline}
               trend={offline ? 'bad' : 'neutral'}
-              note={offline ? 'eşleşmiş ama 15 dakikadır sinyal yok' : 'eşleşmiş cihazların hepsi çalışıyor'}
+              note={offline ? t('eşleşmiş ama 15 dakikadır sinyal yok') : t('eşleşmiş cihazların hepsi çalışıyor')}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="QR ile giriş"
+              label={t('QR ile giriş')}
               value={entries ? (total ? `%${Math.round((qr / total) * 100)}` : '—') : '—'}
-              note={entries ? (total ? `son 7 günde ${total} girişin ${qr} tanesi` : 'son 7 günde giriş yok') : 'giriş kayıtları okunamadı'}
+              note={entries ? (total ? t('son 7 günde {total} girişin {qr} tanesi', { total, qr }) : t('son 7 günde giriş yok')) : t('giriş kayıtları okunamadı')}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Kioskı olmayan şube"
+              label={t('Kioskı olmayan şube')}
               value={uncovered.length}
               trend={uncovered.length ? 'bad' : 'neutral'}
-              note={uncovered.length ? uncovered.slice(0, 3).map((b) => b.name).join(', ') + (uncovered.length > 3 ? ` ve ${uncovered.length - 3} şube daha` : '') : 'her şubede eşleşmiş cihaz var'}
+              note={uncovered.length ? uncovered.slice(0, 3).map((b) => b.name).join(', ') + (uncovered.length > 3 ? ' ' + t('ve {n} şube daha', { n: uncovered.length - 3 }) : '') : t('her şubede eşleşmiş cihaz var')}
             />
           </Grid>
         </Grid>
@@ -132,11 +134,11 @@ export function KiosksPage() {
       {kiosks.isPending ? (
         <Loading />
       ) : list.length === 0 ? (
-        <EmptyState title="Henüz kiosk yok" text="Bir şube için kiosk ekleyin; tablet ya da ekranı verilen kodla eşleştirin." />
+        <EmptyState title={t('Henüz kiosk yok')} text={t('Bir şube için kiosk ekleyin; tablet ya da ekranı verilen kodla eşleştirin.')} />
       ) : (
         <Stack spacing={1.5}>
           {list.map((k, i) => (
-            <Card key={k.id} component="section" aria-label={`Kiosk ${k.name}`}>
+            <Card key={k.id} component="section" aria-label={t('Kiosk {name}', { name: k.name })}>
               <CardContent>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
                   <Box>
@@ -144,34 +146,34 @@ export function KiosksPage() {
                       <Typography variant="subtitle1" fontWeight={700}>
                         {k.name}
                       </Typography>
-                      <Chip size="small" color={STATUS[k.status].color} label={STATUS[k.status].label} />
-                      {health[i].state === 'online' && <StatusBadge status="ontrack" label="Çalışıyor" />}
+                      <Chip size="small" color={STATUS[k.status].color} label={t(STATUS[k.status].label)} />
+                      {health[i].state === 'online' && <StatusBadge status="ontrack" label={t('Çalışıyor')} />}
                       {health[i].state === 'offline' && (
-                        <StatusBadge status="critical" label={health[i].minutesSilent === null ? 'Hiç sinyal gelmedi' : `Son sinyal ${silentText(health[i].minutesSilent!)} önce`} />
+                        <StatusBadge status="critical" label={health[i].minutesSilent === null ? t('Hiç sinyal gelmedi') : t('Son sinyal {sure} önce', { sure: silentText(health[i].minutesSilent!) })} />
                       )}
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
                       {k.businessName} · {k.branchName}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {k.status === 'PAIRED' && (k.lastSeenAt ? `Son görülme: ${fmtDateTime(k.lastSeenAt)}` : `Eşleşme: ${fmtDateTime(k.pairedAt!)}`)}
-                      {k.status === 'PAIRING' && k.pairingExpiresAt && `Kod ${timeOf(k.pairingExpiresAt)} saatine kadar geçerli.`}
-                      {k.status === 'NOT_PAIRED' && 'Cihazı eşleştirmek için yeni kod alın.'}
+                      {k.status === 'PAIRED' && (k.lastSeenAt ? t('Son görülme: {zaman}', { zaman: fmtDateTime(k.lastSeenAt) }) : t('Eşleşme: {zaman}', { zaman: fmtDateTime(k.pairedAt!) }))}
+                      {k.status === 'PAIRING' && k.pairingExpiresAt && t('Kod {saat} saatine kadar geçerli.', { saat: timeOf(k.pairingExpiresAt) })}
+                      {k.status === 'NOT_PAIRED' && t('Cihazı eşleştirmek için yeni kod alın.')}
                     </Typography>
                   </Box>
                   <Stack direction="row" spacing={1} flexWrap="wrap">
                     <Button size="small" onClick={() => setRenaming(k)}>
-                      Adını değiştir
+                      {t('Adını değiştir')}
                     </Button>
                     <Button
                       size="small"
                       disabled={newCode.isPending}
                       onClick={() => newCode.mutate(k.id, { onSuccess: (p) => setPairing({ p, wasPaired: k.status === 'PAIRED' }) })}
                     >
-                      {k.status === 'PAIRED' ? 'Cihazı değiştir' : 'Yeni kod'}
+                      {k.status === 'PAIRED' ? t('Cihazı değiştir') : t('Yeni kod')}
                     </Button>
                     <Button size="small" color="error" onClick={() => setRevoking(k)}>
-                      Kaldır
+                      {t('Kaldır')}
                     </Button>
                   </Stack>
                 </Stack>
@@ -182,8 +184,8 @@ export function KiosksPage() {
       )}
       {entries && entries.length > 0 && (
         <Box sx={{ mt: 3 }}>
-          <SectionCard title="Girişler nasıl yapılıyor" subtitle="Son 7 gün, şube şube">
-            <SimpleTable head={['Şube', 'QR', 'Uygulama', 'Yönetici girdi', 'QR payı']} label="Giriş yolları">
+          <SectionCard title={t('Girişler nasıl yapılıyor')} subtitle={t('Son 7 gün, şube şube')}>
+            <SimpleTable head={[t('Şube'), 'QR', t('Uygulama'), t('Yönetici girdi'), t('QR payı')]} label={t('Giriş yolları')}>
               {entries.map((r) => (
                 <Row key={r.branchId} cells={[r.branchName, r.qr, r.app, r.manager, `%${r.qrPct}`]} />
               ))}
@@ -207,9 +209,9 @@ export function KiosksPage() {
       {pairing && <PairingDialog pairing={pairing.p} wasPaired={pairing.wasPaired} onClose={() => setPairing(null)} />}
       <ConfirmDialog
         open={!!revoking}
-        title="Kioskı kaldır"
-        text={revoking ? `${revoking.name} kaldırılsın mı? Cihaz QR göstermeyi hemen bırakır; gösterdiği son QR da geçersiz olur.` : ''}
-        confirmLabel="Kaldır"
+        title={t('Kioskı kaldır')}
+        text={revoking ? t('{name} kaldırılsın mı? Cihaz QR göstermeyi hemen bırakır; gösterdiği son QR da geçersiz olur.', { name: revoking.name }) : ''}
+        confirmLabel={t('Kaldır')}
         danger
         busy={revoke.isPending}
         error={revoke.error}
@@ -228,7 +230,7 @@ function CreateDialog(props: {
   onCreated(p: KioskPairing): void;
 }) {
   const [branchId, setBranchId] = useState(props.defaultBranchId);
-  const [name, setName] = useState('Giriş tableti');
+  const [name, setName] = useState(t('Giriş tableti'));
   const create = useAccountMutation((api, body: object) => api.post<KioskPairing>('/kiosks', body), ['kiosks']);
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -238,18 +240,18 @@ function CreateDialog(props: {
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Kiosk ekle</DialogTitle>
+        <DialogTitle>{t('Kiosk ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={create.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={setBranchId} fullWidth required />
-            <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} required inputProps={{ maxLength: 60 }} helperText="Örn. Kapı yanı tablet" />
+            <TextField label={t('Ad')} value={name} onChange={(e) => setName(e.target.value)} required inputProps={{ maxLength: 60 }} helperText={t('Örn. Kapı yanı tablet')} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>Vazgeç</Button>
+          <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending || !branchId || !name.trim()}>
-            Ekle ve kod al
+            {t('Ekle ve kod al')}
           </Button>
         </DialogActions>
       </form>
@@ -269,15 +271,15 @@ function RenameDialog({ kiosk, onClose }: { kiosk: KioskDevice; onClose(): void 
         }}
         noValidate
       >
-        <DialogTitle>Kiosk adı</DialogTitle>
+        <DialogTitle>{t('Kiosk adı')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
-          <TextField autoFocus fullWidth label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 60 }} sx={{ mt: 1 }} />
+          <TextField autoFocus fullWidth label={t('Ad')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 60 }} sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -288,29 +290,29 @@ function RenameDialog({ kiosk, onClose }: { kiosk: KioskDevice; onClose(): void 
 function PairingDialog({ pairing, wasPaired, onClose }: { pairing: KioskPairing; wasPaired: boolean; onClose(): void }) {
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Eşleştirme kodu</DialogTitle>
+      <DialogTitle>{t('Eşleştirme kodu')}</DialogTitle>
       <DialogContent>
         <Typography>
-          {pairing.kiosk.name} ({pairing.kiosk.branchName}) için kioskta <strong>{kioskAddress()}</strong> adresini açıp bu kodu girin:
+          {rich(t('{kiosk} ({sube}) için kioskta {adres} adresini açıp bu kodu girin:', { kiosk: pairing.kiosk.name, sube: pairing.kiosk.branchName, adres: slot('adres') }), { adres: <strong>{kioskAddress()}</strong> })}
         </Typography>
         <Typography
-          aria-label="Eşleştirme kodu"
+          aria-label={t('Eşleştirme kodu')}
           sx={{ fontFamily: 'monospace', fontSize: 36, fontWeight: 700, letterSpacing: 4, textAlign: 'center', my: 3 }}
         >
           {pairing.pairingCode}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Kod {timeOf(pairing.pairingExpiresAt)} saatine kadar geçerli ve bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse yeni kod alırsınız.
+          {t('Kod {saat} saatine kadar geçerli ve bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse yeni kod alırsınız.', { saat: timeOf(pairing.pairingExpiresAt) })}
         </Typography>
         {wasPaired && (
           <Alert severity="warning" sx={{ mt: 2 }}>
-            Bu kioska bağlı eski cihazın eşleşmesi kaldırıldı; yeni cihaz kodu girene kadar QR gösterilmez.
+            {t('Bu kioska bağlı eski cihazın eşleşmesi kaldırıldı; yeni cihaz kodu girene kadar QR gösterilmez.')}
           </Alert>
         )}
       </DialogContent>
       <DialogActions>
         <Button variant="contained" onClick={onClose}>
-          Tamam
+          {t('Tamam')}
         </Button>
       </DialogActions>
     </Dialog>

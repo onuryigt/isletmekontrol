@@ -46,10 +46,11 @@ import {
   useBonusShareMutation,
   useBonusShares,
 } from '../../lib/bonusShare';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, fmtNumber } from '../../lib/format';
 import { useBonusPlanList, useBranches, useBusinesses, useRoles } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { useUrlParam } from './stock/common';
+import { t as translate } from '../../i18n';
 
 const METHODS: ShareMethod[] = ['HOURS', 'HOURS_ROLE', 'EQUAL', 'ROLE', 'MANUAL'];
 const todayKey = () => new Date().toISOString().slice(0, 10);
@@ -67,48 +68,48 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
   return (
     <>
       <PageHeader
-        title="Prim paylaşımı"
-        subtitle="Bahşiş, takım primi ya da kampanya ödülünü ekibe çalışılan saate, role ya da elle yüzdeye göre paylaştırın; payları personel ödemelerine aktarın."
+        title={translate('Prim paylaşımı')}
+        subtitle={translate('Bahşiş, takım primi ya da kampanya ödülünü ekibe çalışılan saate, role ya da elle yüzdeye göre paylaştırın; payları personel ödemelerine aktarın.')}
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-            Yeni paylaşım
+            {translate('Yeni paylaşım')}
           </Button>
         }
       />
       {q.isPending ? (
-        <Loading label="Paylaşımlar yükleniyor" />
+        <Loading label={translate('Paylaşımlar yükleniyor')} />
       ) : q.isError ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !rows.length ? (
-        <EmptyState title="Henüz paylaşım yok" text="Yeni paylaşım ile dönemi, havuz tutarını ve dağıtım kuralını seçin; sistem şubede çalışanları ve sürelerini kendisi bulur." />
+        <EmptyState title={translate('Henüz paylaşım yok')} text={translate('Yeni paylaşım ile dönemi, havuz tutarını ve dağıtım kuralını seçin; sistem şubede çalışanları ve sürelerini kendisi bulur.')} />
       ) : (
         <ResponsiveTable
-          label="Paylaşımlar"
+          label={translate('Paylaşımlar')}
           rows={rows}
           rowKey={(r) => r.id}
           card={(r) => ({
             title: r.name,
             subtitle: `${fmtDate(r.periodStart)} – ${fmtDate(r.periodEnd)}${r.branchName ? ` · ${r.branchName}` : ''}`,
             amount: tl(r.poolAmount),
-            badge: <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? 'Aktarıldı' : 'Taslak'} />,
+            badge: <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı') : translate('Taslak')} />,
             fields: [
-              { label: 'Kural', value: r.methodLabel },
-              { label: 'Pay alan', value: r.people },
+              { label: translate('Kural'), value: r.methodLabel },
+              { label: translate('Pay alan'), value: r.people },
             ],
             onOpen: () => onOpen(r.id),
           })}
         >
           <TableContainer>
-            <Table size="small" aria-label="Paylaşımlar">
+            <Table size="small" aria-label={translate('Paylaşımlar')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ad</TableCell>
-                  <TableCell>Dönem</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell>Kural</TableCell>
-                  <TableCell align="right">Havuz</TableCell>
-                  <TableCell align="right">Pay alan</TableCell>
-                  <TableCell>Durum</TableCell>
+                  <TableCell>{translate('Ad')}</TableCell>
+                  <TableCell>{translate('Dönem')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  <TableCell>{translate('Kural')}</TableCell>
+                  <TableCell align="right">{translate('Havuz')}</TableCell>
+                  <TableCell align="right">{translate('Pay alan')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -122,12 +123,12 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
                     <TableCell>
                       {fmtDate(r.periodStart)} – {fmtDate(r.periodEnd)}
                     </TableCell>
-                    <TableCell>{r.branchName ?? 'Bütün şubeler'}</TableCell>
+                    <TableCell>{r.branchName ?? translate('Bütün şubeler')}</TableCell>
                     <TableCell>{r.methodLabel}</TableCell>
                     <TableCell align="right">{tl(r.poolAmount)}</TableCell>
                     <TableCell align="right">{r.people}</TableCell>
                     <TableCell>
-                      <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? 'Aktarıldı' : 'Taslak'} />
+                      <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı') : translate('Taslak')} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -206,11 +207,11 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
   const poolOk = (kurusFromInput(pool) ?? 0) > 0;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
-      <DialogTitle>Yeni prim paylaşımı</DialogTitle>
+      <DialogTitle>{translate('Yeni prim paylaşımı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {(businesses.data?.length ?? 0) > 1 && (
-            <TextField select label="İşletme" value={biz} onChange={(e) => setBusinessId(e.target.value)}>
+            <TextField select label={translate('İşletme')} value={biz} onChange={(e) => setBusinessId(e.target.value)}>
               {businesses.data!.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -218,8 +219,8 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
               ))}
             </TextField>
           )}
-          <TextField select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {(branches.data ?? [])
               .filter((b) => b.businessId === biz)
               .map((b) => (
@@ -229,8 +230,8 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
               ))}
           </TextField>
           {targetPlans.length > 0 && (
-            <TextField select label="Havuzu prim planından al (isteğe bağlı)" value={planId} onChange={(e) => pickPlan(e.target.value)} helperText="Planın dönem sonucundaki toplam prim havuz olur; dönem de plandan gelir.">
-              <MenuItem value="">Elle gireceğim</MenuItem>
+            <TextField select label={translate('Havuzu prim planından al (isteğe bağlı)')} value={planId} onChange={(e) => pickPlan(e.target.value)} helperText={translate('Planın dönem sonucundaki toplam prim havuz olur; dönem de plandan gelir.')}>
+              <MenuItem value="">{translate('Elle gireceğim')}</MenuItem>
               {targetPlans.map((p) => (
                 <MenuItem key={p.id} value={p.id}>
                   {p.name}
@@ -239,37 +240,37 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
             </TextField>
           )}
           <ErrorAlert error={planError} />
-          {planPool && !planPool.ended && <Alert severity="info">Planın dönemi henüz bitmedi; tutar şu ana kadarki sonuçtur.</Alert>}
-          <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} required placeholder="Aralık bahşiş havuzu" inputProps={{ maxLength: 120, minLength: 2 }} />
+          {planPool && !planPool.ended && <Alert severity="info">{translate('Planın dönemi henüz bitmedi; tutar şu ana kadarki sonuçtur.')}</Alert>}
+          <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} required placeholder={translate('Aralık bahşiş havuzu')} inputProps={{ maxLength: 120, minLength: 2 }} />
           <Stack direction="row" spacing={2}>
-            <TextField label="Başlangıç" type="date" value={from} onChange={(e) => setFrom(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
-            <TextField label="Bitiş" type="date" value={to} onChange={(e) => setTo(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
+            <TextField label={translate('Başlangıç')} type="date" value={from} onChange={(e) => setFrom(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
+            <TextField label={translate('Bitiş')} type="date" value={to} onChange={(e) => setTo(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
           </Stack>
-          <TextField label="Havuz (₺)" value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder="12.500,00" error={!!pool && !poolOk} />
-          <TextField select label="Dağıtım kuralı" value={method} onChange={(e) => setMethod(e.target.value as ShareMethod)} helperText={SHARE_METHOD_HELP[method]}>
+          <TextField label={translate('Havuz (₺)')} value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder="12.500,00" error={!!pool && !poolOk} />
+          <TextField select label={translate('Dağıtım kuralı')} value={method} onChange={(e) => setMethod(e.target.value as ShareMethod)} helperText={SHARE_METHOD_HELP[method]}>
             {METHODS.map((m) => (
               <MenuItem key={m} value={m}>
-                {SHARE_METHOD_LABEL[m]}
+                {translate(SHARE_METHOD_LABEL[m])}
               </MenuItem>
             ))}
           </TextField>
           <Stack direction="row" spacing={2}>
-            <TextField select label="Süre kaynağı" value={hoursSource} onChange={(e) => setHoursSource(e.target.value as HoursSource)} sx={{ flex: 1 }}>
+            <TextField select label={translate('Süre kaynağı')} value={hoursSource} onChange={(e) => setHoursSource(e.target.value as HoursSource)} sx={{ flex: 1 }}>
               {(['ATTENDANCE', 'SHIFTS'] as const).map((h) => (
                 <MenuItem key={h} value={h}>
-                  {HOURS_SOURCE_LABEL[h]}
+                  {translate(HOURS_SOURCE_LABEL[h])}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="En az çalışma (saat)" value={minHours} onChange={(e) => setMinHours(e.target.value)} inputMode="decimal" sx={{ flex: 1 }} helperText="Altındakiler paya girmez" />
+            <TextField label={translate('En az çalışma (saat)')} value={minHours} onChange={(e) => setMinHours(e.target.value)} inputMode="decimal" sx={{ flex: 1 }} helperText={translate('Altındakiler paya girmez')} />
           </Stack>
           <ErrorAlert error={create.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={create.isPending || !poolOk || name.trim().length < 2 || !biz}>
-          Hesapla
+          {translate('Hesapla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -281,9 +282,9 @@ function ShareDetail({ id, onBack }: { id: string; onBack(): void }) {
   return (
     <>
       <Button startIcon={<ArrowBackIcon />} size="small" onClick={onBack} sx={{ mb: 1 }}>
-        Prim paylaşımı
+        {translate('Prim paylaşımı')}
       </Button>
-      {q.isPending ? <Loading label="Paylaşım yükleniyor" /> : q.isError || !q.data ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : <DetailBody share={q.data} onBack={onBack} />}
+      {q.isPending ? <Loading label={translate('Paylaşım yükleniyor')} /> : q.isError || !q.data ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : <DetailBody share={q.data} onBack={onBack} />}
     </>
   );
 }
@@ -302,39 +303,39 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
   }, [roles.data, s.lines]);
   const usesRoles = s.method === 'ROLE' || s.method === 'HOURS_ROLE';
   const confirmText = {
-    finalize: `Her kişinin payı personel ödemelerine "Prim paylaşımı: ${s.name}" açıklamasıyla hak ediş olarak yazılır.`,
-    reopen: 'Personel ödemelerindeki hak edişler silinir (silinenlerde görünür) ve paylaşım yeniden düzenlenebilir.',
-    archive: 'Taslak paylaşım listeden kalkar.',
+    finalize: translate('Her kişinin payı personel ödemelerine "Prim paylaşımı: {name}" açıklamasıyla hak ediş olarak yazılır.', { name: s.name }),
+    reopen: translate('Personel ödemelerindeki hak edişler silinir (silinenlerde görünür) ve paylaşım yeniden düzenlenebilir.'),
+    archive: translate('Taslak paylaşım listeden kalkar.'),
   } as const;
   return (
     <>
       <PageHeader
         title={s.name}
-        subtitle={`${fmtDate(s.periodStart)} – ${fmtDate(s.periodEnd)} · ${s.branchName ?? 'Bütün şubeler'} · ${s.methodLabel} · ${s.hoursSourceLabel}`}
+        subtitle={`${fmtDate(s.periodStart)} – ${fmtDate(s.periodEnd)} · ${s.branchName ?? translate('Bütün şubeler')} · ${s.methodLabel} · ${s.hoursSourceLabel}`}
         action={
           <Stack direction="row" spacing={1}>
             {draft && (
               <Button color="error" onClick={() => setConfirm('archive')}>
-                Kaldır
+                {translate('Kaldır')}
               </Button>
             )}
-            {draft && <Button onClick={() => act.mutate('calculate')}>Yeniden hesapla</Button>}
+            {draft && <Button onClick={() => act.mutate('calculate')}>{translate('Yeniden hesapla')}</Button>}
             {draft ? (
               <Button variant="contained" onClick={() => setConfirm('finalize')} disabled={s.warnings.length > 0}>
-                Personel ödemelerine aktar
+                {translate('Personel ödemelerine aktar')}
               </Button>
             ) : (
-              <Button onClick={() => setConfirm('reopen')}>Aktarımı geri al</Button>
+              <Button onClick={() => setConfirm('reopen')}>{translate('Aktarımı geri al')}</Button>
             )}
           </Stack>
         }
       />
       <Stack spacing={2}>
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-          <StatTile label="Havuz" value={tl(s.poolAmount)} note={s.sourcePlanName ? `Kaynak: ${s.sourcePlanName}` : undefined} />
-          <StatTile label="Dağıtılan" value={tl(s.totals.distributed)} />
-          <StatTile label="Pay alan" value={s.totals.people} note={`${s.lines.length} kişi listede`} />
-          <StatTile label="Toplam süre" value={hoursOf(s.totals.minutes)} />
+          <StatTile label={translate('Havuz')} value={tl(s.poolAmount)} note={s.sourcePlanName ? `Kaynak: ${s.sourcePlanName}` : undefined} />
+          <StatTile label={translate('Dağıtılan')} value={tl(s.totals.distributed)} />
+          <StatTile label={translate('Pay alan')} value={s.totals.people} note={translate('{length} kişi listede', { length: s.lines.length })} />
+          <StatTile label={translate('Toplam süre')} value={hoursOf(s.totals.minutes)} />
         </Box>
         {s.warnings.map((w) => (
           <Alert key={w} severity="warning">
@@ -343,13 +344,14 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
         ))}
         {!draft && (
           <Alert severity="success">
-            {s.finalizedAt ? `${fmtDate(s.finalizedAt.slice(0, 10))} tarihinde ` : ''}
-            {s.finalizedByName ?? ''} tarafından personel ödemelerine aktarıldı.
+            {s.finalizedAt
+              ? translate('{tarih} tarihinde {kisi} tarafından personel ödemelerine aktarıldı.', { tarih: fmtDate(s.finalizedAt.slice(0, 10)), kisi: s.finalizedByName ?? '' })
+              : translate('{kisi} tarafından personel ödemelerine aktarıldı.', { kisi: s.finalizedByName ?? '' })}
           </Alert>
         )}
         <ErrorAlert error={act.error ?? lines.error ?? settings.error} />
         {draft && usesRoles && shareRoles.length > 0 && (
-          <SectionCard title="Rol katsayıları" subtitle="Tanımsız rol 1 sayılır. 0 verilen rol paya girmez.">
+          <SectionCard title={translate('Rol katsayıları')} subtitle={translate('Tanımsız rol 1 sayılır. 0 verilen rol paya girmez.')}>
             <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" data-tour="prim-paylasimi-katsayi">
               {shareRoles.map((r) => (
                 <TextField key={r.id} size="small" label={r.name} value={weights[r.id] ?? '1'} onChange={(e) => setWeights({ ...weights, [r.id]: e.target.value })} inputMode="decimal" sx={{ width: 140 }} />
@@ -359,38 +361,38 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
                 disabled={settings.isPending}
                 onClick={() => settings.mutate({ roleWeights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, Number(v.replace(',', '.')) || 0])) })}
               >
-                Uygula
+                {translate('Uygula')}
               </Button>
             </Stack>
           </SectionCard>
         )}
         <ResponsiveTable
-          label="Paylar"
+          label={translate('Paylar')}
           rows={s.lines}
           rowKey={(l) => l.membershipId}
           card={(l) => ({
             title: l.personName,
             subtitle: l.roleName,
             amount: tl(l.amount),
-            amountLabel: `%${l.share.toLocaleString('tr-TR')}`,
-            fields: [{ label: 'Süre', value: hoursOf(l.minutes) }, !!l.skippedReason && { label: 'Not', value: l.skippedReason }],
-            select: draft ? { checked: !l.excluded, onChange: (v) => lines.mutate([{ membershipId: l.membershipId, excluded: !v }]), label: `${l.personName} paya girsin` } : undefined,
+            amountLabel: `%${fmtNumber(l.share)}`,
+            fields: [{ label: translate('Süre'), value: hoursOf(l.minutes) }, !!l.skippedReason && { label: translate('Not'), value: l.skippedReason }],
+            select: draft ? { checked: !l.excluded, onChange: (v) => lines.mutate([{ membershipId: l.membershipId, excluded: !v }]), label: translate('{personName} paya girsin', { personName: l.personName }) } : undefined,
             actions:
               draft && s.method === 'MANUAL' ? <PercentField line={l} disabled={lines.isPending} onSave={(p) => lines.mutate([{ membershipId: l.membershipId, manualPercent: p }])} /> : undefined,
           })}
         >
           <TableContainer>
-            <Table size="small" aria-label="Paylar" data-tour="prim-paylasimi-paylar">
+            <Table size="small" aria-label={translate('Paylar')} data-tour="prim-paylasimi-paylar">
               <TableHead>
                 <TableRow>
-                  {draft && <TableCell padding="checkbox">Paya girer</TableCell>}
-                  <TableCell>Kişi</TableCell>
-                  <TableCell>Rol</TableCell>
-                  <TableCell align="right">Çalışılan süre</TableCell>
-                  {s.method === 'MANUAL' && <TableCell align="right">Elle yüzde</TableCell>}
-                  <TableCell align="right">Pay</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
-                  <TableCell>Not</TableCell>
+                  {draft && <TableCell padding="checkbox">{translate('Paya girer')}</TableCell>}
+                  <TableCell>{translate('Kişi')}</TableCell>
+                  <TableCell>{translate('Rol')}</TableCell>
+                  <TableCell align="right">{translate('Çalışılan süre')}</TableCell>
+                  {s.method === 'MANUAL' && <TableCell align="right">{translate('Elle yüzde')}</TableCell>}
+                  <TableCell align="right">{translate('Pay')}</TableCell>
+                  <TableCell align="right">{translate('Tutar')}</TableCell>
+                  <TableCell>{translate('Not')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -398,7 +400,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
                   <TableRow key={l.membershipId}>
                     {draft && (
                       <TableCell padding="checkbox">
-                        <Checkbox checked={!l.excluded} disabled={lines.isPending} onChange={(e) => lines.mutate([{ membershipId: l.membershipId, excluded: !e.target.checked }])} inputProps={{ 'aria-label': `${l.personName} paya girsin` }} />
+                        <Checkbox checked={!l.excluded} disabled={lines.isPending} onChange={(e) => lines.mutate([{ membershipId: l.membershipId, excluded: !e.target.checked }])} inputProps={{ 'aria-label': translate('{personName} paya girsin', { personName: l.personName }) }} />
                       </TableCell>
                     )}
                     <TableCell>{l.personName}</TableCell>
@@ -409,7 +411,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
                         {draft ? <PercentField line={l} disabled={lines.isPending} onSave={(p) => lines.mutate([{ membershipId: l.membershipId, manualPercent: p }])} /> : l.manualPercent !== null ? `%${l.manualPercent}` : '–'}
                       </TableCell>
                     )}
-                    <TableCell align="right">%{l.share.toLocaleString('tr-TR')}</TableCell>
+                    <TableCell align="right">%{fmtNumber(l.share)}</TableCell>
                     <TableCell align="right">{tl(l.amount)}</TableCell>
                     <TableCell>
                       <Typography variant="caption" color="text.secondary">
@@ -424,19 +426,19 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
         </ResponsiveTable>
         {s.method === 'MANUAL' && s.totals.percentTotal !== null && (
           <Typography variant="body2" color={s.totals.percentTotal === 100 ? 'text.secondary' : 'error'}>
-            Elle yüzdelerin toplamı: %{s.totals.percentTotal.toLocaleString('tr-TR')}
+            {translate('Elle yüzdelerin toplamı: %{oran}', { oran: fmtNumber(s.totals.percentTotal) })}
           </Typography>
         )}
         <Typography variant="caption" color="text.secondary">
-          Kuruş kalanları en büyük küsurattan başlayarak dağıtılır; paylar toplamı havuza tam eşittir. İşletme sahibi paya girmez.
+          {translate('Kuruş kalanları en büyük küsurattan başlayarak dağıtılır; paylar toplamı havuza tam eşittir. İşletme sahibi paya girmez.')}
         </Typography>
       </Stack>
       {confirm && (
         <ConfirmDialog
           open
-          title={confirm === 'finalize' ? 'Paylar aktarılsın mı?' : confirm === 'reopen' ? 'Aktarım geri alınsın mı?' : 'Paylaşım kaldırılsın mı?'}
+          title={confirm === 'finalize' ? translate('Paylar aktarılsın mı?') : confirm === 'reopen' ? translate('Aktarım geri alınsın mı?') : translate('Paylaşım kaldırılsın mı?')}
           text={confirmText[confirm]}
-          confirmLabel={confirm === 'finalize' ? 'Aktar' : confirm === 'reopen' ? 'Geri al' : 'Kaldır'}
+          confirmLabel={confirm === 'finalize' ? translate('Aktar') : confirm === 'reopen' ? translate('Geri al') : translate('Kaldır')}
           danger={confirm !== 'finalize'}
           busy={act.isPending}
           error={act.error}
@@ -472,7 +474,7 @@ function PercentField({ line, disabled, onSave }: { line: { personName: string; 
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && commit()}
       inputMode="decimal"
-      inputProps={{ 'aria-label': `${line.personName} yüzdesi` }}
+      inputProps={{ 'aria-label': translate('{personName} yüzdesi', { personName: line.personName }) }}
       sx={{ width: 90 }}
     />
   );

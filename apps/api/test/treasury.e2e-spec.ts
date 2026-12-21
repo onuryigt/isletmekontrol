@@ -41,7 +41,8 @@ describe('banka, çek ve hazine', () => {
         })
         .expect(201)
     ).body;
-    await api(A).post(`/finance/invoices/${inv.id}/approve`).expect(200);
+    // u-muhasebe A8: aynı cari ve kalem adıyla farklı tutarlar girildiğinden sapma onayı gönderilir.
+    await api(A).post(`/finance/invoices/${inv.id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
     return inv.id as string;
   };
   const party = async (id: string) => (await api(A).get(`/finance/parties/${id}`).expect(200)).body;

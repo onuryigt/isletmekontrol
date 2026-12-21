@@ -4,6 +4,7 @@
  * Sunucudaki karşılığı: apps/api/src/pos/kitchen/board-look.ts.
  */
 import { contrastRatio, POS_BOARD_BADGE_COLORS, POS_BOARD_COLORS, POS_BOARD_SUGGEST } from '../design/tokens';
+import { t as translate, tx } from '../i18n';
 
 export interface BoardColors { bg: string; ink: string; ready: string }
 export interface BoardBadge { enabled: boolean; label: string; color: string }
@@ -32,20 +33,20 @@ export const BADGE_CHANNELS: BadgeChannel[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'
 export const DEFAULT_BADGES: BoardBadges = {
   placement: 'NONE',
   items: {
-    TAKEAWAY: { enabled: true, label: 'Gel-al', color: POS_BOARD_BADGE_COLORS.TAKEAWAY },
-    DINE_IN: { enabled: true, label: 'Masada', color: POS_BOARD_BADGE_COLORS.DINE_IN },
-    DELIVERY: { enabled: true, label: 'Paket', color: POS_BOARD_BADGE_COLORS.DELIVERY },
-    KIOSK: { enabled: true, label: 'Kiosk', color: POS_BOARD_BADGE_COLORS.KIOSK },
+    TAKEAWAY: { enabled: true, label: tx('Gel-al'), color: POS_BOARD_BADGE_COLORS.TAKEAWAY },
+    DINE_IN: { enabled: true, label: tx('Masada'), color: POS_BOARD_BADGE_COLORS.DINE_IN },
+    DELIVERY: { enabled: true, label: tx('Paket'), color: POS_BOARD_BADGE_COLORS.DELIVERY },
+    KIOSK: { enabled: true, label: tx('Kiosk'), color: POS_BOARD_BADGE_COLORS.KIOSK },
   },
 };
-export const BADGE_NAMES: Record<BadgeChannel, string> = { TAKEAWAY: 'Gel-al', DINE_IN: 'Masalı', DELIVERY: 'Paket', KIOSK: 'Kiosk' };
-export const PLACEMENTS: Record<BadgePlacement, string> = { NONE: 'Rozet gösterme', ALL: 'Tüm sütunlarda', READY: 'Yalnız “Hazır”da' };
-export const DELIVERY_MODES: Record<DeliveryMode, string> = { INLINE: 'Diğer siparişlerle aynı sütunlarda', STRIP: 'Hazır olunca ayrı şeritte', HIDDEN: 'Gösterme' };
+export const BADGE_NAMES: Record<BadgeChannel, string> = { TAKEAWAY: tx('Gel-al'), DINE_IN: tx('Masalı'), DELIVERY: tx('Paket'), KIOSK: tx('Kiosk') };
+export const PLACEMENTS: Record<BadgePlacement, string> = { NONE: tx('Rozet gösterme'), ALL: tx('Tüm sütunlarda'), READY: tx('Yalnız “Hazır”da') };
+export const DELIVERY_MODES: Record<DeliveryMode, string> = { INLINE: tx('Diğer siparişlerle aynı sütunlarda'), STRIP: tx('Hazır olunca ayrı şeritte'), HIDDEN: tx('Gösterme') };
 export const SOUNDS: Record<BoardSound, string> = {
-  BELL: 'Zil', CHIME: 'Çan (iki ton)', DING: 'Kısa “ding”', TRIPLE: 'Üç kısa bip', DOORBELL: 'Kapı zili (ding-dong)', MARIMBA: 'Marimba',
-  ARPEGGIO: 'Yükselen üç nota', FANFARE: 'Kısa fanfar', GONG: 'Gong', SWEEP: 'Yükselen ıslık',
+  BELL: tx('Zil'), CHIME: tx('Çan (iki ton)'), DING: tx('Kısa “ding”'), TRIPLE: tx('Üç kısa bip'), DOORBELL: tx('Kapı zili (ding-dong)'), MARIMBA: tx('Marimba'),
+  ARPEGGIO: tx('Yükselen üç nota'), FANFARE: tx('Kısa fanfar'), GONG: tx('Gong'), SWEEP: tx('Yükselen ıslık'),
 };
-export const SOUND_REPEATS: Record<string, string> = { 1: 'Bir kez', 2: 'İki kez', 3: 'Üç kez' };
+export const SOUND_REPEATS: Record<string, string> = { 1: tx('Bir kez'), 2: tx('İki kez'), 3: tx('Üç kez') };
 /** Uzaktan okunan büyük yazı için en az karşıtlık (WCAG, büyük metin). */
 export const MIN_CONTRAST = 3;
 
@@ -61,9 +62,9 @@ export function paletteOf(look: Pick<BoardLook, 'theme' | 'colors'>): BoardColor
 
 /** Kaydetmeden önce uyarı: okunmayan renk çifti (sunucu da reddeder). */
 export function colorProblem(c: BoardColors): string {
-  if (![c.bg, c.ink, c.ready].every(isHex)) return 'Renkler #RRGGBB biçiminde olmalı.';
-  if (contrastRatio(c.ink, c.bg) < MIN_CONTRAST) return 'Yazı rengi zemin üzerinde okunmuyor.';
-  if (contrastRatio(c.ready, c.bg) < MIN_CONTRAST) return '“Hazır” rengi zemin üzerinde okunmuyor.';
+  if (![c.bg, c.ink, c.ready].every(isHex)) return translate('Renkler #RRGGBB biçiminde olmalı.');
+  if (contrastRatio(c.ink, c.bg) < MIN_CONTRAST) return translate('Yazı rengi zemin üzerinde okunmuyor.');
+  if (contrastRatio(c.ready, c.bg) < MIN_CONTRAST) return translate('“Hazır” rengi zemin üzerinde okunmuyor.');
   return '';
 }
 
@@ -204,7 +205,7 @@ export function sampleColumns(look: Pick<BoardLook, 'showTables' | 'deliveryMode
   const e = (number: string, channel: string, table?: string): BoardEntry => ({ ticketId: number, number, channel, ...(look.showTables && table ? { table } : {}) });
   const cols: BoardColumns = {
     queued: [e('108', 'TAKEAWAY'), e('109', 'KIOSK')],
-    preparing: [e('105', 'DINE_IN', 'Bahçe 4'), e('106', 'TAKEAWAY')],
+    preparing: [e('105', 'DINE_IN', translate('Bahçe 4')), e('106', 'TAKEAWAY')],
     ready: [e('103', 'TAKEAWAY'), e('102', 'DINE_IN', 'Salon 2')],
   };
   const paket = e('104', 'DELIVERY');

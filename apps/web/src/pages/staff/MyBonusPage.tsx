@@ -10,17 +10,18 @@ import { targetText, fmtMetric, fmtNum, fmtTl, tierRange, tierReward } from '../
 import { historySummary, paceLines } from './myBonusInsights';
 import { useLiveBonus } from './MyTargetCard';
 import { StaffShell } from './StaffShell';
+import { t as translate, tx } from '../../i18n';
 
 export function MyBonusPage() {
   // u-personel: ekran açıkken dakikada bir yenilenir (canlı ilerleme).
   const my = useLiveBonus();
   return (
-    <StaffShell title="Primim">
+    <StaffShell title={translate('Primim')}>
       <ErrorAlert error={my.error} />
       {my.isPending ? (
         <Loading />
       ) : !my.data || my.data.plans.length === 0 ? (
-        <EmptyState title="Size tanımlı prim planı yok" text="Yöneticiniz bir prim ya da puan planı kurunca ilerlemeniz burada görünür." />
+        <EmptyState title={translate('Size tanımlı prim planı yok')} text={translate('Yöneticiniz bir prim ya da puan planı kurunca ilerlemeniz burada görünür.')} />
       ) : (
         <Stack spacing={2}>
           {my.data.plans.map((p) => (p.kind === 'TARGET' ? <TargetCard key={p.id} plan={p} /> : <PointsCard key={p.id} plan={p} />))}
@@ -47,14 +48,14 @@ function Header({ plan }: { plan: MyBonusPlan }) {
   );
 }
 
-const SALES_OFF = 'Satış verisi şu an hesaplanmıyor.';
+const SALES_OFF = tx('Satış verisi şu an hesaplanmıyor.');
 
 /** Kalan gün, bu hızla dönem sonu ve günlük gereken. */
 function Pace({ plan }: { plan: MyBonusPlan }) {
   const lines = paceLines(plan);
   if (!lines) return null;
   return (
-    <Box component="section" aria-label={`${plan.name} gidişat`} sx={{ mt: 1.5, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
+    <Box component="section" aria-label={translate('{name} gidişat', { name: plan.name })} sx={{ mt: 1.5, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
       {lines.map((l) => (
         <Typography key={l} variant="body2">
           {l}
@@ -76,7 +77,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
         <Header plan={plan} />
         {c.salesUnavailable ? (
           <Alert severity="info" sx={{ mt: 2 }}>
-            {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? 'Sadakat verisi şu an hesaplanmıyor.' : SALES_OFF}
+            {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? translate('Sadakat verisi şu an hesaplanmıyor.') : translate(SALES_OFF)}
           </Alert>
         ) : (
           <>
@@ -92,7 +93,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary">
-                  {c.ended ? 'Hakediş' : 'Şu ana kadar prim'}
+                  {c.ended ? translate('Hakediş') : translate('Şu ana kadar prim')}
                 </Typography>
                 <Typography variant="h5" fontWeight={700} color="success.main">
                   {fmtTl(c.amount)}
@@ -100,13 +101,13 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
               </Box>
             </Stack>
             <Typography variant="body2" sx={{ mt: 1.5 }}>
-              {tier ? `${(c.tierIndex ?? 0) + 1}. kademedesiniz (${tierReward(metric, tier)}).` : 'Henüz kademeye ulaşmadınız.'}
+              {tier ? `${(c.tierIndex ?? 0) + 1}. kademedesiniz (${tierReward(metric, tier)}).` : translate('Henüz kademeye ulaşmadınız.')}
             </Typography>
             {c.next && (
               <>
-                <LinearProgress variant="determinate" value={pct} sx={{ my: 1, height: 8, borderRadius: 4 }} aria-label="Sonraki kademeye ilerleme" />
+                <LinearProgress variant="determinate" value={pct} sx={{ my: 1, height: 8, borderRadius: 4 }} aria-label={translate('Sonraki kademeye ilerleme')} />
                 <Typography variant="body2" color="text.secondary">
-                  {c.next.index + 1}. kademeye {fmtMetric(metric, c.next.remaining)} kaldı.
+                  {translate('{kademe}. kademeye {kalan} kaldı.', { kademe: c.next.index + 1, kalan: fmtMetric(metric, c.next.remaining) })}
                 </Typography>
               </>
             )}
@@ -115,7 +116,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
         )}
         <Divider sx={{ my: 2 }} />
         <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-          Kademeler
+          {translate('Kademeler')}
         </Typography>
         {plan.tiers.map((t, i) => (
           <Typography key={i} variant="body2" color={i === c.tierIndex ? 'text.primary' : 'text.secondary'} fontWeight={i === c.tierIndex ? 600 : 400}>
@@ -142,7 +143,7 @@ function PointsCard({ plan }: { plan: MyBonusPlan }) {
         <Stack direction="row" spacing={3} sx={{ mt: 2 }}>
           <Box>
             <Typography variant="caption" color="text.secondary">
-              Puanınız
+              {translate('Puanınız')}
             </Typography>
             <Typography variant="h5" fontWeight={700}>
               {fmtNum(c.value)}
@@ -150,7 +151,7 @@ function PointsCard({ plan }: { plan: MyBonusPlan }) {
           </Box>
           <Box>
             <Typography variant="caption" color="text.secondary">
-              Ürün · görev · ek
+              {translate('Ürün · görev · ek')}
             </Typography>
             <Typography variant="body1" sx={{ mt: 0.5 }}>
               {c.salesPoints === null ? '–' : fmtNum(c.salesPoints)} · {fmtNum(c.taskPoints)} · {fmtNum(c.manualPoints)}
@@ -159,41 +160,41 @@ function PointsCard({ plan }: { plan: MyBonusPlan }) {
         </Stack>
         {c.salesUnavailable && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {SALES_OFF} Ürün puanı şimdilik sayılmıyor.
+            {translate(SALES_OFF)}{' '}{translate('Ürün puanı şimdilik sayılmıyor.')}
           </Typography>
         )}
         {(c.rewardsEarned ?? []).length > 0 && (
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
             {c.rewardsEarned!.map((r) => (
-              <Chip key={r.points} color="success" label={r.given ? `${r.label} (verildi)` : `${r.label} kazandınız`} />
+              <Chip key={r.points} color="success" label={r.given ? translate('{label} (verildi)', { label: r.label }) : translate('{label} kazandınız', { label: r.label })} />
             ))}
           </Stack>
         )}
         {next && (
           <>
-            <LinearProgress variant="determinate" value={pct} color="secondary" sx={{ mt: 2, mb: 1, height: 8, borderRadius: 4 }} aria-label="Sonraki ödüle ilerleme" />
+            <LinearProgress variant="determinate" value={pct} color="secondary" sx={{ mt: 2, mb: 1, height: 8, borderRadius: 4 }} aria-label={translate('Sonraki ödüle ilerleme')} />
             <Typography variant="body2" color="text.secondary">
-              {next.label} için {fmtNum(next.remaining)} puan kaldı.
+              {translate('{odul} için {n} puan kaldı.', { odul: next.label, n: fmtNum(next.remaining) })}
             </Typography>
           </>
         )}
         <Pace plan={plan} />
         <Divider sx={{ my: 2 }} />
         <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-          Nasıl puan kazanılır
+          {translate('Nasıl puan kazanılır')}
         </Typography>
         {plan.pointsPerTask > 0 && (
           <Typography variant="body2" color="text.secondary">
-            Tamamladığınız her görev: {plan.pointsPerTask} puan
+            {translate('Tamamladığınız her görev: {n} puan', { n: plan.pointsPerTask })}
           </Typography>
         )}
         {plan.productPoints.map((r, i) => (
           <Typography key={i} variant="body2" color="text.secondary">
-            {r.match.join(', ')}: her biri {fmtNum(r.points)} puan
+            {translate('{urunler}: her biri {n} puan', { urunler: r.match.join(', '), n: fmtNum(r.points) })}
           </Typography>
         ))}
         <Typography variant="body2" color="text.secondary">
-          Ödüller: {plan.rewards.map((r) => `${r.points} puan → ${r.label}`).join(' · ')}
+          {translate('Ödüller:')}{' '}{plan.rewards.map((r) => translate('{n} puan → {odul}', { n: r.points, odul: r.label })).join(' · ')}
         </Typography>
         <History plan={plan} />
       </CardContent>
@@ -204,13 +205,13 @@ function PointsCard({ plan }: { plan: MyBonusPlan }) {
 function periodText(plan: MyBonusPlan, h: MyBonusPeriod) {
   if (plan.kind === 'TARGET') {
     if (h.salesUnavailable) return '–';
-    if (h.status === 'PAID') return `${fmtTl(h.paidAmount)} ödendi`;
-    if (h.status === 'UNPAID') return `${fmtTl(h.amount)} ödenecek`;
-    return 'Prim yok';
+    if (h.status === 'PAID') return translate('{tutar} ödendi', { tutar: fmtTl(h.paidAmount) });
+    if (h.status === 'UNPAID') return translate('{tutar} ödenecek', { tutar: fmtTl(h.amount) });
+    return translate('Prim yok');
   }
   const earned = h.rewardsEarned ?? [];
-  if (earned.length === 0) return `${fmtNum(h.value)} puan`;
-  return `${fmtNum(h.value)} puan · ${earned.map((r) => (r.given ? `${r.label} verildi` : `${r.label} bekliyor`)).join(', ')}`;
+  if (earned.length === 0) return translate('{n} puan', { n: fmtNum(h.value) });
+  return `${translate('{n} puan', { n: fmtNum(h.value) })} · ${earned.map((r) => (r.given ? translate('{odul} verildi', { odul: r.label }) : translate('{odul} bekliyor', { odul: r.label }))).join(', ')}`;
 }
 
 function History({ plan }: { plan: MyBonusPlan }) {
@@ -219,7 +220,7 @@ function History({ plan }: { plan: MyBonusPlan }) {
     <>
       <Divider sx={{ my: 2 }} />
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        Önceki dönemler
+        {translate('Önceki dönemler')}
       </Typography>
       {historySummary(plan) && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>

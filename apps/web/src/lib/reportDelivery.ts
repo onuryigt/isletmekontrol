@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { currentLocale, tx } from '../i18n';
 
 export const REPORT_DELIVERY_PATH = '/panel/raporlar/dosyalar';
 export const REPORT_FILES_KEY = 'report-files';
@@ -43,17 +44,17 @@ export interface ReportFileCatalogEntry {
 }
 
 export const FILE_STATUS: Record<ReportFileStatus, { label: string; color: 'default' | 'info' | 'success' | 'error' }> = {
-  PENDING: { label: 'Bekliyor', color: 'default' },
-  RUNNING: { label: 'Hazırlanıyor', color: 'info' },
-  READY: { label: 'Hazır', color: 'success' },
-  FAILED: { label: 'Hata', color: 'error' },
+  PENDING: { label: tx('Bekliyor'), color: 'default' },
+  RUNNING: { label: tx('Hazırlanıyor'), color: 'info' },
+  READY: { label: tx('Hazır'), color: 'success' },
+  FAILED: { label: tx('Hata'), color: 'error' },
 };
 
 export function fmtBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} KB`;
-  return `${(n / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
+  if (n < 1024 * 1024) return `${(n / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} KB`;
+  return `${(n / 1024 / 1024).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} MB`;
 }
 
 /** Dosya listesi; bekleyen ya da hazırlanan dosya varsa birkaç saniyede bir yenilenir. */
@@ -149,16 +150,16 @@ export interface Delivery {
 }
 
 export const DELIVERY_STATUS: Record<Delivery['status'], { label: string; color: 'success' | 'error' | 'warning' }> = {
-  SENT: { label: 'Gönderildi', color: 'success' },
-  FAILED: { label: 'Hata', color: 'error' },
-  SKIPPED: { label: 'Atlandı', color: 'warning' },
+  SENT: { label: tx('Gönderildi'), color: 'success' },
+  FAILED: { label: tx('Hata'), color: 'error' },
+  SKIPPED: { label: tx('Atlandı'), color: 'warning' },
 };
 
 export const LAST_STATUS: Record<string, string> = {
-  SENT: 'Hepsine gitti',
-  PARTIAL: 'Bir kısmına gitti',
-  FAILED: 'Gönderilemedi',
-  NO_RECIPIENT: 'Alıcı yok',
+  SENT: tx('Hepsine gitti'),
+  PARTIAL: tx('Bir kısmına gitti'),
+  FAILED: tx('Gönderilemedi'),
+  NO_RECIPIENT: tx('Alıcı yok'),
 };
 
 export interface SubscriptionDraft {

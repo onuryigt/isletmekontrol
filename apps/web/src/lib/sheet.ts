@@ -1,3 +1,4 @@
+import { t as translate } from '../i18n';
 /**
  * Kasa programlarının dışa aktardığı satış dosyalarını tarayıcıda okur:
  * CSV/TXT (noktalı virgül, virgül ya da sekme ayraçlı; UTF-8 ya da
@@ -61,7 +62,7 @@ export function parseCsv(text: string, delimiter = detectDelimiter(text), source
   let closed = false;
   const endField = () => {
     closed = false;
-    if (source && row.length >= 200) throw new SheetError('Satır ' + start + ' · En fazla 200 sütun yükleyebilirsiniz.');
+    if (source && row.length >= 200) throw new SheetError(translate('Satır {satir} · En fazla 200 sütun yükleyebilirsiniz.', { satir: start }));
     row.push(field.trim() === '' ? null : field);
     field = '';
   };
@@ -92,11 +93,11 @@ export function parseCsv(text: string, delimiter = detectDelimiter(text), source
       endRow();
       start = line;
     } else if (source && (ch === '"' || (closed && ch.trim()))) {
-      throw new SheetError('Satır ' + start + ' · CSV alanındaki çift tırnakları kontrol edin.');
+      throw new SheetError(translate('Satır {satir} · CSV alanındaki çift tırnakları kontrol edin.', { satir: start }));
     } else field += ch;
     i++;
   }
-  if (source && quoted) throw new SheetError('Satır ' + start + ' · CSV alanının kapanış tırnağı eksik.');
+  if (source && quoted) throw new SheetError(translate('Satır {satir} · CSV alanının kapanış tırnağı eksik.', { satir: start }));
   if (field !== '' || row.length) endRow();
   return rows;
 }
@@ -106,7 +107,7 @@ export function parseCsv(text: string, delimiter = detectDelimiter(text), source
 // ---------------------------------------------------------------------------
 
 async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined') throw new SheetError('Bu tarayıcı Excel dosyasını açamıyor. Dosyayı CSV olarak kaydedip yükleyin.');
+  if (typeof DecompressionStream === 'undefined') throw new SheetError(translate('Bu tarayıcı Excel dosyasını açamıyor. Dosyayı CSV olarak kaydedip yükleyin.'));
   const stream = new Response(data as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
@@ -121,13 +122,13 @@ export function zipEntries(buf: Uint8Array): Map<string, () => Promise<Uint8Arra
       break;
     }
   }
-  if (eocd < 0) throw new SheetError('Dosya bir Excel (.xlsx) dosyası değil ya da bozuk.');
+  if (eocd < 0) throw new SheetError(translate('Dosya bir Excel (.xlsx) dosyası değil ya da bozuk.'));
   const count = view.getUint16(eocd + 10, true);
   let p = view.getUint32(eocd + 16, true);
   const out = new Map<string, () => Promise<Uint8Array>>();
   const utf8 = new TextDecoder();
   for (let n = 0; n < count; n++) {
-    if (view.getUint32(p, true) !== 0x02014b50) throw new SheetError('Excel dosyası okunamadı.');
+    if (view.getUint32(p, true) !== 0x02014b50) throw new SheetError(translate('Excel dosyası okunamadı.'));
     const method = view.getUint16(p + 10, true);
     const compSize = view.getUint32(p + 20, true);
     const nameLen = view.getUint16(p + 28, true);
@@ -143,7 +144,7 @@ export function zipEntries(buf: Uint8Array): Map<string, () => Promise<Uint8Arra
       const data = buf.subarray(start, start + compSize);
       if (method === 0) return data;
       if (method === 8) return inflateRaw(data);
-      throw new SheetError('Excel dosyası desteklenmeyen biçimde sıkıştırılmış.');
+      throw new SheetError(translate('Excel dosyası desteklenmeyen biçimde sıkıştırılmış.'));
     });
   }
   return out;
@@ -151,7 +152,7 @@ export function zipEntries(buf: Uint8Array): Map<string, () => Promise<Uint8Arra
 
 function xml(text: string): Document {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length) throw new SheetError('Excel dosyası okunamadı.');
+  if (doc.getElementsByTagName('parsererror').length) throw new SheetError(translate('Excel dosyası okunamadı.'));
   return doc;
 }
 
@@ -182,10 +183,10 @@ export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ 
     return f ? new TextDecoder().decode(await f()) : null;
   };
   const wbText = await read('xl/workbook.xml');
-  if (!wbText) throw new SheetError('Dosya bir Excel (.xlsx) dosyası değil.');
+  if (!wbText) throw new SheetError(translate('Dosya bir Excel (.xlsx) dosyası değil.'));
   const wb = xml(wbText);
   const sheet = tags(wb, 'sheet')[0];
-  if (!sheet) throw new SheetError('Excel dosyasında sayfa yok.');
+  if (!sheet) throw new SheetError(translate('Excel dosyasında sayfa yok.'));
   const sheetName = sheet.getAttribute('name') ?? 'Sayfa1';
   const rid = sheet.getAttribute('r:id') ?? sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
   let target = 'worksheets/sheet1.xml';
@@ -196,7 +197,7 @@ export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ 
   }
   const sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`;
   const sheetText = await read(sheetPath);
-  if (!sheetText) throw new SheetError('Excel sayfası okunamadı.');
+  if (!sheetText) throw new SheetError(translate('Excel sayfası okunamadı.'));
   const sstText = await read('xl/sharedStrings.xml');
   const shared = sstText ? tags(xml(sstText), 'si').map(textOf) : [];
 
@@ -210,7 +211,7 @@ export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ 
       const ref = c.getAttribute('r');
       const col = ref ? colIndex(ref) : next;
       next = col + 1;
-      if (source && col >= 200) throw new SheetError('Satır ' + rowNumber + ' · En fazla 200 sütun yükleyebilirsiniz.');
+      if (source && col >= 200) throw new SheetError(translate('Satır {satir} · En fazla 200 sütun yükleyebilirsiniz.', { satir: rowNumber }));
       if (col > 200) continue;
       const type = c.getAttribute('t');
       const v = tags(c, 'v')[0]?.textContent ?? null;
@@ -218,7 +219,7 @@ export async function readXlsx(buf: Uint8Array, source?: SourceRows): Promise<{ 
       if (type === 's') value = v === null ? null : (shared[Number(v)] ?? null);
       else if (type === 'inlineStr') value = textOf(c);
       else if (type === 'str') value = v;
-      else if (type === 'b') value = v === '1' ? 'DOĞRU' : 'YANLIŞ';
+      else if (type === 'b') value = v === '1' ? translate('DOĞRU') : translate('YANLIŞ');
       else if (type === 'e') value = null;
       else if (v !== null && v !== '') {
         const n = Number(v);
@@ -244,38 +245,38 @@ function fileBytes(file: FileLike): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result as ArrayBuffer);
-    r.onerror = () => reject(new SheetError('Dosya okunamadı.'));
+    r.onerror = () => reject(new SheetError(translate('Dosya okunamadı.')));
     r.readAsArrayBuffer(file as unknown as Blob);
   });
 }
 
 /** Keep physical row numbers and avoid silent cell truncation in customer files. */
 export async function readCustomerFile(file: FileLike) {
-  if (file.size > MAX_FILE_BYTES) throw new SheetError('Müşteri dosyası 15 MB’tan büyük. Dosyayı bölerek tekrar deneyin.');
+  if (file.size > MAX_FILE_BYTES) throw new SheetError(translate('Müşteri dosyası 15 MB’tan büyük. Dosyayı bölerek tekrar deneyin.'));
   const bytes = new Uint8Array(await fileBytes(file));
   const source: SourceRows = { lines: [] };
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const { table } = await readXlsx(bytes, source);
     return { table, lines: source.lines };
   }
-  if (!file.name.toLowerCase().endsWith('.csv')) throw new SheetError('CSV veya Excel (.xlsx) dosyası seçin.');
+  if (!file.name.toLowerCase().endsWith('.csv')) throw new SheetError(translate('CSV veya Excel (.xlsx) dosyası seçin.'));
   const text = decodeText(bytes);
   const header = text.trimStart().split(/[\r\n]/, 1)[0];
   const table = parseCsv(text, detectDelimiter(header), source);
   const wrong = table.findIndex(row => row.length !== table[0].length);
-  if (wrong >= 0) throw new SheetError('Satır ' + source.lines[wrong] + ' · Sütun sayısı başlıkla uyuşmuyor. Ayraç içeren alanları çift tırnak içine alın.');
+  if (wrong >= 0) throw new SheetError(translate('Satır {satir} · Sütun sayısı başlıkla uyuşmuyor. Ayraç içeren alanları çift tırnak içine alın.', { satir: source.lines[wrong] }));
   return { table, lines: source.lines };
 }
 
 /** Dosyayı türüne göre okur. */
 export async function readSheetFile(file: FileLike, purpose?: 'price'): Promise<Table> {
   if (purpose === 'price') {
-    if (file.size > 25 * 1024 * 1024) throw new SheetError('Fiyat dosyası en çok 25 MB olabilir.');
-  } else if (file.size > MAX_FILE_BYTES) throw new SheetError('Dosya 15 MB’tan büyük. Daha kısa bir tarih aralığıyla dışa aktarın.');
+    if (file.size > 25 * 1024 * 1024) throw new SheetError(translate('Fiyat dosyası en çok 25 MB olabilir.'));
+  } else if (file.size > MAX_FILE_BYTES) throw new SheetError(translate('Dosya 15 MB’tan büyük. Daha kısa bir tarih aralığıyla dışa aktarın.'));
   const bytes = new Uint8Array(await fileBytes(file));
   const lower = file.name.toLowerCase();
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-  if (lower.endsWith('.xls') && !isZip) throw new SheetError('Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel’de .xlsx ya da CSV olarak kaydedip yükleyin.');
+  if (lower.endsWith('.xls') && !isZip) throw new SheetError(translate('Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel’de .xlsx ya da CSV olarak kaydedip yükleyin.'));
   const table = isZip ? (await readXlsx(bytes)).table : parseCsv(decodeText(bytes));
   return trimTable(table);
 }

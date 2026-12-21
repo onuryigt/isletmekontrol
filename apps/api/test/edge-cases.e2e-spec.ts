@@ -300,19 +300,50 @@ describe('kenar durumları', () => {
       const leaks: string[] = [];
       const writes: string[] = [];
       let okReads = 0;
+      const jobs: { r: (typeof routes)[number]; t: string }[] = [];
       for (const r of routes) {
         // Kimlik almayan yazma uçları (çıkış yap, hesabı sil...) A'nın kendi oturumunu bozar; bunlar yalnızca A'yı etkiler.
         if (r.method !== 'GET' && !r.path.includes(':')) continue;
         const targets = r.path.includes(':') ? bIds.map((id) => fill(r.path, id)) : [r.path];
-        for (const t of targets) {
-          const query = r.method === 'GET' ? `?branchId=${B.branchId}&businessId=${B.businessId}&membershipId=${bIds[4]}` : '';
-          const res = await (api(A) as any)[r.method.toLowerCase()](t + query).send(r.method === 'GET' ? undefined : {});
-          const text = `${res.text ?? ''}${res.body && typeof res.body === 'object' ? JSON.stringify(res.body) : ''}`;
-          if (r.method === 'GET' && res.status === 200) okReads++;
-          if (text.includes(MARK)) leaks.push(`${r.method} ${t} → ${res.status}`);
-          if (r.method !== 'GET' && res.status < 300 && r.path.includes(':')) writes.push(`${r.method} ${t} → ${res.status}`);
-        }
+        for (const t of targets) jobs.push({ r, t });
       }
+      // Akış uçları (text/event-stream, ör. pano canlı akışı) bağlantıyı 5 dakikaya kadar açık tutar:
+      // ilk parça okunup bağlantı kesilir. Sızıntı denetimi bu ilk parça üzerinde yapılır.
+      const readHead = (res: any, cb: (err: Error | null, body: string) => void) => {
+        let data = '';
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          cb(null, data);
+        };
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          data += chunk;
+          if (String(res.headers['content-type'] ?? '').startsWith('text/event-stream')) {
+            finish();
+            res.destroy();
+          }
+        });
+        res.on('end', finish);
+        res.on('close', finish);
+      };
+      const probe = async ({ r, t }: (typeof jobs)[number]) => {
+        const query = r.method === 'GET' ? `?branchId=${B.branchId}&businessId=${B.businessId}&membershipId=${bIds[4]}` : '';
+        const req = (api(A) as any)[r.method.toLowerCase()](t + query);
+        const res = r.method === 'GET' ? await req.buffer(true).parse(readHead) : await req.send({});
+        const text = `${res.text ?? ''}${typeof res.body === 'string' ? res.body : res.body && typeof res.body === 'object' ? JSON.stringify(res.body) : ''}`;
+        if (r.method === 'GET' && res.status === 200) okReads++;
+        if (text.includes(MARK)) leaks.push(`${r.method} ${t} → ${res.status}`);
+        if (r.method !== 'GET' && res.status < 300 && r.path.includes(':')) writes.push(`${r.method} ${t} → ${res.status}`);
+      };
+      // Uç sayısı büyüdükçe sıralı tarama süre sınırını aşıyordu: kapsam aynı, istekler sınırlı eşzamanlılıkla gider.
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: 6 }, async () => {
+          while (next < jobs.length) await probe(jobs[next++]);
+        }),
+      );
       expect(leaks).toEqual([]);
       // Tarama boşa dönmesin: A kendi oturumuyla uçların çoğunu okuyabilmeli.
       expect(okReads).toBeGreaterThan(20);
@@ -321,6 +352,6 @@ describe('kenar durumları', () => {
       // Başka hesabın kaydına yazan uç 2xx dönmemeli; dönenler yalnızca kendi kullanıcısına ait işlemler olabilir.
       expect(writes.filter((w) => !/\/notifications\/|\/me\//.test(w))).toEqual([]);
       // Tarama her uç için birkaç istek atar; uç sayısı her fazla büyüdüğü için süresi de büyür.
-    }, 360_000); // Her uç denenir; POS uçları çoğaldıkça süre uzuyor (main CI: ~150 → ~199 sn), sınır 180 sn idi.
+    }, 360_000); // Her uç denenir (Aralık 2026: ~1700 uç, ~9500 istek). Sıralı tarama ve pano canlı akışının 300 sn beklemesi sınırı aşıyordu; akış ilk parçada kesilir, istekler 6'lı gider.
   });
 });

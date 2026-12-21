@@ -44,6 +44,7 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { Row, SimpleTable } from '../SalesInsights';
 import type { PersonTabProps } from './parts';
+import { t, tx } from '../../../i18n';
 
 /** İzinler sekmesinin üstündeki bakiye bölümü. */
 export function LeaveBalanceSection({ id }: { id: string }) {
@@ -56,34 +57,34 @@ export function LeaveBalanceSection({ id }: { id: string }) {
   const b = balance.data!;
   const c = b.current;
   return (
-    <Box sx={{ mb: 2 }} component="section" aria-label="İzin bakiyesi">
+    <Box sx={{ mb: 2 }} component="section" aria-label={t('İzin bakiyesi')}>
       {b.status !== 'OK' || !c ? (
-        <Alert severity="warning">{balanceSentence(b)} Özlük bilgileri sekmesinden işe giriş tarihini girin.</Alert>
+        <Alert severity="warning">{balanceSentence(b)}{' '}{t('Özlük bilgileri sekmesinden işe giriş tarihini girin.')}</Alert>
       ) : (
         <>
           <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Kalan yıllık izin" value={fmtDays(c.remaining)} trend={c.remaining < 0 ? 'bad' : 'neutral'} note={b.pendingTotal ? `${fmtDays(b.pendingTotal)} onay bekliyor` : 'bekleyen talep yok'} />
+              <StatTile label={t('Kalan yıllık izin')} value={fmtDays(c.remaining)} trend={c.remaining < 0 ? 'bad' : 'neutral'} note={b.pendingTotal ? t('{gun} onay bekliyor', { gun: fmtDays(b.pendingTotal) }) : t('bekleyen talep yok')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
-                label="Bu yılın hakkı"
+                label={t('Bu yılın hakkı')}
                 value={fmtDays(c.entitled)}
-                note={`${c.serviceYears}. kıdem yılı${c.personal ? ' · kişiye özel' : ''}${c.ageMinimum ? ' · yaş nedeniyle en az 20' : ''}`}
+                note={t('{n}. kıdem yılı', { n: c.serviceYears }) + (c.personal ? ' · ' + t('kişiye özel') : '') + (c.ageMinimum ? ' · ' + t('yaş nedeniyle en az 20') : '')}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Devreden" value={fmtDays(c.carriedIn)} note={`düzeltme ${fmtNum(c.adjustments)} gün`} />
+              <StatTile label={t('Devreden')} value={fmtDays(c.carriedIn)} note={t('düzeltme {n} gün', { n: fmtNum(c.adjustments) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Kullanılan" value={fmtDays(c.used)} note={`izin yılı ${fmtDate(c.from)} – ${fmtDate(c.to)}`} />
+              <StatTile label={t('Kullanılan')} value={fmtDays(c.used)} note={t('izin yılı {bas} – {bit}', { bas: fmtDate(c.from), bit: fmtDate(c.to) })} />
             </Grid>
           </Grid>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {balanceSentence(b)}
           </Typography>
           {b.years.length > 1 && (
-            <SimpleTable label="Yıllara göre izin bakiyesi" head={['İzin yılı', 'Hak', 'Devreden', 'Düzeltme', 'Kullanılan', 'Kalan']}>
+            <SimpleTable label={t('Yıllara göre izin bakiyesi')} head={[t('İzin yılı'), t('Hak'), t('Devreden'), t('Düzeltme'), t('Kullanılan'), t('Kalan')]}>
               {[...b.years].reverse().map((y) => (
                 <Row
                   key={y.index}
@@ -95,31 +96,31 @@ export function LeaveBalanceSection({ id }: { id: string }) {
         </>
       )}
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 2, mb: 1 }}>
-        <Typography fontWeight={700}>Bakiye düzeltmeleri</Typography>
+        <Typography fontWeight={700}>{t('Bakiye düzeltmeleri')}</Typography>
         <Box sx={{ flex: 1 }} />
         {b.canManage && (
           <Button size="small" onClick={() => setAdding(true)}>
-            Düzeltme ekle
+            {t('Düzeltme ekle')}
           </Button>
         )}
       </Stack>
       {b.adjustments.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Düzeltme yok. Önceki sistemden gelen bakiye ya da ücreti ödenen izin günleri buraya girilir.
+          {t('Düzeltme yok. Önceki sistemden gelen bakiye ya da ücreti ödenen izin günleri buraya girilir.')}
         </Typography>
       ) : (
-        <SimpleTable label="Bakiye düzeltmeleri" head={['Tarih', 'Tür', 'Gün', 'Açıklama', '']}>
+        <SimpleTable label={t('Bakiye düzeltmeleri')} head={[t('Tarih'), t('Tür'), t('Gün'), t('Açıklama'), '']}>
           {b.adjustments.map((a) => (
             <Row
               key={a.id}
               cells={[
                 fmtDate(a.effectiveOn),
-                ADJUSTMENT_KIND_LABEL[a.kind],
+                t(ADJUSTMENT_KIND_LABEL[a.kind]),
                 `${a.days > 0 ? '+' : ''}${fmtNum(a.days)}`,
                 [a.note, a.createdBy].filter(Boolean).join(' · '),
                 b.canManage ? (
-                  <Tooltip key="d" title="Düzeltmeyi kaldır">
-                    <IconButton size="small" aria-label="Düzeltmeyi kaldır" onClick={() => setRemoving(a)}>
+                  <Tooltip key="d" title={t('Düzeltmeyi kaldır')}>
+                    <IconButton size="small" aria-label={t('Düzeltmeyi kaldır')} onClick={() => setRemoving(a)}>
                       <DeleteIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
@@ -134,9 +135,9 @@ export function LeaveBalanceSection({ id }: { id: string }) {
       {adding && <AdjustmentDialog membershipId={id} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Düzeltme kaldırılsın mı?"
-        text={removing ? `${fmtDate(removing.effectiveOn)} tarihli ${fmtNum(removing.days)} günlük düzeltme kaldırılır; bakiye yeniden hesaplanır. İşlem kayda geçer.` : ''}
-        confirmLabel="Kaldır"
+        title={t('Düzeltme kaldırılsın mı?')}
+        text={removing ? t('{tarih} tarihli {n} günlük düzeltme kaldırılır; bakiye yeniden hesaplanır. İşlem kayda geçer.', { tarih: fmtDate(removing.effectiveOn), n: fmtNum(removing.days) }) : ''}
+        confirmLabel={t('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -157,39 +158,39 @@ function AdjustmentDialog({ membershipId, onClose }: { membershipId: string; onC
   const valid = days !== '' && Number.isFinite(n) && n !== 0 && note.trim().length >= 3;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Bakiye düzeltmesi</DialogTitle>
+      <DialogTitle>{t('Bakiye düzeltmesi')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField select label="Tür" value={kind} onChange={(e) => setKind(e.target.value as LeaveAdjustmentKind)}>
+          <TextField select label={t('Tür')} value={kind} onChange={(e) => setKind(e.target.value as LeaveAdjustmentKind)}>
             {(Object.keys(ADJUSTMENT_KIND_LABEL) as LeaveAdjustmentKind[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {ADJUSTMENT_KIND_LABEL[k]}
+                {t(ADJUSTMENT_KIND_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
           <TextField
-            label="Gün"
+            label={t('Gün')}
             value={days}
             onChange={(e) => setDays(e.target.value)}
-            helperText={kind === 'PAID_OUT' ? 'Ücreti ödenen gün bakiyeden düşer.' : 'Eklemek için artı, düşmek için eksi yazın (ör. 2 ya da -1,5).'}
+            helperText={kind === 'PAID_OUT' ? t('Ücreti ödenen gün bakiyeden düşer.') : t('Eklemek için artı, düşmek için eksi yazın (ör. 2 ya da -1,5).')}
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           />
-          <TextField type="date" label="Geçerli olduğu gün" value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Hangi izin yılına yazılacağını bu gün belirler." />
-          <TextField label="Açıklama" value={note} onChange={(e) => setNote(e.target.value)} required multiline minRows={2} />
+          <TextField type="date" label={t('Geçerli olduğu gün')} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText={t('Hangi izin yılına yazılacağını bu gün belirler.')} />
+          <TextField label={t('Açıklama')} value={note} onChange={(e) => setNote(e.target.value)} required multiline minRows={2} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate({ kind, days: n, effectiveOn, note: note.trim() }, { onSuccess: onClose })}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
   );
 }
 
-const STATE_LABEL: Record<WorkConditionVersion['state'], string> = { CURRENT: 'Geçerli', UPCOMING: 'İleri tarihli', PAST: 'Geçmiş' };
+const STATE_LABEL: Record<WorkConditionVersion['state'], string> = { CURRENT: tx('Geçerli'), UPCOMING: tx('İleri tarihli'), PAST: tx('Geçmiş') };
 
 /** Çalışma koşulları sekmesi (P32). */
 export function WorkConditionsTab({ id }: PersonTabProps) {
@@ -209,55 +210,55 @@ export function WorkConditionsTab({ id }: PersonTabProps) {
             <Box sx={{ flex: 1 }}>
               <Typography fontWeight={700}>{conditionText(c)}</Typography>
               <Typography variant="body2" color="text.secondary">
-                {c.source === 'default' ? 'Hesabın varsayılan koşulu uygulanıyor.' : `${fmtDate(c.effectiveFrom!)} tarihinden beri geçerli.`} Haftalık {fmtHours(w.weeklyMinutes)}.
-                {w.offWeekdays.length ? ` İzin günü: ${w.offWeekdays.map(weekdayName).join(', ')}.` : ''}
+                {c.source === 'default' ? t('Hesabın varsayılan koşulu uygulanıyor.') : t('{tarih} tarihinden beri geçerli.', { tarih: fmtDate(c.effectiveFrom!) })}{' '}{t('Haftalık {sure}.', { sure: fmtHours(w.weeklyMinutes) })}
+                {w.offWeekdays.length ? ' ' + t('İzin günü: {gunler}.', { gunler: w.offWeekdays.map((d) => t(weekdayName(d))).join(', ') }) : ''}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Yıllık izin: {c.annualLeaveDays !== null ? `${c.annualLeaveDays} gün (kişiye özel)` : w.legalAnnualLeaveDays !== null ? `${w.legalAnnualLeaveDays} gün (kıdeme göre)` : 'işe giriş tarihi yok'}
-                {c.overtimeRatePct !== null ? ` · fazla mesai katsayısı %${c.overtimeRatePct}` : ''}
+                {t('Yıllık izin:')}{' '}{c.annualLeaveDays !== null ? t('{n} gün (kişiye özel)', { n: c.annualLeaveDays }) : w.legalAnnualLeaveDays !== null ? t('{n} gün (kıdeme göre)', { n: w.legalAnnualLeaveDays }) : t('işe giriş tarihi yok')}
+                {c.overtimeRatePct !== null ? ' · ' + t('fazla mesai katsayısı %{n}', { n: c.overtimeRatePct }) : ''}
               </Typography>
             </Box>
             {w.canEdit && (
               <Button variant="contained" onClick={() => setEditing('new')}>
-                Yeni koşul ekle
+                {t('Yeni koşul ekle')}
               </Button>
             )}
           </Stack>
         </CardContent>
       </Card>
       <Typography variant="body2" color="text.secondary">
-        Koşullar tarihlidir: yeni koşul girildiği günden sonrasına uygulanır, geçmiş puantaj ve bakiye eski koşulla hesaplanır. İzin günü sayımı, puantaj ve ücret tahmini bu bilgiyi kullanır.
+        {t('Koşullar tarihlidir: yeni koşul girildiği günden sonrasına uygulanır, geçmiş puantaj ve bakiye eski koşulla hesaplanır. İzin günü sayımı, puantaj ve ücret tahmini bu bilgiyi kullanır.')}
       </Typography>
       {w.versions.length === 0 ? (
         <Card>
-          <EmptyState title="Kişiye özel koşul yok" text={`Varsayılan: haftada ${w.defaults.weeklyDays} gün, günde ${fmtHours(w.defaults.dailyMinutes)}.`} />
+          <EmptyState title={t('Kişiye özel koşul yok')} text={t('Varsayılan: haftada {n} gün, günde {sure}.', { n: w.defaults.weeklyDays, sure: fmtHours(w.defaults.dailyMinutes) })} />
         </Card>
       ) : (
-        <SimpleTable label="Çalışma koşulu geçmişi" head={['Geçerlilik', 'Haftalık gün', 'Günlük süre', 'Hafta tatili', 'Yıllık izin', 'Katsayı', 'Not', '']}>
+        <SimpleTable label={t('Çalışma koşulu geçmişi')} head={[t('Geçerlilik'), t('Haftalık gün'), t('Günlük süre'), t('Hafta tatili'), t('Yıllık izin'), t('Katsayı'), t('Not'), '']}>
           {w.versions.map((v) => (
             <Row
               key={v.id}
               cells={[
                 <Stack key="d" direction="row" spacing={1} alignItems="center">
                   <span>{fmtDate(v.effectiveFrom)}</span>
-                  <Chip size="small" label={STATE_LABEL[v.state]} color={v.state === 'CURRENT' ? 'primary' : 'default'} variant={v.state === 'CURRENT' ? 'filled' : 'outlined'} />
+                  <Chip size="small" label={t(STATE_LABEL[v.state])} color={v.state === 'CURRENT' ? 'primary' : 'default'} variant={v.state === 'CURRENT' ? 'filled' : 'outlined'} />
                 </Stack>,
                 v.weeklyDays,
                 fmtHours(v.dailyMinutes),
-                v.paidWeeklyOff ? 'Ücretli' : 'Ücretsiz',
-                v.annualLeaveDays === null ? 'Kıdeme göre' : (
+                v.paidWeeklyOff ? t('Ücretli') : t('Ücretsiz'),
+                v.annualLeaveDays === null ? t('Kıdeme göre') : (
                   <Typography key="a" component="span" color={v.belowLegal ? 'error' : undefined} fontSize="inherit">
-                    {v.annualLeaveDays} gün{v.belowLegal ? ' (yasal hakkın altında)' : ''}
+                    {t('{n} gün', { n: v.annualLeaveDays })}{v.belowLegal ? ' ' + t('(yasal hakkın altında)') : ''}
                   </Typography>
                 ),
-                v.overtimeRatePct === null ? 'İşletmenin' : `%${v.overtimeRatePct}`,
+                v.overtimeRatePct === null ? t('İşletmenin') : `%${v.overtimeRatePct}`,
                 v.note ?? '',
                 w.canEdit ? (
                   <Stack key="x" direction="row" spacing={0.5} justifyContent="flex-end">
                     <Button size="small" onClick={() => setEditing(v)}>
-                      Düzenle
+                      {t('Düzenle')}
                     </Button>
-                    <IconButton size="small" aria-label="Koşulu kaldır" onClick={() => setRemoving(v)}>
+                    <IconButton size="small" aria-label={t('Koşulu kaldır')} onClick={() => setRemoving(v)}>
                       <DeleteIcon fontSize="small" />
                     </IconButton>
                   </Stack>
@@ -272,9 +273,9 @@ export function WorkConditionsTab({ id }: PersonTabProps) {
       {editing && <ConditionDialog data={w} version={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Koşul kaldırılsın mı?"
-        text={removing ? `${fmtDate(removing.effectiveFrom)} tarihli koşul kaldırılır; o tarihten sonrası bir önceki koşulla hesaplanır.` : ''}
-        confirmLabel="Kaldır"
+        title={t('Koşul kaldırılsın mı?')}
+        text={removing ? t('{tarih} tarihli koşul kaldırılır; o tarihten sonrası bir önceki koşulla hesaplanır.', { tarih: fmtDate(removing.effectiveFrom) }) : ''}
+        confirmLabel={t('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -301,43 +302,43 @@ function ConditionDialog({ data, version, onClose }: { data: WorkConditions; ver
   const below = annual !== '' && data.legalAnnualLeaveDays !== null && Number(annual) < data.legalAnnualLeaveDays;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{version ? 'Çalışma koşulunu düzenle' : 'Yeni çalışma koşulu'}</DialogTitle>
+      <DialogTitle>{version ? t('Çalışma koşulunu düzenle') : t('Yeni çalışma koşulu')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Grid container spacing={2} sx={{ mt: 0.5 }}>
           <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField fullWidth type="date" label="Geçerlilik başlangıcı" value={effectiveFrom} disabled={!!version} onChange={(e) => setEffectiveFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField fullWidth type="date" label={t('Geçerlilik başlangıcı')} value={effectiveFrom} disabled={!!version} onChange={(e) => setEffectiveFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           </Grid>
           <Grid size={{ xs: 6, sm: 3 }}>
-            <TextField fullWidth type="number" label="Haftalık gün" value={weeklyDays} onChange={(e) => setWeeklyDays(e.target.value)} slotProps={{ htmlInput: { min: 1, max: 7 } }} />
+            <TextField fullWidth type="number" label={t('Haftalık gün')} value={weeklyDays} onChange={(e) => setWeeklyDays(e.target.value)} slotProps={{ htmlInput: { min: 1, max: 7 } }} />
           </Grid>
           <Grid size={{ xs: 6, sm: 3 }}>
-            <TextField fullWidth label="Günlük saat" value={dailyHours} onChange={(e) => setDailyHours(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+            <TextField fullWidth label={t('Günlük saat')} value={dailyHours} onChange={(e) => setDailyHours(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
           </Grid>
           <Grid size={{ xs: 12, sm: 6 }}>
             <TextField
               fullWidth
               type="number"
-              label="Yıllık izin günü (kişiye özel)"
+              label={t('Yıllık izin günü (kişiye özel)')}
               value={annual}
               onChange={(e) => setAnnual(e.target.value)}
-              helperText={below ? `Yasal hakkın (${data.legalAnnualLeaveDays} gün) altında.` : 'Boş: kıdeme göre hesaplanır.'}
+              helperText={below ? t('Yasal hakkın ({n} gün) altında.', { n: data.legalAnnualLeaveDays ?? '' }) : t('Boş: kıdeme göre hesaplanır.')}
               error={below}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField fullWidth type="number" label="Fazla mesai katsayısı (%)" value={rate} onChange={(e) => setRate(e.target.value)} helperText="Boş: işletmenin katsayısı. 150 = 1,5 kat." slotProps={{ htmlInput: { min: 100, max: 500 } }} />
+            <TextField fullWidth type="number" label={t('Fazla mesai katsayısı (%)')} value={rate} onChange={(e) => setRate(e.target.value)} helperText={t('Boş: işletmenin katsayısı. 150 = 1,5 kat.')} slotProps={{ htmlInput: { min: 100, max: 500 } }} />
           </Grid>
           <Grid size={12}>
-            <FormControlLabel control={<Checkbox checked={paidWeeklyOff} onChange={(e) => setPaidWeeklyOff(e.target.checked)} />} label="Hafta tatili ücretli" />
+            <FormControlLabel control={<Checkbox checked={paidWeeklyOff} onChange={(e) => setPaidWeeklyOff(e.target.checked)} />} label={t('Hafta tatili ücretli')} />
           </Grid>
           <Grid size={12}>
-            <TextField fullWidth label="Not" value={note} onChange={(e) => setNote(e.target.value)} />
+            <TextField fullWidth label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} />
           </Grid>
         </Grid>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!valid || save.isPending}
@@ -356,7 +357,7 @@ function ConditionDialog({ data, version, onClose }: { data: WorkConditions; ver
             )
           }
         >
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -593,7 +593,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                       </Button>
                     ))}
                     <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setMore((v) => !v)} aria-expanded={more}>
-                      {more ? 'Daha az soru' : 'Daha fazla soru'}
+                      {more ? translate('Daha az soru') : translate('Daha fazla soru')}
                     </Button>
                   </Stack>
                 )}
@@ -722,7 +722,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                         </span>
                       </Tooltip>
                       {Speech && (
-                        <Tooltip title={listening ? 'Dinleniyor…' : translate('Sesle sor')}>
+                        <Tooltip title={listening ? translate('Dinleniyor…') : translate('Sesle sor')}>
                           <span>
                             <IconButton aria-label={translate('Sesle sor')} aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={!o.features.assistant || listening}>
                               <MicIcon fontSize="small" />

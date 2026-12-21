@@ -36,6 +36,7 @@ import { notificationTarget } from '../../../components/NotificationBell';
 import { NotificationSettingsDialog } from '../../../components/NotificationSettings';
 import { fmtDateTime } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { t, tx } from '../../../i18n';
 
 /** Sayfanın adresi; menü satırı ve zil bağlantısı bunu kullanır. */
 export const NOTIFICATIONS_PATH = '/panel/bildirimler';
@@ -48,17 +49,17 @@ type Filter = 'okunmamis' | 'tumu';
 type PendingDelete = { kind: 'one'; item: NotificationItem } | { kind: 'selected'; ids: string[] } | { kind: 'read' };
 
 export function deleteConfirmText(p: PendingDelete): { title: string; text: string } {
-  if (p.kind === 'one') return { title: 'Bildirim silinsin mi?', text: `"${p.item.title}" bildirimi silinir. Bu işlem geri alınamaz.` };
-  if (p.kind === 'selected') return { title: `${p.ids.length} bildirim silinsin mi?`, text: 'Seçilen bildirimler silinir. Bu işlem geri alınamaz.' };
-  return { title: 'Okunmuş bildirimler silinsin mi?', text: 'Okunmuş bildirimlerin tümü silinir; okunmamışlar kalır. Bu işlem geri alınamaz.' };
+  if (p.kind === 'one') return { title: t('Bildirim silinsin mi?'), text: t('"{title}" bildirimi silinir. Bu işlem geri alınamaz.', { title: p.item.title }) };
+  if (p.kind === 'selected') return { title: t('{length} bildirim silinsin mi?', { length: p.ids.length }), text: t('Seçilen bildirimler silinir. Bu işlem geri alınamaz.') };
+  return { title: t('Okunmuş bildirimler silinsin mi?'), text: t('Okunmuş bildirimlerin tümü silinir; okunmamışlar kalır. Bu işlem geri alınamaz.') };
 }
 
 /** "Bu türü sessize al" süreleri (sunucu da yalnız bunları kabul eder). */
 export const MUTE_CHOICES: { days: number | null; label: string }[] = [
-  { days: 1, label: '1 gün' },
-  { days: 7, label: '1 hafta' },
-  { days: 30, label: '30 gün' },
-  { days: null, label: 'Süresiz' },
+  { days: 1, label: tx('1 gün') },
+  { days: 7, label: tx('1 hafta') },
+  { days: 30, label: tx('30 gün') },
+  { days: null, label: tx('Süresiz') },
 ];
 
 export function NotificationsPage() {
@@ -168,17 +169,17 @@ export function NotificationsPage() {
   return (
     <Box sx={{ maxWidth: 900 }}>
       <PageHeader
-        title="Bildirimler"
-        subtitle="Size gelen bütün bildirimler. Seçip okundu sayabilir ya da silebilirsiniz."
+        title={t('Bildirimler')}
+        subtitle={t('Size gelen bütün bildirimler. Seçip okundu sayabilir ya da silebilirsiniz.')}
         action={
           <Button data-tour="e-bildirim-ayar" startIcon={<SettingsIcon />} onClick={() => setSettingsOpen(true)}>
-            Bildirim ayarları
+            {t('Bildirim ayarları')}
           </Button>
         }
       />
-      <Tabs data-tour="e-bildirim-suzgec" value={filter} onChange={(_, v: Filter) => setFilter(v)} sx={{ mb: 2 }} aria-label="Bildirim süzgeci">
-        <Tab value="tumu" label={total === undefined ? 'Tümü' : `Tümü (${total})`} />
-        <Tab value="okunmamis" label={`Okunmamış (${unread})`} />
+      <Tabs data-tour="e-bildirim-suzgec" value={filter} onChange={(_, v: Filter) => setFilter(v)} sx={{ mb: 2 }} aria-label={t('Bildirim süzgeci')}>
+        <Tab value="tumu" label={total === undefined ? t('Tümü') : t('Tümü ({total})', { total })} />
+        <Tab value="okunmamis" label={t('Okunmamış ({unread})', { unread })} />
       </Tabs>
       <ErrorAlert error={list.error ?? markSelected.error ?? markAll.error ?? markOne.error ?? mute.error ?? unmute.error} />
       {mutedNote && (
@@ -188,24 +189,26 @@ export function NotificationsPage() {
           onClose={() => setMutedNote(null)}
           action={
             <Button color="inherit" size="small" disabled={unmute.isPending} onClick={() => unmute.mutate(mutedNote.kind)}>
-              Geri al
+              {t('Geri al')}
             </Button>
           }
         >
-          "{mutedNote.title}" türündeki bildirimler {mutedNote.label === 'Süresiz' ? 'siz açana kadar' : `${mutedNote.label} boyunca`} gelmeyecek. Bildirim ayarlarından da açabilirsiniz.
+          {mutedNote.label === 'Süresiz'
+            ? t('"{tur}" türündeki bildirimler siz açana kadar gelmeyecek. Bildirim ayarlarından da açabilirsiniz.', { tur: mutedNote.title })
+            : t('"{tur}" türündeki bildirimler {sure} boyunca gelmeyecek. Bildirim ayarlarından da açabilirsiniz.', { tur: mutedNote.title, sure: t(mutedNote.label) })}
         </Alert>
       )}
 
       {list.isPending ? (
-        <Loading label="Bildirimler yükleniyor" />
+        <Loading label={t('Bildirimler yükleniyor')} />
       ) : list.isError ? null : items.length === 0 ? (
         <EmptyState
           icon={<NotificationsIcon />}
-          title={filter === 'okunmamis' ? 'Okunmamış bildirim yok' : 'Henüz bildirim yok'}
-          text={filter === 'okunmamis' ? 'Bütün bildirimlerinizi okudunuz.' : 'Size bir şey atandığında ya da onayınız gerektiğinde burada görünür.'}
+          title={filter === 'okunmamis' ? t('Okunmamış bildirim yok') : t('Henüz bildirim yok')}
+          text={filter === 'okunmamis' ? t('Bütün bildirimlerinizi okudunuz.') : t('Size bir şey atandığında ya da onayınız gerektiğinde burada görünür.')}
           action={
             filter === 'okunmamis' ? (
-              <Button onClick={() => setFilter('tumu')}>Tümünü göster</Button>
+              <Button onClick={() => setFilter('tumu')}>{t('Tümünü göster')}</Button>
             ) : undefined
           }
         />
@@ -215,44 +218,44 @@ export function NotificationsPage() {
             variant="outlined"
             sx={{ px: 1, py: 0.5, mb: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
             role="toolbar"
-            aria-label="Toplu işlemler"
+            aria-label={t('Toplu işlemler')}
             data-tour="e-bildirim-toplu"
           >
             <Checkbox
               checked={allChecked}
               indeterminate={someChecked}
               onChange={toggleAll}
-              inputProps={{ 'aria-label': allChecked ? 'Seçimi kaldır' : 'Görünen bildirimlerin tümünü seç' }}
+              inputProps={{ 'aria-label': allChecked ? t('Seçimi kaldır') : t('Görünen bildirimlerin tümünü seç') }}
             />
             <Typography variant="body2" sx={{ flex: '1 1 auto', minWidth: 90 }} aria-live="polite">
-              {visibleSelected.length ? `${visibleSelected.length} seçili` : `${items.length} bildirim`}
+              {visibleSelected.length ? t('{length} seçili', { length: visibleSelected.length }) : t('{n} bildirim', { n: items.length })}
             </Typography>
             {visibleSelected.length > 0 ? (
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Button size="small" startIcon={<DoneAllIcon />} disabled={busy || selectedUnread.length === 0} onClick={() => markSelected.mutate(selectedUnread)}>
-                  Okundu say
+                  {t('Okundu say')}
                 </Button>
                 <Button size="small" color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => setPending({ kind: 'selected', ids: visibleSelected })}>
-                  Seçilenleri sil
+                  {t('Seçilenleri sil')}
                 </Button>
               </Stack>
             ) : (
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 {unread > 0 && (
                   <Button size="small" startIcon={<DoneAllIcon />} disabled={busy} onClick={() => markAll.mutate()}>
-                    Tümünü okundu say
+                    {t('Tümünü okundu say')}
                   </Button>
                 )}
                 {(readCount === undefined || readCount > 0) && (
                   <Button size="small" color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => setPending({ kind: 'read' })}>
-                    Okunmuşları sil
+                    {t('Okunmuşları sil')}
                   </Button>
                 )}
               </Stack>
             )}
           </Card>
 
-          <Stack component="ul" aria-label="Bildirim listesi" data-tour="e-bildirim-liste" spacing={narrow ? 1 : 0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <Stack component="ul" aria-label={t('Bildirim listesi')} data-tour="e-bildirim-liste" spacing={narrow ? 1 : 0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {items.map((n) => (
               <NotificationRow
                 key={n.id}
@@ -270,7 +273,7 @@ export function NotificationsPage() {
           {list.hasNextPage && (
             <Box sx={{ textAlign: 'center', mt: 2 }}>
               <Button onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-                {list.isFetchingNextPage ? 'Yükleniyor…' : 'Daha eski bildirimler'}
+                {list.isFetchingNextPage ? t('Yükleniyor…') : t('Daha eski bildirimler')}
               </Button>
             </Box>
           )}
@@ -281,7 +284,7 @@ export function NotificationsPage() {
         open={!!pending}
         title={confirm?.title ?? ''}
         text={confirm?.text ?? ''}
-        confirmLabel="Sil"
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -321,7 +324,7 @@ function NotificationRow({
     <Box sx={{ flex: 1, minWidth: 0 }}>
       <Stack direction="row" spacing={1} alignItems="center">
         {!n.read && (
-          <Box component="span" aria-label="Okunmadı" role="img" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', flexShrink: 0 }} />
+          <Box component="span" aria-label={t('Okunmadı')} role="img" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', flexShrink: 0 }} />
         )}
         {canOpen ? (
           <Typography
@@ -355,14 +358,14 @@ function NotificationRow({
       </Typography>
     </Box>
   );
-  const check = <Checkbox checked={checked} onChange={onToggle} inputProps={{ 'aria-label': `Seç: ${n.title}` }} sx={{ mt: -0.5 }} />;
+  const check = <Checkbox checked={checked} onChange={onToggle} inputProps={{ 'aria-label': t('Seç: {title}', { title: n.title }) }} sx={{ mt: -0.5 }} />;
   const del = (
     <Stack direction="row" sx={{ flexShrink: 0 }}>
       {onMute && (
         <>
-          <Tooltip title="Bu türü sessize al">
+          <Tooltip title={t('Bu türü sessize al')}>
             <IconButton
-              aria-label={`Bu türü sessize al: ${n.title}`}
+              aria-label={t('Bu türü sessize al: {title}', { title: n.title })}
               aria-haspopup="menu"
               onClick={(e) => setMenuAnchor(e.currentTarget)}
               size="small"
@@ -379,14 +382,14 @@ function NotificationRow({
                   onMute(c.days);
                 }}
               >
-                {c.days === null ? 'Süresiz sessize al' : `${c.label} sessize al`}
+                {c.days === null ? t('Süresiz sessize al') : t('{sure} sessize al', { sure: t(c.label) })}
               </MenuItem>
             ))}
           </Menu>
         </>
       )}
-      <Tooltip title="Sil">
-        <IconButton aria-label={`Sil: ${n.title}`} onClick={onDelete} size="small">
+      <Tooltip title={t('Sil')}>
+        <IconButton aria-label={t('Sil: {title}', { title: n.title })} onClick={onDelete} size="small">
           <DeleteIcon fontSize="small" />
         </IconButton>
       </Tooltip>

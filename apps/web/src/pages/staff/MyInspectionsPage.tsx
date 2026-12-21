@@ -16,6 +16,7 @@ import { fmtDate, fmtDateTime } from '../../lib/format';
 import { answerText, INSPECTION_INVALIDATE, INSPECTION_PATHS, type InspectionRow, pctText, resultStatus, staffInspectionPath, useInspection, useMyInspections } from '../../lib/inspections';
 import { useAccountMutation, useAttendanceMe } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 function Row({ r }: { r: InspectionRow }) {
   const navigate = useNavigate();
@@ -30,16 +31,16 @@ function Row({ r }: { r: InspectionRow }) {
               <Typography fontWeight={600}>{r.formName}</Typography>
               <Typography variant="body2" color="text.secondary">
                 {r.branchName} · {fmtDate(r.plannedDay)}
-                {open && r.dueAt ? ` · son ${fmtDateTime(r.dueAt)}` : ''}
+                {open && r.dueAt ? ` · ${t('son {zaman}', { zaman: fmtDateTime(r.dueAt) })}` : ''}
               </Typography>
               {open ? (
                 <Typography variant="caption" color="text.secondary">
-                  {r.answeredCount} / {r.questionCount} soru yanıtlandı
+                  {t('{yanitlanan} / {toplam} soru yanıtlandı', { yanitlanan: r.answeredCount, toplam: r.questionCount })}
                 </Typography>
               ) : (
                 r.status === 'COMPLETED' && (
                   <Typography variant="caption" color="text.secondary">
-                    {pctText(r.scorePct)} · {r.failedCount} uygunsuz madde
+                    {pctText(r.scorePct)} · {t('{n} uygunsuz madde', { n: r.failedCount })}
                   </Typography>
                 )
               )}
@@ -66,22 +67,22 @@ function StartDialog({ data, onClose }: { data: NonNullable<ReturnType<typeof us
   const valid = !!branchId && forms.some((f) => f.id === formId);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>Denetim başlat</DialogTitle>
+      <DialogTitle>{t('Denetim başlat')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
-          {data.branches.length === 1 ? <Typography>Şube · {branch?.name}</Typography> :
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => { setBranchId(e.target.value); setFormId(''); }} required fullWidth>
+          {data.branches.length === 1 ? <Typography>{t('Şube · {sube}', { sube: branch?.name ?? '' })}</Typography> :
+          <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => { setBranchId(e.target.value); setFormId(''); }} required fullWidth>
             {data.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>}
-          {branch && !forms.length && <Alert severity="info">Bu şube için kullanılabilir denetim formu yok.</Alert>}
-          <TextField select size="small" label="Form" value={formId} onChange={(e) => { setBranchId(branchId); setFormId(e.target.value); }} required fullWidth disabled={!branchId || !forms.length}>
+          {branch && !forms.length && <Alert severity="info">{t('Bu şube için kullanılabilir denetim formu yok.')}</Alert>}
+          <TextField select size="small" label={t('Form')} value={formId} onChange={(e) => { setBranchId(branchId); setFormId(e.target.value); }} required fullWidth disabled={!branchId || !forms.length}>
             {forms.map((f) => (
               <MenuItem key={f.id} value={f.id}>
-                {f.name} · {f.questionCount} soru
+                {f.name} · {t('{n} soru', { n: f.questionCount })}
               </MenuItem>
             ))}
           </TextField>
@@ -89,9 +90,9 @@ function StartDialog({ data, onClose }: { data: NonNullable<ReturnType<typeof us
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!valid || start.isPending} onClick={() => start.mutate({ branchId, formId, start: true }, { onSuccess: (r) => navigate(staffInspectionPath(r.id)) })}>
-          Başlat
+          {t('Başlat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -103,7 +104,7 @@ export function MyInspectionsPage() {
   const [starting, setStarting] = useState(false);
   const d = my.data;
   return (
-    <StaffShell title="Denetimlerim">
+    <StaffShell title={t('Denetimlerim')}>
       <ErrorAlert error={my.error} />
       {my.isPending ? (
         <Loading />
@@ -111,14 +112,14 @@ export function MyInspectionsPage() {
         <Stack spacing={2}>
           {d.branches.length > 0 && d.forms.length > 0 && (
             <Button variant="contained" size="large" startIcon={<AddIcon />} onClick={() => setStarting(true)}>
-              Denetim başlat
+              {t('Denetim başlat')}
             </Button>
           )}
-          <Typography variant="subtitle2">Açık denetimler</Typography>
+          <Typography variant="subtitle2">{t('Açık denetimler')}</Typography>
           {d.open.length === 0 ? (
-            <EmptyState title="Açık denetim yok" text="Size atanan ya da şubenizde planlanan denetimler burada görünür." />
+            <EmptyState title={t('Açık denetim yok')} text={t('Size atanan ya da şubenizde planlanan denetimler burada görünür.')} />
           ) : (
-            <Stack spacing={1} aria-label="Açık denetimler">
+            <Stack spacing={1} aria-label={t('Açık denetimler')}>
               {d.open.map((r) => (
                 <Row key={r.id} r={r} />
               ))}
@@ -126,8 +127,8 @@ export function MyInspectionsPage() {
           )}
           {d.recent.length > 0 && (
             <>
-              <Typography variant="subtitle2">Son tamamlananlar</Typography>
-              <Stack spacing={1} aria-label="Son denetimler">
+              <Typography variant="subtitle2">{t('Son tamamlananlar')}</Typography>
+              <Stack spacing={1} aria-label={t('Son denetimler')}>
                 {d.recent.map((r) => (
                   <Row key={r.id} r={r} />
                 ))}
@@ -148,23 +149,23 @@ export function MyInspectionPage() {
   const d = q.data;
   const open = d && (d.status === 'PLANNED' || d.status === 'IN_PROGRESS');
   return (
-    <StaffShell title={d?.formName ?? 'Denetim'} back={INSPECTION_PATHS.staff}>
+    <StaffShell title={d?.formName ?? t('Denetim')} back={INSPECTION_PATHS.staff}>
       <ErrorAlert error={q.error} />
       {q.isPending ? (
         <Loading />
       ) : d ? (
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
-            {d.branchName} · {fmtDate(d.plannedDay)} · geçme eşiği %{d.passPct}
+            {d.branchName} · {fmtDate(d.plannedDay)} · {t('geçme eşiği %{oran}', { oran: d.passPct })}
           </Typography>
           {done && <Alert severity="success">{done}</Alert>}
           {open && d.canPerform ? (
             <InspectionFill
               inspection={d}
-              onCompleted={(r) => setDone(`Denetim tamamlandı: ${pctText(r.scorePct)}, ${r.passed ? 'geçti' : 'kaldı'}.${r.taskId ? ' Uygunsuz maddeler için şubeye düzeltici görev açıldı.' : ''}`)}
+              onCompleted={(r) => setDone(t('Denetim tamamlandı: {pctText}, {deger}.{deger2}', { pctText: pctText(r.scorePct), deger: r.passed ? 'geçti' : 'kaldı', deger2: r.taskId ? ' Uygunsuz maddeler için şubeye düzeltici görev açıldı.' : '' }))}
             />
           ) : open ? (
-            <Alert severity="info">Bu denetim başka bir denetçiye atanmış.</Alert>
+            <Alert severity="info">{t('Bu denetim başka bir denetçiye atanmış.')}</Alert>
           ) : (
             <Stack spacing={1}>
               <Card>
@@ -174,7 +175,7 @@ export function MyInspectionPage() {
                     <StatusBadge {...resultStatus(d)} />
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {d.failedCount} uygunsuz madde{d.criticalFailed ? `, ${d.criticalFailed} kritik` : ''}
+                    {d.criticalFailed ? t('{n} uygunsuz madde, {kritik} kritik', { n: d.failedCount, kritik: d.criticalFailed }) : t('{n} uygunsuz madde', { n: d.failedCount })}
                     {d.completedAt ? ` · ${fmtDateTime(d.completedAt)}` : ''}
                   </Typography>
                 </CardContent>

@@ -10,20 +10,23 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import type { Form, InspectionBranch } from '../../../lib/inspections';
 import { useAccountQuery } from '../../../lib/queries';
+import { currentLocale, t as translate } from '../../../i18n';
+import { fmtNumber } from '../../../lib/format';
 
 export interface SurveySummary {
   form: { id: string; name: string };
   from: string;
   to: string;
-  totals: { responses: number; yesPct: number | null };
-  days: { day: string; responses: number; yesPct: number | null; noCount: number; shiftPeople: number; missing: number }[];
-  questions: { questionId: string; text: string; yes: number; no: number; yesPct: number | null }[];
-  people: { membershipId: string; personName: string; responses: number; yesPct: number | null }[];
+  /** `weightedYesPct`: soru ağırlığıyla evet yüzdesi (kapatma turu, P19); `yesPct` düz. */
+  totals: { responses: number; yesPct: number | null; weightedYesPct?: number | null };
+  days: { day: string; responses: number; yesPct: number | null; weightedYesPct?: number | null; noCount: number; shiftPeople: number; missing: number }[];
+  questions: { questionId: string; text: string; weight?: number; yes: number; no: number; yesPct: number | null }[];
+  people: { membershipId: string; personName: string; responses: number; yesPct: number | null; weightedYesPct?: number | null }[];
   responses: { day: string; personName: string; branchName: string; yesCount: number; total: number; no: string[]; createdAt: string }[];
 }
 
-const pctText = (v: number | null) => (v == null ? '–' : `%${v.toLocaleString('tr-TR')}`);
-const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', weekday: 'short' });
+const pctText = (v: number | null) => (v == null ? '–' : `%${fmtNumber(v)}`);
+const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: '2-digit', month: '2-digit', weekday: 'short' });
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** Varsayılan dönem: son 14 gün (bugün dahil). */
@@ -45,14 +48,14 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
   const days = (s?.days ?? []).filter((d) => d.responses > 0 || d.shiftPeople > 0).reverse();
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="survey-summary-title">
-      <DialogTitle id="survey-summary-title">Anket sonuçları: {form.name}</DialogTitle>
+      <DialogTitle id="survey-summary-title">{translate('Anket sonuçları: {form}', { form: form.name })}</DialogTitle>
       <DialogContent>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ my: 1 }}>
-          <TextField size="small" type="date" label="Başlangıç" value={range.from} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" type="date" label="Bitiş" value={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" type="date" label={translate('Başlangıç')} value={range.from} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" type="date" label={translate('Bitiş')} value={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
           {branches.length > 1 && (
-            <TextField size="small" select label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 180 }}>
-              <MenuItem value="">Tüm şubeler</MenuItem>
+            <TextField size="small" select label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 180 }}>
+              <MenuItem value="">{translate('Tüm şubeler')}</MenuItem>
               {branches.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.businessName} {b.name}
@@ -65,40 +68,45 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
         {q.isPending ? (
           <Loading />
         ) : !s ? null : s.totals.responses === 0 ? (
-          <EmptyState title="Bu dönemde yanıt yok" text="Personel anketi telefonundaki ana ekrandan, vardiya başında doldurur." />
+          <EmptyState title={translate('Bu dönemde yanıt yok')} text={translate('Personel anketi telefonundaki ana ekrandan, vardiya başında doldurur.')} />
         ) : (
           <Stack spacing={2}>
             <Alert severity="info">
-              {s.totals.responses} yanıt · ortalama evet {pctText(s.totals.yesPct)}
+              {translate('{n} yanıt · ağırlıklı evet {w} · düz evet {d}', { n: s.totals.responses, w: pctText(s.totals.weightedYesPct ?? null), d: pctText(s.totals.yesPct) })}
+              <Typography variant="caption" component="div" color="text.secondary">
+                {translate('Ağırlıklı yüzde soru bankasındaki ağırlığı kullanır: ağırlığı yüksek sorunun "Evet"i daha çok sayılır. Düz yüzdede her soru eşittir.')}
+              </Typography>
             </Alert>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                Tarih başına
+                {translate('Tarih başına')}
               </Typography>
               <ResponsiveTable
-                label="Tarih başına anket özeti"
+                label={translate('Tarih başına anket özeti')}
                 rows={days}
                 rowKey={(d) => d.day}
                 card={(d) => ({
                   title: dayText(d.day),
-                  amount: pctText(d.yesPct),
-                  amountLabel: 'Evet',
+                  amount: pctText(d.weightedYesPct ?? null),
+                  amountLabel: translate('Ağırlıklı evet'),
                   tone: d.missing ? 'warning' : undefined,
                   fields: [
-                    { label: 'Yanıt', value: d.responses },
-                    { label: '"Hayır"', value: d.noCount },
-                    { label: 'Vardiyası olup doldurmayan', value: d.missing },
+                    { label: translate('Düz evet'), value: pctText(d.yesPct) },
+                    { label: translate('Yanıt'), value: d.responses },
+                    { label: translate('"Hayır"'), value: d.noCount },
+                    { label: translate('Vardiyası olup doldurmayan'), value: d.missing },
                   ],
                 })}
               >
-                <Table size="small" aria-label="Tarih başına anket özeti">
+                <Table size="small" aria-label={translate('Tarih başına anket özeti')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Tarih</TableCell>
-                      <TableCell align="right">Yanıt</TableCell>
-                      <TableCell align="right">Evet</TableCell>
-                      <TableCell align="right">"Hayır"</TableCell>
-                      <TableCell align="right">Vardiyası olup doldurmayan</TableCell>
+                      <TableCell>{translate('Tarih')}</TableCell>
+                      <TableCell align="right">{translate('Yanıt')}</TableCell>
+                      <TableCell align="right">{translate('Ağırlıklı evet')}</TableCell>
+                      <TableCell align="right">{translate('Düz evet')}</TableCell>
+                      <TableCell align="right">{translate('"Hayır"')}</TableCell>
+                      <TableCell align="right">{translate('Vardiyası olup doldurmayan')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -106,6 +114,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
                       <TableRow key={d.day}>
                         <TableCell>{dayText(d.day)}</TableCell>
                         <TableCell align="right">{d.responses}</TableCell>
+                        <TableCell align="right">{pctText(d.weightedYesPct ?? null)}</TableCell>
                         <TableCell align="right">{pctText(d.yesPct)}</TableCell>
                         <TableCell align="right">{d.noCount}</TableCell>
                         <TableCell align="right">{d.missing ? <Chip size="small" color="warning" label={d.missing} /> : 0}</TableCell>
@@ -117,20 +126,22 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
             </Box>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                Sorular (en çok "hayır" alan önce)
+                {translate('Sorular (en çok "hayır" alan önce)')}
               </Typography>
-              <Table size="small" aria-label="Soru başına anket özeti">
+              <Table size="small" aria-label={translate('Soru başına anket özeti')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Soru</TableCell>
-                    <TableCell align="right">Evet</TableCell>
-                    <TableCell align="right">"Hayır"</TableCell>
+                    <TableCell>{translate('Soru')}</TableCell>
+                    <TableCell align="right">{translate('Ağırlık')}</TableCell>
+                    <TableCell align="right">{translate('Evet')}</TableCell>
+                    <TableCell align="right">{translate('"Hayır"')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {s.questions.map((x) => (
                     <TableRow key={x.questionId}>
                       <TableCell>{x.text}</TableCell>
+                      <TableCell align="right">{x.weight ?? 1}</TableCell>
                       <TableCell align="right">{pctText(x.yesPct)}</TableCell>
                       <TableCell align="right">{x.no}</TableCell>
                     </TableRow>
@@ -140,21 +151,25 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
             </Box>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                Kişiler
+                {translate('Kişiler')}
               </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 {s.people.map((p) => (
-                  <Chip key={p.membershipId} variant="outlined" label={`${p.personName}: ${p.responses} gün, evet ${pctText(p.yesPct)}`} />
+                  <Chip
+                    key={p.membershipId}
+                    variant="outlined"
+                    label={translate('{ad}: {n} gün, ağırlıklı evet {w}, düz evet {d}', { ad: p.personName, n: p.responses, w: pctText(p.weightedYesPct ?? null), d: pctText(p.yesPct) })}
+                  />
                 ))}
               </Stack>
             </Box>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                "Hayır" içeren son yanıtlar
+                {translate('"Hayır" içeren son yanıtlar')}
               </Typography>
               {s.responses.filter((r) => r.no.length).length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
-                  Bütün yanıtlar "Evet".
+                  {translate('Bütün yanıtlar "Evet".')}
                 </Typography>
               ) : (
                 <Stack spacing={0.5}>
@@ -174,7 +189,7 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

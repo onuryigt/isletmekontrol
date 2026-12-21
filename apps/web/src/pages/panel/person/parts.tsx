@@ -8,6 +8,7 @@ import type { PersonCard } from '../../../api/types';
 export { Fact, FactGrid } from '../../../components/personnel/Fact';
 import { addDays, startOfWeek } from '../../../lib/format';
 import { MODULE_LABEL, type ModuleKey, MODULES_PATH } from '../../../lib/modules';
+import { t, tx } from '../../../i18n';
 
 /** Sekmelere verilen bağlam: kişinin kimliği ve kart yanıtı (haklar dahil). */
 export interface PersonTabProps {
@@ -19,7 +20,7 @@ export interface PersonTabProps {
 
 /** Modülü kapalı sekme: var olan "modül kapalı" anlatımıyla aynı. */
 export function LockedTab({ module, canManage }: { module?: string; canManage: boolean }) {
-  const label = MODULE_LABEL[module as ModuleKey] ?? 'Bu';
+  const label = MODULE_LABEL[module as ModuleKey] ? t(MODULE_LABEL[module as ModuleKey]) : t('Bu');
   return (
     <Box sx={{ maxWidth: 560 }}>
       <Alert
@@ -28,12 +29,12 @@ export function LockedTab({ module, canManage }: { module?: string; canManage: b
         action={
           canManage && (
             <Button color="inherit" size="small" component={RouterLink} to={MODULES_PATH}>
-              Modüller
+              {t('Modüller')}
             </Button>
           )
         }
       >
-        {label} modülü bu hesapta kapalı. {canManage ? 'Ayarlar > Modüller sayfasından açabilirsiniz.' : 'Açılması için hesap sahibiyle görüşün.'}
+        {t('{modul} modülü bu hesapta kapalı.', { modul: label })}{' '}{canManage ? t('Ayarlar > Modüller sayfasından açabilirsiniz.') : t('Açılması için hesap sahibiyle görüşün.')}
       </Alert>
     </Box>
   );
@@ -41,10 +42,10 @@ export function LockedTab({ module, canManage }: { module?: string; canManage: b
 
 export type RangeKey = 'week' | 'next4' | 'last4' | 'last12';
 export const RANGE_LABEL: Record<RangeKey, string> = {
-  week: 'Bu hafta',
-  next4: 'Önümüzdeki 4 hafta',
-  last4: 'Son 4 hafta',
-  last12: 'Son 12 hafta',
+  week: tx('Bu hafta'),
+  next4: tx('Önümüzdeki 4 hafta'),
+  last4: tx('Son 4 hafta'),
+  last12: tx('Son 12 hafta'),
 };
 
 /** Seçilen aralığın başı ve sonu (bitiş hariç), yerel gece yarısından. */
@@ -59,10 +60,10 @@ export function rangeOf(key: RangeKey, now = new Date()): { from: string; to: st
 
 export function RangeSelect({ value, onChange, options }: { value: RangeKey; onChange(v: RangeKey): void; options: RangeKey[] }) {
   return (
-    <TextField select label="Dönem" value={value} onChange={(e) => onChange(e.target.value as RangeKey)} sx={{ minWidth: 220 }}>
+    <TextField select label={t('Dönem')} value={value} onChange={(e) => onChange(e.target.value as RangeKey)} sx={{ minWidth: 220 }}>
       {options.map((k) => (
         <MenuItem key={k} value={k}>
-          {RANGE_LABEL[k]}
+          {t(RANGE_LABEL[k])}
         </MenuItem>
       ))}
     </TextField>

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { LANGS, localesDir, pendingDir, placeholders, readDictionary, readLanguage, readPending, renderPart } from './i18n-lib.mjs';
+import { LANGS, localesDir, pendingDir, placeholders, readDictionary, readLanguage, readPending, renderPart, sameTranslation, splitContext } from './i18n-lib.mjs';
 
 const src = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'src');
 const [cmd, area, lang, file] = process.argv.slice(2);
@@ -51,6 +51,12 @@ if (cmd === 'eksik') {
   const out = Object.fromEntries(readPending(src, area).filter((k) => !d.get(k)?.trim()).map((k) => [k, '']));
   writeFileSync(resolve(process.cwd(), file), JSON.stringify(out, null, 1) + '\n');
   console.log(`${Object.keys(out).length} anahtar yazıldı: ${file}`);
+  // Bağlamlı anahtar (`Metin|bağlam`) kendi çevirisini ister; çevirmen anlamı etiketten anlar.
+  // Bağlamsız metnin mevcut çevirisi ipucu olarak yazılır (dosyaya girmez).
+  for (const k of Object.keys(out)) {
+    const { text, context } = splitContext(k);
+    if (context) console.log(`  bağlamlı: "${k}" → bağlam "${context}"${d.get(text) ? `, bağlamsız çeviri: "${d.get(text)}"` : ''}`);
+  }
   process.exit(0);
 }
 
@@ -64,7 +70,7 @@ if (cmd === 'yaz') {
   for (const [k, v] of Object.entries(incoming)) {
     if (typeof v !== 'string' || !v.trim()) { errors.push(`boş çeviri: ${k}`); continue; }
     if (placeholders(v) !== placeholders(k)) { errors.push(`yer tutucu uyumsuz: ${k} → ${v}`); continue; }
-    if (merged.has(k) && !part.has(k) && merged.get(k) !== v) { errors.push(`başka parçada farklı çevrilmiş: ${k} (${merged.get(k)}) ≠ ${v}`); continue; }
+    if (merged.has(k) && !part.has(k) && !sameTranslation(merged.get(k), v)) { errors.push(`başka parçada farklı çevrilmiş: ${k} (${merged.get(k)}) ≠ ${v}`); continue; }
     if (!part.has(k)) added += 1;
     part.set(k, v);
   }

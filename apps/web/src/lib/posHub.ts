@@ -4,8 +4,9 @@
  */
 import type { PosMappingKind, PosSource } from '../api/types';
 import type { Status } from '../components/ui';
+import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
 
-const tlFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const tlFmt = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
 
 /** "1.234,50 ₺" */
 export const fmtTl = (tl: number) => tlFmt.format(tl);
@@ -19,11 +20,11 @@ export function fmtSignedTl(tl: number): string {
 export const MAPPING_KINDS: PosMappingKind[] = ['CATEGORY', 'PRODUCT', 'TAX', 'PAYMENT', 'STAFF'];
 
 export const MAPPING_KIND_LABEL: Record<PosMappingKind, string> = {
-  CATEGORY: 'Kategori',
-  PRODUCT: 'Ürün',
+  CATEGORY: tx('Kategori'),
+  PRODUCT: tx('Ürün'),
   TAX: 'KDV',
-  PAYMENT: 'Ödeme türü',
-  STAFF: 'Garson',
+  PAYMENT: tx('Ödeme türü'),
+  STAFF: tx('Garson'),
 };
 
 /** Eşlenmemiş kayıt sayısı (yoksayılanlar sayılmaz). */
@@ -47,48 +48,48 @@ export interface SourceHealth {
  * vermez; çekme hatası veri gecikmesinden önce gelir, çünkü nedenidir.
  */
 export function sourceHealth(s: Pick<PosSource, 'kind' | 'stale' | 'lastDataAt' | 'sync'> & Partial<Pick<PosSource, 'paused' | 'down'>>): SourceHealth {
-  if (s.paused) return { status: 'locked', label: 'Duraklatıldı' };
+  if (s.paused) return { status: 'locked', label: translate('Duraklatıldı') };
   if (s.kind === 'PULL' && s.sync) {
-    if (s.sync.paused) return { status: 'locked', label: 'Durduruldu' };
-    if (s.sync.failures > 0 || (s.sync.lastError && !s.sync.lastOkAt)) return { status: 'critical', label: 'Bağlantı hatası' };
-    if (!s.sync.lastAt) return { status: 'info', label: 'İlk çekme bekleniyor' };
+    if (s.sync.paused) return { status: 'locked', label: translate('Durduruldu') };
+    if (s.sync.failures > 0 || (s.sync.lastError && !s.sync.lastOkAt)) return { status: 'critical', label: translate('Bağlantı hatası') };
+    if (!s.sync.lastAt) return { status: 'info', label: translate('İlk çekme bekleniyor') };
   }
-  if (!s.lastDataAt) return { status: s.down ? 'critical' : 'info', label: s.down ? 'Koptu' : 'Henüz veri yok' };
-  if (s.down) return { status: 'critical', label: 'Koptu' };
-  if (s.stale) return { status: 'behind', label: 'Veri gecikiyor' };
-  return { status: 'ahead', label: 'Güncel' };
+  if (!s.lastDataAt) return { status: s.down ? 'critical' : 'info', label: s.down ? translate('Koptu') : translate('Henüz veri yok') };
+  if (s.down) return { status: 'critical', label: translate('Koptu') };
+  if (s.stale) return { status: 'behind', label: translate('Veri gecikiyor') };
+  return { status: 'ahead', label: translate('Güncel') };
 }
 
 /** Son 24 saatin kısa özeti: "12 kabul, 1 ret". Hiç olay yoksa boş. */
 export function countersText(c: { accepted: number; rejected: number; dryRun: number } | null | undefined): string {
   if (!c) return '';
   const parts: string[] = [];
-  if (c.accepted) parts.push(`${c.accepted.toLocaleString('tr-TR')} kabul`);
-  if (c.rejected) parts.push(`${c.rejected.toLocaleString('tr-TR')} ret`);
-  if (c.dryRun) parts.push(`${c.dryRun.toLocaleString('tr-TR')} deneme`);
+  if (c.accepted) parts.push(translate('{n} kabul', { n: c.accepted.toLocaleString(currentLocale()) }));
+  if (c.rejected) parts.push(translate('{n} ret', { n: c.rejected.toLocaleString(currentLocale()) }));
+  if (c.dryRun) parts.push(translate('{n} deneme', { n: c.dryRun.toLocaleString(currentLocale()) }));
   return parts.join(', ');
 }
 
 /** "12 dk önce", "3 sa önce", "2 gün önce". */
 export function ago(iso: string | null, now = new Date()): string {
-  if (!iso) return 'hiç';
+  if (!iso) return translate('hiç');
   const min = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
-  if (min < 1) return 'az önce';
-  if (min < 60) return `${min} dk önce`;
+  if (min < 1) return translate('az önce');
+  if (min < 60) return translate('{min} dk önce', { min });
   const h = Math.round(min / 60);
-  if (h < 48) return `${h} sa önce`;
-  return `${Math.round(h / 24)} gün önce`;
+  if (h < 48) return translate('{h} sa önce', { h });
+  return translate('{n} gün önce', { n: Math.round(h / 24) });
 }
 
 /** Dakikayı okunur süreye çevirir: 90 → "1,5 saat", 1440 → "1 gün". */
 export function minutesText(min: number): string {
-  if (min < 60) return `${min} dakika`;
+  if (min < 60) return translate('{n} dakika', { n: min });
   if (min < 1440) {
     const h = min / 60;
-    return `${Number.isInteger(h) ? h : h.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} saat`;
+    return translate('{n} saat', { n: Number.isInteger(h) ? h : h.toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) });
   }
   const d = min / 1440;
-  return `${Number.isInteger(d) ? d : d.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} gün`;
+  return translate('{n} gün', { n: Number.isInteger(d) ? d : d.toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) });
 }
 
 /** Tarih aralığı için gün anahtarları (yerel saat). */

@@ -6,7 +6,7 @@
  */
 import CloseIcon from '@mui/icons-material/Close';
 import TourIcon from '@mui/icons-material/TourOutlined';
-import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useTheme } from '@mui/material';
+import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -15,7 +15,8 @@ import { useDs } from '../../design/ds';
 import { findTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
+import { findTourTarget, localizeTour } from './tourText';
 
 const BALLOON_W = 340;
 
@@ -37,11 +38,8 @@ function useTargetRect(selector: string | undefined, step: number) {
     };
     // Sayfa geç yüklenebilir (tur başka sayfadan başlatıldıysa): öğe birkaç kez aranır.
     const find = () => {
-      try {
-        el = document.querySelector(selector);
-      } catch {
-        el = null;
-      }
+      // Seçicideki metin öznitelikleri etkin dile çevrilir; bulunamazsa Türkçe seçici denenir.
+      el = findTourTarget(selector);
       if (el) {
         el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
         update();
@@ -61,11 +59,25 @@ function useTargetRect(selector: string | undefined, step: number) {
   return { rect, missing: missingAt === step };
 }
 
-function balloonPosition(rect: DOMRect | null): { top: number; left: number } | null {
-  if (!rect || typeof window === 'undefined') return null;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const left = Math.min(Math.max(12, rect.left), Math.max(12, vw - BALLOON_W - 12));
+/**
+ * Balonun ekrandaki yeri (fiziksel piksel, sol üstten). Soldan sağa düzende
+ * balon hedefin sol kenarıyla, sağdan sola düzende sağ kenarıyla hizalanır;
+ * ekrandan taşmaz. Hedefin altına sığmazsa üstüne çıkar.
+ *
+ * Konum `style` ile verilir, `sx` ile DEĞİL: sağdan sola stil eklentisi
+ * (`i18n/rtl.ts`) `left`'i `right`'a çevirir; ekran koordinatı ise yönden
+ * bağımsızdır, çevrilirse balon ve vurgu hedefin aynasına düşer.
+ */
+export function balloonPosition(
+  rect: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'> | null,
+  dir: 'ltr' | 'rtl' = 'ltr',
+  viewport: { width: number; height: number } | null = typeof window === 'undefined' ? null : { width: window.innerWidth, height: window.innerHeight },
+): { top: number; left: number } | null {
+  if (!rect || !viewport) return null;
+  const vw = viewport.width;
+  const vh = viewport.height;
+  const start = dir === 'rtl' ? rect.right - BALLOON_W : rect.left;
+  const left = Math.min(Math.max(12, start), Math.max(12, vw - BALLOON_W - 12));
   const below = rect.bottom + 12;
   const top = below + 220 < vh ? below : Math.max(12, rect.top - 232);
   return { top, left };
@@ -82,9 +94,12 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
 }) {
   const ds = useDs();
   const theme = useTheme();
-  const s = tour.steps[step]!;
+  const shown = localizeTour(tour);
+  const s = shown.steps[step]!;
   const { rect, missing } = useTargetRect(s.target, step);
-  const pos = balloonPosition(rect);
+  const { dir: direction } = useLanguage();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const pos = balloonPosition(rect, direction);
   const last = step === tour.steps.length - 1;
   // Geri gidilirken bulunamayan adımın da geriye atlanması için son yön.
   const dir = useRef<1 | -1>(1);
@@ -106,13 +121,16 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Sağdan sola düzende "ileri" sola doğrudur: oklar yer değiştirir.
+      const forward = direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const back = direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
       if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') (last ? onFinish : () => go(step + 1))();
-      else if (e.key === 'ArrowLeft' && step > 0) go(step - 1);
+      else if (e.key === forward) (last ? onFinish : () => go(step + 1))();
+      else if (e.key === back && step > 0) go(step - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, last, onClose, onFinish, go]);
+  }, [step, last, onClose, onFinish, go, direction]);
 
   // İsteğe bağlı adımın öğesi aranırken balon gösterilmez; bulunamazsa adım atlanır.
   if (skip) return null;
@@ -123,12 +141,11 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
       {rect ? (
         <Box
           aria-hidden
+          data-testid="tour-highlight"
+          // Ekran koordinatı: sağdan sola düzende de çevrilmez (bkz. balloonPosition).
+          style={{ top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12 }}
           sx={{
             position: 'fixed',
-            top: rect.top - 6,
-            left: rect.left - 6,
-            width: rect.width + 12,
-            height: rect.height + 12,
             borderRadius: 2,
             boxShadow: `0 0 0 9999px ${scrim}`,
             outline: `2px solid ${ds.accent}`,
@@ -146,18 +163,18 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         aria-labelledby="tour-title"
         aria-describedby="tour-text"
         elevation={8}
+        style={pos ? { top: pos.top, left: narrow ? 12 : pos.left } : { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
         sx={{
           position: 'fixed',
           zIndex: 1501,
           width: { xs: 'calc(100vw - 24px)', sm: BALLOON_W },
           p: 2,
-          ...(pos ? { top: pos.top, left: { xs: 12, sm: pos.left } } : { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }),
         }}
       >
         <Stack direction="row" alignItems="flex-start" spacing={1}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" component="p">
-              {tour.title} {t('· Adım {n} / {toplam}', { n: step + 1, toplam: tour.steps.length })}
+              {shown.title} {t('· Adım {n} / {toplam}', { n: step + 1, toplam: tour.steps.length })}
             </Typography>
             <Typography id="tour-title" component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 0.25 }}>
               {s.title}
@@ -187,7 +204,7 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
             {t('Geri')}
           </Button>
           <Button size="small" variant="contained" onClick={last ? onFinish : () => go(step + 1)} autoFocus>
-            {last ? 'Bitir' : t('İleri')}
+            {last ? t('Bitir') : t('İleri')}
           </Button>
         </Stack>
       </Paper>
@@ -195,7 +212,8 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
   );
 }
 
-function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
+function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
+  const tour = localizeTour(source);
   return (
     <Paper
       role="region"

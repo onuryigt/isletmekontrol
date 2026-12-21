@@ -11,6 +11,9 @@
  *    aşan personel indirim raporunda ve uyarılarda işaretlenir.
  *  - Olağandışı ikram eşiği (kat, en az tutar) ve personel-saat başı ciro
  *    alt eşiği: raporların varsayılanı ve abonelik uyarılarının ölçüsü.
+ *  - Çalışma saati farkı eşiği (kapatma turu, 51; dakika): planlanan vardiya
+ *    ile gerçekleşen çalışma arasındaki fark bu kadarı aşan kişiler rapor
+ *    aboneliğinin uyarılar bölümüne yazılır. Boş: uyarı yok.
  */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Put } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -34,9 +37,11 @@ export interface SalesThresholds {
   treatFactorBp: number | null;
   treatMin: number | null;
   staffHourMin: number | null;
+  /** Planlanan–gerçekleşen çalışma farkı eşiği (dakika, mutlak değer). */
+  workHoursDiffMin: number | null;
 }
 
-export const EMPTY_THRESHOLDS: SalesThresholds = { paymentFees: [], discountStaffRateBp: null, discountStaffAmount: null, treatFactorBp: null, treatMin: null, staffHourMin: null };
+export const EMPTY_THRESHOLDS: SalesThresholds = { paymentFees: [], discountStaffRateBp: null, discountStaffAmount: null, treatFactorBp: null, treatMin: null, staffHourMin: null, workHoursDiffMin: null };
 
 const MAX_FEES = 60;
 const MAX_KURUS = 2_000_000_000;
@@ -59,6 +64,7 @@ export async function loadThresholds(tx: Tx, accountId: string): Promise<SalesTh
     treatFactorBp: row.treatFactorBp,
     treatMin: row.treatMin,
     staffHourMin: row.staffHourMin,
+    workHoursDiffMin: row.workHoursDiffMin,
   };
 }
 
@@ -155,6 +161,17 @@ export class SaveSalesThresholdsDto {
   @Min(1)
   @Max(MAX_KURUS)
   staffHourMin?: number | null;
+
+  /**
+   * Planlanan–gerçekleşen çalışma farkı eşiği (dakika, 15–6000); boş: uyarı yok.
+   * Gönderilmezse (eski istemci) kayıtlı değer korunur.
+   */
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @Type(() => Number)
+  @IsInt()
+  @Min(15)
+  @Max(6000)
+  workHoursDiffMin?: number | null;
 }
 
 export function view(t: SalesThresholds, updatedByName: string | null = null, updatedAt: Date | null = null) {
@@ -165,6 +182,7 @@ export function view(t: SalesThresholds, updatedByName: string | null = null, up
     treatFactor: t.treatFactorBp === null ? null : t.treatFactorBp / 10_000,
     treatMin: t.treatMin,
     staffHourMin: t.staffHourMin,
+    workHoursDiffMin: t.workHoursDiffMin,
     updatedByName,
     updatedAt: updatedAt?.toISOString() ?? null,
   };
@@ -200,9 +218,12 @@ export class SalesReportSettingsService {
       treatFactorBp: dto.treatFactor == null ? null : Math.round(dto.treatFactor * 10_000),
       treatMin: dto.treatMin ?? null,
       staffHourMin: dto.staffHourMin ?? null,
+      workHoursDiffMin: dto.workHoursDiffMin ?? null,
     };
     return this.db.run(access, async (tx) => {
       const before = await loadThresholds(tx, access.accountId);
+      // Alanı tanımayan istemci kayıtlı eşiği sessizce silmesin.
+      if (dto.workHoursDiffMin === undefined) next.workHoursDiffMin = before.workHoursDiffMin;
       const me = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
       const data = {
         paymentFees: next.paymentFees as unknown as object,
@@ -211,6 +232,7 @@ export class SalesReportSettingsService {
         treatFactorBp: next.treatFactorBp,
         treatMin: next.treatMin,
         staffHourMin: next.staffHourMin,
+        workHoursDiffMin: next.workHoursDiffMin,
         updatedByName: me?.fullName ?? null,
       };
       const row = await tx.salesReportSettings.upsert({ where: { accountId: access.accountId }, create: { accountId: access.accountId, ...data }, update: data });

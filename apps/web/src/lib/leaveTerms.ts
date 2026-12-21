@@ -15,6 +15,7 @@ import type {
 import type { Leave, LeaveType } from '../api/types';
 import { addDays, dayKey, fmtDate, LEAVE_TYPE_LABEL } from './format';
 import { useAccountQuery } from './queries';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 function qs(params: Record<string, string | undefined | null>) {
   const p = new URLSearchParams();
@@ -65,37 +66,37 @@ export function leaveShiftConflict(err: unknown): LeaveShiftConflict | null {
   return null;
 }
 
-const numFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+const numFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 2 }).format(n) };
 /** 1.5 → "1,5". */
 export const fmtNum = (n: number) => numFmt.format(n);
 /** 1.5 → "1,5 gün"; boş değer "–". */
-export const fmtDays = (n: number | null | undefined) => (n === null || n === undefined ? '–' : `${fmtNum(n)} gün`);
+export const fmtDays = (n: number | null | undefined) => (n === null || n === undefined ? '–' : translate('{n} gün', { n: fmtNum(n) }));
 /** 450 → "7,5 sa". */
-export const fmtHours = (minutes: number) => `${fmtNum(Math.round((minutes / 60) * 100) / 100)} sa`;
+export const fmtHours = (minutes: number) => translate('{n} sa', { n: fmtNum(Math.round((minutes / 60) * 100) / 100) });
 
 /** İznin süresi: saatlik izinde saatler, diğerinde iş günü (eski kayıtta takvim günü). */
 export function leaveLength(l: Pick<Leave, 'days' | 'workDays' | 'startTime' | 'endTime'>): string {
   if (l.startTime && l.endTime) return `${l.startTime}–${l.endTime}`;
-  if (l.workDays !== null && l.workDays !== undefined) return l.workDays === l.days ? `${fmtNum(l.workDays)} gün` : `${fmtNum(l.workDays)} iş günü (${l.days} takvim günü)`;
-  return `${l.days} gün`;
+  if (l.workDays !== null && l.workDays !== undefined) return l.workDays === l.days ? translate('{n} gün', { n: fmtNum(l.workDays) }) : translate('{n} iş günü ({days} takvim günü)', { n: fmtNum(l.workDays), days: l.days });
+  return translate('{days} gün', { days: l.days });
 }
 
-export const paidLabel = (paid: boolean | null | undefined) => (paid === null || paid === undefined ? '' : paid ? 'Ücretli' : 'Ücretsiz');
+export const paidLabel = (paid: boolean | null | undefined) => (paid === null || paid === undefined ? '' : paid ? translate('Ücretli') : translate('Ücretsiz'));
 
-export const OFF_REASON_LABEL: Record<OffReason, string> = { REST: 'Hafta tatili', WEEKLY_OFF: 'Hafta tatili (işaretli)', HOLIDAY: 'Resmi tatil' };
+export const OFF_REASON_LABEL: Record<OffReason, string> = { REST: tx('Hafta tatili'), WEEKLY_OFF: tx('Hafta tatili (işaretli)'), HOLIDAY: tx('Resmi tatil') };
 
 export const ADJUSTMENT_KIND_LABEL: Record<'OPENING' | 'CORRECTION' | 'PAID_OUT', string> = {
-  OPENING: 'Açılış bakiyesi',
-  CORRECTION: 'Düzeltme',
-  PAID_OUT: 'Ücreti ödenen gün',
+  OPENING: tx('Açılış bakiyesi'),
+  CORRECTION: tx('Düzeltme'),
+  PAID_OUT: tx('Ücreti ödenen gün'),
 };
 
-const WEEKDAY_LONG = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
-export const weekdayName = (isoWeekday: number) => WEEKDAY_LONG[isoWeekday] ?? '';
+const WEEKDAY_LONG = ['', tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
+export const weekdayName = (isoWeekday: number) => (WEEKDAY_LONG[isoWeekday] ? translate(WEEKDAY_LONG[isoWeekday]) : '');
 
 /** "Haftada 6 gün · günde 7,5 sa · hafta tatili ücretli". */
 export function conditionText(c: Pick<WorkConditionValue, 'weeklyDays' | 'dailyMinutes' | 'paidWeeklyOff'>): string {
-  return `Haftada ${c.weeklyDays} gün · günde ${fmtHours(c.dailyMinutes)} · hafta tatili ${c.paidWeeklyOff ? 'ücretli' : 'ücretsiz'}`;
+  return translate('Haftada {weeklyDays} gün · günde {fmtHours} · hafta tatili {deger}', { weeklyDays: c.weeklyDays, fmtHours: fmtHours(c.dailyMinutes), deger: c.paidWeeklyOff ? 'ücretli' : 'ücretsiz' });
 }
 
 /** Bakiye durumu: boş (işe giriş yok), eksi, az, yüksek ya da olağan. */
@@ -129,12 +130,12 @@ const csvCell = (v: string | number | null) => {
 };
 /** Ekip bakiyesini Excel'in açtığı noktalı virgüllü CSV'ye çevirir. */
 export function balancesCsv(rows: LeaveBalanceRow[]): string {
-  const head = ['Kişi', 'Şube', 'İşe giriş', 'Kıdem (yıl)', 'İzin yılı', 'Hak', 'Devreden', 'Düzeltme', 'Kullanılan', 'Bekleyen', 'Kalan', 'Sonraki hak'];
+  const head = [translate('Kişi'), translate('Şube'), translate('İşe giriş'), translate('Kıdem (yıl)'), translate('İzin yılı'), translate('Hak'), translate('Devreden'), translate('Düzeltme'), translate('Kullanılan'), translate('Bekleyen'), translate('Kalan'), translate('Sonraki hak')];
   const lines = rows.map((r) =>
     [
       r.personName,
-      r.branchNames.join(', ') || 'Bütün şubeler',
-      r.hiredOn ? fmtDate(r.hiredOn) : 'Girilmemiş',
+      r.branchNames.join(', ') || translate('Bütün şubeler'),
+      r.hiredOn ? fmtDate(r.hiredOn) : translate('Girilmemiş'),
       r.serviceYears,
       r.yearFrom && r.yearTo ? `${fmtDate(r.yearFrom)} – ${fmtDate(r.yearTo)}` : '',
       r.entitled,
@@ -143,7 +144,7 @@ export function balancesCsv(rows: LeaveBalanceRow[]): string {
       r.used,
       r.pending,
       r.remaining,
-      r.nextAccrual ? `${fmtDate(r.nextAccrual.date)} (${fmtNum(r.nextAccrual.days)} gün)` : '',
+      r.nextAccrual ? translate('{tarih} ({n} gün)', { tarih: fmtDate(r.nextAccrual.date), n: fmtNum(r.nextAccrual.days) }) : '',
     ]
       .map(csvCell)
       .join(';'),
@@ -153,7 +154,7 @@ export function balancesCsv(rows: LeaveBalanceRow[]): string {
 
 /** Tarih kısayolları (yerel takvim). */
 export type RangePreset = 'thisMonth' | 'lastMonth' | 'next30' | 'thisYear';
-export const RANGE_PRESET_LABEL: Record<RangePreset, string> = { thisMonth: 'Bu ay', lastMonth: 'Geçen ay', next30: 'Önümüzdeki 30 gün', thisYear: 'Bu yıl' };
+export const RANGE_PRESET_LABEL: Record<RangePreset, string> = { thisMonth: tx('Bu ay'), lastMonth: tx('Geçen ay'), next30: tx('Önümüzdeki 30 gün'), thisYear: tx('Bu yıl') };
 export function presetRange(p: RangePreset, now = new Date()): { from: string; to: string } {
   const y = now.getFullYear();
   const m = now.getMonth();
@@ -172,19 +173,19 @@ export function nextWeekRange(now = new Date()): { from: string; to: string } {
 
 /** "Yıllık izin · Ücretli · bakiyeden düşer". */
 export function typeTags(t: { paid: boolean; deductsBalance: boolean; requestable?: boolean }): string[] {
-  return [t.paid ? 'Ücretli' : 'Ücretsiz', ...(t.deductsBalance ? ['Bakiyeden düşer'] : []), ...(t.requestable === false ? ['Yalnız yönetici atar'] : [])];
+  return [t.paid ? translate('Ücretli') : translate('Ücretsiz'), ...(t.deductsBalance ? [translate('Bakiyeden düşer')] : []), ...(t.requestable === false ? [translate('Yalnız yönetici atar')] : [])];
 }
 
 export const leaveTypeOption = (t: LeaveType, settings?: LeaveSettings) => {
   const s = settings?.types.find((x) => x.type === t);
-  return s ? `${LEAVE_TYPE_LABEL[t]} · ${s.paid ? 'Ücretli' : 'Ücretsiz'}` : LEAVE_TYPE_LABEL[t];
+  return s ? `${translate(LEAVE_TYPE_LABEL[t])} · ${s.paid ? translate('Ücretli') : translate('Ücretsiz')}` : translate(LEAVE_TYPE_LABEL[t]);
 };
 
 /** Bakiye kartındaki kısa cümle. */
 export function balanceSentence(b: Pick<PersonLeaveBalance, 'status' | 'current' | 'pendingTotal' | 'nextAccrual'>): string {
-  if (b.status !== 'OK' || !b.current) return 'İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.';
-  const parts = [`Kalan ${fmtDays(b.current.remaining)}`];
-  if (b.pendingTotal) parts.push(`${fmtDays(b.pendingTotal)} onay bekliyor`);
-  if (b.nextAccrual) parts.push(`${fmtDate(b.nextAccrual.date)} tarihinde ${fmtDays(b.nextAccrual.days)} eklenecek`);
+  if (b.status !== 'OK' || !b.current) return translate('İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.');
+  const parts = [translate('Kalan {gun}', { gun: fmtDays(b.current.remaining) })];
+  if (b.pendingTotal) parts.push(translate('{gun} onay bekliyor', { gun: fmtDays(b.pendingTotal) }));
+  if (b.nextAccrual) parts.push(translate('{tarih} tarihinde {gun} eklenecek', { tarih: fmtDate(b.nextAccrual.date), gun: fmtDays(b.nextAccrual.days) }));
   return parts.join(' · ');
 }

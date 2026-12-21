@@ -6,6 +6,7 @@ import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
 import { useLeaveGuard } from './leaveGuard';
+import { t, tx } from '../../../i18n';
 
 export interface BranchProps { branchId: string; businessId: string; dirty?(value: boolean): void }
 export function KitchenPanel({ title, subtitle, children }: { title: string; subtitle?: string; children: (p: BranchProps) => ReactNode }) {
@@ -33,7 +34,7 @@ export function useSave() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState('');
-  async function run<T>(action: (api: Api) => Promise<T>, success = 'Kaydedildi.') {
+  async function run<T>(action: (api: Api) => Promise<T>, success = t('Kaydedildi.')) {
     setError(undefined); setMessage(''); setBusy(true);
     try {
       const result = await action(api);
@@ -75,11 +76,11 @@ export function GridList({ columns, rows }: { columns: string[]; rows: ReactNode
   return <Box sx={{ overflowX: 'auto' }}><Box component="table" sx={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', '& td, & th': { p: 1.25, borderBottom: 1, borderColor: 'divider', whiteSpace: 'nowrap' }, '& th': { color: 'text.secondary' } }}>
     <thead><tr>{columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
     <tbody>{rows.map((r, i) => <tr key={i}>{r.map((v, k) => <td key={k}>{v}</td>)}</tr>)}</tbody>
-  </Box>{!rows.length && <Alert severity="info">Bu seçimde kayıt yok.</Alert>}</Box>;
+  </Box>{!rows.length && <Alert severity="info">{t('Bu seçimde kayıt yok.')}</Alert>}</Box>;
 }
 export const names = (rows?: { id: string; name: string }[]): Record<string, string> => Object.fromEntries((rows ?? []).map(r => [r.id, r.name]));
 export const date = (v?: string | null) => v ? new Date(v).toLocaleString('tr-TR') : '—';
-export const types: Record<string, string> = { THERMAL: 'Termal', LABEL: 'Etiket', DOT_MATRIX: 'Nokta vuruşlu', KDS: 'Mutfak ekranı', PRINTER: 'Yazıcı' };
+export const types: Record<string, string> = { THERMAL: tx('Termal'), LABEL: tx('Etiket'), DOT_MATRIX: tx('Nokta vuruşlu'), KDS: tx('Mutfak ekranı'), PRINTER: tx('Yazıcı') };
 export interface Printer {
   id: string; name: string; kind: string; deviceType: string; connection: string; columns: number; copies: number;
   stationId: string | null; host: string | null; port: number | null; usbName: string | null; bridgeTerminalId: string | null;
@@ -89,5 +90,5 @@ export interface Printer {
 export interface Station {
   id: string; name: string; kind: string; targetMinutes: number; warnMinutes: number; isDefault: boolean; archived: boolean;
 }
-export const channels = { QUICK: 'Hızlı satış', DINE_IN: 'Masalı', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket' };
-export const callKinds: Record<string, string> = { WAITER: 'Garson', WATER: 'Su', BILL: 'Hesap', OTHER: 'Diğer' };
+export const channels = { QUICK: tx('Hızlı satış'), DINE_IN: tx('Masalı'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket') };
+export const callKinds: Record<string, string> = { WAITER: tx('Garson'), WATER: tx('Su'), BILL: tx('Hesap'), OTHER: tx('Diğer') };
