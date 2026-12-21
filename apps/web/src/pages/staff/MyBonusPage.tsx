@@ -101,7 +101,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
               </Box>
             </Stack>
             <Typography variant="body2" sx={{ mt: 1.5 }}>
-              {tier ? `${(c.tierIndex ?? 0) + 1}. kademedesiniz (${tierReward(metric, tier)}).` : translate('Henüz kademeye ulaşmadınız.')}
+              {tier ? translate('{kademe}. kademedesiniz ({odul}).', { kademe: (c.tierIndex ?? 0) + 1, odul: tierReward(metric, tier) }) : translate('Henüz kademeye ulaşmadınız.')}
             </Typography>
             {c.next && (
               <>

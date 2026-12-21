@@ -150,7 +150,7 @@ export function ShiftRequestPage() {
           ))}
         </ToggleButtonGroup>
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          {HELP[type]}
+          {translate(HELP[type])}
         </Typography>
 
         {type === 'CHANGE' ? (

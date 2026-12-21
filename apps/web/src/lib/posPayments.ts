@@ -338,7 +338,7 @@ export const EDIT_WINDOW_DAYS = 14;
 export const TICKET_STATUS_TEXT: Record<AdminTicketStatus, { label: string; status: 'info' | 'ahead' | 'critical' | 'locked' }> = {
   OPEN: { label: tx('Açık'), status: 'info' },
   PAID: { label: tx('Kapandı'), status: 'ahead' },
-  CANCELLED: { label: tx('İptal'), status: 'critical' },
+  CANCELLED: { label: tx('İptal|durum'), status: 'critical' },
   MERGED: { label: tx('Birleştirildi'), status: 'locked' },
 };
 
@@ -351,7 +351,7 @@ export const PAYMENT_STATUS_TEXT: Record<AdminPaymentStatus, { label: string; st
 };
 
 export const PAYMENT_SOURCE_TEXT: Record<string, string> = {
-  POS: tx('Satış ekranı'),
+  POS: tx('Satış ekranı|kaynak'),
   TERMINAL: tx('Kart cihazı'),
   MANUAL: tx('Elle onay'),
   QR: 'QR',
