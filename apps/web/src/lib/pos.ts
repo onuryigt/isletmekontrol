@@ -184,6 +184,9 @@ export interface BulkPriceResult {
   updated: number;
   scheduled: number;
   unchanged: number;
+  /** Fiyat versiyonu açıkken taslağa yazılan fiyat sayısı. */
+  drafted?: number;
+  priceDraft?: boolean;
 }
 
 /** POST /pos/menu/price-import yanıtı. */
@@ -202,6 +205,10 @@ export interface PriceImportResult {
   }[];
   /** dryRun:false: uygulanan satır sayısı. */
   applied?: number;
+  /** Fiyat versiyonu açıkken: değişiklikler hemen değil, açık taslağa yazılır. */
+  priceDraft?: boolean;
+  /** dryRun:false ve versiyon açıkken: taslağa eklenen fiyat sayısı. */
+  drafted?: number;
 }
 
 export interface MenuItemBranchPrice {
@@ -311,6 +318,11 @@ export interface OptionGroupAdmin {
   items: { id: string; name: string }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
+  /** Dil → soru metni. Eski yanıtta yok. */
+  promptI18n?: Record<string, string>;
+  /** Geçici kapalı (arşivlemeden satıştan çekildi). Eski yanıtta yok. */
+  paused?: boolean;
+  pausedAt?: string | null;
 }
 
 /** POST /pos/option-groups ve PATCH /pos/option-groups/:id gövdesindeki seçenek. `id` yoksa yeni; listede olmayan eski seçenek arşivlenir. */
@@ -354,6 +366,8 @@ export interface SetSlotAdmin {
   usedBy: { id: string; name: string; alternativeGroup: string | null }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
+  /** Dil → soru metni (açıklama). Eski yanıtta yok. */
+  promptI18n?: Record<string, string>;
   /** Geçici kapalı (arşivlemeden satıştan çekildi). */
   paused?: boolean;
   pausedAt?: string | null;
@@ -543,6 +557,9 @@ export interface SaleOptionGroup {
    * `conditions` alanından doldurur.
    */
   showWhen?: string[];
+  /** Dil → ad ve soru metni (yalnız dolu diller; eski pakette yok). */
+  nameI18n?: Record<string, string>;
+  promptI18n?: Record<string, string>;
 }
 
 export interface SaleSlot {
@@ -553,6 +570,9 @@ export interface SaleSlot {
   maxSelect: number;
   allowRepeat: boolean;
   alternativeGroup: string | null;
+  /** Dil → ad ve soru metni (yalnız dolu diller; eski pakette yok). */
+  nameI18n?: Record<string, string>;
+  promptI18n?: Record<string, string>;
   components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]>; hiddenOptions?: Record<string, string[]> }[];
 }
 

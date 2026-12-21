@@ -494,9 +494,18 @@ export const AUDIT_ACTIONS = {
   'pos.menu_category_image_set': 'Kategori görseli yüklendi',
   'pos.menu_category_image_removed': 'Kategori görseli kaldırıldı',
   'pos.prices_bulk_undone': 'Toplu fiyat değişikliği geri alındı',
+  // P2 (menü): fiyat versiyonları
+  'pos.price_versioning_set': 'Fiyat versiyonu ayarı değişti',
+  'pos.price_version_created': 'Fiyat versiyonu taslağı açıldı',
+  'pos.price_version_published': 'Fiyat versiyonu yayınlandı',
+  'pos.price_version_scheduled': 'Fiyat versiyonu zamanlandı',
+  'pos.price_version_unscheduled': 'Fiyat versiyonunun zamanlaması kaldırıldı',
+  'pos.price_version_discarded': 'Fiyat versiyonu taslağı atıldı',
   // POS-2 geriye dönük (d1c)
   'pos.set_slot_paused': 'Menü bölümü geçici kapatıldı',
   'pos.set_slot_resumed': 'Menü bölümü yeniden açıldı',
+  'pos.option_group_paused': 'Seçim grubu geçici kapatıldı',
+  'pos.option_group_resumed': 'Seçim grubu yeniden açıldı',
   'pos.option_recipe_set': 'Seçeneğin malzemeleri yazıldı',
   'pos.option_recipe_applied_all': 'Malzeme seçim grubunun bütün seçeneklerine uygulandı',
   // POS-4: adisyon işlemleri ve onay

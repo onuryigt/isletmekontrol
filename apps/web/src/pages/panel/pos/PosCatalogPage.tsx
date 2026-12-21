@@ -101,7 +101,8 @@ import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { SetupWizard } from './SetupWizard';
 import { PosPreviewTab } from './PosPreviewTab';
 import { draggingSx, useSortable } from './Sortable';
-import { CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo } from './CatalogD1b';
+import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
+import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
 import { imageSrc } from '../../pos/CatalogPane';
 
 const NO_CATEGORY = '__none__';
@@ -173,7 +174,19 @@ export function PosCatalogPage() {
   const archiveCategory = useAccountMutation((api, id: string) => api.patch(`/pos/menu/categories/${id}`, { archived: true }), POS_MENU_INVALIDATE);
   const undoCategory = useArchiveUndo('category');
   const undoItem = useArchiveUndo('item');
-  const sortable = canEdit && !showArchived && !!categoryFilter && !q.trim();
+  // P3: toplu seçim kipi (taşı, arşivle, arşivden çıkar).
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [moving, setMoving] = useState<string[] | null>(null);
+  const [restoreResult, setRestoreResult] = useState<BulkRestoreResult | null>(null);
+  const bulkArchive = useBulkArchive();
+  const bulkUnarchive = useBulkUnarchive();
+  const bulkUndo = useBulkArchiveUndo(businessId);
+  const endSelect = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  const sortable = canEdit && !selecting && !showArchived && !!categoryFilter && !q.trim();
   const sales = useMenuSales(businessId, view === 'urunler' && !!categoryFilter && categoryFilter !== NO_CATEGORY);
 
   if (units.query.isPending) return <Loading />;
@@ -210,7 +223,7 @@ export function PosCatalogPage() {
   return (
     <>
       <PageHeader
-        title="Satış kataloğu"
+        title={data ? `Satış kataloğu (${(data.items ?? []).filter((i) => !i.archived).length.toLocaleString('tr-TR')})` : 'Satış kataloğu'}
         subtitle="Satış ekranında görünen kategoriler, ürünler ve fiyatlar. Fiyatlar KDV dahildir; şubeye göre ayrı fiyat verilebilir."
         action={
           canEdit && (
@@ -365,8 +378,32 @@ export function PosCatalogPage() {
                               </MenuItem>
                             ))}
                           </TextField>
-                          <ArchiveToggle value={showArchived ? 'archived' : 'active'} onChange={(v) => setShowArchived(v === 'archived')} counts={{ active: live.length, archived: archivedCount }} activeLabel="Satıştakiler" />
+                          <ArchiveToggle value={showArchived ? 'archived' : 'active'} onChange={(v) => { setSelected(new Set()); setShowArchived(v === 'archived'); }} counts={{ active: live.length, archived: archivedCount }} activeLabel="Satıştakiler" />
+                          {canEdit && (items.length > 0 || selecting) && (
+                            <Button variant={selecting ? 'contained' : 'outlined'} aria-pressed={selecting} onClick={() => (selecting ? endSelect() : setSelecting(true))} sx={{ minHeight: 40 }}>
+                              {selecting ? 'Seçimi bitir' : 'Seç'}
+                            </Button>
+                          )}
                         </Stack>
+                        {restoreResult && <BulkSkipAlert result={restoreResult} onClose={() => setRestoreResult(null)} />}
+                        {selecting && canEdit && (
+                          <SelectionBar
+                            count={visibleSelection(selected, items).length}
+                            archived={showArchived}
+                            busy={bulkArchive.isPending || bulkUnarchive.isPending}
+                            error={bulkArchive.error ?? bulkUnarchive.error}
+                            onClear={() => setSelected(new Set())}
+                            onMove={() => setMoving(visibleSelection(selected, items))}
+                            onArchive={() => {
+                              const ids = visibleSelection(selected, items);
+                              if (businessId) confirm.ask(`${ids.length} seçili ürün`, () => bulkArchive.mutate({ businessId, ids }, { onSuccess: (r) => { setSelected(new Set()); bulkUndo.notify(r.ids); } }));
+                            }}
+                            onRestore={() => {
+                              const ids = visibleSelection(selected, items);
+                              if (businessId) bulkUnarchive.mutate({ businessId, ids }, { onSuccess: (r) => { setSelected(new Set()); if (r.skipped.length) setRestoreResult(r); else setNotice(restoreText(r)); } });
+                            }}
+                          />
+                        )}
                         {data.items.length === 0 ? (
                           <EmptyState
                             title="Katalogda ürün yok"
@@ -420,6 +457,7 @@ export function PosCatalogPage() {
                               onReorder={(ids) => reorderItems.mutateAsync(mergeOrder(data.items.map((i) => i.id), ids))}
                               onArchived={(i) => undoItem.notify(i.id, i.name)}
                               ask={confirm.ask}
+                              selection={selecting && canEdit ? { selected, onToggle: (id) => setSelected((s) => toggleOne(s, id)), onToggleAll: () => setSelected((s) => toggleAll(s, items)) } : undefined}
                               sales={salesOf ? { of: (id) => salesOf.get(id) ?? null, total: categoryRevenue, days: sales.data?.days ?? 30 } : undefined}
                             />
                           </>
@@ -435,6 +473,20 @@ export function PosCatalogPage() {
       )}
       {undoCategory.element}
       {undoItem.element}
+      {bulkUndo.element}
+      {moving && data && businessId && (
+        <BulkMoveDialog
+          businessId={businessId}
+          ids={moving}
+          categories={data.categories}
+          onClose={() => setMoving(null)}
+          onMoved={(text) => {
+            setMoving(null);
+            setSelected(new Set());
+            setNotice(text);
+          }}
+        />
+      )}
       {confirm.dialog}
       <ErrorAlert error={publish.error} />
       {conflicts && data && canEdit && <BarcodeConflicts menu={data} onEdit={setEditing} onClose={() => setConflicts(false)} />}
@@ -896,6 +948,62 @@ function KindBadges({ item }: { item: PosMenuItem }) {
   return null;
 }
 
+/** P3: seçim kipinde "n ürün seçildi" çubuğu ve toplu işlemler. */
+function SelectionBar({
+  count,
+  archived,
+  busy,
+  error,
+  onClear,
+  onMove,
+  onArchive,
+  onRestore,
+}: {
+  count: number;
+  archived: boolean;
+  busy: boolean;
+  error: unknown;
+  onClear(): void;
+  onMove(): void;
+  onArchive(): void;
+  onRestore(): void;
+}) {
+  const tooMany = count > BULK_MAX;
+  const off = !count || tooMany || busy;
+  return (
+    <Box role="region" aria-label="Toplu işlemler" sx={{ mb: 1.5, p: 1.5, borderRadius: 2, border: 1, borderColor: 'primary.main', bgcolor: 'action.selected' }}>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Typography role="status" fontWeight={700} sx={{ flex: '1 1 140px' }}>
+          {count ? selectedText(count) : 'Ürün seçin'}
+        </Typography>
+        {archived ? (
+          <Button variant="contained" disabled={off} onClick={onRestore} sx={{ minHeight: 40 }}>
+            Arşivden çıkar
+          </Button>
+        ) : (
+          <>
+            <Button variant="contained" disabled={off} onClick={onMove} sx={{ minHeight: 40 }}>
+              Taşı
+            </Button>
+            <Button color="error" variant="outlined" startIcon={<Inventory2OutlinedIcon />} disabled={off} onClick={onArchive} sx={{ minHeight: 40 }}>
+              Arşivle
+            </Button>
+          </>
+        )}
+        <Button disabled={!count || busy} onClick={onClear} sx={{ minHeight: 40 }}>
+          Seçimi temizle
+        </Button>
+      </Stack>
+      {tooMany && (
+        <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+          Tek seferde en çok {BULK_MAX} ürün işlenir; seçimi daraltın.
+        </Typography>
+      )}
+      <ErrorAlert error={error} />
+    </Box>
+  );
+}
+
 function ItemList({
   menu,
   items,
@@ -906,6 +1014,7 @@ function ItemList({
   onReorder,
   sales,
   onArchived, ask,
+  selection,
 }: {
   menu: MenuAdmin;
   items: PosMenuItem[];
@@ -919,6 +1028,8 @@ function ItemList({
   /** Arşivlenince sayfa 5 sn "Geri al" bildirimi gösterir. */
   onArchived?(i: PosMenuItem): void;
   ask(name: string, run: () => void): void;
+  /** P3: seçim kipinde satır başında onay kutusu. */
+  selection?: { selected: ReadonlySet<string>; onToggle(id: string): void; onToggleAll(): void };
 }) {
   const narrow = useNarrow();
   const navigate = useNavigate();
@@ -1020,6 +1131,13 @@ function ItemList({
         </Alert>
       )}
       {sortable && sort.live}
+      {narrow && selection && (
+        <FormControlLabel
+          sx={{ mb: 1 }}
+          control={<Checkbox checked={items.length > 0 && items.every((i) => selection.selected.has(i.id))} indeterminate={items.some((i) => selection.selected.has(i.id)) && !items.every((i) => selection.selected.has(i.id))} onChange={selection.onToggleAll} />}
+          label={`Görünen ${items.length} ürünün tümünü seç`}
+        />
+      )}
       {narrow ? (
         <Stack spacing={1} component="ul" aria-label="Ürünler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {sort.ordered.map((i) => (
@@ -1027,6 +1145,7 @@ function ItemList({
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                   {sortable && sort.handle(i)}
+                  {selection && <Checkbox checked={selection.selected.has(i.id)} onChange={() => selection.onToggle(i.id)} slotProps={{ input: { 'aria-label': `${i.name} ürününü seç` } }} sx={{ p: 1, ml: -1 }} />}
                   <ColorDot color={i.color} />
                   <Typography noWrap component="span">
                     {nameLink(i, 'body1')}
@@ -1056,6 +1175,16 @@ function ItemList({
           <Table size="small" aria-label="Ürünler" sx={{ '& td, & th': { px: 1 }, '& th': { whiteSpace: 'nowrap' } }}>
             <TableHead>
               <TableRow>
+                {selection && (
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      checked={items.length > 0 && items.every((i) => selection.selected.has(i.id))}
+                      indeterminate={items.some((i) => selection.selected.has(i.id)) && !items.every((i) => selection.selected.has(i.id))}
+                      onChange={selection.onToggleAll}
+                      slotProps={{ input: { 'aria-label': `Görünen ${items.length} ürünün tümünü seç` } }}
+                    />
+                  </TableCell>
+                )}
                 {sortable && (
                   <TableCell padding="checkbox" sx={{ position: 'relative' }}>
                     <Box component="span" sx={srOnly}>
@@ -1078,7 +1207,12 @@ function ItemList({
             </TableHead>
             <TableBody>
               {sort.ordered.map((i) => (
-                <TableRow key={i.id} hover {...sort.rowProps(i)} sx={draggingSx}>
+                <TableRow key={i.id} hover {...sort.rowProps(i)} sx={draggingSx} selected={!!selection?.selected.has(i.id)}>
+                  {selection && (
+                    <TableCell padding="checkbox">
+                      <Checkbox checked={selection.selected.has(i.id)} onChange={() => selection.onToggle(i.id)} slotProps={{ input: { 'aria-label': `${i.name} ürününü seç` } }} />
+                    </TableCell>
+                  )}
                   {sortable && <TableCell padding="checkbox">{sort.handle(i)}</TableCell>}
                   <TableCell>
                     <Stack direction="row" spacing={1} alignItems="center">
@@ -1170,6 +1304,7 @@ export function ItemDialog({
   const { data: access } = useAccess();
   const [stock, setStock] = useState(false);
   const [savedProduct, setSavedProduct] = useState<Pick<PosMenuItem, 'name' | 'productKey'>>();
+  const [priceDrafted, setPriceDrafted] = useState(false);
   const initialTax = item?.taxRateBp ?? 1000;
   const [taxMode, setTaxMode] = useState<string>((TAX_CHOICES as readonly number[]).includes(initialTax) ? String(initialTax) : 'custom');
   const [customTax, setCustomTax] = useState((TAX_CHOICES as readonly number[]).includes(initialTax) ? '' : String(initialTax / 100).replace('.', ','));
@@ -1323,6 +1458,8 @@ export function ItemDialog({
         onSuccess: (saved) => {
           if (!item) onCreated?.();
           if (stock && !isSet && !productKey) return setSavedProduct(saved);
+          // Fiyat versiyonu açıkken fiyat hemen geçmez; pencere kapanmadan önce bunu söyle.
+          if ((saved as PosMenuItem & { priceDraft?: boolean }).priceDraft) return setPriceDrafted(true);
           onClose();
         },
       },
@@ -1356,6 +1493,11 @@ export function ItemDialog({
         <DialogTitle><span id="pos-item-title">{item ? 'Ürünü düzenle' : 'Ürün ekle'}</span><CloseForm onClose={onClose} /></DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            {priceDrafted && (
+              <Alert severity="info" role="status" action={<Button color="inherit" onClick={onClose}>Tamam</Button>}>
+                Ürün kaydedildi. Yeni fiyat açık taslağa yazıldı; Fiyat versiyonları sayfasından yayınlanınca kasalara geçer.
+              </Alert>
+            )}
             <TextField label="Ürün adı" value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
             <Box>
               <FormControlLabel control={<Switch checked={isSet} onChange={(e) => { setKind(e.target.checked ? 'SET' : 'ITEM'); if (e.target.checked) setSaleUnit('PIECE'); }} />} label="Menü ürünü (set menü)" />
@@ -1645,6 +1787,7 @@ function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [drafted, setDrafted] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put(`/pos/menu/items/${item.id}/branches/${branch.id}`, body), POS_MENU_INVALIDATE);
   const effective = current?.price ?? item.price;
   const priceK = price.trim() ? kurusOf(price) : null;
@@ -1654,7 +1797,9 @@ function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin
     if (price.trim() && priceK === null) return setProblem('Fiyatı TL olarak yazın ya da boş bırakın.');
     setProblem(null);
     setSaved(false);
-    save.mutate({ price: priceK, available, priceReason: reason.trim() || null }, { onSuccess: () => setSaved(true) });
+    save.mutate({ price: priceK, available, priceReason: reason.trim() || null }, {
+      onSuccess: (r) => { setDrafted(!!(r as { priceDraft?: boolean } | undefined)?.priceDraft); setSaved(true); },
+    });
   };
   return (
     <Card variant="outlined" component="form" onSubmit={submit} noValidate aria-label={`${branch.name} şubesi`} sx={{ p: 1.5 }}>
@@ -1696,8 +1841,8 @@ function BranchPriceRow({ item, branch }: { item: PosMenuItem; branch: MenuAdmin
         </Alert>
       )}
       {saved && !dirty && (
-        <Typography variant="body2" role="status" sx={{ mt: 1, color: 'success.main' }}>
-          Kaydedildi.
+        <Typography variant="body2" role="status" sx={{ mt: 1, color: drafted ? 'info.main' : 'success.main' }}>
+          {drafted ? 'Yeni fiyat açık taslağa yazıldı; Fiyat versiyonları sayfasından yayınlanınca geçer.' : 'Kaydedildi.'}
         </Typography>
       )}
       <Box sx={{ mt: save.error ? 1 : 0 }}>

@@ -27,6 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -38,6 +39,7 @@ import { applyPercent, bulkChanges, categoryTree, localToIso, parsePercent, ROUN
 import { matchesCatalogSearch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVersions';
 import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
 
@@ -54,6 +56,8 @@ const initialDraft = (i: PosMenuItem): RowDraft => ({ name: i.name, barcode: i.b
 
 export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const ds = useDs();
+  // Fiyat versiyonu açıksa fiyatlar açık taslağa yazılır.
+  const versioning = !!usePriceVersioning(menu.business.id).data?.enabled;
   const [drafts, setDrafts] = useState<Map<string, RowDraft>>(new Map());
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
@@ -187,6 +191,11 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           <FormControlLabel control={<Checkbox checked={instant} onChange={e => setInstant(e.target.checked)} />} label="Satırdan çıkınca kaydet" />
           <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label="Arşivdekileri göster" />
         </Stack>
+        {versioning && (
+          <Alert severity="info" sx={{ mb: 2 }} action={<Button color="inherit" size="small" component={RouterLink} to={PRICE_VERSIONS_PATH}>Versiyonlara git</Button>}>
+            Fiyat versiyonu açık: burada kaydettiğiniz fiyatlar hemen geçmez, açık taslağa yazılır. KDV, ad ve barkod hemen geçer.
+          </Alert>
+        )}
         <Stack
           direction={{ xs: 'column', md: 'row' }}
           spacing={1.5}
@@ -288,6 +297,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           renames={renames}
           priceCount={priceCount}
           taxCount={taxCount}
+          versioning={versioning}
           onClose={() => setConfirm(false)}
           onDone={(text) => {
             setConfirm(false);
@@ -465,6 +475,7 @@ function SaveDialog({
   renames,
   priceCount,
   taxCount,
+  versioning = false,
   onClose,
   onDone,
 }: {
@@ -473,6 +484,7 @@ function SaveDialog({
   renames: { id: string; name: string; barcode: string | null; before: PosMenuItem }[];
   priceCount: number;
   taxCount: number;
+  versioning?: boolean;
   onClose(): void;
   onDone(text: string): void;
 }) {
@@ -507,6 +519,7 @@ function SaveDialog({
         onSuccess: (r) => {
           const parts: string[] = [];
           if (r.updated) parts.push(`${r.updated} ürün güncellendi`);
+          if (r.drafted) parts.push(`${r.drafted} fiyat açık taslağa eklendi`);
           if (r.scheduled) parts.push(`${r.scheduled} fiyat${iso ? ` ${fmtDateTime(iso)} için` : ''} planlandı`);
           if (r.renamed) parts.push(`${r.renamed} ürünün adı ya da barkodu değişti`);
           if (r.unchanged) parts.push(`${r.unchanged} ürün zaten aynıydı`);
@@ -531,7 +544,8 @@ function SaveDialog({
           {priceCount > 0 && (
             <TextField label="Fiyat değişikliğinin nedeni" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Örn. yıllık zam" helperText="Fiyat değişikliği raporunda görünür." slotProps={{ htmlInput: { maxLength: 200 } }} />
           )}
-          {priceCount > 0 && (
+          {priceCount > 0 && versioning && <Alert severity="info">Fiyatlar açık fiyat versiyonu taslağına eklenir; yayın zamanını fiyat versiyonları sayfasında seçersiniz.</Alert>}
+          {priceCount > 0 && !versioning && (
             <Box>
               <FormControlLabel control={<Checkbox checked={later} onChange={(e) => setLater(e.target.checked)} />} label="Fiyatları şu tarihte uygula" />
               {later && (

@@ -42,6 +42,7 @@ import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INV
 import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { useAccountMutation } from '../../../lib/queries';
 import { I18nFields } from './CatalogExtras';
+import { PromptI18nFields } from './optionShared';
 import { useNarrow } from './common';
 import { draggingSx, useSortable } from './Sortable';
 
@@ -206,6 +207,7 @@ export function OptionGroupDialog({
   const [unlimited, setUnlimited] = useState(!!group && group.maxSelect === null);
   const [allowRepeat, setAllowRepeat] = useState(group?.allowRepeat ?? false);
   const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(group?.nameI18n ?? {});
+  const [promptI18n, setPromptI18n] = useState<Partial<Record<Lang, string>>>(group?.promptI18n ?? {});
   const [rows, setRows] = useState<OptionRow[]>(() =>
     group ? group.options.map(rowFromOption) : template ? template.options.map((o) => ({ ...emptyRow(), name: o.name, price: signedTlInput(o.priceDelta), isDefault: o.isDefault })) : [emptyRow()],
   );
@@ -299,8 +301,9 @@ export function OptionGroupDialog({
       return o;
     });
     const names = i18nPayload(i18n, group?.nameI18n ?? {});
+    const prompts = i18nPayload(promptI18n, group?.promptI18n ?? {});
     save.mutate(
-      { name: name.trim(), prompt: prompt.trim() || null, ...(names ? { nameI18n: names } : {}), kind, ...rules, options },
+      { name: name.trim(), prompt: prompt.trim() || null, ...(names ? { nameI18n: names } : {}), ...(prompts ? { promptI18n: prompts } : {}), kind, ...rules, options },
       {
         onSuccess: () => {
           const id = group?.id ?? createdId.current;
@@ -350,6 +353,7 @@ export function OptionGroupDialog({
               />
             </Stack>
             <I18nFields value={i18n} onChange={setI18n} idPrefix="pos-group" maxLength={60} />
+            <PromptI18nFields value={promptI18n} onChange={setPromptI18n} idPrefix="pos-group-prompt" />
 
             {portion ? (
               <Alert severity="info">Satışta tam bir boy seçilir (zorunlu, tekli). Varsayılan boy önceden seçili gelir; küçük boy için eksi fark girebilirsiniz.</Alert>
@@ -581,6 +585,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
   const [maxText, setMaxText] = useState(String(slot?.maxSelect ?? 1));
   const [allowRepeat, setAllowRepeat] = useState(slot?.allowRepeat ?? false);
   const [i18n, setI18n] = useState<Partial<Record<Lang, string>>>(slot?.nameI18n ?? {});
+  const [promptI18n, setPromptI18n] = useState<Partial<Record<Lang, string>>>(slot?.promptI18n ?? {});
   const [source, setSource] = useState(slot?.sourceCategoryId ?? MANUAL);
   const [rows, setRows] = useState<SlotRow[]>(() =>
     (slot?.items ?? []).map((i) => ({ key: i.menuItemId, menuItemId: i.menuItemId, name: i.name, listPrice: i.listPrice, archived: i.archived, price: tlInput(i.priceDelta || null), isDefault: i.isDefault, active: i.active })),
@@ -618,11 +623,13 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
     setProblem(p);
     if (p) return;
     const names = i18nPayload(i18n, slot?.nameI18n ?? {});
+    const prompts = i18nPayload(promptI18n, slot?.promptI18n ?? {});
     save.mutate(
       {
         name: name.trim(),
         prompt: prompt.trim() || null,
         ...(names ? { nameI18n: names } : {}),
+        ...(prompts ? { promptI18n: prompts } : {}),
         minSelect: minN,
         maxSelect: maxN,
         allowRepeat,
@@ -649,6 +656,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
               <TextField label="Soru metni" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Örn. İçeceğinizi seçin" helperText="İsteğe bağlı." slotProps={{ htmlInput: { maxLength: 120 } }} fullWidth />
             </Stack>
             <I18nFields value={i18n} onChange={setI18n} idPrefix="pos-slot" maxLength={60} />
+            <PromptI18nFields value={promptI18n} onChange={setPromptI18n} idPrefix="pos-slot-prompt" />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
               <TextField size="small" label="En az" value={minText} onChange={(e) => setMinText(e.target.value)} helperText="0: isteğe bağlı" slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />
               <TextField size="small" label="En çok" value={maxText} onChange={(e) => setMaxText(e.target.value)} helperText=" " slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 2 } }} sx={{ width: 120 }} />

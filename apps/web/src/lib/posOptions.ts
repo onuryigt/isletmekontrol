@@ -757,3 +757,24 @@ export const NEEDS_CHOICE_CODES = new Set(['POS_OPTION_REQUIRED', 'POS_SET_REQUI
 
 /** Kalemin seçimle yapılandırılmış olup olmadığı (alt satırı var mı). */
 export const isConfiguredLine = (line: Pick<TicketLine, 'children'>) => (line.children?.length ?? 0) > 0;
+
+// ---- Dil ----
+
+/** Seçim grubunun adı ve soru metni seçili dilde (çevirisi olmayan Türkçe kalır). */
+export function localizeGroup<T extends Pick<SaleOptionGroup, 'name' | 'prompt' | 'nameI18n' | 'promptI18n'>>(g: T, language: string): T {
+  if (language === 'tr') return g;
+  const name = g.nameI18n?.[language];
+  const prompt = g.promptI18n?.[language];
+  return name || prompt ? { ...g, ...(name ? { name } : {}), ...(prompt ? { prompt } : {}) } : g;
+}
+
+/** Paketteki seçim grupları seçili dilde. */
+export function localizeGroups(groups: readonly SaleOptionGroup[], language: string): SaleOptionGroup[] {
+  return groups.map((g) => localizeGroup(g, language));
+}
+
+/** Set menü ürününün bölüm adları ve soru metinleri seçili dilde. */
+export function localizeSlots<T extends { slots: SaleSlot[] }>(item: T, language: string): T {
+  if (language === 'tr' || !item.slots?.some((s) => s.nameI18n || s.promptI18n)) return item;
+  return { ...item, slots: item.slots.map((s) => localizeGroup(s, language)) };
+}

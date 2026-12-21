@@ -1,0 +1,159 @@
+/**
+ * Fiyat versiyonları: ayar, liste, taslak kalemleri, yayın (hemen ya da ileri
+ * tarih), zamanlamayı kaldırma, etki analizi. Tutarlar kuruş, KDV dahil.
+ */
+import { useQuery } from '@tanstack/react-query';
+
+import { financeQs } from './finance';
+import { useSession } from './session';
+import type { Status } from '../components/ui';
+
+export type VersionStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'FAILED' | 'DISCARDED';
+
+export const PRICE_VERSIONS_PATH = '/panel/satis-ekrani/fiyat-versiyonlari';
+export const priceVersionPath = (id: string) => `${PRICE_VERSIONS_PATH}/${id}`;
+
+export const VERSION_STATUSES: VersionStatus[] = ['DRAFT', 'SCHEDULED', 'PUBLISHED', 'FAILED', 'DISCARDED'];
+export const VERSION_STATUS_LABEL: Record<VersionStatus, string> = {
+  DRAFT: 'Taslak',
+  SCHEDULED: 'Zamanlandı',
+  PUBLISHED: 'Yayında',
+  FAILED: 'Başarısız',
+  DISCARDED: 'Atıldı',
+};
+export const VERSION_STATUS_BADGE: Record<VersionStatus, Status> = {
+  DRAFT: 'info',
+  SCHEDULED: 'behind',
+  PUBLISHED: 'ontrack',
+  FAILED: 'critical',
+  DISCARDED: 'locked',
+};
+
+export interface PriceVersion {
+  id: string;
+  businessId: string;
+  number: number;
+  name: string | null;
+  status: VersionStatus;
+  effectiveAt: string | null;
+  publishedAt: string | null;
+  failure: string | null;
+  createdByName: string | null;
+  publishedByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+  itemCount: number;
+}
+
+export interface PriceVersionList {
+  enabled: boolean;
+  draftId: string | null;
+  versions: PriceVersion[];
+}
+
+export interface PriceVersionLine {
+  id: string;
+  itemId: string;
+  name: string;
+  code: string | null;
+  category: string | null;
+  archived: boolean;
+  branchId: string | null;
+  branchName: string | null;
+  oldPrice: number;
+  newPrice: number;
+  currentPrice: number;
+  /** Şube kaleminde şube şu an merkez fiyatını kullanıyor. */
+  inherited: boolean;
+  schedule: 'PENDING' | 'APPLIED' | 'CANCELLED' | null;
+}
+
+export interface PriceVersionDetail {
+  version: PriceVersion;
+  enabled: boolean;
+  maxScheduleDays: number;
+  branches: { id: string; name: string }[];
+  items: PriceVersionLine[];
+}
+
+export type ImpactWarning =
+  | { code: 'BIG_CHANGE'; count: number }
+  | { code: 'INHERITED_BRANCHES'; branches: number; lines: number }
+  | { code: 'OWN_PRICE_UNCHANGED'; branches: number; lines: number }
+  | { code: 'NO_CHANGE'; count: number };
+
+export interface PriceVersionImpact {
+  days: number;
+  lines: { id: string; currentPrice: number; newPrice: number; unitDelta: number; changePct: number | null; big: boolean; quantity: number; impact: number; affectedBranches: number; ownPriceBranches: number }[];
+  total: { quantity: number; before: number; after: number; impact: number; changePct: number | null };
+  warnings: ImpactWarning[];
+}
+
+/** Kapsam sekmesi: hepsi, merkez (varsayılan) fiyatı ya da tek şube. */
+export type LineScope = 'all' | 'base' | string;
+
+export function versionTitle(v: Pick<PriceVersion, 'number' | 'name'>): string {
+  return v.name ? `#${v.number} · ${v.name}` : `Versiyon #${v.number}`;
+}
+
+/** Yüzde değişim metni: "+%12,5", "−%3", şu anki fiyat 0 ise "yeni". */
+export function pctText(pct: number | null): string {
+  if (pct === null) return 'yeni';
+  if (pct === 0) return '%0';
+  const abs = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  return `${pct > 0 ? '+' : '−'}%${abs}`;
+}
+
+export function changePct(before: number, after: number): number | null {
+  if (before === 0) return null;
+  return Math.round(((after - before) * 1000) / before) / 10;
+}
+
+/** Arama ve kapsam süzgeci: ürün adı, kodu, kategorisi ve şube adı (Türkçe harf duyarsız). */
+export function filterLines(lines: PriceVersionLine[], query: string, scope: LineScope): PriceVersionLine[] {
+  const q = query.trim().toLocaleLowerCase('tr');
+  return lines.filter((l) => {
+    if (scope === 'base' && l.branchId) return false;
+    if (scope !== 'all' && scope !== 'base' && l.branchId !== scope) return false;
+    if (!q) return true;
+    return [l.name, l.code, l.category, l.branchName].some((s) => !!s && s.toLocaleLowerCase('tr').includes(q));
+  });
+}
+
+/** Uyarı metinleri (yayın penceresinde). */
+export function warningText(w: ImpactWarning): string {
+  switch (w.code) {
+    case 'BIG_CHANGE':
+      return `${w.count} kalemde fiyat %20 ya da daha fazla değişiyor. Tutarları bir kez daha kontrol edin.`;
+    case 'INHERITED_BRANCHES':
+      return `${w.lines} merkez fiyatı değişikliği, kendi fiyatı olmayan ${w.branches} şubeyi birlikte etkiler.`;
+    case 'OWN_PRICE_UNCHANGED':
+      return `${w.lines} üründe kendi fiyatı olan ${w.branches} şubenin fiyatı değişmez (merkez fiyatını kullanmıyorlar).`;
+    case 'NO_CHANGE':
+      return `${w.count} kalemin yeni fiyatı şu anki fiyatla aynı; yayında bir şey değiştirmez.`;
+  }
+}
+
+/** `datetime-local` değeri ileri tarih ve sınır içinde mi; sorun varsa metni. */
+export function scheduleProblem(iso: string | null, maxDays: number, now = Date.now()): string | null {
+  if (!iso) return 'Geçerli bir tarih ve saat girin.';
+  const t = new Date(iso).getTime();
+  if (t <= now) return 'Yayın zamanı gelecekte olmalı.';
+  if (t > now + maxDays * 86_400_000) return `Yayın en çok ${maxDays} gün sonrası için zamanlanır.`;
+  return null;
+}
+
+export const PRICE_VERSIONS_INVALIDATE = ['pos-price-versions', 'pos-price-version', 'pos-price-version-impact', 'pos-menu'];
+
+function useVersionQuery<T>(name: string, path: string, enabled = true) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: !!accountId && enabled });
+}
+
+export const usePriceVersioning = (businessId: string | undefined, enabled = true) =>
+  useVersionQuery<{ enabled: boolean }>('pos-price-versions', `/pos/price-versions/setting${financeQs({ businessId })}`, enabled && !!businessId);
+export const usePriceVersions = (businessId: string | undefined, status: VersionStatus | '') =>
+  useVersionQuery<PriceVersionList>('pos-price-versions', `/pos/price-versions${financeQs({ businessId, status: status || undefined })}`, !!businessId);
+export const usePriceVersion = (id: string | undefined) => useVersionQuery<PriceVersionDetail>('pos-price-version', `/pos/price-versions/${id}`, !!id);
+export const usePriceVersionImpact = (id: string | undefined, days: number, enabled = true) =>
+  useVersionQuery<PriceVersionImpact>('pos-price-version-impact', `/pos/price-versions/${id}/impact${financeQs({ days })}`, enabled && !!id);

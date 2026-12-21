@@ -330,6 +330,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         {g.name}
       </Link>
       {g.archived && <StatusBadge status="locked" label="Arşivde" />}
+      {g.paused && !g.archived && <StatusBadge status="behind" label="Geçici kapalı" />}
       {g.prompt && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
           {g.prompt}

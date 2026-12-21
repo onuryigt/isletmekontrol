@@ -8,6 +8,7 @@ import type { LiveHub } from './floorHooks';
 import { useSalePackage } from './hooks';
 import type { PosApi } from './posApi';
 import { StockOutDialog } from './StockOutDialog';
+import type { StockOutReason } from '../../lib/stockOutReasons';
 
 export function FloorStockOut({ api, terminalId, onFatal, onClose, live }: { api: PosApi; live: LiveHub; terminalId: string; onFatal(err: unknown): boolean; onClose(): void }) {
   const fatal = useCallback((err: unknown) => void onFatal(err), [onFatal]);
@@ -16,9 +17,9 @@ export function FloorStockOut({ api, terminalId, onFatal, onClose, live }: { api
     if (e.type === 'menu' || e.type === 'reconnected') void refresh();
   }), [live, refresh]);
   const toggle = useCallback(
-    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
+    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) => {
       try {
-        await api.setStockOut(target, out, remaining);
+        await api.setStockOut(target, out, remaining, reason);
       } catch (err) {
         if (onFatal(err)) return;
         throw err;

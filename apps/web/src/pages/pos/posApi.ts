@@ -3,6 +3,7 @@
  * cihaz anahtarı `Authorization: Bearer ipt_...`, personel oturumu
  * `X-Pos-Session` başlığıyla gider.
  */
+import type { StockOutReason } from '../../lib/stockOutReasons';
 import type { PrintKit } from './offline/localPrint';
 import { API_BASE } from '../../config';
 import type { RequestList } from './approvals';
@@ -155,8 +156,8 @@ export function createPosApi(deps: PosApiDeps) {
     unlock: (id: string) => api.post<{ ticket: Ticket; released: boolean }>(`/pos/tickets/${encodeURIComponent(id)}/unlock`, {}, staff()),
     cleanTable: (tableId: string) => api.post<{ ok: true }>(`/pos/tables/${encodeURIComponent(tableId)}/clean`, {}, staff()),
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
-    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
-      api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
+    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) =>
+      api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}), ...(reason !== undefined ? { reason } : {}) }, staff()),
     // ---- D1a ----
     /** Personel oturumunu sunucuda bitirir (verilen jetonla; o anki oturumdan bağımsız). */
     endSession: (sessionToken: string) => api.delete<{ ok: true; ended: boolean }>('/pos/session', undefined, { ...NO_ACCOUNT, headers: { 'X-Pos-Session': sessionToken } }),
@@ -218,6 +219,8 @@ export interface StockOutRow {
   menuItemId: string | null;
   optionId: string | null;
   name: string;
+  /** P1: kapatma sebebi (boş: sebepsiz). */
+  reason?: StockOutReason | null;
   setByName: string;
   createdAt: string;
 }

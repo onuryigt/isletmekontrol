@@ -1,0 +1,126 @@
+/**
+ * Katalogda toplu ürün işlemleri (taşı, arşivle, arşivden çıkar), ürün
+ * ayrıntısında panelden günlük satış sınırı ve ürünün rapor grupları.
+ */
+import type { MenuItem } from './pos';
+import { POS_MENU_INVALIDATE } from './posPanel';
+import { useAccountMutation, useAccountQuery } from './queries';
+import { type ReportGroup, SALES_REPORT_INVALIDATE } from './salesReports';
+
+// ---- Toplu işlemler ----
+
+export interface BulkSkip {
+  id: string;
+  name: string;
+  reason: string;
+}
+export interface BulkArchiveResult {
+  archived: number;
+  ids: string[];
+}
+export interface BulkRestoreResult {
+  restored: number;
+  ids: string[];
+  skipped: BulkSkip[];
+}
+
+/** Bir istekte en çok bu kadar ürün gönderilir (sunucu sınırı). */
+export const BULK_MAX = 500;
+
+export const useBulkMove = () =>
+  useAccountMutation((api, v: { businessId: string; ids: string[]; menuCategoryId: string }) => api.post<{ moved: number; category: string }>('/pos/menu/items/bulk-move', v), POS_MENU_INVALIDATE);
+export const useBulkArchive = () =>
+  useAccountMutation((api, v: { businessId: string; ids: string[] }) => api.post<BulkArchiveResult>('/pos/menu/items/bulk-archive', v), POS_MENU_INVALIDATE);
+export const useBulkUnarchive = () =>
+  useAccountMutation((api, v: { businessId: string; ids: string[] }) => api.post<BulkRestoreResult>('/pos/menu/items/bulk-unarchive', v), POS_MENU_INVALIDATE);
+
+/** "3 ürün seçildi" */
+export const selectedText = (n: number) => `${n.toLocaleString('tr-TR')} ürün seçildi`;
+
+/** Görünen satırlardaki seçim: süzgeç değişince görünmeyenler sayılmaz. */
+export function visibleSelection(selected: ReadonlySet<string>, items: Pick<MenuItem, 'id'>[]) {
+  return items.filter((i) => selected.has(i.id)).map((i) => i.id);
+}
+
+/** Tümünü seç kutusu: hepsi seçiliyse temizler, değilse görünenlerin hepsini ekler. */
+export function toggleAll(selected: ReadonlySet<string>, items: Pick<MenuItem, 'id'>[]): Set<string> {
+  const next = new Set(selected);
+  const all = items.length > 0 && items.every((i) => next.has(i.id));
+  for (const i of items) {
+    if (all) next.delete(i.id);
+    else next.add(i.id);
+  }
+  return next;
+}
+
+export function toggleOne(selected: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(selected);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+/** Arşivden çıkarma sonucu, tek cümle. */
+export function restoreText(r: BulkRestoreResult) {
+  if (!r.skipped.length) return `${r.restored} ürün arşivden çıkarıldı.`;
+  return `${r.restored} ürün arşivden çıkarıldı, ${r.skipped.length} ürün atlandı.`;
+}
+
+// ---- Günlük satış sınırı ----
+
+export const WEEK_DAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'] as const;
+export const WEEK_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as const;
+
+export interface BranchDailyLimit {
+  branchId: string;
+  branchName: string;
+  /** Pazartesiden pazara; 0 sınırsız. */
+  limits: number[];
+  /** Bugün kalan; bugün sınır yoksa null. */
+  remaining: number | null;
+  canEdit: boolean;
+}
+
+export const useItemDailyLimits = (itemId: string, enabled = true) =>
+  useAccountQuery<{ branches: BranchDailyLimit[] }>('pos-item-daily-limits', `/pos/menu/items/${itemId}/daily-limits`, enabled, [itemId]);
+export const useSaveDailyLimit = (itemId: string) =>
+  useAccountMutation((api, v: { branchId: string; limits: number[] }) => api.put<{ branches: BranchDailyLimit[] }>(`/pos/menu/items/${itemId}/daily-limits`, v), ['pos-item-daily-limits']);
+
+/** "Sınır yok", "Her gün 20", ya da "Pzt 20 · Cum 40" (sınırsız günler yazılmaz). */
+export function limitSummary(limits: number[]) {
+  if (!limits.some(Boolean)) return 'Sınır yok';
+  if (limits.every((l) => l === limits[0])) return `Her gün ${limits[0].toLocaleString('tr-TR')}`;
+  return limits.map((l, i) => (l ? `${WEEK_SHORT[i]} ${l.toLocaleString('tr-TR')}` : null)).filter(Boolean).join(' · ');
+}
+
+/** Form alanı → sayı; boş 0 (sınırsız), geçersiz null. */
+export function parseLimit(v: string): number | null {
+  const t = v.trim();
+  if (!t) return 0;
+  if (!/^\d{1,5}$/.test(t)) return null;
+  return Number(t);
+}
+
+// ---- Rapor grupları ----
+
+/** Ürünün rapor grubu kaydı: kısa kodla bağlıysa kod, değilse ad (sunucu anahtarı aynı kuralla üretir). */
+export function groupItemOf(item: Pick<MenuItem, 'name' | 'productKey'>): { name: string; code?: string } {
+  return item.productKey.startsWith('c:') ? { name: item.name, code: item.productKey.slice(2) } : { name: item.name };
+}
+
+export const inGroup = (g: Pick<ReportGroup, 'items'>, productKey: string) => g.items.some((i) => i.key === productKey);
+
+/** Grubu kaydetme gövdesi: ürünü ekler ya da çıkarır, diğer üyeler korunur. */
+export function groupBody(g: ReportGroup, item: Pick<MenuItem, 'name' | 'productKey'>, add: boolean) {
+  const others = g.items.filter((i) => i.key !== item.productKey).map((i) => ({ name: i.name, ...(i.key.startsWith('c:') && { code: i.key.slice(2) }) }));
+  return {
+    reportType: g.reportType,
+    name: g.name,
+    accountingCode: g.accountingCode ?? undefined,
+    description: g.description ?? undefined,
+    items: add ? [...others, groupItemOf(item)] : others,
+  };
+}
+
+export const useSaveReportGroup = () =>
+  useAccountMutation((api, v: { id: string; body: ReturnType<typeof groupBody> }) => api.patch<ReportGroup>(`/sales-report-groups/${v.id}`, v.body), SALES_REPORT_INVALIDATE);

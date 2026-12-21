@@ -121,6 +121,9 @@ export class PosOptionsService {
           updatedByName: g.updatedByName,
           updatedAt: g.updatedAt,
           nameI18n: i18nOf(g.nameI18n),
+          promptI18n: i18nOf(g.promptI18n),
+          paused: !!g.pausedAt,
+          pausedAt: g.pausedAt,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
             return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
@@ -199,7 +202,7 @@ export class PosOptionsService {
       const max = await tx.posOptionGroup.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const name = await actorName(tx, access);
       const g = await tx.posOptionGroup.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, nameI18n: json(names(dto.nameI18n, 60)), ...rules, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: name },
+        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, nameI18n: json(names(dto.nameI18n, 60)), promptI18n: json(names(dto.promptI18n, 120)), ...rules, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: name },
       });
       await this.syncOptions(tx, access, g.id, g.name, dto.options);
       await audit(tx, access, { action: 'pos.option_group_created', entityType: 'PosOptionGroup', entityId: g.id, meta: { name: g.name, kind: g.kind, options: dto.options.length } });
@@ -222,6 +225,7 @@ export class PosOptionsService {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
           ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60)) } : {}),
+          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120)) } : {}),
           ...rules,
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
           updatedByName: name,
@@ -273,12 +277,30 @@ export class PosOptionsService {
       this.assertBusiness(access, g.businessId);
       const max = await tx.posOptionGroup.aggregate({ where: { businessId: g.businessId }, _max: { sortOrder: true } });
       const copy = await tx.posOptionGroup.create({
-        data: { accountId: access.accountId, businessId: g.businessId, name: dto.name?.trim() || `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, nameI18n: g.nameI18n ?? Prisma.DbNull, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: g.businessId, name: dto.name?.trim() || `${g.name} (kopya)`.slice(0, 60), prompt: g.prompt, nameI18n: g.nameI18n ?? Prisma.DbNull, promptI18n: g.promptI18n ?? Prisma.DbNull, kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       // Barkod kopyalanmaz (tekil olmalı).
       for (const o of g.options) await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder } });
       await audit(tx, access, { action: 'pos.option_group_copied', entityType: 'PosOptionGroup', entityId: copy.id, meta: { from: g.id, name: copy.name } });
       return { id: copy.id };
+    });
+  }
+
+  /**
+   * Grubu geçici kapatır ya da yeniden satışa açar (arşivlemeden). Kapalı
+   * isteğe bağlı grup satışta sorulmaz; zorunlu gruba bağlı ürün satılamaz.
+   * Arşivli grup kapatılamaz; durum değişmiyorsa kayıt ve günlük yazılmaz.
+   */
+  setGroupPaused(access: Access, id: string, paused: boolean) {
+    return this.db.run(access, async (tx) => {
+      const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { id: true, name: true, businessId: true, archivedAt: true, pausedAt: true } });
+      if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
+      this.assertBusiness(access, g.businessId);
+      if (paused && g.archivedAt) throw bad('Arşivli grup geçici kapatılamaz; önce arşivden çıkarın.');
+      if (paused === !!g.pausedAt) return { id, paused, pausedAt: g.pausedAt };
+      const row = await tx.posOptionGroup.update({ where: { id }, data: { pausedAt: paused ? new Date() : null, updatedByName: await actorName(tx, access) }, select: { pausedAt: true } });
+      await audit(tx, access, { action: paused ? 'pos.option_group_paused' : 'pos.option_group_resumed', entityType: 'PosOptionGroup', entityId: id, meta: { name: g.name } });
+      return { id, paused, pausedAt: row.pausedAt };
     });
   }
 
@@ -468,6 +490,7 @@ export class PosOptionsService {
           allowRepeat: s.allowRepeat,
           sourceCategoryId: s.sourceCategoryId,
           nameI18n: i18nOf(s.nameI18n),
+          promptI18n: i18nOf(s.promptI18n),
           sortOrder: s.sortOrder,
           archived: !!s.archivedAt,
           paused: !!s.pausedAt,
@@ -513,7 +536,7 @@ export class PosOptionsService {
       await this.checkSlot(tx, dto.businessId, f);
       const max = await tx.posSetMenuSlot.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const s = await tx.posSetMenuSlot.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, nameI18n: json(names(dto.nameI18n, 60)), minSelect: f.minSelect, maxSelect: f.maxSelect, allowRepeat: dto.allowRepeat ?? false, sourceCategoryId: f.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, prompt: dto.prompt || null, nameI18n: json(names(dto.nameI18n, 60)), promptI18n: json(names(dto.promptI18n, 120)), minSelect: f.minSelect, maxSelect: f.maxSelect, allowRepeat: dto.allowRepeat ?? false, sourceCategoryId: f.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       await this.syncSlotItems(tx, access, s.id, f.items);
       await audit(tx, access, { action: 'pos.set_slot_created', entityType: 'PosSetMenuSlot', entityId: s.id, meta: { name: s.name } });
@@ -534,6 +557,7 @@ export class PosOptionsService {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
           ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60)) } : {}),
+          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120)) } : {}),
           minSelect: f.minSelect,
           maxSelect: f.maxSelect,
           ...(dto.allowRepeat !== undefined ? { allowRepeat: dto.allowRepeat } : {}),
@@ -556,7 +580,7 @@ export class PosOptionsService {
       this.assertBusiness(access, s.businessId);
       const max = await tx.posSetMenuSlot.aggregate({ where: { businessId: s.businessId }, _max: { sortOrder: true } });
       const copy = await tx.posSetMenuSlot.create({
-        data: { accountId: access.accountId, businessId: s.businessId, name: dto.name?.trim() || `${s.name} (kopya)`.slice(0, 60), prompt: s.prompt, nameI18n: s.nameI18n ?? Prisma.DbNull, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, sourceCategoryId: s.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
+        data: { accountId: access.accountId, businessId: s.businessId, name: dto.name?.trim() || `${s.name} (kopya)`.slice(0, 60), prompt: s.prompt, nameI18n: s.nameI18n ?? Prisma.DbNull, promptI18n: s.promptI18n ?? Prisma.DbNull, minSelect: s.minSelect, maxSelect: s.maxSelect, allowRepeat: s.allowRepeat, sourceCategoryId: s.sourceCategoryId, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: await actorName(tx, access) },
       });
       await this.syncSlotItems(tx, access, copy.id, s.items);
       await audit(tx, access, { action: 'pos.set_slot_copied', entityType: 'PosSetMenuSlot', entityId: copy.id, meta: { from: s.id, name: copy.name } });

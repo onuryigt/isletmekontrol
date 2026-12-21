@@ -38,6 +38,8 @@ import { fmtDateTime } from '../../../lib/format';
 import type { CategoryKind, MenuCategory } from '../../../lib/pos';
 import { CATEGORY_KIND_HINT, CATEGORY_KIND_LABEL, CATEGORY_KINDS, kindOf, POS_PRICE_BATCH_INVALIDATE, type PriceBatchUndo, useLastPriceBatch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
+import { categoryTree } from '../../../lib/posCatalog';
+import { type BulkRestoreResult, restoreText, useBulkMove, useBulkUnarchive } from '../../../lib/posCatalogBulk';
 import { useAccountMutation } from '../../../lib/queries';
 import { imageSrc } from '../../pos/CatalogPane';
 
@@ -377,5 +379,113 @@ export function CatalogGuide({ steps, onClose }: { steps: GuideStep[]; onClose()
         )}
       </DialogActions>
     </Dialog>
+  );
+}
+
+// ---- Toplu taşıma ve toplu arşivde "Geri al" ----
+
+/** Seçili ürünleri başka kategoriye taşır; ürünler hedefin sonuna, kendi sıralarıyla eklenir. */
+export function BulkMoveDialog({
+  businessId,
+  ids,
+  categories,
+  onClose,
+  onMoved,
+}: {
+  businessId: string;
+  ids: string[];
+  categories: MenuCategory[];
+  onClose(): void;
+  onMoved(text: string): void;
+}) {
+  const [target, setTarget] = useState('');
+  const move = useBulkMove();
+  const choices = categoryTree(categories.filter((c) => !c.archived));
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-move-title">
+      <DialogTitle id="pos-bulk-move-title">{ids.length} ürünü taşı</DialogTitle>
+      <DialogContent>
+        <DialogContentText sx={{ mb: 2 }}>Ürünler seçtiğiniz kategorinin sonuna eklenir. Fiyat, seçenek ve reçete bağları değişmez.</DialogContentText>
+        {choices.length === 0 ? (
+          <Alert severity="info">Taşınacak kategori yok; önce bir kategori açın.</Alert>
+        ) : (
+          <TextField select fullWidth label="Hedef kategori" value={target} onChange={(e) => setTarget(e.target.value)}>
+            {choices.map(({ category: c, depth }) => (
+              <MenuItem key={c.id} value={c.id} sx={{ pl: depth ? 4 : 2 }}>
+                {depth ? '↳ ' : ''}
+                {c.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        <ErrorAlert error={move.error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button
+          variant="contained"
+          disabled={!target || move.isPending}
+          onClick={() =>
+            move.mutate(
+              { businessId, ids, menuCategoryId: target },
+              { onSuccess: (r) => onMoved(r.moved ? `${r.moved} ürün "${r.category}" kategorisine taşındı.` : `Seçili ürünler zaten "${r.category}" kategorisinde.`) },
+            )
+          }
+        >
+          Taşı
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** Toplu arşivden sonra 8 sn "Geri al"; geri almada çakışan ürünler atlanır ve adlarıyla yazılır. */
+export function useBulkArchiveUndo(businessId: string | undefined) {
+  const [last, setLast] = useState<string[] | null>(null);
+  const [result, setResult] = useState<BulkRestoreResult | null>(null);
+  const restore = useBulkUnarchive();
+  const notify = (ids: string[]) => {
+    restore.reset();
+    setResult(null);
+    setLast(ids.length ? ids : null);
+  };
+  const undo = () =>
+    last &&
+    businessId &&
+    restore.mutate({ businessId, ids: last }, { onSuccess: (r) => { setLast(null); if (r.skipped.length) setResult(r); } });
+  const element = (
+    <>
+      <Snackbar
+        open={!!last}
+        autoHideDuration={8000}
+        onClose={(_, reason) => reason !== 'clickaway' && setLast(null)}
+        message={<span role="status">{last ? `${last.length} ürün arşivlendi.` : ''}</span>}
+        action={
+          <Button color="inherit" startIcon={<UndoIcon />} disabled={restore.isPending} onClick={undo} sx={{ minHeight: 44, fontWeight: 700 }}>
+            Geri al
+          </Button>
+        }
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
+      <ErrorAlert error={restore.error} />
+      {result && <BulkSkipAlert result={result} onClose={() => setResult(null)} />}
+    </>
+  );
+  return { notify, element };
+}
+
+/** Arşivden çıkarılamayan ürünler ve nedenleri. */
+export function BulkSkipAlert({ result, onClose }: { result: BulkRestoreResult; onClose(): void }) {
+  return (
+    <Alert severity="warning" onClose={onClose} sx={{ my: 1.5 }}>
+      {restoreText(result)} Atlananların kodunu ya da barkodunu değiştirip tek tek geri alabilirsiniz:
+      <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+        {result.skipped.map((s) => (
+          <li key={s.id}>
+            <strong>{s.name}</strong>: {s.reason}
+          </li>
+        ))}
+      </Box>
+    </Alert>
   );
 }

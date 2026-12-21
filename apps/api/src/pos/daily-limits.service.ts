@@ -1,6 +1,7 @@
 /** A·S-06 (K kod/A:41). Günlük sınır şubeye aittir. Elle "tükendi" işareti ayrı kalır. */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { addDays, businessDayShift, localClock, zonedInstant, type OpenHours } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -18,7 +19,7 @@ export function limitDay(timeZone: string, now: Date, cutoffHour: number | null 
 }
 
 /** Ayrı sayaç tutmadan o gün eklenmiş üst kalemleri sayar. İptal ve çıkarma sınırı geri verir. */
-export async function dailyLimits(tx: Tx, ctx: TerminalCtx, itemId?: string) {
+export async function dailyLimits(tx: Tx, ctx: Pick<TerminalCtx, 'accountId' | 'branchId' | 'timezone'>, itemId?: string) {
   const where = { accountId: ctx.accountId, branchId: ctx.branchId };
   const rules = await tx.posDailyLimit.findMany({ where: { ...where, itemId } });
   const result = new Map<string, { limits: number[]; remaining: number | null; start: Date }>();
@@ -92,5 +93,47 @@ export class PosDailyLimitsService {
     });
     this.events.publish(branchId, { type: 'menu' });
     return { ok: true };
+  }
+
+  // ---- Panel: kasaya gitmeden ürün ayrıntısından ----
+
+  /** Kataloğu düzenleyen ya da şubede "tükendi" yetkisi olan kişi sınırı yönetir. */
+  private canManage(access: Access, branch: { id: string; businessId: string }) {
+    return access.coversBranch('POS_MANAGE', branch) || access.coversBranch('POS_STOCK_OUT', branch);
+  }
+
+  /** Ürünün şube şube günlük sınırı ve bugün kalanı (yalnız kişinin gördüğü şubeler). */
+  panelList(access: Access, itemId: string) {
+    return this.db.run(access, async tx => {
+      const item = await tx.posMenuItem.findFirst({ where: { id: itemId }, select: { id: true, businessId: true, business: { select: { timezone: true } } } });
+      if (!item) throw new NotFoundException('Ürün bulunamadı.');
+      const branches = (await tx.branch.findMany({ where: { businessId: item.businessId, archivedAt: null }, select: { id: true, name: true, businessId: true, timezone: true }, orderBy: { name: 'asc' } }))
+        .filter(b => access.coversBranch('POS_MANAGE', b) || access.coversBranch('POS_STOCK_OUT', b));
+      if (!branches.length) throw new ForbiddenException('Bu ürünün şubelerini görme yetkiniz yok.');
+      const rows = [];
+      for (const b of branches) {
+        const rule = (await dailyLimits(tx, { accountId: access.accountId, branchId: b.id, timezone: b.timezone ?? item.business.timezone }, itemId)).get(itemId);
+        rows.push({ branchId: b.id, branchName: b.name, limits: rule?.limits ?? [0, 0, 0, 0, 0, 0, 0], remaining: rule?.remaining ?? null, canEdit: this.canManage(access, b) });
+      }
+      return { branches: rows };
+    });
+  }
+
+  async panelSave(access: Access, itemId: string, branchId: string, limits: number[]) {
+    const { accountId } = access;
+    await this.db.run(access, async tx => {
+      const item = await tx.posMenuItem.findFirst({ where: { id: itemId, archivedAt: null }, select: { id: true, businessId: true, name: true } });
+      if (!item) throw new NotFoundException('Ürün bulunamadı.');
+      const branch = await tx.branch.findFirst({ where: { id: branchId, businessId: item.businessId, archivedAt: null }, select: { id: true, businessId: true } });
+      if (!branch) throw new NotFoundException('Şube bulunamadı.');
+      if (!this.canManage(access, branch)) throw new ForbiddenException('Bu şubede günlük satış sınırı belirleme yetkiniz yok.');
+      const key = { branchId, itemId };
+      if (limits.some(Boolean)) {
+        await tx.posDailyLimit.upsert({ where: { branchId_itemId: key }, create: { accountId, ...key, limits }, update: { limits } });
+      } else await tx.posDailyLimit.deleteMany({ where: { accountId, ...key } });
+      await audit(tx, access, { action: 'pos.daily_limit', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, limits, name: item.name, from: 'panel' } });
+    });
+    this.events.publish(branchId, { type: 'menu' });
+    return this.panelList(access, itemId);
   }
 }
