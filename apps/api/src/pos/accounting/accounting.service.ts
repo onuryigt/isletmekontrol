@@ -12,6 +12,7 @@ import { PosAccountingSettings, Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import type { BranchScope } from '../delivery/settings';
 import { linesOf, lockTicket, ticket, Ticket } from '../edocument/documents';
@@ -194,7 +195,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       const method = methods.find((x) => x.key === m.methodKey);
       if (!method) throw new NotFoundException('Ödeme yöntemi bulunamadı.');
       const problem = ruleProblem({ methodKey: m.methodKey, type: m.type as TransferType, targetKind: m.targetKind as TargetKind | null, targetCode: m.targetCode });
-      if (problem) throw new BadRequestException(`${method.name}: ${problem}`);
+      if (problem) throw new BadRequestException(tmsg('{yontem}: {sorun}', { yontem: method.name, sorun: problem }));
     }
     const before = await this.rules(tx, s);
     await tx.posAccountingMapping.deleteMany({ where: { accountId: s.accountId, branchId: s.branchId } });

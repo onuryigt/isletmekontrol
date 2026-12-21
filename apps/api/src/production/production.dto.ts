@@ -4,6 +4,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, 
 import { MAX_QUANTITY } from '../stock/stock';
 import { RecipeLineDto } from '../stock/stock2.dto';
 import { MAX_PLAN_ITEMS, MAX_STEPS, MAX_VERSION_LINES, WORK_ORDER_STATUSES } from './production';
+import { tmsg } from '../i18n/msg';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -55,7 +56,7 @@ export class RecipeStepDto {
 }
 
 export class RecipeStepsDto {
-  @IsArray() @ArrayMaxSize(MAX_STEPS, { message: `Reçetede en çok ${MAX_STEPS} adım olabilir.` }) @ValidateNested({ each: true }) @Type(() => RecipeStepDto) steps!: RecipeStepDto[];
+  @IsArray() @ArrayMaxSize(MAX_STEPS, { message: tmsg('Reçetede en çok {sayi} adım olabilir.', { sayi: MAX_STEPS }) }) @ValidateNested({ each: true }) @Type(() => RecipeStepDto) steps!: RecipeStepDto[];
 }
 
 export class StepActionDto {

@@ -9,6 +9,7 @@ import { BankService } from './bank.service';
 import { TaxCalendarService } from './tax-calendar.service';
 import { addDay, bucketOf, dayStr, INSTRUMENT_LABEL, Instrument, TREASURY_READERS, weekBuckets } from './treasury';
 import { TreasuryQueryDto } from './treasury.dto';
+import { t, type Lang } from '../i18n/dictionary';
 
 type Source = 'INVOICE' | 'CHEQUE' | 'RECURRING' | 'TAX';
 interface FlowItem {
@@ -185,26 +186,26 @@ export class TreasuryService {
     });
   }
 
-  async export(access: Access, q: TreasuryQueryDto) {
-    const t = await this.overview(access, q);
+  async export(access: Access, q: TreasuryQueryDto, lang: Lang = 'tr') {
+    const ov = await this.overview(access, q);
     return tableFile(
       q.format,
-      `nakit-akisi-${t.asOf}`,
-      'Nakit akışı',
+      `nakit-akisi-${ov.asOf}`,
+      t(lang, 'Nakit akışı'),
       [
-        { header: 'Hafta', value: (w: (typeof t.weeks)[number]) => w.label, width: 18 },
-        { header: 'Başlangıç', value: (w) => w.start, width: 12 },
-        { header: 'Tahsil edilecek fatura', value: (w) => tl(w.inflow.invoices), width: 16 },
-        { header: 'Vadeli alınan çek', value: (w) => tl(w.inflow.cheques), width: 16 },
-        { header: 'Ödenecek fatura', value: (w) => tl(w.outflow.invoices), width: 16 },
-        { header: 'Vadeli verilen çek', value: (w) => tl(w.outflow.cheques), width: 16 },
-        { header: 'Sabit maliyet', value: (w) => tl(w.outflow.recurring), width: 14 },
-        { header: 'Vergi', value: (w) => tl(w.outflow.taxes), width: 12 },
-        { header: 'Net', value: (w) => tl(w.net), width: 14 },
-        { header: 'Kapanış', value: (w) => tl(w.closing), width: 14 },
+        { header: t(lang, 'Hafta'), value: (w: (typeof ov.weeks)[number]) => w.label, width: 18 },
+        { header: t(lang, 'Başlangıç'), value: (w) => w.start, width: 12 },
+        { header: t(lang, 'Tahsil edilecek fatura'), value: (w) => tl(w.inflow.invoices), width: 16 },
+        { header: t(lang, 'Vadeli alınan çek'), value: (w) => tl(w.inflow.cheques), width: 16 },
+        { header: t(lang, 'Ödenecek fatura'), value: (w) => tl(w.outflow.invoices), width: 16 },
+        { header: t(lang, 'Vadeli verilen çek'), value: (w) => tl(w.outflow.cheques), width: 16 },
+        { header: t(lang, 'Sabit maliyet'), value: (w) => tl(w.outflow.recurring), width: 14 },
+        { header: t(lang, 'Vergi'), value: (w) => tl(w.outflow.taxes), width: 12 },
+        { header: t(lang, 'Net'), value: (w) => tl(w.net), width: 14 },
+        { header: t(lang, 'Kapanış'), value: (w) => tl(w.closing), width: 14 },
       ],
-      t.weeks,
-      { weeks: t.weeks.length, businessId: q.businessId ?? null, position: t.position },
+      ov.weeks,
+      { weeks: ov.weeks.length, businessId: q.businessId ?? null, position: ov.position },
     );
   }
 }

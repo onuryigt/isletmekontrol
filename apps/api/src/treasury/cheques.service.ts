@@ -26,6 +26,8 @@ import {
   transitionError,
   TREASURY_READERS,
 } from './treasury';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const CHEQUE_INCLUDE = {} satisfies Prisma.ChequeInclude;
 type ChequeRow = Prisma.ChequeGetPayload<{ include: typeof CHEQUE_INCLUDE }>;
@@ -189,29 +191,29 @@ export class ChequesService {
     });
   }
 
-  async export(access: Access, q: ChequeQueryDto) {
+  async export(access: Access, q: ChequeQueryDto, lang: Lang = 'tr') {
     const { items } = await this.list(access, { ...q });
     return tableFile(
       q.format,
       `cek-senet-${dayStr(this.now())}`,
-      'Çek ve senet',
+      t(lang, 'Çek ve senet'),
       [
-        { header: 'Yön', value: (r: (typeof items)[number]) => (r.direction === 'RECEIVED' ? 'Alınan' : 'Verilen'), width: 10 },
-        { header: 'Tür', value: (r) => r.instrumentLabel, width: 8 },
-        { header: 'Seri no', value: (r) => r.serialNo, width: 14 },
-        { header: 'Cari', value: (r) => r.partyName, width: 28 },
-        { header: 'Banka', value: (r) => r.bankName ?? '', width: 18 },
-        { header: 'Keşideci', value: (r) => r.drawerName ?? '', width: 22 },
-        { header: 'Düzenleme', value: (r) => r.issueDate, width: 12 },
-        { header: 'Vade', value: (r) => r.dueDate, width: 12 },
-        { header: 'Tutar (TL)', value: (r) => tl(r.amount), width: 14 },
-        { header: 'Durum', value: (r) => r.statusLabel, width: 14 },
-        { header: 'Ciro edilen', value: (r) => r.endorsedToName ?? '', width: 22 },
-        { header: 'Şube', value: (r) => r.branchName, width: 18 },
+        { header: t(lang, 'Yön'), value: (r: (typeof items)[number]) => (r.direction === 'RECEIVED' ? 'Alınan' : 'Verilen'), width: 10 },
+        { header: t(lang, 'Tür'), value: (r) => r.instrumentLabel, width: 8 },
+        { header: t(lang, 'Seri no'), value: (r) => r.serialNo, width: 14 },
+        { header: t(lang, 'Cari'), value: (r) => r.partyName, width: 28 },
+        { header: t(lang, 'Banka'), value: (r) => r.bankName ?? '', width: 18 },
+        { header: t(lang, 'Keşideci'), value: (r) => r.drawerName ?? '', width: 22 },
+        { header: t(lang, 'Düzenleme'), value: (r) => r.issueDate, width: 12 },
+        { header: t(lang, 'Vade'), value: (r) => r.dueDate, width: 12 },
+        { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.amount), width: 14 },
+        { header: t(lang, 'Durum'), value: (r) => r.statusLabel, width: 14 },
+        { header: t(lang, 'Ciro edilen'), value: (r) => r.endorsedToName ?? '', width: 22 },
+        { header: t(lang, 'Şube'), value: (r) => r.branchName, width: 18 },
       ],
       items,
       { rows: items.length, businessId: q.businessId ?? null },
-      ['Toplam', '', '', '', '', '', '', '', tl(items.reduce((a, r) => a + r.amount, 0)), '', '', ''],
+      [t(lang, 'Toplam'), '', '', '', '', '', '', '', tl(items.reduce((a, r) => a + r.amount, 0)), '', '', ''],
     );
   }
 
@@ -234,13 +236,13 @@ export class ChequesService {
       if (dto.dueDate < dto.issueDate) throw new BadRequestException('Vade, düzenleme tarihinden önce olamaz.');
       const party = await tx.ledgerParty.findFirst({ where: { id: dto.partyId, businessId: branch.businessId } });
       if (!party) throw new BadRequestException('Cari bu işletmede bulunamadı.');
-      if (party.archivedAt) throw new ConflictException(`${party.name} arşivde.`);
+      if (party.archivedAt) throw new ConflictException(tmsg('{name} arşivde.', { name: party.name }));
       const received = dto.direction === 'RECEIVED';
       if (received && !party.isCustomer) throw new BadRequestException('Alınan çek ya da senet bir müşteri carisinden gelmeli.');
       if (!received && !party.isSupplier) throw new BadRequestException('Verilen çek ya da senet bir tedarikçi carisine verilmeli.');
       const serialNo = clean(dto.serialNo) as string;
       const dup = await tx.cheque.findFirst({ where: { businessId: branch.businessId, direction: dto.direction, serialNo, partyId: dto.partyId, status: { notIn: ['RETURNED'] } }, select: { id: true } });
-      if (dup) throw new ConflictException(`${serialNo} seri numaralı belge bu cari için zaten kayıtlı.`);
+      if (dup) throw new ConflictException(tmsg('{serialNo} seri numaralı belge bu cari için zaten kayıtlı.', { serialNo }));
       const actor = await actorName(tx, access);
       const today = businessToday(branch, this.now());
       const kindLabel = INSTRUMENT_LABEL[dto.instrument];

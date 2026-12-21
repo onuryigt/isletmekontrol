@@ -952,6 +952,7 @@ const dict: Dictionary = {
   'Hepsini reddet': 'Rechazar todo',
   'her biri {n} puan': '{n} puntos cada uno',
   'Her form soru bankasından seçilen soruların sıralı listesidir. Denetim açılırken sorular o anki halleriyle kopyalanır.': 'Cada formulario es una lista ordenada de preguntas elegidas del banco de preguntas. Al abrir una inspección, las preguntas se copian tal como están en ese momento.',
+  'Hata mesajlarının dili için isteğe Accept-Language başlığını ekleyin (ör. en). Başlık yoksa dil Türkçedir. Hata kodları değişmez.': 'Para elegir el idioma de los mensajes de error, añade la cabecera Accept-Language a la solicitud (por ejemplo, en). El idioma predeterminado es el turco. Los códigos de error no cambian.',
   'Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.': 'Añada la cabecera "Authorization: Bearer <clave>" a cada solicitud. Rango de fechas de 93 días como máximo y hasta 200 registros por página.',
   'Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur.': 'Ruta, resultado y duración de cada solicitud. El contenido de la solicitud y los valores de consulta no se guardan. Las filas se conservan 90 días y los totales diarios sin límite.',
   'Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.': 'Cada negocio tiene sus propias sucursales, datos fiscales y equipo.',

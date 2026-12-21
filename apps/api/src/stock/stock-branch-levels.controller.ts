@@ -7,6 +7,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { StockBranchLevelsService } from './stock-branch-levels.service';
 import { ExportFile } from './stock-products.service';
+import { requestLanguage } from '../i18n/language';
 
 /** İkinci tur (stok2): şubeye özel kritik/azami seviye, şube × ürün matrisi, şubeler geneli kritik liste, toplu düzeltme. */
 @Controller('stock')
@@ -44,7 +45,7 @@ export class StockBranchLevelsController {
 
   @Get('levels/matrix/export')
   async matrixExport(@CurrentAccess() access: Access, @Query() q: MatrixQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-branch-matrix', await this.levels.matrixExport(access, q));
+    await this.send(access, res, 'stock-branch-matrix', await this.levels.matrixExport(access, q, await requestLanguage()));
   }
 
   /** Kritik hücre için sevk seçenekleri (fazlası olan şubeler, önerilen miktar). */
@@ -66,7 +67,7 @@ export class StockBranchLevelsController {
 
   @Get('levels/critical/export')
   async criticalExport(@CurrentAccess() access: Access, @Query() q: CriticalQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-critical-branches', await this.levels.criticalExport(access, q));
+    await this.send(access, res, 'stock-critical-branches', await this.levels.criticalExport(access, q, await requestLanguage()));
   }
 
   /** Toplu düzeltme: değişen satırlar tek gerekçeyle, ortak kaynak kimliğiyle tek seferde yazılır. */

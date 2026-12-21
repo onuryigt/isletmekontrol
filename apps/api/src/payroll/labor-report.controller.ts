@@ -1,4 +1,5 @@
 import { Controller, Get, Query, Res } from '@nestjs/common';
+import { requestLanguage } from '../i18n/language';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -21,7 +22,7 @@ export class LaborReportController {
     const r = await this.report.report(access, q);
     if (q.format !== 'csv') return r;
     const by = q.by ?? 'branch';
-    const out = this.report.csv(r, by);
+    const out = this.report.csv(r, by, await requestLanguage());
     await this.audit.record(
       { accountId: access.accountId, userId: access.userId },
       {

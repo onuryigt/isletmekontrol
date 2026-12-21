@@ -24,6 +24,7 @@ import { hashSecret } from '../members/invitation-token';
 import { CreateTicketDto, SUPPORT_CATEGORY_LABELS, SUPPORT_REPLY_TARGET_MIN, TicketListQueryDto } from './support.dto';
 import { bareAddress, replyAddress, parseReplyAddress, stripQuoted, supportTeamNoticeMail } from './support-mail';
 import { supportMailConfig } from './support-mail-config';
+import { tmsg } from '../i18n/msg';
 
 /** Bir hesap saatte en çok bu kadar talep açar. */
 export const SUPPORT_TICKETS_PER_HOUR = 10;
@@ -114,7 +115,7 @@ export async function storeSupportFile(files: AccountFileStorage, accountId: str
   if (!file?.buffer?.length) return null;
   const max = Math.min(SUPPORT_FILE_MAX_BYTES, (operatingSettings()?.supportFileMb ?? 10) * 1024 * 1024);
   if (Math.max(file.size, file.buffer.length) > max) {
-    throw new BadRequestException('Dosya en fazla ' + max / 1024 / 1024 + ' MB olabilir.');
+    throw new BadRequestException(tmsg('Dosya en fazla {mb} MB olabilir.', { mb: max / 1024 / 1024 }));
   }
   const kind = detectSupportFile(file.buffer);
   if (!kind) throw new BadRequestException('Dosya JPG, PNG, GIF, WebP ya da PDF olmalı.');

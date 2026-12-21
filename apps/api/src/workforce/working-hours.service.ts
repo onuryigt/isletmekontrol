@@ -1,5 +1,7 @@
+import { t, type Lang } from '../i18n/dictionary';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -48,7 +50,7 @@ export class WorkingHoursService {
     if (!f || !t) throw new BadRequestException('Tarih biçimi geçersiz.');
     if (t < f) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
     const count = Math.round((t.getTime() - f.getTime()) / DAY) + 1;
-    if (count > maxDays) throw new BadRequestException(`En fazla ${maxDays} günlük dönem seçilebilir.`);
+    if (count > maxDays) throw new BadRequestException(tmsg('En fazla {gun} günlük dönem seçilebilir.', { gun: maxDays }));
     const days = Array.from({ length: count }, (_, i) => iso(new Date(f.getTime() + i * DAY)));
     return { from, to, timeZone, days, start: dayStartIn(f, timeZone), end: dayStartIn(new Date(t.getTime() + DAY), timeZone) };
   }
@@ -138,45 +140,45 @@ export class WorkingHoursService {
     });
   }
 
-  reportFile(r: Awaited<ReturnType<WorkingHoursService['report']>>, format: 'csv' | 'xlsx'): ListFile {
+  reportFile(r: Awaited<ReturnType<WorkingHoursService['report']>>, format: 'csv' | 'xlsx', lang: Lang = 'tr'): ListFile {
     type Row = (typeof r.rows)[number];
     const cols: CsvColumn<Row>[] = [
-      { header: 'Kişi', value: (x) => x.personName },
-      { header: 'Rol', value: (x) => x.roleName },
-      { header: 'Şube', value: (x) => x.branchNames.join(', ') },
-      { header: 'Vardiya sayısı', value: (x) => x.shiftCount },
-      { header: 'Çalışılan gün', value: (x) => x.workedDays },
-      { header: 'Gelinmeyen vardiya günü', value: (x) => x.missedShifts },
-      { header: 'Tanımlı vardiya (saat)', value: (x) => hours(x.plannedMinutes) },
-      { header: 'Vardiyada geçen (saat)', value: (x) => hours(x.presenceMinutes) },
-      { header: 'Mola (saat)', value: (x) => hours(x.breakMinutes) },
-      { header: 'Aktif çalışma (saat)', value: (x) => hours(x.activeMinutes) },
-      { header: 'Vardiyayla sınırlı (saat)', value: (x) => hours(x.limitedMinutes) },
-      { header: 'Fark (saat)', value: (x) => hours(x.differenceMinutes) },
+      { header: t(lang, 'Kişi'), value: (x) => x.personName },
+      { header: t(lang, 'Rol'), value: (x) => x.roleName },
+      { header: t(lang, 'Şube'), value: (x) => x.branchNames.join(', ') },
+      { header: t(lang, 'Vardiya sayısı'), value: (x) => x.shiftCount },
+      { header: t(lang, 'Çalışılan gün'), value: (x) => x.workedDays },
+      { header: t(lang, 'Gelinmeyen vardiya günü'), value: (x) => x.missedShifts },
+      { header: t(lang, 'Tanımlı vardiya (saat)'), value: (x) => hours(x.plannedMinutes) },
+      { header: t(lang, 'Vardiyada geçen (saat)'), value: (x) => hours(x.presenceMinutes) },
+      { header: t(lang, 'Mola (saat)'), value: (x) => hours(x.breakMinutes) },
+      { header: t(lang, 'Aktif çalışma (saat)'), value: (x) => hours(x.activeMinutes) },
+      { header: t(lang, 'Vardiyayla sınırlı (saat)'), value: (x) => hours(x.limitedMinutes) },
+      { header: t(lang, 'Fark (saat)'), value: (x) => hours(x.differenceMinutes) },
     ];
     const base = `calisma-saatleri_${r.from}_${r.to}`;
     if (format === 'csv') return { filename: `${base}.csv`, contentType: CSV, body: toCsv(cols, r.rows) };
-    const cell = (v: ReturnType<CsvColumn<Row>['value']>): XlsxCell => (v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır') : v);
-    const daily: XlsxCell[][] = [['Kişi', 'Gün', 'Tanımlı vardiya (saat)', 'Vardiyada geçen (saat)', 'Mola (saat)', 'Aktif çalışma (saat)', 'Vardiyayla sınırlı (saat)', 'Fark (saat)']];
+    const cell = (v: ReturnType<CsvColumn<Row>['value']>): XlsxCell => (v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : v);
+    const daily: XlsxCell[][] = [[t(lang, 'Kişi'), t(lang, 'Gün'), t(lang, 'Tanımlı vardiya (saat)'), t(lang, 'Vardiyada geçen (saat)'), t(lang, 'Mola (saat)'), t(lang, 'Aktif çalışma (saat)'), t(lang, 'Vardiyayla sınırlı (saat)'), t(lang, 'Fark (saat)')]];
     for (const x of r.rows) for (const d of x.days) daily.push([x.personName, d.day, hours(d.plannedMinutes), hours(d.presenceMinutes), hours(d.breakMinutes), hours(d.activeMinutes), hours(d.limitedMinutes), hours(d.differenceMinutes)]);
     const info: XlsxCell[][] = [
-      ['Çalışma saatleri raporu', ''],
-      ['Dönem', `${r.from} – ${r.to}`],
+      [t(lang, 'Çalışma saatleri raporu'), ''],
+      [t(lang, 'Dönem'), `${r.from} – ${r.to}`],
       [],
-      ['Tanımlı vardiya', 'Planlanan vardiyaların toplam süresi'],
-      ['Vardiyada geçen', 'Girişten çıkışa geçen brüt süre'],
-      ['Mola', 'Kullanılan molaların toplamı'],
-      ['Aktif çalışma', 'Brüt süre eksi mola'],
-      ['Vardiyayla sınırlı', 'Çalışılan sürenin planlı vardiya saatlerine düşen kısmı; erken giriş ve geç çıkış sayılmaz'],
-      ['Fark', 'Vardiyayla sınırlı eksi tanımlı vardiya; eksi değer eksik çalışmadır'],
+      [t(lang, 'Tanımlı vardiya'), t(lang, 'Planlanan vardiyaların toplam süresi')],
+      [t(lang, 'Vardiyada geçen'), t(lang, 'Girişten çıkışa geçen brüt süre')],
+      [t(lang, 'Mola'), t(lang, 'Kullanılan molaların toplamı')],
+      [t(lang, 'Aktif çalışma'), t(lang, 'Brüt süre eksi mola')],
+      [t(lang, 'Vardiyayla sınırlı'), t(lang, 'Çalışılan sürenin planlı vardiya saatlerine düşen kısmı; erken giriş ve geç çıkış sayılmaz')],
+      [t(lang, 'Fark'), t(lang, 'Vardiyayla sınırlı eksi tanımlı vardiya; eksi değer eksik çalışmadır')],
     ];
     return {
       filename: `${base}.xlsx`,
       contentType: XLSX,
       body: buildXlsx([
-        { name: 'Kişi bazında', rows: [cols.map((c) => c.header), ...r.rows.map((x) => cols.map((c) => cell(c.value(x))))], freezeFirstColumn: true, widths: [24, 18, 22, ...cols.slice(3).map(() => 16)] },
-        { name: 'Gün gün', rows: daily, freezeFirstColumn: true, widths: [24, 12, 18, 18, 12, 18, 20, 12] },
-        { name: 'Bilgi', rows: info, widths: [22, 80] },
+        { name: t(lang, 'Kişi bazında'), rows: [cols.map((c) => c.header), ...r.rows.map((x) => cols.map((c) => cell(c.value(x))))], freezeFirstColumn: true, widths: [24, 18, 22, ...cols.slice(3).map(() => 16)] },
+        { name: t(lang, 'Gün gün'), rows: daily, freezeFirstColumn: true, widths: [24, 12, 18, 18, 12, 18, 20, 12] },
+        { name: t(lang, 'Bilgi'), rows: info, widths: [22, 80] },
       ]),
     };
   }
@@ -242,34 +244,34 @@ export class WorkingHoursService {
     });
   }
 
-  shiftListFile(r: Awaited<ReturnType<WorkingHoursService['shiftList']>>, format: 'csv' | 'xlsx'): ListFile {
+  shiftListFile(r: Awaited<ReturnType<WorkingHoursService['shiftList']>>, format: 'csv' | 'xlsx', lang: Lang = 'tr'): ListFile {
     type Row = (typeof r.rows)[number];
     const dayHeader = (d: string) => {
       const date = parseDay(d)!;
-      return `${d.slice(8, 10)}.${d.slice(5, 7)} ${['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'][date.getUTCDay()]}`;
+      return `${d.slice(8, 10)}.${d.slice(5, 7)} ${[t(lang, 'Paz'), t(lang, 'Pzt'), t(lang, 'Sal'), t(lang, 'Çar'), t(lang, 'Per'), t(lang, 'Cum'), t(lang, 'Cmt')][date.getUTCDay()]}`;
     };
     const cols: CsvColumn<Row>[] = [
-      { header: 'Kişi', value: (x) => x.personName },
-      { header: 'Rol', value: (x) => x.roleName },
+      { header: t(lang, 'Kişi'), value: (x) => x.personName },
+      { header: t(lang, 'Rol'), value: (x) => x.roleName },
       ...r.days.map((d) => ({ header: dayHeader(d), value: (x: Row) => x.cells[d]?.text ?? '' })),
-      { header: 'Vardiya sayısı', value: (x) => x.shiftCount },
-      { header: 'Toplam (saat)', value: (x) => hours(x.totalMinutes) },
+      { header: t(lang, 'Vardiya sayısı'), value: (x) => x.shiftCount },
+      { header: t(lang, 'Toplam (saat)'), value: (x) => hours(x.totalMinutes) },
     ];
     const base = `vardiya-listesi_${r.from}_${r.to}`;
     if (format === 'csv') return { filename: `${base}.csv`, contentType: CSV, body: toCsv(cols, r.rows) };
-    const total: XlsxCell[] = ['Günlük toplam (saat)', '', ...r.days.map((d) => hours(r.dayTotals[d].minutes)), r.totals.shiftCount, hours(r.totals.totalMinutes)];
-    const people: XlsxCell[] = ['Çalışan kişi', '', ...r.days.map((d) => r.dayTotals[d].people), '', ''];
+    const total: XlsxCell[] = [t(lang, 'Günlük toplam (saat)'), '', ...r.days.map((d) => hours(r.dayTotals[d].minutes)), r.totals.shiftCount, hours(r.totals.totalMinutes)];
+    const people: XlsxCell[] = [t(lang, 'Çalışan kişi'), '', ...r.days.map((d) => r.dayTotals[d].people), '', ''];
     return {
       filename: `${base}.xlsx`,
       contentType: XLSX,
       body: buildXlsx([
         {
-          name: 'Vardiya listesi',
+          name: t(lang, 'Vardiya listesi'),
           rows: [cols.map((c) => c.header), ...r.rows.map((x) => cols.map((c) => c.value(x) as XlsxCell)), people, total],
           freezeFirstColumn: true,
           widths: [24, 18, ...r.days.map(() => 16), 14, 14],
         },
-        { name: 'Bilgi', rows: [['Vardiya listesi', ''], ['Kapsam', r.title], ['Dönem', `${r.from} – ${r.to}`], ['Saat dilimi', r.timeZone]], widths: [18, 50] },
+        { name: t(lang, 'Bilgi'), rows: [[t(lang, 'Vardiya listesi'), ''], [t(lang, 'Kapsam'), r.title], [t(lang, 'Dönem'), `${r.from} – ${r.to}`], [t(lang, 'Saat dilimi'), r.timeZone]], widths: [18, 50] },
       ]),
     };
   }

@@ -11,6 +11,7 @@ import { normalizeTaxId } from './ledger';
 import { clean, coversAnyBranch } from './ledger-common';
 import { applyMultiplier, codeKeyOf, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
+import { tmsg } from '../i18n/msg';
 
 /** Eşleşmeleri görmek ve yönetmek: fatura giren kişi. */
 export const LINE_MATCH_PERMS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
@@ -322,7 +323,7 @@ export class LineMatchesService {
     if (product.archivedAt) throw new BadRequestException('Arşivlenmiş stok kartına eşlenemez.');
     const unit = await tx.stockUnit.findUnique({ where: { id: dto.unitId }, select: { id: true, name: true, family: true, archivedAt: true } });
     if (!unit) throw new BadRequestException('Birim bulunamadı.');
-    if (unit.family !== product.unit.family) throw new BadRequestException(`${unit.name} birimi ${product.name} kartının birimine çevrilemez.`);
+    if (unit.family !== product.unit.family) throw new BadRequestException(tmsg('{unit} birimi {card} kartının birimine çevrilemez.', { unit: unit.name, card: product.name }));
     const taxId = normalizeTaxId(dto.supplierTaxId ?? null);
     if (taxId && !/^\d{10,11}$/.test(taxId)) throw new BadRequestException('Tedarikçi VKN 10, TCKN 11 haneli olmalı.');
     const lineText = clean(dto.lineText ?? null)?.slice(0, 160) ?? null;

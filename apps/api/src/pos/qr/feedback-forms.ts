@@ -8,6 +8,7 @@ import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { localClock } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { I18nError, i18nOf, normalizeI18n, type I18nNames } from '../catalog-extras';
 import { deliveryReportRange } from '../delivery/reports';
 import type { BranchScope } from '../delivery/settings';
@@ -90,7 +91,7 @@ function cleanOptions(input: FormOptionDto[] | undefined, previous: FormOption[]
     const label = o.label.trim();
     if (!label) continue;
     const key = label.toLocaleLowerCase('tr');
-    if (labels.has(key)) throw new BadRequestException(`“${label}” seçeneği iki kez yazılmış.`);
+    if (labels.has(key)) throw new BadRequestException(tmsg('“{secenek}” seçeneği iki kez yazılmış.', { secenek: label }));
     labels.add(key);
     const id = o.id && previous.some(p => p.id === o.id) ? o.id : 'o' + randomBytes(5).toString('hex');
     const names = i18n(o.i18n, 80);
@@ -130,7 +131,7 @@ export async function saveForm(tx: Tx, s: BranchScope, a: Access, dto: FeedbackF
     if (q.id) seen.add(q.id);
     const answered = prev ? counts.questions.get(prev.id) ?? 0 : 0;
     if (prev && prev.kind !== q.kind && answered) {
-      throw new BadRequestException(`“${prev.label}” sorusunun yanıtları var; türü değiştirilemez. Soruyu kaldırıp yeni soru ekleyin.`);
+      throw new BadRequestException(tmsg('“{soru}” sorusunun yanıtları var; türü değiştirilemez. Soruyu kaldırıp yeni soru ekleyin.', { soru: prev.label }));
     }
     const options = q.kind === 'CHOICE'
       ? cleanOptions(q.options, prev?.kind === 'CHOICE' ? optionsOf(prev.options) : [], oid => prev ? counts.options.get(prev.id + ':' + oid) ?? 0 : 0)
@@ -214,7 +215,7 @@ export async function formFeedback(tx: Tx, s: Scope, formId: string, answers: Fo
     if (parsed.has(q.id)) throw new BadRequestException('Her soruya bir kez yanıt verin.');
     const v = answer.value;
     if (v === null || v === undefined || (typeof v === 'string' && !v.trim())) continue;
-    const bad = () => new BadRequestException(`“${q.label}” sorusunun yanıtı geçersiz.`);
+    const bad = () => new BadRequestException(tmsg('“{soru}” sorusunun yanıtı geçersiz.', { soru: q.label }));
     if (q.kind === 'STARS') {
       if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 5) throw bad();
       parsed.set(q.id, { questionId: q.id, numberValue: v });
@@ -230,7 +231,7 @@ export async function formFeedback(tx: Tx, s: Scope, formId: string, answers: Fo
     }
   }
   const missing = form.questions.find(q => q.required && !parsed.has(q.id));
-  if (missing) throw new BadRequestException(`“${missing.label}” sorusu zorunlu.`);
+  if (missing) throw new BadRequestException(tmsg('“{soru}” sorusu zorunlu.', { soru: missing.label }));
   if (!parsed.size) throw new BadRequestException('En az bir yanıt verin.');
   const rows = form.questions.flatMap(q => parsed.has(q.id) ? [{ q, a: parsed.get(q.id)! }] : []);
   const stars = rows.filter(r => r.a.numberValue != null).map(r => r.a.numberValue!);

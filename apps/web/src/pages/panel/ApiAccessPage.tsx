@@ -283,6 +283,9 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
               {base}
             </Typography>
             <Typography variant="body2" sx={{ mb: 1.5 }}>
+              {translate('Hata mesajlarının dili için isteğe Accept-Language başlığını ekleyin (ör. en). Başlık yoksa dil Türkçedir. Hata kodları değişmez.')}
+            </Typography>
+            <Typography variant="body2" sx={{ mb: 1.5 }}>
               {translate('/v1/pos/ yolları yalnızca ikpos_ ile başlayan POS okuma anahtarıyla çalışır. Her istekte seçili şubelerden birinin kimliğini branchId olarak gönderin. Tarihler şubenin iş günüdür. Tutarlar para birimi cinsindendir. Ödeme ve ürün satırlarını saleId ile fişe bağlayın.')}
             </Typography>
             <TableContainer>

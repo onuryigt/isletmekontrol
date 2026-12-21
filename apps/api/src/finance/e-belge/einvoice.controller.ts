@@ -8,6 +8,7 @@ import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, 
 import { LineMatchesService } from '../line-matches.service';
 import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
 import { EInvoiceService, UploadedXml } from './einvoice.service';
+import { requestLanguage } from '../../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -49,7 +50,7 @@ export class EInvoiceController {
 
   @Get('e-belge/incoming/export')
   async exportIncoming(@CurrentAccess() access: Access, @Query() q: IncomingExportQueryDto, @Res() res: Response) {
-    const file = await this.einvoice.exportIncoming(access, q, q.format ?? 'xlsx');
+    const file = await this.einvoice.exportIncoming(access, q, q.format ?? 'xlsx', await requestLanguage());
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');

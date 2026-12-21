@@ -6,6 +6,7 @@ import { ensurePosSource } from '../sales-bridge';
 import { conflict, declaration, expected, money, sum } from './rules';
 import { FiscalZ, zNumber } from './fiscal';
 import type { report } from './report';
+import { tmsg } from '../../i18n/msg';
 
 export const json = (data: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(data));
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
@@ -16,7 +17,7 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
   const businessDate = session.businessDate;
   const scope = { accountId, businessId, branchId, businessDate };
   const existing = await tx.cashClosing.findFirst({ where: scope });
-  if (existing) conflict('CLOSING_EXISTS', 'Panelde aynı gün için kapanış var. Yetkili kişi önce bu kaydı incelemeli.');
+  if (existing) conflict('CLOSING_EXISTS', tmsg('Panelde aynı gün için kapanış var. Yetkili kişi önce bu kaydı incelemeli.'));
   const sourceId = await ensurePosSource(tx, accountId, businessId, branchId);
   const salesTotal = (kind: string) => money(sum(stats.payments, t => t.kind === kind ? t.amount : 0)
     - sum(stats.refunds, r => r.kind === kind && r.status === 'SUCCESS' ? r.amount : 0));
@@ -34,7 +35,7 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
     ?? lines.find(l => l.kind === kind && !l.labelMatch.length) ?? lines.find(l => l.kind === kind);
   const add = (map: Map<string, number>, kind: string, amount: number, name?: string) => {
     const l = line(kind, name);
-    if (!l && amount) conflict('CLOSING_LINE_REQUIRED', 'Finans ayarlarından eksik ödeme kalemini ekleyin.');
+    if (!l && amount) conflict('CLOSING_LINE_REQUIRED', tmsg('Finans ayarlarından eksik ödeme kalemini ekleyin.'));
     if (l) map.set(l.id, money((map.get(l.id) ?? 0) + amount));
   };
   for (const t of stats.payments) {

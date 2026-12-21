@@ -47,6 +47,8 @@ import {
   MatchLineDto,
   UpdateBankAccountDto,
 } from './treasury.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 type LineRow = Prisma.BankStatementLineGetPayload<object>;
 
@@ -333,7 +335,7 @@ export class BankService {
       if (!imp) throw new NotFoundException('İçe aktarma bulunamadı.');
       const { row: bank } = await this.loadAccount(tx, access, imp.bankAccountId, ['FINANCE_MANAGE']);
       const matched = await tx.bankStatementLine.count({ where: { importId, status: 'MATCHED' } });
-      if (matched) throw new ConflictException(`Bu dosyadan ${matched} satır eşlenmiş. Önce eşlemeleri geri alın.`);
+      if (matched) throw new ConflictException(tmsg('Bu dosyadan {count} satır eşlenmiş. Önce eşlemeleri geri alın.', { count: matched }));
       const removed = await tx.bankStatementLine.deleteMany({ where: { importId } });
       await tx.bankStatementImport.delete({ where: { id: importId } });
       await audit(tx, access, { action: 'bank.import_undone', entityType: 'BANK_ACCOUNT', entityId: bank.id, meta: { name: bank.name, fileName: imp.fileName, removed: removed.count } });
@@ -541,31 +543,31 @@ export class BankService {
     });
   }
 
-  async exportLines(access: Access, q: BankLineQueryDto) {
+  async exportLines(access: Access, q: BankLineQueryDto, lang: Lang = 'tr') {
     requireAny(access, TREASURY_READERS);
     const items = await this.db.run(access, async (tx) => {
       const where = await this.lineWhere(tx, access, q);
       const rows = await tx.bankStatementLine.findMany({ where, orderBy: [{ txnDate: 'desc' }, { createdAt: 'desc' }], take: 20_000 });
       return this.lineViews(tx, access, rows, false);
     });
-    const STATUS = { OPEN: 'Eşlenmedi', MATCHED: 'Eşlendi', IGNORED: 'Yok sayıldı' } as const;
+    const STATUS = { OPEN: t(lang, 'Eşlenmedi'), MATCHED: t(lang, 'Eşlendi'), IGNORED: t(lang, 'Yok sayıldı') } as const;
     return tableFile(
       q.format,
       `banka-hareketleri-${dayStr(this.now())}`,
-      'Banka hareketleri',
+      t(lang, 'Banka hareketleri'),
       [
-        { header: 'Hesap', value: (r: (typeof items)[number]) => r.bankAccountName, width: 20 },
-        { header: 'Tarih', value: (r) => r.date, width: 12 },
-        { header: 'Açıklama', value: (r) => r.description, width: 48 },
-        { header: 'Karşı taraf', value: (r) => r.counterpartyName ?? '', width: 24 },
-        { header: 'Karşı IBAN', value: (r) => r.counterpartyIban ?? '', width: 30 },
-        { header: 'Giriş (TL)', value: (r) => (r.amount > 0 ? tl(r.amount) : null), width: 14 },
-        { header: 'Çıkış (TL)', value: (r) => (r.amount < 0 ? tl(-r.amount) : null), width: 14 },
-        { header: 'Bakiye (TL)', value: (r) => (r.balance == null ? null : tl(r.balance)), width: 14 },
-        { header: 'Durum', value: (r) => STATUS[r.status], width: 12 },
-        { header: 'Eşleşen', value: (r) => r.match?.partyName ?? r.match?.expenseLabel ?? r.match?.chequeLabel ?? '', width: 24 },
-        { header: 'Belge', value: (r) => r.match?.documentNo ?? '', width: 20 },
-        { header: 'Not', value: (r) => r.match?.note ?? '', width: 24 },
+        { header: t(lang, 'Hesap'), value: (r: (typeof items)[number]) => r.bankAccountName, width: 20 },
+        { header: t(lang, 'Tarih'), value: (r) => r.date, width: 12 },
+        { header: t(lang, 'Açıklama'), value: (r) => r.description, width: 48 },
+        { header: t(lang, 'Karşı taraf'), value: (r) => r.counterpartyName ?? '', width: 24 },
+        { header: t(lang, 'Karşı IBAN'), value: (r) => r.counterpartyIban ?? '', width: 30 },
+        { header: t(lang, 'Giriş (TL)'), value: (r) => (r.amount > 0 ? tl(r.amount) : null), width: 14 },
+        { header: t(lang, 'Çıkış (TL)'), value: (r) => (r.amount < 0 ? tl(-r.amount) : null), width: 14 },
+        { header: t(lang, 'Bakiye (TL)'), value: (r) => (r.balance == null ? null : tl(r.balance)), width: 14 },
+        { header: t(lang, 'Durum'), value: (r) => STATUS[r.status], width: 12 },
+        { header: t(lang, 'Eşleşen'), value: (r) => r.match?.partyName ?? r.match?.expenseLabel ?? r.match?.chequeLabel ?? '', width: 24 },
+        { header: t(lang, 'Belge'), value: (r) => r.match?.documentNo ?? '', width: 20 },
+        { header: t(lang, 'Not'), value: (r) => r.match?.note ?? '', width: 24 },
       ],
       items,
       { rows: items.length, bankAccountId: q.bankAccountId ?? null },
@@ -604,7 +606,7 @@ export class BankService {
     const fx = await tx.bankAccount.findUniqueOrThrow({ where: { id: bank.id }, select: { currency: true, fxRate: true } });
     const rate = fx.fxRate === null ? null : Number(fx.fxRate);
     const converted = toTry(Math.abs(line.amount), fx.currency, rate);
-    if (converted === null) throw new BadRequestException(`Bu hesap ${fx.currency}: eşlemeden önce banka hesabına güncel kuru girin.`);
+    if (converted === null) throw new BadRequestException(tmsg('Bu hesap {currency}: eşlemeden önce banka hesabına güncel kuru girin.', { currency: fx.currency }));
     const abs = converted;
     const fxNote = fx.currency === 'TRY' ? '' : ` (${fxText(Math.abs(line.amount), fx.currency)} × ${rateText(rate!)})`;
     const incoming = line.amount > 0;
@@ -615,7 +617,7 @@ export class BankService {
     if (dto.kind === 'PARTY') {
       const party = await tx.ledgerParty.findFirst({ where: { id: dto.partyId, businessId: line.businessId } });
       if (!party) throw new BadRequestException('Cari bu işletmede bulunamadı.');
-      if (party.archivedAt) throw new ConflictException(`${party.name} arşivde.`);
+      if (party.archivedAt) throw new ConflictException(tmsg('{name} arşivde.', { name: party.name }));
       if (incoming && !party.isCustomer) throw new BadRequestException('Giriş satırı yalnız müşteri carisine tahsilat olarak eşlenir.');
       if (!incoming && !party.isSupplier) throw new BadRequestException('Çıkış satırı yalnız tedarikçi carisine ödeme olarak eşlenir.');
       const doc = await this.docs.create(tx, access, {
@@ -639,7 +641,7 @@ export class BankService {
       if (incoming) throw new BadRequestException('Giriş satırı gidere eşlenmez.');
       const exp = await tx.expense.findFirst({ where: { id: dto.expenseId, businessId: line.businessId, deletedAt: null } });
       if (!exp) throw new BadRequestException('Gider kaydı bulunamadı.');
-      if (exp.amount !== abs) throw new BadRequestException(`Gider tutarı (${tlText(exp.amount)}) satır tutarına (${tlText(abs)}) eşit değil.`);
+      if (exp.amount !== abs) throw new BadRequestException(tmsg('Gider tutarı ({amount}) satır tutarına ({line}) eşit değil.', { amount: tlText(exp.amount), line: tlText(abs) }));
       if (await tx.bankStatementLine.findFirst({ where: { expenseId: exp.id }, select: { id: true } })) throw new ConflictException('Bu gider başka bir ekstre satırına eşlenmiş.');
       data.expenseId = exp.id;
       summary = `gider kaydı ${dayOf(exp.businessDate)} (${tlText(exp.amount)})`;
@@ -654,7 +656,7 @@ export class BankService {
       if (entry.kind !== 'PAYMENT') throw new BadRequestException('Yalnız ödeme kaydı eşlenir (hak ediş değil).');
       if (entry.method !== null && entry.method !== 'BANK_TRANSFER') throw new BadRequestException('Bu ödeme havale / EFT ile yapılmamış.');
       if (entry.bankAccountId && entry.bankAccountId !== bank.id) throw new BadRequestException('Bu ödeme başka bir banka hesabından yapılmış.');
-      if (entry.amount !== abs) throw new BadRequestException(`Ödeme tutarı (${tlText(entry.amount)}) satır tutarına (${tlText(abs)}) eşit değil.`);
+      if (entry.amount !== abs) throw new BadRequestException(tmsg('Ödeme tutarı ({amount}) satır tutarına ({line}) eşit değil.', { amount: tlText(entry.amount), line: tlText(abs) }));
       if (await tx.bankStatementLine.findFirst({ where: { staffEntryId: entry.id, status: 'MATCHED' }, select: { id: true } })) throw new ConflictException('Bu personel ödemesi başka bir ekstre satırına eşlenmiş.');
       if (entry.bankAccountId !== bank.id || entry.method !== 'BANK_TRANSFER') {
         await tx.staffLedgerEntry.update({ where: { id: entry.id }, data: { bankAccountId: bank.id, method: 'BANK_TRANSFER', updatedById: access.membershipId, updatedByName: actor } });
@@ -664,7 +666,7 @@ export class BankService {
     } else {
       const chq = await tx.cheque.findFirst({ where: { id: dto.chequeId, businessId: line.businessId } });
       if (!chq) throw new BadRequestException('Çek ya da senet bulunamadı.');
-      if (chq.amount !== abs) throw new BadRequestException(`Çek tutarı (${tlText(chq.amount)}) satır tutarına (${tlText(abs)}) eşit değil.`);
+      if (chq.amount !== abs) throw new BadRequestException(tmsg('Çek tutarı ({amount}) satır tutarına ({line}) eşit değil.', { amount: tlText(chq.amount), line: tlText(abs) }));
       if (incoming !== (chq.direction === 'RECEIVED')) throw new BadRequestException(incoming ? 'Giriş satırı yalnız alınan çeke eşlenir.' : 'Çıkış satırı yalnız verilen çeke eşlenir.');
       await this.cheques.applyTransition(tx, access, chq, incoming ? 'COLLECTED' : 'PAID', { bankAccountId: bank.id, date, today: date, note: null, source: `Banka: ${bank.name}` });
       data.chequeId = chq.id;
@@ -709,7 +711,7 @@ export class BankService {
       if (branch.businessId !== bank.businessId) throw new BadRequestException('Gider, banka hesabının işletmesindeki bir şubeye yazılır.');
       const rate = bank.fxRate === null ? null : Number(bank.fxRate);
       const amount = toTry(-line.amount, bank.currency, rate);
-      if (amount === null) throw new BadRequestException(`Bu hesap ${bank.currency}: gider açmadan önce banka hesabına güncel kuru girin.`);
+      if (amount === null) throw new BadRequestException(tmsg('Bu hesap {currency}: gider açmadan önce banka hesabına güncel kuru girin.', { currency: bank.currency }));
       const day = dayOf(line.txnDate);
       await assertPeriodOpen(tx, branch.businessId, day);
       await ensureCategories(tx, access.accountId, branch.businessId);

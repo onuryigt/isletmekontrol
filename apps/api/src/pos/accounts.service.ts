@@ -8,6 +8,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
+import { tmsg } from '../i18n/msg';
 
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -183,7 +184,7 @@ export class PosAccountsService {
       const others = await tx.ledgerParty.findMany({ where: { businessId: ctx.businessId }, select: { id: true, name: true, archivedAt: true, posAccount: true } });
       const same = others.find((o) => nameKey(o.name) === nameKey(name));
       if (same) {
-        throw new ConflictException({ statusCode: 409, code: 'PARTY_NAME_IN_USE', message: `Bu adla bir cari kart var${same.archivedAt ? ' (arşivde)' : same.posAccount ? '' : ' (satış ekranında cari kapalı; panelden açın)'}.`, partyId: same.id });
+        throw new ConflictException({ statusCode: 409, code: 'PARTY_NAME_IN_USE', message: same.archivedAt ? tmsg('Bu adla bir cari kart var (arşivde).') : same.posAccount ? tmsg('Bu adla bir cari kart var.') : tmsg('Bu adla bir cari kart var (satış ekranında cari kapalı; panelden açın).'), partyId: same.id });
       }
       const row = await tx.ledgerParty.create({
         data: {

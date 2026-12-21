@@ -7,6 +7,7 @@ import type { UploadedDocumentFile } from '../ack-documents/ack-documents.servic
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { CertificateVerifyQueryDto, CourseListQueryDto, CreateCourseDto, LessonDto, LessonOrderDto, QuestionsDto, QuizAnswerDto, TrainingReportQueryDto, UpdateCourseDto } from './training.dto';
 import { TrainingService } from './training.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -32,7 +33,7 @@ export class MyTrainingController {
 
   @Get('certificates/:certId/pdf')
   async certificate(@CurrentAccess() access: Access, @Id('certId') certId: string, @Res() res: Response) {
-    sendFile(res, await this.service.certificateFile(access, certId));
+    sendFile(res, await this.service.certificateFile(access, certId, await requestLanguage()));
   }
 
   @Get(':id')
@@ -83,14 +84,14 @@ export class TrainingController {
   async report(@CurrentAccess() access: Access, @Query() q: TrainingReportQueryDto, @Res({ passthrough: true }) res: Response) {
     const r = await this.service.report(access, q);
     if (q.format === 'csv') {
-      const f = this.service.reportCsv(r);
+      const f = this.service.reportCsv(r, await requestLanguage());
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${f.filename}"`);
       res.setHeader('Cache-Control', 'no-store');
       return f.body;
     }
     if (q.format === 'pdf') {
-      const f = await this.service.reportPdf(r);
+      const f = await this.service.reportPdf(r, await requestLanguage());
       sendFile(res, { data: f.data, mime: 'application/pdf', name: f.filename }, 'attachment');
       return;
     }
@@ -104,7 +105,7 @@ export class TrainingController {
 
   @Get('certificates/:certId/pdf')
   async certificate(@CurrentAccess() access: Access, @Id('certId') certId: string, @Res() res: Response) {
-    sendFile(res, await this.service.certificateFile(access, certId));
+    sendFile(res, await this.service.certificateFile(access, certId, await requestLanguage()));
   }
 
   @Post('certificates/:certId/revoke')

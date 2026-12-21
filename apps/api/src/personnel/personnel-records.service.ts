@@ -3,6 +3,8 @@
  * Yetkili yöneticiler görür; kayıt istenirse kişinin kendi dosyasında da
  * görünür ve kişiye bildirim gider.
  */
+import { t } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { MemberRecordKind } from '@prisma/client';
 
@@ -13,6 +15,14 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { loadPerson, PersonCtx, personRights, todayDay } from './person';
 import { CreateRecordDto, RecordQueryDto, UpdateRecordDto } from './personnel.dto';
 import { dayDate, isoDay, isRealDay } from './validators';
+
+/** Kayıt türüne göre bildirim başlığı (not dışındakiler). */
+const RECORD_ADDED: Record<MemberRecordKind, string> = {
+  NOTE: tmsg('Dosyanıza bir not eklendi'),
+  WARNING: tmsg('Dosyanıza uyarı kaydı eklendi'),
+  REPRIMAND: tmsg('Dosyanıza ikaz kaydı eklendi'),
+  COMMENDATION: tmsg('Dosyanıza teşekkür kaydı eklendi'),
+};
 
 export const RECORD_KIND_LABEL: Record<MemberRecordKind, string> = {
   NOTE: 'Not',
@@ -62,10 +72,10 @@ export class PersonnelRecordsService {
 
   private async notifyPerson(tx: Tx, access: Access, ctx: PersonCtx, kind: MemberRecordKind) {
     if (ctx.member.status !== 'ACTIVE') return;
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'PERSONNEL_RECORD_ADDED',
-      title: kind === 'NOTE' ? 'Dosyanıza bir not eklendi' : `Dosyanıza ${RECORD_KIND_LABEL[kind].toLocaleLowerCase('tr')} kaydı eklendi`,
-      body: 'Kaydı kendi dosyanızda görebilirsiniz.',
+      title: (lang) => kind === 'NOTE' ? t(lang, 'Dosyanıza bir not eklendi') : t(lang, RECORD_ADDED[kind]),
+      body: (lang) => t(lang, 'Kaydı kendi dosyanızda görebilirsiniz.'),
       entityType: 'MEMBER',
       entityId: ctx.member.id,
       link: '/m/dosyam',

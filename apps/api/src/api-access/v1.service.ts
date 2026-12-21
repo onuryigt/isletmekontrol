@@ -25,6 +25,7 @@ import { existingIds, upsert } from '../sales/sales-writer';
 import { V1BranchQueryDto, V1PageQueryDto, V1RangeQueryDto, V1StaffQueryDto } from './api-access.dto';
 import { ApiKeyContext, assertBranchInScope } from './api-key.guard';
 import { effectiveLevels, levelKey, loadBranchLevels } from '../stock/stock-branch-levels';
+import { tmsg } from '../i18n/msg';
 
 export const V1_MAX_RANGE_DAYS = 93;
 export const V1_DEFAULT_LIMIT = 100;
@@ -42,7 +43,7 @@ export function range(q: V1RangeQueryDto) {
   }
   if (from > to) throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: 'from, to tarihinden sonra olamaz.' });
   if ((to.getTime() - from.getTime()) / DAY_MS + 1 > V1_MAX_RANGE_DAYS) {
-    throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: `En çok ${V1_MAX_RANGE_DAYS} günlük aralık istenebilir; daha uzun dönemi parça parça çekin.` });
+    throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: tmsg('En çok {gun} günlük aralık istenebilir; daha uzun dönemi parça parça çekin.', { gun: V1_MAX_RANGE_DAYS }) });
   }
   return { from, to, toExclusive: new Date(to.getTime() + DAY_MS) };
 }
@@ -424,7 +425,7 @@ export class DataApiService {
         if (!branch) throw new HttpException({ statusCode: 404, code: 'NOT_FOUND', message: 'Şube bulunamadı.' }, 404);
         if (branch.archivedAt || branch.business.archivedAt) throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_ARCHIVED', message: 'Şube kapatılmış; kayıt kabul edilmiyor.' });
         let source = await tx.salesSource.findFirst({ where: { businessId: branch.businessId, kind: 'API', name: DATA_API_SOURCE_NAME, archivedAt: null }, orderBy: { createdAt: 'asc' } });
-        if (source?.pausedAt) throw new HttpException({ statusCode: 423, code: 'SOURCE_PAUSED', message: `"${DATA_API_SOURCE_NAME}" kaynağı panelden duraklatılmış.` }, 423);
+        if (source?.pausedAt) throw new HttpException({ statusCode: 423, code: 'SOURCE_PAUSED', message: tmsg('"{kaynak}" kaynağı panelden duraklatılmış.', { kaynak: DATA_API_SOURCE_NAME }) }, 423);
         const dto = await validateBody(PushSalesDto, body);
         const sales = dto.sales.map((s) => normalizePush(s, branchId));
         if (!source && !dryRun) {

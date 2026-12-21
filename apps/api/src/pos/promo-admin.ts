@@ -23,6 +23,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { priceTicket } from './pricing';
 import { CouponReason, manualChoices, promoDefOf, usageCounts } from './promo-ops';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -35,32 +36,32 @@ const COUPON = /^[A-Za-z0-9_-]{3,32}$/;
  * günün başı ve sonu sayılır: aynı gün başlayıp biten aralık geçerlidir.
  */
 export function promoData(dto: PromotionDto, timezone: string) {
-  if (dto.dailyStart && !HHMM.test(dto.dailyStart)) throw invalid('Başlangıç saati SS:DD olmalı.');
-  if (dto.dailyEnd && !HHMM.test(dto.dailyEnd)) throw invalid('Bitiş saati SS:DD olmalı.');
-  if (!!dto.dailyStart !== !!dto.dailyEnd) throw invalid('Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).');
-  if (dto.dailyStart && dto.dailyStart === dto.dailyEnd) throw invalid('Günlük saat aralığının başı ve sonu aynı olamaz.');
+  if (dto.dailyStart && !HHMM.test(dto.dailyStart)) throw invalid(tmsg('Başlangıç saati SS:DD olmalı.'));
+  if (dto.dailyEnd && !HHMM.test(dto.dailyEnd)) throw invalid(tmsg('Bitiş saati SS:DD olmalı.'));
+  if (!!dto.dailyStart !== !!dto.dailyEnd) throw invalid(tmsg('Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).'));
+  if (dto.dailyStart && dto.dailyStart === dto.dailyEnd) throw invalid(tmsg('Günlük saat aralığının başı ve sonu aynı olamaz.'));
   const range = localDateRange(dto.startsAt, dto.endsAt, timezone);
-  if (range.startsAt && range.endsAt && range.startsAt >= range.endsAt) throw invalid('Bitiş tarihi başlangıçtan sonra olmalı.');
+  if (range.startsAt && range.endsAt && range.startsAt >= range.endsAt) throw invalid(tmsg('Bitiş tarihi başlangıçtan sonra olmalı.'));
   const value = dto.effectValue ?? 0;
-  if (dto.effectType === 'PERCENT' && (value < 1 || value > 10_000)) throw invalid('Yüzde 0 ile 100 arasında olmalı.');
-  if ((dto.effectType === 'AMOUNT' || dto.effectType === 'FIXED_PRICE') && value < (dto.effectType === 'AMOUNT' ? 1 : 0)) throw invalid('Tutarı girin.');
-  if (dto.effectType === 'BUY_X_PAY_Y' && (!dto.buyQty || !dto.payQty || dto.payQty >= dto.buyQty)) throw invalid('"X al Y öde"de Y, X\'ten küçük olmalı.');
-  if (dto.effectType !== 'PERCENT' && dto.effectType !== 'AMOUNT' && dto.scope === 'TICKET') throw invalid('Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.');
+  if (dto.effectType === 'PERCENT' && (value < 1 || value > 10_000)) throw invalid(tmsg('Yüzde 0 ile 100 arasında olmalı.'));
+  if ((dto.effectType === 'AMOUNT' || dto.effectType === 'FIXED_PRICE') && value < (dto.effectType === 'AMOUNT' ? 1 : 0)) throw invalid(tmsg('Tutarı girin.'));
+  if (dto.effectType === 'BUY_X_PAY_Y' && (!dto.buyQty || !dto.payQty || dto.payQty >= dto.buyQty)) throw invalid(tmsg('"X al Y öde"de Y, X\'ten küçük olmalı.'));
+  if (dto.effectType !== 'PERCENT' && dto.effectType !== 'AMOUNT' && dto.scope === 'TICKET') throw invalid(tmsg('Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.'));
   // ---- POS-4b ----
   const applyMode = dto.applyMode ?? 'AUTO';
   const code = dto.couponCode?.trim() || null;
-  if (applyMode === 'COUPON' && !code) throw invalid('Kupon kodunu girin.');
-  if (applyMode !== 'COUPON' && code) throw invalid('Kupon kodu yalnız kuponlu promosyonda girilir.');
-  if (code && !COUPON.test(code)) throw invalid('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).');
+  if (applyMode === 'COUPON' && !code) throw invalid(tmsg('Kupon kodunu girin.'));
+  if (applyMode !== 'COUPON' && code) throw invalid(tmsg('Kupon kodu yalnız kuponlu promosyonda girilir.'));
+  if (code && !COUPON.test(code)) throw invalid(tmsg('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
   const conditions = dto.conditions ?? [];
-  if (dto.effectType === 'CONDITIONS' && !conditions.length) throw invalid('Kampanyaya en az bir koşul ekleyin.');
-  if (dto.effectType !== 'CONDITIONS' && conditions.length) throw invalid('Koşullar yalnız "kampanya koşulları" etkisinde girilir.');
+  if (dto.effectType === 'CONDITIONS' && !conditions.length) throw invalid(tmsg('Kampanyaya en az bir koşul ekleyin.'));
+  if (dto.effectType !== 'CONDITIONS' && conditions.length) throw invalid(tmsg('Koşullar yalnız "kampanya koşulları" etkisinde girilir.'));
   for (const c of conditions) {
     for (const [side, label] of [[c.primary, 'Birincil'], [c.secondary, 'İkincil']] as const) {
-      if (!(side?.itemIds?.length || side?.categoryIds?.length)) throw invalid(`"${c.title}": ${label} ürün için en az bir ürün ya da kategori seçin.`);
+      if (!(side?.itemIds?.length || side?.categoryIds?.length)) throw invalid(tmsg('"{title}": {label} ürün için en az bir ürün ya da kategori seçin.', { title: c.title, label }));
     }
-    if (c.effectType === 'PERCENT' && (c.effectValue < 1 || c.effectValue > 10_000)) throw invalid(`"${c.title}": yüzde 0 ile 100 arasında olmalı.`);
-    if (c.effectType === 'AMOUNT' && c.effectValue < 1) throw invalid(`"${c.title}": indirim tutarını girin (0 olamaz).`);
+    if (c.effectType === 'PERCENT' && (c.effectValue < 1 || c.effectValue > 10_000)) throw invalid(tmsg('"{title}": yüzde 0 ile 100 arasında olmalı.', { title: c.title }));
+    if (c.effectType === 'AMOUNT' && c.effectValue < 1) throw invalid(tmsg('"{title}": indirim tutarını girin (0 olamaz).', { title: c.title }));
   }
   const schedule = dto.schedule ?? [];
   return {
@@ -112,21 +113,21 @@ export async function checkPromoScope(tx: Tx, businessId: string, dto: Promotion
   const items = [...new Set([...(dto.itemIds ?? []), ...(dto.triggerItemIds ?? []), ...sides.flatMap((side) => side.itemIds ?? [])])];
   const categories = [...new Set([...(dto.categoryIds ?? []), ...(dto.triggerCategoryIds ?? []), ...sides.flatMap((side) => side.categoryIds ?? [])])];
   const branches = [...new Set(dto.branchIds ?? [])];
-  if (items.length && await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) !== items.length) throw invalid('Kampanyadaki ürün bu işletmede bulunamadı.');
-  if (categories.length && await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) !== categories.length) throw invalid('Kampanyadaki kategori bu işletmede bulunamadı.');
-  if (branches.length && await tx.branch.count({ where: { businessId, id: { in: branches } } }) !== branches.length) throw invalid('Kampanyadaki şube bu işletmede bulunamadı.');
+  if (items.length && await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) !== items.length) throw invalid(tmsg('Kampanyadaki ürün bu işletmede bulunamadı.'));
+  if (categories.length && await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) !== categories.length) throw invalid(tmsg('Kampanyadaki kategori bu işletmede bulunamadı.'));
+  if (branches.length && await tx.branch.count({ where: { businessId, id: { in: branches } } }) !== branches.length) throw invalid(tmsg('Kampanyadaki şube bu işletmede bulunamadı.'));
 }
 
 /** Kupon kodu işletmede (arşivde olmayanlar arasında) büyük/küçük harf duyarsız tekil. */
 export async function assertCouponFree(tx: Tx, businessId: string, code: string | null, exceptId: string | null) {
   if (!code) return;
   const clash = await tx.posPromotion.findFirst({ where: { businessId, archivedAt: null, couponCode: { equals: code, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
-  if (clash) throw bad('POS_COUPON_TAKEN', `Bu kupon kodu "${clash.name}" promosyonunda kullanılıyor.`);
+  if (clash) throw bad('POS_COUPON_TAKEN', tmsg('Bu kupon kodu "{name}" promosyonunda kullanılıyor.', { name: clash.name }));
 }
 
 /** Eşzamanlı kayıtta tekil indeks çakışması. */
 export function couponClash(e: unknown): never {
-  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw bad('POS_COUPON_TAKEN', 'Bu kupon kodu başka bir promosyonda kullanılıyor.');
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw bad('POS_COUPON_TAKEN', tmsg('Bu kupon kodu başka bir promosyonda kullanılıyor.'));
   throw e;
 }
 
@@ -293,7 +294,7 @@ export class PosPromoService {
   patch(access: Access, id: string, dto: PatchPromotionDto) {
     return this.db.run(access, async (tx) => {
       const p = await this.promo(tx, access, id);
-      if (dto.active === undefined && dto.archived === undefined) throw invalid('Değiştirilecek alanı gönderin (active ya da archived).');
+      if (dto.active === undefined && dto.archived === undefined) throw invalid(tmsg('Değiştirilecek alanı gönderin (active ya da archived).'));
       if (dto.archived === false && p.archivedAt) await assertCouponFree(tx, p.businessId, p.couponCode, p.id);
       const data: Prisma.PosPromotionUpdateInput = { updatedByName: await actorName(tx, access) };
       if (dto.active !== undefined) data.active = dto.active;
@@ -316,10 +317,10 @@ export class PosPromoService {
       const rows = await tx.posPromotion.findMany({ where: { businessId: dto.businessId, archivedAt: null }, select: { id: true } });
       const known = new Set(rows.map((r) => r.id));
       const given = new Set(dto.ids);
-      if (given.size !== dto.ids.length) throw bad('POS_PROMO_ORDER_INVALID', 'Sırada aynı promosyon iki kez var.');
+      if (given.size !== dto.ids.length) throw bad('POS_PROMO_ORDER_INVALID', tmsg('Sırada aynı promosyon iki kez var.'));
       const foreign = dto.ids.filter((id) => !known.has(id));
       const missing = [...known].filter((id) => !given.has(id));
-      if (foreign.length || missing.length) throw bad('POS_PROMO_ORDER_INVALID', 'Sıra, arşivde olmayan bütün promosyonları tam bir kez içermeli.', { missing, foreign });
+      if (foreign.length || missing.length) throw bad('POS_PROMO_ORDER_INVALID', tmsg('Sıra, arşivde olmayan bütün promosyonları tam bir kez içermeli.'), { missing, foreign });
       const name = await actorName(tx, access);
       const n = dto.ids.length;
       for (const [i, id] of dto.ids.entries()) await tx.posPromotion.update({ where: { id }, data: { priority: n - i, updatedByName: name } });
@@ -341,7 +342,7 @@ export class PosPromoService {
       let timezone = b.timezone;
       if (dto.branchId) {
         const br = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { businessId: true, timezone: true } });
-        if (!br || br.businessId !== b.id) throw bad('POS_SIMULATE_INVALID', 'Şube bu işletmede değil.');
+        if (!br || br.businessId !== b.id) throw bad('POS_SIMULATE_INVALID', tmsg('Şube bu işletmede değil.'));
         timezone = br.timezone ?? timezone;
       }
       const at = dto.at ? new Date(dto.at) : new Date();
@@ -352,10 +353,10 @@ export class PosPromoService {
       });
       const byId = new Map(items.map((i) => [i.id, i]));
       const missing = ids.filter((id) => !byId.has(id));
-      if (missing.length) throw bad('POS_SIMULATE_INVALID', 'Sepetteki ürün bu işletmede bulunamadı.', { missing });
+      if (missing.length) throw bad('POS_SIMULATE_INVALID', tmsg('Sepetteki ürün bu işletmede bulunamadı.'), { missing });
       const categories = [...new Set(dto.lines.flatMap((l) => l.categoryId ? [l.categoryId] : []))];
       if (categories.length && await tx.posMenuCategory.count({ where: { businessId: b.id, id: { in: categories } } }) !== categories.length) {
-        throw bad('POS_SIMULATE_INVALID', 'Sepetteki kategori bu işletmede bulunamadı.');
+        throw bad('POS_SIMULATE_INVALID', tmsg('Sepetteki kategori bu işletmede bulunamadı.'));
       }
       const lines = dto.lines.map((l, i) => {
         const item = byId.get(l.itemId)!;

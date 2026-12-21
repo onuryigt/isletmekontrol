@@ -18,6 +18,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { IyzicoPaymentProvider, iyzicoConfigFromEnv } from './iyzico';
+import { tmsg } from '../i18n/msg';
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
@@ -119,7 +120,7 @@ export interface PaymentProvider {
 
 export class PaymentsDisabledError extends Error {
   constructor() {
-    super('Ödeme altyapısı henüz bağlanmadı.');
+    super(tmsg('Ödeme altyapısı henüz bağlanmadı.'));
     this.name = 'PaymentsDisabledError';
   }
 }

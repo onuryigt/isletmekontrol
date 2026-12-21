@@ -29,6 +29,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { computeInvoice } from '../finance/ledger';
 import { addDays, billNumber, type BillLine, computeBill, type FeeBasis, type FeeItemInput, type FeeKind, isDay, monthBounds, type RoyaltyRate, splitAmount } from './franchise-fees';
+import { tmsg } from '../i18n/msg';
 
 const READ = 'FINANCE_VIEW';
 const WRITE = 'FINANCE_MANAGE';
@@ -78,10 +79,19 @@ export function canAnswerStatement(access: Access, b: { id: string; businessId: 
   return false;
 }
 
-export const HQ_MISSING = 'Önce merkez şubesini seçin (Faturalar > Fatura ayarları); ücret faturası merkezde satış, şubede alış faturası olarak yazılır.';
+export const HQ_MISSING = tmsg('Önce merkez şubesini seçin (Faturalar > Fatura ayarları); ücret faturası merkezde satış, şubede alış faturası olarak yazılır.');
+
+/** Tarih alanı biçim iletileri (alan adıyla birlikte sözlükte). */
+const DAY_FORMAT: Record<string, string> = {
+  Başlangıç: tmsg('Başlangıç YYYY-AA-GG biçiminde olmalı.'),
+  Bitiş: tmsg('Bitiş YYYY-AA-GG biçiminde olmalı.'),
+  Tarih: tmsg('Tarih YYYY-AA-GG biçiminde olmalı.'),
+  'Geçerlilik başlangıcı': tmsg('Geçerlilik başlangıcı YYYY-AA-GG biçiminde olmalı.'),
+  'Geçerlilik bitişi': tmsg('Geçerlilik bitişi YYYY-AA-GG biçiminde olmalı.'),
+};
 
 function requireDay(s: string | undefined, label: string): string {
-  if (!s || !isDay(s)) throw new BadRequestException(`${label} YYYY-AA-GG biçiminde olmalı.`);
+  if (!s || !isDay(s)) throw new BadRequestException(DAY_FORMAT[label] ?? tmsg('{alan} YYYY-AA-GG biçiminde olmalı.', { alan: label }));
   return s;
 }
 

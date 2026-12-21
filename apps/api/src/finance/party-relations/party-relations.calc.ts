@@ -1,3 +1,5 @@
+import { t, type Lang } from '../../i18n/dictionary';
+import { tmsg } from '../../i18n/msg';
 /**
  * Cari ilişkileri: taksitli ödeme planı, ödeme sözü, mutabakat mektubu ve
  * fatura itirazının veritabanından bağımsız hesapları. Tutarlar kuruştur,
@@ -68,9 +70,9 @@ export interface InstallmentInput {
  * taksitlerin toplamı her zaman toplam tutara eşittir.
  */
 export function splitInstallments(total: number, count: number, firstDue: string, interval: PlanInterval, step = 1): InstallmentInput[] {
-  if (!Number.isInteger(total) || total <= 0) throw new Error('Toplam tutar sıfırdan büyük olmalı.');
-  if (!Number.isInteger(count) || count < 1 || count > MAX_INSTALLMENTS) throw new Error(`Taksit sayısı 1 ile ${MAX_INSTALLMENTS} arasında olmalı.`);
-  if (count > total) throw new Error('Taksit sayısı toplam kuruştan fazla olamaz.');
+  if (!Number.isInteger(total) || total <= 0) throw new Error(tmsg('Toplam tutar sıfırdan büyük olmalı.'));
+  if (!Number.isInteger(count) || count < 1 || count > MAX_INSTALLMENTS) throw new Error(tmsg('Taksit sayısı 1 ile {max} arasında olmalı.', { max: MAX_INSTALLMENTS }));
+  if (count > total) throw new Error(tmsg('Taksit sayısı toplam kuruştan fazla olamaz.'));
   const base = Math.floor(total / count);
   return Array.from({ length: count }, (_, i) => ({
     dueDate: interval === 'WEEK' ? addDays(firstDue, 7 * step * i) : addMonths(firstDue, step * i),
@@ -80,15 +82,15 @@ export function splitInstallments(total: number, count: number, firstDue: string
 
 /** Elle düzeltilmiş taksit listesinin denetimi; sorun yoksa null. */
 export function installmentsError(list: InstallmentInput[], total: number): string | null {
-  if (list.length === 0) return 'En az bir taksit gerekir.';
-  if (list.length > MAX_INSTALLMENTS) return `En çok ${MAX_INSTALLMENTS} taksit olabilir.`;
+  if (list.length === 0) return tmsg('En az bir taksit gerekir.');
+  if (list.length > MAX_INSTALLMENTS) return tmsg('En çok {max} taksit olabilir.', { max: MAX_INSTALLMENTS });
   for (const [i, it] of list.entries()) {
-    if (!isDay(it.dueDate)) return `${i + 1}. taksitin vadesi geçersiz.`;
-    if (!Number.isInteger(it.amount) || it.amount <= 0) return `${i + 1}. taksitin tutarı sıfırdan büyük olmalı.`;
-    if (i > 0 && it.dueDate < list[i - 1].dueDate) return `${i + 1}. taksitin vadesi bir öncekinden önce olamaz.`;
+    if (!isDay(it.dueDate)) return tmsg('{n}. taksitin vadesi geçersiz.', { n: i + 1 });
+    if (!Number.isInteger(it.amount) || it.amount <= 0) return tmsg('{n}. taksitin tutarı sıfırdan büyük olmalı.', { n: i + 1 });
+    if (i > 0 && it.dueDate < list[i - 1].dueDate) return tmsg('{n}. taksitin vadesi bir öncekinden önce olamaz.', { n: i + 1 });
   }
   const sum = list.reduce((a, it) => a + it.amount, 0);
-  if (sum !== total) return `Taksitlerin toplamı (${(sum / 100).toFixed(2)} TL) plan tutarına (${(total / 100).toFixed(2)} TL) eşit olmalı.`;
+  if (sum !== total) return tmsg('Taksitlerin toplamı ({sum} TL) plan tutarına ({total} TL) eşit olmalı.', { sum: (sum / 100).toFixed(2), total: (total / 100).toFixed(2) });
   return null;
 }
 
@@ -206,9 +208,11 @@ export const tlText = (kurus: number) => `${money.format(Math.abs(kurus) / 100)}
 export const trDate = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}`;
 
 /** Bakiyenin cümle hâli (karşı tarafın bakış açısıyla, mutabakat dilinde). */
-export function balanceSentence(net: number): string {
-  if (net === 0) return 'hesabınız bakiye vermemektedir (sıfır).';
-  return net > 0 ? `hesabınız ${tlText(net)} BORÇ bakiyesi vermektedir.` : `hesabınız ${tlText(net)} ALACAK bakiyesi vermektedir.`;
+export function balanceSentence(net: number, lang: Lang = 'tr'): string {
+  if (net === 0) return t(lang, 'hesabınız bakiye vermemektedir (sıfır).');
+  return net > 0
+    ? t(lang, 'hesabınız {amount} BORÇ bakiyesi vermektedir.', { amount: tlText(net) })
+    : t(lang, 'hesabınız {amount} ALACAK bakiyesi vermektedir.', { amount: tlText(net) });
 }
 
 export interface LetterText {
@@ -220,19 +224,22 @@ export interface LetterText {
 }
 
 /** E-posta konusu ve gövdesi. Gönderim yapılmaz; kullanıcı kopyalar ya da e-posta programında açar. */
-export function letterEmail(t: LetterText): { subject: string; body: string } {
-  const subject = `Cari hesap mutabakatı – ${trDate(t.cutoff)} – ${t.businessName}`;
+export function letterEmail(p: LetterText, lang: Lang = 'tr'): { subject: string; body: string } {
+  const subject = t(lang, 'Cari hesap mutabakatı – {date} – {business}', { date: trDate(p.cutoff), business: p.businessName });
   const body = [
-    `Sayın ${t.partyName} yetkilisi,`,
+    t(lang, 'Sayın {name} yetkilisi,', { name: p.partyName }),
     '',
-    `Kayıtlarımıza göre ${trDate(t.cutoff)} tarihi itibarıyla ${balanceSentence(t.net)}`,
+    t(lang, 'Kayıtlarımıza göre {date} tarihi itibarıyla {balance}', { date: trDate(p.cutoff), balance: balanceSentence(p.net, lang) }),
     '',
-    'Kayıtlarınızla karşılaştırıp, bakiye sizin kayıtlarınızla uyuşuyorsa "Mutabıkız", uyuşmuyorsa "Mutabık değiliz" diyerek kendi kayıtlarınızdaki bakiyeyi ve varsa farkın nedenini bu e-postayı yanıtlayarak bildirmenizi rica ederiz. Ekteki mutabakat mektubunu imzalayıp kaşeleyerek de gönderebilirsiniz.',
+    t(
+      lang,
+      'Kayıtlarınızla karşılaştırıp, bakiye sizin kayıtlarınızla uyuşuyorsa "Mutabıkız", uyuşmuyorsa "Mutabık değiliz" diyerek kendi kayıtlarınızdaki bakiyeyi ve varsa farkın nedenini bu e-postayı yanıtlayarak bildirmenizi rica ederiz. Ekteki mutabakat mektubunu imzalayıp kaşeleyerek de gönderebilirsiniz.',
+    ),
     '',
-    `Başvuru no: ${t.reference}`,
+    t(lang, 'Başvuru no: {no}', { no: p.reference }),
     '',
-    'Saygılarımızla,',
-    t.businessName,
+    t(lang, 'Saygılarımızla,'),
+    p.businessName,
   ].join('\n');
   return { subject, body };
 }
@@ -278,7 +285,7 @@ export function roundSummary(letters: LetterForSummary[]) {
 
 /** İtiraz edilen tutar, fatura toplamını aşamaz ve sıfırdan büyük olmalı. */
 export function disputeAmountError(amount: number, invoiceTotal: number): string | null {
-  if (!Number.isInteger(amount) || amount <= 0) return 'İtiraz edilen tutar sıfırdan büyük olmalı.';
-  if (amount > invoiceTotal) return 'İtiraz edilen tutar fatura toplamını aşamaz.';
+  if (!Number.isInteger(amount) || amount <= 0) return tmsg('İtiraz edilen tutar sıfırdan büyük olmalı.');
+  if (amount > invoiceTotal) return tmsg('İtiraz edilen tutar fatura toplamını aşamaz.');
   return null;
 }

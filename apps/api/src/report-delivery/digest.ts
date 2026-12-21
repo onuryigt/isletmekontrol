@@ -1,7 +1,12 @@
 /**
  * E-posta rapor aboneliğinin saf parçaları: gönderim zamanı, özetlenen dönem
  * ve e-postanın metni. Veritabanına dokunmaz; birim testiyle denenir.
+ *
+ * E-posta metni, grafik ve XLSX eki alıcının dilinde kurulur (`lang`,
+ * varsayılan Türkçe; Türkçe çıktı eskisiyle aynı). Abonelik adı, kapsam,
+ * şube/ürün adları gibi veriler çevrilmez.
  */
+import { t, type Lang } from '../i18n/dictionary';
 
 export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'budget', 'mobile', 'chart', 'alerts'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
@@ -226,56 +231,56 @@ interface Block {
   empty: string;
 }
 
-function blocks(data: DigestData, sections: SectionKey[]): Block[] {
+function blocks(data: DigestData, sections: SectionKey[], lang: Lang = 'tr'): Block[] {
   const out: Block[] = [];
-  const t = data.totals;
+  const tot = data.totals;
   for (const key of SECTION_KEYS) {
     if (!sections.includes(key)) continue;
     if (key === 'totals') {
       const ch = data.compare?.change;
       out.push({
-        title: 'Ciro özeti',
-        head: ['Gösterge', 'Değer', 'Önceki döneme göre'],
+        title: t(lang, 'Ciro özeti'),
+        head: [t(lang, 'Gösterge'), t(lang, 'Değer'), t(lang, 'Önceki döneme göre')],
         rows: [
-          ['Net ciro', money(t.net), pct(ch?.net ?? null)],
-          ['Fiş sayısı', qty(t.receipts), pct(ch?.receipts ?? null)],
-          ['Ortalama hesap', money(t.avgBasket), pct(ch?.avgBasket ?? null)],
-          ['İndirim', money(t.discount), ''],
-          ['İptal', `${qty(t.cancelledCount)} fiş · ${money(t.cancelledTotal)}`, ''],
-          ['İade', `${qty(t.returnCount)} fiş`, ''],
+          [t(lang, 'Net ciro'), money(tot.net), pct(ch?.net ?? null)],
+          [t(lang, 'Fiş sayısı'), qty(tot.receipts), pct(ch?.receipts ?? null)],
+          [t(lang, 'Ortalama hesap'), money(tot.avgBasket), pct(ch?.avgBasket ?? null)],
+          [t(lang, 'İndirim'), money(tot.discount), ''],
+          [t(lang, 'İptal'), t(lang, '{count} fiş · {amount}', { count: qty(tot.cancelledCount), amount: money(tot.cancelledTotal) }), ''],
+          [t(lang, 'İade'), t(lang, '{count} fiş', { count: qty(tot.returnCount) }), ''],
         ],
         empty: '',
       });
     } else if (key === 'branches') {
-      out.push({ title: 'Şubeler', head: ['Şube', 'Net ciro', 'Fiş', 'Değişim'], rows: data.branches.map((b) => [b.branchName, money(b.net), qty(b.receipts), pct(b.change)]), empty: 'Şube satışı yok.' });
+      out.push({ title: t(lang, 'Şubeler'), head: [t(lang, 'Şube'), t(lang, 'Net ciro'), t(lang, 'Fiş'), t(lang, 'Değişim')], rows: data.branches.map((b) => [b.branchName, money(b.net), qty(b.receipts), pct(b.change)]), empty: t(lang, 'Şube satışı yok.') });
     } else if (key === 'products') {
-      out.push({ title: 'En çok satan ürünler', head: ['Ürün', 'Adet', 'Tutar'], rows: data.products.slice(0, 10).map((p) => [p.name, qty(p.quantity), money(p.revenue)]), empty: 'Ürün satışı yok.' });
+      out.push({ title: t(lang, 'En çok satan ürünler'), head: [t(lang, 'Ürün'), t(lang, 'Adet'), t(lang, 'Tutar')], rows: data.products.slice(0, 10).map((p) => [p.name, qty(p.quantity), money(p.revenue)]), empty: t(lang, 'Ürün satışı yok.') });
     } else if (key === 'categories') {
-      out.push({ title: 'Kategoriler', head: ['Kategori', 'Adet', 'Ciro'], rows: data.categories.slice(0, 15).map((c) => [c.category, qty(c.quantity), money(c.revenue)]), empty: 'Kategori satışı yok.' });
+      out.push({ title: t(lang, 'Kategoriler'), head: [t(lang, 'Kategori'), t(lang, 'Adet'), t(lang, 'Ciro')], rows: data.categories.slice(0, 15).map((c) => [c.category, qty(c.quantity), money(c.revenue)]), empty: t(lang, 'Kategori satışı yok.') });
     } else if (key === 'payments') {
-      out.push({ title: 'Ödeme tipleri', head: ['Ödeme tipi', 'Tutar', 'Pay'], rows: data.payments.map((p) => [p.label, money(p.amount), `%${p.share.toLocaleString('tr-TR')}`]), empty: 'Ödeme yok.' });
+      out.push({ title: t(lang, 'Ödeme tipleri'), head: [t(lang, 'Ödeme tipi'), t(lang, 'Tutar'), t(lang, 'Pay')], rows: data.payments.map((p) => [p.label, money(p.amount), `%${p.share.toLocaleString('tr-TR')}`]), empty: t(lang, 'Ödeme yok.') });
     } else if (key === 'franchise') {
       const f = data.franchise;
       out.push({
-        title: f ? `Franchise günlük raporu · ${dayTr(f.day)} (kıyas ${dayTr(f.compareDay)})` : 'Franchise günlük raporu',
-        head: ['Şube', 'Net ciro', 'Fiş', 'Ort. hesap', 'Geçen hafta', 'Değişim', 'Uyarı'],
+        title: f ? t(lang, 'Franchise günlük raporu · {day} (kıyas {compareDay})', { day: dayTr(f.day), compareDay: dayTr(f.compareDay) }) : t(lang, 'Franchise günlük raporu'),
+        head: [t(lang, 'Şube'), t(lang, 'Net ciro'), t(lang, 'Fiş'), t(lang, 'Ort. hesap'), t(lang, 'Geçen hafta'), t(lang, 'Değişim'), t(lang, 'Uyarı')],
         rows: (f?.rows ?? []).map((r) => [r.branch, money(r.net), qty(r.receipts), money(r.avgBasket), money(r.prevNet), pct(r.change), r.alerts.join('; ') || '—']),
-        empty: f ? 'Şube yok.' : 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.',
+        empty: f ? t(lang, 'Şube yok.') : t(lang, 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.'),
       });
     } else if (key === 'budget') {
       const b = data.budget;
       out.push({
-        title: b ? `Aylık bütçe ilerlemesi · ${b.month}` : 'Aylık bütçe ilerlemesi',
-        head: ['Şube', 'Bütçe', 'Gerçekleşen', 'İlerleme', 'Beklenen', 'Ay sonu tahmini'],
+        title: b ? t(lang, 'Aylık bütçe ilerlemesi · {month}', { month: b.month }) : t(lang, 'Aylık bütçe ilerlemesi'),
+        head: [t(lang, 'Şube'), t(lang, 'Bütçe'), t(lang, 'Gerçekleşen'), t(lang, 'İlerleme'), t(lang, 'Beklenen'), t(lang, 'Ay sonu tahmini')],
         rows: (b?.rows ?? []).map((r) => [
-          r.behind ? `${r.branch} (geride)` : r.branch,
+          r.behind ? t(lang, '{branch} (geride)', { branch: r.branch }) : r.branch,
           money(r.budget),
           money(r.actual),
           r.progressPct === null ? '—' : `%${r.progressPct.toLocaleString('tr-TR')}`,
           r.expectedPct === null ? '—' : `%${r.expectedPct.toLocaleString('tr-TR')}`,
           r.forecast === null ? '—' : money(r.forecast),
         ]),
-        empty: 'Bu ay için girilmiş bütçe yok.',
+        empty: t(lang, 'Bu ay için girilmiş bütçe yok.'),
       });
     } else if (key === 'mobile') {
       const rows: string[][] = [];
@@ -284,51 +289,52 @@ function blocks(data: DigestData, sections: SectionKey[]): Block[] {
         const p = m.previous;
         const rate = (v: number | null) => (v === null ? '—' : `%${(Math.round(v * 1000) / 10).toLocaleString('tr-TR')}`);
         rows.push(
-          [m.business, 'Aktif üye', qty(c.activeMembers), pct(changePct(c.activeMembers, p.activeMembers))],
-          [m.business, 'Yeni kurulum', qty(c.installs), pct(changePct(c.installs, p.installs))],
-          [m.business, 'Bildirim açılma oranı', rate(c.openRate), `önceki ${rate(p.openRate)}`],
-          [m.business, 'Uygulamadan sipariş', `${qty(c.inAppOrders)} · ${money(c.inAppOrderTotal)}`, pct(changePct(c.inAppOrderTotal, p.inAppOrderTotal))],
-          [m.business, 'Puan ortalaması', c.ratingAvg === null ? '—' : c.ratingAvg.toLocaleString('tr-TR', { maximumFractionDigits: 1 }), p.ratingAvg === null ? '' : `önceki ${p.ratingAvg.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`],
+          [m.business, t(lang, 'Aktif üye'), qty(c.activeMembers), pct(changePct(c.activeMembers, p.activeMembers))],
+          [m.business, t(lang, 'Yeni kurulum'), qty(c.installs), pct(changePct(c.installs, p.installs))],
+          [m.business, t(lang, 'Bildirim açılma oranı'), rate(c.openRate), t(lang, 'önceki {value}', { value: rate(p.openRate) })],
+          [m.business, t(lang, 'Uygulamadan sipariş'), `${qty(c.inAppOrders)} · ${money(c.inAppOrderTotal)}`, pct(changePct(c.inAppOrderTotal, p.inAppOrderTotal))],
+          [m.business, t(lang, 'Puan ortalaması'), c.ratingAvg === null ? '—' : c.ratingAvg.toLocaleString('tr-TR', { maximumFractionDigits: 1 }), p.ratingAvg === null ? '' : t(lang, 'önceki {value}', { value: p.ratingAvg.toLocaleString('tr-TR', { maximumFractionDigits: 1 }) })],
         );
       }
-      out.push({ title: 'Müşteri uygulaması', head: ['İşletme', 'Gösterge', 'Değer', 'Önceki döneme göre'], rows, empty: data.mobile ? 'Müşteri uygulaması açık işletme yok.' : 'Müşteri uygulaması raporunu görme yetkiniz yok.' });
+      out.push({ title: t(lang, 'Müşteri uygulaması'), head: [t(lang, 'İşletme'), t(lang, 'Gösterge'), t(lang, 'Değer'), t(lang, 'Önceki döneme göre')], rows, empty: data.mobile ? t(lang, 'Müşteri uygulaması açık işletme yok.') : t(lang, 'Müşteri uygulaması raporunu görme yetkiniz yok.') });
     } else if (key === 'chart') {
-      const ch = chartSeries(data);
-      out.push({ title: `${ch.title} (görsel ekte)`, head: [ch.axis, 'Net ciro'], rows: ch.points.filter((p) => p.value !== 0).map((p) => [p.label, money(p.value)]), empty: 'Grafikte gösterilecek satış yok.' });
+      const ch = chartSeries(data, lang);
+      out.push({ title: t(lang, '{title} (görsel ekte)', { title: ch.title }), head: [ch.axis, t(lang, 'Net ciro')], rows: ch.points.filter((p) => p.value !== 0).map((p) => [p.label, money(p.value)]), empty: t(lang, 'Grafikte gösterilecek satış yok.') });
     } else if (key === 'alerts') {
       const a = data.alerts;
       out.push({
-        title: a ? `Eşik uyarıları · ${a.limits}` : 'Eşik uyarıları',
-        head: ['Uyarı', 'Gün', 'Şube', 'Personel', 'Ayrıntı'],
+        title: a ? t(lang, 'Eşik uyarıları · {limits}', { limits: a.limits }) : t(lang, 'Eşik uyarıları'),
+        head: [t(lang, 'Uyarı'), t(lang, 'Gün'), t(lang, 'Şube'), t(lang, 'Personel'), t(lang, 'Ayrıntı')],
         rows: (a?.rows ?? []).map((r) => [r.kind, r.day ? dayTr(r.day) : '—', r.branch || '—', r.staff, r.detail]),
-        empty: a ? `Uyarı yok.${a.skipped.length ? ` (${a.skipped.join(' ')})` : ''}` : 'Eşik uyarıları hesaplanamadı (yetki yok).',
+        empty: a ? `${t(lang, 'Uyarı yok.')}${a.skipped.length ? ` (${a.skipped.join(' ')})` : ''}` : t(lang, 'Eşik uyarıları hesaplanamadı (yetki yok).'),
       });
     } else if (key === 'hours') {
       const top = [...data.hours].filter((h) => h.net > 0).sort((a, b) => b.net - a.net).slice(0, 3);
-      out.push({ title: 'Yoğun saatler', head: ['Saat', 'Net ciro', 'Fiş'], rows: top.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, money(h.net), qty(h.receipts)]), empty: 'Saatlik satış yok.' });
+      out.push({ title: t(lang, 'Yoğun saatler'), head: [t(lang, 'Saat'), t(lang, 'Net ciro'), t(lang, 'Fiş')], rows: top.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, money(h.net), qty(h.receipts)]), empty: t(lang, 'Saatlik satış yok.') });
     }
   }
   return out;
 }
 
-export function renderDigest(input: DigestInput, data: DigestData): { subject: string; text: string; html: string } {
+export function renderDigest(input: DigestInput, data: DigestData, lang: Lang = 'tr'): { subject: string; text: string; html: string } {
   const period = periodLabel(data.period);
-  const subject = `${input.test ? '[Deneme] ' : ''}${input.name} · ${period}`;
-  const list = blocks(data, input.sections);
+  const subject = `${input.test ? t(lang, '[Deneme] ') : ''}${input.name} · ${period}`;
+  const list = blocks(data, input.sections, lang);
   const noSales = data.totals.receipts === 0 && data.totals.net === 0;
+  const footer = t(lang, 'Bu e-postayı {app} üzerindeki rapor aboneliği gönderdi. Aboneliği panelde Raporlar › Rapor dosyaları ve abonelikler sayfasından değiştirebilir ya da kapatabilirsiniz.', { app: '{app}' });
   const lines: string[] = [];
-  if (input.test) lines.push('Bu bir deneme gönderimidir.', '');
-  lines.push(`${input.name}`, `Dönem: ${period}`, `Kapsam: ${input.scopeLabel}`);
-  if (data.compare) lines.push(`Karşılaştırma: ${periodLabel(data.compare)}`);
+  if (input.test) lines.push(t(lang, 'Bu bir deneme gönderimidir.'), '');
+  lines.push(`${input.name}`, t(lang, 'Dönem: {period}', { period }), t(lang, 'Kapsam: {scope}', { scope: input.scopeLabel }));
+  if (data.compare) lines.push(t(lang, 'Karşılaştırma: {period}', { period: periodLabel(data.compare) }));
   lines.push('');
-  if (noSales) lines.push('Bu dönemde satış kaydı yok.', '');
+  if (noSales) lines.push(t(lang, 'Bu dönemde satış kaydı yok.'), '');
   for (const b of list) {
-    lines.push(b.title.toLocaleUpperCase('tr-TR'));
+    lines.push(b.title.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : lang));
     if (!b.rows.length) lines.push(`  ${b.empty}`);
     for (const r of b.rows) lines.push(`  ${r.filter((c) => c !== '').join(' · ')}`);
     lines.push('');
   }
-  lines.push(`Ayrıntılar için: ${input.link}`, '', `Bu e-postayı ${input.appName} üzerindeki rapor aboneliği gönderdi. Aboneliği panelde Raporlar › Rapor dosyaları ve abonelikler sayfasından değiştirebilir ya da kapatabilirsiniz.`);
+  lines.push(t(lang, 'Ayrıntılar için: {link}', { link: input.link }), '', footer.replace('{app}', () => input.appName));
   const text = lines.join('\n');
 
   const cell = 'padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:left;font-size:14px';
@@ -342,13 +348,13 @@ export function renderDigest(input: DigestInput, data: DigestData): { subject: s
     .join('');
   const html = [
     '<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:640px">',
-    input.test ? '<p style="background:#fef3c7;padding:8px 12px;border-radius:6px">Bu bir deneme gönderimidir.</p>' : '',
+    input.test ? `<p style="background:#fef3c7;padding:8px 12px;border-radius:6px">${escapeHtml(t(lang, 'Bu bir deneme gönderimidir.'))}</p>` : '',
     `<h1 style="font-size:20px;margin:0 0 4px">${escapeHtml(input.name)}</h1>`,
-    `<p style="margin:0;color:#4b5563">Dönem: ${escapeHtml(period)} · Kapsam: ${escapeHtml(input.scopeLabel)}${data.compare ? ` · Karşılaştırma: ${escapeHtml(periodLabel(data.compare))}` : ''}</p>`,
-    noSales ? '<p>Bu dönemde satış kaydı yok.</p>' : '',
+    `<p style="margin:0;color:#4b5563">${escapeHtml(t(lang, 'Dönem: {period}', { period }))} · ${escapeHtml(t(lang, 'Kapsam: {scope}', { scope: input.scopeLabel }))}${data.compare ? ` · ${escapeHtml(t(lang, 'Karşılaştırma: {period}', { period: periodLabel(data.compare) }))}` : ''}</p>`,
+    noSales ? `<p>${escapeHtml(t(lang, 'Bu dönemde satış kaydı yok.'))}</p>` : '',
     tables,
-    `<p style="margin-top:24px"><a href="${escapeHtml(input.link)}">Ayrıntıları panelde aç</a></p>`,
-    `<p style="color:#6b7280;font-size:12px">Bu e-postayı ${escapeHtml(input.appName)} üzerindeki rapor aboneliği gönderdi. Aboneliği panelde Raporlar › Rapor dosyaları ve abonelikler sayfasından değiştirebilir ya da kapatabilirsiniz.</p>`,
+    `<p style="margin-top:24px"><a href="${escapeHtml(input.link)}">${escapeHtml(t(lang, 'Ayrıntıları panelde aç'))}</a></p>`,
+    `<p style="color:#6b7280;font-size:12px">${escapeHtml(footer).replace('{app}', () => escapeHtml(input.appName))}</p>`,
     '</div>',
   ].join('');
   return { subject, text, html };
@@ -359,22 +365,22 @@ export function renderDigest(input: DigestInput, data: DigestData): { subject: s
 // ---------------------------------------------------------------------------
 
 /** Grafiğin noktaları: tek günlük dönemde saatler, uzun dönemde günler. */
-export function chartSeries(data: DigestData): { title: string; axis: string; points: { label: string; value: number }[] } {
+export function chartSeries(data: DigestData, lang: Lang = 'tr'): { title: string; axis: string; points: { label: string; value: number }[] } {
   if (data.period.from === data.period.to || !data.days?.length) {
-    return { title: 'Saat saat net ciro', axis: 'Saat', points: data.hours.map((h) => ({ label: `${pad(h.hour)}:00`, value: h.net })) };
+    return { title: t(lang, 'Saat saat net ciro'), axis: t(lang, 'Saat'), points: data.hours.map((h) => ({ label: `${pad(h.hour)}:00`, value: h.net })) };
   }
   const byDay = new Map(data.days.map((d) => [d.day, d.net]));
   const points: { label: string; value: number }[] = [];
   for (let d = data.period.from; d <= data.period.to; d = addDays(d, 1)) points.push({ label: dayTr(d).slice(0, 5), value: byDay.get(d) ?? 0 });
-  return { title: 'Gün gün net ciro', axis: 'Gün', points };
+  return { title: t(lang, 'Gün gün net ciro'), axis: t(lang, 'Gün'), points };
 }
 
 /**
  * Net ciro sütun grafiği, bağımsız SVG (e-posta eki). Paket gerektirmez;
  * metinler kaçışlanır. Eksi değer (iade ağırlıklı gün) sıfır çizgisinin altına çizilir.
  */
-export function salesChartSvg(name: string, data: DigestData): string {
-  const ch = chartSeries(data);
+export function salesChartSvg(name: string, data: DigestData, lang: Lang = 'tr'): string {
+  const ch = chartSeries(data, lang);
   const W = 720;
   const H = 360;
   const left = 70;
@@ -406,7 +412,7 @@ export function salesChartSvg(name: string, data: DigestData): string {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${ch.title}, ${periodLabel(data.period)}`)}" font-family="Arial, Helvetica, sans-serif">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
     `<text x="${left}" y="24" font-size="16" font-weight="700" fill="#111827">${escapeHtml(name)} · ${escapeHtml(ch.title)}</text>`,
-    `<text x="${left}" y="42" font-size="12" fill="#4b5563">${escapeHtml(periodLabel(data.period))} · toplam ${escapeHtml(money(total))}</text>`,
+    `<text x="${left}" y="42" font-size="12" fill="#4b5563">${escapeHtml(periodLabel(data.period))} · ${escapeHtml(t(lang, 'toplam {amount}', { amount: money(total) }))}</text>`,
     `<line x1="${left}" y1="${y(0).toFixed(1)}" x2="${W - right}" y2="${y(0).toFixed(1)}" stroke="#9ca3af"/>`,
     `<text x="${left - 6}" y="${(y(max) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#4b5563">${escapeHtml(label(max))}</text>`,
     min < 0 ? `<text x="${left - 6}" y="${(y(min) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#4b5563">${escapeHtml(label(min))}</text>` : '',
@@ -433,45 +439,45 @@ export interface DigestSheet {
 const tl = (kurus: number) => Math.round(kurus) / 100;
 
 /** Özetin seçilen bölümleri, sayılar sayı olarak (tutarlar TL). E-postaya XLSX eki olur. */
-export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'scopeLabel'>, data: DigestData): DigestSheet[] {
-  const t = data.totals;
+export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'scopeLabel'>, data: DigestData, lang: Lang = 'tr'): DigestSheet[] {
+  const tot = data.totals;
   const ch = data.compare?.change;
   const sheets: DigestSheet[] = [
     {
-      name: 'Özet',
+      name: t(lang, 'Özet'),
       widths: [28, 18, 22],
       rows: [
         [input.name],
-        ['Dönem', periodLabel(data.period)],
-        ['Kapsam', input.scopeLabel],
-        ...(data.compare ? [['Karşılaştırma', periodLabel(data.compare)]] : []),
+        [t(lang, 'Dönem'), periodLabel(data.period)],
+        [t(lang, 'Kapsam'), input.scopeLabel],
+        ...(data.compare ? [[t(lang, 'Karşılaştırma'), periodLabel(data.compare)]] : []),
         [],
-        ['Gösterge', 'Değer', 'Önceki döneme göre (%)'],
-        ['Net ciro (TL)', tl(t.net), ch?.net ?? null],
-        ['Fiş sayısı', t.receipts, ch?.receipts ?? null],
-        ['Ortalama hesap (TL)', tl(t.avgBasket), ch?.avgBasket ?? null],
-        ['İndirim (TL)', tl(t.discount), null],
-        ['İptal fiş', t.cancelledCount, null],
-        ['İptal tutarı (TL)', tl(t.cancelledTotal), null],
-        ['İade fiş', t.returnCount, null],
+        [t(lang, 'Gösterge'), t(lang, 'Değer'), t(lang, 'Önceki döneme göre (%)')],
+        [t(lang, 'Net ciro (TL)'), tl(tot.net), ch?.net ?? null],
+        [t(lang, 'Fiş sayısı'), tot.receipts, ch?.receipts ?? null],
+        [t(lang, 'Ortalama hesap (TL)'), tl(tot.avgBasket), ch?.avgBasket ?? null],
+        [t(lang, 'İndirim (TL)'), tl(tot.discount), null],
+        [t(lang, 'İptal fiş'), tot.cancelledCount, null],
+        [t(lang, 'İptal tutarı (TL)'), tl(tot.cancelledTotal), null],
+        [t(lang, 'İade fiş'), tot.returnCount, null],
       ],
     },
   ];
   const on = (k: SectionKey) => input.sections.includes(k);
-  if (on('branches')) sheets.push({ name: 'Şubeler', widths: [30, 30, 16, 10, 12], rows: [['İşletme', 'Şube', 'Net ciro (TL)', 'Fiş', 'Değişim (%)'], ...data.branches.map((b) => [b.businessName, b.branchName, tl(b.net), b.receipts, b.change])] });
-  if (on('products')) sheets.push({ name: 'Ürünler', widths: [36, 10, 16], rows: [['Ürün', 'Adet', 'Tutar (TL)'], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
-  if (on('categories')) sheets.push({ name: 'Kategoriler', widths: [30, 10, 16], rows: [['Kategori', 'Adet', 'Ciro (TL)'], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
-  if (on('payments')) sheets.push({ name: 'Ödeme tipleri', widths: [24, 16, 10], rows: [['Ödeme tipi', 'Tutar (TL)', 'Pay (%)'], ...data.payments.map((p) => [p.label, tl(p.amount), p.share])] });
+  if (on('branches')) sheets.push({ name: t(lang, 'Şubeler'), widths: [30, 30, 16, 10, 12], rows: [[t(lang, 'İşletme'), t(lang, 'Şube'), t(lang, 'Net ciro (TL)'), t(lang, 'Fiş'), t(lang, 'Değişim (%)')], ...data.branches.map((b) => [b.businessName, b.branchName, tl(b.net), b.receipts, b.change])] });
+  if (on('products')) sheets.push({ name: t(lang, 'Ürünler'), widths: [36, 10, 16], rows: [[t(lang, 'Ürün'), t(lang, 'Adet'), t(lang, 'Tutar (TL)')], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
+  if (on('categories')) sheets.push({ name: t(lang, 'Kategoriler'), widths: [30, 10, 16], rows: [[t(lang, 'Kategori'), t(lang, 'Adet'), t(lang, 'Ciro (TL)')], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
+  if (on('payments')) sheets.push({ name: t(lang, 'Ödeme tipleri'), widths: [24, 16, 10], rows: [[t(lang, 'Ödeme tipi'), t(lang, 'Tutar (TL)'), t(lang, 'Pay (%)')], ...data.payments.map((p) => [p.label, tl(p.amount), p.share])] });
   if (on('budget') && data.budget) {
-    sheets.push({ name: 'Bütçe', widths: [30, 16, 16, 12, 12, 18, 10], rows: [['Şube', 'Bütçe (TL)', 'Gerçekleşen (TL)', 'İlerleme (%)', 'Beklenen (%)', 'Ay sonu tahmini (TL)', 'Geride'], ...data.budget.rows.map((r) => [r.branch, tl(r.budget), tl(r.actual), r.progressPct, r.expectedPct, r.forecast === null ? null : tl(r.forecast), r.behind ? 'Evet' : 'Hayır'])] });
+    sheets.push({ name: t(lang, 'Bütçe'), widths: [30, 16, 16, 12, 12, 18, 10], rows: [[t(lang, 'Şube'), t(lang, 'Bütçe (TL)'), t(lang, 'Gerçekleşen (TL)'), t(lang, 'İlerleme (%)'), t(lang, 'Beklenen (%)'), t(lang, 'Ay sonu tahmini (TL)'), t(lang, 'Geride')], ...data.budget.rows.map((r) => [r.branch, tl(r.budget), tl(r.actual), r.progressPct, r.expectedPct, r.forecast === null ? null : tl(r.forecast), r.behind ? t(lang, 'Evet') : t(lang, 'Hayır')])] });
   }
   if (on('mobile') && data.mobile) {
-    const h = ['İşletme', 'Aktif üye', 'Yeni kurulum', 'Gönderilen bildirim', 'Açılma oranı (%)', 'Uygulamadan sipariş', 'Sipariş tutarı (TL)', 'Puan ortalaması'];
+    const h = [t(lang, 'İşletme'), t(lang, 'Aktif üye'), t(lang, 'Yeni kurulum'), t(lang, 'Gönderilen bildirim'), t(lang, 'Açılma oranı (%)'), t(lang, 'Uygulamadan sipariş'), t(lang, 'Sipariş tutarı (TL)'), t(lang, 'Puan ortalaması')];
     const row = (b: string, f: DigestMobileFigures, label: string) => [`${b} (${label})`, f.activeMembers, f.installs, f.notificationsSent, f.openRate === null ? null : Math.round(f.openRate * 1000) / 10, f.inAppOrders, tl(f.inAppOrderTotal), f.ratingAvg === null ? null : Math.round(f.ratingAvg * 10) / 10];
-    sheets.push({ name: 'Müşteri uygulaması', widths: [34, 12, 12, 14, 14, 14, 16, 12], rows: [h, ...data.mobile.flatMap((m) => [row(m.business, m.current, 'dönem'), row(m.business, m.previous, 'önceki')])] });
+    sheets.push({ name: t(lang, 'Müşteri uygulaması'), widths: [34, 12, 12, 14, 14, 14, 16, 12], rows: [h, ...data.mobile.flatMap((m) => [row(m.business, m.current, t(lang, 'dönem')), row(m.business, m.previous, t(lang, 'önceki'))])] });
   }
-  if (on('alerts') && data.alerts) sheets.push({ name: 'Uyarılar', widths: [16, 12, 24, 28, 60], rows: [['Uyarı', 'Gün', 'Şube', 'Personel', 'Ayrıntı'], ...data.alerts.rows.map((r) => [r.kind, r.day || null, r.branch, r.staff, r.detail])] });
-  if (on('hours')) sheets.push({ name: 'Saatler', widths: [14, 16, 10], rows: [['Saat', 'Net ciro (TL)', 'Fiş'], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
+  if (on('alerts') && data.alerts) sheets.push({ name: t(lang, 'Uyarılar'), widths: [16, 12, 24, 28, 60], rows: [[t(lang, 'Uyarı'), t(lang, 'Gün'), t(lang, 'Şube'), t(lang, 'Personel'), t(lang, 'Ayrıntı')], ...data.alerts.rows.map((r) => [r.kind, r.day || null, r.branch, r.staff, r.detail])] });
+  if (on('hours')) sheets.push({ name: t(lang, 'Saatler'), widths: [14, 16, 10], rows: [[t(lang, 'Saat'), t(lang, 'Net ciro (TL)'), t(lang, 'Fiş')], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
   return sheets;
 }
 

@@ -2,7 +2,7 @@
  * PDF çıktıları (46. aşama): puantaj cetveli, maaş özeti, kişi maaş dökümü
  * ve İK raporu bu yardımcıyla çizilir.
  *
- * - Yazı tipi Inter'dir (OFL, `assets/fonts`); Türkçe harfler ve ₺ işareti
+ * - Arapça belgelerde DejaVu Sans (Bitstream Vera), diğerlerinde Inter (OFL, `assets/fonts`); Türkçe harfler ve ₺ işareti
  *   gömülü alt kümeyle gelir, dosya küçük kalır. `PDF_FONT_DIR` ile başka bir
  *   klasör verilebilir.
  * - Sayfa her zaman açık temadadır (baskı içindir); renkler tasarım dilinin
@@ -13,6 +13,8 @@
 import { join } from 'node:path';
 
 import PDFDocument from 'pdfkit';
+
+import { t, type Lang } from '../i18n/dictionary';
 
 export const PDF_MIME = 'application/pdf';
 
@@ -46,6 +48,29 @@ export function fontDir(): string {
   return process.env.PDF_FONT_DIR || join(__dirname, '..', '..', 'assets', 'fonts');
 }
 
+export const hasArabic = (text: string) => /\p{Script=Arabic}/u.test(text);
+
+/** PDFKit varsayılan olarak sözcükleri tek tek şekillendirir. Arapçada
+ * satırın tamamını Fontkit'e verip sayı ve kodların yönünü koruyoruz. */
+export class PrintablePdf extends PDFDocument {
+  constructor(options: PDFKit.PDFDocumentOptions, arabic: boolean) {
+    super(options);
+    const dir = fontDir();
+    this.registerFont('R', join(dir, arabic ? 'DejaVuSans.ttf' : 'Inter-Regular.otf'));
+    this.registerFont('B', join(dir, arabic ? 'DejaVuSans-Bold.ttf' : 'Inter-SemiBold.otf'));
+  }
+
+  override text(text: string, x?: number | PDFKit.Mixins.TextOptions, y?: number, options?: PDFKit.Mixins.TextOptions): this {
+    if (!hasArabic(text)) return typeof x === 'object' ? super.text(text, x) : super.text(text, x, y, options);
+    const opts = { ...(typeof x === 'object' ? x : options), features: [] };
+    // Dizginin yönünü Fontkit ilk harften seçer. Başta Latin metni
+    // varsa soldan sağa bırak; aksi halde sayıları ve kodları koru.
+    const rtl = /^[^\p{L}]*\p{Script=Arabic}/u.test(text) ? text.replace(/[\p{Script=Latin}\p{Script=Cyrillic}\p{N}]+(?:[.:,/@_+٪%\-٫٬][\p{Script=Latin}\p{Script=Cyrillic}\p{N}]+)*/gu,
+      (run) => Array.from(run).reverse().join('')) : text;
+    return typeof x === 'object' ? super.text(rtl, opts) : super.text(rtl, x, y, opts);
+  }
+}
+
 const moneyFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Kuruş → "₺1.234,56". */
@@ -62,16 +87,19 @@ export function pdfHm(minutes: number, zero = ''): string {
   return `${sign}${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 }
 
+/** Tarih biçiminin yerel ayarı: Türkçede "tr-TR", öbür dillerde dil kodu. */
+const locale = (lang: Lang) => (lang === 'tr' ? 'tr-TR' : lang);
+
 /** "2026-11-05" → "5 Kasım 2026". */
-export function pdfDate(day: string, withYear = true): string {
+export function pdfDate(day: string, withYear = true, lang: Lang = 'tr'): string {
   const d = new Date(`${day}T00:00:00.000Z`);
-  return new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}) }).format(d);
+  return new Intl.DateTimeFormat(locale(lang), { timeZone: 'UTC', day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}) }).format(d);
 }
 
 /** Oluşturma zamanı, verilen saat diliminde ("13 Aralık 2026 21:40"). */
-export function pdfStamp(now: Date, timeZone: string): string {
+export function pdfStamp(now: Date, timeZone: string, lang: Lang = 'tr'): string {
   try {
-    return new Intl.DateTimeFormat('tr-TR', { timeZone, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now);
+    return new Intl.DateTimeFormat(locale(lang), { timeZone, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(now);
   } catch {
     return now.toISOString();
   }
@@ -122,6 +150,8 @@ export interface PdfReportOptions {
   footerNote?: string;
   generatedAt: Date;
   timeZone: string;
+  /** Sabit metinlerin (altbilgi, boş tablo, imza) dili; varsayılan Türkçe. */
+  lang?: Lang;
 }
 
 const MARGIN = 32;
@@ -133,17 +163,14 @@ export class PdfReport {
 
   constructor(opts: PdfReportOptions) {
     this.opts = opts;
-    this.doc = new PDFDocument({
+    this.doc = new PrintablePdf({
       size: 'A4',
       layout: opts.landscape ? 'landscape' : 'portrait',
       margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
       bufferPages: true,
       compress: true,
       info: { Title: opts.title, Creator: 'İşletme Kontrol', Producer: 'İşletme Kontrol' },
-    });
-    const dir = fontDir();
-    this.doc.registerFont('R', join(dir, 'Inter-Regular.otf'));
-    this.doc.registerFont('B', join(dir, 'Inter-SemiBold.otf'));
+    }, opts.lang === 'ar' || hasArabic(opts.title));
     this.doc.font('R').fillColor(PDF_COLORS.ink);
     this.header();
   }
@@ -277,7 +304,7 @@ export class PdfReport {
     this.ensure(rowH * 3);
     drawHeader();
     if (rows.length === 0) {
-      d.font('R').fontSize(size).fillColor(PDF_COLORS.ink3).text(o.empty ?? 'Kayıt yok.', this.left + 3, d.y + 4, { width: this.width });
+      d.font('R').fontSize(size).fillColor(PDF_COLORS.ink3).text(o.empty ?? t(this.opts.lang, 'Kayıt yok.'), this.left + 3, d.y + 4, { width: this.width });
       d.y += rowH + 4;
     }
     for (const r of rows) {
@@ -333,8 +360,8 @@ export class PdfReport {
       const x = this.left + i * (w + gap);
       this.doc.roundedRect(x, y, w, h, 4).lineWidth(0.6).strokeColor(PDF_COLORS.line).stroke();
       this.doc.font('B').fontSize(8.5).fillColor(PDF_COLORS.ink).text(label, x + 8, y + 6, { width: w - 16, lineBreak: false, ellipsis: true });
-      this.doc.font('R').fontSize(7.5).fillColor(PDF_COLORS.ink3).text('Ad soyad:', x + 8, y + 24, { width: w - 16, lineBreak: false });
-      this.doc.font('R').fontSize(7.5).fillColor(PDF_COLORS.ink3).text('İmza:', x + 8, y + 46, { width: w - 16, lineBreak: false });
+      this.doc.font('R').fontSize(7.5).fillColor(PDF_COLORS.ink3).text(t(this.opts.lang, 'Ad soyad:'), x + 8, y + 24, { width: w - 16, lineBreak: false });
+      this.doc.font('R').fontSize(7.5).fillColor(PDF_COLORS.ink3).text(t(this.opts.lang, 'İmza:'), x + 8, y + 46, { width: w - 16, lineBreak: false });
       this.doc.moveTo(x + 46, y + 56).lineTo(x + w - 10, y + 56).lineWidth(0.4).strokeColor(PDF_COLORS.line2).stroke();
     });
     this.doc.x = this.left;
@@ -359,7 +386,7 @@ export class PdfReport {
       d.on('error', reject);
     });
     const range = d.bufferedPageRange();
-    const stamp = `Oluşturuldu: ${pdfStamp(this.opts.generatedAt, this.opts.timeZone)}`;
+    const stamp = t(this.opts.lang, 'Oluşturuldu: {stamp}', { stamp: pdfStamp(this.opts.generatedAt, this.opts.timeZone, this.opts.lang) });
     for (let i = range.start; i < range.start + range.count; i++) {
       d.switchToPage(i);
       const y = d.page.height - d.page.margins.bottom - 12;
@@ -370,7 +397,7 @@ export class PdfReport {
       d.font('R').fontSize(7).fillColor(PDF_COLORS.ink3);
       const note = this.opts.footerNote ? `${this.opts.footerNote}  ·  ${stamp}` : stamp;
       d.text(note, this.left, y, { width: this.width * 0.8, lineBreak: false, ellipsis: true });
-      d.text(`Sayfa ${i - range.start + 1} / ${range.count}`, this.left + this.width * 0.8, y, { width: this.width * 0.2, align: 'right', lineBreak: false });
+      d.text(t(this.opts.lang, 'Sayfa {page} / {count}', { page: i - range.start + 1, count: range.count }), this.left + this.width * 0.8, y, { width: this.width * 0.2, align: 'right', lineBreak: false });
       d.page.margins.bottom = bottom;
     }
     d.end();

@@ -41,6 +41,7 @@ import { creditPeriod } from '../ai/credits';
 import { findPack, packTotals } from '../ai/credit-packs';
 import { nextInvoicePreview } from './next-invoice';
 import { addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
+import { tmsg } from '../i18n/msg';
 
 const DAY = 86_400_000;
 /** Başarısız yenileme en erken bu kadar sonra tekrar denenir. */
@@ -189,7 +190,7 @@ export class BillingService {
 
   private assertBranchRange(branches: number) {
     if (!Number.isInteger(branches) || branches < 1 || branches > this.pricing.maxBranches) {
-      throw new BadRequestException(`Şube sayısı 1 ile ${this.pricing.maxBranches} arasında olmalı.`);
+      throw new BadRequestException(tmsg('Şube sayısı 1 ile {max} arasında olmalı.', { max: this.pricing.maxBranches }));
     }
   }
 
@@ -367,7 +368,7 @@ export class BillingService {
       if (!profile) throw new BadRequestException('Önce fatura bilgilerini doldurun.');
       const active = await countActiveBranches(tx);
       if (branches < active) {
-        throw new BadRequestException(`Hesapta ${active} etkin şube var. En az ${active} şube seçin ya da fazla şubeleri arşivleyin.`);
+        throw new BadRequestException(tmsg('Hesapta {active} etkin şube var. En az {active} şube seçin ya da fazla şubeleri arşivleyin.', { active }));
       }
       const start =
         account.status === 'TRIAL' && account.trialEndsAt && account.trialEndsAt.getTime() > now.getTime()
@@ -996,7 +997,7 @@ export class BillingService {
       if (await pendingPayment(tx, now)) throw new ConflictException(PENDING_MESSAGE);
       const active = await countActiveBranches(tx);
       if (branches < active) {
-        throw new BadRequestException(`Hesapta ${active} etkin şube var. Azaltmadan önce fazla şubeleri arşivleyin.`);
+        throw new BadRequestException(tmsg('Hesapta {active} etkin şube var. Azaltmadan önce fazla şubeleri arşivleyin.', { active }));
       }
       if (branches <= subscription.branchLimit) {
         quote((await purchaseTariff(tx, this.pricing)).pricing, branches, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
@@ -1537,7 +1538,7 @@ export class BillingService {
   }
 }
 
-const PENDING_MESSAGE = 'Tamamlanmamış bir ödeme var. Tekrar ödeme yapmayın. Sonuç görünmüyorsa destekle iletişime geçin.';
+const PENDING_MESSAGE = tmsg('Tamamlanmamış bir ödeme var. Tekrar ödeme yapmayın. Sonuç görünmüyorsa destekle iletişime geçin.');
 
 /** Call inside the account lock. A card-verification page can be abandoned.
  * Unresolved subscription charges must never be duplicated based on age. */

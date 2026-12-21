@@ -50,6 +50,8 @@ import { effectiveCritical, effectiveLevels, levelKey, loadBranchLevels } from '
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -206,25 +208,25 @@ export class StockLevelsService {
     });
   }
 
-  async statusExport(access: Access, q: LevelQueryDto): Promise<ExportFile> {
+  async statusExport(access: Access, q: LevelQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW']);
     const s = await this.db.run(access, (tx) => this.loadStatus(tx, access, q));
     type Row = (typeof s.rows)[number];
     const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
     const multiBranch = new Set(s.warehouses.map((w) => w.branchId)).size > 1;
     const columns: CsvColumn<Row>[] = [
-      { header: 'Stok kodu', value: (r) => r.code },
-      { header: 'Ürün adı', value: (r) => r.name },
-      { header: 'Kategori', value: (r) => r.category.name },
-      { header: 'Birim', value: (r) => r.unit.abbreviation },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.code },
+      { header: t(lang, 'Ürün adı'), value: (r) => r.name },
+      { header: t(lang, 'Kategori'), value: (r) => r.category.name },
+      { header: t(lang, 'Birim'), value: (r) => r.unit.abbreviation },
       ...s.warehouses.map((w, i): CsvColumn<Row> => ({ header: multiBranch ? `${branchName.get(w.branchId)} / ${w.name}` : w.name, value: (r) => r.byWarehouse[i].quantity })),
-      { header: 'Toplam', value: (r) => r.quantity },
-      { header: 'Kritik seviye', value: (r) => r.criticalLevel ?? '' },
-      { header: 'Durum', value: (r) => (r.critical ? 'Kritik' : 'Yeterli') },
-      { header: 'Son alış fiyatı (TL)', value: (r) => tlCost(r.lastCost) },
-      { header: 'Stok değeri (TL)', value: (r) => tl(r.stockValue) },
+      { header: t(lang, 'Toplam'), value: (r) => r.quantity },
+      { header: t(lang, 'Kritik seviye'), value: (r) => r.criticalLevel ?? '' },
+      { header: t(lang, 'Durum'), value: (r) => (r.critical ? t(lang, 'Kritik') : t(lang, 'Yeterli')) },
+      { header: t(lang, 'Son alış fiyatı (TL)'), value: (r) => tlCost(r.lastCost) },
+      { header: t(lang, 'Stok değeri (TL)'), value: (r) => tl(r.stockValue) },
     ];
-    return exportFile(`stok-durumu-${iso(new Date())}`, 'Stok durumu', q.format, columns, s.rows, { businessId: s.businessId, branchId: q.branchId ?? null, warehouseId: q.warehouseId ?? null });
+    return exportFile(`stok-durumu-${iso(new Date())}`, 'Stok durumu', q.format, columns, s.rows, { businessId: s.businessId, branchId: q.branchId ?? null, warehouseId: q.warehouseId ?? null }, lang);
   }
 
   // --- Elle düzeltme ve sıfırlama ---
@@ -274,7 +276,7 @@ export class StockLevelsService {
     try {
       return convertQuantity(quantity, from, to);
     } catch (e) {
-      if (e instanceof UnitMismatchError) throw new BadRequestException(`${from.name} birimi bu ürünün stok birimine (${to.name}) çevrilemez.`);
+      if (e instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad} birimi bu ürünün stok birimine ({ad2}) çevrilemez.', { ad: from.name, ad2: to.name }));
       throw e;
     }
   }
@@ -289,7 +291,7 @@ export class StockLevelsService {
       access,
       async (tx) => {
         const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST']);
-        if (dto.confirm.trim() !== RESET_CONFIRM_WORD) throw new BadRequestException(`Onay için kutuya ${RESET_CONFIRM_WORD} yazın.`);
+        if (dto.confirm.trim() !== RESET_CONFIRM_WORD) throw new BadRequestException(tmsg('Onay için kutuya {kelime} yazın.', { kelime: RESET_CONFIRM_WORD }));
         const levels = await tx.stockLevel.findMany({ where: { warehouseId: warehouse.id, quantity: { not: 0 } }, select: { productId: true, quantity: true, product: { select: { lastCost: true } } }, orderBy: { productId: 'asc' } });
         if (!levels.length) throw new ConflictException('Bu depoda sıfırlanacak bakiye yok.');
         const batchId = randomUUID();
@@ -405,7 +407,7 @@ export class StockLevelsService {
     });
   }
 
-  async movementsExport(access: Access, q: MovementQueryDto): Promise<ExportFile> {
+  async movementsExport(access: Access, q: MovementQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW']);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const { where, branches, range } = await this.movementWhere(tx, access, q);
@@ -413,29 +415,29 @@ export class StockLevelsService {
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Kayıt zamanı', value: (r) => r.createdAt.toISOString().replace('T', ' ').slice(0, 19) },
-      { header: 'Belge tarihi', value: (r) => r.businessDate },
-      { header: 'Hareket', value: (r) => r.typeLabel },
-      { header: 'Stok kodu', value: (r) => r.productCode },
-      { header: 'Ürün adı', value: (r) => r.productName },
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Depo', value: (r) => r.warehouseName },
-      { header: 'Miktar', value: (r) => r.quantity },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Sonraki bakiye', value: (r) => r.balanceAfter },
-      { header: 'Birim maliyet (TL)', value: (r) => tlCost(r.unitCost) },
-      { header: 'Tutar (TL)', value: (r) => tl(r.value) },
-      { header: 'Neden', value: (r) => r.reasonLabel ?? '' },
-      { header: 'Not', value: (r) => r.note ?? '' },
-      { header: 'Kaydeden', value: (r) => r.createdByName },
+      { header: t(lang, 'Kayıt zamanı'), value: (r) => r.createdAt.toISOString().replace('T', ' ').slice(0, 19) },
+      { header: t(lang, 'Belge tarihi'), value: (r) => r.businessDate },
+      { header: t(lang, 'Hareket'), value: (r) => t(lang, r.typeLabel) },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
+      { header: t(lang, 'Ürün adı'), value: (r) => r.productName },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Depo'), value: (r) => r.warehouseName },
+      { header: t(lang, 'Miktar'), value: (r) => r.quantity },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Sonraki bakiye'), value: (r) => r.balanceAfter },
+      { header: t(lang, 'Birim maliyet (TL)'), value: (r) => tlCost(r.unitCost) },
+      { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.value) },
+      { header: t(lang, 'Neden'), value: (r) => (r.reasonLabel ? t(lang, r.reasonLabel) : '') },
+      { header: t(lang, 'Not'), value: (r) => r.note ?? '' },
+      { header: t(lang, 'Kaydeden'), value: (r) => r.createdByName },
     ];
-    return exportFile(`stok-hareketleri-${range.fromDay}_${range.toDay}`, 'Stok hareketleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay, productId: q.productId ?? null });
+    return exportFile(`stok-hareketleri-${range.fromDay}_${range.toDay}`, 'Stok hareketleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay, productId: q.productId ?? null }, lang);
   }
 
   // --- Açılış miktarları ---
 
   /** Açılış dosyası şablonu: deponun işletmesindeki ürünler, miktar sütunu boş. */
-  async openingTemplate(access: Access, warehouseId: string, format: 'csv' | 'xlsx' | undefined): Promise<ExportFile> {
+  async openingTemplate(access: Access, warehouseId: string, format: 'csv' | 'xlsx' | undefined, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_ADJUST']);
     const rows = await this.db.run(access, async (tx) => {
       const { warehouse } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_ADJUST']);
@@ -443,7 +445,7 @@ export class StockLevelsService {
     });
     type Row = (typeof rows)[number];
     const value: Record<(typeof OPENING_COLUMNS)[number]['key'], (r: Row) => string> = { code: (r) => r.code, name: (r) => r.name, quantity: () => '', unit: (r) => r.unit.abbreviation, unitPrice: () => '' };
-    return exportFile('stok-acilis-sablonu', 'Açılış miktarları', format, OPENING_COLUMNS.map((c) => ({ header: c.header, value: value[c.key] })), rows, { warehouseId });
+    return exportFile('stok-acilis-sablonu', 'Açılış miktarları', format, OPENING_COLUMNS.map((c) => ({ header: c.header, value: value[c.key] })), rows, { warehouseId }, lang);
   }
 
   /**

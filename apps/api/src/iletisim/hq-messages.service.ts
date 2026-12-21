@@ -26,6 +26,8 @@ import { storeSupportFile, SupportService, UploadedSupportFile } from '../suppor
 import { TasksService } from '../workforce/tasks.service';
 import { HqListQueryDto, HqToTaskDto, HqToTicketDto, StartConversationDto } from './dto';
 import { HQ_CATEGORY_LABELS, HqSide, otherSide, sideFor, unreadFor, waitState } from './hq-side';
+import { t, type Lang } from '../i18n/dictionary';
+import { notifyLocalized, type Localized } from '../notices/localized-notify';
 
 type ConvRow = Prisma.HqConversationGetPayload<object>;
 type BranchInfo = BranchRef & { name: string };
@@ -105,10 +107,10 @@ export class HqMessagesService {
     return all.filter((a) => sideFor(a, branch) === side).map((a) => a.membershipId);
   }
 
-  private async notifyOther(tx: Tx, access: Access, c: ConvRow, branch: BranchInfo, from: HqSide, title: string, body: string) {
+  private async notifyOther(tx: Tx, access: Access, c: ConvRow, branch: BranchInfo, from: HqSide, title: Localized, body: string) {
     const to = otherSide(from);
     const recipients = await this.sideMembers(tx, access.accountId, branch, to);
-    await this.notifications.notify(tx, access.accountId, {
+    await notifyLocalized(this.notifications, tx, access.accountId, {
       kind: 'HQ_MESSAGE',
       title,
       body: body.slice(0, 200),
@@ -270,7 +272,9 @@ export class HqMessagesService {
             },
           });
           await audit(tx, access, { action: 'hq_message.started', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: b.id,  number, title: dto.subject } });
-          const title = `${dto.urgent ? 'Acil · ' : ''}${side === 'HQ' ? 'Genel merkezden' : `${b.name} şubesinden`} yeni yazışma: ${dto.subject}`;
+          const title = (l: Lang) =>
+            (dto.urgent ? t(l, 'Acil · ') : '') +
+            (side === 'HQ' ? t(l, 'Genel merkezden yeni yazışma: {konu}', { konu: dto.subject }) : t(l, '{sube} şubesinden yeni yazışma: {konu}', { sube: b.name, konu: dto.subject }));
           await this.notifyOther(tx, access, c, b, side, title, dto.body);
           created.push(c);
         }
@@ -315,7 +319,9 @@ export class HqMessagesService {
           },
         });
         await audit(tx, access, { action: reopened ? 'hq_message.reopened' : 'hq_message.replied', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id,  number: c.number } });
-        await this.notifyOther(tx, access, u, branch, side, `${side === 'HQ' ? 'Genel merkez' : `${branch.name} şubesi`} yanıt yazdı: ${c.subject}`, body);
+        const title = (l: Lang) =>
+          side === 'HQ' ? t(l, 'Genel merkez yanıt yazdı: {konu}', { konu: c.subject }) : t(l, '{sube} şubesi yanıt yazdı: {konu}', { sube: branch.name, konu: c.subject });
+        await this.notifyOther(tx, access, u, branch, side, title, body);
         return this.view(u, side, branch.name);
       });
     } catch (e) {

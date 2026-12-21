@@ -11,6 +11,7 @@ import { dayOf, PAYMENT_METHOD_LABEL, PaymentMethodKey } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, requireAny, resolveRange, visibleBranches } from './finance-common';
 import { documentsOf } from './expenses.service';
 import { CreateOtherPaymentDto, OtherPaymentQueryDto, UpdateOtherPaymentDto } from './finance.dto';
+import { t, type Lang } from '../i18n/dictionary';
 
 const INCLUDE = { branch: { select: { name: true } } } satisfies Prisma.OtherPaymentInclude;
 type Row = Prisma.OtherPaymentGetPayload<{ include: typeof INCLUDE }>;
@@ -92,7 +93,7 @@ export class OtherPaymentsService {
     });
   }
 
-  async export(access: Access, q: OtherPaymentQueryDto) {
+  async export(access: Access, q: OtherPaymentQueryDto, lang: Lang = 'tr') {
     requireAny(access, VIEWERS);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, VIEWERS, { ...q, includeArchived: true });
@@ -101,22 +102,22 @@ export class OtherPaymentsService {
       return { rows, range };
     });
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (r) => dayOf(r.businessDate) },
-      { header: 'Şube', value: (r) => r.branch.name },
-      { header: 'Tür', value: (r) => DIRECTION_LABEL[r.direction] },
-      { header: 'Karşı taraf', value: (r) => r.counterparty },
-      { header: 'Açıklama', value: (r) => r.description },
-      { header: 'Ödeme şekli', value: (r) => PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey] },
-      { header: 'Tutar (TL)', value: (r) => r.amount / 100 },
-      { header: 'Durum', value: (r) => STATUS_LABEL[r.status] },
-      { header: 'Karar veren', value: (r) => r.decidedByName },
-      { header: 'Giren', value: (r) => r.createdByName },
+      { header: t(lang, 'Tarih'), value: (r) => dayOf(r.businessDate) },
+      { header: t(lang, 'Şube'), value: (r) => r.branch.name },
+      { header: t(lang, 'Tür'), value: (r) => DIRECTION_LABEL[r.direction] },
+      { header: t(lang, 'Karşı taraf'), value: (r) => r.counterparty },
+      { header: t(lang, 'Açıklama'), value: (r) => r.description },
+      { header: t(lang, 'Ödeme şekli'), value: (r) => PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey] },
+      { header: t(lang, 'Tutar (TL)'), value: (r) => r.amount / 100 },
+      { header: t(lang, 'Durum'), value: (r) => STATUS_LABEL[r.status] },
+      { header: t(lang, 'Karar veren'), value: (r) => r.decidedByName },
+      { header: t(lang, 'Giren'), value: (r) => r.createdByName },
     ];
     const meta = { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length };
     const base = `diger-odemeler-${range.from}_${range.to}`;
     if (q.format === 'xlsx') {
       const sheet: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
-      return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Diğer ödemeler', rows: sheet, widths: [12, 20, 12, 24, 36, 18, 14, 16, 22, 22] }]), meta };
+      return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Diğer ödemeler'), rows: sheet, widths: [12, 20, 12, 24, 36, 18, 14, 16, 22, 22] }]), meta };
     }
     return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as string | Buffer, meta };
   }

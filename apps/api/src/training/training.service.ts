@@ -33,6 +33,9 @@ import {
 } from './training';
 import { certificatePdf, TrainingFileStorage } from './training-files';
 import { CourseBaseDto, CreateCourseDto, LessonDto, QuestionsDto, QuizAnswerDto, TrainingAudienceDto, TrainingReportQueryDto, UpdateCourseDto } from './training.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const MANAGE = 'PERSONNEL_MANAGE';
 const VIEW = 'PERSONNEL_VIEW';
@@ -79,6 +82,20 @@ export interface Course {
 }
 
 const uniq = (ids: string[] | undefined) => [...new Set(ids ?? [])];
+/** Dışa aktarımdaki durum metni istek dilinde (Türkçesi STATE_LABEL ve "Süresi geçti" ile aynı). */
+function stateText(l: Lang, overdue: boolean, state: PersonTrainingState): string {
+  if (overdue) return t(l, 'Süresi geçti');
+  switch (state) {
+    case 'NOT_STARTED': return t(l, 'Başlamadı');
+    case 'IN_PROGRESS': return t(l, 'Devam ediyor');
+    case 'QUIZ': return t(l, 'Sınav bekliyor');
+    case 'FAILED': return t(l, 'Sınavı geçemedi');
+    case 'COMPLETED': return t(l, 'Tamamladı');
+    case 'EXPIRED': return t(l, 'Sertifika süresi doldu');
+    default: return STATE_LABEL[state];
+  }
+}
+
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 function audienceFromDto(dto: TrainingAudienceDto | undefined): Audience {
@@ -421,7 +438,7 @@ export class TrainingService {
       const title = cleanText(dto.title, 160);
       if (title.length < 3) throw new BadRequestException('Kurs adı en az 3 karakter olmalı.');
       const count = await tx.trainingCourse.count({ where: { status: { not: 'ARCHIVED' } } });
-      if (count >= MAX_COURSES) throw new ConflictException(`En fazla ${MAX_COURSES} etkin kurs olabilir.`);
+      if (count >= MAX_COURSES) throw new ConflictException(tmsg('En fazla {sayi} etkin kurs olabilir.', { sayi: MAX_COURSES }));
       const row = await tx.trainingCourse.create({
         data: { ...(this.settings(dto) as Prisma.TrainingCourseUncheckedCreateInput), accountId: access.accountId, title, createdById: access.membershipId, createdByName: this.actorName(access, ctx) },
       });
@@ -460,11 +477,11 @@ export class TrainingService {
 
   private async notifyAssigned(tx: Tx, access: Access, c: Course, people: PersonRow[]) {
     if (people.length === 0) return;
-    const due = c.row.dueDays ? ` ${c.row.dueDays} gün içinde tamamlayın.` : '';
-    await this.notifications.notify(tx, access.accountId, {
+    const dueDays = c.row.dueDays;
+    await notifyLocalized(this.notifications, tx, access.accountId, {
       kind: 'TRAINING_ASSIGNED',
-      title: `Yeni eğitim: ${c.row.title}`,
-      body: `Eğitimlerim ekranından başlayabilirsiniz.${due}`,
+      title: (l) => t(l, 'Yeni eğitim: {kurs}', { kurs: c.row.title }),
+      body: (l) => t(l, 'Eğitimlerim ekranından başlayabilirsiniz.') + (dueDays ? ` ${t(l, '{gun} gün içinde tamamlayın.', { gun: dueDays })}` : ''),
       link: `/m/egitim/${c.row.id}`,
       recipients: people.map((p) => p.membershipId),
       exclude: access.membershipId,
@@ -478,7 +495,7 @@ export class TrainingService {
       if (c.lessons.length === 0 && c.questions.length === 0) throw new BadRequestException('Yayından önce en az bir ders ya da sınav sorusu ekleyin.');
       if (audienceIsEmpty(c.audience)) throw new BadRequestException('Yayından önce hedef kitleyi seçin.');
       const emptyFile = c.lessons.find((l) => l.kind === 'FILE' && !l.fileKey);
-      if (emptyFile) throw new BadRequestException(`"${emptyFile.title}" dersine dosya yüklenmedi.`);
+      if (emptyFile) throw new BadRequestException(tmsg('"{ders}" dersine dosya yüklenmedi.', { ders: emptyFile.title }));
       const restored = c.row.status === 'ARCHIVED';
       await tx.trainingCourse.update({ where: { id }, data: { status: 'PUBLISHED', publishedAt: c.row.publishedAt ?? ctx.now } });
       const people = this.audiencePeople(c, ctx);
@@ -531,7 +548,7 @@ export class TrainingService {
     return this.db.run(access, async (tx) => {
       const { c } = await this.managed(tx, access, id);
       if (c.row.status === 'ARCHIVED') throw new ConflictException('Kaldırılmış kursa ders eklenemez.');
-      if (c.lessons.length >= MAX_LESSONS) throw new ConflictException(`Bir kursta en fazla ${MAX_LESSONS} ders olabilir.`);
+      if (c.lessons.length >= MAX_LESSONS) throw new ConflictException(tmsg('Bir kursta en fazla {sayi} ders olabilir.', { sayi: MAX_LESSONS }));
       const position = c.lessons.reduce((m, l) => Math.max(m, l.position), -1) + 1;
       const row = await tx.trainingLesson.create({ data: { accountId: access.accountId, courseId: id, position, ...this.lessonData(dto) } });
       return this.lessonView(row);
@@ -625,10 +642,10 @@ export class TrainingService {
       if (c.row.status === 'ARCHIVED') throw new ConflictException('Kaldırılmış kurs değiştirilemez.');
       const rows = dto.questions.map((q, i) => {
         const options = q.options.map((o) => cleanText(o, 200)).filter(Boolean);
-        if (options.length < 2) throw new BadRequestException(`${i + 1}. soruda en az iki şık olmalı.`);
-        if (q.correctIndex >= options.length) throw new BadRequestException(`${i + 1}. sorunun doğru şıkkı geçersiz.`);
+        if (options.length < 2) throw new BadRequestException(tmsg('{no}. soruda en az iki şık olmalı.', { no: i + 1 }));
+        if (q.correctIndex >= options.length) throw new BadRequestException(tmsg('{no}. sorunun doğru şıkkı geçersiz.', { no: i + 1 }));
         const text = cleanText(q.text, 500);
-        if (text.length < 3) throw new BadRequestException(`${i + 1}. sorunun metni çok kısa.`);
+        if (text.length < 3) throw new BadRequestException(tmsg('{no}. sorunun metni çok kısa.', { no: i + 1 }));
         return { accountId: access.accountId, courseId: id, position: i, text, options, correctIndex: q.correctIndex, explanation: cleanText(q.explanation, 500) || null };
       });
       if (c.row.status === 'PUBLISHED' && rows.length === 0 && c.lessons.length === 0) throw new ConflictException('Yayındaki kurs boş kalamaz.');
@@ -702,7 +719,7 @@ export class TrainingService {
     });
   }
 
-  private async renderCert(x: CertRow, ctx: Ctx) {
+  private async renderCert(x: CertRow, ctx: Ctx, lang: Lang = 'tr') {
     const data = await certificatePdf({
       number: x.number,
       personName: x.personName,
@@ -714,11 +731,12 @@ export class TrainingService {
       verification: verificationCode(x),
       revoked: !!x.revokedAt,
       timeZone: ctx.tz,
+      lang,
     });
     return { data, mime: 'application/pdf', name: `sertifika-${fileSlug(x.personName)}-${x.number}.pdf` };
   }
 
-  async certificateFile(access: Access, certId: string) {
+  async certificateFile(access: Access, certId: string, lang: Lang = 'tr') {
     const { x, ctx } = await this.db.run(access, async (tx) => {
       const ctx = await this.context(tx);
       const x = await tx.trainingCertificate.findUnique({ where: { id: certId } });
@@ -727,7 +745,7 @@ export class TrainingService {
       if (!x || !(mine || (person && this.sees(access, person)))) throw new NotFoundException('Sertifika bulunamadı.');
       return { x, ctx };
     });
-    return this.renderCert(x, ctx);
+    return this.renderCert(x, ctx, lang);
   }
 
   // ---------------------------------------------------------------------------
@@ -784,70 +802,71 @@ export class TrainingService {
     });
   }
 
-  reportCsv(r: Awaited<ReturnType<TrainingService['report']>>): { body: string; filename: string } {
+  reportCsv(r: Awaited<ReturnType<TrainingService['report']>>, lang: Lang = 'tr'): { body: string; filename: string } {
     type P = (typeof r.people)[number];
     const day = (d: Date | string | null | undefined) => (d ? dayIn(new Date(d), r.timeZone) : '');
     const body = toCsv<P>(
       [
-        { header: 'Kişi', value: (p) => p.name },
-        { header: 'Rol', value: (p) => p.roleName },
-        { header: 'Şube', value: (p) => p.branchNames.join(', ') || 'Tümü' },
-        { header: 'Kurs', value: (p) => p.courseTitle },
-        { header: 'Durum', value: (p) => p.stateLabel },
-        { header: 'İlerleme (%)', value: (p) => p.percent },
-        { header: 'En iyi puan', value: (p) => p.bestScore ?? '' },
-        { header: 'Son gün', value: (p) => p.dueDay ?? '' },
-        { header: 'Tamamlama', value: (p) => day(p.completedAt) },
-        { header: 'Sertifika no', value: (p) => p.certificate?.number ?? '' },
-        { header: 'Sertifika bitişi', value: (p) => day(p.certificate?.expiresAt) },
+        { header: t(lang, 'Kişi'), value: (p) => p.name },
+        { header: t(lang, 'Rol'), value: (p) => p.roleName },
+        { header: t(lang, 'Şube'), value: (p) => p.branchNames.join(', ') || t(lang, 'Tümü') },
+        { header: t(lang, 'Kurs'), value: (p) => p.courseTitle },
+        { header: t(lang, 'Durum'), value: (p) => (lang === 'tr' ? p.stateLabel : stateText(lang, p.overdue, p.state as PersonTrainingState)) },
+        { header: t(lang, 'İlerleme (%)'), value: (p) => p.percent },
+        { header: t(lang, 'En iyi puan'), value: (p) => p.bestScore ?? '' },
+        { header: t(lang, 'Son gün'), value: (p) => p.dueDay ?? '' },
+        { header: t(lang, 'Tamamlama'), value: (p) => day(p.completedAt) },
+        { header: t(lang, 'Sertifika no'), value: (p) => p.certificate?.number ?? '' },
+        { header: t(lang, 'Sertifika bitişi'), value: (p) => day(p.certificate?.expiresAt) },
       ],
       r.people,
     );
     return { body, filename: `egitim-tamamlama-${day(r.generatedAt)}.csv` };
   }
 
-  async reportPdf(r: Awaited<ReturnType<TrainingService['report']>>): Promise<{ data: Buffer; filename: string }> {
+  async reportPdf(r: Awaited<ReturnType<TrainingService['report']>>, lang: Lang = 'tr'): Promise<{ data: Buffer; filename: string }> {
     const pdf = new PdfReport({
-      title: 'Eğitim tamamlama raporu',
-      subtitle: r.scope,
-      meta: [['Kurs', String(r.courses.length)], ['Atama', String(r.totals.assigned)]],
+      title: t(lang, 'Eğitim tamamlama raporu'),
+      subtitle: r.scope === 'Tüm şubeler' ? t(lang, 'Tüm şubeler') : r.scope,
+      meta: [[t(lang, 'Kurs'), String(r.courses.length)], [t(lang, 'Atama'), String(r.totals.assigned)]],
       landscape: true,
-      footerNote: 'Yalnız yayındaki kurslar; kişi çalıştığı her şubede sayılır.',
+      footerNote: t(lang, 'Yalnız yayındaki kurslar; kişi çalıştığı her şubede sayılır.'),
       generatedAt: r.generatedAt,
       timeZone: r.timeZone,
+      lang,
     });
     pdf.stats([
-      { label: 'Tamamlama oranı', value: `%${r.totals.rate}` },
-      { label: 'Tamamladı', value: String(r.totals.completed) },
-      { label: 'Süresi geçti', value: String(r.totals.overdue) },
-      { label: 'Sertifikası doldu', value: String(r.totals.expired) },
+      { label: t(lang, 'Tamamlama oranı'), value: `%${r.totals.rate}` },
+      { label: t(lang, 'Tamamladı'), value: String(r.totals.completed) },
+      { label: t(lang, 'Süresi geçti'), value: String(r.totals.overdue) },
+      { label: t(lang, 'Sertifikası doldu'), value: String(r.totals.expired) },
     ]);
     type S = (typeof r.courses)[number];
     const cols = (first: string) => [
       { header: first, width: 3, value: (x: S) => x.title },
-      { header: 'Atanan', width: 1, align: 'right' as const, value: (x: S) => String(x.assigned) },
-      { header: 'Tamamladı', width: 1, align: 'right' as const, value: (x: S) => String(x.completed) },
-      { header: 'Sürüyor', width: 1, align: 'right' as const, value: (x: S) => String(x.inProgress) },
-      { header: 'Başlamadı', width: 1, align: 'right' as const, value: (x: S) => String(x.notStarted) },
-      { header: 'Gecikti', width: 1, align: 'right' as const, value: (x: S) => String(x.overdue) },
-      { header: 'Oran', width: 1, align: 'right' as const, value: (x: S) => `%${x.rate}` },
+      { header: t(lang, 'Atanan'), width: 1, align: 'right' as const, value: (x: S) => String(x.assigned) },
+      { header: t(lang, 'Tamamladı'), width: 1, align: 'right' as const, value: (x: S) => String(x.completed) },
+      { header: t(lang, 'Sürüyor'), width: 1, align: 'right' as const, value: (x: S) => String(x.inProgress) },
+      { header: t(lang, 'Başlamadı'), width: 1, align: 'right' as const, value: (x: S) => String(x.notStarted) },
+      { header: t(lang, 'Gecikti'), width: 1, align: 'right' as const, value: (x: S) => String(x.overdue) },
+      { header: t(lang, 'Oran'), width: 1, align: 'right' as const, value: (x: S) => `%${x.rate}` },
     ];
-    pdf.heading('Kurslar');
-    pdf.table(cols('Kurs'), r.courses, { empty: 'Yayında kurs yok.', tone: (x) => (x.overdue > 0 ? 'warn' : null) });
-    pdf.heading('Şubeler');
-    pdf.table(cols('Şube'), r.branches.map((b) => ({ ...b, title: b.name, category: null })), { empty: 'Atama yok.' });
+    pdf.heading(t(lang, 'Kurslar'));
+    pdf.table(cols(t(lang, 'Kurs')), r.courses, { empty: t(lang, 'Yayında kurs yok.'), tone: (x) => (x.overdue > 0 ? 'warn' : null) });
+    pdf.heading(t(lang, 'Şubeler'));
+    pdf.table(cols(t(lang, 'Şube')), r.branches.map((b) => ({ ...b, title: b.name, category: null })), { empty: t(lang, 'Atama yok.') });
     const late = r.people.filter((p) => p.overdue);
     if (late.length) {
-      pdf.heading(`Süresi geçenler (${late.length})`);
+      pdf.heading(t(lang, 'Süresi geçenler ({sayi})', { sayi: late.length }));
       type P = (typeof late)[number];
       pdf.table<P>(
         [
-          { header: 'Kişi', width: 2, value: (p) => p.name },
-          { header: 'Şube', width: 2, value: (p) => p.branchNames.join(', ') || 'Tümü' },
-          { header: 'Kurs', width: 3, value: (p) => p.courseTitle },
-          { header: 'Durum', width: 1.5, value: (p) => STATE_LABEL[p.state as PersonTrainingState] },
-          { header: 'İlerleme', width: 1, align: 'right', value: (p) => `%${p.percent}` },
-          { header: 'Son gün', width: 1.3, value: (p) => (p.dueDay ? pdfDate(p.dueDay, false) : '') },
+          { header: t(lang, 'Kişi'), width: 2, value: (p) => p.name },
+          { header: t(lang, 'Şube'), width: 2, value: (p) => p.branchNames.join(', ') || t(lang, 'Tümü') },
+          { header: t(lang, 'Kurs'), width: 3, value: (p) => p.courseTitle },
+          { header: t(lang, 'Durum'), width: 1.5, value: (p) => (lang === 'tr' ? STATE_LABEL[p.state as PersonTrainingState] : stateText(lang, false, p.state as PersonTrainingState)) },
+          { header: t(lang, 'İlerleme'), width: 1, align: 'right', value: (p) => `%${p.percent}` },
+          { header: t(lang, 'Son gün'), width: 1.3, value: (p) => (p.dueDay ? pdfDate(p.dueDay, false) : '') },
         ],
         late,
         { tone: () => 'crit' },

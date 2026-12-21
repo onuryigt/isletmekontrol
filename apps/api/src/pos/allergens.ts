@@ -1,4 +1,5 @@
-/**
+
+import { tmsg } from '../i18n/msg';/**
  * AB 14 alerjen listesi (1169/2011 sayılı tüzük, Ek II) — M31.
  * Ürün kartında kodlar saklanır; ekranda Türkçe ad gösterilir.
  *
@@ -41,9 +42,9 @@ export class AllergenError extends Error {}
  */
 export function normalizeAllergens(input: unknown): AllergenCode[] {
   if (input === null || input === undefined) return [];
-  if (!Array.isArray(input)) throw new AllergenError('Alerjenler kod listesi olmalı.');
+  if (!Array.isArray(input)) throw new AllergenError(tmsg('Alerjenler kod listesi olmalı.'));
   const unknown = input.filter((v) => !isAllergenCode(v));
-  if (unknown.length) throw new AllergenError(`Bilinmeyen alerjen kodu: ${unknown.map(String).join(', ')}`);
+  if (unknown.length) throw new AllergenError(tmsg('Bilinmeyen alerjen kodu: {codes}', { codes: unknown.map(String).join(', ') }));
   const set = new Set(input as AllergenCode[]);
   return ALLERGEN_CODES.filter((c) => set.has(c));
 }

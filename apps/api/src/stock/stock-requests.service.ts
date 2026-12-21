@@ -30,6 +30,9 @@ import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
 import type { ReasonDto } from './stock2.dto';
+import { tmsg } from '../i18n/msg';
+import { NoticeText, requestApprovedNotice, requestRejectedNotice, requestShippedNotice } from './stock-notices';
+import { t, type Lang } from '../i18n/dictionary';
 
 const REQUESTERS = ['STOCK_REQUEST', 'STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
 const SUPPLIERS = ['STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
@@ -67,16 +70,16 @@ export class StockRequestsService {
    * Talep eden tarafa bildirim: talebi açan kişi ve talep eden şubede talep
    * izni olanlar (işlemi yapan hariç).
    */
-  private async notifyRequester(tx: Tx, access: Access, r: RequestRow, kind: string, title: string, body: string) {
+  private async notifyRequester(tx: Tx, access: Access, r: RequestRow, kind: string, text: (lang: Lang) => NoticeText) {
     if (!this.notifications) return;
     const branch = await tx.branch.findUnique({ where: { id: r.branchId }, select: { id: true, businessId: true } });
     if (!branch) return;
     const opener = r.requestedById ? await tx.membership.findFirst({ where: { userId: r.requestedById, status: 'ACTIVE' }, select: { id: true } }) : null;
     const covering = await membersCoveringBranch(tx, access.accountId, 'STOCK_REQUEST', branch);
-    await this.notifications.notify(tx, access.accountId, {
+    await this.notifications.notifyLocalized(tx, access.accountId, {
       kind,
-      title,
-      body,
+      title: (lang) => text(lang).title,
+      body: (lang) => text(lang).body,
       link: `/panel/stok/urun-talepleri?talep=${r.id}`,
       branchId: r.branchId,
       recipients: [opener?.id, ...covering],
@@ -163,9 +166,9 @@ export class StockRequestsService {
     const cardOf = new Map(cards.map((c) => [c.id, c]));
     return dto.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
-      if (!p || p.businessId !== supplyBusinessId) throw new BadRequestException(`${i + 1}. satır: ürün tedarik deposunun kartlarında yok.`);
-      if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde; talep edilemez.`);
-      if (!p.requestable) throw new BadRequestException(`${p.name} talep edilebilir olarak işaretli değil.`);
+      if (!p || p.businessId !== supplyBusinessId) throw new BadRequestException(tmsg('{sira}. satır: ürün tedarik deposunun kartlarında yok.', { sira: i + 1 }));
+      if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; talep edilemez.', { ad: p.name }));
+      if (!p.requestable) throw new BadRequestException(tmsg('{ad} talep edilebilir olarak işaretli değil.', { ad: p.name }));
       unitsFor(units, l.unitId, p.unitId, p.name);
       return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), note: l.note?.trim() || null, sortOrder: i };
     });
@@ -269,7 +272,7 @@ export class StockRequestsService {
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'APPROVED', decidedAt: new Date(), decidedByName: name, decisionNote: dto.note?.trim() || null } });
       const reduced = approved.filter((a, i) => !a.qty.eq(lines[i].quantity)).length;
       await audit(tx, access, { action: 'stock.request_approved', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length, changedLines: reduced } });
-      await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_APPROVED', `Ürün talebiniz onaylandı: ${r.documentNo}`, reduced ? `${name} onayladı; ${reduced} satırda miktar düşürüldü.` : `${name} onayladı. Sevk edilince ayrıca bildirilir.`);
+      await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_APPROVED', (lang) => requestApprovedNotice(lang, { documentNo: r.documentNo, actor: name, reduced }));
       return this.detailIn(tx, access, id);
     });
   }
@@ -284,7 +287,7 @@ export class StockRequestsService {
       const reason = dto.reason.trim();
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'REJECTED', decidedAt: new Date(), decidedByName: name, decisionNote: reason } });
       await audit(tx, access, { action: 'stock.request_rejected', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, reason } });
-      await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_REJECTED', `Ürün talebiniz reddedildi: ${r.documentNo}`, `${name}: ${reason}`);
+      await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_REJECTED', (lang) => requestRejectedNotice(lang, { documentNo: r.documentNo, actor: name, reason }));
       return this.detailIn(tx, access, id);
     });
   }
@@ -362,7 +365,7 @@ export class StockRequestsService {
       const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { documentNo: 'asc' }] });
       if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
       const bad = rows.find((r) => r.status !== 'APPROVED' && r.status !== 'PARTIAL');
-      if (bad) throw new ConflictException(`${bad.documentNo} onaylı değil; yalnız onaylı talepler sevk edilir.`);
+      if (bad) throw new ConflictException(tmsg('{documentNo} onaylı değil; yalnız onaylı talepler sevk edilir.', { documentNo: bad.documentNo }));
       for (const sb of new Set(rows.map((r) => r.supplyBranchId))) await coveredBranch(tx, access, sb, SUPPLIERS, { active: true });
       const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
       const override = new Map((dto.lines ?? []).map((l) => [l.lineId, dec(l.quantity)]));
@@ -371,11 +374,11 @@ export class StockRequestsService {
       for (const l of lines) {
         const remaining = lineRemaining(l);
         const qty = override.get(l.id) ?? remaining;
-        if (qty.gt(remaining)) throw new BadRequestException(`Sevk miktarı kalandan (${Number(remaining)}) çok olamaz.`);
+        if (qty.gt(remaining)) throw new BadRequestException(tmsg('Sevk miktarı kalandan ({miktar}) çok olamaz.', { miktar: Number(remaining) }));
         sendOf.set(l.id, qty);
       }
       const active = rows.filter((r) => lines.some((l) => l.requestId === r.id && sendOf.get(l.id)!.gt(0)));
-      if (!active.length) throw new BadRequestException(`${rows.map((r) => r.documentNo).join(', ')}: sevk edilecek miktar yok.`);
+      if (!active.length) throw new BadRequestException(tmsg('{liste}: sevk edilecek miktar yok.', { liste: rows.map((r) => r.documentNo).join(', ') }));
       const groups = new Map<string, RequestRow[]>();
       for (const r of active) groups.set(`${r.supplyWarehouseId}:${r.warehouseId}`, [...(groups.get(`${r.supplyWarehouseId}:${r.warehouseId}`) ?? []), r]);
       const name = await actorName(tx, access);
@@ -418,8 +421,7 @@ export class StockRequestsService {
             access,
             r,
             'STOCK_REQUEST_SHIPPED',
-            partial ? `Ürün talebiniz kısmen sevk edildi: ${r.documentNo}` : `Ürün talebiniz sevk edildi: ${r.documentNo}`,
-            `${t.documentNo} transferiyle yola çıktı${partial ? '; kalan sonra gönderilecek' : ''}. Gelince satır satır teslim alın.`,
+            (lang) => requestShippedNotice(lang, { documentNo: r.documentNo, transferNo: t.documentNo, partial }),
           );
           shipped.push({ id: r.id, documentNo: r.documentNo, partial });
         }
@@ -589,7 +591,7 @@ export class StockRequestsService {
     return this.db.run(access, (tx) => this.detailIn(tx, access, id));
   }
 
-  async export(access: Access, q: RequestQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: RequestQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, READERS);
     const { rows, range } = await this.db.run(access, async (tx) => {
       const { where, range } = await this.scope(tx, access, q);
@@ -610,22 +612,22 @@ export class StockRequestsService {
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (r) => iso(r.v.createdAt) },
-      { header: 'Talep no', value: (r) => r.v.documentNo },
-      { header: 'Durum', value: (r) => r.v.statusLabel },
-      { header: 'Talep eden', value: (r) => `${r.v.branchName} / ${r.v.warehouseName}` },
-      { header: 'Tedarik eden', value: (r) => `${r.v.supplyBranchName} / ${r.v.supplyWarehouseName}` },
-      { header: 'İstenen tarih', value: (r) => r.v.neededDate ?? '' },
-      { header: 'Stok kodu', value: (r) => r.product?.code ?? '' },
-      { header: 'Ürün', value: (r) => r.product?.name ?? '' },
-      { header: 'İstenen', value: (r) => Number(r.l.quantity) },
-      { header: 'Onaylanan', value: (r) => (r.l.approvedQuantity === null ? '' : Number(r.l.approvedQuantity)) },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Talep eden kişi', value: (r) => r.v.requestedByName },
-      { header: 'Karar veren', value: (r) => r.v.decidedByName ?? '' },
-      { header: 'Transfer', value: (r) => r.v.transfer?.documentNo ?? '' },
+      { header: t(lang, 'Tarih'), value: (r) => iso(r.v.createdAt) },
+      { header: t(lang, 'Talep no'), value: (r) => r.v.documentNo },
+      { header: t(lang, 'Durum'), value: (r) => t(lang, r.v.statusLabel) },
+      { header: t(lang, 'Talep eden'), value: (r) => `${r.v.branchName} / ${r.v.warehouseName}` },
+      { header: t(lang, 'Tedarik eden'), value: (r) => `${r.v.supplyBranchName} / ${r.v.supplyWarehouseName}` },
+      { header: t(lang, 'İstenen tarih'), value: (r) => r.v.neededDate ?? '' },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.product?.code ?? '' },
+      { header: t(lang, 'Ürün'), value: (r) => r.product?.name ?? '' },
+      { header: t(lang, 'İstenen'), value: (r) => Number(r.l.quantity) },
+      { header: t(lang, 'Onaylanan'), value: (r) => (r.l.approvedQuantity === null ? '' : Number(r.l.approvedQuantity)) },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Talep eden kişi'), value: (r) => r.v.requestedByName },
+      { header: t(lang, 'Karar veren'), value: (r) => r.v.decidedByName ?? '' },
+      { header: t(lang, 'Transfer'), value: (r) => r.v.transfer?.documentNo ?? '' },
     ];
-    return exportFile(`urun-talepleri-${range.fromDay}_${range.toDay}`, 'Ürün talepleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay });
+    return exportFile(`urun-talepleri-${range.fromDay}_${range.toDay}`, 'Ürün talepleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
   }
 
   /**
@@ -713,24 +715,24 @@ export class StockRequestsService {
     });
   }
 
-  async exportDemands(access: Access, q: PendingDemandQueryDto): Promise<ExportFile> {
+  async exportDemands(access: Access, q: PendingDemandQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW', 'STOCK_TRANSFER']);
     const items = await this.db.run(access, (tx) => this.demandRows(tx, access, q));
     type Row = (typeof items)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tedarik deposu', value: (r) => r.supplyWarehouseName },
-      { header: 'Stok kodu', value: (r) => r.productCode },
-      { header: 'Ürün', value: (r) => r.productName },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Toplam istenen', value: (r) => r.quantity },
-      { header: 'Onaylı', value: (r) => r.approved },
-      { header: 'Onay bekleyen', value: (r) => r.pending },
-      { header: 'Depodaki mevcut', value: (r) => r.available },
-      { header: 'Eksik', value: (r) => r.shortage },
-      { header: 'Talep sayısı', value: (r) => r.requestCount },
-      { header: 'Şubeler', value: (r) => r.branches.join(', ') },
-      { header: 'En erken istenen tarih', value: (r) => r.neededDate ?? '' },
+      { header: t(lang, 'Tedarik deposu'), value: (r) => r.supplyWarehouseName },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
+      { header: t(lang, 'Ürün'), value: (r) => r.productName },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Toplam istenen'), value: (r) => r.quantity },
+      { header: t(lang, 'Onaylı'), value: (r) => r.approved },
+      { header: t(lang, 'Onay bekleyen'), value: (r) => r.pending },
+      { header: t(lang, 'Depodaki mevcut'), value: (r) => r.available },
+      { header: t(lang, 'Eksik'), value: (r) => r.shortage },
+      { header: t(lang, 'Talep sayısı'), value: (r) => r.requestCount },
+      { header: t(lang, 'Şubeler'), value: (r) => r.branches.join(', ') },
+      { header: t(lang, 'En erken istenen tarih'), value: (r) => r.neededDate ?? '' },
     ];
-    return exportFile('bekleyen-urun-talepleri', 'Bekleyen ürün talepleri', q.format, columns, items, {});
+    return exportFile('bekleyen-urun-talepleri', 'Bekleyen ürün talepleri', q.format, columns, items, {}, lang);
   }
 }

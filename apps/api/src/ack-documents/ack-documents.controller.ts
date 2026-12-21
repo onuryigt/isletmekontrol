@@ -18,6 +18,7 @@ import {
 } from './ack-documents.dto';
 import { AckDocumentsService, UploadedDocumentFile } from './ack-documents.service';
 import { AckFileUploadInterceptor } from './ack-file-upload.interceptor';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -208,7 +209,7 @@ export class AckDocumentsController {
   @Get(':id/records/export')
   @RequirePermission('DOC_ACK_VIEW')
   async recordsCsv(@CurrentAccess() access: Access, @Id() id: string, @Query() q: AckRecordsQueryDto, @Res({ passthrough: true }) res: Response) {
-    const out = await this.service.recordsCsv(access, id, q);
+    const out = await this.service.recordsCsv(access, id, q, await requestLanguage());
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
     res.setHeader('Cache-Control', 'no-store');

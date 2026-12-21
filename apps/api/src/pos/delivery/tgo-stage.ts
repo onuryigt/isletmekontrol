@@ -4,6 +4,7 @@ import { BadGatewayException, BadRequestException, ServiceUnavailableException }
 import { IsIn, IsInt, IsString, Matches, Max, Min, ValidateIf } from 'class-validator';
 import type { Scope } from './drivers';
 import { parseTgoPackage } from './tgo-package';
+import { tmsg } from '../../i18n/msg';
 
 export class TgoRead {
   @IsIn(['TRENDYOL','GETIR']) platform!: 'TRENDYOL'|'GETIR';
@@ -64,7 +65,7 @@ const stageErrors = {
   TGO_MISMATCH: 'Kanalı, mağazayı ve test paketinin içeriğini kontrol edin.',
 } as const;
 const stageFailure = (code: keyof typeof stageErrors) =>
-  new BadGatewayException({ code, message: 'Test paketi doğrulanamadı. ' + stageErrors[code] });
+  new BadGatewayException({ code, message: tmsg('Test paketi doğrulanamadı. {neden}', { neden: stageErrors[code] }) });
 
 // Distinguish a connection interrupted while reading from malformed JSON.
 // Do not forward an exception supplied by the upstream transport.

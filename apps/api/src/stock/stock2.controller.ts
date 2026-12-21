@@ -40,6 +40,7 @@ import {
   UpdateRecipeDto,
   UsageQueryDto,
 } from './stock2.dto';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -89,7 +90,7 @@ export class Stock2Controller {
 
   @Get('recipes/export')
   async recipeExport(@CurrentAccess() access: Access, @Query() q: RecipeQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-recipes', await this.recipes.export(access, q));
+    await this.send(access, res, 'stock-recipes', await this.recipes.export(access, q, await requestLanguage()));
   }
 
   @Get('recipes/sale-products')
@@ -144,7 +145,7 @@ export class Stock2Controller {
 
   @Get('costs/export')
   async costExport(@CurrentAccess() access: Access, @Query() q: CostQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-costs', await this.costs.export(access, q));
+    await this.send(access, res, 'stock-costs', await this.costs.export(access, q, await requestLanguage()));
   }
 
   @Post('costs/recalculate')
@@ -208,7 +209,7 @@ export class Stock2Controller {
 
   @Get('counts/export')
   async countExport(@CurrentAccess() access: Access, @Query() q: CountQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-counts', await this.counts.export(access, q));
+    await this.send(access, res, 'stock-counts', await this.counts.export(access, q, await requestLanguage()));
   }
 
   @Get('counts/check')
@@ -218,7 +219,7 @@ export class Stock2Controller {
 
   @Get('counts/check/export')
   async countCheckExport(@CurrentAccess() access: Access, @Query() q: CountCheckQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-count-check', await this.counts.exportCheck(access, q));
+    await this.send(access, res, 'stock-count-check', await this.counts.exportCheck(access, q, await requestLanguage()));
   }
 
   @Post('counts')
@@ -233,7 +234,7 @@ export class Stock2Controller {
 
   @Get('counts/:id/export')
   async countOneExport(@CurrentAccess() access: Access, @Id() id: string, @Query() q: FormatQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-count', await this.counts.exportOne(access, id, q.format));
+    await this.send(access, res, 'stock-count', await this.counts.exportOne(access, id, q.format, await requestLanguage()));
   }
 
   @Get('counts/:id/scan')
@@ -298,7 +299,7 @@ export class Stock2Controller {
 
   @Get('transfers/export')
   async transferExport(@CurrentAccess() access: Access, @Query() q: TransferQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-transfers', await this.transfers.export(access, q));
+    await this.send(access, res, 'stock-transfers', await this.transfers.export(access, q, await requestLanguage()));
   }
 
   @Get('transfers/targets')
@@ -348,7 +349,7 @@ export class Stock2Controller {
 
   @Get('consumption/export')
   async consumptionExport(@CurrentAccess() access: Access, @Query() q: ConsumptionQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'stock-consumption', await this.reports.exportConsumption(access, q));
+    await this.send(access, res, 'stock-consumption', await this.reports.exportConsumption(access, q, await requestLanguage()));
   }
 
   @Get('usage')

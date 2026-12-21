@@ -25,7 +25,10 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { buildXlsx } from '../timesheet/xlsx';
 import { BUDGET_HEADERS, BudgetImportBranch, MONTH_LABELS, monthState, MonthState, pct, planBudgetImport, shouldAlert } from './budgets';
 import { ImportBudgetsDto, SaveBudgetsDto } from './budgets.dto';
-import { formatTl, localDayHour } from './targets';
+import { localDayHour } from './targets';
+import { tmsg } from '../i18n/msg';
+import { budgetAlertText } from './budget-alert-text';
+import { recipientsByLanguage } from './notify-language';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
@@ -155,7 +158,7 @@ export class SalesBudgetsService {
       for (const r of dto.rows) {
         const b = byId.get(r.branchId);
         if (!b) throw new BadRequestException('Şube bulunamadı.');
-        if (!access.coversBranch(MANAGE, { id: b.id, businessId: b.businessId })) throw new ForbiddenException(`${b.name} şubesinin bütçesini değiştiremezsiniz.`);
+        if (!access.coversBranch(MANAGE, { id: b.id, businessId: b.businessId })) throw new ForbiddenException(tmsg('{sube} şubesinin bütçesini değiştiremezsiniz.', { sube: b.name }));
         if (seen.has(b.id)) throw new BadRequestException('Aynı şube iki kez gönderildi.');
         seen.add(b.id);
       }
@@ -228,7 +231,7 @@ export class SalesBudgetsService {
       }));
       const plan = planBudgetImport(dto.rows, list);
       if (plan.missingColumns.length) {
-        throw new BadRequestException({ statusCode: 400, code: 'BUDGET_IMPORT_COLUMNS', message: `Dosyada şu sütunlar yok: ${plan.missingColumns.join(', ')}.` });
+        throw new BadRequestException({ statusCode: 400, code: 'BUDGET_IMPORT_COLUMNS', message: tmsg('Dosyada şu sütunlar yok: {sutunlar}.', { sutunlar: plan.missingColumns.join(', ') }) });
       }
       const summary = {
         created: plan.rows.filter((r) => r.status === 'NEW').length,
@@ -237,7 +240,7 @@ export class SalesBudgetsService {
         errors: plan.rows.filter((r) => r.status === 'ERROR').length,
       };
       if (dto.dryRun) return { applied: false, year: dto.year, summary, rows: plan.rows };
-      if (summary.errors) throw new BadRequestException({ statusCode: 400, code: 'BUDGET_IMPORT_ERRORS', message: `${summary.errors} satırda hata var; önce düzeltin.`, rows: plan.rows });
+      if (summary.errors) throw new BadRequestException({ statusCode: 400, code: 'BUDGET_IMPORT_ERRORS', message: tmsg('{sayi} satırda hata var; önce düzeltin.', { sayi: summary.errors }), rows: plan.rows });
       const rows = plan.rows.filter((r) => r.status === 'NEW' || r.status === 'CHANGED').map((r) => ({ branchId: r.branchId!, months: r.months! }));
       await this.write(tx, access, dto.year, rows);
       await audit(tx, access, { action: 'sales.budgets_imported', entityType: 'BRANCH', entityId: null, meta: { year: dto.year, ...summary, fileName: dto.fileName ?? null } });
@@ -304,18 +307,21 @@ export class SalesBudgetsService {
         const claimed = await tx.branchRevenueBudget.updateMany({ where: { id: row.id, alertedAt: null }, data: { alertedAt: now } });
         if (!claimed.count) continue;
         const recipients = await membersCoveringBranch(tx, accountId, VIEW, { id: b.id, businessId: b.businessId });
-        const notified = await this.notifications.notify(tx, accountId, {
-          kind: 'SALES_BUDGET_BEHIND',
-          title: `${b.name}: ${MONTH_LABELS[month - 1]} cirosu bütçenin gerisinde`,
-          body:
-            `Ay başından bu yana net ciro ${formatTl(s.actual)}; bu güne kadar beklenen ${formatTl(s.actual - (s.gap ?? 0))} (bütçenin %${(s.expectedPct ?? 0).toLocaleString('tr-TR')}'i). ` +
-            `Aylık bütçe ${formatTl(row.amount)}${s.forecast !== null ? `, bu hızla ay sonu tahmini ${formatTl(s.forecast)}` : ''}.`,
-          entityType: 'BRANCH',
-          entityId: b.id,
-          branchId: b.id,
-          link: `/panel/satislar?butceYili=${year}`,
-          recipients,
-        });
+        // Her alıcı kendi dilinde: dil başına bir bildirim.
+        let notified = 0;
+        for (const [lang, group] of await recipientsByLanguage(tx, accountId, recipients)) {
+          const text = budgetAlertText(lang, { branch: b.name, month, actual: s.actual, expected: s.actual - (s.gap ?? 0), expectedPct: s.expectedPct ?? 0, budget: row.amount, forecast: s.forecast });
+          notified += await this.notifications.notify(tx, accountId, {
+            kind: 'SALES_BUDGET_BEHIND',
+            title: text.title,
+            body: text.body,
+            entityType: 'BRANCH',
+            entityId: b.id,
+            branchId: b.id,
+            link: `/panel/satislar?butceYili=${year}`,
+            recipients: group,
+          });
+        }
         out.push({ accountId, branchId: b.id, year, month, notified });
       }
       return out;

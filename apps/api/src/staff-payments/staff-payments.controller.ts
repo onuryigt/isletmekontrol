@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { requestLanguage } from '../i18n/language';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -55,7 +56,7 @@ export class StaffPaymentsController {
   async list(@CurrentAccess() access: Access, @Query() q: StaffPaymentListQueryDto, @Res({ passthrough: true }) res: Response) {
     const r = await this.payments.list(access, q);
     if (!q.format || q.format === 'json') return r;
-    const file = this.payments.exportFile(r, q.format, q);
+    const file = this.payments.exportFile(r, q.format, q, await requestLanguage());
     await recordExport(this.auditLog, access, `staff-payments:${q.format}`, file.meta);
     return sendFile(res, file);
   }
@@ -157,7 +158,7 @@ export class PayEstimatesController {
       await recordExport(this.auditLog, access, 'pay-estimates:pdf', meta);
       return sendFile(res, { filename: estimateSummaryFilename(r), mime: PDF_MIME, body, meta });
     }
-    const file = this.estimates.exportFile(r, q.format);
+    const file = this.estimates.exportFile(r, q.format, await requestLanguage());
     await recordExport(this.auditLog, access, `pay-estimates:${q.format}`, meta);
     return sendFile(res, file);
   }

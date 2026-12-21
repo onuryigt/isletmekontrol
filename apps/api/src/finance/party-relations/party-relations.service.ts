@@ -48,6 +48,8 @@ import {
   RoundListQueryDto,
   UpdateInstallmentsDto,
 } from './party-relations.dto';
+import { t, type Lang } from '../../i18n/dictionary';
+import { accountLanguage } from '../../i18n/language';
 
 type Side = 'PAYABLE' | 'RECEIVABLE';
 const SIDE_LABEL: Record<Side, string> = { PAYABLE: 'Borcumuz (tedarikçi hesabı)', RECEIVABLE: 'Alacağımız (müşteri hesabı)' };
@@ -580,10 +582,10 @@ export class PartyRelationsService {
     });
   }
 
-  private letterView(l: Prisma.LedgerStatementLetterGetPayload<object>, round: { cutoffDate: Date; businessName: string }) {
+  private letterView(l: Prisma.LedgerStatementLetterGetPayload<object>, round: { cutoffDate: Date; businessName: string }, lang: Lang = 'tr') {
     const cutoff = dayOf(round.cutoffDate);
     const reference = letterReference(cutoff, l.id);
-    const mail = letterEmail({ businessName: round.businessName, partyName: l.partyName, cutoff, net: l.balance, reference });
+    const mail = letterEmail({ businessName: round.businessName, partyName: l.partyName, cutoff, net: l.balance, reference }, lang);
     return {
       id: l.id,
       partyId: l.partyId,
@@ -624,7 +626,8 @@ export class PartyRelationsService {
 
   private async roundDetailTx(tx: Tx, access: Access, id: string) {
     const { round, businessName } = await this.roundRow(tx, access, id, LEDGER_READERS);
-    const letters = round.letters.map((l) => this.letterView(l, { cutoffDate: round.cutoffDate, businessName }));
+    const lang = await accountLanguage(tx, access.accountId);
+    const letters = round.letters.map((l) => this.letterView(l, { cutoffDate: round.cutoffDate, businessName }, lang));
     return {
       ...this.roundHead(round, businessName),
       summary: roundSummary(round.letters.map((l) => ({ response: l.response as LetterResponse, balance: l.balance, reportedBalance: l.reportedBalance, sentAt: l.sentAt }))),
@@ -707,7 +710,7 @@ export class PartyRelationsService {
       const actor = await actorName(tx, access);
       const updated = await tx.ledgerStatementLetter.update({ where: { id }, data: sent ? { sentAt: this.now(), sentByName: actor } : { sentAt: null, sentByName: null } });
       await audit(tx, access, { action: 'ledger.statement_letter_sent', entityType: 'LEDGER_STATEMENT_LETTER', entityId: id, meta: { partyName: letter.partyName, sent } });
-      return this.letterView(updated, { cutoffDate: letter.round.cutoffDate, businessName });
+      return this.letterView(updated, { cutoffDate: letter.round.cutoffDate, businessName }, await accountLanguage(tx, access.accountId));
     });
   }
 
@@ -737,7 +740,7 @@ export class PartyRelationsService {
         entityId: id,
         meta: { partyName: letter.partyName, previous: letter.response, response: dto.response, balance: letter.balance, reportedBalance: reported },
       });
-      return this.letterView(updated, { cutoffDate: letter.round.cutoffDate, businessName });
+      return this.letterView(updated, { cutoffDate: letter.round.cutoffDate, businessName }, await accountLanguage(tx, access.accountId));
     });
   }
 
@@ -773,32 +776,32 @@ export class PartyRelationsService {
     return { filename: letterPdfFilename(input), mime: 'application/pdf', body: await letterPdf(input), meta: { letterId: id, roundId: letter.roundId, partyName: letter.partyName } };
   }
 
-  async roundExport(access: Access, id: string, format: 'csv' | 'xlsx' | undefined): Promise<LedgerFile> {
+  async roundExport(access: Access, id: string, format: 'csv' | 'xlsx' | undefined, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
     const r = await this.roundDetail(access, id);
     type Row = (typeof r.letters)[number];
     return tableFile<Row>(
       format ?? 'xlsx',
       `mutabakat-${r.cutoffDate}`,
-      'Mutabakat',
+      t(lang, 'Mutabakat'),
       [
-        { header: 'Cari', value: (l) => l.partyName, width: 32 },
-        { header: 'VKN / TCKN', value: (l) => l.partyTaxId, width: 14 },
-        { header: 'E-posta', value: (l) => l.partyEmail, width: 26 },
-        { header: 'Başvuru no', value: (l) => l.reference, width: 22 },
-        { header: 'Alacağımız (TL)', value: (l) => tl(l.receivable), width: 15 },
-        { header: 'Borcumuz (TL)', value: (l) => tl(l.payable), width: 15 },
-        { header: 'Net bakiye (TL)', value: (l) => tl(Math.abs(l.balance)), width: 15 },
-        { header: 'Yön', value: (l) => l.directionLabel, width: 10 },
-        { header: 'Gönderildi', value: (l) => (l.sentAt ? dayIn(new Date(l.sentAt), TZ) : null), width: 12 },
-        { header: 'Cevap', value: (l) => l.responseLabel, width: 16 },
-        { header: 'Bildirilen bakiye (TL)', value: (l) => (l.reportedBalance !== null ? tl(l.reportedBalance) : null), width: 18 },
-        { header: 'Fark (TL)', value: (l) => (l.difference !== null ? tl(l.difference) : null), width: 12 },
-        { header: 'Cevap notu', value: (l) => l.responseNote, width: 30 },
+        { header: t(lang, 'Cari'), value: (l) => l.partyName, width: 32 },
+        { header: t(lang, 'VKN / TCKN'), value: (l) => l.partyTaxId, width: 14 },
+        { header: t(lang, 'E-posta'), value: (l) => l.partyEmail, width: 26 },
+        { header: t(lang, 'Başvuru no'), value: (l) => l.reference, width: 22 },
+        { header: t(lang, 'Alacağımız (TL)'), value: (l) => tl(l.receivable), width: 15 },
+        { header: t(lang, 'Borcumuz (TL)'), value: (l) => tl(l.payable), width: 15 },
+        { header: t(lang, 'Net bakiye (TL)'), value: (l) => tl(Math.abs(l.balance)), width: 15 },
+        { header: t(lang, 'Yön'), value: (l) => l.directionLabel, width: 10 },
+        { header: t(lang, 'Gönderildi'), value: (l) => (l.sentAt ? dayIn(new Date(l.sentAt), TZ) : null), width: 12 },
+        { header: t(lang, 'Cevap'), value: (l) => l.responseLabel, width: 16 },
+        { header: t(lang, 'Bildirilen bakiye (TL)'), value: (l) => (l.reportedBalance !== null ? tl(l.reportedBalance) : null), width: 18 },
+        { header: t(lang, 'Fark (TL)'), value: (l) => (l.difference !== null ? tl(l.difference) : null), width: 12 },
+        { header: t(lang, 'Cevap notu'), value: (l) => l.responseNote, width: 30 },
       ],
       r.letters,
       { roundId: id, cutoff: r.cutoffDate, letters: r.letters.length },
-      ['Toplam', '', '', '', tl(r.letters.reduce((a, l) => a + l.receivable, 0)), tl(r.letters.reduce((a, l) => a + l.payable, 0)), '', '', '', `${r.summary.answered} cevap`, '', tl(r.summary.differenceTotal), ''],
+      [t(lang, 'Toplam'), '', '', '', tl(r.letters.reduce((a, l) => a + l.receivable, 0)), tl(r.letters.reduce((a, l) => a + l.payable, 0)), '', '', '', t(lang, '{n} cevap', { n: r.summary.answered }), '', tl(r.summary.differenceTotal), ''],
     );
   }
 

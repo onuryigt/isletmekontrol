@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { tmsg } from '../i18n/msg';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -359,7 +360,7 @@ export class BreaksService {
   private async loadRecordForManage(tx: Tx, access: Access, recordId: string) {
     const record = await tx.attendanceRecord.findUnique({ where: { id: recordId }, include: { branch: true } });
     if (!record) throw new NotFoundException('Kayıt bulunamadı.');
-    assertCoversBranch(access, 'ATTENDANCE_MANAGE', record.branch, 'Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.');
+    assertCoversBranch(access, 'ATTENDANCE_MANAGE', record.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
     if (record.membershipId === access.membershipId && !access.isOwner) {
       throw new ForbiddenException('Kendi molalarınızı değiştiremezsiniz.');
     }
@@ -376,7 +377,7 @@ export class BreaksService {
       if (endedAt <= startedAt) throw new BadRequestException('Mola bitişi başlangıçtan sonra olmalı.');
       if (record.clockOutAt && endedAt > record.clockOutAt) throw new BadRequestException('Mola çıkıştan sonra bitemez.');
       if (endedAt.getTime() - startedAt.getTime() > MAX_BREAK_MINUTES * 60_000) {
-        throw new BadRequestException(`Bir mola en fazla ${MAX_BREAK_MINUTES / 60} saat olabilir.`);
+        throw new BadRequestException(tmsg('Bir mola en fazla {saat} saat olabilir.', { saat: MAX_BREAK_MINUTES / 60 }));
       }
     } else if (record.clockOutAt && startedAt >= record.clockOutAt) {
       throw new BadRequestException('Mola çıkıştan sonra başlayamaz.');
@@ -422,7 +423,7 @@ export class BreaksService {
       const business = await tx.business.findUnique({ where: { id: dto.businessId } });
       if (!business || business.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
       const active = await tx.breakType.findMany({ where: { businessId: dto.businessId, archivedAt: null }, select: { name: true } });
-      if (active.length >= MAX_BREAK_TYPES) throw new BadRequestException(`Bir işletmede en fazla ${MAX_BREAK_TYPES} mola türü olabilir.`);
+      if (active.length >= MAX_BREAK_TYPES) throw new BadRequestException(tmsg('Bir işletmede en fazla {adet} mola türü olabilir.', { adet: MAX_BREAK_TYPES }));
       this.assertNameFree(active, dto.name);
       const row = await tx.breakType.create({
         data: {

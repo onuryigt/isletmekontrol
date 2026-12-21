@@ -12,6 +12,7 @@ import { currentRequestMeta } from '../db/request-context';
 import { moduleDisabled } from '../modules/errors';
 import { dayIn, parseDay } from '../workforce/dates';
 import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, MAX_UNITS, nameKey, UnitFamily } from './stock';
+import { tmsg } from '../i18n/msg';
 
 export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
 export type StockPermission = (typeof STOCK_PERMISSIONS)[number];
@@ -122,9 +123,19 @@ export async function actorName(tx: Tx, access: Access): Promise<string> {
 export const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 /** "YYYY-AA-GG" → veritabanı tarihi. Geçersizse 400. */
+/** `dbDay`'e verilen alan adlarıyla kurulan iletiler; alan adı sözlükte iletiyle birlikte çevrilsin diye. */
+const INVALID_DAY: Record<string, string> = {
+  Tarih: tmsg('Tarih geçersiz.'),
+  'İhtiyaç tarihi': tmsg('İhtiyaç tarihi geçersiz.'),
+  'Plan tarihi': tmsg('Plan tarihi geçersiz.'),
+  'Son kullanma tarihi': tmsg('Son kullanma tarihi geçersiz.'),
+  Başlangıç: tmsg('Başlangıç geçersiz.'),
+  Bitiş: tmsg('Bitiş geçersiz.'),
+};
+
 export function dbDay(value: string, label = 'Tarih'): Date {
   const d = parseDay(value);
-  if (!d) throw new BadRequestException(`${label} geçersiz.`);
+  if (!d) throw new BadRequestException(INVALID_DAY[label] ?? tmsg('{label} geçersiz.', { label }));
   return d;
 }
 
@@ -157,7 +168,7 @@ export function resolveRange(from: string | undefined, to: string | undefined, t
   const f = from ?? iso(new Date(toDate.getTime() - (defaultDays - 1) * 86_400_000));
   const fromDate = dbDay(f, 'Başlangıç tarihi');
   if (fromDate.getTime() > toDate.getTime()) throw new BadRequestException('Başlangıç tarihi bitişten sonra olamaz.');
-  if (toDate.getTime() - fromDate.getTime() > maxDays * 86_400_000) throw new BadRequestException(`Tarih aralığı en fazla ${maxDays} gün olabilir.`);
+  if (toDate.getTime() - fromDate.getTime() > maxDays * 86_400_000) throw new BadRequestException(tmsg('Tarih aralığı en fazla {maxDays} gün olabilir.', { maxDays }));
   return { from: fromDate, to: toDate, fromDay: f, toDay: t };
 }
 
@@ -275,7 +286,7 @@ export async function warehousesOf(tx: Tx, branches: readonly StockBranch[], opt
 export function unitsFor(units: Map<string, UnitRow>, unitId: string, productUnitId: string, productName: string): { from: UnitRow; to: UnitRow } {
   const from = units.get(unitId);
   const to = units.get(productUnitId)!;
-  if (!from || from.archivedAt) throw new BadRequestException(`${productName}: birim bulunamadı ya da arşivlenmiş.`);
-  if (from.family !== to.family) throw new BadRequestException(`${productName}: ${from.name} birimi ürünün stok birimine (${to.name}) çevrilemez.`);
+  if (!from || from.archivedAt) throw new BadRequestException(tmsg('{productName}: birim bulunamadı ya da arşivlenmiş.', { productName }));
+  if (from.family !== to.family) throw new BadRequestException(tmsg('{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.', { productName, ad: from.name, ad2: to.name }));
   return { from, to };
 }

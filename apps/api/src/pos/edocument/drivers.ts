@@ -2,6 +2,7 @@ import { HttpException, Injectable } from '@nestjs/common';
 import type { PosFiscalDevice } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { allocate, vatOf } from '../money';
+import { tmsg } from '../../i18n/msg';
 
 export const commands = ['PAIR', 'SEND', 'CHECK', 'CANCEL', 'VOID', 'PRINT', 'CLOSE', 'REFUND', 'X', 'Z', 'LAST'] as const;
 export type Command = typeof commands[number];
@@ -26,7 +27,7 @@ export function portion(lines: FiscalLine[], issued: FiscalLine[], amount: numbe
     const used = issued.filter(x => x.id === l.id);
     return { ...l, amount: l.amount - sum(used), tax: l.tax - used.reduce((s, x) => s + x.tax, 0) };
   });
-  if (amount < 0 || amount > sum(left) || left.some(l => l.amount < 0)) fail(409, 'FISCAL_TOTAL', 'Ödeme kalan fiş tutarına uymuyor.');
+  if (amount < 0 || amount > sum(left) || left.some(l => l.amount < 0)) fail(409, 'FISCAL_TOTAL', tmsg('Ödeme kalan fiş tutarına uymuyor.'));
   const parts = allocate(amount, left.map(l => l.amount));
   return left.map((l, i) => ({ ...l, amount: parts[i],
     tax: Math.max(l.tax - (l.amount - parts[i]), Math.min(l.tax, vatOf(parts[i], l.rateBp))) }));
@@ -65,7 +66,7 @@ export class MemoryFiscal implements FiscalDevice {
   addLine(l: FiscalLine) { this.lines.push(l); }
   pay(p: Tender) { this.payments.push(p); }
   close() {
-    if (!this.lines.length || sum(this.lines) !== sum(this.payments)) fail(409, 'FISCAL_TOTAL', 'Fiş ve ödeme toplamları eşleşmiyor.');
+    if (!this.lines.length || sum(this.lines) !== sum(this.payments)) fail(409, 'FISCAL_TOTAL', tmsg('Fiş ve ödeme toplamları eşleşmiyor.'));
     return 'F-' + randomUUID().slice(0, 13);
   }
   cancel(number: string) { return !!number; }

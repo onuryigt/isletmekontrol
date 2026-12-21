@@ -1,11 +1,9 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { join } from 'node:path';
-import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { inWindow, parseHm } from '../../common/clock';
 import { appUrl } from '../../mail/mail';
-import { fontDir } from '../../pdf/pdf';
+import { hasArabic, PrintablePdf } from '../../pdf/pdf';
 import type { WorkingDay } from '../../settings/working-hours';
 import type { Scope } from '../delivery/drivers';
 import { localClock } from '../promotions';
@@ -75,12 +73,12 @@ export function menuLinks(s: Scope & { businessId: string }, tables: { id: strin
   return [...cards, { id: 'business', name: 'İşletme menüsü', url: appUrl() + '/menu#' + businessToken(s.accountId, s.businessId) }];
 }
 export async function menuPdf(cards: { name: string; url: string }[]) {
-  const doc = new PDFDocument({ size: 'A4', margin: 0 });
+  const doc = new PrintablePdf({ size: 'A4', margin: 0 }, cards.some(card => hasArabic(card.name)));
   const chunks: Buffer[] = [];
   const result = new Promise<Buffer>((resolve, reject) => {
     doc.on('data', chunk => chunks.push(chunk)).on('end', () => resolve(Buffer.concat(chunks))).on('error', reject);
   });
-  doc.font(join(fontDir(), 'Inter-SemiBold.otf'));
+  doc.font('B');
   for (const [index, card] of cards.entries()) {
     const n = index % 6;
     if (index && !n) doc.addPage();

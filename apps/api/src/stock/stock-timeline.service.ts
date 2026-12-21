@@ -17,6 +17,8 @@ import { requireAny, resolveRange, stockReportDay, STOCK_READERS, unitMap, visib
 import { ExportFile, exportFile } from './stock-products.service';
 import { buildTimeline, DEFAULT_DAYS, IN_KEYS, IN_LABELS, MAX_PERIODS, OUT_KEYS, OUT_LABELS, TimelinePeriod } from './stock-timeline';
 import { TimelineQueryDto } from './stock-timeline.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const tl = (kurus: number | null | undefined) => (kurus === null || kurus === undefined ? '' : kurus / 100);
 
@@ -58,7 +60,7 @@ export class StockTimelineService {
       sums = rows.filter((r) => MOVEMENT_TYPE_KEYS.includes(r.type)).map((r) => ({ day: r.day, type: r.type, quantity: Number(r.quantity), value: Number(r.value) }));
     }
     const t = buildTimeline({ from: range.fromDay, to: range.toDay, granularity, opening, sums, seesCost });
-    if (!t) throw new BadRequestException(`Bu aralık ${MAX_PERIODS} dönemden uzun; aralığı daraltın ya da haftalık / aylık görünümü seçin.`);
+    if (!t) throw new BadRequestException(tmsg('Bu aralık {sayi} dönemden uzun; aralığı daraltın ya da haftalık / aylık görünümü seçin.', { sayi: MAX_PERIODS }));
     const unit = units.get(product.unitId)?.abbreviation ?? '';
     return {
       product: { id: product.id, name: product.name, code: product.code, unit },
@@ -78,27 +80,27 @@ export class StockTimelineService {
     return this.db.run(access, (tx) => this.compute(tx, access, productId, q));
   }
 
-  async export(access: Access, productId: string, q: TimelineQueryDto): Promise<ExportFile> {
+  async export(access: Access, productId: string, q: TimelineQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, STOCK_READERS);
     const r = await this.db.run(access, (tx) => this.compute(tx, access, productId, q));
     const columns: CsvColumn<TimelinePeriod>[] = [
-      { header: 'Dönem başı', value: (p) => p.from },
-      { header: 'Dönem sonu', value: (p) => p.to },
-      ...IN_KEYS.map((k): CsvColumn<TimelinePeriod> => ({ header: `${IN_LABELS[k]} (${r.product.unit})`, value: (p) => p.in[k] })),
-      ...OUT_KEYS.map((k): CsvColumn<TimelinePeriod> => ({ header: `${OUT_LABELS[k]} (${r.product.unit})`, value: (p) => p.out[k] })),
-      { header: `Toplam giriş (${r.product.unit})`, value: (p) => p.totalIn },
-      { header: `Toplam çıkış (${r.product.unit})`, value: (p) => p.totalOut },
-      { header: `Tüketim (${r.product.unit})`, value: (p) => p.consumption },
-      { header: `Dönem sonu bakiye (${r.product.unit})`, value: (p) => p.balance },
+      { header: t(lang, 'Dönem başı'), value: (p) => p.from },
+      { header: t(lang, 'Dönem sonu'), value: (p) => p.to },
+      ...IN_KEYS.map((k): CsvColumn<TimelinePeriod> => ({ header: `${t(lang, IN_LABELS[k])} (${r.product.unit})`, value: (p) => p.in[k] })),
+      ...OUT_KEYS.map((k): CsvColumn<TimelinePeriod> => ({ header: `${t(lang, OUT_LABELS[k])} (${r.product.unit})`, value: (p) => p.out[k] })),
+      { header: t(lang, 'Toplam giriş ({birim})', { birim: r.product.unit }), value: (p) => p.totalIn },
+      { header: t(lang, 'Toplam çıkış ({birim})', { birim: r.product.unit }), value: (p) => p.totalOut },
+      { header: t(lang, 'Tüketim ({birim})', { birim: r.product.unit }), value: (p) => p.consumption },
+      { header: t(lang, 'Dönem sonu bakiye ({birim})', { birim: r.product.unit }), value: (p) => p.balance },
       ...(r.seesCost
         ? ([
-            { header: 'Alış tutarı (TL)', value: (p) => tl(p.value?.purchase) },
-            { header: 'Tüketim maliyeti (TL)', value: (p) => tl(p.value?.consumption) },
-            { header: 'Zayi maliyeti (TL)', value: (p) => tl(p.value?.waste) },
+            { header: t(lang, 'Alış tutarı (TL)'), value: (p) => tl(p.value?.purchase) },
+            { header: t(lang, 'Tüketim maliyeti (TL)'), value: (p) => tl(p.value?.consumption) },
+            { header: t(lang, 'Zayi maliyeti (TL)'), value: (p) => tl(p.value?.waste) },
           ] satisfies CsvColumn<TimelinePeriod>[])
         : []),
     ];
     const safeCode = r.product.code.replace(/[^\w-]+/g, '_');
-    return exportFile(`stok-zaman-${safeCode}-${r.from}_${r.to}`, 'Zaman çizelgesi', q.format, columns, r.periods, { productId, from: r.from, to: r.to, granularity: r.granularity });
+    return exportFile(`stok-zaman-${safeCode}-${r.from}_${r.to}`, 'Zaman çizelgesi', q.format, columns, r.periods, { productId, from: r.from, to: r.to, granularity: r.granularity }, lang);
   }
 }

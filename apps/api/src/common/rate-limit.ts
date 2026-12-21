@@ -12,6 +12,7 @@
 import { CanActivate, ExecutionContext, HttpException, HttpStatus, Inject, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { createHash } from 'node:crypto';
+import { tmsg } from '../i18n/msg';
 
 export const RATE_LIMIT_KEY = 'rateLimit:rules';
 export const RATE_LIMITER = Symbol('RATE_LIMITER');
@@ -126,7 +127,7 @@ export class RateLimitGuard implements CanActivate {
       http.getResponse<{ setHeader: (k: string, v: string) => void }>().setHeader('Retry-After', String(wait));
       const minutes = Math.ceil(wait / 60);
       throw new HttpException(
-        { statusCode: 429, message: `Çok fazla deneme yapıldı. ${minutes} dakika sonra yeniden deneyin.`, retryAfterSec: wait },
+        { statusCode: 429, message: tmsg('Çok fazla deneme yapıldı. {dakika} dakika sonra yeniden deneyin.', { dakika: minutes }), retryAfterSec: wait },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }

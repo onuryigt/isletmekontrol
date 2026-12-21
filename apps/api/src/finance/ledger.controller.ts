@@ -33,6 +33,7 @@ import {
   ApproveInvoiceDto,
 } from './ledger.dto';
 import { PartiesService } from './parties.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -80,7 +81,7 @@ export class LedgerController {
 
   @Get('parties/export')
   async exportParties(@CurrentAccess() access: Access, @Query() q: PartyListQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'ledger-parties', await this.parties.export(access, q));
+    await this.send(access, res, 'ledger-parties', await this.parties.export(access, q, await requestLanguage()));
   }
 
   @Post('parties')
@@ -117,7 +118,7 @@ export class LedgerController {
 
   @Get('parties/:id/statement/export')
   async exportStatement(@CurrentAccess() access: Access, @Id() id: string, @Query() q: StatementQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'ledger-statement', await this.parties.statementExport(access, id, q));
+    await this.send(access, res, 'ledger-statement', await this.parties.statementExport(access, id, q, await requestLanguage()));
   }
 
   // --- Etiketler ---
@@ -195,7 +196,7 @@ export class LedgerController {
 
   @Get('invoices/export')
   async exportInvoices(@CurrentAccess() access: Access, @Query() q: InvoiceListQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'ledger-invoices', await this.invoices.export(access, q));
+    await this.send(access, res, 'ledger-invoices', await this.invoices.export(access, q, await requestLanguage()));
   }
 
   @Get('invoices/summary')
@@ -278,7 +279,7 @@ export class LedgerController {
   /** cari2: belge PDF'i (irsaliyede fiyatsız sevk belgesi). */
   @Get('invoices/:id/pdf')
   async invoicePdf(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
-    const file = await this.invoices.pdf(access, id);
+    const file = await this.invoices.pdf(access, id, await requestLanguage());
     await this.send(access, res, 'ledger-invoice-pdf', { filename: file.filename, mime: PDF_MIME, body: file.body, meta: file.meta });
   }
 
@@ -296,7 +297,7 @@ export class LedgerController {
 
   @Get('invoice-lines/export')
   async exportLines(@CurrentAccess() access: Access, @Query() q: InvoiceLineQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'ledger-invoice-lines', await this.reports.linesExport(access, q));
+    await this.send(access, res, 'ledger-invoice-lines', await this.reports.linesExport(access, q, await requestLanguage()));
   }
 
   @Get('invoice-lines/price-history')
@@ -325,6 +326,6 @@ export class LedgerController {
   @Get('vat-report/export')
   @RequirePermission('FINANCE_VIEW')
   async exportVatReport(@CurrentAccess() access: Access, @Query() q: VatReportQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'ledger-vat', await this.reports.vatExport(access, q));
+    await this.send(access, res, 'ledger-vat', await this.reports.vatExport(access, q, await requestLanguage()));
   }
 }

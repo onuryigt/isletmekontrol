@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import type { PricingConfig } from './pricing';
+import { tmsg } from '../i18n/msg';
 
 export const BILLING_PRICING = Symbol('BILLING_PRICING');
 
@@ -41,7 +42,7 @@ export async function assertBranchCapacity(tx: Tx, accountId: string, pricing: P
       {
         statusCode: HttpStatus.PAYMENT_REQUIRED,
         code: 'BRANCH_LIMIT',
-        message: `Aboneliğiniz en fazla ${limit} etkin şubeye izin veriyor. Yeni şube için hesap sahibi abonelikten şube sayısını artırabilir ya da bir şubeyi arşivleyebilirsiniz.`,
+        message: tmsg('Aboneliğiniz en fazla {limit} etkin şubeye izin veriyor. Yeni şube için hesap sahibi abonelikten şube sayısını artırabilir ya da bir şubeyi arşivleyebilirsiniz.', { limit }),
         limit,
         active,
       },

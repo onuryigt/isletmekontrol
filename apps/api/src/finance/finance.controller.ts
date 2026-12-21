@@ -40,6 +40,7 @@ import {
 } from './finance.dto';
 import { OtherPaymentsService } from './other-payments.service';
 import { RecurringCostsService } from './recurring.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 const OWNER_TYPES = { EXPENSE: 'EXPENSE', RECURRING_COST: 'RECURRING_COST', OTHER_PAYMENT: 'OTHER_PAYMENT', INVOICE: 'INVOICE', CHEQUE: 'CHEQUE' } as const;
@@ -160,7 +161,7 @@ export class FinanceController {
 
   @Get('expenses/export')
   async exportExpenses(@CurrentAccess() access: Access, @Query() q: ExpenseListQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'finance-expenses', await this.expenses.export(access, q));
+    await this.send(access, res, 'finance-expenses', await this.expenses.export(access, q, await requestLanguage()));
   }
 
   @Post('expenses')
@@ -283,7 +284,7 @@ export class FinanceController {
 
   @Get('other-payments/export')
   async exportOthers(@CurrentAccess() access: Access, @Query() q: OtherPaymentQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'finance-other-payments', await this.others.export(access, q));
+    await this.send(access, res, 'finance-other-payments', await this.others.export(access, q, await requestLanguage()));
   }
 
   @Post('other-payments')
@@ -405,7 +406,7 @@ export class FinanceController {
   @Get('reports/daily/export')
   @RequirePermission('FINANCE_VIEW')
   async dailyExport(@CurrentAccess() access: Access, @Query() q: RangeQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'finance-daily', await this.reports.dailyExport(access, q));
+    await this.send(access, res, 'finance-daily', await this.reports.dailyExport(access, q, await requestLanguage()));
   }
 
   @Get('reports/daily/day')
@@ -429,7 +430,7 @@ export class FinanceController {
   @Get('reports/closing-expenses/export')
   @RequirePermission('FINANCE_VIEW')
   async closingExpensesExport(@CurrentAccess() access: Access, @Query() q: RangeQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'finance-closing-expenses', await this.reports.closingExpensesExport(access, q));
+    await this.send(access, res, 'finance-closing-expenses', await this.reports.closingExpensesExport(access, q, await requestLanguage()));
   }
 
   @Get('reports/profit')
@@ -441,6 +442,6 @@ export class FinanceController {
   @Get('reports/profit/export')
   @RequirePermission('FINANCE_VIEW')
   async profitExport(@CurrentAccess() access: Access, @Query() q: ReportQueryDto, @Res() res: Response) {
-    await this.send(access, res, 'finance-profit', await this.reports.profitExport(access, q));
+    await this.send(access, res, 'finance-profit', await this.reports.profitExport(access, q, await requestLanguage()));
   }
 }

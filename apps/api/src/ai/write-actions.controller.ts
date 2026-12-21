@@ -12,6 +12,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiWriteActionsService } from './write-actions.service';
+import { requestLanguage } from '../i18n/language';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -48,7 +49,7 @@ export class AiWriteActionsController {
   @Get('write-actions/export')
   @RequirePermission('AI_USE')
   async export(@CurrentAccess() access: Access, @Query() q: WriteActionQueryDto, @Res() res: Response) {
-    const file = await this.writes.export(access, q);
+    const file = await this.writes.export(access, q, await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'ai-write-actions', meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

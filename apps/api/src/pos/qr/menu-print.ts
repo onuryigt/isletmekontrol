@@ -1,24 +1,25 @@
-import { join } from 'node:path';
-import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { fontDir, pdfMoney } from '../../pdf/pdf';
+import { hasArabic, PrintablePdf, pdfMoney } from '../../pdf/pdf';
 import type { printedMenu } from './menu-admin';
 
 type Printed = Awaited<ReturnType<typeof printedMenu>>;
 const LABELS: Record<string, { allergens: string; scan: string; empty: string; hours: string }> = {
   tr: { allergens: 'Alerjenler', scan: 'Güncel menü ve sipariş için okutun', empty: 'Menüde gösterilecek ürün yok.', hours: 'Saat' },
+  ar: { allergens: 'مسببات الحساسية', scan: 'امسح الرمز لعرض القائمة الحالية', empty: 'لا توجد منتجات لعرضها.', hours: 'الساعات' },
   en: { allergens: 'Allergens', scan: 'Scan for the live menu', empty: 'No items to show.', hours: 'Hours' },
 };
 
 /** Kategorili, fiyatlı A4 basılı menü. İsteğe bağlı açıklama, alerjen, kalori ve QR kodu. */
 export async function renderMenuPdf(menu: Printed) {
   const t = LABELS[menu.lang] ?? LABELS.en;
-  const doc = new PDFDocument({ size: 'A4', margin: 48, info: { Title: menu.title || 'Menü' } });
+  const doc = new PrintablePdf({ size: 'A4', margin: 48, info: { Title: menu.title || 'Menü' } }, menu.lang === 'ar' || hasArabic(menu.title ?? '') || hasArabic(menu.subtitle ?? '') ||
+    menu.groups.some(group => hasArabic(group.name) || group.items.some(item =>
+      hasArabic(item.name) || hasArabic(item.description ?? '') || hasArabic(item.allergens ?? ''))));
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
     doc.on('data', c => chunks.push(c)).on('end', () => resolve(Buffer.concat(chunks))).on('error', reject);
   });
-  const regular = join(fontDir(), 'Inter-Regular.otf'), bold = join(fontDir(), 'Inter-SemiBold.otf');
+  const regular = 'R', bold = 'B';
   const left = 48, width = doc.page.width - 96, priceWidth = 90, bottom = () => doc.page.height - 60;
   const ensure = (h: number) => { if (doc.y + h > bottom()) doc.addPage(); };
 

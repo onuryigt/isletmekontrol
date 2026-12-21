@@ -61,12 +61,38 @@ import {
 } from './production';
 import { CompleteDto, CreateWorkOrderDto, MovePlanItemDto, PlanDto, PlanItemsDto, PlanQueryDto, PreviewQueryDto, ReasonDto, RecordDto, StepActionDto, WorkOrderNoteDto, WorkOrderQueryDto } from './production.dto';
 import { PRODUCTION_READERS } from './production-setup.service';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 export const PRODUCTION_SOURCE = 'PRODUCTION';
 const OPEN_STATUSES: WorkOrderStatus[] = ['PLANNED', 'IN_PROGRESS', 'PAUSED'];
 const LIST_LIMIT = 500;
 const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
 const kurus = (d: Dec | null) => (d === null ? null : Math.round(Number(d)));
+
+/**
+ * İş emri durumuna takılan işlemin iletileri. Metin `WORK_ORDER_STATUSES`
+ * etiketiyle kurulanla aynıdır; durum başına ayrı ileti, sözlükte durum adıyla
+ * birlikte çevrilsin diye. [hint'siz, iptal ipuculu]
+ */
+const STATE_BLOCKED: Record<WorkOrderStatus, readonly [string, string]> = {
+  PLANNED: [tmsg('İş emri "Planlandı" durumunda; bu işlem yapılamaz.'), tmsg('İş emri "Planlandı" durumunda; bu işlem yapılamaz. Üretim kaydı olan iş emri iptal edilmez; geri alın.')],
+  IN_PROGRESS: [tmsg('İş emri "Üretimde" durumunda; bu işlem yapılamaz.'), tmsg('İş emri "Üretimde" durumunda; bu işlem yapılamaz. Üretim kaydı olan iş emri iptal edilmez; geri alın.')],
+  PAUSED: [tmsg('İş emri "Durduruldu" durumunda; bu işlem yapılamaz.'), tmsg('İş emri "Durduruldu" durumunda; bu işlem yapılamaz. Üretim kaydı olan iş emri iptal edilmez; geri alın.')],
+  COMPLETED: [tmsg('İş emri "Tamamlandı" durumunda; bu işlem yapılamaz.'), tmsg('İş emri "Tamamlandı" durumunda; bu işlem yapılamaz. Üretim kaydı olan iş emri iptal edilmez; geri alın.')],
+  CANCELLED: [tmsg('İş emri "İptal edildi" durumunda; bu işlem yapılamaz.'), tmsg('İş emri "İptal edildi" durumunda; bu işlem yapılamaz. Üretim kaydı olan iş emri iptal edilmez; geri alın.')],
+  REVERSED: [tmsg('İş emri "Geri alındı" durumunda; bu işlem yapılamaz.'), tmsg('İş emri "Geri alındı" durumunda; bu işlem yapılamaz. Üretim kaydı olan iş emri iptal edilmez; geri alın.')],
+};
+
+/** Adım işlemi üretimde olmayan iş emrine yapılmak istendiğinde (durum başına; metin etiketle kurulanla aynı). */
+const STEP_NOT_RUNNING: Record<WorkOrderStatus, string> = {
+  PLANNED: tmsg('İş emri "Planlandı" durumunda; adım işlemi için üretimde olmalı.'),
+  IN_PROGRESS: tmsg('İş emri "Üretimde" durumunda; adım işlemi için üretimde olmalı.'),
+  PAUSED: tmsg('İş emri "Durduruldu" durumunda; adım işlemi için üretimde olmalı.'),
+  COMPLETED: tmsg('İş emri "Tamamlandı" durumunda; adım işlemi için üretimde olmalı.'),
+  CANCELLED: tmsg('İş emri "İptal edildi" durumunda; adım işlemi için üretimde olmalı.'),
+  REVERSED: tmsg('İş emri "Geri alındı" durumunda; adım işlemi için üretimde olmalı.'),
+};
 
 type WorkOrderRow = Prisma.ProductionWorkOrderGetPayload<object>;
 
@@ -85,10 +111,10 @@ export class ProductionOrdersService {
   private async producible(tx: Tx, recipeId: string, businessId?: string) {
     const r = await tx.stockRecipe.findUnique({ where: { id: recipeId }, include: { lines: { where: { optionId: null }, orderBy: { sortOrder: 'asc' } } } });
     if (!r || r.kind !== 'SEMI' || !r.stockProductId || (businessId && r.businessId !== businessId)) throw new BadRequestException('Üretim reçetesi bulunamadı.');
-    if (r.archivedAt) throw new BadRequestException(`${r.name} reçetesi arşivde.`);
-    if (!r.lines.length) throw new BadRequestException(`${r.name} reçetesinde malzeme yok.`);
+    if (r.archivedAt) throw new BadRequestException(tmsg('{ad} reçetesi arşivde.', { ad: r.name }));
+    if (!r.lines.length) throw new BadRequestException(tmsg('{ad} reçetesinde malzeme yok.', { ad: r.name }));
     const product = await tx.stockProduct.findUniqueOrThrow({ where: { id: r.stockProductId }, select: { id: true, name: true, trackLots: true, archivedAt: true, unit: { select: { abbreviation: true } } } });
-    if (product.archivedAt) throw new BadRequestException(`${product.name} kartı arşivde; üretilemez.`);
+    if (product.archivedAt) throw new BadRequestException(tmsg('{ad} kartı arşivde; üretilemez.', { ad: product.name }));
     const current = await tx.stockRecipeVersion.findFirst({ where: { recipeId, status: 'APPROVED' }, select: { versionNo: true } });
     return { recipe: r, product, versionNo: current?.versionNo ?? null, snapshot: snapshotOf(r.yieldQuantity, r.lines) };
   }
@@ -153,7 +179,7 @@ export class ProductionOrdersService {
     if (!lineId) return null;
     const line = await tx.productionLine.findUnique({ where: { id: lineId } });
     if (!line || line.branchId !== branchId) throw new BadRequestException('Üretim hattı bu şubede bulunamadı.');
-    if (line.archivedAt) throw new BadRequestException(`${line.name} hattı arşivde.`);
+    if (line.archivedAt) throw new BadRequestException(tmsg('{ad} hattı arşivde.', { ad: line.name }));
     return line;
   }
 
@@ -322,37 +348,37 @@ export class ProductionOrdersService {
     });
   }
 
-  export(access: Access, q: WorkOrderQueryDto): Promise<ExportFile> {
+  export(access: Access, q: WorkOrderQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     return this.db.run(access, async (tx) => {
       const { rows, branchOf, names } = await this.listRows(tx, access, q);
       const items = rows.map((r) => this.view(r, access, branchOf.get(r.branchId), names));
       type V = (typeof items)[number];
       const tl = (k: number | null) => (k === null ? '' : k / 100);
       const columns: CsvColumn<V>[] = [
-        { header: 'İş emri no', value: (v) => v.no },
-        { header: 'Plan tarihi', value: (v) => v.plannedDate },
-        { header: 'Şube', value: (v) => v.branch.name },
-        { header: 'Hat', value: (v) => v.line?.name ?? '' },
-        { header: 'Reçete', value: (v) => v.recipe.name },
-        { header: 'Reçete sürümü', value: (v) => v.recipeVersionNo ?? '' },
-        { header: 'Durum', value: (v) => v.statusLabel },
-        { header: 'Planlanan', value: (v) => v.plannedQuantity },
-        { header: 'Üretilen', value: (v) => v.producedQuantity },
-        { header: 'Birim', value: (v) => v.product.unit },
-        { header: 'Parti', value: (v) => v.lotNo ?? '' },
-        { header: 'Son kullanma', value: (v) => v.expiryDate ?? '' },
-        { header: 'Malzeme deposu', value: (v) => v.sourceWarehouse.name },
-        { header: 'Ürün deposu', value: (v) => (v.outputBranch ? `${v.outputWarehouse.name} (${v.outputBranch.name})` : v.outputWarehouse.name) },
-        { header: 'Adım', value: (v) => (v.steps ? `${v.steps.closed}/${v.steps.total}` : '') },
-        { header: 'Biten adım planlanan (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.plannedMinutes : '') },
-        { header: 'Biten adım gerçek (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.actualMinutes : '') },
-        { header: 'Süre farkı (dk)', value: (v) => (v.steps?.diffMinutes != null ? v.steps.diffMinutes : '') },
-        { header: 'Toplam maliyet (TL)', value: (v) => tl(v.totalCost) },
-        { header: 'Birim maliyet (TL)', value: (v) => tl(v.unitCost) },
-        { header: 'Maliyet eksik', value: (v) => (v.costIncomplete ? 'Evet' : '') },
-        { header: 'Açan', value: (v) => v.createdByName },
+        { header: t(lang, 'İş emri no'), value: (v) => v.no },
+        { header: t(lang, 'Plan tarihi'), value: (v) => v.plannedDate },
+        { header: t(lang, 'Şube'), value: (v) => v.branch.name },
+        { header: t(lang, 'Hat'), value: (v) => v.line?.name ?? '' },
+        { header: t(lang, 'Reçete'), value: (v) => v.recipe.name },
+        { header: t(lang, 'Reçete sürümü'), value: (v) => v.recipeVersionNo ?? '' },
+        { header: t(lang, 'Durum'), value: (v) => t(lang, v.statusLabel) },
+        { header: t(lang, 'Planlanan'), value: (v) => v.plannedQuantity },
+        { header: t(lang, 'Üretilen'), value: (v) => v.producedQuantity },
+        { header: t(lang, 'Birim'), value: (v) => v.product.unit },
+        { header: t(lang, 'Parti'), value: (v) => v.lotNo ?? '' },
+        { header: t(lang, 'Son kullanma'), value: (v) => v.expiryDate ?? '' },
+        { header: t(lang, 'Malzeme deposu'), value: (v) => v.sourceWarehouse.name },
+        { header: t(lang, 'Ürün deposu'), value: (v) => (v.outputBranch ? `${v.outputWarehouse.name} (${v.outputBranch.name})` : v.outputWarehouse.name) },
+        { header: t(lang, 'Adım'), value: (v) => (v.steps ? `${v.steps.closed}/${v.steps.total}` : '') },
+        { header: t(lang, 'Biten adım planlanan (dk)'), value: (v) => (v.steps?.diffMinutes != null ? v.steps.plannedMinutes : '') },
+        { header: t(lang, 'Biten adım gerçek (dk)'), value: (v) => (v.steps?.diffMinutes != null ? v.steps.actualMinutes : '') },
+        { header: t(lang, 'Süre farkı (dk)'), value: (v) => (v.steps?.diffMinutes != null ? v.steps.diffMinutes : '') },
+        { header: t(lang, 'Toplam maliyet (TL)'), value: (v) => tl(v.totalCost) },
+        { header: t(lang, 'Birim maliyet (TL)'), value: (v) => tl(v.unitCost) },
+        { header: t(lang, 'Maliyet eksik'), value: (v) => (v.costIncomplete ? t(lang, 'Evet') : '') },
+        { header: t(lang, 'Açan'), value: (v) => v.createdByName },
       ];
-      return exportFile('is-emirleri', 'İş emirleri', q.format, columns, items, { status: q.status ?? 'ALL' });
+      return exportFile('is-emirleri', 'İş emirleri', q.format, columns, items, { status: q.status ?? 'ALL' }, lang);
     });
   }
 
@@ -520,7 +546,8 @@ export class ProductionOrdersService {
     if (!allowedActions(wo.status as WorkOrderStatus, wo.producedQuantity.gt(0)).includes(action)) {
       const label = WORK_ORDER_STATUSES[wo.status as WorkOrderStatus] ?? wo.status;
       const hint = action === 'cancel' && wo.producedQuantity.gt(0) ? ' Üretim kaydı olan iş emri iptal edilmez; geri alın.' : '';
-      throw new ConflictException({ statusCode: 409, code: 'WORK_ORDER_STATE', message: `İş emri "${label}" durumunda; bu işlem yapılamaz.${hint}` });
+      const fixed = STATE_BLOCKED[wo.status as WorkOrderStatus]?.[hint ? 1 : 0];
+      throw new ConflictException({ statusCode: 409, code: 'WORK_ORDER_STATE', message: fixed ?? tmsg('İş emri "{label}" durumunda; bu işlem yapılamaz.{hint}', { label, hint }) });
     }
     const name = await actorName(tx, access);
     return { wo, branch, name };
@@ -627,10 +654,10 @@ export class ProductionOrdersService {
       if (!stepActions(steps, stepNo, wo.status).includes(action)) {
         const why =
           wo.status !== 'IN_PROGRESS'
-            ? `İş emri "${WORK_ORDER_STATUSES[wo.status as WorkOrderStatus] ?? wo.status}" durumunda; adım işlemi için üretimde olmalı.`
+            ? (STEP_NOT_RUNNING[wo.status as WorkOrderStatus] ?? tmsg('İş emri "{durum}" durumunda; adım işlemi için üretimde olmalı.', { durum: wo.status }))
             : st.status === 'DONE' || st.status === 'SKIPPED'
-              ? 'Bu adım kapanmış.'
-              : 'Adımlar sırayla ilerler: önceki adımlar bitmeli ve aynı anda tek adım yapılır.';
+              ? tmsg('Bu adım kapanmış.')
+              : tmsg('Adımlar sırayla ilerler: önceki adımlar bitmeli ve aynı anda tek adım yapılır.');
         throw new ConflictException({ statusCode: 409, code: 'STEP_STATE', message: why });
       }
       const name = await actorName(tx, access);
@@ -661,7 +688,7 @@ export class ProductionOrdersService {
       const { wo, branch, name } = await this.lockOrder(tx, access, id, 'complete');
       const stepRows = await tx.productionWorkOrderStep.findMany({ where: { workOrderId: id }, select: { status: true } });
       const open = openSteps(stepRows);
-      if (open) throw new ConflictException({ statusCode: 409, code: 'STEPS_OPEN', message: `İş emrinin ${open} adımı bitmedi; adımları bitirin ya da gerekçeyle atlayın.` });
+      if (open) throw new ConflictException({ statusCode: 409, code: 'STEPS_OPEN', message: tmsg('İş emrinin {open} adımı bitmedi; adımları bitirin ya da gerekçeyle atlayın.', { open }) });
       if (dto.quantity) {
         if (wo.status !== 'IN_PROGRESS') throw new ConflictException('Üretim kaydetmek için iş emrini devam ettirin.');
         await this.post(tx, access, wo, branch, name, dec(dto.quantity), dto.day, dto.force, dto.note);
@@ -746,7 +773,7 @@ export class ProductionOrdersService {
     const start = dbDay(dto.startDate, 'Başlangıç');
     const end = dbDay(dto.endDate, 'Bitiş');
     if (end < start) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
-    if ((end.getTime() - start.getTime()) / 86_400_000 > MAX_PLAN_DAYS) throw new BadRequestException(`Plan en çok ${MAX_PLAN_DAYS + 1} gün kapsayabilir.`);
+    if ((end.getTime() - start.getTime()) / 86_400_000 > MAX_PLAN_DAYS) throw new BadRequestException(tmsg('Plan en çok {sayi} gün kapsayabilir.', { sayi: MAX_PLAN_DAYS + 1 }));
     return { start, end };
   }
 
@@ -781,7 +808,7 @@ export class ProductionOrdersService {
       if (warehouse.branchId !== branch.id) throw new BadRequestException('Planın deposu planın şubesinde olmalı.');
       const { start, end } = this.planDates(dto);
       const outside = await tx.productionPlanItem.count({ where: { planId: id, OR: [{ plannedDate: { lt: start } }, { plannedDate: { gt: end } }] } });
-      if (outside) throw new BadRequestException(`${outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.`);
+      if (outside) throw new BadRequestException(tmsg('{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.', { outside }));
       await tx.productionPlan.update({ where: { id }, data: { warehouseId: warehouse.id, name: clean(dto.name)!, startDate: start, endDate: end, note: clean(dto.note) } });
       await audit(tx, access, { action: 'production.plan_saved', entityType: 'PRODUCTION_PLAN', entityId: id, meta: { name: dto.name, before: plan.name } });
       return this.planIn(tx, access, id);
@@ -801,14 +828,14 @@ export class ProductionOrdersService {
       const end = iso(plan.endDate);
       const data = dto.items.map((it, i) => {
         const r = rOf.get(it.recipeId);
-        if (!r || r.kind !== 'SEMI' || r.businessId !== plan.businessId || !r.stockProductId) throw new BadRequestException(`${i + 1}. kalem: üretim reçetesi bulunamadı.`);
-        if (r.archivedAt) throw new BadRequestException(`${i + 1}. kalem: ${r.name} reçetesi arşivde.`);
+        if (!r || r.kind !== 'SEMI' || r.businessId !== plan.businessId || !r.stockProductId) throw new BadRequestException(tmsg('{sira}. kalem: üretim reçetesi bulunamadı.', { sira: i + 1 }));
+        if (r.archivedAt) throw new BadRequestException(tmsg('{sira}. kalem: {ad} reçetesi arşivde.', { sira: i + 1, ad: r.name }));
         if (it.lineId) {
           const l = lOf.get(it.lineId);
-          if (!l || l.branchId !== plan.branchId) throw new BadRequestException(`${i + 1}. kalem: hat bu şubede bulunamadı.`);
-          if (l.archivedAt) throw new BadRequestException(`${i + 1}. kalem: ${l.name} hattı arşivde.`);
+          if (!l || l.branchId !== plan.branchId) throw new BadRequestException(tmsg('{sira}. kalem: hat bu şubede bulunamadı.', { sira: i + 1 }));
+          if (l.archivedAt) throw new BadRequestException(tmsg('{sira}. kalem: {ad} hattı arşivde.', { sira: i + 1, ad: l.name }));
         }
-        if (it.plannedDate < start || it.plannedDate > end) throw new BadRequestException(`${i + 1}. kalem: tarih plan aralığında (${start} – ${end}) olmalı.`);
+        if (it.plannedDate < start || it.plannedDate > end) throw new BadRequestException(tmsg('{sira}. kalem: tarih plan aralığında ({start} – {end}) olmalı.', { sira: i + 1, start, end }));
         return { accountId: access.accountId, planId: id, recipeId: it.recipeId, lineId: it.lineId ?? null, plannedDate: dbDay(it.plannedDate), quantity: dec(it.quantity), sortOrder: i };
       });
       await tx.productionPlanItem.deleteMany({ where: { planId: id } });
@@ -836,14 +863,14 @@ export class ProductionOrdersService {
       if (item.lineId === dto.lineId) throw new BadRequestException('Kalem zaten bu hatta.');
       const line = await tx.productionLine.findUnique({ where: { id: dto.lineId }, select: { id: true, name: true, branchId: true, archivedAt: true, dailyMinutes: true } });
       if (!line || line.branchId !== plan.branchId) throw new BadRequestException('Hat bu şubede bulunamadı.');
-      if (line.archivedAt) throw new BadRequestException(`${line.name} hattı arşivde.`);
+      if (line.archivedAt) throw new BadRequestException(tmsg('{ad} hattı arşivde.', { ad: line.name }));
       const view = await this.planIn(tx, access, id);
       const it = view.items.find((x) => x.id === itemId)!;
       const day = it.plannedDate;
       const moving = it.lineMinutes ?? it.minutes ?? 0;
       const used = view.capacity.find((c) => c.lineId === line.id && c.day === day)?.required ?? 0;
       if (used + moving > line.dailyMinutes) {
-        throw new ConflictException({ statusCode: 409, code: 'LINE_FULL', message: `${line.name} hattında ${day} günü ${Math.max(0, line.dailyMinutes - used)} dk boş; bu kalem ${moving} dk istiyor.` });
+        throw new ConflictException({ statusCode: 409, code: 'LINE_FULL', message: tmsg('{ad} hattında {day} günü {deger} dk boş; bu kalem {moving} dk istiyor.', { ad: line.name, day, deger: Math.max(0, line.dailyMinutes - used), moving }) });
       }
       await tx.productionPlanItem.update({ where: { id: itemId }, data: { lineId: line.id } });
       await tx.productionPlan.update({ where: { id }, data: { updatedAt: new Date() } });
@@ -1004,7 +1031,7 @@ export class ProductionOrdersService {
       if (plan.status !== 'LOCKED') throw new ConflictException('Plan kilitli değil.');
       const orders = await tx.productionWorkOrder.findMany({ where: { planId: id, status: { not: 'CANCELLED' } }, select: { id: true, no: true, status: true } });
       const started = orders.filter((o) => o.status !== 'PLANNED');
-      if (started.length) throw new ConflictException({ statusCode: 409, code: 'PLAN_STARTED', message: `Plandan açılan ${started.length} iş emri başlamış (${started.map((o) => `#${o.no}`).join(', ')}); kilit açılamaz.` });
+      if (started.length) throw new ConflictException({ statusCode: 409, code: 'PLAN_STARTED', message: tmsg('Plandan açılan {sayi} iş emri başlamış ({liste}); kilit açılamaz.', { sayi: started.length, liste: started.map((o) => `#${o.no}`).join(', ') }) });
       const name = await actorName(tx, access);
       for (const o of orders) {
         await tx.productionWorkOrder.update({ where: { id: o.id }, data: { status: 'CANCELLED', closedReason: `Plan kilidi açıldı: ${dto.reason.trim()}`.slice(0, 500) } });

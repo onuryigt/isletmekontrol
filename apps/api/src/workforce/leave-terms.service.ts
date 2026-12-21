@@ -14,12 +14,14 @@
  *    ücretle ilgilidir);
  *  - hafta tatili işareti: LEAVE_MANAGE ya da SHIFT_MANAGE.
  */
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { formatDayRange, LEAVE_TYPE_LABEL } from '../notifications/format';
+import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { dayIn, daysInclusive, parseDay } from './dates';
 import { balancesFor, loadConditionVersions, loadLeaveConfig, loadPeopleBase, workDaysFor } from './leave-data';
@@ -189,7 +191,7 @@ export class LeaveTermsService {
     const end = parseDay(q.endDate);
     if (!start || !end) throw new BadRequestException('Tarih geçersiz.');
     if (end < start) throw new BadRequestException('İznin bitişi başlangıcından önce olamaz.');
-    if (daysInclusive(start, end) > MAX_ASSIGN_DAYS) throw new BadRequestException(`İzin en fazla ${MAX_ASSIGN_DAYS} gün olabilir.`);
+    if (daysInclusive(start, end) > MAX_ASSIGN_DAYS) throw new BadRequestException(tmsg('İzin en fazla {gun} gün olabilir.', { gun: MAX_ASSIGN_DAYS }));
     const hours = parseHours(q.startDate, q.endDate, q.startTime, q.endTime);
     return this.db.run(access, async (tx) => {
       const membershipId = q.membershipId ?? access.membershipId;
@@ -230,7 +232,7 @@ export class LeaveTermsService {
     const end = parseDay(dto.endDate);
     if (!start || !end) throw new BadRequestException('Tarih geçersiz.');
     if (end < start) throw new BadRequestException('İznin bitişi başlangıcından önce olamaz.');
-    if (daysInclusive(start, end) > MAX_ASSIGN_DAYS) throw new BadRequestException(`İzin en fazla ${MAX_ASSIGN_DAYS} gün olabilir.`);
+    if (daysInclusive(start, end) > MAX_ASSIGN_DAYS) throw new BadRequestException(tmsg('İzin en fazla {gun} gün olabilir.', { gun: MAX_ASSIGN_DAYS }));
     const hours = parseHours(dto.startDate, dto.endDate, dto.startTime, dto.endTime);
     return this.db.run(access, async (tx) => {
       const { m, branches } = await this.person(tx, access, dto.membershipId, ['LEAVE_MANAGE']);
@@ -240,8 +242,8 @@ export class LeaveTermsService {
       if (overlap) {
         throw new ConflictException(
           overlap.status === 'PENDING'
-            ? `${m.user.fullName} bu günler için izin istemiş; önce o talebi yanıtlayın.`
-            : `${m.user.fullName} bu günlerde zaten izinli.`,
+            ? tmsg('{ad} bu günler için izin istemiş; önce o talebi yanıtlayın.', { ad: m.user.fullName })
+            : tmsg('{ad} bu günlerde zaten izinli.', { ad: m.user.fullName }),
         );
       }
       const cfg = await loadLeaveConfig(tx);
@@ -251,7 +253,7 @@ export class LeaveTermsService {
         throw new ConflictException({
           statusCode: 409,
           code: 'LEAVE_SHIFT_CONFLICT',
-          message: `${m.user.fullName} bu günlerde ${shifts.length} vardiyada çalışıyor. Vardiyaları kaldırıp izni atayabilir ya da vardiyaları bırakabilirsiniz.`,
+          message: tmsg('{ad} bu günlerde {adet} vardiyada çalışıyor. Vardiyaları kaldırıp izni atayabilir ya da vardiyaları bırakabilirsiniz.', { ad: m.user.fullName, adet: shifts.length }),
           shifts: shifts.map((s) => ({ id: s.id, startsAt: s.startsAt, endsAt: s.endsAt, branchName: s.branch.name })),
         });
       }
@@ -261,7 +263,7 @@ export class LeaveTermsService {
         for (const s of shifts) {
           const b = byBranch.get(s.branch.id) ?? { id: s.branch.id, businessId: s.branch.businessId };
           if (!access.coversBranch('SHIFT_MANAGE', b)) {
-            throw new ForbiddenException(`${s.branch.name} şubesindeki vardiyayı kaldırma yetkiniz yok; vardiyaları bırakarak atayın.`);
+            throw new ForbiddenException(tmsg('{sube} şubesindeki vardiyayı kaldırma yetkiniz yok; vardiyaları bırakarak atayın.', { sube: s.branch.name }));
           }
         }
         removed = (await tx.shift.deleteMany({ where: { id: { in: shifts.map((s) => s.id) } } })).count;
@@ -284,11 +286,14 @@ export class LeaveTermsService {
         },
         include: LEAVE_INCLUDE,
       });
-      const length = hours.startMinute !== null ? `${dto.startTime}–${dto.endTime}` : `${leave.workDays} iş günü`;
-      await this.notifications.notify(tx, access.accountId, {
+      const length = (lang: Lang) => (hours.startMinute !== null ? `${dto.startTime}–${dto.endTime}` : t(lang, '{gun} iş günü', { gun: leave.workDays }));
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'LEAVE_ASSIGNED',
-        title: 'Size izin tanımlandı',
-        body: `${LEAVE_TYPE_LABEL[dto.type] ?? 'İzin'} · ${formatDayRange(start, end)} (${length})${removed ? ` · ${removed} vardiyanız kaldırıldı` : ''}${dto.note ? ` · Not: ${dto.note}` : ''}`,
+        title: (lang) => t(lang, 'Size izin tanımlandı'),
+        body: (lang) =>
+          `${(LEAVE_TYPE_LABEL[dto.type] ? leaveTypeLabel(dto.type, lang) : t(lang, 'İzin'))} · ${formatDayRange(start, end)} (${length(lang)})` +
+          (removed ? ` · ${t(lang, '{adet} vardiyanız kaldırıldı', { adet: removed })}` : '') +
+          (dto.note ? ` · ${t(lang, 'Not: {not}', { not: dto.note })}` : ''),
         entityType: 'LEAVE',
         entityId: leave.id,
         recipients: [m.id],
@@ -326,10 +331,10 @@ export class LeaveTermsService {
         data: { status: 'CANCELLED', cancelledById: access.userId, cancelledAt: new Date(), cancelNote: dto.note },
         include: LEAVE_INCLUDE,
       });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'LEAVE_REVOKED',
-        title: 'İzniniz iptal edildi',
-        body: `${LEAVE_TYPE_LABEL[leave.type] ?? 'İzin'} · ${formatDayRange(leave.startDate, leave.endDate)} · Neden: ${dto.note}`,
+        title: (lang) => t(lang, 'İzniniz iptal edildi'),
+        body: (lang) => `${(LEAVE_TYPE_LABEL[leave.type] ? leaveTypeLabel(leave.type, lang) : t(lang, 'İzin'))} · ${formatDayRange(leave.startDate, leave.endDate)} · ${t(lang, 'Neden: {neden}', { neden: dto.note })}`,
         entityType: 'LEAVE',
         entityId: leave.id,
         recipients: [leave.membershipId],
@@ -353,7 +358,7 @@ export class LeaveTermsService {
       await this.person(tx, access, leave.membershipId, ['LEAVE_MANAGE']);
       if (leave.status !== 'APPROVED' && leave.status !== 'PENDING') throw new ConflictException('Sonuçlanmış (reddedilen ya da iptal edilen) iznin süresi değiştirilemez.');
       const max = daysInclusive(leave.startDate, leave.endDate);
-      if (dto.workDays > max) throw new BadRequestException(`İş günü takvim gününden (${max}) fazla olamaz.`);
+      if (dto.workDays > max) throw new BadRequestException(tmsg('İş günü takvim gününden ({gun}) fazla olamaz.', { gun: max }));
       const updated = await tx.leaveRequest.update({ where: { id }, data: { workDays: dto.workDays }, include: LEAVE_INCLUDE });
       await audit(tx, access, {
         action: 'leave.work_days_changed',
@@ -662,10 +667,13 @@ export class LeaveTermsService {
       const shiftCount = await tx.shift.count({
         where: { membershipId: m.id, startsAt: { lt: new Date(day.getTime() + 86_400_000 + 12 * 3_600_000) }, endsAt: { gt: new Date(day.getTime() - 3 * 3_600_000) } },
       });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'LEAVE_WEEKLY_OFF',
-        title: 'Hafta tatiliniz değişti',
-        body: `${formatDayRange(day, day)} hafta tatiliniz${drop.length ? ` (${drop.map((d) => isoDay(d.day)).join(', ')} yerine)` : ''}.`,
+        title: (lang) => t(lang, 'Hafta tatiliniz değişti'),
+        body: (lang) =>
+          drop.length
+            ? t(lang, '{tarih} hafta tatiliniz ({gunler} yerine).', { tarih: formatDayRange(day, day), gunler: drop.map((d) => isoDay(d.day)).join(', ') })
+            : t(lang, '{tarih} hafta tatiliniz.', { tarih: formatDayRange(day, day) }),
         entityType: 'LEAVE',
         entityId: null,
         recipients: [m.id],

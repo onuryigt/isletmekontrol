@@ -31,6 +31,7 @@ import {
 import { branchNames, canManageBranch, canOversee, canPerform, canSee, canStartAt, dayOf, fmtDayTr, hasAny, memberNames, PERFORM, requireAny, seesResults, VIEW } from './inspection-common';
 import { InspectionPhotoStorage } from './inspection-photo-storage';
 import { AnswerDto, CompleteInspectionDto, CorrectiveTaskDto, CreateInspectionDto, InspectionListQueryDto, UpdateInspectionDto } from './inspections.dto';
+import { tmsg } from '../i18n/msg';
 
 const PAGE_SIZE = 50;
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -636,7 +637,7 @@ export class InspectionsService {
 
   async addPhoto(access: Access, id: string, answerId: string, file: UploadedPhoto | undefined, now = new Date()) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
-    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb: Math.round(maxPhotoBytes() / 1024 / 1024) }));
     const image = detectImage(file.buffer);
     if (!image) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP fotoğraf yüklenebilir.' });
     const photoId = randomUUID();
@@ -648,8 +649,8 @@ export class InspectionsService {
         await this.ensureStarted(tx, access, insp, now);
         const a = await tx.inspectionAnswer.findFirst({ where: { id: answerId, inspectionId: id }, include: { _count: { select: { photos: true } } } });
         if (!a) throw new NotFoundException('Soru bulunamadı.');
-        if (a._count.photos >= MAX_PHOTOS_PER_ANSWER) throw new BadRequestException(`Bir soruya en fazla ${MAX_PHOTOS_PER_ANSWER} fotoğraf eklenebilir.`);
-        if ((await tx.inspectionPhoto.count({ where: { inspectionId: id } })) >= MAX_PHOTOS_PER_INSPECTION) throw new BadRequestException(`Bir denetimde en fazla ${MAX_PHOTOS_PER_INSPECTION} fotoğraf olabilir.`);
+        if (a._count.photos >= MAX_PHOTOS_PER_ANSWER) throw new BadRequestException(tmsg('Bir soruya en fazla {sayi} fotoğraf eklenebilir.', { sayi: MAX_PHOTOS_PER_ANSWER }));
+        if ((await tx.inspectionPhoto.count({ where: { inspectionId: id } })) >= MAX_PHOTOS_PER_INSPECTION) throw new BadRequestException(tmsg('Bir denetimde en fazla {sayi} fotoğraf olabilir.', { sayi: MAX_PHOTOS_PER_INSPECTION }));
         await tx.inspectionPhoto.create({ data: { id: photoId, accountId: access.accountId, inspectionId: id, answerId, storageKey: key, mimeType: image.mime, sizeBytes: file.size, uploadedById: access.userId } });
         await this.storage.save(key, file.buffer);
         written = true;
@@ -709,7 +710,7 @@ export class InspectionsService {
         throw new BadRequestException({
           statusCode: 400,
           code: 'INSPECTION_INCOMPLETE',
-          message: `${gaps.length} soru eksik: ${gaps.slice(0, 3).map((g) => `${g.sortOrder}. soru ${g.gapText}`).join(', ')}${gaps.length > 3 ? ' …' : ''}`,
+          message: tmsg('{sayi} soru eksik: {liste}{deger}', { sayi: gaps.length, liste: gaps.slice(0, 3).map((g) => `${g.sortOrder}. soru ${g.gapText}`).join(', '), deger: gaps.length > 3 ? ' …' : '' }),
           gaps,
         });
       }

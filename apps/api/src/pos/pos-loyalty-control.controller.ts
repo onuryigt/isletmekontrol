@@ -13,6 +13,7 @@ import { applyTx } from '../loyalty/loyalty.service';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { campaignReady, emailDigest, FLAG_RULES, flagsFor, insightsFor, prepareVerification, readEmailToken, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
 import { rangeOf } from './loyalty-records';
+import { tmsg } from '../i18n/msg';
 
 class FlagsQueryDto extends LoyaltyBusinessQueryDto {
   @IsOptional() @IsISO8601({ strict: true }) from?: string;
@@ -157,7 +158,7 @@ export class PosLoyaltyControlController {
       if (t.reversedAt) throw new ConflictException('Bu hareket iadeyle zaten geri alınmış.');
       if (!t.points) throw new BadRequestException('Puanı olmayan hareket düzeltilemez.');
       if (!dto.points || Math.sign(dto.points) === Math.sign(t.points) || Math.abs(dto.points) > Math.abs(t.points)) {
-        throw new BadRequestException(`Düzeltme hareketin tersi yönünde ve en çok ${Math.abs(t.points)} olmalı.`);
+        throw new BadRequestException(tmsg('Düzeltme hareketin tersi yönünde ve en çok {points} olmalı.', { points: Math.abs(t.points) }));
       }
       await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, t.memberId);
       if (await tx.loyaltyAdjustRequest.count({ where: { sourceTransactionId: id, status: { in: ['PENDING', 'APPROVED'] } } })) throw new ConflictException('Bu hareket için açılmış bir düzeltme var.');

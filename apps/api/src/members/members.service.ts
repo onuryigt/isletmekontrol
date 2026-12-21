@@ -19,6 +19,8 @@ import { pinProblem } from '../pos/pin';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
+import { tmsg } from '../i18n/msg';
+import { accountLanguage } from '../i18n/language';
 
 export const INVITATION_TTL_DAYS = 7;
 /** Aynı davet en sık bu aralıkla yeniden gönderilir (alıcıyı e-postaya boğmamak için). */
@@ -285,7 +287,7 @@ export class MembersService {
         roleName: role.name,
         link: `${appUrl()}/davet#${token}`,
         expiresAt: inv.expiresAt,
-      });
+      }, await accountLanguage(tx, access.accountId));
       // E-posta yalnızca davet kaydedildikten sonra gider; hata daveti bozmaz.
       onCommit(() =>
         this.mail.send({ to: inv.email, ...mail }).catch((e) => this.logger.error(`Davet e-postası gönderilemedi: ${String(e)}`)),
@@ -340,7 +342,7 @@ export class MembersService {
         throw new ConflictException({ statusCode: 409, code: 'INVITATION_RESEND_TOO_SOON', message: 'Davet az önce gönderildi. Birkaç dakika sonra tekrar deneyin.' });
       }
       if (inv.sendCount >= INVITATION_MAX_SENDS) {
-        throw new ConflictException({ statusCode: 409, code: 'INVITATION_RESEND_LIMIT', message: `Bu davet ${INVITATION_MAX_SENDS} kez gönderildi. Daveti iptal edip yenisini oluşturun.` });
+        throw new ConflictException({ statusCode: 409, code: 'INVITATION_RESEND_LIMIT', message: tmsg('Bu davet {sayi} kez gönderildi. Daveti iptal edip yenisini oluşturun.', { sayi: INVITATION_MAX_SENDS }) });
       }
       const wasExpired = inv.expiresAt.getTime() <= now.getTime();
       const { secret, secretHash } = newInvitationSecret();
@@ -370,7 +372,7 @@ export class MembersService {
         roleName: inv.role.name,
         link: `${appUrl()}/davet#${token}`,
         expiresAt: updated.expiresAt,
-      });
+      }, await accountLanguage(tx, access.accountId));
       onCommit(() =>
         this.mail.send({ to: inv.email, ...mail }).catch((e) => this.logger.error(`Davet e-postası yeniden gönderilemedi: ${String(e)}`)),
       );

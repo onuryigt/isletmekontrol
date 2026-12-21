@@ -12,6 +12,8 @@
  *   kalmıyorsa OUTSIDE.
  * - Vardiyanın düştüğü günlerin hiçbirinde kayıt yoksa NONE (bilinmiyor).
  */
+import type { Vars } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 
 export type AvailabilityKindCode = 'AVAILABLE' | 'UNAVAILABLE';
 
@@ -137,12 +139,29 @@ export function shiftSegments(start: Date, end: Date, timeZone: string): { day: 
   return out;
 }
 
+/** "Uygun değil" iletisi: tüm gün ya da saat aralığı, notlu ya da notsuz. */
+function unavailableMessage(
+  say: (named: string, anonymous: string, vars: Vars) => string,
+  gun: string,
+  saat: string | null,
+  note: string | null | undefined,
+): string {
+  if (saat === null && note) {
+    return say(tmsg('{ad} {gun} tüm gün uygun olmadığını bildirdi. Not: {not}'), tmsg('Bu kişi {gun} tüm gün uygun olmadığını bildirdi. Not: {not}'), { gun, not: note });
+  }
+  if (saat === null) return say(tmsg('{ad} {gun} tüm gün uygun olmadığını bildirdi.'), tmsg('Bu kişi {gun} tüm gün uygun olmadığını bildirdi.'), { gun });
+  if (note) {
+    return say(tmsg('{ad} {gun} {saat} uygun olmadığını bildirdi. Not: {not}'), tmsg('Bu kişi {gun} {saat} uygun olmadığını bildirdi. Not: {not}'), { gun, saat, not: note });
+  }
+  return say(tmsg('{ad} {gun} {saat} uygun olmadığını bildirdi.'), tmsg('Bu kişi {gun} {saat} uygun olmadığını bildirdi.'), { gun, saat });
+}
+
 /**
  * Vardiya kişinin bildirdiği müsaitliğe uyuyor mu?
  * `person`: mesajda kişinin adı.
  */
 export function checkAvailability(slots: SlotLike[], start: Date, end: Date, timeZone: string, person?: string): AvailabilityCheck {
-  const who = person ?? 'Bu kişi';
+  const say = (named: string, anonymous: string, vars: Vars) => (person ? tmsg(named, { ad: person, ...vars }) : tmsg(anonymous, vars));
   let known = false;
   let outside: string | null = null;
   for (const seg of shiftSegments(start, end, timeZone)) {
@@ -154,12 +173,15 @@ export function checkAvailability(slots: SlotLike[], start: Date, end: Date, tim
       const whole = blocked.startMinute === 0 && blocked.endMinute === 1440;
       return {
         status: 'UNAVAILABLE',
-        message: `${who} ${dayLabel(seg.day)} ${whole ? 'tüm gün' : rangeText(blocked)} uygun olmadığını bildirdi.${blocked.note ? ` Not: ${blocked.note}` : ''}`,
+        message: unavailableMessage(say, dayLabel(seg.day), whole ? null : rangeText(blocked), blocked.note),
       };
     }
     const avail = day.filter((s) => s.kind === 'AVAILABLE');
     if (avail.length && !outside && !covered(seg.from, seg.to, avail)) {
-      outside = `${who} ${dayLabel(seg.day)} yalnız ${avail.map(rangeText).join(', ')} uygun olduğunu bildirdi.`;
+      outside = say(tmsg('{ad} {gun} yalnız {saatler} uygun olduğunu bildirdi.'), tmsg('Bu kişi {gun} yalnız {saatler} uygun olduğunu bildirdi.'), {
+        gun: dayLabel(seg.day),
+        saatler: avail.map(rangeText).join(', '),
+      });
     }
   }
   if (outside) return { status: 'OUTSIDE', message: outside };

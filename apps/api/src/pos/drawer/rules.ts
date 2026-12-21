@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, UnprocessableEntityException } from '@nestjs/common';
 import { denominationTotal, normalizeDenominations } from '../../finance/finance';
 import type { DayEnd } from './drawer.dto';
+import { tmsg } from '../../i18n/msg';
 
 export function conflict(code: string, message: string): never {
   throw new ConflictException({ statusCode: 409, code, message });
@@ -74,8 +75,8 @@ export function mean(tickets: { total: number; account: boolean; treat: boolean 
 }
 
 export function checkEnd(checks: { pending: number; pendingVoid: number; approvals: number; couriers?: number; open: unknown[] }) {
-  if (checks.pending || checks.pendingVoid) conflict('PENDING_PAYMENTS', 'Bekleyen ödeme, iade veya cihaz iptalini sonuçlandırın.');
-  if (checks.couriers) conflict('COURIER_CASH_PENDING', 'Nakit taşıyan kuryelerin vardiyalarını kapatın.');
-  if (checks.approvals) conflict('PENDING_APPROVALS', 'Önce bekleyen yönetici onaylarını sonuçlandırın.');
-  if (checks.open.length) conflict('OPEN_TICKETS', 'Önce açık adisyonları kapatın.');
+  if (checks.pending || checks.pendingVoid) conflict('PENDING_PAYMENTS', tmsg('Bekleyen ödeme, iade veya cihaz iptalini sonuçlandırın.'));
+  if (checks.couriers) conflict('COURIER_CASH_PENDING', tmsg('Nakit taşıyan kuryelerin vardiyalarını kapatın.'));
+  if (checks.approvals) conflict('PENDING_APPROVALS', tmsg('Önce bekleyen yönetici onaylarını sonuçlandırın.'));
+  if (checks.open.length) conflict('OPEN_TICKETS', tmsg('Önce açık adisyonları kapatın.'));
 }

@@ -33,6 +33,7 @@ import {
   PROVIDER_INFO,
   statusForError,
 } from './providers';
+import { tmsg } from '../../i18n/msg';
 
 type Row = NonNullable<Awaited<ReturnType<Tx['aiOwnKey']['findFirst']>>>;
 
@@ -213,7 +214,7 @@ export class OwnKeysService {
     }
     const apiKey = input.apiKey?.trim();
     if (apiKey !== undefined && apiKey !== '' && !info.keyPattern.test(apiKey)) {
-      throw new BadRequestException(`Bu bir ${info.label} anahtarına benzemiyor. Anahtar "${info.keyPlaceholder}" ile başlamalı.`);
+      throw new BadRequestException(tmsg('Bu bir {saglayici} anahtarına benzemiyor. Anahtar "{onek}" ile başlamalı.', { saglayici: info.label, onek: info.keyPlaceholder }));
     }
     const changed = await this.db.run(access, async (tx) => {
       const prev = await tx.aiOwnKey.findUnique({ where: { accountId_provider: { accountId: access.accountId, provider } } });
@@ -406,7 +407,7 @@ export class OwnKeysService {
     } catch (e) {
       if (e instanceof OwnKeyError) {
         await this.record(access, route, null, e);
-        throw new HttpException({ statusCode: HttpStatus.BAD_GATEWAY, code: `AI_OWN_KEY_${e.code}`, message: `Kendi anahtarınız (${route.label}): ${e.message}` }, HttpStatus.BAD_GATEWAY);
+        throw new HttpException({ statusCode: HttpStatus.BAD_GATEWAY, code: `AI_OWN_KEY_${e.code}`, message: tmsg('Kendi anahtarınız ({saglayici}): {hata}', { saglayici: route.label, hata: e.message }) }, HttpStatus.BAD_GATEWAY);
       }
       throw e;
     }
@@ -421,7 +422,7 @@ export class OwnKeysService {
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,
           code: 'AI_OWN_KEY_CAP',
-          message: `Kendi anahtarınızın (${route.label}) bu ayki harcama tavanı (${(row.monthlyCapCents / 100).toFixed(2)} $) doldu. Tavanı Yapay zekâ > Ayarlar sayfasından yükseltebilirsiniz; hazır sorular çalışmaya devam eder.`,
+          message: tmsg('Kendi anahtarınızın ({saglayici}) bu ayki harcama tavanı ({tavan} $) doldu. Tavanı Yapay zekâ > Ayarlar sayfasından yükseltebilirsiniz; hazır sorular çalışmaya devam eder.', { saglayici: route.label, tavan: (row.monthlyCapCents / 100).toFixed(2) }),
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );

@@ -16,6 +16,7 @@ import { notifySuspicious } from '../sales/sale-alerts.service';
 import { NormalizedPriceChange, NormalizedSale, paymentKeyOf, staffKeyOf } from '../sales/normalized';
 import { runSalesBeforeDelete } from '../sales/sales-hooks';
 import { insertPriceChanges, upsert } from '../sales/sales-writer';
+import { t as tr } from '../i18n/dictionary';
 
 export const POS_SOURCE_NAME = 'Satış ekranı';
 
@@ -104,9 +105,9 @@ export async function writeMirror(
   if (notifications && notices.length) {
     const branch = await tx.branch.findFirstOrThrow({ where: { accountId: t.accountId, id: t.branchId, businessId: t.businessId }, select: { id: true, businessId: true, name: true } });
     for (const kind of notices) {
-      await notifications.notify(tx, t.accountId, {
+      await notifications.notifyLocalized(tx, t.accountId, {
         kind, branchId: branch.id, inAppOnly: true, entityType: 'SALE', entityId: row.id,
-        title: (kind === 'POS_ORDER_NOTIFY' ? 'Yeni sipariş · ' : 'Ödeme alındı · ') + branch.name,
+        title: (lang) => (kind === 'POS_ORDER_NOTIFY' ? tr(lang, 'Yeni sipariş · {branch}', { branch: branch.name }) : tr(lang, 'Ödeme alındı · {branch}', { branch: branch.name })),
         recipients: await noticeRecipients(tx, t.accountId, branch, kind),
       });
     }

@@ -22,6 +22,7 @@
 import { createHash } from 'node:crypto';
 
 import { allocate } from './money';
+import { tmsg } from '../i18n/msg';
 
 export type GroupKind = 'OPTION' | 'PORTION';
 
@@ -166,7 +167,7 @@ const MAX_PICK_QTY = 20;
 
 function pickQty(q: number | undefined): number {
   const n = q ?? 1;
-  if (!Number.isInteger(n) || n < 1 || n > MAX_PICK_QTY) throw new SelectionError('POS_SELECTION_INVALID', `Seçim adedi 1 ile ${MAX_PICK_QTY} arasında tam sayı olmalı.`);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_PICK_QTY) throw new SelectionError('POS_SELECTION_INVALID', tmsg('Seçim adedi 1 ile {MAX_PICK_QTY} arasında tam sayı olmalı.', { MAX_PICK_QTY }));
   return n;
 }
 
@@ -267,13 +268,13 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
   const portionNames: string[] = [];
   for (const p of chosen) {
     const hit = byOption.get(p.optionId);
-    if (!hit) throw new SelectionError('POS_OPTION_INVALID', `${ownerName} için geçersiz seçim.`);
+    if (!hit) throw new SelectionError('POS_OPTION_INVALID', tmsg('{ownerName} için geçersiz seçim.', { ownerName }));
     const { group: g, option: o } = hit;
-    if (!o.active) throw new SelectionError('POS_OPTION_UNAVAILABLE', `${o.name} şu an seçilemiyor.`);
+    if (!o.active) throw new SelectionError('POS_OPTION_UNAVAILABLE', tmsg('{name} şu an seçilemiyor.', { name: o.name }));
     const q = pickQty(p.quantity);
     if (seen.has(o.id) || (!g.allowRepeat && q > 1)) {
-      if (!g.allowRepeat) throw new SelectionError('POS_OPTION_REPEAT', `${g.name}: aynı seçenek bir kez seçilebilir.`, { groupId: g.id });
-      throw new SelectionError('POS_SELECTION_INVALID', `${o.name} iki kez gönderildi; adedini artırın.`);
+      if (!g.allowRepeat) throw new SelectionError('POS_OPTION_REPEAT', tmsg('{name}: aynı seçenek bir kez seçilebilir.', { name: g.name }), { groupId: g.id });
+      throw new SelectionError('POS_SELECTION_INVALID', tmsg('{name} iki kez gönderildi; adedini artırın.', { name: o.name }));
     }
     seen.add(o.id);
     counts.set(g.id, (counts.get(g.id) ?? 0) + q);
@@ -282,7 +283,7 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
       portionNames.push(o.name);
       children.push({ kind: 'PORTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: 0, priceDelta: o.priceDelta, unitQuantity: 1, asSaleLine: !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     } else {
-      if (o.priceDelta < 0) throw new SelectionError('POS_OPTION_INVALID', `${o.name}: ek fiyat eksi olamaz.`);
+      if (o.priceDelta < 0) throw new SelectionError('POS_OPTION_INVALID', tmsg('{name}: ek fiyat eksi olamaz.', { name: o.name }));
       children.push({ kind: 'OPTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: q, asSaleLine: o.priceDelta > 0 || !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     }
   }
@@ -292,7 +293,7 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
   for (const g of groups) {
     if (groupActive(g, chosenIds) || !counts.get(g.id)) continue;
     const need = g.showWhen!.map(optName).filter(Boolean).join(' ya da ');
-    throw new SelectionError('POS_OPTION_CONDITION', `${g.name} yalnız ${need} seçilince seçilebilir.`, { groupId: g.id });
+    throw new SelectionError('POS_OPTION_CONDITION', tmsg('{name} yalnız {need} seçilince seçilebilir.', { name: g.name, need }), { groupId: g.id });
   }
   const missing: { groupId: string; name: string; min: number }[] = [];
   for (const g of groups) {
@@ -300,13 +301,13 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
     const n = counts.get(g.id) ?? 0;
     const min = groupMin(g);
     const max = groupMax(g);
-    if (n < min && g.paused) throw new SelectionError('POS_OPTION_PAUSED', `${ownerName} şu an satılamıyor: "${g.name}" seçimi geçici kapalı.`, { groupId: g.id });
+    if (n < min && g.paused) throw new SelectionError('POS_OPTION_PAUSED', tmsg('{ownerName} şu an satılamıyor: "{name}" seçimi geçici kapalı.', { ownerName, name: g.name }), { groupId: g.id });
     if (n < min) missing.push({ groupId: g.id, name: g.name, min });
-    if (max !== null && n > max) throw new SelectionError('POS_OPTION_TOO_MANY', `${g.name}: en çok ${max} seçim yapılabilir.`, { groupId: g.id });
+    if (max !== null && n > max) throw new SelectionError('POS_OPTION_TOO_MANY', tmsg('{name}: en çok {max} seçim yapılabilir.', { name: g.name, max }), { groupId: g.id });
   }
   if (missing.length) {
     const first = missing[0];
-    throw new SelectionError('POS_OPTION_REQUIRED', `${ownerName}: ${first.name} seçilmeli${first.min > 1 ? ` (en az ${first.min})` : ''}.`, { groups: missing });
+    throw new SelectionError('POS_OPTION_REQUIRED', first.min > 1 ? tmsg('{owner}: {name} seçilmeli (en az {min}).', { owner: ownerName, name: first.name, min: first.min }) : tmsg('{owner}: {name} seçilmeli.', { owner: ownerName, name: first.name }), { groups: missing });
   }
   // Ekranda grup sırası ve seçenek sırası korunur.
   const order = new Map<string, number>();
@@ -326,32 +327,32 @@ function optionSignature(children: ResolvedChild[]): unknown[] {
 /** Kalemin seçimini çözer: üst satır fiyatı/adı, alt satırlar, seçim özeti. */
 export function resolveSelection(item: CatalogItem, sel: Selection = {}): Resolved {
   if (item.kind === 'SET') return resolveSet(item, sel);
-  if (sel.components?.length) throw new SelectionError('POS_SELECTION_INVALID', `${item.name} menü ürünü değil.`);
+  if (sel.components?.length) throw new SelectionError('POS_SELECTION_INVALID', tmsg('{name} menü ürünü değil.', { name: item.name }));
   const r = resolveOptions(item.groups, sel.options, item.taxRateBp, item.name);
   const unitPrice = item.price + r.portionDelta;
-  if (unitPrice < 0) throw new SelectionError('POS_OPTION_INVALID', `${item.name}: porsiyon fiyatı ürün fiyatından düşük olamaz.`);
+  if (unitPrice < 0) throw new SelectionError('POS_OPTION_INVALID', tmsg('{name}: porsiyon fiyatı ürün fiyatından düşük olamaz.', { name: item.name }));
   const name = r.portionNames.length ? `${item.name} (${r.portionNames.join(', ')})` : item.name;
   const unitTotal = unitPrice + r.children.reduce((a, c) => a + c.unitPrice * c.unitQuantity, 0);
   return { name, unitPrice, children: r.children, configKey: r.children.length ? keyOf(['I', optionSignature(r.children)]) : null, unitTotal };
 }
 
 function resolveSet(item: CatalogItem, sel: Selection): Resolved {
-  if (sel.options?.length) throw new SelectionError('POS_SELECTION_INVALID', `${item.name} için seçenek değil, menü bileşeni seçilir.`);
-  if (!item.slots.length) throw new SelectionError('POS_SET_EMPTY', `${item.name} menüsünde bölüm tanımlı değil.`);
+  if (sel.options?.length) throw new SelectionError('POS_SELECTION_INVALID', tmsg('{name} için seçenek değil, menü bileşeni seçilir.', { name: item.name }));
+  if (!item.slots.length) throw new SelectionError('POS_SET_EMPTY', tmsg('{name} menüsünde bölüm tanımlı değil.', { name: item.name }));
   const blocker = pausedBlocker(item.slots);
-  if (blocker) throw new SelectionError('POS_SET_PAUSED', `${item.name} şu an satılamıyor: "${blocker}" bölümü geçici kapalı.`, { slot: blocker });
+  if (blocker) throw new SelectionError('POS_SET_PAUSED', tmsg('{name} şu an satılamıyor: "{blocker}" bölümü geçici kapalı.', { name: item.name, blocker }), { slot: blocker });
   const picks = sel.components ?? defaultComponents(item.slots);
   const slotOf = new Map(item.slots.map((s) => [s.id, s]));
   const bySlot = new Map<string, { slot: CatalogSlot; comp: CatalogComponent; pick: ComponentPick; qty: number }[]>();
   for (const p of picks) {
     const slot = slotOf.get(p.slotId);
-    if (!slot || slot.paused) throw new SelectionError('POS_SET_INVALID', `${item.name}: geçersiz menü bölümü.`);
+    if (!slot || slot.paused) throw new SelectionError('POS_SET_INVALID', tmsg('{name}: geçersiz menü bölümü.', { name: item.name }));
     const comp = slot.components.find((c) => c.menuItemId === p.menuItemId);
-    if (!comp) throw new SelectionError('POS_SET_INVALID', `${slot.name}: bu ürün menüde seçilemiyor.`, { slotId: slot.id });
+    if (!comp) throw new SelectionError('POS_SET_INVALID', tmsg('{name}: bu ürün menüde seçilemiyor.', { name: slot.name }), { slotId: slot.id });
     const qty = pickQty(p.quantity);
     const list = bySlot.get(slot.id) ?? [];
     if (list.some((x) => x.comp.menuItemId === comp.menuItemId) || (!slot.allowRepeat && qty > 1)) {
-      if (!slot.allowRepeat) throw new SelectionError('POS_SET_REPEAT', `${slot.name}: aynı ürün bir kez seçilebilir.`, { slotId: slot.id });
+      if (!slot.allowRepeat) throw new SelectionError('POS_SET_REPEAT', tmsg('{name}: aynı ürün bir kez seçilebilir.', { name: slot.name }), { slotId: slot.id });
     }
     list.push({ slot, comp, pick: p, qty });
     bySlot.set(slot.id, list);
@@ -363,18 +364,18 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
   const missing: { slotId: string; name: string; min: number }[] = [];
   for (const [alt, slots] of altGroups) {
     const filled = slots.filter((s) => count(s) > 0);
-    if (filled.length > 1) throw new SelectionError('POS_SET_ALTERNATIVE', `${alt}: ${filled.map((s) => s.name).join(' ya da ')} seçeneklerinden yalnız biri seçilebilir.`);
+    if (filled.length > 1) throw new SelectionError('POS_SET_ALTERNATIVE', tmsg('{alt}: {options} seçeneklerinden yalnız biri seçilebilir.', { alt, options: filled.map((s) => s.name).join(' ya da ') }));
     if (!filled.length && slots.some((s) => s.minSelect > 0)) missing.push({ slotId: slots[0].id, name: slots.map((s) => s.name).join(' / '), min: Math.min(...slots.map((s) => s.minSelect)) });
   }
   for (const s of item.slots) {
     const n = count(s);
     const inAlt = !!s.alternativeGroup;
-    if (n > s.maxSelect) throw new SelectionError('POS_SET_TOO_MANY', `${s.name}: en çok ${s.maxSelect} seçim yapılabilir.`, { slotId: s.id });
+    if (n > s.maxSelect) throw new SelectionError('POS_SET_TOO_MANY', tmsg('{name}: en çok {maxSelect} seçim yapılabilir.', { name: s.name, maxSelect: s.maxSelect }), { slotId: s.id });
     if (n < s.minSelect && (!inAlt || n > 0)) missing.push({ slotId: s.id, name: s.name, min: s.minSelect });
   }
   if (missing.length) {
     const f = missing[0];
-    throw new SelectionError('POS_SET_REQUIRED', `${item.name}: ${f.name} seçilmeli${f.min > 1 ? ` (${f.min} adet)` : ''}.`, { slots: missing });
+    throw new SelectionError('POS_SET_REQUIRED', f.min > 1 ? tmsg('{owner}: {name} seçilmeli ({min} adet).', { owner: item.name, name: f.name, min: f.min }) : tmsg('{owner}: {name} seçilmeli.', { owner: item.name, name: f.name }), { slots: missing });
   }
 
   // Bileşenler (tekrar seçilen her adet ayrı paylaştırma birimidir), slot sırasıyla.
@@ -385,8 +386,8 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
       const base = Math.max(0, x.comp.listPrice + opts.portionDelta);
       for (let i = 0; i < x.qty; i++) units.push({ slot: s, comp: x.comp, base, delta: x.comp.priceDelta, opts });
     }
-  if (!units.length) throw new SelectionError('POS_SET_REQUIRED', `${item.name}: en az bir bileşen seçin.`);
-  if (units.some((u) => u.delta < 0)) throw new SelectionError('POS_SET_INVALID', 'Menü bileşeninin fiyat farkı eksi olamaz.');
+  if (!units.length) throw new SelectionError('POS_SET_REQUIRED', tmsg('{name}: en az bir bileşen seçin.', { name: item.name }));
+  if (units.some((u) => u.delta < 0)) throw new SelectionError('POS_SET_INVALID', tmsg('Menü bileşeninin fiyat farkı eksi olamaz.'));
   const shares = allocate(item.price, units.map((u) => u.base));
   const children: ResolvedChild[] = units.map((u, i) => ({
     kind: 'COMPONENT',

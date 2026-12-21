@@ -9,6 +9,7 @@ import { Access } from '../../access/access';
 import { CurrentAccess } from '../../common/decorators';
 import { maxDocumentBytes } from '../finance-document-storage';
 import { BatchFile, InvoiceBatchService, MAX_BATCH_FILES } from './invoice-batch.service';
+import { tmsg } from '../../i18n/msg';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -28,7 +29,7 @@ export class BatchUploadInterceptor implements NestInterceptor {
     } catch (e) {
       if (e instanceof PayloadTooLargeException) {
         const mb = Math.round(maxDocumentBytes() / 1024 / 1024);
-        throw new PayloadTooLargeException({ statusCode: 413, code: 'DOCUMENT_TOO_LARGE', message: `Her belge en fazla ${mb} MB olabilir; bir partide en çok ${MAX_BATCH_FILES} belge.` });
+        throw new PayloadTooLargeException({ statusCode: 413, code: 'DOCUMENT_TOO_LARGE', message: tmsg('Her belge en fazla {mb} MB olabilir; bir partide en çok {max} belge.', { mb, max: MAX_BATCH_FILES }) });
       }
       throw e;
     }

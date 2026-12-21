@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { ADJUST_REASON_KEYS, AdjustReason, MAX_QUANTITY } from './stock';
+import { tmsg } from '../i18n/msg';
 
 const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -53,7 +54,7 @@ export class BulkAdjustDto {
   @IsOptional() @IsString() @Length(0, 300) note?: string;
   @IsArray()
   @ArrayMinSize(1, { message: 'En az bir satır gönderin.' })
-  @ArrayMaxSize(BULK_ADJUST_MAX_LINES, { message: `Tek seferde en çok ${BULK_ADJUST_MAX_LINES} satır düzeltilebilir.` })
+  @ArrayMaxSize(BULK_ADJUST_MAX_LINES, { message: tmsg('Tek seferde en çok {sayi} satır düzeltilebilir.', { sayi: BULK_ADJUST_MAX_LINES }) })
   @ValidateNested({ each: true })
   @Type(() => BulkAdjustLineDto)
   lines!: BulkAdjustLineDto[];

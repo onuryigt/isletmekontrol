@@ -3,6 +3,7 @@
  * (ShiftsService) ile vardiya talepleri (ShiftRequestsService) aynı kuralları
  * kullanır.
  */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import type { Tx } from '../db/prisma.service';
@@ -16,7 +17,7 @@ export function parseShiftTimes(startsAt: string, endsAt: string) {
   const end = new Date(endsAt);
   if (end <= start) throw new BadRequestException('Vardiyanın bitişi başlangıcından sonra olmalı.');
   if (end.getTime() - start.getTime() > MAX_SHIFT_HOURS * 3_600_000) {
-    throw new BadRequestException(`Bir vardiya en fazla ${MAX_SHIFT_HOURS} saat olabilir.`);
+    throw new BadRequestException(tmsg('Bir vardiya en fazla {saat} saat olabilir.', { saat: MAX_SHIFT_HOURS }));
   }
   return { start, end };
 }
@@ -39,7 +40,7 @@ export async function findShiftConflict(
     where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptIds.length ? { id: { notIn: exceptIds } } : {}) },
   });
   if (overlap) {
-    return person ? `${person}: aynı saatlerde başka bir vardiyası var.` : 'Bu kişinin aynı saatlerde başka bir vardiyası var.';
+    return person ? tmsg('{ad}: aynı saatlerde başka bir vardiyası var.', { ad: person }) : tmsg('Bu kişinin aynı saatlerde başka bir vardiyası var.');
   }
   const firstDay = new Date(`${dayIn(start, timeZone)}T00:00:00.000Z`);
   const lastDay = new Date(`${dayIn(new Date(end.getTime() - 1), timeZone)}T00:00:00.000Z`);
@@ -54,8 +55,8 @@ export async function findShiftConflict(
     return start < w.to && end > w.from;
   });
   if (leave) {
-    if (leave.startMinute !== null) return person ? `${person}: bu saatlerde saatlik izinde.` : 'Bu kişi bu saatlerde saatlik izinde.';
-    return person ? `${person}: o tarihte onaylı izinde.` : 'Bu kişi o tarihte onaylı izinde.';
+    if (leave.startMinute !== null) return person ? tmsg('{ad}: bu saatlerde saatlik izinde.', { ad: person }) : tmsg('Bu kişi bu saatlerde saatlik izinde.');
+    return person ? tmsg('{ad}: o tarihte onaylı izinde.', { ad: person }) : tmsg('Bu kişi o tarihte onaylı izinde.');
   }
   return null;
 }

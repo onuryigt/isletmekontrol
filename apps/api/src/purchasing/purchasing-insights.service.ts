@@ -17,6 +17,8 @@ import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto
 import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { PURCHASE_READERS, PurchasingService } from './purchasing.service';
+import { t, type Lang } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 /** Tüketim sayılan hareketler (satış, zayi, şubeye/depoya transfer çıkışı) ve ters kayıtları. */
 const CONSUMPTION_TYPES = ['SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'TRANSFER_OUT'];
@@ -300,53 +302,53 @@ export class PurchasingInsightsService {
     });
   }
 
-  scorecardExport(access: Access, q: PeriodQueryDto): Promise<ExportFile> {
+  scorecardExport(access: Access, q: PeriodQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     return this.db.run(access, async (tx) => {
       const { range, rows } = await this.scoreRows(tx, access, q);
       type R = (typeof rows)[number];
       const cols: CsvColumn<R>[] = [
-        { header: 'Tedarikçi', value: (r) => r.supplier.name },
-        { header: 'Sipariş', value: (r) => r.orders },
-        { header: 'Sipariş tutarı (TL)', value: (r) => tl(r.orderedAmount) },
-        { header: 'Teslim alınan (TL)', value: (r) => tl(r.receivedAmount) },
-        { header: 'Zamanında (%)', value: (r) => pct(r.onTimeRate) },
-        { header: 'Geç teslim', value: (r) => r.late },
-        { header: 'Karşılama (%)', value: (r) => pct(r.fillRate) },
-        { header: 'Eksik teslimli sipariş', value: (r) => r.shortOrders },
-        { header: 'Ort. fiyat sapması (%)', value: (r) => (r.avgPriceDeviationPermille === null ? '' : r.avgPriceDeviationPermille / 10) },
-        { header: 'Ort. teslim süresi (gün)', value: (r) => r.avgLeadDays ?? '' },
-        { header: 'Açık sipariş', value: (r) => r.openOrders },
-        { header: 'Geciken', value: (r) => r.overdueOrders },
-        { header: 'Faturası eşlenmemiş', value: (r) => r.unmatchedOrders },
-        { header: 'Puan', value: (r) => r.score ?? '' },
-        { header: 'Not', value: (r) => r.grade ?? '' },
+        { header: t(lang, 'Tedarikçi'), value: (r) => r.supplier.name },
+        { header: t(lang, 'Sipariş'), value: (r) => r.orders },
+        { header: t(lang, 'Sipariş tutarı (TL)'), value: (r) => tl(r.orderedAmount) },
+        { header: t(lang, 'Teslim alınan (TL)'), value: (r) => tl(r.receivedAmount) },
+        { header: t(lang, 'Zamanında (%)'), value: (r) => pct(r.onTimeRate) },
+        { header: t(lang, 'Geç teslim'), value: (r) => r.late },
+        { header: t(lang, 'Karşılama (%)'), value: (r) => pct(r.fillRate) },
+        { header: t(lang, 'Eksik teslimli sipariş'), value: (r) => r.shortOrders },
+        { header: t(lang, 'Ort. fiyat sapması (%)'), value: (r) => (r.avgPriceDeviationPermille === null ? '' : r.avgPriceDeviationPermille / 10) },
+        { header: t(lang, 'Ort. teslim süresi (gün)'), value: (r) => r.avgLeadDays ?? '' },
+        { header: t(lang, 'Açık sipariş'), value: (r) => r.openOrders },
+        { header: t(lang, 'Geciken'), value: (r) => r.overdueOrders },
+        { header: t(lang, 'Faturası eşlenmemiş'), value: (r) => r.unmatchedOrders },
+        { header: t(lang, 'Puan'), value: (r) => r.score ?? '' },
+        { header: t(lang, 'Not'), value: (r) => r.grade ?? '' },
       ];
-      return exportFile(`tedarikci-karnesi_${range.from}_${range.to}`, 'Tedarikçi karnesi', q.format, cols, rows, { from: range.from, to: range.to });
+      return exportFile(`tedarikci-karnesi_${range.from}_${range.to}`, 'Tedarikçi karnesi', q.format, cols, rows, { from: range.from, to: range.to }, lang);
     });
   }
 
-  async ordersExport(access: Access, q: OrderQueryDto): Promise<ExportFile> {
+  async ordersExport(access: Access, q: OrderQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     {
       const res = await this.purchasing.orders(access, q);
       type R = (typeof res.items)[number];
       const cols: CsvColumn<R>[] = [
-        { header: 'Sipariş no', value: (r) => r.no },
-        { header: 'Tarih', value: (r) => r.orderDate },
-        { header: 'Tedarikçi', value: (r) => r.supplier.name },
-        { header: 'Şube', value: (r) => r.branch.name },
-        { header: 'Depo', value: (r) => r.warehouse.name },
-        { header: 'Durum', value: (r) => r.statusLabel },
-        { header: 'Kaynak', value: (r) => r.sourceLabel },
-        { header: 'Beklenen teslim', value: (r) => r.expectedDate ?? '' },
-        { header: 'Gecikti', value: (r) => (r.overdue ? 'Evet' : '') },
-        { header: 'Tutar (TL, KDV hariç)', value: (r) => tl(r.totalAmount) },
-        { header: 'Teslim alınan (TL)', value: (r) => tl(r.receivedAmount) },
-        { header: 'Fatura', value: (r) => r.matches.map((m) => m.documentNo).join(', ') },
-        { header: 'Fatura farkı', value: (r) => (r.matches.some((m) => m.quantityDiff || m.priceDiff) ? 'Var' : '') },
-        { header: 'Oluşturan', value: (r) => r.createdByName },
-        { header: 'Onaylayan', value: (r) => r.approvedByName ?? '' },
+        { header: t(lang, 'Sipariş no'), value: (r) => r.no },
+        { header: t(lang, 'Tarih'), value: (r) => r.orderDate },
+        { header: t(lang, 'Tedarikçi'), value: (r) => r.supplier.name },
+        { header: t(lang, 'Şube'), value: (r) => r.branch.name },
+        { header: t(lang, 'Depo'), value: (r) => r.warehouse.name },
+        { header: t(lang, 'Durum'), value: (r) => t(lang, r.statusLabel) },
+        { header: t(lang, 'Kaynak'), value: (r) => t(lang, r.sourceLabel) },
+        { header: t(lang, 'Beklenen teslim'), value: (r) => r.expectedDate ?? '' },
+        { header: t(lang, 'Gecikti'), value: (r) => (r.overdue ? t(lang, 'Evet') : '') },
+        { header: t(lang, 'Tutar (TL, KDV hariç)'), value: (r) => tl(r.totalAmount) },
+        { header: t(lang, 'Teslim alınan (TL)'), value: (r) => tl(r.receivedAmount) },
+        { header: t(lang, 'Fatura'), value: (r) => r.matches.map((m) => m.documentNo).join(', ') },
+        { header: t(lang, 'Fatura farkı'), value: (r) => (r.matches.some((m) => m.quantityDiff || m.priceDiff) ? t(lang, 'Var') : '') },
+        { header: t(lang, 'Oluşturan'), value: (r) => r.createdByName },
+        { header: t(lang, 'Onaylayan'), value: (r) => r.approvedByName ?? '' },
       ];
-      return exportFile(`satin-alma-siparisleri_${todayIn('Europe/Istanbul')}`, 'Siparişler', q.format, cols, res.items, { count: res.items.length });
+      return exportFile(`satin-alma-siparisleri_${todayIn('Europe/Istanbul')}`, 'Siparişler', q.format, cols, res.items, { count: res.items.length }, lang);
     }
   }
 
@@ -362,21 +364,21 @@ export class PurchasingInsightsService {
     return { view, business, supplier, schedule };
   }
 
-  async pdf(access: Access, id: string): Promise<ExportFile> {
+  async pdf(access: Access, id: string, lang: Lang = 'tr'): Promise<ExportFile> {
     return this.db.run(access, async (tx) => {
       const { view, business, supplier } = await this.document(tx, access, id);
       const pdf = new PdfReport({
-        title: `Satın alma siparişi ${view.no}`,
+        title: t(lang, 'Satın alma siparişi {no}', { no: view.no }),
         subtitle: business?.name ?? '',
         meta: [
-          ['Tedarikçi', supplier?.name ?? view.supplier.name],
-          ...(supplier?.taxId ? ([['Vergi no', `${supplier.taxOffice ? `${supplier.taxOffice} / ` : ''}${supplier.taxId}`]] as [string, string][]) : []),
-          ['Teslim yeri', `${view.branch.name} · ${view.warehouse.name}`],
-          ['Sipariş tarihi', pdfDate(view.orderDate)],
-          ['Beklenen teslim', view.expectedDate ? pdfDate(view.expectedDate) : 'Belirtilmedi'],
-          ['Durum', view.statusLabel],
+          [t(lang, 'Tedarikçi'), supplier?.name ?? view.supplier.name],
+          ...(supplier?.taxId ? ([[t(lang, 'Vergi no'), `${supplier.taxOffice ? `${supplier.taxOffice} / ` : ''}${supplier.taxId}`]] as [string, string][]) : []),
+          [t(lang, 'Teslim yeri'), `${view.branch.name} · ${view.warehouse.name}`],
+          [t(lang, 'Sipariş tarihi'), pdfDate(view.orderDate)],
+          [t(lang, 'Beklenen teslim'), view.expectedDate ? pdfDate(view.expectedDate) : t(lang, 'Belirtilmedi')],
+          [t(lang, 'Durum'), t(lang, view.statusLabel)],
         ],
-        footerNote: 'Tutarlar KDV hariçtir',
+        footerNote: t(lang, 'Tutarlar KDV hariçtir'),
         generatedAt: new Date(),
         timeZone: business?.timezone ?? 'Europe/Istanbul',
       });
@@ -384,58 +386,60 @@ export class PurchasingInsightsService {
       const prices = view.totalAmount !== null;
       pdf.table<L>(
         [
-          { header: 'Ürün', width: prices ? 200 : 300, value: (l) => l.product.name },
-          { header: 'Kod', width: 60, value: (l) => l.product.code },
-          { header: 'Miktar', width: 70, align: 'right', value: (l) => `${l.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${l.unit.abbreviation}` },
+          { header: t(lang, 'Ürün'), width: prices ? 200 : 300, value: (l) => l.product.name },
+          { header: t(lang, 'Kod'), width: 60, value: (l) => l.product.code },
+          { header: t(lang, 'Miktar'), width: 70, align: 'right', value: (l) => `${l.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${l.unit.abbreviation}` },
           ...(prices
             ? [
-                { header: 'Birim fiyat', width: 80, align: 'right' as const, value: (l: L) => (l.unitPrice === null ? '' : pdfMoney(Math.round(l.unitPrice))) },
-                { header: 'Tutar', width: 80, align: 'right' as const, value: (l: L) => (l.lineTotal === null ? '' : pdfMoney(l.lineTotal)) },
+                { header: t(lang, 'Birim fiyat'), width: 80, align: 'right' as const, value: (l: L) => (l.unitPrice === null ? '' : pdfMoney(Math.round(l.unitPrice))) },
+                { header: t(lang, 'Tutar'), width: 80, align: 'right' as const, value: (l: L) => (l.lineTotal === null ? '' : pdfMoney(l.lineTotal)) },
               ]
             : []),
         ],
         view.lines,
-        { totals: prices ? ['Toplam', '', '', '', pdfMoney(view.totalAmount ?? 0)] : undefined, empty: 'Satır yok' },
+        { totals: prices ? [t(lang, 'Toplam'), '', '', '', pdfMoney(view.totalAmount ?? 0)] : undefined, empty: t(lang, 'Satır yok') },
       );
       if (view.note) {
-        pdf.heading('Not');
+        pdf.heading(t(lang, 'Not'));
         pdf.paragraph(view.note);
       }
-      if (view.approvedByName) pdf.paragraph(`Onaylayan: ${view.approvedByName}`, { muted: true });
+      if (view.approvedByName) pdf.paragraph(t(lang, 'Onaylayan: {ad}', { ad: view.approvedByName }), { muted: true });
       return { filename: `siparis_${view.no}_${fileSlug(view.supplier.name)}.pdf`, mime: 'application/pdf', body: await pdf.toBuffer(), meta: { orderId: view.id, no: view.no } };
     });
   }
 
   /** Tedarikçiye gönderilecek e-posta metni. Gönderim yapılmaz; kullanıcı kopyalayıp kendi e-postasından gönderir. */
-  message(access: Access, id: string) {
+  message(access: Access, id: string, uiLang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const { view, business, supplier, schedule } = await this.document(tx, access, id);
+      // Tedarikçiye giden metin işletmenin dilinde; ekrandaki açıklama isteğin dilinde.
+      const lang = await accountLanguage(tx, access.accountId);
       const qty = (x: number) => x.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
       const lines = view.lines.map((l, i) => `${i + 1}. ${l.product.name}${l.product.code ? ` (${l.product.code})` : ''}: ${qty(l.quantity)} ${l.unit.abbreviation}${l.unitPrice !== null ? ` × ${pdfMoney(Math.round(l.unitPrice))}` : ''}`);
-      const greeting = supplier?.contactName ? `Merhaba ${supplier.contactName},` : 'Merhaba,';
+      const greeting = supplier?.contactName ? t(lang, 'Merhaba {ad},', { ad: supplier.contactName }) : t(lang, 'Merhaba,');
       const body = [
         greeting,
         '',
-        `${business?.name ?? ''} olarak aşağıdaki ürünleri sipariş ediyoruz.`,
+        t(lang, '{isletme} olarak aşağıdaki ürünleri sipariş ediyoruz.', { isletme: business?.name ?? '' }),
         '',
-        `Sipariş no: ${view.no}`,
-        `Teslim yeri: ${view.branch.name} (${view.warehouse.name})`,
-        `İstenen teslim tarihi: ${view.expectedDate ? pdfDate(view.expectedDate) : 'en kısa sürede'}`,
+        t(lang, 'Sipariş no: {no}', { no: view.no }),
+        t(lang, 'Teslim yeri: {sube} ({depo})', { sube: view.branch.name, depo: view.warehouse.name }),
+        view.expectedDate ? t(lang, 'İstenen teslim tarihi: {tarih}', { tarih: pdfDate(view.expectedDate) }) : t(lang, 'İstenen teslim tarihi: en kısa sürede'),
         '',
         ...lines,
-        ...(view.totalAmount !== null ? ['', `Tahmini toplam (KDV hariç): ${pdfMoney(view.totalAmount)}`] : []),
-        ...(view.note ? ['', `Not: ${view.note}`] : []),
+        ...(view.totalAmount !== null ? ['', t(lang, 'Tahmini toplam (KDV hariç): {tutar}', { tutar: pdfMoney(view.totalAmount) })] : []),
+        ...(view.note ? ['', t(lang, 'Not: {not}', { not: view.note })] : []),
         '',
-        'Lütfen faturada sipariş numarasını belirtin. Teslim edemeyeceğiniz ya da fiyatı değişen ürün varsa bize önceden bildirin.',
+        t(lang, 'Lütfen faturada sipariş numarasını belirtin. Teslim edemeyeceğiniz ya da fiyatı değişen ürün varsa bize önceden bildirin.'),
         '',
-        'Teşekkürler.',
+        t(lang, 'Teşekkürler.'),
       ].join('\n');
       return {
         to: schedule?.email || supplier?.email || null,
-        subject: `Sipariş ${view.no} · ${business?.name ?? ''}`,
+        subject: t(lang, 'Sipariş {no} · {isletme}', { no: view.no, isletme: business?.name ?? '' }),
         body,
         sent: !!view.sentAt,
-        note: 'Bu metin gönderilmez; kopyalayıp kendi e-postanızdan gönderin, sonra siparişi "gönderildi" olarak işaretleyin.',
+        note: t(uiLang, 'Bu metin gönderilmez; kopyalayıp kendi e-postanızdan gönderin, sonra siparişi "gönderildi" olarak işaretleyin.'),
       };
     });
   }

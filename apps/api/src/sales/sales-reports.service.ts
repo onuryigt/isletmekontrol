@@ -26,6 +26,8 @@ import { reportPeriod, ReportPeriod } from '../reports/period';
 import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
+import { t } from '../i18n/dictionary';
+import type { Lang } from '../i18n/language';
 
 const LIST_INCLUDE = {
   payments: { select: { method: true, label: true, amount: true } },
@@ -611,7 +613,7 @@ export class SalesReportsService {
   }
 
   /** Bir tabloyu CSV olarak verir. */
-  exportCsv(access: Access, q: SalesQueryDto & { table: ExportTable }, now = new Date()) {
+  exportCsv(access: Access, q: SalesQueryDto & { table: ExportTable }, now = new Date(), lang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
       const name = `satis-${q.table}-${scope.period.fromDay}_${scope.period.toDay}.csv`;
@@ -622,62 +624,62 @@ export class SalesReportsService {
           const rows = this.branchRows(scope, await this.totals(tx, scope, scope.period), null);
           csv = toCsv(
             [
-              { header: 'İşletme', value: (r) => r.businessName },
-              { header: 'Şube', value: (r) => r.branchName },
-              money('Satış (TL)', (r) => r.gross),
-              money('İade (TL)', (r) => r.returns),
-              money('Net ciro (TL)', (r) => r.net),
-              { header: 'Fiş sayısı', value: (r) => r.receipts },
-              money('Ortalama sepet (TL)', (r) => r.avgBasket),
-              money('İndirim (TL)', (r) => r.discount),
-              { header: 'İptal fiş', value: (r) => r.cancelledCount },
-              money('İptal tutarı (TL)', (r) => r.cancelledTotal),
+              { header: t(lang, 'İşletme'), value: (r) => r.businessName },
+              { header: t(lang, 'Şube'), value: (r) => r.branchName },
+              money(t(lang, 'Satış (TL)'), (r) => r.gross),
+              money(t(lang, 'İade (TL)'), (r) => r.returns),
+              money(t(lang, 'Net ciro (TL)'), (r) => r.net),
+              { header: t(lang, 'Fiş sayısı'), value: (r) => r.receipts },
+              money(t(lang, 'Ortalama sepet (TL)'), (r) => r.avgBasket),
+              money(t(lang, 'İndirim (TL)'), (r) => r.discount),
+              { header: t(lang, 'İptal fiş'), value: (r) => r.cancelledCount },
+              money(t(lang, 'İptal tutarı (TL)'), (r) => r.cancelledTotal),
             ],
             rows,
           );
           break;
         }
         case 'days':
-          csv = toCsv([{ header: 'Gün', value: (r) => r.day }, money('Net ciro (TL)', (r) => r.net), { header: 'Fiş sayısı', value: (r) => r.receipts }], await this.days(tx, scope));
+          csv = toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, money(t(lang, 'Net ciro (TL)'), (r) => r.net), { header: t(lang, 'Fiş sayısı'), value: (r) => r.receipts }], await this.days(tx, scope));
           break;
         case 'hours':
-          csv = toCsv([{ header: 'Saat', value: (r) => `${String(r.hour).padStart(2, '0')}:00` }, money('Net ciro (TL)', (r) => r.net), { header: 'Fiş sayısı', value: (r) => r.receipts }], await this.hours(tx, scope));
+          csv = toCsv([{ header: t(lang, 'Saat'), value: (r) => `${String(r.hour).padStart(2, '0')}:00` }, money(t(lang, 'Net ciro (TL)'), (r) => r.net), { header: t(lang, 'Fiş sayısı'), value: (r) => r.receipts }], await this.hours(tx, scope));
           break;
         case 'payments':
-          csv = toCsv([{ header: 'Ödeme tipi', value: (r) => r.label }, money('Tutar (TL)', (r) => r.amount), { header: 'Fiş sayısı', value: (r) => r.count }, { header: 'Pay (%)', value: (r) => r.share }], await this.payments(tx, scope));
+          csv = toCsv([{ header: t(lang, 'Ödeme tipi'), value: (r) => r.label }, money(t(lang, 'Tutar (TL)'), (r) => r.amount), { header: t(lang, 'Fiş sayısı'), value: (r) => r.count }, { header: t(lang, 'Pay (%)'), value: (r) => r.share }], await this.payments(tx, scope));
           break;
         case 'products':
           csv = toCsv(
             [
-              { header: 'Ürün', value: (r) => r.name },
-              { header: 'Kod', value: (r) => r.code },
-              { header: 'Kategori', value: (r) => r.category },
-              { header: 'Adet', value: (r) => r.quantity },
-              money('Ciro (TL)', (r) => r.revenue),
-              { header: 'Fiş sayısı', value: (r) => r.receipts },
+              { header: t(lang, 'Ürün'), value: (r) => r.name },
+              { header: t(lang, 'Kod'), value: (r) => r.code },
+              { header: t(lang, 'Kategori'), value: (r) => r.category },
+              { header: t(lang, 'Adet'), value: (r) => r.quantity },
+              money(t(lang, 'Ciro (TL)'), (r) => r.revenue),
+              { header: t(lang, 'Fiş sayısı'), value: (r) => r.receipts },
             ],
             await this.products(tx, scope, null),
           );
           break;
         case 'categories':
-          csv = toCsv([{ header: 'Kategori', value: (r) => r.category }, { header: 'Adet', value: (r) => r.quantity }, money('Ciro (TL)', (r) => r.revenue)], await this.categories(tx, scope));
+          csv = toCsv([{ header: t(lang, 'Kategori'), value: (r) => r.category }, { header: t(lang, 'Adet'), value: (r) => r.quantity }, money(t(lang, 'Ciro (TL)'), (r) => r.revenue)], await this.categories(tx, scope));
           break;
         case 'staff':
           csv = toCsv(
             [
-              { header: 'Personel', value: (r: StaffSalesRow) => r.name },
-              { header: 'Eşlendi', value: (r: StaffSalesRow) => (r.mapped ? 'Evet' : 'Hayır') },
-              money('Net ciro (TL)', (r) => r.net),
-              { header: 'Fiş sayısı', value: (r: StaffSalesRow) => r.receipts },
-              money('Ortalama sepet (TL)', (r) => r.avgBasket),
-              { header: 'Fiş başına ürün', value: (r: StaffSalesRow) => r.itemsPerReceipt },
-              money('İndirim (TL)', (r) => r.discount),
-              { header: 'İkram adedi', value: (r: StaffSalesRow) => r.treatQty },
-              money('İkram liste değeri (TL)', (r) => r.treatValue),
-              { header: 'Silinen adet', value: (r: StaffSalesRow) => r.removedQty },
-              money('Silinen tutar (TL)', (r) => r.removedValue),
-              money('Atık (TL)', (r) => r.wasteValue),
-              { header: 'Pay (%)', value: (r: StaffSalesRow) => r.share },
+              { header: t(lang, 'Personel'), value: (r: StaffSalesRow) => r.name },
+              { header: t(lang, 'Eşlendi'), value: (r: StaffSalesRow) => (r.mapped ? t(lang, 'Evet') : t(lang, 'Hayır')) },
+              money(t(lang, 'Net ciro (TL)'), (r) => r.net),
+              { header: t(lang, 'Fiş sayısı'), value: (r: StaffSalesRow) => r.receipts },
+              money(t(lang, 'Ortalama sepet (TL)'), (r) => r.avgBasket),
+              { header: t(lang, 'Fiş başına ürün'), value: (r: StaffSalesRow) => r.itemsPerReceipt },
+              money(t(lang, 'İndirim (TL)'), (r) => r.discount),
+              { header: t(lang, 'İkram adedi'), value: (r: StaffSalesRow) => r.treatQty },
+              money(t(lang, 'İkram liste değeri (TL)'), (r) => r.treatValue),
+              { header: t(lang, 'Silinen adet'), value: (r: StaffSalesRow) => r.removedQty },
+              money(t(lang, 'Silinen tutar (TL)'), (r) => r.removedValue),
+              money(t(lang, 'Atık (TL)'), (r) => r.wasteValue),
+              { header: t(lang, 'Pay (%)'), value: (r: StaffSalesRow) => r.share },
             ],
             await this.staff(tx, scope),
           );
@@ -685,10 +687,10 @@ export class SalesReportsService {
         case 'tax':
           csv = toCsv(
             [
-              { header: 'KDV oranı', value: (r: TaxRow) => r.label },
-              money('KDV dahil (TL)', (r) => r.gross),
-              { header: 'KDV hariç (TL)', value: (r: TaxRow) => (r.base === null ? '' : tl(r.base)) },
-              { header: 'KDV (TL)', value: (r: TaxRow) => (r.tax === null ? '' : tl(r.tax)) },
+              { header: t(lang, 'KDV oranı'), value: (r: TaxRow) => r.label },
+              money(t(lang, 'KDV dahil (TL)'), (r) => r.gross),
+              { header: t(lang, 'KDV hariç (TL)'), value: (r: TaxRow) => (r.base === null ? '' : tl(r.base)) },
+              { header: t(lang, 'KDV (TL)'), value: (r: TaxRow) => (r.tax === null ? '' : tl(r.tax)) },
             ],
             await this.tax(tx, scope),
           );
@@ -838,7 +840,7 @@ export class SalesReportsService {
    * Fiş listesi dışa aktarımı (57. aşama): ekrandaki süzgeç ve sıralama,
    * süzgece uyan bütün fişler (en fazla 20.000). Saatler şubenin saatiyle.
    */
-  listExport(access: Access, q: SalesListQueryDto, format: 'csv' | 'xlsx' = 'csv', now = new Date()) {
+  listExport(access: Access, q: SalesListQueryDto, format: 'csv' | 'xlsx' = 'csv', now = new Date(), lang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
       const where = this.listWhere(scope, q);
@@ -853,31 +855,31 @@ export class SalesReportsService {
       type R = (typeof list)[number];
       const at = (r: R, d: Date | null) => (d ? localStamp(d, zoneOf.get(r.branchId) ?? scope.period.timeZone) : null);
       const tl = (v: number | null) => (v === null ? null : v / 100);
-      const state = (r: R) => (r.status === 'CANCELLED' ? 'İptal' : r.status === 'OPEN' ? 'Açık' : r.type === 'RETURN' ? 'İade' : 'Satış');
+      const state = (r: R) => (r.status === 'CANCELLED' ? t(lang, 'İptal') : r.status === 'OPEN' ? t(lang, 'Açık') : r.type === 'RETURN' ? t(lang, 'İade') : t(lang, 'Satış'));
       const columns: CsvColumn<R>[] = [
-        { header: 'Fiş no', value: (r) => r.receiptNo ?? r.externalId },
-        { header: 'Satış zamanı', value: (r) => at(r, r.soldAt) },
-        { header: 'Şube', value: (r) => r.branchName },
-        { header: 'Masa', value: (r) => [r.tableSection, r.tableName].filter(Boolean).join(' / ') || null },
-        { header: 'Kişi', value: (r) => r.guestCount },
-        { header: 'Açılış', value: (r) => at(r, r.openedAt) },
-        { header: 'Kapanış', value: (r) => at(r, r.closedAt) },
-        { header: 'Açık kalma (dk)', value: (r) => r.openMinutes },
-        { header: 'Personel', value: (r) => r.staffName },
-        { header: 'Kanal', value: (r) => r.channel },
-        { header: 'Kalem', value: (r) => r.itemCount },
-        { header: 'Toplam (TL)', value: (r) => tl(r.total) },
-        { header: 'İndirim (TL)', value: (r) => tl(r.discountTotal) },
-        { header: 'Ödenen (TL)', value: (r) => tl(r.paidTotal) },
-        { header: 'Ödemeler', value: (r) => r.payments.map((p) => `${p.label} ${(p.amount / 100).toFixed(2)}`).join('; ') || null },
-        { header: 'Durum', value: (r) => state(r) },
-        { header: 'Şüpheli işlem', value: (r) => (r.flags.length ? 'Evet' : 'Hayır') },
+        { header: t(lang, 'Fiş no'), value: (r) => r.receiptNo ?? r.externalId },
+        { header: t(lang, 'Satış zamanı'), value: (r) => at(r, r.soldAt) },
+        { header: t(lang, 'Şube'), value: (r) => r.branchName },
+        { header: t(lang, 'Masa'), value: (r) => [r.tableSection, r.tableName].filter(Boolean).join(' / ') || null },
+        { header: t(lang, 'Kişi'), value: (r) => r.guestCount },
+        { header: t(lang, 'Açılış'), value: (r) => at(r, r.openedAt) },
+        { header: t(lang, 'Kapanış'), value: (r) => at(r, r.closedAt) },
+        { header: t(lang, 'Açık kalma (dk)'), value: (r) => r.openMinutes },
+        { header: t(lang, 'Personel'), value: (r) => r.staffName },
+        { header: t(lang, 'Kanal'), value: (r) => r.channel },
+        { header: t(lang, 'Kalem'), value: (r) => r.itemCount },
+        { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.total) },
+        { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) },
+        { header: t(lang, 'Ödenen (TL)'), value: (r) => tl(r.paidTotal) },
+        { header: t(lang, 'Ödemeler'), value: (r) => r.payments.map((p) => `${p.label} ${(p.amount / 100).toFixed(2)}`).join('; ') || null },
+        { header: t(lang, 'Durum'), value: (r) => state(r) },
+        { header: t(lang, 'Şüpheli işlem'), value: (r) => (r.flags.length ? t(lang, 'Evet') : t(lang, 'Hayır')) },
       ];
       const base = `fisler-${scope.period.fromDay}_${scope.period.toDay}`;
       const meta = { from: scope.period.fromDay, to: scope.period.toDay, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: list.length, kind: q.kind ?? 'ALL', sort: q.sort ?? 'soldAt' };
       if (format === 'xlsx') {
         const cells: XlsxCell[][] = [columns.map((c) => c.header), ...list.map((r) => columns.map((c) => c.value(r) as XlsxCell))];
-        return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: 'Fişler', rows: cells }]) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
+        return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Fişler'), rows: cells }]) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
       }
       return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, list) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
     });

@@ -1,6 +1,8 @@
 /** Gün sonu özeti e-postası (saf şablon). Tutarlar kuruş gelir, TL yazılır. */
+import { t, type Lang } from '../i18n/dictionary';
 import { absoluteLink, button, escapeHtml, layout, para, RenderedMail } from '../mail/templates';
-import { diffText, tl } from './finance';
+import { tl } from './finance';
+import { diffTextL } from './finance-i18n';
 
 export interface ClosingSummaryMail {
   name: string;
@@ -23,30 +25,42 @@ export interface ClosingSummaryMail {
   link: string;
 }
 
-export function closingSummaryMail(p: ClosingSummaryMail): RenderedMail {
-  const subject = `Gün sonu özeti: ${p.branchName}, ${p.dateLabel}`;
+/** Sistem kaynağı etiketi (bkz. `REVENUE_SOURCE_LABEL`). */
+function sourceLabel(lang: Lang, label: string): string {
+  if (label === 'Kasa') return t(lang, 'Kasa');
+  if (label === 'Elle giriş') return t(lang, 'Elle giriş');
+  if (label === 'Veri yok') return t(lang, 'Veri yok');
+  return label;
+}
+
+export function closingSummaryMail(p: ClosingSummaryMail, lang: Lang = 'tr'): RenderedMail {
+  const subject = t(lang, 'Gün sonu özeti: {branch}, {date}', { branch: p.branchName, date: p.dateLabel });
   const rows: [string, string][] = [
     ...p.lines.map((l): [string, string] => [l.name, tl(l.declared)]),
-    ['Beyan toplamı', tl(p.declaredTotal)],
-    ...(p.systemTotal !== null ? ([[`Sistem (${p.systemSourceLabel ?? 'kasa'})`, tl(p.systemTotal)], ['Fark', diffText(p.totalDiff ?? 0)]] as [string, string][]) : []),
-    ['Kasadan ödenen giderler', tl(p.cashExpenses)],
-    ['Sayılan nakit', tl(p.countedCash)],
-    ['Teslim edilen', tl(p.handedOver)],
-    ['Ertesi güne devreden', tl(p.carryOver)],
+    [t(lang, 'Beyan toplamı'), tl(p.declaredTotal)],
+    ...(p.systemTotal !== null
+      ? ([[t(lang, 'Sistem ({source})', { source: p.systemSourceLabel ? sourceLabel(lang, p.systemSourceLabel) : t(lang, 'kasa') }), tl(p.systemTotal)], [t(lang, 'Fark'), diffTextL(lang, p.totalDiff ?? 0)]] as [string, string][])
+      : []),
+    [t(lang, 'Kasadan ödenen giderler'), tl(p.cashExpenses)],
+    [t(lang, 'Sayılan nakit'), tl(p.countedCash)],
+    [t(lang, 'Teslim edilen'), tl(p.handedOver)],
+    [t(lang, 'Ertesi güne devreden'), tl(p.carryOver)],
   ];
-  const intro = `${p.businessName}, ${p.branchName} şubesinin ${p.dateLabel} günü kasa kapanışını ${p.submittedByName} gönderdi.`;
-  const noSystem = p.systemTotal === null ? 'Bu gün için karşılaştırılacak kasa verisi ya da elle girilmiş ciro yok.' : null;
+  const intro = t(lang, '{business}, {branch} şubesinin {date} günü kasa kapanışını {name} gönderdi.', { business: p.businessName, branch: p.branchName, date: p.dateLabel, name: p.submittedByName });
+  const noSystem = p.systemTotal === null ? t(lang, 'Bu gün için karşılaştırılacak kasa verisi ya da elle girilmiş ciro yok.') : null;
+  const hello = t(lang, 'Merhaba {ad},', { ad: p.name });
+  const note = p.note ? t(lang, 'Not: {note}', { note: p.note }) : null;
   const link = absoluteLink(p.link) ?? p.link;
   const text = [
-    `Merhaba ${p.name},`,
+    hello,
     '',
     intro,
     '',
     ...rows.map(([k, v]) => `${k}: ${v}`),
     ...(noSystem ? ['', noSystem] : []),
-    ...(p.note ? ['', `Not: ${p.note}`] : []),
+    ...(note ? ['', note] : []),
     '',
-    `Kapanışı açmak için: ${link}`,
+    t(lang, 'Kapanışı açmak için: {link}', { link }),
   ].join('\n');
   const table =
     '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0 0 16px">' +
@@ -61,8 +75,9 @@ export function closingSummaryMail(p: ClosingSummaryMail): RenderedMail {
   const html = layout({
     heading: subject,
     preheader: intro,
-    body: para(`Merhaba ${p.name},`) + para(intro) + table + (noSystem ? para(noSystem) : '') + (p.note ? para(`Not: ${p.note}`) : '') + button(link, 'Kapanışı aç'),
-    footer: 'Bu özet, şubenin Gider ve kasa ayarlarında gün sonu e-postası açık olduğu için gönderildi.',
+    body: para(hello) + para(intro) + table + (noSystem ? para(noSystem) : '') + (note ? para(note) : '') + button(link, t(lang, 'Kapanışı aç')),
+    footer: t(lang, 'Bu özet, şubenin Gider ve kasa ayarlarında gün sonu e-postası açık olduğu için gönderildi.'),
+    lang,
   });
   return { subject, text, html };
 }

@@ -20,6 +20,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import type { PlatformActor } from '../platform/decorators';
 import { platformAudit } from '../platform/platform-audit';
 import { CreateFeedbackDto, FEEDBACK_KIND_LABELS, FEEDBACK_STATUS_LABELS, PlatformFeedbackQueryDto, PlatformFeedbackUpdateDto } from './dto';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { notifyLocalized } from '../notices/localized-notify';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Bir kişi günde en çok bu kadar öneri gönderir. */
@@ -73,7 +76,7 @@ export class FeedbackService {
     return this.db.run(access, async (tx) => {
       const recent = await tx.productFeedback.count({ where: { createdByMembershipId: access.membershipId, createdAt: { gt: new Date(Date.now() - 86_400_000) } } });
       if (recent >= FEEDBACK_PER_DAY) {
-        throw new HttpException({ statusCode: 429, code: 'TOO_MANY_FEEDBACK', message: `Bir günde en fazla ${FEEDBACK_PER_DAY} öneri gönderilebilir.` }, HttpStatus.TOO_MANY_REQUESTS);
+        throw new HttpException({ statusCode: 429, code: 'TOO_MANY_FEEDBACK', message: tmsg('Bir günde en fazla {sayi} öneri gönderilebilir.', { sayi: FEEDBACK_PER_DAY }) }, HttpStatus.TOO_MANY_REQUESTS);
       }
       const user = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
       const f = await tx.productFeedback.create({
@@ -150,9 +153,10 @@ export class FeedbackService {
       await platformAudit(tx, actor.userId, { action: 'feedback.status_changed', accountId: acc, targetType: 'product_feedback', targetId: id, meta: { from: f.status, to: dto.status } });
       await audit(tx, { accountId: acc, userId: null }, { action: 'feedback.status_changed', entityType: 'PRODUCT_FEEDBACK', entityId: id, meta: { from: f.status, to: dto.status, platform: true } });
       if ((f.status !== dto.status || noteChanged) && f.createdByMembershipId) {
-        await this.notifications.notify(tx, acc, {
+        const statusLabel = FEEDBACK_STATUS_LABELS[dto.status as keyof typeof FEEDBACK_STATUS_LABELS];
+        await notifyLocalized(this.notifications, tx, acc, {
           kind: 'FEEDBACK_UPDATE',
-          title: `Öneriniz: ${FEEDBACK_STATUS_LABELS[dto.status as keyof typeof FEEDBACK_STATUS_LABELS]} · ${f.title}`.slice(0, 160),
+          title: (l) => t(l, 'Öneriniz: {durum} · {baslik}', { durum: statusLabel === undefined ? statusLabel : t(l, statusLabel), baslik: f.title }).slice(0, 160),
           body: dto.teamNote ?? null,
           link: '/panel/oneriler',
           entityType: 'ACCOUNT',

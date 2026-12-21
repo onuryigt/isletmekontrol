@@ -30,6 +30,7 @@ import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from
 import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './stock-lot-blocks';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
 import { USAGE_DEVIATION_DEFAULT } from './stock-reports.service';
+import { tmsg } from '../i18n/msg';
 
 const SALE_ACTOR_NAME = 'Satıştan düşüm';
 const CHUNK = 400;
@@ -557,7 +558,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         const branchIds = branches.map((b) => b.id);
         const where: Prisma.SaleWhereInput = { businessId: dto.businessId, branchId: { in: branchIds }, businessDate: { gte: range.from, lte: range.to } };
         const count = await tx.sale.count({ where });
-        if (count > MAX_BACKFILL_SALES) throw new BadRequestException(`Aralıkta ${count} fiş var; en çok ${MAX_BACKFILL_SALES} fiş bir seferde işlenir. Aralığı daraltın.`);
+        if (count > MAX_BACKFILL_SALES) throw new BadRequestException(tmsg('Aralıkta {count} fiş var; en çok {sayi} fiş bir seferde işlenir. Aralığı daraltın.', { count, sayi: MAX_BACKFILL_SALES }));
         const syncedIds = await tx.stockSaleSync.findMany({ where: { branchId: { in: branchIds }, businessDate: { gte: range.from, lte: range.to } }, select: { saleId: true } });
         const saleIdRows = await tx.sale.findMany({ where, select: { id: true } });
         const live = new Set(saleIdRows.map((s) => s.id));

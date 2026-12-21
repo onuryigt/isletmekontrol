@@ -5,6 +5,7 @@
  * adisyonun tahsilatları muhasebe kalemlerine çevrilir. Hedef hesap, muhasebe
  * programındaki kasa ya da banka kartının kodudur (ör. "100.01", "102.02").
  */
+import { tmsg } from '../../i18n/msg';
 
 export const ACCOUNTING_PROVIDERS = ['NONE', 'FAKE', 'WEGS', 'PARASUT', 'WEFACT'] as const;
 export type AccountingProvider = (typeof ACCOUNTING_PROVIDERS)[number];
@@ -39,10 +40,10 @@ export function methodKey(p: { paymentMethodId?: string | null; source?: string 
 
 /** Kural geçerli mi? Hedef gerektiren tipte kasa/banka ve kod zorunlu. */
 export function ruleProblem(r: MappingRule): string | null {
-  if (!TRANSFER_TYPES.includes(r.type)) return 'Aktarım tipi tanınmadı.';
+  if (!TRANSFER_TYPES.includes(r.type)) return tmsg('Aktarım tipi tanınmadı.');
   if (needsTarget(r.type)) {
-    if (!r.targetKind || !TARGET_KINDS.includes(r.targetKind)) return 'Hedef olarak kasa ya da banka hesabı seçin.';
-    if (!r.targetCode?.trim()) return 'Hedef hesabın muhasebe kodunu girin.';
+    if (!r.targetKind || !TARGET_KINDS.includes(r.targetKind)) return tmsg('Hedef olarak kasa ya da banka hesabı seçin.');
+    if (!r.targetCode?.trim()) return tmsg('Hedef hesabın muhasebe kodunu girin.');
   }
   return null;
 }
@@ -62,9 +63,9 @@ export function autoBlockers(input: {
   lastTestOk: boolean | null | undefined;
 }): string[] {
   const out: string[] = [];
-  if (input.provider === 'NONE') out.push('Önce muhasebe programını seçin.');
-  if (input.missing.length) out.push('Eşlenmemiş ödeme yöntemi var: ' + input.missing.map((m) => m.name).join(', ') + '.');
-  if (input.provider !== 'NONE' && !input.lastTestOk) out.push('Bağlantı testi başarılı olmadan otomatik aktarım açılamaz.');
+  if (input.provider === 'NONE') out.push(tmsg('Önce muhasebe programını seçin.'));
+  if (input.missing.length) out.push(tmsg('Eşlenmemiş ödeme yöntemi var: {yontemler}.', { yontemler: input.missing.map((m) => m.name).join(', ') }));
+  if (input.provider !== 'NONE' && !input.lastTestOk) out.push(tmsg('Bağlantı testi başarılı olmadan otomatik aktarım açılamaz.'));
   return out;
 }
 

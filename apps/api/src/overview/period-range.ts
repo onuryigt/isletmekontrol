@@ -7,6 +7,8 @@
  * aralık) önceki dönemin son günü "aynı saate kadar" sayılır; yarım günü tam
  * günle kıyaslamamak için.
  */
+import { tmsg } from '../i18n/msg';
+
 export const PERIOD_PRESETS = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'] as const;
 export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
 
@@ -114,21 +116,21 @@ export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { fr
       break;
     }
     case 'custom': {
-      if (!custom?.from || !custom?.to) return { error: 'Özel aralıkta başlangıç ve bitiş tarihi gerekli.' };
+      if (!custom?.from || !custom?.to) return { error: tmsg('Özel aralıkta başlangıç ve bitiş tarihi gerekli.') };
       from = custom.from;
       to = custom.to;
       if (Number.isNaN(fromDay(from).getTime()) || Number.isNaN(fromDay(to).getTime()) || toDay(fromDay(from)) !== from || toDay(fromDay(to)) !== to) {
-        return { error: 'Tarih geçersiz (YYYY-AA-GG).' };
+        return { error: tmsg('Tarih geçersiz (YYYY-AA-GG).') };
       }
-      if (from > to) return { error: 'Başlangıç tarihi bitişten sonra olamaz.' };
-      if (to > today) return { error: 'Gelecekteki bir gün seçilemez.' };
+      if (from > to) return { error: tmsg('Başlangıç tarihi bitişten sonra olamaz.') };
+      if (to > today) return { error: tmsg('Gelecekteki bir gün seçilemez.') };
       const span = daysBetween(from, to);
-      if (span > MAX_PERIOD_DAYS) return { error: `Aralık en fazla ${MAX_PERIOD_DAYS} gün olabilir.` };
+      if (span > MAX_PERIOD_DAYS) return { error: tmsg('Aralık en fazla {gun} gün olabilir.', { gun: MAX_PERIOD_DAYS }) };
       previous = { from: addDays(from, -span), to: addDays(from, -1) };
       break;
     }
     default:
-      return { error: 'Dönem geçersiz.' };
+      return { error: tmsg('Dönem geçersiz.') };
   }
   return {
     preset,

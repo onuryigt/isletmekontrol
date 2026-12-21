@@ -3,6 +3,7 @@ import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { requestLanguage } from '../i18n/language';
 import { AnnouncementImageInterceptor } from './announcement-image-storage';
 import { AnnouncementsService, UploadedImage } from './announcements.service';
 import {
@@ -294,7 +295,7 @@ export class AnnouncementsController {
   @Get(':id/receipts.csv')
   @RequirePermission('ANNOUNCEMENT_MANAGE')
   async receipts(@CurrentAccess() access: Access, @Id() id: string, @Res({ passthrough: true }) res: Response) {
-    const out = await this.service.receiptsCsv(access, id);
+    const out = await this.service.receiptsCsv(access, id, await requestLanguage());
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
     res.setHeader('Cache-Control', 'no-store');

@@ -11,6 +11,7 @@ import type { CorporateCompany, CorporateEmployee, Prisma } from '@prisma/client
 
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import type { KindInput } from '../payment-kinds';
 import { companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, effectiveAmount, employeeLimitOf, isValidCode, monthOfDay, normalizeCode, REASON_LABEL, type SubsidyType } from './corporate';
 
@@ -89,11 +90,11 @@ export async function resolveEmployee(tx: Tx, businessId: string, rawCode: strin
 
 /** Şirket ve çalışan bugün kullanılabilir mi (etkinlik, sözleşme). Değilse 422. */
 export function assertUsable(r: Resolved, day: string) {
-  if (!r.company.active) throw corpError('CORPORATE_INACTIVE', `${r.company.title} anlaşması pasif.`);
+  if (!r.company.active) throw corpError('CORPORATE_INACTIVE', tmsg('{sirket} anlaşması pasif.', { sirket: r.company.title }));
   if (!contractCovers({ contractStart: r.company.contractStart ? dbDay(r.company.contractStart) : null, contractEnd: r.company.contractEnd ? dbDay(r.company.contractEnd) : null }, day)) {
-    throw corpError('CORPORATE_CONTRACT_EXPIRED', `${r.company.title} sözleşmesi bu tarihte geçerli değil.`);
+    throw corpError('CORPORATE_CONTRACT_EXPIRED', tmsg('{sirket} sözleşmesi bu tarihte geçerli değil.', { sirket: r.company.title }));
   }
-  if (!r.employee.active) throw corpError('CORPORATE_EMPLOYEE_INACTIVE', 'Bu çalışan kartı pasif.');
+  if (!r.employee.active) throw corpError('CORPORATE_EMPLOYEE_INACTIVE', tmsg('Bu çalışan kartı pasif.'));
 }
 
 /** Çalışanın ve şirketin bu ayki durumu (ödeme ekranı ve limit denetimi için). */
@@ -148,7 +149,7 @@ export async function corporateGate(i: KindInput, r: Resolved, record: RecordApp
   const cap = companyShareCap(t?.total ?? i.amount, r.company.subsidyType as SubsidyType, r.company.subsidyValue);
   if (cap !== null && s.chargedOnTicket + i.amount > cap) {
     const left = Math.max(0, cap - s.chargedOnTicket);
-    throw corpError('CORPORATE_SHARE_EXCEEDED', `Şirket bu adisyonda en çok ${tl(left)} karşılar; kalanını başka yöntemle alın.`, { companyShare: left, amount: i.amount, approvable: false });
+    throw corpError('CORPORATE_SHARE_EXCEEDED', tmsg('Şirket bu adisyonda en çok {tutar} karşılar; kalanını başka yöntemle alın.', { tutar: tl(left) }), { companyShare: left, amount: i.amount, approvable: false });
   }
   const check = corporateCheck(s, i.amount);
   let approvalId: string | null = null;
@@ -162,11 +163,11 @@ export async function corporateGate(i: KindInput, r: Resolved, record: RecordApp
       amount: i.amount,
       companyId: r.company.id,
     };
-    if (r.company.overLimit === 'REJECT') throw corpError('CORPORATE_LIMIT', `Aşılıyor: ${what}. Bu şirkette limit aşımı kabul edilmiyor.`, { ...body, approvable: false });
+    if (r.company.overLimit === 'REJECT') throw corpError('CORPORATE_LIMIT', tmsg('Aşılıyor: {neler}. Bu şirkette limit aşımı kabul edilmiyor.', { neler: what }), { ...body, approvable: false });
     const a = i.approver;
-    if (!a) throw corpError('CORPORATE_LIMIT', `Aşılıyor: ${what}. Cari yetkilisinin onayıyla aşılabilir.`, { ...body, approvable: true, permission: 'POS_ACCOUNT_MANAGE' });
+    if (!a) throw corpError('CORPORATE_LIMIT', tmsg('Aşılıyor: {neler}. Cari yetkilisinin onayıyla aşılabilir.', { neler: what }), { ...body, approvable: true, permission: 'POS_ACCOUNT_MANAGE' });
     if (!a.access.coversBranch('POS_ACCOUNT_MANAGE', { id: ctx.branchId, businessId: ctx.businessId })) {
-      throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: `${a.fullName} şirket limitini onaylayamaz (cari yönetme yetkisi yok).` });
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: tmsg('{kisi} şirket limitini onaylayamaz (cari yönetme yetkisi yok).', { kisi: a.fullName }) });
     }
     approvalId = await record({ action: 'CORPORATE_LIMIT', amount: i.amount, reasons: ['LIMIT'], approver: a, summary: `Anlaşmalı şirket limiti aşıldı: ${r.company.title} · ${tl(i.amount)} (${what})` });
   }

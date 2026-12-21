@@ -30,14 +30,23 @@ import {
   visibleBranches,
 } from './stock-common';
 import { BusinessQueryDto, CreateNamedDto, CreateUnitDto, CreateWarehouseDto, ReorderDto, UpdateNamedDto, UpdateUnitDto, UpdateWarehouseDto, WarehouseQueryDto } from './stock.dto';
+import { tmsg } from '../i18n/msg';
 
 const MAX_WAREHOUSES_PER_BRANCH = 20;
 const MAX_CATEGORIES = 200;
 const MAX_REASONS = 40;
 const clean = (v: string) => v.trim().replace(/\s+/g, ' ');
 
-function assertUnique(existing: { name: string; archivedAt: Date | null }[], name: string, what: string) {
-  if (existing.some((e) => !e.archivedAt && nameKey(e.name) === nameKey(name))) throw new ConflictException(`Bu adla bir ${what} zaten var.`);
+/** Aynı adlı kayıt iletisi; tür başına ayrı ileti (sözlükte türle birlikte çevrilir). */
+const DUPLICATE_NAME = {
+  birim: tmsg('Bu adla bir birim zaten var.'),
+  depo: tmsg('Bu adla bir depo zaten var.'),
+  kategori: tmsg('Bu adla bir kategori zaten var.'),
+  'zayi nedeni': tmsg('Bu adla bir zayi nedeni zaten var.'),
+} as const;
+
+function assertUnique(existing: { name: string; archivedAt: Date | null }[], name: string, what: keyof typeof DUPLICATE_NAME) {
+  if (existing.some((e) => !e.archivedAt && nameKey(e.name) === nameKey(name))) throw new ConflictException(DUPLICATE_NAME[what]);
 }
 
 /** Stok tanımları: birimler, depolar, kategoriler, zayi nedenleri. */
@@ -92,7 +101,7 @@ export class StockSetupService {
       const name = clean(dto.name);
       const abbreviation = clean(dto.abbreviation);
       const existing = await tx.stockUnit.findMany({ select: { name: true, abbreviation: true, archivedAt: true, sortOrder: true } });
-      if (existing.filter((u) => !u.archivedAt).length >= MAX_UNITS) throw new BadRequestException(`En fazla ${MAX_UNITS} stok birimi olabilir.`);
+      if (existing.filter((u) => !u.archivedAt).length >= MAX_UNITS) throw new BadRequestException(tmsg('En fazla {sayi} stok birimi olabilir.', { sayi: MAX_UNITS }));
       assertUnique(existing, name, 'birim');
       if (existing.some((u) => !u.archivedAt && nameKey(u.abbreviation) === nameKey(abbreviation))) throw new ConflictException('Bu kısaltmayla bir birim zaten var.');
       const row = await tx.stockUnit.create({
@@ -157,7 +166,7 @@ export class StockSetupService {
       if (archived) {
         if (row.systemKey) throw new BadRequestException('Hazır birimler arşivlenemez.');
         const used = await tx.stockProduct.count({ where: { archivedAt: null, OR: [{ unitId: id }, { displayUnitId: id }] } });
-        if (used) throw new ConflictException(`Bu birimi kullanan ${used} ürün var. Önce ürünlerin birimini değiştirin.`);
+        if (used) throw new ConflictException(tmsg('Bu birimi kullanan {used} ürün var. Önce ürünlerin birimini değiştirin.', { used }));
       } else {
         const others = await tx.stockUnit.findMany({ where: { id: { not: id } }, select: { name: true, abbreviation: true, archivedAt: true } });
         if (others.some(u => !u.archivedAt && nameKey(u.abbreviation) === nameKey(row.abbreviation))) {
@@ -200,7 +209,7 @@ export class StockSetupService {
       await ensureWarehouses(tx, [branch]);
       const name = clean(dto.name);
       const existing = await tx.stockWarehouse.findMany({ where: { branchId: branch.id }, select: { name: true, archivedAt: true, sortOrder: true } });
-      if (existing.filter((w) => !w.archivedAt).length >= MAX_WAREHOUSES_PER_BRANCH) throw new BadRequestException(`Bir şubede en fazla ${MAX_WAREHOUSES_PER_BRANCH} depo olabilir.`);
+      if (existing.filter((w) => !w.archivedAt).length >= MAX_WAREHOUSES_PER_BRANCH) throw new BadRequestException(tmsg('Bir şubede en fazla {sayi} depo olabilir.', { sayi: MAX_WAREHOUSES_PER_BRANCH }));
       assertUnique(existing, name, 'depo');
       if (dto.isSales) await tx.stockWarehouse.updateMany({ where: { branchId: branch.id, isSales: true }, data: { isSales: false } });
       const row = await tx.stockWarehouse.create({
@@ -252,7 +261,7 @@ export class StockSetupService {
       if (archived) {
         if (row.isSales) throw new BadRequestException('Satış deposu arşivlenemez. Önce başka bir depoyu satış deposu yapın.');
         const stocked = await tx.stockLevel.count({ where: { warehouseId: id, quantity: { not: 0 } } });
-        if (stocked) throw new ConflictException(`Bu depoda bakiyesi olan ${stocked} ürün var. Arşivlemeden önce depoyu boşaltın.`);
+        if (stocked) throw new ConflictException(tmsg('Bu depoda bakiyesi olan {stocked} ürün var. Arşivlemeden önce depoyu boşaltın.', { stocked }));
       } else {
         const others = await tx.stockWarehouse.findMany({ where: { branchId: row.branchId, id: { not: id } }, select: { name: true, archivedAt: true } });
         assertUnique(others, row.name, 'depo');
@@ -283,7 +292,7 @@ export class StockSetupService {
       await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
       const name = clean(dto.name);
       const existing = await tx.stockCategory.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
-      if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(`Bir işletmede en fazla ${MAX_CATEGORIES} stok kategorisi olabilir.`);
+      if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} stok kategorisi olabilir.', { sayi: MAX_CATEGORIES }));
       assertUnique(existing, name, 'kategori');
       const row = await tx.stockCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, name, sortOrder: Math.max(-1, ...existing.map((c) => c.sortOrder)) + 1 } });
       await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: row.id, meta: { name, created: true } });
@@ -329,7 +338,7 @@ export class StockSetupService {
       await coveredBusiness(tx, access, row.businessId, 'STOCK_MANAGE');
       if (archived) {
         const used = await tx.stockProduct.count({ where: { categoryId: id, archivedAt: null } });
-        if (used) throw new ConflictException(`Bu kategoride ${used} ürün var. Önce ürünleri başka kategoriye taşıyın ya da arşivleyin.`);
+        if (used) throw new ConflictException(tmsg('Bu kategoride {used} ürün var. Önce ürünleri başka kategoriye taşıyın ya da arşivleyin.', { used }));
       } else {
         const others = await tx.stockCategory.findMany({ where: { businessId: row.businessId, id: { not: id } }, select: { name: true, archivedAt: true } });
         assertUnique(others, row.name, 'kategori');
@@ -362,7 +371,7 @@ export class StockSetupService {
       await ensureWasteReasons(tx, access.accountId, dto.businessId);
       const name = clean(dto.name);
       const existing = await tx.stockWasteReason.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
-      if (existing.filter((r) => !r.archivedAt).length >= MAX_REASONS) throw new BadRequestException(`Bir işletmede en fazla ${MAX_REASONS} zayi nedeni olabilir.`);
+      if (existing.filter((r) => !r.archivedAt).length >= MAX_REASONS) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} zayi nedeni olabilir.', { sayi: MAX_REASONS }));
       assertUnique(existing, name, 'zayi nedeni');
       const row = await tx.stockWasteReason.create({ data: { accountId: access.accountId, businessId: dto.businessId, name, sortOrder: Math.max(-1, ...existing.map((r) => r.sortOrder)) + 1 } });
       await audit(tx, access, { action: 'stock.waste_reason_saved', entityType: 'STOCK_WASTE_REASON', entityId: row.id, meta: { name, created: true } });

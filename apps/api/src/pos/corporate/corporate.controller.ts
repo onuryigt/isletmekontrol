@@ -12,6 +12,7 @@ import type { Response } from 'express';
 import { Access } from '../../access/access';
 import { AuditService } from '../../audit/audit.service';
 import { CurrentAccess, Public } from '../../common/decorators';
+import { requestLanguage } from '../../i18n/language';
 import { PosAuthService } from '../pos-auth.service';
 import { CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, MonthQueryDto, StatementQueryDto, UpdateCompanyDto, UsageQueryDto } from './corporate.dto';
 import { CorporateService } from './corporate.service';
@@ -63,7 +64,7 @@ export class CorporatePanelController {
 
   @Get('companies/:id/statement')
   async statement(@CurrentAccess() access: Access, @Id() id: string, @Query() q: StatementQueryDto, @Res() res: Response) {
-    const file = await this.corporate.statement(access, id, q);
+    const file = await this.corporate.statement(access, id, q, await requestLanguage());
     await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'corporate-statement', meta: file.meta });
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);

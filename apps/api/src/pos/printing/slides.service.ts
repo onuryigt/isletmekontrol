@@ -22,6 +22,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { detectImage, uploadRoot } from '../../workforce/task-photo-storage';
 import { imageUrlOf } from '../catalog-extras';
 import { effectivePrice } from '../catalog.service';
+import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 export const MAX_SLIDE_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -153,15 +154,15 @@ export class PosSlidesService {
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
     if (branchId) {
       const br = await tx.branch.findUnique({ where: { id: branchId }, select: { businessId: true, archivedAt: true } });
-      if (!br || br.businessId !== businessId || br.archivedAt) throw bad('POS_BRANCH_INVALID', 'Şube bu işletmenin değil.');
+      if (!br || br.businessId !== businessId || br.archivedAt) throw bad('POS_BRANCH_INVALID', tmsg('Şube bu işletmenin değil.'));
     }
   }
 
   private times(startsAt: string | null | undefined, endsAt: string | null | undefined, cur?: { startsAt: Date | null; endsAt: Date | null }) {
     const s = startsAt === undefined ? (cur?.startsAt ?? null) : startsAt ? new Date(startsAt) : null;
     const e = endsAt === undefined ? (cur?.endsAt ?? null) : endsAt ? new Date(endsAt) : null;
-    if ((s && Number.isNaN(s.getTime())) || (e && Number.isNaN(e.getTime()))) throw bad('POS_SLIDE_INVALID', 'Tarih geçersiz.');
-    if (s && e && e <= s) throw bad('POS_SLIDE_INVALID', 'Bitiş, başlangıçtan sonra olmalı.');
+    if ((s && Number.isNaN(s.getTime())) || (e && Number.isNaN(e.getTime()))) throw bad('POS_SLIDE_INVALID', tmsg('Tarih geçersiz.'));
+    if (s && e && e <= s) throw bad('POS_SLIDE_INVALID', tmsg('Bitiş, başlangıçtan sonra olmalı.'));
     return { startsAt: s, endsAt: e };
   }
 
@@ -196,7 +197,7 @@ export class PosSlidesService {
     return this.db.run(access, async (tx) => {
       await this.scope(tx, access, dto.businessId, dto.branchId);
       const item = await tx.posMenuItem.findUnique({ where: { id: dto.menuItemId }, select: { businessId: true, archivedAt: true } });
-      if (!item || item.businessId !== dto.businessId || item.archivedAt) throw bad('POS_SLIDE_INVALID', 'Ürün bu işletmenin kataloğunda yok.');
+      if (!item || item.businessId !== dto.businessId || item.archivedAt) throw bad('POS_SLIDE_INVALID', tmsg('Ürün bu işletmenin kataloğunda yok.'));
       const t = this.times(dto.startsAt, dto.endsAt);
       const s = await tx.posSlide.create({
         data: { accountId: access.accountId, businessId: dto.businessId, branchId: dto.branchId ?? null, screen: dto.screen ?? 'PAY', kind: 'PRODUCT', title: dto.title ?? null, menuItemId: dto.menuItemId, durationSec: dto.durationSec ?? SLIDE_DURATION.default, ...t, sortOrder: await this.nextSort(tx, dto.businessId) },
@@ -207,14 +208,14 @@ export class PosSlidesService {
 
   /** Görsel (≤ 2 MB) ya da video (≤ 25 MB) yükleyip slayt oluşturur. */
   async upload(access: Access, dto: SlideInput, file: SlideUpload | undefined) {
-    if (!file || !file.buffer?.length) throw bad('POS_SLIDE_FILE', 'Dosya zorunludur.');
+    if (!file || !file.buffer?.length) throw bad('POS_SLIDE_FILE', tmsg('Dosya zorunludur.'));
     const type = detectSlideFile(file.buffer);
-    if (!type) throw bad('POS_SLIDE_TYPE', 'Yalnızca JPEG, PNG, WebP görsel ya da MP4, WebM video yüklenebilir.');
+    if (!type) throw bad('POS_SLIDE_TYPE', tmsg('Yalnızca JPEG, PNG, WebP görsel ya da MP4, WebM video yüklenebilir.'));
     const size = Math.max(file.size, file.buffer.length);
     if (type.kind === 'IMAGE' && size > MAX_SLIDE_IMAGE_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Görsel en fazla 2 MB olabilir.' });
     const max = videoLimit();
     if (type.kind === 'VIDEO' && size > max) throw new PayloadTooLargeException({
-      statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Video en fazla ' + max / 1024 / 1024 + ' MB olabilir.',
+      statusCode: 413, code: 'FILE_TOO_LARGE', message: tmsg('Video en fazla {mb} MB olabilir.', { mb: max / 1024 / 1024 }),
     });
     const t = await this.db.run(access, async (tx) => {
       await this.scope(tx, access, dto.businessId, dto.branchId);
@@ -249,9 +250,9 @@ export class PosSlidesService {
       if (dto.branchId !== undefined) data.branchId = dto.branchId;
       if (dto.archived !== undefined) data.archivedAt = dto.archived ? (s.archivedAt ?? new Date()) : null;
       if (dto.menuItemId !== undefined) {
-        if (s.kind !== 'PRODUCT') throw bad('POS_SLIDE_INVALID', 'Yalnız ürün kartı slaytının ürünü değişir.');
+        if (s.kind !== 'PRODUCT') throw bad('POS_SLIDE_INVALID', tmsg('Yalnız ürün kartı slaytının ürünü değişir.'));
         const item = await tx.posMenuItem.findUnique({ where: { id: dto.menuItemId }, select: { businessId: true, archivedAt: true } });
-        if (!item || item.businessId !== s.businessId || item.archivedAt) throw bad('POS_SLIDE_INVALID', 'Ürün bu işletmenin kataloğunda yok.');
+        if (!item || item.businessId !== s.businessId || item.archivedAt) throw bad('POS_SLIDE_INVALID', tmsg('Ürün bu işletmenin kataloğunda yok.'));
         data.menuItemId = dto.menuItemId;
       }
       return this.view(tx, await tx.posSlide.update({ where: { id }, data }));
@@ -262,7 +263,7 @@ export class PosSlidesService {
     return this.db.run(access, async (tx) => {
       await this.scope(tx, access, businessId, null);
       const own = await tx.posSlide.findMany({ where: { id: { in: ids }, businessId }, select: { id: true } });
-      if (own.length !== new Set(ids).size) throw bad('POS_SLIDE_INVALID', 'Listede bu işletmenin olmayan slayt var.');
+      if (own.length !== new Set(ids).size) throw bad('POS_SLIDE_INVALID', tmsg('Listede bu işletmenin olmayan slayt var.'));
       for (const [i, id] of ids.entries()) await tx.posSlide.update({ where: { id }, data: { sortOrder: i } });
       return { ok: true };
     });

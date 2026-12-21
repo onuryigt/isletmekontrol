@@ -37,6 +37,7 @@ import { AGENT_DOWN_MINUTES } from './agent-status';
 import { closeAgentFaults, openAgentFault } from './agent-faults';
 import { recordSourceEvent } from './source-events';
 import { LastRun, syncStateOf } from './sync-state';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_HUB_MANAGE';
 const WRITE_MS = 120_000;
@@ -118,7 +119,7 @@ export class PosSyncService {
   /** Kayıtlı bağlantıyı dener; yenilenen jeton varsa saklar. */
   async testSaved(accountId: string, sourceId: string) {
     const loaded = await this.load(accountId, sourceId);
-    if (!loaded) throw new AdapterError('Bu kaynak kasadan çekme bağlantısı değil.', 'CONFIG');
+    if (!loaded) throw new AdapterError(tmsg('Bu kaynak kasadan çekme bağlantısı değil.'), 'CONFIG');
     const { adapter, config, secret, tz } = loaded;
     const res = await adapter.test({ sourceId, branchId: loaded.branchId, timeZone: tz, dayShift: loaded.dayShift, config, secret, state: null, now: new Date(), fetch: this.fetchImpl, known: async () => new Map() });
     if (res.secret) {
@@ -166,7 +167,7 @@ export class PosSyncService {
       try {
         loaded = await this.load(accountId, sourceId);
       } catch (e) {
-        return this.fail(accountId, sourceId, now, e instanceof AdapterError ? e : new AdapterError('Kayıtlı bağlantı bilgisi okunamadı; bağlantı bilgisini yeniden girin.', 'CONFIG'));
+        return this.fail(accountId, sourceId, now, e instanceof AdapterError ? e : new AdapterError(tmsg('Kayıtlı bağlantı bilgisi okunamadı; bağlantı bilgisini yeniden girin.'), 'CONFIG'));
       }
       if (!loaded || loaded.archived) return { sourceId, status: 'SKIPPED' };
       const { source, adapter, config, secret, tz } = loaded;
@@ -194,7 +195,7 @@ export class PosSyncService {
         });
       } catch (e) {
         if (!(e instanceof AdapterError)) this.logger.error(`Kasa çekme hatası (${sourceId}): ${(e as Error).message}`);
-        return this.fail(accountId, sourceId, now, e instanceof AdapterError ? e : new AdapterError('Kasadan gelen veri işlenemedi.', 'BAD_RESPONSE'), Date.now() - startedAt);
+        return this.fail(accountId, sourceId, now, e instanceof AdapterError ? e : new AdapterError(tmsg('Kasadan gelen veri işlenemedi.'), 'BAD_RESPONSE'), Date.now() - startedAt);
       }
 
       const res = result;

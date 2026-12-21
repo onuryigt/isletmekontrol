@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -256,7 +258,7 @@ export class TasksService {
   async create(access: Access, dto: CreateTaskDto, opts: { urgentShortcut?: boolean } = {}, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
-      assertCoversBranch(access, 'TASK_MANAGE', branch, 'Bu şubeye görev verme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', branch, tmsg('Bu şubeye görev verme yetkiniz yok.'));
       const people = await branchPeople(tx, branch.id);
       const target = await resolveTarget(tx, branch.id, dto, people);
       const template = dto.templateId ? await tx.taskTemplate.findUnique({ where: { id: dto.templateId } }) : null;
@@ -308,13 +310,13 @@ export class TasksService {
   private async notifyCreated(tx: Tx, access: Access, tasks: TaskRow[], people: BranchPerson[], silentIds: string[]) {
     for (const task of tasks) {
       if (!task.urgent && task.targetKind === 'TEAM') continue;
-      const t = { kind: task.targetKind, assigneeIds: task.assigneeId ? [task.assigneeId] : [], roleIds: task.roleIds, silentIds };
-      const recipients = targetMembers(people, t, !task.urgent);
-      const due = task.dueAt ? ` · Son: ${fmtDue(task.dueAt)}` : '';
-      await this.notifications.notify(tx, access.accountId, {
+      const target = { kind: task.targetKind, assigneeIds: task.assigneeId ? [task.assigneeId] : [], roleIds: task.roleIds, silentIds };
+      const recipients = targetMembers(people, target, !task.urgent);
+      const due = (lang: Lang) => (task.dueAt ? ` · ${t(lang, 'Son: {saat}', { saat: fmtDue(task.dueAt) })}` : '');
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: task.urgent ? 'TASK_URGENT' : 'TASK_ASSIGNED',
-        title: task.urgent ? `Acil görev: ${task.title}` : task.targetKind === 'ROLE' ? `Rolünüze görev verildi: ${task.title}` : `Size görev verildi: ${task.title}`,
-        body: `${task.branch.name}${due}`,
+        title: (lang) => task.urgent ? t(lang, 'Acil görev: {baslik}', { baslik: task.title }) : task.targetKind === 'ROLE' ? t(lang, 'Rolünüze görev verildi: {baslik}', { baslik: task.title }) : t(lang, 'Size görev verildi: {baslik}', { baslik: task.title }),
+        body: (lang) => `${task.branch.name}${due(lang)}`,
         entityType: 'TASK',
         entityId: task.id,
         branchId: task.branchId,
@@ -327,7 +329,7 @@ export class TasksService {
   async update(access: Access, id: string, dto: UpdateTaskDto) {
     return this.db.run(access, async (tx) => {
       const { task } = await this.one(tx, access, id);
-      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, 'Bu görevi değiştirme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değiştirme yetkiniz yok.'));
       if (dto.assigneeId !== undefined && task.targetKind === 'ROLE') throw new BadRequestException('Rol tabanlı görev bir kişiye atanamaz. Yeni bir bireysel görev açın.');
       if (dto.roleIds !== undefined && task.targetKind !== 'ROLE') throw new BadRequestException('Roller yalnızca rol tabanlı görevde değiştirilebilir.');
       if (dto.assigneeId && dto.assigneeId !== task.assigneeId) await this.assertAssignee(tx, dto.assigneeId, task.branchId);
@@ -374,7 +376,7 @@ export class TasksService {
   async remove(access: Access, id: string) {
     const result = await this.db.run(access, async (tx) => {
       const { task } = await this.one(tx, access, id);
-      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, 'Bu görevi silme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi silme yetkiniz yok.'));
       await tx.task.delete({ where: { id } });
       return { deleted: true };
     });
@@ -415,10 +417,10 @@ export class TasksService {
       if (done && task.status !== 'DONE') {
         const creator = await tx.membership.findFirst({ where: { userId: updated.createdById, status: 'ACTIVE' }, select: { id: true } });
         const by = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'TASK_COMPLETED',
-          title: `Görev tamamlandı: ${updated.title}`,
-          body: `${by?.user.fullName ?? 'Bir kişi'} · ${updated.branch.name}`,
+          title: (lang) => t(lang, 'Görev tamamlandı: {baslik}', { baslik: updated.title }),
+          body: (lang) => `${by?.user.fullName ?? t(lang, 'Bir kişi')} · ${updated.branch.name}`,
           entityType: 'TASK',
           entityId: updated.id,
           branchId: updated.branchId,
@@ -447,7 +449,7 @@ export class TasksService {
           throw new BadRequestException({
             statusCode: 400,
             code: 'ITEM_PHOTO_REQUIRED',
-            message: `"${item.text}" maddesi fotoğraf istiyor. İşaretlemeden önce bu maddeye fotoğraf ekleyin.`,
+            message: tmsg('"{madde}" maddesi fotoğraf istiyor. İşaretlemeden önce bu maddeye fotoğraf ekleyin.', { madde: item.text }),
           });
         }
         const by = change.done ? await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } }) : null;
@@ -470,7 +472,7 @@ export class TasksService {
    */
   async addPhoto(access: Access, id: string, file: UploadedPhoto | undefined, itemId?: string) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
-    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb: Math.round(maxPhotoBytes() / 1024 / 1024) }));
     const image = detectImage(file.buffer);
     if (!image) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP fotoğraf yüklenebilir.' });
     const photoId = randomUUID();
@@ -484,12 +486,12 @@ export class TasksService {
         if (itemId) {
           if (!readChecklist(task.checklist).some((i) => i.id === itemId)) throw new BadRequestException('Kontrol listesinde böyle bir madde yok.');
           if (task.photos.filter((p) => p.itemId === itemId).length >= MAX_PHOTOS_PER_ITEM) {
-            throw new BadRequestException(`Bir maddeye en fazla ${MAX_PHOTOS_PER_ITEM} fotoğraf eklenebilir.`);
+            throw new BadRequestException(tmsg('Bir maddeye en fazla {adet} fotoğraf eklenebilir.', { adet: MAX_PHOTOS_PER_ITEM }));
           }
         } else if (task.photos.filter((p) => !p.itemId).length >= MAX_PHOTOS_PER_TASK) {
-          throw new BadRequestException(`Bir göreve en fazla ${MAX_PHOTOS_PER_TASK} fotoğraf eklenebilir.`);
+          throw new BadRequestException(tmsg('Bir göreve en fazla {adet} fotoğraf eklenebilir.', { adet: MAX_PHOTOS_PER_TASK }));
         }
-        if (task.photos.length >= MAX_PHOTOS_TOTAL) throw new BadRequestException(`Bir görevde toplam en fazla ${MAX_PHOTOS_TOTAL} fotoğraf olabilir.`);
+        if (task.photos.length >= MAX_PHOTOS_TOTAL) throw new BadRequestException(tmsg('Bir görevde toplam en fazla {adet} fotoğraf olabilir.', { adet: MAX_PHOTOS_TOTAL }));
         await tx.taskPhoto.create({
           data: { id: photoId, accountId: access.accountId, taskId: id, storageKey: key, mimeType: image.mime, sizeBytes: file.size, uploadedById: access.userId, itemId: itemId ?? null },
         });
@@ -562,7 +564,7 @@ export class TasksService {
   async review(access: Access, id: string, dto: ReviewTaskDto) {
     return this.db.run(access, async (tx) => {
       const { task, wp } = await this.one(tx, access, id);
-      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, 'Bu görevi değerlendirme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değerlendirme yetkiniz yok.'));
       if (task.status !== 'DONE') throw new BadRequestException('Yalnızca tamamlanan görev değerlendirilir.');
       if (task.completedById === access.userId) throw new ForbiddenException('Kendi tamamladığınız görevi değerlendiremezsiniz.');
       const first = !task.rating;
@@ -579,9 +581,9 @@ export class TasksService {
       });
       if (task.completedById && (first || task.rating !== dto.rating || (task.reviewComment ?? '') !== (dto.comment ?? ''))) {
         const completer = await tx.membership.findFirst({ where: { userId: task.completedById, status: 'ACTIVE' }, select: { id: true } });
-        await this.notifications.notify(tx, access.accountId, {
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'TASK_REVIEWED',
-          title: `Göreviniz değerlendirildi: ${task.title}`,
+          title: (lang) => t(lang, 'Göreviniz değerlendirildi: {baslik}', { baslik: task.title }),
           body: `${dto.rating} / 5${dto.comment ? ` · ${dto.comment}` : ''}`,
           entityType: 'TASK',
           entityId: id,
@@ -599,7 +601,7 @@ export class TasksService {
   async clearReview(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const { task, wp } = await this.one(tx, access, id);
-      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, 'Bu görevi değerlendirme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değerlendirme yetkiniz yok.'));
       if (!task.rating) throw new BadRequestException('Bu görev değerlendirilmemiş.');
       const updated = await tx.task.update({
         where: { id },
@@ -685,21 +687,22 @@ export class TasksService {
   async remind(access: Access, id: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const { task } = await this.one(tx, access, id);
-      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, 'Bu görev için hatırlatma gönderme yetkiniz yok.');
+      assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görev için hatırlatma gönderme yetkiniz yok.'));
       if (task.status !== 'OPEN' || !task.dueAt || task.dueAt >= now) throw new BadRequestException('Hatırlatma yalnızca süresi geçmiş açık görev için gönderilir.');
       if (task.lastRemindedAt && now.getTime() - task.lastRemindedAt.getTime() < REMIND_COOLDOWN_MINUTES * 60_000) {
         throw new ConflictException({
           statusCode: 409,
           code: 'REMIND_TOO_SOON',
-          message: `Bu görev için az önce hatırlatma gönderildi. ${REMIND_COOLDOWN_MINUTES} dakika sonra yeniden gönderebilirsiniz.`,
+          message: tmsg('Bu görev için az önce hatırlatma gönderildi. {dk} dakika sonra yeniden gönderebilirsiniz.', { dk: REMIND_COOLDOWN_MINUTES }),
         });
       }
       const people = await branchPeople(tx, task.branchId);
       const recipients = targetMembers(people, { kind: task.targetKind, assigneeIds: task.assigneeId ? [task.assigneeId] : [], roleIds: task.roleIds });
-      const sent = await this.notifications.notify(tx, access.accountId, {
+      const dueText = fmtDue(task.dueAt);
+      const sent = await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'TASK_OVERDUE',
-        title: `Geciken görev: ${task.title}`,
-        body: `${task.branch.name} · Son zamanı ${fmtDue(task.dueAt)} idi`,
+        title: (lang) => t(lang, 'Geciken görev: {baslik}', { baslik: task.title }),
+        body: (lang) => t(lang, '{sube} · Son zamanı {saat} idi', { sube: task.branch.name, saat: dueText }),
         entityType: 'TASK',
         entityId: task.id,
         branchId: task.branchId,

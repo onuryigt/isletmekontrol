@@ -40,6 +40,8 @@ import {
 } from './ledger-common';
 import { CreatePartyDto, PartyListQueryDto, StatementQueryDto, UpdatePartyDto } from './ledger.dto';
 import { posAccountSummary, posStatementRows } from '../pos/accounts';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 type PartyRow = Prisma.LedgerPartyGetPayload<{ include: { business: { select: { name: true } } } }>;
 const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.LedgerPartyInclude;
@@ -180,7 +182,7 @@ export class PartiesService {
     });
   }
 
-  async export(access: Access, q: PartyListQueryDto): Promise<LedgerFile> {
+  async export(access: Access, q: PartyListQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
     const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q));
     type Row = (typeof items)[number];
@@ -189,22 +191,22 @@ export class PartiesService {
     return tableFile<Row>(
       q.format,
       base,
-      customer ? 'Müşteri işletmeler' : q.role === 'SUPPLIER' ? 'Tedarikçiler' : 'Cari kartlar',
+      customer ? t(lang, 'Müşteri işletmeler') : q.role === 'SUPPLIER' ? t(lang, 'Tedarikçiler') : t(lang, 'Cari kartlar'),
       [
-        { header: 'Ad', value: (r) => r.name, width: 32 },
-        { header: 'İşletme', value: (r) => r.businessName, width: 20 },
-        { header: 'Tür', value: (r) => [r.isSupplier ? 'Tedarikçi' : null, r.isCustomer ? 'Müşteri' : null].filter(Boolean).join(', '), width: 18 },
-        { header: 'İlgili kişi', value: (r) => r.contactName, width: 22 },
-        { header: 'Telefon', value: (r) => r.phone, width: 16 },
-        { header: 'E-posta', value: (r) => r.email, width: 26 },
-        { header: 'Şehir', value: (r) => r.city, width: 14 },
-        { header: 'Vergi dairesi', value: (r) => r.taxOffice, width: 18 },
-        { header: 'Vergi no', value: (r) => r.taxId, width: 14 },
-        { header: 'Etiketler', value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
-        { header: 'Borcumuz (TL)', value: (r) => tl(r.payable), width: 16 },
-        { header: 'Alacağımız (TL)', value: (r) => tl(r.receivable), width: 16 },
-        { header: 'Vadesi geçen (TL)', value: (r) => tl(customer ? r.overdueReceivable : r.overduePayable + (q.role ? 0 : r.overdueReceivable)), width: 18 },
-        { header: 'Son belge', value: (r) => r.lastDocumentDate, width: 12 },
+        { header: t(lang, 'Ad'), value: (r) => r.name, width: 32 },
+        { header: t(lang, 'İşletme'), value: (r) => r.businessName, width: 20 },
+        { header: t(lang, 'Tür'), value: (r) => [r.isSupplier ? 'Tedarikçi' : null, r.isCustomer ? 'Müşteri' : null].filter(Boolean).join(', '), width: 18 },
+        { header: t(lang, 'İlgili kişi'), value: (r) => r.contactName, width: 22 },
+        { header: t(lang, 'Telefon'), value: (r) => r.phone, width: 16 },
+        { header: t(lang, 'E-posta'), value: (r) => r.email, width: 26 },
+        { header: t(lang, 'Şehir'), value: (r) => r.city, width: 14 },
+        { header: t(lang, 'Vergi dairesi'), value: (r) => r.taxOffice, width: 18 },
+        { header: t(lang, 'Vergi no'), value: (r) => r.taxId, width: 14 },
+        { header: t(lang, 'Etiketler'), value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
+        { header: t(lang, 'Borcumuz (TL)'), value: (r) => tl(r.payable), width: 16 },
+        { header: t(lang, 'Alacağımız (TL)'), value: (r) => tl(r.receivable), width: 16 },
+        { header: t(lang, 'Vadesi geçen (TL)'), value: (r) => tl(customer ? r.overdueReceivable : r.overduePayable + (q.role ? 0 : r.overdueReceivable)), width: 18 },
+        { header: t(lang, 'Son belge'), value: (r) => r.lastDocumentDate, width: 12 },
       ],
       items,
       { role: q.role ?? null, businessId: q.businessId ?? null, archived: !!q.archived, rows: items.length },
@@ -250,14 +252,13 @@ export class PartiesService {
       where: { businessId, ...(exceptId ? { id: { not: exceptId } } : {}) },
       select: { id: true, name: true, taxId: true, archivedAt: true },
     });
-    const where = (o: { archivedAt: Date | null }) => (o.archivedAt ? ' (arşivde)' : '');
     if (taxId) {
       const same = others.find((o) => o.taxId === taxId);
       if (same) {
         throw new ConflictException({
           statusCode: 409,
           code: 'TAX_ID_IN_USE',
-          message: `Bu vergi numarasıyla kayıtlı bir kart var: ${same.name}${where(same)}. Aynı firmaya ikinci kart açılamaz.`,
+          message: (same.archivedAt ? tmsg('Bu vergi numarasıyla kayıtlı bir kart var: {name} (arşivde). Aynı firmaya ikinci kart açılamaz.', { name: same.name }) : tmsg('Bu vergi numarasıyla kayıtlı bir kart var: {name}. Aynı firmaya ikinci kart açılamaz.', { name: same.name })),
           partyId: same.id,
         });
       }
@@ -266,7 +267,7 @@ export class PartiesService {
     // Adı aynı, vergi numarası farklı iki ayrı firma olabilir; ikisinin de numarası varsa izin verilir.
     const sameName = others.find((o) => nameKey(o.name) === key && !(taxId && o.taxId));
     if (sameName) {
-      throw new ConflictException({ statusCode: 409, code: 'PARTY_NAME_IN_USE', message: `Bu adla bir kart zaten var${where(sameName)}.`, partyId: sameName.id });
+      throw new ConflictException({ statusCode: 409, code: 'PARTY_NAME_IN_USE', message: (sameName.archivedAt ? tmsg('Bu adla bir kart zaten var (arşivde).') : tmsg('Bu adla bir kart zaten var.')), partyId: sameName.id });
     }
   }
 
@@ -351,11 +352,11 @@ export class PartiesService {
       // Belgesi olan rol kaldırılamaz: belgeler kartın o rolüne bağlıdır.
       if (row.isSupplier && !isSupplier) {
         const used = await tx.ledgerInvoice.count({ where: { partyId: id, partyType: 'SUPPLIER', deletedAt: null } });
-        if (used) throw new ConflictException(`Bu kartın tedarikçi olarak ${used} belgesi var; tedarikçi işareti kaldırılamaz.`);
+        if (used) throw new ConflictException(tmsg('Bu kartın tedarikçi olarak {count} belgesi var; tedarikçi işareti kaldırılamaz.', { count: used }));
       }
       if (row.isCustomer && !isCustomer) {
         const used = await tx.ledgerInvoice.count({ where: { partyId: id, partyType: 'CUSTOMER', deletedAt: null } });
-        if (used) throw new ConflictException(`Bu kartın müşteri olarak ${used} belgesi var; müşteri işareti kaldırılamaz.`);
+        if (used) throw new ConflictException(tmsg('Bu kartın müşteri olarak {count} belgesi var; müşteri işareti kaldırılamaz.', { count: used }));
       }
       if (name !== row.name || taxId !== row.taxId) await this.assertNoDuplicate(tx, row.businessId, name, taxId, id);
       let updated: PartyRow;
@@ -564,7 +565,7 @@ export class PartiesService {
     return this.db.run(access, (tx) => this.statementData(tx, access, id, q));
   }
 
-  async statementExport(access: Access, id: string, q: StatementQueryDto): Promise<LedgerFile> {
+  async statementExport(access: Access, id: string, q: StatementQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
     const s = await this.db.run(access, (tx) => this.statementData(tx, access, id, q));
     type Row = (typeof s.rows)[number] | { opening: true };
@@ -579,23 +580,23 @@ export class PartiesService {
     return tableFile<Row>(
       q.format,
       `cari-ekstre-${slug || 'kart'}${s.from ? `-${s.from}` : ''}${s.to ? `_${s.to}` : ''}`,
-      'Cari ekstre',
+      t(lang, 'Cari ekstre'),
       [
-        { header: 'Tarih', value: (r) => (isOpening(r) ? s.from : r.date), width: 12 },
-        { header: 'Belge', value: (r) => (isOpening(r) ? 'Devreden bakiye' : r.kindLabel), width: 20 },
-        { header: 'Belge no', value: (r) => (isOpening(r) ? null : r.documentNo), width: 18 },
-        { header: 'Şube', value: (r) => (isOpening(r) ? null : r.branchName), width: 18 },
-        { header: 'Açıklama', value: (r) => (isOpening(r) ? null : r.description), width: 30 },
-        { header: 'Durum', value: (r) => (isOpening(r) ? null : r.statusLabel), width: 16 },
-        { header: 'Vade', value: (r) => (isOpening(r) ? null : r.dueDate), width: 12 },
-        { header: 'Borç (TL)', value: (r) => (isOpening(r) ? null : r.debit ? tl(r.debit) : null), width: 14 },
-        { header: 'Alacak (TL)', value: (r) => (isOpening(r) ? null : r.credit ? tl(r.credit) : null), width: 14 },
-        { header: 'İskonto (TL)', value: (r) => (isOpening(r) ? null : r.settlementDiscount ? tl(r.settlementDiscount) : null), width: 14 },
-        { header: 'Bakiye (TL)', value: (r) => (isOpening(r) ? tl(s.opening) : tl(r.balance)), width: 14 },
+        { header: t(lang, 'Tarih'), value: (r) => (isOpening(r) ? s.from : r.date), width: 12 },
+        { header: t(lang, 'Belge'), value: (r) => (isOpening(r) ? 'Devreden bakiye' : r.kindLabel), width: 20 },
+        { header: t(lang, 'Belge no'), value: (r) => (isOpening(r) ? null : r.documentNo), width: 18 },
+        { header: t(lang, 'Şube'), value: (r) => (isOpening(r) ? null : r.branchName), width: 18 },
+        { header: t(lang, 'Açıklama'), value: (r) => (isOpening(r) ? null : r.description), width: 30 },
+        { header: t(lang, 'Durum'), value: (r) => (isOpening(r) ? null : r.statusLabel), width: 16 },
+        { header: t(lang, 'Vade'), value: (r) => (isOpening(r) ? null : r.dueDate), width: 12 },
+        { header: t(lang, 'Borç (TL)'), value: (r) => (isOpening(r) ? null : r.debit ? tl(r.debit) : null), width: 14 },
+        { header: t(lang, 'Alacak (TL)'), value: (r) => (isOpening(r) ? null : r.credit ? tl(r.credit) : null), width: 14 },
+        { header: t(lang, 'İskonto (TL)'), value: (r) => (isOpening(r) ? null : r.settlementDiscount ? tl(r.settlementDiscount) : null), width: 14 },
+        { header: t(lang, 'Bakiye (TL)'), value: (r) => (isOpening(r) ? tl(s.opening) : tl(r.balance)), width: 14 },
       ],
       [...(s.from ? [{ opening: true as const }] : []), ...s.rows],
       { partyId: id, partyName: s.party.name, side: s.side, from: s.from, to: s.to, rows: s.rows.length },
-      ['', 'Toplam', '', '', '', '', '', tl(s.debit), tl(s.credit), tl(s.discount), tl(s.closing)],
+      ['', t(lang, 'Toplam'), '', '', '', '', '', tl(s.debit), tl(s.credit), tl(s.discount), tl(s.closing)],
     );
   }
 }

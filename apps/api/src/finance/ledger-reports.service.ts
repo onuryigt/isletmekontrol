@@ -8,6 +8,7 @@ import { requireAny } from './finance-common';
 import { changePct, INVOICE_KIND_LABEL, InvoiceKind, readBreakdown, VatBucket } from './ledger';
 import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, tableFile, tagsOf, tl } from './ledger-common';
 import { InvoiceLineQueryDto, LedgerBusinessQueryDto, VatReportQueryDto } from './ledger.dto';
+import { t, type Lang } from '../i18n/dictionary';
 
 const LINE_INCLUDE = {
   invoice: {
@@ -171,31 +172,31 @@ export class LedgerReportsService {
     });
   }
 
-  async linesExport(access: Access, q: InvoiceLineQueryDto): Promise<LedgerFile> {
+  async linesExport(access: Access, q: InvoiceLineQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
     const { items } = await this.db.run(access, (tx) => this.lineRows(tx, access, q, EXPORT_LIMIT));
     type Row = (typeof items)[number];
     return tableFile<Row>(
       q.format,
       `fatura-kalemleri${q.from ? `-${q.from}` : ''}${q.to ? `_${q.to}` : ''}`,
-      'Fatura kalemleri',
+      t(lang, 'Fatura kalemleri'),
       [
-        { header: 'Tarih', value: (r) => r.documentDate, width: 12 },
-        { header: 'Tür', value: (r) => r.kindLabel, width: 18 },
-        { header: 'Belge no', value: (r) => r.documentNo, width: 18 },
-        { header: 'Cari', value: (r) => r.partyName, width: 28 },
-        { header: 'Şube', value: (r) => r.branchName, width: 18 },
-        { header: 'Ürün', value: (r) => r.productName, width: 30 },
-        { header: 'Miktar', value: (r) => r.quantity, width: 10 },
-        { header: 'Birim', value: (r) => r.unit, width: 10 },
-        { header: 'Birim fiyat (TL, KDV hariç)', value: (r) => r.unitNet / 100, width: 22 },
-        { header: 'Önceki fiyat (TL)', value: (r) => (r.previousUnitNet === null ? null : r.previousUnitNet / 100), width: 18 },
-        { header: 'Değişim (%)', value: (r) => r.changePct, width: 12 },
-        { header: 'KDV (%)', value: (r) => r.vatRate, width: 10 },
-        { header: 'Matrah (TL)', value: (r) => tl(r.base), width: 14 },
-        { header: 'KDV (TL)', value: (r) => tl(r.vat), width: 14 },
-        { header: 'Toplam (TL)', value: (r) => tl(r.total), width: 14 },
-        { header: 'Etiketler', value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
+        { header: t(lang, 'Tarih'), value: (r) => r.documentDate, width: 12 },
+        { header: t(lang, 'Tür'), value: (r) => r.kindLabel, width: 18 },
+        { header: t(lang, 'Belge no'), value: (r) => r.documentNo, width: 18 },
+        { header: t(lang, 'Cari'), value: (r) => r.partyName, width: 28 },
+        { header: t(lang, 'Şube'), value: (r) => r.branchName, width: 18 },
+        { header: t(lang, 'Ürün'), value: (r) => r.productName, width: 30 },
+        { header: t(lang, 'Miktar'), value: (r) => r.quantity, width: 10 },
+        { header: t(lang, 'Birim'), value: (r) => r.unit, width: 10 },
+        { header: t(lang, 'Birim fiyat (TL, KDV hariç)'), value: (r) => r.unitNet / 100, width: 22 },
+        { header: t(lang, 'Önceki fiyat (TL)'), value: (r) => (r.previousUnitNet === null ? null : r.previousUnitNet / 100), width: 18 },
+        { header: t(lang, 'Değişim (%)'), value: (r) => r.changePct, width: 12 },
+        { header: t(lang, 'KDV (%)'), value: (r) => r.vatRate, width: 10 },
+        { header: t(lang, 'Matrah (TL)'), value: (r) => tl(r.base), width: 14 },
+        { header: t(lang, 'KDV (TL)'), value: (r) => tl(r.vat), width: 14 },
+        { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.total), width: 14 },
+        { header: t(lang, 'Etiketler'), value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
       ],
       items,
       { from: q.from ?? null, to: q.to ?? null, kind: q.kind ?? null, partyId: q.partyId ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: items.length },
@@ -408,7 +409,7 @@ export class LedgerReportsService {
     return this.db.run(access, (tx) => this.vatData(tx, access, q));
   }
 
-  async vatExport(access: Access, q: VatReportQueryDto): Promise<LedgerFile> {
+  async vatExport(access: Access, q: VatReportQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, ['FINANCE_VIEW']);
     const r = await this.db.run(access, (tx) => this.vatData(tx, access, q));
     type Row = (typeof r.rows)[number];
@@ -420,22 +421,22 @@ export class LedgerReportsService {
     return tableFile<Row>(
       q.format,
       `${q.side === 'SUPPLIER' ? 'tedarikci' : 'musteri'}-kdv-raporu${r.from ? `-${r.from}` : ''}${r.to ? `_${r.to}` : ''}`,
-      'KDV raporu',
+      t(lang, 'KDV raporu'),
       [
-        { header: 'Cari', value: (row) => row.partyName, width: 32 },
-        { header: 'Vergi dairesi', value: (row) => row.taxOffice, width: 18 },
-        { header: 'Vergi no', value: (row) => row.taxId, width: 14 },
-        { header: 'Fatura', value: (row) => row.invoiceCount, width: 10 },
-        { header: 'İade', value: (row) => row.returnCount, width: 8 },
+        { header: t(lang, 'Cari'), value: (row) => row.partyName, width: 32 },
+        { header: t(lang, 'Vergi dairesi'), value: (row) => row.taxOffice, width: 18 },
+        { header: t(lang, 'Vergi no'), value: (row) => row.taxId, width: 14 },
+        { header: t(lang, 'Fatura'), value: (row) => row.invoiceCount, width: 10 },
+        { header: t(lang, 'İade'), value: (row) => row.returnCount, width: 8 },
         ...rateColumns,
-        { header: 'Toplam matrah (TL)', value: (row) => tl(row.base), width: 18 },
-        { header: 'Toplam KDV (TL)', value: (row) => tl(row.vat), width: 16 },
-        { header: 'KDV dahil (TL)', value: (row) => tl(row.total), width: 16 },
+        { header: t(lang, 'Toplam matrah (TL)'), value: (row) => tl(row.base), width: 18 },
+        { header: t(lang, 'Toplam KDV (TL)'), value: (row) => tl(row.vat), width: 16 },
+        { header: t(lang, 'KDV dahil (TL)'), value: (row) => tl(row.total), width: 16 },
       ],
       r.rows,
       { side: q.side, from: r.from, to: r.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: r.rows.length },
       [
-        'Toplam',
+        t(lang, t(lang, 'Toplam')),
         '',
         '',
         r.totals.invoiceCount,

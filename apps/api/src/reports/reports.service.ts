@@ -13,6 +13,7 @@ import { parseDay } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import { CsvColumn, toCsv } from './csv';
+import { t, type Lang } from '../i18n/dictionary';
 import { overlapDays, reportPeriod, ReportPeriod } from './period';
 import { evaluateShift, unpaidBreakMinutesWithin, workedMinutesWithin } from './punctuality';
 import { PunctualityQueryDto, ReportQueryDto, TaskReportQueryDto } from './reports.dto';
@@ -201,18 +202,18 @@ export class ReportsService {
     });
   }
 
-  attendanceCsv(rows: Awaited<ReturnType<ReportsService['attendance']>>): CsvResult {
+  attendanceCsv(rows: Awaited<ReturnType<ReportsService['attendance']>>, lang: Lang = 'tr'): CsvResult {
     const cols: CsvColumn<(typeof rows.rows)[number]>[] = [
-      { header: 'Kişi', value: (r) => r.personName },
-      { header: 'Çalışılan gün', value: (r) => r.daysWorked },
-      { header: 'Kayıt sayısı', value: (r) => r.records },
-      { header: 'Giriş-çıkış süresi (saat)', value: (r) => hours(r.grossMinutes) },
-      { header: 'Ücretsiz mola (saat)', value: (r) => hours(r.unpaidBreakMinutes) },
-      { header: 'Net çalışılan saat', value: (r) => hours(r.workedMinutes) },
-      { header: 'Planlanan saat (vardiya)', value: (r) => hours(r.plannedMinutes) },
-      { header: 'Fark (saat)', value: (r) => hours(r.differenceMinutes) },
-      { header: 'Açık kayıt', value: (r) => r.openRecords },
-      { header: 'Yönetici düzeltmesi', value: (r) => r.editedRecords },
+      { header: t(lang, 'Kişi'), value: (r) => r.personName },
+      { header: t(lang, 'Çalışılan gün'), value: (r) => r.daysWorked },
+      { header: t(lang, 'Kayıt sayısı'), value: (r) => r.records },
+      { header: t(lang, 'Giriş-çıkış süresi (saat)'), value: (r) => hours(r.grossMinutes) },
+      { header: t(lang, 'Ücretsiz mola (saat)'), value: (r) => hours(r.unpaidBreakMinutes) },
+      { header: t(lang, 'Net çalışılan saat'), value: (r) => hours(r.workedMinutes) },
+      { header: t(lang, 'Planlanan saat (vardiya)'), value: (r) => hours(r.plannedMinutes) },
+      { header: t(lang, 'Fark (saat)'), value: (r) => hours(r.differenceMinutes) },
+      { header: t(lang, 'Açık kayıt'), value: (r) => r.openRecords },
+      { header: t(lang, 'Yönetici düzeltmesi'), value: (r) => r.editedRecords },
     ];
     return { filename: `mesai_${rows.from}_${rows.to}.csv`, csv: toCsv(cols, rows.rows) };
   }
@@ -332,18 +333,18 @@ export class ReportsService {
     });
   }
 
-  punctualityCsv(r: Awaited<ReturnType<ReportsService['punctuality']>>): CsvResult {
+  punctualityCsv(r: Awaited<ReturnType<ReportsService['punctuality']>>, lang: Lang = 'tr'): CsvResult {
     const cols: CsvColumn<(typeof r.rows)[number]>[] = [
-      { header: 'Kişi', value: (x) => x.personName },
-      { header: 'Vardiya', value: (x) => x.shifts },
-      { header: 'Zamanında', value: (x) => x.onTime },
-      { header: 'Geç', value: (x) => x.late },
-      { header: 'Toplam gecikme (dk)', value: (x) => x.lateMinutes },
-      { header: 'Gelmedi', value: (x) => x.absent },
-      { header: 'İzinli', value: (x) => x.onLeave },
-      { header: 'Erken çıkış', value: (x) => x.earlyLeave },
-      { header: 'Erken çıkış (dk)', value: (x) => x.earlyLeaveMinutes },
-      { header: 'Henüz başlamadı', value: (x) => x.pending },
+      { header: t(lang, 'Kişi'), value: (x) => x.personName },
+      { header: t(lang, 'Vardiya'), value: (x) => x.shifts },
+      { header: t(lang, 'Zamanında'), value: (x) => x.onTime },
+      { header: t(lang, 'Geç'), value: (x) => x.late },
+      { header: t(lang, 'Toplam gecikme (dk)'), value: (x) => x.lateMinutes },
+      { header: t(lang, 'Gelmedi'), value: (x) => x.absent },
+      { header: t(lang, 'İzinli'), value: (x) => x.onLeave },
+      { header: t(lang, 'Erken çıkış'), value: (x) => x.earlyLeave },
+      { header: t(lang, 'Erken çıkış (dk)'), value: (x) => x.earlyLeaveMinutes },
+      { header: t(lang, 'Henüz başlamadı'), value: (x) => x.pending },
     ];
     return { filename: `gec-kalma_${r.from}_${r.to}.csv`, csv: toCsv(cols, r.rows) };
   }
@@ -400,13 +401,13 @@ export class ReportsService {
     });
   }
 
-  leavesCsv(r: Awaited<ReturnType<ReportsService['leaves']>>): CsvResult {
+  leavesCsv(r: Awaited<ReturnType<ReportsService['leaves']>>, lang: Lang = 'tr'): CsvResult {
     const cols: CsvColumn<(typeof r.rows)[number]>[] = [
-      { header: 'Kişi', value: (x) => x.personName },
-      ...r.types.map((t) => ({ header: `${LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL]} (gün)`, value: (x: (typeof r.rows)[number]) => x.approvedDays[t] })),
-      { header: 'Onaylı toplam (gün)', value: (x) => x.approvedTotal },
-      { header: 'Bekleyen talep', value: (x) => x.pending },
-      { header: 'Reddedilen talep', value: (x) => x.rejected },
+      { header: t(lang, 'Kişi'), value: (x) => x.personName },
+      ...r.types.map((k) => ({ header: t(lang, '{type} (gün)', { type: t(lang, LEAVE_TYPE_LABEL[k as keyof typeof LEAVE_TYPE_LABEL]) }), value: (x: (typeof r.rows)[number]) => x.approvedDays[k] })),
+      { header: t(lang, 'Onaylı toplam (gün)'), value: (x) => x.approvedTotal },
+      { header: t(lang, 'Bekleyen talep'), value: (x) => x.pending },
+      { header: t(lang, 'Reddedilen talep'), value: (x) => x.rejected },
     ];
     return { filename: `izin_${r.from}_${r.to}.csv`, csv: toCsv(cols, r.rows) };
   }
@@ -464,17 +465,17 @@ export class ReportsService {
     });
   }
 
-  tasksCsv(r: Awaited<ReturnType<ReportsService['tasks']>>, groupBy: 'assignee' | 'branch'): CsvResult {
+  tasksCsv(r: Awaited<ReturnType<ReportsService['tasks']>>, groupBy: 'assignee' | 'branch', lang: Lang = 'tr'): CsvResult {
     const rows = groupBy === 'branch' ? r.byBranch : r.byAssignee;
     const cols: CsvColumn<(typeof rows)[number]>[] = [
-      { header: groupBy === 'branch' ? 'Şube' : 'Atanan', value: (x) => x.name },
-      { header: 'Açılan', value: (x) => x.created },
-      { header: 'Tamamlanan', value: (x) => x.done },
-      { header: 'Zamanında', value: (x) => x.doneOnTime },
-      { header: 'Geç tamamlanan', value: (x) => x.doneLate },
-      { header: 'Açık', value: (x) => x.open },
-      { header: 'Süresi geçmiş', value: (x) => x.overdue },
-      { header: 'Tamamlanma (%)', value: (x) => x.completionRate },
+      { header: groupBy === 'branch' ? t(lang, 'Şube') : t(lang, 'Atanan'), value: (x) => x.name },
+      { header: t(lang, 'Açılan'), value: (x) => x.created },
+      { header: t(lang, 'Tamamlanan'), value: (x) => x.done },
+      { header: t(lang, 'Zamanında'), value: (x) => x.doneOnTime },
+      { header: t(lang, 'Geç tamamlanan'), value: (x) => x.doneLate },
+      { header: t(lang, 'Açık'), value: (x) => x.open },
+      { header: t(lang, 'Süresi geçmiş'), value: (x) => x.overdue },
+      { header: t(lang, 'Tamamlanma (%)'), value: (x) => x.completionRate },
     ];
     return { filename: `gorev_${r.from}_${r.to}.csv`, csv: toCsv(cols, rows) };
   }

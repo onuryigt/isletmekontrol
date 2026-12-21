@@ -17,6 +17,8 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS } from './audit';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 const LABELS = AUDIT_ACTIONS as Record<string, string>;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
@@ -42,7 +44,7 @@ export class AuditTrailExportDto extends AuditTrailQueryDto {
 /** En çok bu kadar satır dışa aktarılır. */
 export const AUDIT_EXPORT_MAX = 5000;
 
-const PLATFORM_ACTOR = { id: null, fullName: 'Destek ekibi', email: null };
+const PLATFORM_ACTOR = { id: null, fullName: tmsg('Destek ekibi'), email: null };
 
 function isPlatform(meta: unknown) {
   return !!meta && typeof meta === 'object' && (meta as Record<string, unknown>).platform === true;
@@ -92,7 +94,11 @@ export class AuditTrailService {
     return and.length ? { AND: and } : {};
   }
 
-  private async decorate(tx: Tx, rows: { id: string; action: string; actorUserId: string | null; entityType: string | null; entityId: string | null; meta: Prisma.JsonValue; ip: string | null; createdAt: Date }[]) {
+  private async decorate(
+    tx: Tx,
+    rows: { id: string; action: string; actorUserId: string | null; entityType: string | null; entityId: string | null; meta: Prisma.JsonValue; ip: string | null; createdAt: Date }[],
+    lang: Lang = 'tr',
+  ) {
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const byId = new Map(actors.map((a) => [a.id, a]));
@@ -105,7 +111,11 @@ export class AuditTrailService {
     const branchName = new Map(branches.map((b) => [b.id, b.name]));
     return rows.map((r) => {
       const platform = isPlatform(r.meta);
-      const actor = platform ? PLATFORM_ACTOR : r.actorUserId ? (byId.get(r.actorUserId) ?? { id: r.actorUserId, fullName: 'Silinmiş kişi', email: null }) : null;
+      const actor = platform
+        ? { ...PLATFORM_ACTOR, fullName: t(lang, PLATFORM_ACTOR.fullName) }
+        : r.actorUserId
+          ? (byId.get(r.actorUserId) ?? { id: r.actorUserId, fullName: t(lang, 'Silinmiş kişi'), email: null })
+          : null;
       const b = branchOf(r);
       return {
         id: r.id,
@@ -159,12 +169,13 @@ export class AuditTrailService {
     });
   }
 
-  async export(access: Access, q: AuditTrailExportDto, now = new Date()) {
+  /** Dışa aktarım; `lang`: sütun başlıkları ve sabit metinlerin dili (istek dili). Dosya adı değişmez. */
+  async export(access: Access, q: AuditTrailExportDto, now = new Date(), lang: Lang = 'tr') {
     this.assert(access);
     const format = q.format ?? 'csv';
     return this.db.run(access, async (tx) => {
       const rows = await tx.auditLog.findMany({ where: this.where(q), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: AUDIT_EXPORT_MAX });
-      const items = await this.decorate(tx, rows);
+      const items = await this.decorate(tx, rows, lang);
       await audit(tx, access, {
         action: 'audit.exported',
         entityType: 'ACCOUNT',
@@ -173,15 +184,15 @@ export class AuditTrailService {
       });
       type Item = (typeof items)[number];
       const columns: { header: string; value: (r: Item) => string | null }[] = [
-        { header: 'Zaman', value: (r) => r.createdAt.toISOString() },
-        { header: 'Kişi', value: (r) => r.actor?.fullName ?? 'Sistem' },
-        { header: 'E-posta', value: (r) => r.actor?.email ?? null },
-        { header: 'İşlem', value: (r) => r.label },
-        { header: 'İşlem kodu', value: (r) => r.action },
-        { header: 'Kayıt türü', value: (r) => r.entityType },
-        { header: 'Kayıt', value: (r) => r.entityId },
-        { header: 'Şube', value: (r) => r.branch?.name ?? null },
-        { header: 'Ayrıntı', value: (r) => (r.meta && Object.keys(r.meta as object).length ? JSON.stringify(r.meta) : null) },
+        { header: t(lang, 'Zaman'), value: (r) => r.createdAt.toISOString() },
+        { header: t(lang, 'Kişi'), value: (r) => r.actor?.fullName ?? t(lang, 'Sistem') },
+        { header: t(lang, 'E-posta'), value: (r) => r.actor?.email ?? null },
+        { header: t(lang, 'İşlem'), value: (r) => r.label },
+        { header: t(lang, 'İşlem kodu'), value: (r) => r.action },
+        { header: t(lang, 'Kayıt türü'), value: (r) => r.entityType },
+        { header: t(lang, 'Kayıt'), value: (r) => r.entityId },
+        { header: t(lang, 'Şube'), value: (r) => r.branch?.name ?? null },
+        { header: t(lang, 'Ayrıntı'), value: (r) => (r.meta && Object.keys(r.meta as object).length ? JSON.stringify(r.meta) : null) },
         { header: 'IP', value: (r) => r.ip },
       ];
       const stamp = now.toISOString().slice(0, 10);
@@ -190,7 +201,7 @@ export class AuditTrailService {
         return {
           filename: `islem-gecmisi_${stamp}.xlsx`,
           mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          body: buildXlsx([{ name: 'İşlem geçmişi', rows: sheet, widths: [22, 22, 26, 40, 28, 14, 38, 18, 60, 16] }]),
+          body: buildXlsx([{ name: t(lang, 'İşlem geçmişi'), rows: sheet, widths: [22, 22, 26, 40, 28, 14, 38, 18, 60, 16] }]),
           truncated: rows.length === AUDIT_EXPORT_MAX,
         };
       }

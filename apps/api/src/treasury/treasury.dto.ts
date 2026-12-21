@@ -18,6 +18,7 @@ import {
 } from 'class-validator';
 
 import { BANK_CURRENCIES, MAX_BULK_CONFIRM, MAX_FX_RATE, MAX_IMPORT_ROWS, MAX_MONEY, TAX_KINDS } from './treasury';
+import { tmsg } from '../i18n/msg';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -71,7 +72,7 @@ export class ArchiveDto {
 /** Satırlar burada gevşek denetlenir: bozuk satır reddedilmez, `skipped` listesine düşer. */
 export class ImportStatementDto {
   @IsString() @Length(1, 200) fileName!: string;
-  @IsArray() @ArrayMinSize(1, { message: 'Dosyada satır yok.' }) @ArrayMaxSize(MAX_IMPORT_ROWS, { message: `Bir seferde en çok ${MAX_IMPORT_ROWS} satır içe aktarılır.` })
+  @IsArray() @ArrayMinSize(1, { message: 'Dosyada satır yok.' }) @ArrayMaxSize(MAX_IMPORT_ROWS, { message: tmsg('Bir seferde en çok {max} satır içe aktarılır.', { max: MAX_IMPORT_ROWS }) })
   rows!: { date: string; description: string; amount: number; balance?: number | null; counterpartyIban?: string | null; counterpartyName?: string | null; reference?: string | null }[];
 }
 
@@ -117,7 +118,7 @@ export class ReasonDto {
 }
 
 export class ConfirmLinesDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_BULK_CONFIRM, { message: `Bir seferde en çok ${MAX_BULK_CONFIRM} satır onaylanır.` }) @IsUUID('all', { each: true }) lineIds!: string[];
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_BULK_CONFIRM, { message: tmsg('Bir seferde en çok {max} satır onaylanır.', { max: MAX_BULK_CONFIRM }) }) @IsUUID('all', { each: true }) lineIds!: string[];
   @IsOptional() @IsBoolean() rememberIban?: boolean;
 }
 

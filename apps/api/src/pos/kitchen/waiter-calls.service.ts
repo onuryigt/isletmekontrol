@@ -15,6 +15,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { loadBranch } from '../../workforce/workplace';
 import type { StaffCtx } from '../pos-auth.service';
@@ -86,7 +87,7 @@ export class PosWaiterCallsService {
     let table: { id: string; name: string } | null = null;
     if (o.tableId) {
       const t = await tx.posTable.findUnique({ where: { id: o.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true } });
-      if (!t || t.branchId !== o.branchId || t.archivedAt) throw bad('POS_TABLE_NOT_FOUND', 'Masa bulunamadı.');
+      if (!t || t.branchId !== o.branchId || t.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
       table = t;
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-call:${t.id}`}, 0))`);
     }
@@ -159,7 +160,7 @@ export class PosWaiterCallsService {
   report(access: Access, q: WaiterCallReportQueryDto) {
     const to = q.to ? new Date(q.to) : new Date();
     const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 24 * 3600_000);
-    if (from > to) throw bad('POS_RANGE_INVALID', 'Tarih aralığı geçersiz.');
+    if (from > to) throw bad('POS_RANGE_INVALID', tmsg('Tarih aralığı geçersiz.'));
     return this.db.run(access, async (tx) => {
       const b = await loadBranch(tx, q.branchId);
       if (!access.coversBranch('POS_MANAGE', b) && !access.coversBranch('SALES_VIEW', b)) throw new ForbiddenException('Bu şubenin raporunu görme yetkiniz yok.');
@@ -189,7 +190,7 @@ export class PosWaiterCallsService {
   private async table(tx: Tx, branchId: string, tableId: string | null | undefined) {
     if (!tableId) return null;
     const t = await tx.posTable.findUnique({ where: { id: tableId }, select: { id: true, branchId: true, archivedAt: true } });
-    if (!t || t.branchId !== branchId || t.archivedAt) throw bad('POS_TABLE_NOT_FOUND', 'Masa bulunamadı.');
+    if (!t || t.branchId !== branchId || t.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
     return t.id;
   }
 
@@ -206,7 +207,7 @@ export class PosWaiterCallsService {
     return this.db.run(access, async (tx) => {
       const b = await this.branch(tx, access, dto.branchId);
       const clash = await tx.posCallButton.findUnique({ where: { branchId_code: { branchId: b.id, code: dto.code } } });
-      if (clash && !clash.archivedAt) throw new ConflictException({ statusCode: 409, code: 'POS_BUTTON_CODE_TAKEN', message: `${dto.code} kodlu düğme zaten tanımlı.` });
+      if (clash && !clash.archivedAt) throw new ConflictException({ statusCode: 409, code: 'POS_BUTTON_CODE_TAKEN', message: tmsg('{kod} kodlu düğme zaten tanımlı.', { kod: dto.code }) });
       const data = { label: dto.label ?? null, tableId: await this.table(tx, b.id, dto.tableId), kind: dto.kind ?? 'WAITER', archivedAt: null };
       const row = clash ? await tx.posCallButton.update({ where: { id: clash.id }, data }) : await tx.posCallButton.create({ data: { accountId: access.accountId, branchId: b.id, code: dto.code, ...data } });
       return { id: row.id, code: row.code, label: row.label, tableId: row.tableId, kind: row.kind };

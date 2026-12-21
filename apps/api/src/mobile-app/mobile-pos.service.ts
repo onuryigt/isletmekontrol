@@ -28,6 +28,9 @@ import { reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 /** Uygulama ödemesinin adisyondaki yöntemi (var olan MOBILE türü; sağlayıcı anahtarı). */
 export { APP_METHOD_PROVIDER } from './mobile-pay';
@@ -230,8 +233,11 @@ export class MobilePosService {
       }
       return out;
     });
+    // Üyeye giden ileti: işletmenin varsayılan dili.
+    const lang = due.length ? await this.db.run({ accountId }, (tx) => accountLanguage(tx, accountId)) : 'tr';
     for (const o of due) {
-      await this.app.notifyMembers(accountId, o.businessId, [o.memberId], { title: 'Siparişin hazır', body: `${o.branch} şubesinden alabilirsin. Sipariş no ${o.number}.`, url: '/uye' }, { kind: 'ORDER' });
+      const body = t(lang, '{sube} şubesinden alabilirsin. Sipariş no {no}.', { sube: o.branch, no: o.number });
+      await this.app.notifyMembers(accountId, o.businessId, [o.memberId], { title: t(lang, 'Siparişin hazır'), body, url: '/uye' }, { kind: 'ORDER' });
     }
     return due.length;
   }
@@ -382,8 +388,8 @@ export class MobilePosService {
   /** Hangi biçimde iade yapılabileceği; yapılamıyorsa neden. */
   private async refundView(tx: Tx, p: { id: string; ticketId: string | null; ticketPaymentId: string | null; postedAt: Date | null; status: string }) {
     const order = await tx.mobileOrder.findFirst({ where: { paymentId: p.id }, select: { kind: true } });
-    const blocked = p.status !== 'PAID' ? 'Yalnız alınmış ödemede iade yapılır.'
-      : order?.kind === 'PICKUP' ? 'Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.' : null;
+    const blocked = p.status !== 'PAID' ? tmsg('Yalnız alınmış ödemede iade yapılır.')
+      : order?.kind === 'PICKUP' ? tmsg('Gel-al siparişinde kısmi iade yapılmaz: siparişi paket panosunda iptal edip tam iade yapın.') : null;
     const ticket = p.ticketId ? await tx.posTicket.findFirst({ where: { id: p.ticketId }, select: { id: true, number: true, status: true } }) : null;
     const posted = !!(ticket && p.ticketPaymentId && p.postedAt && (await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } }))?.status === 'SUCCESS');
     const raw = ticket ? await tx.posTicketLine.findMany({
@@ -401,8 +407,8 @@ export class MobilePosService {
     });
     const closed = !!ticket && ticket.status !== 'OPEN';
     const modes = {
-      amount: blocked ?? (posted && closed ? 'Adisyon kapandı: kapalı adisyonda tutarla iade yapılmaz; kalem seçin.' : null),
-      lines: blocked ?? (!ticket ? 'Ödeme bir adisyona bağlı değil; tutarla iade yapın.' : posted && closed && ticket.status !== 'PAID' ? 'Adisyon iptal edilmiş; kalemle iade yapılamaz.' : null),
+      amount: blocked ?? (posted && closed ? tmsg('Adisyon kapandı: kapalı adisyonda tutarla iade yapılmaz; kalem seçin.') : null),
+      lines: blocked ?? (!ticket ? tmsg('Ödeme bir adisyona bağlı değil; tutarla iade yapın.') : posted && closed && ticket.status !== 'PAID' ? tmsg('Adisyon iptal edilmiş; kalemle iade yapılamaz.') : null),
     };
     return { ticket, posted, closed, lines, modes };
   }
@@ -437,14 +443,14 @@ export class MobilePosService {
         lines = [...want].map(([lineId, quantity]) => {
           const l = view.lines.find((y) => y.id === lineId);
           if (!l) throw new BadRequestException('İade edilecek kalem bu adisyonda bulunamadı.');
-          if (quantity > l.refundable + 1e-9) throw new BadRequestException(`${l.name}: en çok ${l.refundable} adet iade edilebilir.`);
+          if (quantity > l.refundable + 1e-9) throw new BadRequestException(tmsg('{ad}: en çok {adet} adet iade edilebilir.', { ad: l.name, adet: l.refundable }));
           return { lineId, name: l.name, quantity, amount: Math.round((l.total * quantity) / l.quantity) };
         });
         amount = lines.reduce((a, l) => a + l.amount, 0);
       }
       if (amount <= 0) throw new BadRequestException('İade tutarı sıfır.');
       if (amount > remaining) {
-        throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_EXCEEDS', message: `Bu ödemede en çok ${(remaining / 100).toFixed(2)} iade edilebilir.`, remaining });
+        throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_EXCEEDS', message: tmsg('Bu ödemede en çok {tutar} iade edilebilir.', { tutar: (remaining / 100).toFixed(2) }), remaining });
       }
       let ticketPaymentAvailable = 0;
       if (view.posted && view.closed) {
@@ -505,7 +511,7 @@ export class MobilePosService {
       }
       const r = await this.app.pay.refund({ reference: p.providerRef ?? p.id, amount });
       if (!r.ok) {
-        throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? 'İade yapılamadı.' });
+        throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? tmsg('İade yapılamadı.') });
       }
       const saved = await this.db.run(access, async (tx) => {
         const n = await tx.$executeRaw`

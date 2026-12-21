@@ -19,6 +19,7 @@ import { letterReference, LETTER_RESPONSE_LABEL, LetterResponse } from './party-
 import { letterPdf, letterPdfFilename } from './letter-pdf';
 import { EMAIL_RE, letterLinkScope, letterLinkToken, letterMail } from './letter-mail';
 import { PartyRelationsService } from './party-relations.service';
+import { accountLanguage } from '../../i18n/language';
 
 const TZ = 'Europe/Istanbul';
 
@@ -61,7 +62,7 @@ export class StatementMailService {
     const cutoff = dayOf(letter.round.cutoffDate);
     const reference = letterReference(cutoff, letter.id);
     const attach = letter.round.emailAttachPdf;
-    const m = letterMail({ businessName, partyName: letter.partyName, cutoff, net: letter.balance, reference, link: this.link(access.accountId, letter.id) }, attach);
+    const m = letterMail({ businessName, partyName: letter.partyName, cutoff, net: letter.balance, reference, link: this.link(access.accountId, letter.id) }, attach, await accountLanguage(tx, access.accountId));
     const file = attach ? await this.pdfFile(letter, businessName) : null;
     const pdf = file ? { filename: file.filename, body: Buffer.isBuffer(file.body) ? file.body : Buffer.from(file.body) } : null;
     await this.mail.send({

@@ -26,6 +26,8 @@ import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, re
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
+import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 /** Satır ikinci sayım ister mi: fark tutarı (mutlak, kuruş) eşiğe ulaşıyor ve henüz ikinci kez sayılmamış. */
 export function needsRecount(diffAmount: number | null, threshold: number | null, recountedAt: Date | null): boolean {
@@ -191,7 +193,7 @@ export class StockCountsService {
         }
         preview.push({ warehouseId, warehouseName: warehouse.name, branchName: branch.name, lineCount: products.length });
         if (dto.dryRun) continue;
-        if (!products.length) throw new BadRequestException(`${warehouse.name}: sayılacak ürün yok.`);
+        if (!products.length) throw new BadRequestException(tmsg('{ad}: sayılacak ürün yok.', { ad: warehouse.name }));
         // PostgreSQL now() işlem başlangıcıdır. Kilitte beklemiş bir işlemde de sıralama korunur.
         const last = await tx.stockCount.findFirst({ where: { warehouseId, countDate }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
         const createdAt = new Date(Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1));
@@ -277,23 +279,23 @@ export class StockCountsService {
     });
   }
 
-  async export(access: Access, q: CountQueryDto): Promise<ExportFile> {
+  async export(access: Access, q: CountQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, COUNT_READERS);
     const { items, range } = await this.db.run(access, (tx) => this.listRows(tx, access, q));
     type Row = (typeof items)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Sayım tarihi', value: (r) => r.countDate },
-      { header: 'Kart ID', value: (r) => r.id },
-      { header: 'Şube', value: (r) => r.branchName },
-      { header: 'Depo', value: (r) => r.warehouseName },
-      { header: 'Durum', value: (r) => r.statusLabel },
-      { header: 'Ürün sayısı', value: (r) => r.lineCount },
-      { header: 'Sayılan', value: (r) => r.countedCount },
-      { header: 'Fark tutarı (TL)', value: (r) => tl(r.diffAmount) },
-      { header: 'Açan', value: (r) => r.createdByName },
-      { header: 'Onaylayan', value: (r) => r.approvedByName ?? '' },
+      { header: t(lang, 'Sayım tarihi'), value: (r) => r.countDate },
+      { header: t(lang, 'Kart ID'), value: (r) => r.id },
+      { header: t(lang, 'Şube'), value: (r) => r.branchName },
+      { header: t(lang, 'Depo'), value: (r) => r.warehouseName },
+      { header: t(lang, 'Durum'), value: (r) => t(lang, r.statusLabel) },
+      { header: t(lang, 'Ürün sayısı'), value: (r) => r.lineCount },
+      { header: t(lang, 'Sayılan'), value: (r) => r.countedCount },
+      { header: t(lang, 'Fark tutarı (TL)'), value: (r) => tl(r.diffAmount) },
+      { header: t(lang, 'Açan'), value: (r) => r.createdByName },
+      { header: t(lang, 'Onaylayan'), value: (r) => r.approvedByName ?? '' },
     ];
-    return exportFile(`envanter-sayimlari-${range.fromDay}_${range.toDay}`, 'Envanter sayımları', q.format, columns, items, { from: range.fromDay, to: range.toDay });
+    return exportFile(`envanter-sayimlari-${range.fromDay}_${range.toDay}`, 'Envanter sayımları', q.format, columns, items, { from: range.fromDay, to: range.toDay }, lang);
   }
 
   private async detailIn(tx: Tx, access: Access, id: string) {
@@ -396,26 +398,26 @@ export class StockCountsService {
     return this.db.run(access, (tx) => this.detailIn(tx, access, id));
   }
 
-  async exportOne(access: Access, id: string, format: 'csv' | 'xlsx' | undefined): Promise<ExportFile> {
+  async exportOne(access: Access, id: string, format: 'csv' | 'xlsx' | undefined, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, COUNT_READERS);
     const d = await this.db.run(access, (tx) => this.detailIn(tx, access, id));
     type Row = (typeof d.lines)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Kategori', value: (r) => r.categoryName },
-      { header: 'Stok kodu', value: (r) => r.productCode },
-      { header: 'Ürün', value: (r) => r.productName },
-      { header: 'Birim', value: (r) => r.unit },
-      { header: 'Sayılan', value: (r) => r.countedQuantity ?? '' },
+      { header: t(lang, 'Kategori'), value: (r) => r.categoryName },
+      { header: t(lang, 'Stok kodu'), value: (r) => r.productCode },
+      { header: t(lang, 'Ürün'), value: (r) => r.productName },
+      { header: t(lang, 'Birim'), value: (r) => r.unit },
+      { header: t(lang, 'Sayılan'), value: (r) => r.countedQuantity ?? '' },
       ...(d.blind
         ? []
         : ([
-            { header: 'Beklenen', value: (r) => r.expectedQuantity ?? '' },
-            { header: 'Fark', value: (r) => r.diff ?? '' },
-            { header: 'Fark tutarı (TL)', value: (r) => tl(r.diffAmount) },
+            { header: t(lang, 'Beklenen'), value: (r) => r.expectedQuantity ?? '' },
+            { header: t(lang, 'Fark'), value: (r) => r.diff ?? '' },
+            { header: t(lang, 'Fark tutarı (TL)'), value: (r) => tl(r.diffAmount) },
           ] as CsvColumn<Row>[])),
-      { header: 'Sayan', value: (r) => r.countedByName ?? '' },
+      { header: t(lang, 'Sayan'), value: (r) => r.countedByName ?? '' },
     ];
-    return exportFile(`sayim-${d.warehouseName}-${d.countDate}`.replace(/[^\w.-]+/g, '-'), 'Sayım', format, columns, d.lines, { countId: id });
+    return exportFile(`sayim-${d.warehouseName}-${d.countDate}`.replace(/[^\w.-]+/g, '-'), 'Sayım', format, columns, d.lines, { countId: id }, lang);
   }
 
   // -------------------------------------------------------------------------
@@ -449,7 +451,7 @@ export class StockCountsService {
         if (!p || p.businessId !== c.businessId) throw new BadRequestException('Ürün bulunamadı.');
         let line = lineOf.get(p.id);
         if (!line) {
-          if (p.archivedAt) throw new BadRequestException(`${p.name} arşivde.`);
+          if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde.', { ad: p.name }));
           line = await tx.stockCountLine.create({ data: { accountId: access.accountId, countId: id, productId: p.id } });
           lineOf.set(p.id, line);
         }
@@ -465,7 +467,7 @@ export class StockCountsService {
           try {
             base = convertQuantity(e.quantity, from, to);
           } catch (err) {
-            if (err instanceof UnitMismatchError) throw new BadRequestException(`${p.name}: birim çevrilemedi.`);
+            if (err instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: birim çevrilemedi.', { ad: p.name }));
             throw err;
           }
           counted = e.add && line.countedQuantity !== null ? roundQty(line.countedQuantity.add(base)) : base;
@@ -565,7 +567,7 @@ export class StockCountsService {
       try {
         base = convertQuantity(dto.quantity, from, to);
       } catch (err) {
-        if (err instanceof UnitMismatchError) throw new BadRequestException(`${line.product.name}: birim çevrilemedi.`);
+        if (err instanceof UnitMismatchError) throw new BadRequestException(tmsg('{ad}: birim çevrilemedi.', { ad: line.product.name }));
         throw err;
       }
       const name = await actorName(tx, access);
@@ -633,7 +635,7 @@ export class StockCountsService {
         throw new ConflictException({
           statusCode: 409,
           code: 'RECOUNT_REQUIRED',
-          message: `${pending.length} satırın sayım farkı ${(recountAmount! / 100).toLocaleString('tr-TR')} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: ${names.map((n) => n.name).sort((a, b) => a.localeCompare(b, 'tr')).join(', ')}.`,
+          message: tmsg('{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.', { sayi: pending.length, miktar: (recountAmount! / 100).toLocaleString('tr-TR'), liste: names.map((n) => n.name).sort((a, b) => a.localeCompare(b, 'tr')).join(', ') }),
           productIds: pending.map((l) => l.productId),
         });
       }
@@ -885,26 +887,26 @@ export class StockCountsService {
     });
   }
 
-  async exportCheck(access: Access, q: CountCheckQueryDto): Promise<ExportFile> {
+  async exportCheck(access: Access, q: CountCheckQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, COUNT_READERS);
     const r = await this.db.run(access, async (tx) => this.checkRows(tx, access, q, await coveredBranch(tx, access, q.branchId, COUNT_READERS)));
     type Row = (typeof r.items)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Kategori', value: (x) => x.categoryName },
-      { header: 'Stok kodu', value: (x) => x.productCode },
-      { header: 'Ürün', value: (x) => x.productName },
-      { header: 'Birim', value: (x) => x.unit },
-      ...r.warehouses.map((w, i) => ({ header: `${w.name} sayılan`, value: (x: Row) => x.cells[i].counted ?? '' })),
-      { header: 'Toplam sayılan', value: (x) => x.counted ?? '' },
+      { header: t(lang, 'Kategori'), value: (x) => x.categoryName },
+      { header: t(lang, 'Stok kodu'), value: (x) => x.productCode },
+      { header: t(lang, 'Ürün'), value: (x) => x.productName },
+      { header: t(lang, 'Birim'), value: (x) => x.unit },
+      ...r.warehouses.map((w, i) => ({ header: t(lang, '{depo} sayılan', { depo: w.name }), value: (x: Row) => x.cells[i].counted ?? '' })),
+      { header: t(lang, 'Toplam sayılan'), value: (x) => x.counted ?? '' },
       ...(r.blind
         ? []
         : ([
-            { header: 'Beklenen', value: (x) => x.expected ?? '' },
-            { header: 'Fark', value: (x) => x.diff ?? '' },
-            { header: 'Fark tutarı (TL)', value: (x) => tl(x.diffAmount) },
-            { header: 'Hata oranı (%)', value: (x) => x.errorRate ?? '' },
+            { header: t(lang, 'Beklenen'), value: (x) => x.expected ?? '' },
+            { header: t(lang, 'Fark'), value: (x) => x.diff ?? '' },
+            { header: t(lang, 'Fark tutarı (TL)'), value: (x) => tl(x.diffAmount) },
+            { header: t(lang, 'Hata oranı (%)'), value: (x) => x.errorRate ?? '' },
           ] as CsvColumn<Row>[])),
     ];
-    return exportFile(`sayim-kontrol-${q.date}`, 'Sayım kontrol', q.format, columns, r.items, { branchId: q.branchId, date: q.date });
+    return exportFile(`sayim-kontrol-${q.date}`, 'Sayım kontrol', q.format, columns, r.items, { branchId: q.branchId, date: q.date }, lang);
   }
 }

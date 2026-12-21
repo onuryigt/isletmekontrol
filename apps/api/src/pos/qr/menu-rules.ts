@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { inWindow, parseHm } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
+import { tmsg } from '../../i18n/msg';
 import type { CartLineDto, MenuDto } from '../delivery/delivery.dto';
 import { localClock } from '../promotions';
 
@@ -104,7 +105,7 @@ export async function checkOrderRules(tx: Tx, ctx: { businessId: string; timezon
     if (!viewAllows(view, row, parents)) throw new BadRequestException('Ürün bu menüde yok. Menüyü yenileyin.');
     const meta = qr.products.find(p => p.itemId === row.id);
     if (hasWindow(meta) && !windowOpen(meta, now, ctx.timezone)) {
-      throw new BadRequestException(`"${row.name}" yalnız şu saatlerde sipariş edilebilir: ${windowText(meta)}.`);
+      throw new BadRequestException(tmsg('"{urun}" yalnız şu saatlerde sipariş edilebilir: {saatler}.', { urun: row.name, saatler: windowText(meta) }));
     }
   }
 }

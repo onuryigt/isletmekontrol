@@ -952,6 +952,7 @@ const dict: Dictionary = {
   'Hepsini reddet': 'Отклонить все',
   'her biri {n} puan': 'каждому баллы — {n}',
   'Her form soru bankasından seçilen soruların sıralı listesidir. Denetim açılırken sorular o anki halleriyle kopyalanır.': 'Каждая форма — упорядоченный список вопросов из банка вопросов. При открытии проверки вопросы копируются в текущем виде.',
+  'Hata mesajlarının dili için isteğe Accept-Language başlığını ekleyin (ör. en). Başlık yoksa dil Türkçedir. Hata kodları değişmez.': 'Чтобы выбрать язык сообщений об ошибках, добавьте в запрос заголовок Accept-Language (например, en). По умолчанию используется турецкий язык. Коды ошибок не меняются.',
   'Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.': 'Добавляйте к каждому запросу заголовок «Authorization: Bearer <anahtar>». Диапазон дат — не более 93 дней, на странице — не более 200 записей.',
   'Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur.': 'Путь, результат и длительность каждого запроса. Содержимое запроса и значения параметров не сохраняются. Строки хранятся 90 дней, дневные итоги — бессрочно.',
   'Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.': 'У каждой компании свои филиалы, налоговые данные и команда.',

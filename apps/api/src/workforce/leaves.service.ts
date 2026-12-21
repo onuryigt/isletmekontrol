@@ -1,9 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
-import { formatDayRange, LEAVE_TYPE_LABEL } from '../notifications/format';
+import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringPerson } from '../notifications/recipients';
 import { DAY, daysInclusive, parseDay } from './dates';
@@ -106,10 +108,10 @@ export class LeavesService {
     if (!start || !end) throw new BadRequestException('Tarih geçersiz.');
     if (end < start) throw new BadRequestException('İznin bitişi başlangıcından önce olamaz.');
     if (daysInclusive(start, end) > MAX_LEAVE_DAYS) {
-      throw new BadRequestException(`Bir talep en fazla ${MAX_LEAVE_DAYS} gün olabilir.`);
+      throw new BadRequestException(tmsg('Bir talep en fazla {gun} gün olabilir.', { gun: MAX_LEAVE_DAYS }));
     }
     if (start.getTime() < Date.now() - MAX_BACKDATE_DAYS * DAY) {
-      throw new BadRequestException(`En fazla ${MAX_BACKDATE_DAYS} gün geriye dönük izin istenebilir.`);
+      throw new BadRequestException(tmsg('En fazla {gun} gün geriye dönük izin istenebilir.', { gun: MAX_BACKDATE_DAYS }));
     }
     const hours = parseHours(dto.startDate, dto.endDate, dto.startTime, dto.endTime);
     return this.db.run(access, async (tx) => {
@@ -135,11 +137,11 @@ export class LeavesService {
         include: LEAVE_INCLUDE,
       });
       const approvers = await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', access.membershipId);
-      const length = hours.startMinute !== null ? `${dto.startTime}–${dto.endTime}` : `${span.workDays} iş günü`;
-      await this.notifications.notify(tx, access.accountId, {
+      const length = (lang: Lang) => (hours.startMinute !== null ? `${dto.startTime}–${dto.endTime}` : t(lang, '{gun} iş günü', { gun: span.workDays }));
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'LEAVE_REQUESTED',
-        title: `${leave.membership.user.fullName} izin istedi`,
-        body: `${LEAVE_TYPE_LABEL[leave.type] ?? 'İzin'} · ${formatDayRange(start, end)} (${length})`,
+        title: (lang) => t(lang, '{ad} izin istedi', { ad: leave.membership.user.fullName }),
+        body: (lang) => `${(LEAVE_TYPE_LABEL[leave.type] ? leaveTypeLabel(leave.type, lang) : t(lang, 'İzin'))} · ${formatDayRange(start, end)} (${length(lang)})`,
         entityType: 'LEAVE',
         entityId: leave.id,
         recipients: approvers,
@@ -351,10 +353,12 @@ export class LeavesService {
       });
       const config = await loadLeaveConfig(tx);
       const approved = dto.decision === 'APPROVED';
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: approved ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED',
-        title: approved ? 'İzin talebiniz onaylandı' : 'İzin talebiniz reddedildi',
-        body: `${LEAVE_TYPE_LABEL[updated.type] ?? 'İzin'} · ${formatDayRange(updated.startDate, updated.endDate)}${dto.note ? ` · Not: ${dto.note}` : ''}`,
+        title: (lang) => approved ? t(lang, 'İzin talebiniz onaylandı') : t(lang, 'İzin talebiniz reddedildi'),
+        body: (lang) =>
+          `${(LEAVE_TYPE_LABEL[updated.type] ? leaveTypeLabel(updated.type, lang) : t(lang, 'İzin'))} · ${formatDayRange(updated.startDate, updated.endDate)}` +
+          (dto.note ? ` · ${t(lang, 'Not: {not}', { not: dto.note })}` : ''),
         entityType: 'LEAVE',
         entityId: updated.id,
         recipients: [updated.membershipId],

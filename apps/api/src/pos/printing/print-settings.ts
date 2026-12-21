@@ -4,6 +4,7 @@
  * SÖZLEŞME: `DEFAULT_PRINT_SETTINGS`, `PrintSettingsValues`, `targetsFor`.
  */
 import { PRINT_CHANNELS, PRINT_EVENTS, type PrintChannel, type PrintEvent, type PrintRule, type PrintTarget } from './print-types';
+import { tmsg } from '../../i18n/msg';
 
 export interface PrintSettingsValues {
   // ---- Kardo "Yazdırma" anahtarları (1–14) ----
@@ -142,28 +143,28 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /** Kısmi ayar katmanı: bilinmeyen anahtar ya da yanlış tür hata; `null` anahtarı siler (varsayılana döner). */
 export function normalizePrintSettings(raw: unknown): Partial<PrintSettingsValues> {
   if (raw === null || raw === undefined) return {};
-  if (!isObj(raw)) throw new PrintSettingsError('Ayarlar nesne olmalı.');
+  if (!isObj(raw)) throw new PrintSettingsError(tmsg('Ayarlar nesne olmalı.'));
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (!(k in DEFAULT_PRINT_SETTINGS)) throw new PrintSettingsError(`Bilinmeyen ayar: ${k}.`);
+    if (!(k in DEFAULT_PRINT_SETTINGS)) throw new PrintSettingsError(tmsg('Bilinmeyen ayar: {ayar}.', { ayar: k }));
     if (v === null || v === undefined) continue;
     const key = k as PrintSettingKey;
     const def = DEFAULT_PRINT_SETTINGS[key];
     if (typeof def === 'boolean') {
-      if (typeof v !== 'boolean') throw new PrintSettingsError(`${k} açık/kapalı olmalı.`);
+      if (typeof v !== 'boolean') throw new PrintSettingsError(tmsg('{ayar} açık/kapalı olmalı.', { ayar: k }));
       out[k] = v;
     } else if (typeof def === 'number') {
       const [min, max] = RANGES[key] ?? [0, 1000];
-      if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new PrintSettingsError(`${k} ${min}–${max} arasında tam sayı olmalı.`);
+      if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new PrintSettingsError(tmsg('{ayar} {en_az}–{en_cok} arasında tam sayı olmalı.', { ayar: k, en_az: min, en_cok: max }));
       out[k] = v;
     } else if (Array.isArray(def)) {
       if (!Array.isArray(v) || v.length < 1 || v.length > 9 || !v.every((x) => typeof x === 'string' && x.trim().length >= 1 && x.trim().length <= 30)) {
-        throw new PrintSettingsError('Marş adları 1–9 ad, her biri 1–30 karakter olmalı.');
+        throw new PrintSettingsError(tmsg('Marş adları 1–9 ad, her biri 1–30 karakter olmalı.'));
       }
       out[k] = v.map((x: string) => x.trim());
     } else {
       const allowed = ENUMS[key];
-      if (typeof v !== 'string' || (allowed && !allowed.includes(v))) throw new PrintSettingsError(`${k} geçersiz.`);
+      if (typeof v !== 'string' || (allowed && !allowed.includes(v))) throw new PrintSettingsError(tmsg('{ayar} geçersiz.', { ayar: k }));
       out[k] = v;
     }
   }
@@ -260,21 +261,21 @@ export const MAX_RULES = 50;
 
 /** Gelen kural tablosunu doğrular. */
 export function normalizeRules(raw: unknown): PrintRule[] {
-  if (!Array.isArray(raw)) throw new PrintSettingsError('Kurallar liste olmalı.');
-  if (raw.length > MAX_RULES) throw new PrintSettingsError(`En çok ${MAX_RULES} kural olabilir.`);
+  if (!Array.isArray(raw)) throw new PrintSettingsError(tmsg('Kurallar liste olmalı.'));
+  if (raw.length > MAX_RULES) throw new PrintSettingsError(tmsg('En çok {sayi} kural olabilir.', { sayi: MAX_RULES }));
   const ids = new Set<string>();
   return raw.map((r, i) => {
-    if (!isObj(r)) throw new PrintSettingsError(`${i + 1}. kural geçersiz.`);
+    if (!isObj(r)) throw new PrintSettingsError(tmsg('{sira}. kural geçersiz.', { sira: i + 1 }));
     const event = r.event as PrintEvent;
-    if (!PRINT_EVENTS.includes(event)) throw new PrintSettingsError(`${i + 1}. kural: olay geçersiz.`);
+    if (!PRINT_EVENTS.includes(event)) throw new PrintSettingsError(tmsg('{sira}. kural: olay geçersiz.', { sira: i + 1 }));
     const channels = r.channels === undefined || r.channels === null ? [] : r.channels;
-    if (!Array.isArray(channels) || !channels.every((c) => PRINT_CHANNELS.includes(c as PrintChannel))) throw new PrintSettingsError(`${i + 1}. kural: kanal geçersiz.`);
+    if (!Array.isArray(channels) || !channels.every((c) => PRINT_CHANNELS.includes(c as PrintChannel))) throw new PrintSettingsError(tmsg('{sira}. kural: kanal geçersiz.', { sira: i + 1 }));
     const target = r.target as PrintTarget;
-    if (!['STATIONS', 'BILL_PRINTER', 'PRINTER'].includes(target)) throw new PrintSettingsError(`${i + 1}. kural: hedef geçersiz.`);
+    if (!['STATIONS', 'BILL_PRINTER', 'PRINTER'].includes(target)) throw new PrintSettingsError(tmsg('{sira}. kural: hedef geçersiz.', { sira: i + 1 }));
     const printerId = typeof r.printerId === 'string' && r.printerId ? r.printerId : null;
-    if (target === 'PRINTER' && (!printerId || !/^[0-9a-f-]{36}$/i.test(printerId))) throw new PrintSettingsError(`${i + 1}. kural: yazıcı seçin.`);
+    if (target === 'PRINTER' && (!printerId || !/^[0-9a-f-]{36}$/i.test(printerId))) throw new PrintSettingsError(tmsg('{sira}. kural: yazıcı seçin.', { sira: i + 1 }));
     const copies = r.copies === undefined ? 1 : r.copies;
-    if (typeof copies !== 'number' || !Number.isInteger(copies) || copies < 1 || copies > 5) throw new PrintSettingsError(`${i + 1}. kural: kopya 1–5 olmalı.`);
+    if (typeof copies !== 'number' || !Number.isInteger(copies) || copies < 1 || copies > 5) throw new PrintSettingsError(tmsg('{sira}. kural: kopya 1–5 olmalı.', { sira: i + 1 }));
     let id = typeof r.id === 'string' && r.id.length <= 64 && r.id ? r.id : `rule-${i + 1}`;
     if (ids.has(id)) id = `${id}-${i + 1}`;
     ids.add(id);

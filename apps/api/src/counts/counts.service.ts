@@ -34,6 +34,8 @@ import {
   UpdateCountTemplateDto,
   VoidCountDto,
 } from './counts.dto';
+import { tmsg } from '../i18n/msg';
+import { countVarianceNotice } from '../stock/stock-notices';
 
 const DAY_MS = 86_400_000;
 /** Önceki sayım bu kadar geriye kadar aranır (gün). */
@@ -205,21 +207,21 @@ export class CountsService {
       for (const e of dto.entries) {
         const item = byId.get(e.itemId);
         if (!item) throw new BadRequestException('Şablonda olmayan bir kalem gönderildi. Sayfayı yenileyip tekrar deneyin.');
-        if (seen.has(e.itemId)) throw new BadRequestException(`"${item.name}" iki kez gönderildi.`);
+        if (seen.has(e.itemId)) throw new BadRequestException(tmsg('"{ad}" iki kez gönderildi.', { ad: item.name }));
         seen.add(e.itemId);
         if (item.kind === 'CASH' && e.received !== undefined && e.received !== null) {
-          throw new BadRequestException(`"${item.name}" nakit kalemi: gelen miktar girilmez.`);
+          throw new BadRequestException(tmsg('"{ad}" nakit kalemi: gelen miktar girilmez.', { ad: item.name }));
         }
         if (item.kind === 'ITEM' && e.cashOuts?.length) {
-          throw new BadRequestException(`"${item.name}" ürün kalemi: kasadan çıkan girilmez.`);
+          throw new BadRequestException(tmsg('"{ad}" ürün kalemi: kasadan çıkan girilmez.', { ad: item.name }));
         }
         if (item.kind === 'CASH' && Math.round(e.counted * 100) !== e.counted * 100 && Math.abs(Math.round(e.counted * 100) - e.counted * 100) > 1e-6) {
-          throw new BadRequestException(`"${item.name}": tutar en fazla iki ondalık olmalı.`);
+          throw new BadRequestException(tmsg('"{ad}": tutar en fazla iki ondalık olmalı.', { ad: item.name }));
         }
       }
       const missing = template.items.filter((i) => !seen.has(i.id));
       if (missing.length) {
-        throw new BadRequestException(`Bütün kalemleri sayın. Eksik: ${missing.map((m) => m.name).join(', ')}.`);
+        throw new BadRequestException(tmsg('Bütün kalemleri sayın. Eksik: {liste}.', { liste: missing.map((m) => m.name).join(', ') }));
       }
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, include: { user: { select: { fullName: true } } } });
       let session;
@@ -278,10 +280,11 @@ export class CountsService {
       const flagged = view.entries.filter((e) => e.flagged);
       if (flagged.length) {
         const recipients = await membersCoveringBranch(tx, access.accountId, 'COUNT_MANAGE', { id: branch.id, businessId: branch.businessId });
-        await this.notifications.notify(tx, access.accountId, {
+        const diffs = flagged.map((e) => `${e.name} ${formatDiff(e.kind, e.difference!, e.unit)}`).join(', ');
+        await this.notifications.notifyLocalized(tx, access.accountId, {
           kind: 'COUNT_VARIANCE',
-          title: `Sayımda fark: ${branch.name}`,
-          body: `${template.name} (${businessDate}): ${flagged.map((e) => `${e.name} ${formatDiff(e.kind, e.difference!, e.unit)}`).join(', ')}`,
+          title: (lang) => countVarianceNotice(lang, { branch: branch.name, template: template.name, day: businessDate, diffs }).title,
+          body: (lang) => countVarianceNotice(lang, { branch: branch.name, template: template.name, day: businessDate, diffs }).body,
           link: `/panel/sayim?sayim=${session.id}`,
           entityType: 'COUNT_SESSION',
           entityId: session.id,
@@ -324,7 +327,7 @@ export class CountsService {
       await this.assertCanEdit(tx, access, business.id, dto.branchId ?? null);
       const count = await tx.countTemplate.count({ where: { businessId: business.id, archivedAt: null } });
       if (count >= MAX_TEMPLATES_PER_BUSINESS) {
-        throw new BadRequestException(`Bir işletmede en fazla ${MAX_TEMPLATES_PER_BUSINESS} sayım şablonu olabilir.`);
+        throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} sayım şablonu olabilir.', { sayi: MAX_TEMPLATES_PER_BUSINESS }));
       }
       const items = dto.items.map((i, idx) => this.itemData(i, idx));
       const created = await tx.countTemplate.create({
@@ -368,9 +371,9 @@ export class CountsService {
             const prev = existing.get(item.id);
             if (!prev) throw new BadRequestException('Şablonda olmayan bir kalem güncellenmek istendi.');
             if (prev.kind !== data.kind) {
-              throw new BadRequestException(`"${prev.name}": kalemin türü değiştirilemez. Kaldırıp yenisini ekleyin.`);
+              throw new BadRequestException(tmsg('"{ad}": kalemin türü değiştirilemez. Kaldırıp yenisini ekleyin.', { ad: prev.name }));
             }
-            if (keep.has(item.id)) throw new BadRequestException(`"${prev.name}" iki kez gönderildi.`);
+            if (keep.has(item.id)) throw new BadRequestException(tmsg('"{ad}" iki kez gönderildi.', { ad: prev.name }));
             keep.add(item.id);
             await tx.countTemplateItem.update({ where: { id: item.id }, data });
           } else {
@@ -402,11 +405,11 @@ export class CountsService {
     const kind = i.kind;
     const expectation: CountExpectation = i.expectation ?? defaultExpectation(kind);
     if (!expectationAllowed(kind, expectation)) {
-      throw new BadRequestException(`"${i.name}": nakit kalemde beklenen yalnızca satıştan hesaplanabilir.`);
+      throw new BadRequestException(tmsg('"{ad}": nakit kalemde beklenen yalnızca satıştan hesaplanabilir.', { ad: i.name }));
     }
     const productMatch = kind === 'ITEM' && expectation === 'SALES' ? normalizeMatch(i.productMatch) : [];
     if (kind === 'ITEM' && expectation === 'SALES' && productMatch.length === 0) {
-      throw new BadRequestException(`"${i.name}": satıştan beklenen için satıştaki ürün adını ya da kodunu yazın.`);
+      throw new BadRequestException(tmsg('"{ad}": satıştan beklenen için satıştaki ürün adını ya da kodunu yazın.', { ad: i.name }));
     }
     const tolerance = i.tolerance === undefined || i.tolerance === null ? null : kind === 'CASH' ? toKurus(i.tolerance) : i.tolerance;
     return {
@@ -465,7 +468,7 @@ export class CountsService {
       if (!fromD || !toD) throw new BadRequestException('Tarih geçersiz.');
       if (toD < fromD) throw new BadRequestException('Bitiş, başlangıçtan önce olamaz.');
       if ((toD.getTime() - fromD.getTime()) / DAY_MS + 1 > MAX_REPORT_DAYS) {
-        throw new BadRequestException(`Tarih aralığı en fazla ${MAX_REPORT_DAYS} gün olabilir.`);
+        throw new BadRequestException(tmsg('Tarih aralığı en fazla {sayi} gün olabilir.', { sayi: MAX_REPORT_DAYS }));
       }
       const vis = await visibility(tx, access, 'COUNT_MANAGE');
       const filter = branchFilter(vis);

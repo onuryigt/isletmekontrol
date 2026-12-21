@@ -952,6 +952,7 @@ const dict: Dictionary = {
   'Hepsini reddet': 'رفض الكل',
   'her biri {n} puan': 'لكل منها {n} نقطة',
   'Her form soru bankasından seçilen soruların sıralı listesidir. Denetim açılırken sorular o anki halleriyle kopyalanır.': 'كل نموذج قائمة مرتبة من الأسئلة المختارة من بنك الأسئلة. عند فتح التفتيش تُنسخ الأسئلة بحالتها في تلك اللحظة.',
+  'Hata mesajlarının dili için isteğe Accept-Language başlığını ekleyin (ör. en). Başlık yoksa dil Türkçedir. Hata kodları değişmez.': 'لاختيار لغة رسائل الخطأ، أضف الترويسة Accept-Language إلى الطلب (مثل en). اللغة الافتراضية هي التركية. لا تتغير رموز الخطأ.',
   'Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.': 'أضف الترويسة «Authorization: Bearer <anahtar>» إلى كل طلب. نطاق التاريخ 93 يومًا كحد أقصى، و200 سجل كحد أقصى لكل صفحة.',
   'Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur.': 'مسار كل طلب ونتيجته ومدته. لا يُحفظ محتوى الطلب وقيم الاستعلام. تُحفظ الأسطر 90 يومًا، والمجاميع اليومية بلا حد.',
   'Her işletmenin kendi şubeleri, vergi bilgileri ve ekibi olur.': 'لكل نشاط تجاري فروعه وبياناته الضريبية وفريقه.',

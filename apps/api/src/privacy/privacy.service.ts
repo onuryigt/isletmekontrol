@@ -43,6 +43,7 @@ import { einvoiceExport, loyaltyExport } from '../loyalty/loyalty-export';
 import { inspectionExport } from '../inspections/inspection-export';
 import { CloseAccountDto, DeleteMeDto } from './privacy.dto';
 import { TaskPhotoStorage } from '../workforce/task-photo-storage';
+import { t } from '../i18n/dictionary';
 
 const DAY = 86_400_000;
 export const EXPORT_FORMAT_VERSION = 1;
@@ -627,10 +628,13 @@ export class PrivacyService {
         { action: 'account.closure_requested', entityType: 'ACCOUNT', entityId: access.accountId, meta: { deletionScheduledFor: deletionScheduledFor.toISOString(), subscriptionCanceled } },
       );
       const others = await tx.membership.findMany({ where: { status: 'ACTIVE', id: { not: access.membershipId } }, select: { id: true } });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'ACCOUNT_CLOSING',
-        title: `${account.name} hesabı kapatılıyor`,
-        body: `Hesap salt okunur oldu. Veriler ${deletionScheduledFor.toISOString().slice(0, 10)} tarihinde silinecek; kendi verinizi Gizlilik sayfasından indirebilirsiniz.`,
+        title: (lang) => t(lang, '{hesap} hesabı kapatılıyor', { hesap: account.name }),
+        body: (lang) =>
+          t(lang, 'Hesap salt okunur oldu. Veriler {tarih} tarihinde silinecek; kendi verinizi Gizlilik sayfasından indirebilirsiniz.', {
+            tarih: deletionScheduledFor.toISOString().slice(0, 10),
+          }),
         entityType: 'ACCOUNT',
         entityId: access.accountId,
         recipients: others.map((o) => o.id),
@@ -651,9 +655,9 @@ export class PrivacyService {
       });
       await audit(tx, { accountId: access.accountId, userId: access.userId }, { action: 'account.closure_cancelled', entityType: 'ACCOUNT', entityId: access.accountId });
       const others = await tx.membership.findMany({ where: { status: 'ACTIVE', id: { not: access.membershipId } }, select: { id: true } });
-      await this.notifications.notify(tx, access.accountId, {
+      await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'ACCOUNT_CLOSING_CANCELLED',
-        title: `${account.name} hesabının kapatılması geri alındı`,
+        title: (lang) => t(lang, '{hesap} hesabının kapatılması geri alındı', { hesap: account.name }),
         entityType: 'ACCOUNT',
         entityId: access.accountId,
         recipients: others.map((o) => o.id),

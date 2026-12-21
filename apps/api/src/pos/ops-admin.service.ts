@@ -22,6 +22,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
+import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -190,14 +191,14 @@ export class PosOpsService {
         // POS-4b: zayi nedeni stok listesine eklenir.
         await ensureWasteReasons(tx, access.accountId, dto.businessId);
         const all = await tx.stockWasteReason.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
-        if (all.some((r) => !r.archivedAt && r.name.toLocaleLowerCase('tr-TR') === dto.name.toLocaleLowerCase('tr-TR'))) throw bad('POS_REASON_EXISTS', 'Bu sebep zaten var.');
+        if (all.some((r) => !r.archivedAt && r.name.toLocaleLowerCase('tr-TR') === dto.name.toLocaleLowerCase('tr-TR'))) throw bad('POS_REASON_EXISTS', tmsg('Bu sebep zaten var.'));
         const w = await tx.stockWasteReason.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: dto.name, sortOrder: Math.max(-1, ...all.map((r) => r.sortOrder)) + 1 } });
         await audit(tx, access, { action: 'stock.waste_reason_saved', entityType: 'STOCK_WASTE_REASON', entityId: w.id, meta: { name: w.name, created: true, from: 'POS' } });
         await this.notify(tx, dto.businessId);
         return { id: w.id };
       }
       const clash = await tx.posReason.findFirst({ where: { businessId: dto.businessId, kind: dto.kind, archivedAt: null, name: { equals: dto.name, mode: 'insensitive' } } });
-      if (clash) throw bad('POS_REASON_EXISTS', 'Bu sebep zaten var.');
+      if (clash) throw bad('POS_REASON_EXISTS', tmsg('Bu sebep zaten var.'));
       const max = await tx.posReason.aggregate({ where: { businessId: dto.businessId, kind: dto.kind }, _max: { sortOrder: true } });
       const r = await tx.posReason.create({ data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, needsNote: dto.needsNote ?? dto.name.toLocaleLowerCase('tr-TR') === 'diğer', sortOrder: (max._max.sortOrder ?? -1) + 1 } });
       await audit(tx, access, { action: 'pos.reason_saved', entityType: 'PosReason', entityId: r.id, meta: { kind: r.kind, name: r.name } });
@@ -234,8 +235,8 @@ export class PosOpsService {
     const others = await tx.stockWasteReason.findMany({ where: { businessId: w.businessId, id: { not: id } }, select: { name: true, archivedAt: true } });
     const name = dto.name ?? w.name;
     const unarchiving = dto.archived === false || (dto.archived === undefined && !w.archivedAt);
-    if (unarchiving && others.some((o) => !o.archivedAt && o.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'))) throw bad('POS_REASON_EXISTS', 'Bu sebep zaten var.');
-    if (dto.archived && !others.some((o) => !o.archivedAt)) throw bad('POS_REASON_LAST', 'En az bir zayi nedeni açık kalmalı.');
+    if (unarchiving && others.some((o) => !o.archivedAt && o.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'))) throw bad('POS_REASON_EXISTS', tmsg('Bu sebep zaten var.'));
+    if (dto.archived && !others.some((o) => !o.archivedAt)) throw bad('POS_REASON_LAST', tmsg('En az bir zayi nedeni açık kalmalı.'));
     await tx.stockWasteReason.update({
       where: { id },
       data: {
@@ -256,13 +257,13 @@ export class PosOpsService {
       await this.business(tx, businessId);
       if (kind === 'WASTE') {
         // POS-4b: zayide stok listesi geçer; boşsa stok modülünün hazır listesi kurulur.
-        if (await tx.stockWasteReason.count({ where: { businessId } })) throw bad('POS_REASON_EXISTS', 'Zayi nedenleri stok listesinde zaten tanımlı (arşivdekiler geri alınabilir).');
+        if (await tx.stockWasteReason.count({ where: { businessId } })) throw bad('POS_REASON_EXISTS', tmsg('Zayi nedenleri stok listesinde zaten tanımlı (arşivdekiler geri alınabilir).'));
         await ensureWasteReasons(tx, access.accountId, businessId);
         await this.notify(tx, businessId);
         return { created: DEFAULT_WASTE_REASONS.length };
       }
       const existing = await tx.posReason.count({ where: { businessId, kind } });
-      if (existing) throw bad('POS_REASON_EXISTS', 'Bu türün listesi zaten tanımlı (arşivdekiler geri alınabilir).');
+      if (existing) throw bad('POS_REASON_EXISTS', tmsg('Bu türün listesi zaten tanımlı (arşivdekiler geri alınabilir).'));
       const names = defaultReasonOptions(kind);
       await tx.posReason.createMany({ data: names.map((o, i) => ({ accountId: access.accountId, businessId, kind, name: o.name, needsNote: o.needsNote, sortOrder: i })) });
       await audit(tx, access, { action: 'pos.reason_saved', entityType: 'Business', entityId: businessId, meta: { kind, copiedDefaults: names.length } });
@@ -275,7 +276,7 @@ export class PosOpsService {
     return this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
-      if (dto.type === 'PERCENT' && dto.value > 10_000) throw bad('POS_DISCOUNT_INVALID', 'Yüzde 100\'den büyük olamaz.');
+      if (dto.type === 'PERCENT' && dto.value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
       const max = await tx.posDiscount.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const d = await tx.posDiscount.create({
@@ -307,7 +308,7 @@ export class PosOpsService {
       this.assert(access, d.businessId);
       const type = dto.type ?? d.type;
       const value = dto.value ?? d.value;
-      if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', 'Yüzde 100\'den büyük olamaz.');
+      if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
       await tx.posDiscount.update({
         where: { id },
@@ -336,15 +337,15 @@ export class PosOpsService {
     if (!roleIds?.length) return;
     const ids = [...new Set(roleIds)];
     const n = await tx.role.count({ where: { accountId, id: { in: ids } } });
-    if (n !== ids.length) throw bad('POS_ROLE_NOT_FOUND', 'Rol bulunamadı.');
+    if (n !== ids.length) throw bad('POS_ROLE_NOT_FOUND', tmsg('Rol bulunamadı.'));
   }
 
   putPolicy(access: Access, dto: PutPolicyDto) {
     return this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
-      if (dto.serviceChargeType === 'PERCENT' && dto.serviceChargeValue > 10_000) throw bad('POS_POLICY_INVALID', 'Servis ücreti yüzdesi 100\'den büyük olamaz.');
-      if (dto.serviceChargeType !== 'NONE' && dto.serviceChargeValue <= 0) throw bad('POS_POLICY_INVALID', 'Servis ücretinin değerini girin.');
+      if (dto.serviceChargeType === 'PERCENT' && dto.serviceChargeValue > 10_000) throw bad('POS_POLICY_INVALID', tmsg('Servis ücreti yüzdesi 100\'den büyük olamaz.'));
+      if (dto.serviceChargeType !== 'NONE' && dto.serviceChargeValue <= 0) throw bad('POS_POLICY_INVALID', tmsg('Servis ücretinin değerini girin.'));
       const data = {
         serviceChargeType: dto.serviceChargeType,
         serviceChargeValue: dto.serviceChargeType === 'NONE' ? 0 : dto.serviceChargeValue,
@@ -381,7 +382,7 @@ export class PosOpsService {
       const branchId = dto.branchId ?? null;
       const scope = await tx.branch.findMany({ where: { businessId: dto.businessId, archivedAt: null, ...(branchId ? { id: branchId } : {}) }, select: { id: true, businessId: true, name: true } });
       if (branchId && !scope.length) throw new NotFoundException('Şube bulunamadı.');
-      if (!branchId && dto.rules.some((r) => r.inherit)) throw bad('POS_RULE_INVALID', 'İşletme kuralına dönüş yalnız şube kuralında seçilir.');
+      if (!branchId && dto.rules.some((r) => r.inherit)) throw bad('POS_RULE_INVALID', tmsg('İşletme kuralına dönüş yalnız şube kuralında seçilir.'));
       const enabled = dto.rules.filter((r) => !r.inherit && r.enabled);
       if (enabled.length) {
         const pinned = await pinHolders(tx, access.accountId);
@@ -392,7 +393,9 @@ export class PosOpsService {
             code: 'APPROVER_REQUIRED',
             actions: missing.map((r) => r.action),
             ...(branchId ? { branchId } : {}),
-            message: `${branchId ? `${scope[0].name} şubesinde` : 'Bu işletmede'} ${missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ')} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.`,
+            message: branchId
+              ? tmsg("{branch} şubesinde {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.", { branch: scope[0].name, actions: missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ') })
+              : tmsg("Bu işletmede {actions} için onay verebilecek kimse yok. Önce bir yöneticiye satış ekranı PIN'i ve onay yetkisi tanımlayın.", { actions: missing.map((r) => APPROVAL_ACTION_LABEL[r.action]).join(', ') }),
           });
         }
       }
@@ -417,8 +420,8 @@ export class PosOpsService {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
       const roles = await tx.role.findMany({ where: { id: { in: dto.limits.map((l) => l.roleId) } }, select: { id: true, isOwner: true } });
-      if (roles.length !== new Set(dto.limits.map((l) => l.roleId)).size) throw bad('POS_ROLE_NOT_FOUND', 'Rol bulunamadı.');
-      if (roles.some((r) => r.isOwner)) throw bad('POS_ROLE_OWNER', 'Hesap sahibine limit konamaz.');
+      if (roles.length !== new Set(dto.limits.map((l) => l.roleId)).size) throw bad('POS_ROLE_NOT_FOUND', tmsg('Rol bulunamadı.'));
+      if (roles.some((r) => r.isOwner)) throw bad('POS_ROLE_OWNER', tmsg('Hesap sahibine limit konamaz.'));
       const by = await actorName(tx, access);
       for (const l of dto.limits) {
         const data = {
@@ -449,7 +452,7 @@ export class PosOpsService {
       await this.business(tx, q.businessId);
       const to = q.to ? new Date(q.to) : new Date();
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86_400_000);
-      if (to.getTime() - from.getTime() > 93 * 86_400_000) throw bad('POS_RANGE_TOO_LONG', 'En çok 93 günlük aralık seçin.');
+      if (to.getTime() - from.getTime() > 93 * 86_400_000) throw bad('POS_RANGE_TOO_LONG', tmsg('En çok 93 günlük aralık seçin.'));
       const branches = await tx.branch.findMany({ where: { businessId: q.businessId, ...(q.branchId ? { id: q.branchId } : {}) }, select: { id: true, name: true, businessId: true } });
       if (q.branchId && !branches.length) throw new NotFoundException('Şube bulunamadı.');
       const visible = branches.filter((b) => access.coversBranch(PERM, b));
@@ -677,7 +680,7 @@ export class PosOpsService {
   approvers(ctx: StaffCtx, action: string) {
     // POS-5: cari limit aşımını cari yetkilisi onaylar.
     const permission = action === 'ACCOUNT_LIMIT' ? 'POS_ACCOUNT_MANAGE' : ACTION_PERMISSION[action as keyof typeof ACTION_PERMISSION];
-    if (!permission) throw bad('POS_COMMAND_INVALID', 'Bilinmeyen işlem.');
+    if (!permission) throw bad('POS_COMMAND_INVALID', tmsg('Bilinmeyen işlem.'));
     return this.db.run({ accountId: ctx.accountId }, (tx) => approversFor(tx, ctx, permission));
   }
 }

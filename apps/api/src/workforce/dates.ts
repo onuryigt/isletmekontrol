@@ -1,4 +1,5 @@
 /** Tarih yardımcıları (saf mantık). */
+import { tmsg } from '../i18n/msg';
 import { BadRequestException } from '@nestjs/common';
 
 const DAY_MS = 86_400_000;
@@ -43,7 +44,7 @@ export function parseRange(
   }
   if (t <= f) throw new BadRequestException('Bitiş, başlangıçtan sonra olmalı.');
   if (t.getTime() - f.getTime() > maxDays * DAY_MS) {
-    throw new BadRequestException(`Tarih aralığı en fazla ${maxDays} gün olabilir.`);
+    throw new BadRequestException(tmsg('Tarih aralığı en fazla {gun} gün olabilir.', { gun: maxDays }));
   }
   return { from: f, to: t };
 }

@@ -13,6 +13,8 @@
  * Personel ödemesi gider (47. aşama) olarak yazılmaz; gerekçesi
  * docs/asama-46.md'de.
  */
+import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -362,32 +364,32 @@ export class StaffPaymentsService {
     });
   }
 
-  exportFile(r: Awaited<ReturnType<StaffPaymentsService['list']>>, format: 'csv' | 'xlsx', q: StaffPaymentListQueryDto): StaffExportFile {
+  exportFile(r: Awaited<ReturnType<StaffPaymentsService['list']>>, format: 'csv' | 'xlsx', q: StaffPaymentListQueryDto, lang: Lang = 'tr'): StaffExportFile {
     type Row = (typeof r.items)[number];
     const columns: CsvColumn<Row>[] = [
-      { header: 'Tarih', value: (x) => x.entryDate },
-      { header: 'Kişi', value: (x) => x.personName },
-      { header: 'Tür', value: (x) => KIND_LABEL[x.kind] },
-      { header: 'Kalem', value: (x) => CATEGORY_LABEL[x.category] },
-      { header: 'Hak ediş (TL)', value: (x) => (x.kind === 'ACCRUAL' ? tl(x.amount) : '') },
-      { header: 'Ödeme (TL)', value: (x) => (x.kind === 'PAYMENT' ? tl(x.amount) : '') },
-      { header: 'Dönem', value: (x) => (x.periodStart ? `${x.periodStart} – ${x.periodEnd}` : '') },
-      { header: 'Ödeme şekli', value: (x) => (x.method ? METHOD_LABEL[x.method] : '') },
-      { header: 'Banka', value: (x) => x.bankName ?? '' },
-      { header: 'Hesap', value: (x) => x.bankAccountName ?? '' },
-      { header: 'Ekstreye eşlendi', value: (x) => (x.bankLineId ? 'Evet' : '') },
-      { header: 'Açıklama', value: (x) => x.description ?? '' },
-      { header: 'Kaynak', value: (x) => SOURCE_LABEL[x.source] ?? x.source },
-      { header: 'Giren', value: (x) => x.createdByName },
-      { header: 'Belge', value: (x) => x.documents.length },
-      ...(q.deleted ? [{ header: 'Silen', value: (x: Row) => x.deletedByName ?? '' }] : []),
+      { header: t(lang, 'Tarih'), value: (x) => x.entryDate },
+      { header: t(lang, 'Kişi'), value: (x) => x.personName },
+      { header: t(lang, 'Tür'), value: (x) => t(lang, KIND_LABEL[x.kind]) },
+      { header: t(lang, 'Kalem'), value: (x) => t(lang, CATEGORY_LABEL[x.category]) },
+      { header: t(lang, 'Hak ediş (TL)'), value: (x) => (x.kind === 'ACCRUAL' ? tl(x.amount) : '') },
+      { header: t(lang, 'Ödeme (TL)'), value: (x) => (x.kind === 'PAYMENT' ? tl(x.amount) : '') },
+      { header: t(lang, 'Dönem'), value: (x) => (x.periodStart ? `${x.periodStart} – ${x.periodEnd}` : '') },
+      { header: t(lang, 'Ödeme şekli'), value: (x) => (x.method ? t(lang, METHOD_LABEL[x.method]) : '') },
+      { header: t(lang, 'Banka'), value: (x) => x.bankName ?? '' },
+      { header: t(lang, 'Hesap'), value: (x) => x.bankAccountName ?? '' },
+      { header: t(lang, 'Ekstreye eşlendi'), value: (x) => (x.bankLineId ? t(lang, 'Evet') : '') },
+      { header: t(lang, 'Açıklama'), value: (x) => x.description ?? '' },
+      { header: t(lang, 'Kaynak'), value: (x) => (SOURCE_LABEL[x.source] ? t(lang, SOURCE_LABEL[x.source]) : x.source) },
+      { header: t(lang, 'Giren'), value: (x) => x.createdByName },
+      { header: t(lang, 'Belge'), value: (x) => x.documents.length },
+      ...(q.deleted ? [{ header: t(lang, 'Silen'), value: (x: Row) => x.deletedByName ?? '' }] : []),
     ];
     const base = `personel-odemeleri${q.deleted ? '-silinenler' : ''}${q.from ? `_${q.from}` : ''}${q.to ? `_${q.to}` : ''}`;
     const meta = { from: q.from ?? null, to: q.to ?? null, membershipId: q.membershipId ?? null, kind: q.kind ?? null, category: q.category ?? null, method: q.method ?? null, bankAccountId: q.bankAccountId ?? null, rows: r.items.length, format };
     if (format === 'xlsx') {
       const table: XlsxCell[][] = [columns.map((c) => c.header), ...r.items.map((x) => columns.map((c) => c.value(x) as XlsxCell))];
-      table.push([], ['Toplam hak ediş (TL)', tl(r.totals.accrued)], ['Toplam ödeme (TL)', tl(r.totals.paid)], ['Kalan (TL)', tl(r.totals.balance)]);
-      return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: 'Personel ödemeleri', rows: table, widths: [12, 24, 11, 13, 14, 14, 24, 14, 18, 22, 10, 36, 13, 20, 8, 20] }]), meta };
+      table.push([], [t(lang, 'Toplam hak ediş (TL)'), tl(r.totals.accrued)], [t(lang, 'Toplam ödeme (TL)'), tl(r.totals.paid)], [t(lang, 'Kalan (TL)'), tl(r.totals.balance)]);
+      return { filename: `${base}.xlsx`, mime: XLSX_MIME, body: buildXlsx([{ name: t(lang, 'Personel ödemeleri'), rows: table, widths: [12, 24, 11, 13, 14, 14, 24, 14, 18, 22, 18, 36, 13, 20, 8, 20] }]), meta };
     }
     return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, r.items), meta };
   }
@@ -613,7 +615,7 @@ export class StaffPaymentsService {
   async addDocument(access: Access, entryId: string, file: UploadedDocument | undefined) {
     this.requireManage(access);
     if (!file || !file.buffer?.length) throw new BadRequestException('Belge seçin.');
-    if (file.size > maxDocumentBytes()) throw new BadRequestException(`Belge en fazla ${Math.round(maxDocumentBytes() / 1024 / 1024)} MB olabilir.`);
+    if (file.size > maxDocumentBytes()) throw new BadRequestException(tmsg('Belge en fazla {mb} MB olabilir.', { mb: Math.round(maxDocumentBytes() / 1024 / 1024) }));
     const kind = detectDocument(file.buffer);
     if (!kind) throw new BadRequestException({ statusCode: 400, code: 'DOCUMENT_TYPE', message: 'Yalnızca JPEG, PNG, WebP görsel ya da PDF yüklenebilir.' });
     const docId = randomUUID();
@@ -626,7 +628,7 @@ export class StaffPaymentsService {
         await this.person(tx, access, PAYROLL_MANAGE, row.membershipId);
         if (row.deletedAt) throw new ConflictException('Silinmiş kayda belge eklenemez.');
         const count = await tx.staffLedgerDocument.count({ where: { entryId } });
-        if (count >= MAX_STAFF_DOCUMENTS) throw new BadRequestException(`Bir kayda en fazla ${MAX_STAFF_DOCUMENTS} belge eklenebilir.`);
+        if (count >= MAX_STAFF_DOCUMENTS) throw new BadRequestException(tmsg('Bir kayda en fazla {adet} belge eklenebilir.', { adet: MAX_STAFF_DOCUMENTS }));
         const name = await this.actorName(tx, access);
         const doc = await tx.staffLedgerDocument.create({
           data: { id: docId, accountId: access.accountId, entryId, storageKey: key, mimeType: kind.mime, sizeBytes: file.size, uploadedById: access.membershipId, uploadedByName: name },

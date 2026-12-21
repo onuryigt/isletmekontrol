@@ -235,6 +235,7 @@ function Examples() {
   const base = new URL(API_BASE || '/', window.location.origin).href.replace(/\/$/, '');
   return <SectionCard title={t('Geliştirici örnekleri')} subtitle={t('İstekleri sunucunuzdan HTTPS ile gönderin. Anahtarı SUBE_API_KEY ortam değişkeninden okuyun.')}>
     <Stack spacing={2}>
+      <Typography variant="body2">{t('Hata mesajlarının dili için isteğe Accept-Language başlığını ekleyin (ör. en). Başlık yoksa dil Türkçedir. Hata kodları değişmez.')}</Typography>
       {([
         ['sales:read', 'summary', t('Şubenin iş günü başlangıcına göre günlük özeti döndürür. revenue net satış tutarıdır (kuruş), receipts fiş sayısıdır.')],
         ['products:read', 'products?limit=50', t('Sayfa başına 1–100 ürün alın. Sonraki sayfa için nextCursor değerini after parametresine yazın. Sabit fiyatı olmayan üründe price alanı null döner.')],

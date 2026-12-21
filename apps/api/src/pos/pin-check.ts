@@ -13,6 +13,7 @@ import type { PrismaService } from '../db/prisma.service';
 import { MemberAccess, membersWithAccess } from './members';
 import { PIN_LOCK_MS, PIN_MAX_FAILS } from './pin';
 import type { StaffCtx } from './pos-auth.service';
+import { tmsg } from '../i18n/msg';
 
 export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: string, pin: string, action: string, ticket: { id: string; number: number } | null, now = Date.now()): Promise<MemberAccess> {
   const r = await db.run({ accountId: ctx.accountId }, async (tx) => {
@@ -22,7 +23,7 @@ export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: 
       return { error: new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: 'Bu kişi bu şubede onay veremez.' }) };
     }
     if (p.lockedUntil && p.lockedUntil.getTime() > now) {
-      return { error: new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: `${m.fullName} için PIN kilitli: çok fazla hatalı deneme.` }, HttpStatus.LOCKED) };
+      return { error: new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: tmsg('{fullName} için PIN kilitli: çok fazla hatalı deneme.', { fullName: m.fullName }) }, HttpStatus.LOCKED) };
     }
     if (!(await verifyPassword(pin, p.pinHash))) {
       const fails = p.failedAttempts + 1;
@@ -51,9 +52,9 @@ export async function verifyPin(db: PrismaService, ctx: StaffCtx, membershipId: 
       });
       if (lockedUntil) {
         await audit(tx, { accountId: ctx.accountId }, { action: 'pos.pin_locked', entityType: 'Membership', entityId: membershipId, meta: { terminalId: ctx.terminalId, approval: true } });
-        return { error: new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil, message: `Çok fazla hatalı deneme: ${m.fullName} için PIN 15 dakika kilitlendi.` }, HttpStatus.LOCKED) };
+        return { error: new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil, message: tmsg('Çok fazla hatalı deneme: {fullName} için PIN 15 dakika kilitlendi.', { fullName: m.fullName }) }, HttpStatus.LOCKED) };
       }
-      return { error: new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: `Onay PIN'i hatalı. ${PIN_MAX_FAILS - fails} deneme hakkı kaldı.` }) };
+      return { error: new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: tmsg("Onay PIN'i hatalı. {PIN_MAX_FAILS} deneme hakkı kaldı.", { PIN_MAX_FAILS: PIN_MAX_FAILS - fails }) }) };
     }
     await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
     return { member: m };

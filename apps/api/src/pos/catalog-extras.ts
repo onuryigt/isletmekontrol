@@ -11,6 +11,7 @@ import { resolve, sep } from 'node:path';
 
 import type { Tx } from '../db/prisma.service';
 import { uploadRoot } from '../workforce/task-photo-storage';
+import { tmsg } from '../i18n/msg';
 
 // ---------------------------------------------------------------------------
 // Çok dilli ad
@@ -29,15 +30,15 @@ export class I18nError extends Error {}
  */
 export function normalizeI18n(input: unknown, max = 120): I18nNames | null {
   if (input === null || input === undefined) return null;
-  if (typeof input !== 'object' || Array.isArray(input)) throw new I18nError('Diğer dillerdeki adlar { "en": "..." } biçiminde olmalı.');
+  if (typeof input !== 'object' || Array.isArray(input)) throw new I18nError(tmsg('Diğer dillerdeki adlar { "en": "..." } biçiminde olmalı.'));
   const out: I18nNames = {};
   for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-    if (!(I18N_LANGS as readonly string[]).includes(k)) throw new I18nError(`Desteklenmeyen dil: ${k}`);
+    if (!(I18N_LANGS as readonly string[]).includes(k)) throw new I18nError(tmsg('Desteklenmeyen dil: {lang}', { lang: k }));
     if (v === null || v === undefined) continue;
-    if (typeof v !== 'string') throw new I18nError('Ad metin olmalı.');
+    if (typeof v !== 'string') throw new I18nError(tmsg('Ad metin olmalı.'));
     const t = v.trim();
     if (!t) continue;
-    if (t.length > max) throw new I18nError(`Ad en çok ${max} karakter olabilir.`);
+    if (t.length > max) throw new I18nError(tmsg('Ad en çok {max} karakter olabilir.', { max }));
     out[k as I18nLang] = t;
   }
   return Object.keys(out).length ? out : null;
@@ -102,7 +103,7 @@ export async function barcodeOwner(tx: Tx, businessId: string, barcode: string, 
 }
 
 export const barcodeTaken = (barcode: string, where: string) =>
-  new ConflictException({ statusCode: 409, code: 'BARCODE_TAKEN', barcode, message: `${barcode} barkodu ${where} kullanılıyor; bir barkod tek ürünü gösterir.` });
+  new ConflictException({ statusCode: 409, code: 'BARCODE_TAKEN', barcode, message: tmsg('{barcode} barkodu {where} kullanılıyor; bir barkod tek ürünü gösterir.', { barcode, where }) });
 
 /** Barkodlar (asıl + ek) işletmede boşta mı; değilse 409 BARCODE_TAKEN. */
 export async function assertBarcodesFree(tx: Tx, businessId: string, exceptItemId: string | null, codes: string[]) {

@@ -9,6 +9,7 @@
  * - Cari bakiye ve ekstre.
  */
 import { isValidTckn } from '../personnel/validators';
+import { tmsg } from '../i18n/msg';
 
 export type InvoiceKind = 'SALES' | 'PURCHASE' | 'PAYMENT' | 'DISPATCH' | 'COLLECTION';
 export type InvoiceStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -138,10 +139,10 @@ export function rateFromDiscount(base: number, discount: number): number | null 
  * toplamı (eşleme yoksa null: carinin genel bakiyesine iskonto yapılır).
  */
 export function settlementDiscountError(o: { amount: number; discount: number; selectedOpen: number | null }): string | null {
-  if (!Number.isInteger(o.discount) || o.discount < 0) return 'İskonto eksi olamaz.';
+  if (!Number.isInteger(o.discount) || o.discount < 0) return tmsg('İskonto eksi olamaz.');
   if (o.discount === 0) return null;
-  if (o.amount + o.discount > MAX_DOC_AMOUNT) return 'Tutar ile iskontonun toplamı belge sınırını aşıyor.';
-  if (o.selectedOpen !== null && o.amount + o.discount > o.selectedOpen) return 'Tahsil edilen tutar ile iskontonun toplamı seçilen faturaların açık tutarını aşamaz.';
+  if (o.amount + o.discount > MAX_DOC_AMOUNT) return tmsg('Tutar ile iskontonun toplamı belge sınırını aşıyor.');
+  if (o.selectedOpen !== null && o.amount + o.discount > o.selectedOpen) return tmsg('Tahsil edilen tutar ile iskontonun toplamı seçilen faturaların açık tutarını aşamaz.');
   return null;
 }
 
@@ -176,9 +177,9 @@ export function normalizeTaxId(value: string | null | undefined): string | null 
 /** Vergi numarası hatası: 10 hane VKN, 11 hane TCKN; ikisi de denetim haneleriyle. */
 export function taxIdError(value: string | null): string | null {
   if (!value) return null;
-  if (/^\d{10}$/.test(value)) return isValidVkn(value) ? null : 'Vergi kimlik numarası geçersiz (denetim hanesi tutmuyor).';
-  if (/^\d{11}$/.test(value)) return isValidTckn(value) ? null : 'T.C. kimlik numarası geçersiz.';
-  return 'Vergi numarası 10 haneli VKN ya da 11 haneli T.C. kimlik numarası olmalı.';
+  if (/^\d{10}$/.test(value)) return isValidVkn(value) ? null : tmsg('Vergi kimlik numarası geçersiz (denetim hanesi tutmuyor).');
+  if (/^\d{11}$/.test(value)) return isValidTckn(value) ? null : tmsg('T.C. kimlik numarası geçersiz.');
+  return tmsg('Vergi numarası 10 haneli VKN ya da 11 haneli T.C. kimlik numarası olmalı.');
 }
 
 // ---------------------------------------------------------------------------

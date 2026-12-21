@@ -11,6 +11,9 @@ import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
+import { t } from '../../i18n/dictionary';
+import type { Lang } from '../../i18n/language';
+import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { paymentKeyOf } from '../../sales/normalized';
 import { buildXlsx } from '../../timesheet/xlsx';
@@ -41,10 +44,10 @@ const listOf = (v: unknown) => (Array.isArray(v) ? v.join(',') : typeof v === 's
 
 /** Sorgu dizgesini doğrular; bilinmeyen değer 400 döner. */
 export function parseHistoryQuery(raw: Record<string, unknown>): HistoryQuery {
-  const pick = <T extends string>(key: string, allowed: readonly T[], label: string): T[] => {
+  const pick = <T extends string>(key: string, allowed: readonly T[], message: string): T[] => {
     const values = [...new Set(listOf(raw[key]))];
     const bad = values.find(v => !allowed.includes(v as T));
-    if (bad) throw new BadRequestException(`Geçersiz ${label} süzgeci.`);
+    if (bad) throw new BadRequestException(message);
     return values as T[];
   };
   const channels = [...new Set(listOf(raw.channel))];
@@ -56,8 +59,8 @@ export function parseHistoryQuery(raw: Record<string, unknown>): HistoryQuery {
   return {
     all: raw.all === '1' || raw.all === 'true',
     from: day(raw.from), to: day(raw.to),
-    channels, groups: pick('status', HISTORY_GROUPS, 'durum'), couriers: pick('courier', COURIER_STATES, 'kurye durumu'),
-    payments: pick('payment', PAYMENTS, 'ödeme yöntemi'), q, page, pageSize: Math.min(Math.max(size, 1), 100),
+    channels, groups: pick('status', HISTORY_GROUPS, tmsg('Geçersiz durum süzgeci.')), couriers: pick('courier', COURIER_STATES, tmsg('Geçersiz kurye durumu süzgeci.')),
+    payments: pick('payment', PAYMENTS, tmsg('Geçersiz ödeme yöntemi süzgeci.')), q, page, pageSize: Math.min(Math.max(size, 1), 100),
   };
 }
 
@@ -209,7 +212,9 @@ const COURIER_TEXT: Record<CourierState, string> = { UNASSIGNED: 'Atanmamış', 
 const PAYMENT_TEXT: Record<string, string> = { ONLINE: 'Çevrimiçi', CASH: 'Kapıda nakit', CARD: 'Kapıda kart' };
 
 /** Aynı süzgeçlerle XLSX (en çok 20.000 satır). Telefon yazılmaz. */
-export async function historyXlsx(tx: Tx, s: BranchScope, raw: Record<string, unknown>) {
+export async function historyXlsx(tx: Tx, s: BranchScope, raw: Record<string, unknown>, lang: Lang = 'tr') {
+  const T = (key: string) => t(lang, key);
+  const label = (map: Record<string, string>, key: string) => (map[key] ? T(map[key]) : key);
   const f = parseHistoryQuery(raw);
   const { where, range } = await historyWhere(tx, s, f);
   const rows = await tx.posDelivery.findMany({ where, include, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: HISTORY_EXPORT_LIMIT + 1 });
@@ -218,17 +223,17 @@ export async function historyXlsx(tx: Tx, s: BranchScope, raw: Record<string, un
   const fmt = (d: Date | null) => d ? d.toLocaleString('tr-TR', { timeZone: s.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   const stats = historyStats(rows.map(r => ({ channel: r.channel, status: r.status, paymentChannel: r.paymentChannel, ticket: { total: r.ticket.total } })));
   const body = rows.map(d => [
-    fmt(d.createdAt), d.ticket.number, d.externalOrders[0]?.externalId ?? '', LABELS[d.channel] ?? d.channel, STATUS_TEXT[d.status] ?? d.status,
-    COURIER_TEXT[courierState(d)], d.shift?.name ?? '', PAYMENT_TEXT[d.paymentChannel] ?? d.paymentChannel, d.collected ? 'Evet' : 'Hayır',
+    fmt(d.createdAt), d.ticket.number, d.externalOrders[0]?.externalId ?? '', label(LABELS, d.channel), label(STATUS_TEXT, d.status),
+    T(COURIER_TEXT[courierState(d)]), d.shift?.name ?? '', label(PAYMENT_TEXT, d.paymentChannel), d.collected ? T('Evet') : T('Hayır'),
     d.ticket.total / 100, d.customerId ? names.get(d.customerId) ?? '' : '', fmt(d.completedAt),
   ]);
   const summary = [
-    ['Aralık', range ? `${range.from} – ${range.to}` : 'Tüm zamanlar'], ['Sipariş', stats.count], ['Teslim edilen', stats.delivered], ['İptal/ret', stats.cancelled],
-    ['Ciro (TL, teslim edilen)', stats.revenue / 100], ['Ortalama sepet (TL)', stats.averageBasket == null ? '' : stats.averageBasket / 100], ['İptal oranı (%)', stats.cancelBp / 100],
+    [T('Aralık'), range ? `${range.from} – ${range.to}` : T('Tüm zamanlar')], [T('Sipariş'), stats.count], [T('Teslim edilen'), stats.delivered], [T('İptal/ret'), stats.cancelled],
+    [T('Ciro (TL, teslim edilen)'), stats.revenue / 100], [T('Ortalama sepet (TL)'), stats.averageBasket == null ? '' : stats.averageBasket / 100], [T('İptal oranı (%)'), stats.cancelBp / 100],
   ];
   const file = buildXlsx([
-    { name: 'Siparişler', rows: [['Tarih', 'Sipariş no', 'Platform no', 'Kanal', 'Durum', 'Kurye durumu', 'Kurye', 'Ödeme', 'Tahsil', 'Tutar (TL)', 'Müşteri', 'Kapanış'], ...body], widths: [18, 10, 18, 16, 16, 14, 18, 14, 8, 12, 24, 18] },
-    { name: 'Özet', rows: summary, widths: [28, 18] },
+    { name: T('Siparişler'), rows: [[T('Tarih'), T('Sipariş no'), T('Platform no'), T('Kanal'), T('Durum'), T('Kurye durumu'), T('Kurye'), T('Ödeme'), T('Tahsil'), T('Tutar (TL)'), T('Müşteri'), T('Kapanış')], ...body], widths: [18, 10, 18, 16, 16, 14, 18, 14, 8, 12, 24, 18] },
+    { name: T('Özet'), rows: summary, widths: [28, 18] },
   ]);
   return { file, filename: `paket_gecmisi_${range ? range.from + '_' + range.to : 'tum'}.xlsx` };
 }
@@ -242,12 +247,12 @@ export class PaymentFixDto {
 export function paymentFixBlocker(d: {
   status: string; from: string; to: string; ticketStatus: string; refunded: number; closingApproved: boolean; payments: number; shiftClosed: boolean;
 }): string | null {
-  if (d.status !== 'DELIVERED' || d.ticketStatus !== 'PAID') return 'Yalnız teslim edilmiş ve kapanmış siparişin ödemesi düzeltilebilir.';
-  if (d.from === d.to) return 'Sipariş zaten bu ödeme yöntemiyle kayıtlı.';
-  if (d.closingApproved) return 'Bu günün kasa kapanışı onaylandı; önce kapanış onayı geri alınmalı.';
-  if (d.refunded > 0) return 'İadesi olan siparişte ödeme yöntemi değiştirilemez.';
-  if (d.payments !== 1) return 'Siparişte tek bir paket tahsilatı bulunamadı; adisyon ekranından düzeltin.';
-  if (d.shiftClosed && (d.from === 'CASH' || d.to === 'CASH')) return 'Kurye vardiyası kapanmış; nakit devri değişeceği için düzeltilemez.';
+  if (d.status !== 'DELIVERED' || d.ticketStatus !== 'PAID') return tmsg('Yalnız teslim edilmiş ve kapanmış siparişin ödemesi düzeltilebilir.');
+  if (d.from === d.to) return tmsg('Sipariş zaten bu ödeme yöntemiyle kayıtlı.');
+  if (d.closingApproved) return tmsg('Bu günün kasa kapanışı onaylandı; önce kapanış onayı geri alınmalı.');
+  if (d.refunded > 0) return tmsg('İadesi olan siparişte ödeme yöntemi değiştirilemez.');
+  if (d.payments !== 1) return tmsg('Siparişte tek bir paket tahsilatı bulunamadı; adisyon ekranından düzeltin.');
+  if (d.shiftClosed && (d.from === 'CASH' || d.to === 'CASH')) return tmsg('Kurye vardiyası kapanmış; nakit devri değişeceği için düzeltilemez.');
   return null;
 }
 

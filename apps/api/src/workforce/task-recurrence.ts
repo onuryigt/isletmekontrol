@@ -12,6 +12,7 @@
  * olarak yalnızca seçilen hafta günlerinde). Günlük çokluda her saat ayrı
  * bir görevdir; sıra numarası (1, 2, …) o günün anahtarına girer.
  */
+import { tmsg } from '../i18n/msg';
 import { dayStartIn } from '../reports/period';
 import { parseDay } from './dates';
 
@@ -39,7 +40,7 @@ const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 /** "YYYY-MM-DD" gününün ISO hafta günü (1 = Pazartesi … 7 = Pazar). */
 export function isoWeekday(day: string): number {
   const d = parseDay(day);
-  if (!d) throw new Error(`Geçersiz gün: ${day}`);
+  if (!d) throw new Error(tmsg('Geçersiz gün: {gun}', { gun: day }));
   const w = d.getUTCDay();
   return w === 0 ? 7 : w;
 }
@@ -141,12 +142,12 @@ export interface NormalizedRule {
  * metinle `Error` fırlatır (servis bunu 400'e çevirir).
  */
 export function normalizeRule(input: RuleInput): NormalizedRule {
-  if (!parseDay(input.startsOn)) throw new Error('Başlangıç günü geçersiz.');
-  if (input.endsOn && !parseDay(input.endsOn)) throw new Error('Bitiş günü geçersiz.');
-  if (input.endsOn && input.endsOn < input.startsOn) throw new Error('Bitiş günü başlangıçtan önce olamaz.');
-  if (input.dueTime && !TIME_RE.test(input.dueTime)) throw new Error('Saat SS:DD biçiminde olmalı (ör. 09:30).');
+  if (!parseDay(input.startsOn)) throw new Error(tmsg('Başlangıç günü geçersiz.'));
+  if (input.endsOn && !parseDay(input.endsOn)) throw new Error(tmsg('Bitiş günü geçersiz.'));
+  if (input.endsOn && input.endsOn < input.startsOn) throw new Error(tmsg('Bitiş günü başlangıçtan önce olamaz.'));
+  if (input.dueTime && !TIME_RE.test(input.dueTime)) throw new Error(tmsg('Saat SS:DD biçiminde olmalı (ör. 09:30).'));
   const days = [...new Set(input.weekdays ?? [])].filter((d) => Number.isInteger(d)).sort((a, b) => a - b);
-  if (days.some((d) => d < 1 || d > 7)) throw new Error('Hafta günü geçersiz.');
+  if (days.some((d) => d < 1 || d > 7)) throw new Error(tmsg('Hafta günü geçersiz.'));
   let weekdays: number[];
   let monthDays: number[] = [];
   let times: string[] = [];
@@ -158,42 +159,42 @@ export function normalizeRule(input: RuleInput): NormalizedRule {
       break;
     case 'MONTHLY':
       monthDays = [...new Set(input.monthDays ?? [])].filter((d) => Number.isInteger(d)).sort((a, b) => a - b);
-      if (monthDays.length === 0) throw new Error('Ayın en az bir gününü seçin.');
-      if (monthDays.some((d) => d < 1 || d > 31)) throw new Error('Ayın günü 1 ile 31 arasında olmalı.');
+      if (monthDays.length === 0) throw new Error(tmsg('Ayın en az bir gününü seçin.'));
+      if (monthDays.some((d) => d < 1 || d > 31)) throw new Error(tmsg('Ayın günü 1 ile 31 arasında olmalı.'));
       weekdays = [];
       break;
     case 'MULTI_DAILY':
       times = [...new Set((input.times ?? []).map((t) => (typeof t === 'string' ? t.trim() : t)))];
-      if (times.length === 0) throw new Error('Günlük çoklu görev için en az bir saat girin.');
-      if (times.length > MAX_DAILY_TIMES) throw new Error(`Bir günde en fazla ${MAX_DAILY_TIMES} saat girilebilir.`);
-      if (times.some((t) => typeof t !== 'string' || !TIME_RE.test(t))) throw new Error('Saatler SS:DD biçiminde olmalı (ör. 09:30).');
-      if (times.length !== (input.times ?? []).length) throw new Error('Aynı saat iki kez girilemez.');
+      if (times.length === 0) throw new Error(tmsg('Günlük çoklu görev için en az bir saat girin.'));
+      if (times.length > MAX_DAILY_TIMES) throw new Error(tmsg('Bir günde en fazla {adet} saat girilebilir.', { adet: MAX_DAILY_TIMES }));
+      if (times.some((t) => typeof t !== 'string' || !TIME_RE.test(t))) throw new Error(tmsg('Saatler SS:DD biçiminde olmalı (ör. 09:30).'));
+      if (times.length !== (input.times ?? []).length) throw new Error(tmsg('Aynı saat iki kez girilemez.'));
       times.sort();
       // Gün seçilmediyse her gün.
       weekdays = days.length === 7 ? [] : days;
       dueTime = null;
       break;
     case 'WEEKDAYS':
-      if (days.length === 0) throw new Error('En az bir gün seçin.');
+      if (days.length === 0) throw new Error(tmsg('En az bir gün seçin.'));
       weekdays = days;
       if (input.dayTimes != null) {
-        if (typeof input.dayTimes !== 'object' || Array.isArray(input.dayTimes)) throw new Error('Güne özel saatler geçersiz.');
+        if (typeof input.dayTimes !== 'object' || Array.isArray(input.dayTimes)) throw new Error(tmsg('Güne özel saatler geçersiz.'));
         for (const [k, v] of Object.entries(input.dayTimes as Record<string, unknown>)) {
           const d = Number(k);
-          if (!Number.isInteger(d) || d < 1 || d > 7) throw new Error('Hafta günü geçersiz.');
+          if (!Number.isInteger(d) || d < 1 || d > 7) throw new Error(tmsg('Hafta günü geçersiz.'));
           if (v === null || v === '') continue;
-          if (typeof v !== 'string' || !TIME_RE.test(v)) throw new Error('Saat SS:DD biçiminde olmalı (ör. 09:30).');
+          if (typeof v !== 'string' || !TIME_RE.test(v)) throw new Error(tmsg('Saat SS:DD biçiminde olmalı (ör. 09:30).'));
           // Seçilmemiş güne saat yazılmaz; ortak saatle aynıysa ayrıca tutulmaz.
           if (days.includes(d) && v !== dueTime) dayTimes[String(d)] = v;
         }
       }
       break;
     case 'WEEKLY':
-      if (days.length !== 1) throw new Error('Haftalık tekrar için tek bir gün seçin.');
+      if (days.length !== 1) throw new Error(tmsg('Haftalık tekrar için tek bir gün seçin.'));
       weekdays = days;
       break;
     default:
-      throw new Error('Tekrar türü geçersiz.');
+      throw new Error(tmsg('Tekrar türü geçersiz.'));
   }
   return { frequency: input.frequency, weekdays, monthDays, times, dueTime, dayTimes, startsOn: input.startsOn, endsOn: input.endsOn || null };
 }

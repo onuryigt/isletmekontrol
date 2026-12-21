@@ -14,6 +14,7 @@
  *
  * Üst yarı saf mantıktır; alt yarı kayıtları yükler.
  */
+import { tmsg } from '../i18n/msg';
 import type { Tx } from '../db/prisma.service';
 import { DEFAULT_TIMESHEET_SETTINGS } from '../timesheet/timesheet';
 import { DEFAULT_PLANNING_RULES, PlanningRuleValues } from './planning-rules';
@@ -136,24 +137,24 @@ export function validateLimits(v: LimitValues, businesses: { name: string; limit
   for (const b of businesses) {
     const w = b.limits.weeklyLimitMinutes;
     if (v.weeklyMaxMinutes !== null && w !== null && v.weeklyMaxMinutes > w) {
-      errors.push(`Haftalık en fazla süre ${b.name} işletmesinin haftalık normal çalışmasını (${w / 60} saat) aşamaz.`);
+      errors.push(tmsg('Haftalık en fazla süre {isletme} işletmesinin haftalık normal çalışmasını ({saat} saat) aşamaz.', { isletme: b.name, saat: w / 60 }));
     }
     if (v.minRestHours !== null && v.minRestHours < b.limits.rules.minRestHours) {
-      errors.push(`En az dinlenme ${b.name} işletmesinin kuralından (${b.limits.rules.minRestHours} saat) kısa olamaz.`);
+      errors.push(tmsg('En az dinlenme {isletme} işletmesinin kuralından ({saat} saat) kısa olamaz.', { isletme: b.name, saat: b.limits.rules.minRestHours }));
     }
     const c = b.limits.rules.maxConsecutiveDays;
     if (v.maxConsecutiveDays !== null && c !== null && v.maxConsecutiveDays > c) {
-      errors.push(`Üst üste en fazla gün ${b.name} işletmesinin kuralını (${c} gün) aşamaz.`);
+      errors.push(tmsg('Üst üste en fazla gün {isletme} işletmesinin kuralını ({gun} gün) aşamaz.', { isletme: b.name, gun: c }));
     }
   }
   if (v.weeklyTargetMinutes !== null && v.weeklyMaxMinutes !== null && v.weeklyTargetMinutes > v.weeklyMaxMinutes) {
-    errors.push('Haftalık hedef süre haftalık en fazla süreden büyük olamaz.');
+    errors.push(tmsg('Haftalık hedef süre haftalık en fazla süreden büyük olamaz.'));
   }
   if (v.dailyMaxMinutes !== null && v.weeklyMaxMinutes !== null && v.dailyMaxMinutes > v.weeklyMaxMinutes) {
-    errors.push('Günlük en fazla süre haftalık en fazla süreden büyük olamaz.');
+    errors.push(tmsg('Günlük en fazla süre haftalık en fazla süreden büyük olamaz.'));
   }
-  if (new Set(v.workDays).size !== v.workDays.length) errors.push('Çalışabildiği günler tekrar edemez.');
-  if (new Set(v.stationIds).size !== v.stationIds.length) errors.push('İstasyonlar tekrar edemez.');
+  if (new Set(v.workDays).size !== v.workDays.length) errors.push(tmsg('Çalışabildiği günler tekrar edemez.'));
+  if (new Set(v.stationIds).size !== v.stationIds.length) errors.push(tmsg('İstasyonlar tekrar edemez.'));
   return [...new Set(errors)];
 }
 

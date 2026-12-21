@@ -22,6 +22,9 @@ import { maskCustomer } from '../pos/tickets.service';
 import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
+import { tmsg } from '../i18n/msg';
+import { t } from '../i18n/dictionary';
+import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
 const badItem = (): never => { throw new BadRequestException('Satış ekranı ürünü bulunamadı.'); };
@@ -234,7 +237,7 @@ export class MobileExtrasService {
       if (member.frozenAt) throw new ForbiddenException('Kartınız incelemede; hediye alınamaz.');
       const p = await tx.mobileGiftProduct.findFirst({ where: { id: productId, businessId: member.businessId, active: true } });
       if (!p) throw new NotFoundException('Hediye bulunamadı.');
-      if (member.visitCount < p.minVisits) throw new ForbiddenException(`Bu hediye ${p.minVisits} ziyaretten sonra açılır.`);
+      if (member.visitCount < p.minVisits) throw new ForbiddenException(tmsg('Bu hediye {ziyaret} ziyaretten sonra açılır.', { ziyaret: p.minVisits }));
       if (p.perMemberLimit !== null) {
         const used = await tx.mobileGiftRedemption.count({ where: { memberId: member.id, productId: p.id, status: { in: ['ISSUED', 'REDEEMED'] } } });
         if (used >= p.perMemberLimit) throw new ConflictException('Bu hediyeyi alma sınırınız doldu.');
@@ -285,12 +288,12 @@ export class MobileExtrasService {
         const own = await tx.loyaltyTransaction.findFirst({ where: { memberId: member.id, saleId: dto.refId }, select: { id: true } });
         const sale = own ? await tx.sale.findFirst({ where: { id: dto.refId, businessId: member.businessId }, select: { soldAt: true, branchId: true } }) : null;
         if (!sale) throw new NotFoundException('Ziyaret bulunamadı.');
-        if (sale.soldAt < since) throw new BadRequestException(`Ziyaret ${RATE_WINDOW_DAYS} gün içinde değerlendirilir.`);
+        if (sale.soldAt < since) throw new BadRequestException(tmsg('Ziyaret {gun} gün içinde değerlendirilir.', { gun: RATE_WINDOW_DAYS }));
         branchId = sale.branchId;
       } else {
         const o = await tx.mobileOrder.findFirst({ where: { id: dto.refId, memberId: member.id } });
         if (!o) throw new NotFoundException('Sipariş bulunamadı.');
-        if (o.createdAt < since) throw new BadRequestException(`Sipariş ${RATE_WINDOW_DAYS} gün içinde değerlendirilir.`);
+        if (o.createdAt < since) throw new BadRequestException(tmsg('Sipariş {gun} gün içinde değerlendirilir.', { gun: RATE_WINDOW_DAYS }));
         branchId = o.branchId;
       }
       const dup = await tx.mobileRating.findFirst({ where: { memberId: member.id, kind: dto.kind, refId: dto.refId }, select: { id: true } });
@@ -486,10 +489,11 @@ export class MobileExtrasService {
       if (!r) throw new NotFoundException('Değerlendirme bulunamadı.');
       const out = await tx.mobileRating.update({ where: { id }, data: { reply: text.slice(0, 500), repliedAt: new Date(), repliedByName: await actorName(tx, access) } });
       await audit(tx, access, { action: 'mobile.rating_replied', entityType: 'MOBILE_RATING', entityId: id, meta: { stars: r.stars } });
-      return out;
+      return { ...out, lang: await accountLanguage(tx, access.accountId) };
     });
-    const sent = await this.app.notifyMembers(access.accountId, businessId, [row.memberId], { title: 'Değerlendirmenize yanıt', body: text.slice(0, 160), url: '/uye' }, { kind: 'REPLY' });
-    return { ...row, notified: sent.delivered > 0 };
+    const { lang, ...rating } = row;
+    const sent = await this.app.notifyMembers(access.accountId, businessId, [rating.memberId], { title: t(lang, 'Değerlendirmenize yanıt'), body: text.slice(0, 160), url: '/uye' }, { kind: 'REPLY' });
+    return { ...rating, notified: sent.delivered > 0 };
   }
 
   autoRules(access: Access, businessId: string) {

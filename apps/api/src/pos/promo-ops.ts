@@ -22,6 +22,7 @@ import { lineTotal } from './money';
 import type { StaffCtx } from './pos-auth.service';
 import { applyPromotions, PromoLine, promoTouches, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
+import { tmsg } from '../i18n/msg';
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 
@@ -92,14 +93,14 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
   const viaCoupon = !!dto.couponCode;
   if (dto.couponCode) {
     p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: dto.couponCode.trim(), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
-    if (!p) throw couponError('NOT_FOUND', 'Kupon kodu bulunamadı.');
+    if (!p) throw couponError('NOT_FOUND', tmsg('Kupon kodu bulunamadı.'));
   } else if (dto.promotionId) {
     p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: ctx.businessId } });
-    if (!p || p.businessId !== ctx.businessId) throw bad('POS_PROMO_NOT_FOUND', 'Promosyon bulunamadı.');
-    if (p.applyMode === 'AUTO') throw bad('POS_PROMO_NOT_MANUAL', `${p.name} otomatik uygulanır; seçmeye gerek yok.`);
-    if (p.applyMode === 'COUPON') throw couponError('CODE_REQUIRED', `${p.name} kupon koduyla uygulanır; kodu girin.`);
+    if (!p || p.businessId !== ctx.businessId) throw bad('POS_PROMO_NOT_FOUND', tmsg('Promosyon bulunamadı.'));
+    if (p.applyMode === 'AUTO') throw bad('POS_PROMO_NOT_MANUAL', tmsg('{name} otomatik uygulanır; seçmeye gerek yok.', { name: p.name }));
+    if (p.applyMode === 'COUPON') throw couponError('CODE_REQUIRED', tmsg('{name} kupon koduyla uygulanır; kodu girin.', { name: p.name }));
   } else {
-    throw bad('POS_COMMAND_INVALID', 'Promosyonu seçin ya da kupon kodunu girin.');
+    throw bad('POS_COMMAND_INVALID', tmsg('Promosyonu seçin ya da kupon kodunu girin.'));
   }
   const what = viaCoupon ? 'Kupon' : p.name;
   const unavailable = (reason: CouponReason, message: string) => (viaCoupon ? couponError(reason, message) : bad('POS_PROMO_UNAVAILABLE', message, { reason }));
@@ -112,7 +113,7 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
     const used = (await usageCounts(tx, ctx.businessId, [p.id])).get(p.id) ?? 0;
     if (used >= p.usageLimit) throw unavailable('LIMIT_REACHED', `${what} kullanım sınırı doldu (${used}/${p.usageLimit}).`);
   }
-  if (selected.includes(p.id)) throw bad('POS_PROMO_ALREADY_SELECTED', `${p.name} bu adisyonda zaten seçili.`);
+  if (selected.includes(p.id)) throw bad('POS_PROMO_ALREADY_SELECTED', tmsg('{name} bu adisyonda zaten seçili.', { name: p.name }));
   env.ticketData.selectedPromoIds = [...selected, p.id];
   return { promotionId: p.id, name: p.name, applyMode: p.applyMode, ...(viaCoupon ? { couponCode: p.couponCode } : {}) };
 }
@@ -121,8 +122,8 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
 export async function removePromotion(env: OpsEnv): Promise<Record<string, unknown>> {
   const { tx, t, dto } = env;
   const selected = t.selectedPromoIds ?? [];
-  if (!dto.promotionId) throw bad('POS_COMMAND_INVALID', 'Kaldırılacak promosyonu seçin.');
-  if (!selected.includes(dto.promotionId)) throw bad('POS_PROMO_NOT_SELECTED', 'Bu promosyon adisyonda seçili değil.');
+  if (!dto.promotionId) throw bad('POS_COMMAND_INVALID', tmsg('Kaldırılacak promosyonu seçin.'));
+  if (!selected.includes(dto.promotionId)) throw bad('POS_PROMO_NOT_SELECTED', tmsg('Bu promosyon adisyonda seçili değil.'));
   const p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: env.ctx.businessId }, select: { name: true, applyMode: true } });
   env.ticketData.selectedPromoIds = selected.filter((id) => id !== dto.promotionId);
   return { promotionId: dto.promotionId, name: p?.name ?? null, applyMode: p?.applyMode ?? null };
@@ -159,7 +160,7 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
     await tx.posPromotion.findMany({ where: { businessId: ctx.businessId, applyMode: 'MANUAL', active: true, archivedAt: null }, orderBy: [{ priority: 'desc' }, { name: 'asc' }] })
   ).filter((p) => (!p.branchIds.length || p.branchIds.includes(ctx.branchId)) && !(p.endsAt && now > p.endsAt) && !(p.startsAt && now < p.startsAt));
   const ticket = ticketId ? await tx.posTicket.findUnique({ where: { id: ticketId, businessId: ctx.businessId, branchId: ctx.branchId }, select: { id: true, branchId: true, orderType: true, customerRef: true, selectedPromoIds: true } }) : null;
-  if (ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw bad('POS_TICKET_NOT_FOUND', 'Adisyon bulunamadı.');
+  if (ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw bad('POS_TICKET_NOT_FOUND', tmsg('Adisyon bulunamadı.'));
   if (!rows.length) return [];
   let list = rows;
   if (touch) {
