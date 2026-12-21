@@ -474,7 +474,7 @@ function ItemsSection({ d, onOpenOrder }: { d: PlanDetail; onOpenOrder(id: strin
                   </TableCell>
                   <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{i.lineName ?? 'Hat yok'}</TableCell>
                   <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                    {i.minutes === null ? 'Süre girilmemiş' : fmtMinutes(i.minutes)}
+                    {i.minutes === null ? 'Süre girilmemiş' : fmtMinutes(i.minutes)}{i.stepCount > 0 ? ` · ${i.stepCount} adım` : ''}
                   </TableCell>
                   <TableCell>
                     {i.workOrder ? (
