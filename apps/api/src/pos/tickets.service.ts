@@ -473,7 +473,7 @@ export class PosTicketsService {
       this.events.publish(branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version });
       if (effects.menu) this.events.publish(branchId, { type: 'menu' });
     });
-    return { ...ticketView(await this.load(tx, ctx, id)), lineIds };
+    return { ...ticketView(await this.load(tx, ctx, id)), lineIds, ...droppedNotesOf({ lines }) };
   }
 
   /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
@@ -715,7 +715,7 @@ export class PosTicketsService {
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true, type: true, payload: true } });
       if (!seen) throw missing ? missing() : new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
       assertSameOperation(seen, type, ticketId);
-      return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen) };
+      return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     });
   }
 
@@ -1359,7 +1359,7 @@ export class PosTicketsService {
           });
         }
       }
-      return { ticket, duplicate: true, ...addedLines(seen) };
+      return { ticket, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
     const t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
@@ -1589,7 +1589,7 @@ export class PosTicketsService {
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));
-    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now) };
+    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now), ...droppedNotesOf(payload) };
   }
 
   /** `ticket-ops` için yardımcılar. */
@@ -1873,6 +1873,32 @@ export function autoServiceCharge(policy: { serviceChargeType: string; serviceCh
  * (duplicate) istekte kayıtlı olay yükünden okunur. İstemci kuyruktaki geçici
  * kalem kimliklerini (`tmp-<clientOpId>[-k]`) bunlarla eşler.
  */
+/** k5-kapanis (9): sunucunun ayıkladığı kapsam dışı hazır not; hangi satır/ürün, hangi not. */
+export interface DroppedNote {
+  lineId: string;
+  menuItemId: string | null;
+  name: string;
+  notes: string[];
+}
+
+/**
+ * k5-kapanis (9): olay yükündeki `droppedNotes` (kalem ekleme, not düzeltme,
+ * kalem değiştirme; paket siparişinde her kalem) yanıta ek alan olarak çıkar.
+ * Ayıklanan not yoksa alan hiç yazılmaz; var olan yanıt biçimi değişmez.
+ */
+export function droppedNotesOf(payload: unknown): { droppedNotes?: DroppedNote[] } {
+  const p = (payload ?? {}) as { lines?: unknown };
+  const entries = [payload, ...(Array.isArray(p.lines) ? p.lines : [])];
+  const out: DroppedNote[] = [];
+  for (const e of entries) {
+    const x = (e ?? {}) as { lineId?: unknown; menuItemId?: unknown; name?: unknown; droppedNotes?: unknown };
+    const notes = Array.isArray(x.droppedNotes) ? x.droppedNotes.filter((n): n is string => typeof n === 'string' && !!n) : [];
+    if (!notes.length || typeof x.lineId !== 'string') continue;
+    out.push({ lineId: x.lineId, menuItemId: typeof x.menuItemId === 'string' ? x.menuItemId : null, name: typeof x.name === 'string' ? x.name : '', notes });
+  }
+  return out.length ? { droppedNotes: out } : {};
+}
+
 export function addedLines(ev: { type: string; payload: unknown }): { addedLineIds?: string[] } {
   if (ev.type !== 'ADD_ITEM') return {};
   const p = (ev.payload ?? {}) as { lineIds?: unknown; lineId?: unknown; units?: { lineId?: unknown }[] };

@@ -48,6 +48,8 @@ const dict: Dictionary = {
   '"{arama}" için satışa kapalı ürün bulunamadı.': 'No unavailable products found for "{arama}".',
   '"{arama}" için seçenek bulunamadı.': 'No options found for "{arama}".',
   '"{arama}" için ürün bulunamadı.': 'No products found for "{arama}".',
+  '"{not}" notu {urun} için geçerli değil, çıkarıldı.': 'Note "{not}" does not apply to {urun}; removed.',
+  '"{notlar}" notları {urun} için geçerli değil, çıkarıldı.': '"{notlar}" notes do not apply to {urun}; removed.',
   '“{sablon}” kalıcı olarak silinecek. Daha önce bu şablonla yazılmış açıklamalar değişmez. Yalnız gizlemek istiyorsanız arşivleyin.': '“{sablon}” will be permanently deleted. Explanations already written with this template won\'t change. If you only want to hide it, archive it.',
   '"{secenek}" {n} ürüne eklendi; {grup}. {receteler}': '"{secenek}" added to {n} products; {grup}. {receteler}',
   '“Hazır” rengi': '“Ready” color',

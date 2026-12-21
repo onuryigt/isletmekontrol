@@ -957,6 +957,16 @@ export interface TicketResult {
   result?: Record<string, unknown>;
   /** POS-4b: "Geri al" önerisi (kalem çıkarma/iptal/zayi, ürün/masa taşıma). */
   undo?: UndoOffer;
+  /** k5-kapanis (9): sunucunun kalem notundan ayıkladığı kapsam dışı hazır notlar (yalnız varsa). */
+  droppedNotes?: DroppedNote[];
+}
+
+/** k5-kapanis (9): ayıklanan kapsam dışı hazır not: hangi satır/ürün, hangi not. */
+export interface DroppedNote {
+  lineId: string;
+  menuItemId: string | null;
+  name: string;
+  notes: string[];
 }
 
 /** POS-4b: komut yanıtındaki geri alma önerisi. */
