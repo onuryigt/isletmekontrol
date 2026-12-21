@@ -5,7 +5,7 @@
  * `index.html` (başlık ve paylaşım etiketleri) ve
  * `public/manifest.webmanifest` içindeki ad da güncellenmeli.
  */
-export const BRAND = (import.meta.env.VITE_BRAND as string | undefined)?.trim() || 'İşletme Kontrol';
+export const BRAND = (import.meta.env.VITE_BRAND as string | undefined)?.trim() || 'İşletme Kontrol'; // i18n-ignore: marka adı çevrilmez
 
 /** API kökü. Varsayılan: aynı alan adında /api (ters vekil veya Vite vekili). */
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api';
@@ -17,4 +17,4 @@ export const SUPPORT_PHONE = (import.meta.env.VITE_SUPPORT_PHONE as string | und
 declare const __APP_VERSION__: string | undefined;
 
 /** D1-3: satış ekranında görünen sürüm (derlemede `VITE_APP_VERSION`, yoksa paket sürümü ve derleme günü). */
-export const APP_VERSION: string = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim() || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'geliştirme');
+export const APP_VERSION: string = (import.meta.env.VITE_APP_VERSION as string | undefined)?.trim() || (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'geliştirme'); // i18n-ignore: sürüm etiketi (yalnız yerel derlemede görünür)

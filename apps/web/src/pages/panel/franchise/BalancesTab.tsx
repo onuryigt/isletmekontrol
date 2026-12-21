@@ -33,10 +33,11 @@ import { parseMoney } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { type BalanceRow, MERKEZ_INVALIDATE, monthRange, previousMonth, todayLocal, useBalances } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
+import { currentLocale, t } from '../../../i18n';
 
 function AckChip({ row }: { row: BalanceRow }) {
-  if (!row.lastAck) return <Chip size="small" variant="outlined" label="Yanıt yok" />;
-  const label = `${row.lastAck.status === 'CONFIRMED' ? 'Onaylandı' : 'İtiraz'} · ${fmtDate(row.lastAck.toDay)}`;
+  if (!row.lastAck) return <Chip size="small" variant="outlined" label={t('Yanıt yok')} />;
+  const label = `${row.lastAck.status === 'CONFIRMED' ? t('Onaylandı') : t('İtiraz')} · ${fmtDate(row.lastAck.toDay)}`;
   return <Chip size="small" color={row.lastAck.status === 'CONFIRMED' ? 'success' : 'warning'} label={label} />;
 }
 
@@ -49,71 +50,71 @@ export function BalancesTab({ onStatement }: { onStatement(branchId: string): vo
     <Stack spacing={2}>
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Merkezin alacağı" value={fmtMoney(q.data?.totals.receivable ?? 0)} note="Borçlu şubelerin toplamı" />
+          <StatTile label={t('Merkezin alacağı')} value={fmtMoney(q.data?.totals.receivable ?? 0)} note={t('Borçlu şubelerin toplamı')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Merkezin borcu" value={fmtMoney(q.data?.totals.payable ?? 0)} note="Alacaklı şubelerin toplamı" />
+          <StatTile label={t('Merkezin borcu')} value={fmtMoney(q.data?.totals.payable ?? 0)} note={t('Alacaklı şubelerin toplamı')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Net bakiye" value={fmtMoney(q.data?.totals.net ?? 0)} />
+          <StatTile label={t('Net bakiye')} value={fmtMoney(q.data?.totals.net ?? 0)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="İtirazlı ekstre" value={String(q.data?.totals.disputed ?? 0)} note="Son yanıtı itiraz olan şube" />
+          <StatTile label={t('İtirazlı ekstre')} value={String(q.data?.totals.disputed ?? 0)} note={t('Son yanıtı itiraz olan şube')} />
         </Grid>
       </Grid>
       {manageable.length > 0 && (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} data-tour="merkez-eylemler">
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog('entry')}>
-            Hareket ekle
+            {t('Hareket ekle')}
           </Button>
           <Button variant="outlined" startIcon={<SwapHorizIcon />} disabled={manageable.length < 2} onClick={() => setDialog('transfer')}>
-            Şubeler arası mahsup
+            {t('Şubeler arası mahsup')}
           </Button>
           <Button variant="outlined" startIcon={<CallSplitIcon />} disabled={manageable.length < 2} onClick={() => setDialog('shared')}>
-            Ortak gideri dağıt
+            {t('Ortak gideri dağıt')}
           </Button>
         </Stack>
       )}
       <ResponsiveTable
-        label="Şube carileri"
+        label={t('Şube carileri')}
         rows={rows}
         rowKey={(r) => r.branchId}
         loading={q.isPending}
         error={q.error}
         onRetry={() => void q.refetch()}
-        empty={<EmptyState title="Görebildiğiniz şube yok" text="Merkez ofis carisi şubeli işletmelerde, gider ve kasa görme izniyle açılır." />}
+        empty={<EmptyState title={t('Görebildiğiniz şube yok')} text={t('Merkez ofis carisi şubeli işletmelerde, gider ve kasa görme izniyle açılır.')} />}
         card={(r) => ({
           title: r.branchName,
           subtitle: r.businessName,
           amount: fmtMoney(r.balance),
-          amountLabel: 'Bakiye',
+          amountLabel: t('Bakiye'),
           tone: r.lastAck?.status === 'DISPUTED' ? 'warning' : undefined,
           fields: [
-            { label: 'Borç', value: fmtMoney(r.debit) },
-            { label: 'Alacak', value: fmtMoney(r.credit) },
-            { label: 'Son hareket', value: r.lastEntryDate ? fmtDate(r.lastEntryDate) : '—' },
-            { label: 'Taslak fatura', value: String(r.draftBills) },
-            { label: 'Ekstre', value: <AckChip row={r} /> },
+            { label: t('Borç'), value: fmtMoney(r.debit) },
+            { label: t('Alacak'), value: fmtMoney(r.credit) },
+            { label: t('Son hareket'), value: r.lastEntryDate ? fmtDate(r.lastEntryDate) : '—' },
+            { label: t('Taslak fatura'), value: String(r.draftBills) },
+            { label: t('Ekstre'), value: <AckChip row={r} /> },
           ],
           actions: (
-            <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={`${r.branchName} ekstresi`}>
-              Ekstre
+            <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={t('{branchName} ekstresi', { branchName: r.branchName })}>
+              {t('Ekstre')}
             </Button>
           ),
         })}
       >
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Şube carileri">
+          <Table size="small" aria-label={t('Şube carileri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Şube</TableCell>
-                <TableCell>İşletme</TableCell>
-                <TableCell align="right">Borç</TableCell>
-                <TableCell align="right">Alacak</TableCell>
-                <TableCell align="right">Bakiye</TableCell>
-                <TableCell>Son hareket</TableCell>
-                <TableCell align="right">Taslak fatura</TableCell>
-                <TableCell>Ekstre</TableCell>
+                <TableCell>{t('Şube')}</TableCell>
+                <TableCell>{t('İşletme')}</TableCell>
+                <TableCell align="right">{t('Borç')}</TableCell>
+                <TableCell align="right">{t('Alacak')}</TableCell>
+                <TableCell align="right">{t('Bakiye')}</TableCell>
+                <TableCell>{t('Son hareket')}</TableCell>
+                <TableCell align="right">{t('Taslak fatura')}</TableCell>
+                <TableCell>{t('Ekstre')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -133,8 +134,8 @@ export function BalancesTab({ onStatement }: { onStatement(branchId: string): vo
                     <AckChip row={r} />
                   </TableCell>
                   <TableCell align="right">
-                    <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={`${r.branchName} ekstresi`}>
-                      Ekstre
+                    <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={t('{branchName} ekstresi', { branchName: r.branchName })}>
+                      {t('Ekstre')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -177,36 +178,36 @@ function EntryDialog({ branches, onClose }: { branches: Br[]; onClose(): void })
   const ok = !!branchId && !!kurus && kurus > 0 && description.trim().length > 0;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Cari hareket ekle</DialogTitle>
+      <DialogTitle>{t('Cari hareket ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <ErrorAlert error={m.error} />
-          <BranchField label="Şube" branches={branches} value={branchId} onChange={setBranchId} />
-          <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} helperText={kind === 'CHARGE' ? 'Şube merkeze borçlanır.' : kind === 'PAYMENT' ? 'Şubenin merkeze yaptığı ödeme: borcu azaltır.' : 'Tarafı seçerek düzeltme yazın.'}>
-            <MenuItem value="CHARGE">Borç (merkezden şubeye)</MenuItem>
-            <MenuItem value="PAYMENT">Ödeme (şubeden merkeze)</MenuItem>
-            <MenuItem value="ADJUSTMENT">Düzeltme</MenuItem>
+          <BranchField label={t('Şube')} branches={branches} value={branchId} onChange={setBranchId} />
+          <TextField select size="small" label={t('Tür')} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} helperText={kind === 'CHARGE' ? t('Şube merkeze borçlanır.') : kind === 'PAYMENT' ? t('Şubenin merkeze yaptığı ödeme: borcu azaltır.') : t('Tarafı seçerek düzeltme yazın.')}>
+            <MenuItem value="CHARGE">{t('Borç (merkezden şubeye)')}</MenuItem>
+            <MenuItem value="PAYMENT">{t('Ödeme (şubeden merkeze)')}</MenuItem>
+            <MenuItem value="ADJUSTMENT">{t('Düzeltme')}</MenuItem>
           </TextField>
           {kind === 'ADJUSTMENT' && (
-            <TextField select size="small" label="Taraf" value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
-              <MenuItem value="DEBIT">Borç (bakiye artar)</MenuItem>
-              <MenuItem value="CREDIT">Alacak (bakiye azalır)</MenuItem>
+            <TextField select size="small" label={t('Taraf')} value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
+              <MenuItem value="DEBIT">{t('Borç (bakiye artar)')}</MenuItem>
+              <MenuItem value="CREDIT">{t('Alacak (bakiye azalır)')}</MenuItem>
             </TextField>
           )}
-          <TextField size="small" type="date" label="Tarih" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" label="Tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && !kurus} helperText="Ör. 1.250,50" />
-          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
-          <TextField size="small" label="Belge no (isteğe bağlı)" value={reference} onChange={(e) => setReference(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField size="small" type="date" label={t('Tarih')} value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" label={t('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && !kurus} helperText={t('Ör. 1.250,50')} />
+          <TextField size="small" label={t('Açıklama')} value={description} onChange={(e) => setDescription(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={t('Belge no (isteğe bağlı)')} value={reference} onChange={(e) => setReference(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!ok || m.isPending}
           onClick={() => m.mutate({ branchId, kind, side: kind === 'ADJUSTMENT' ? side : undefined, entryDate: date, amount: kurus, description, reference: reference || null }, { onSuccess: onClose })}
         >
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -225,26 +226,26 @@ function TransferDialog({ branches, onClose }: { branches: Br[]; onClose(): void
   const ok = from && to && from !== to && !!kurus && description.trim().length > 0;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Şubeler arası mahsup fişi</DialogTitle>
+      <DialogTitle>{t('Şubeler arası mahsup fişi')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <ErrorAlert error={m.error} />
           <Typography variant="body2" color="text.secondary">
-            Veren şube alacaklanır, alan şube borçlanır. İki satır tek fiştir; iptal edilirse ikisi birlikte iptal olur.
+            {t('Veren şube alacaklanır, alan şube borçlanır. İki satır tek fiştir; iptal edilirse ikisi birlikte iptal olur.')}
           </Typography>
-          <BranchField label="Veren şube" branches={branches} value={from} onChange={setFrom} />
-          <BranchField label="Alan şube" branches={branches} value={to} onChange={setTo} />
-          {from && from === to && <Alert severity="warning">İki ayrı şube seçin.</Alert>}
-          <TextField size="small" type="date" label="Tarih" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" label="Tutar (TL)" value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && !kurus} />
-          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ör. 20 kg kahve çekirdeği transferi" slotProps={{ htmlInput: { maxLength: 300 } }} />
-          <TextField size="small" label="Belge no (isteğe bağlı)" value={reference} onChange={(e) => setReference(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <BranchField label={t('Veren şube')} branches={branches} value={from} onChange={setFrom} />
+          <BranchField label={t('Alan şube')} branches={branches} value={to} onChange={setTo} />
+          {from && from === to && <Alert severity="warning">{t('İki ayrı şube seçin.')}</Alert>}
+          <TextField size="small" type="date" label={t('Tarih')} value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" label={t('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} error={!!amount && !kurus} />
+          <TextField size="small" label={t('Açıklama')} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('Ör. 20 kg kahve çekirdeği transferi')} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={t('Belge no (isteğe bağlı)')} value={reference} onChange={(e) => setReference(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || m.isPending} onClick={() => m.mutate({ fromBranchId: from, toBranchId: to, entryDate: date, amount: kurus, description, reference: reference || null }, { onSuccess: onClose })}>
-          Fişi kaydet
+          {t('Fişi kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -276,42 +277,42 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Ortak gideri şubelere dağıt</DialogTitle>
+      <DialogTitle>{t('Ortak gideri şubelere dağıt')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <ErrorAlert error={preview.error ?? save.error} />
-          <TextField size="small" label="Toplam tutar (TL)" value={amount} onChange={(e) => { setPlan(null); setAmount(e.target.value); }} error={!!amount && !kurus} />
-          <TextField size="small" label="Açıklama" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ör. Mart reklam kampanyası" slotProps={{ htmlInput: { maxLength: 300 } }} />
-          <TextField size="small" type="date" label="Hareket tarihi" value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField select size="small" label="Dağıtım anahtarı" value={method} onChange={(e) => { setPlan(null); setMethod(e.target.value as typeof method); }}>
-            <MenuItem value="REVENUE">Ciro payına göre</MenuItem>
-            <MenuItem value="EQUAL">Eşit</MenuItem>
+          <TextField size="small" label={t('Toplam tutar (TL)')} value={amount} onChange={(e) => { setPlan(null); setAmount(e.target.value); }} error={!!amount && !kurus} />
+          <TextField size="small" label={t('Açıklama')} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('Ör. Mart reklam kampanyası')} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" type="date" label={t('Hareket tarihi')} value={date} onChange={(e) => setDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField select size="small" label={t('Dağıtım anahtarı')} value={method} onChange={(e) => { setPlan(null); setMethod(e.target.value as typeof method); }}>
+            <MenuItem value="REVENUE">{t('Ciro payına göre')}</MenuItem>
+            <MenuItem value="EQUAL">{t('Eşit')}</MenuItem>
           </TextField>
           {method === 'REVENUE' && (
             <Stack direction="row" spacing={1}>
-              <TextField size="small" type="date" label="Ciro başlangıcı" value={from} onChange={(e) => { setPlan(null); setFrom(e.target.value); }} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
-              <TextField size="small" type="date" label="Ciro bitişi" value={to} onChange={(e) => { setPlan(null); setTo(e.target.value); }} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+              <TextField size="small" type="date" label={t('Ciro başlangıcı')} value={from} onChange={(e) => { setPlan(null); setFrom(e.target.value); }} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+              <TextField size="small" type="date" label={t('Ciro bitişi')} value={to} onChange={(e) => { setPlan(null); setTo(e.target.value); }} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
             </Stack>
           )}
-          <Stack aria-label="Şubeler">
+          <Stack aria-label={t('Şubeler')}>
             {branches.map((b) => (
               <FormControlLabel key={b.branchId} control={<Checkbox size="small" checked={selected.includes(b.branchId)} onChange={() => toggle(b.branchId)} />} label={b.branchName} />
             ))}
           </Stack>
           {plan && (
-            <Table size="small" aria-label="Dağıtım önizlemesi">
+            <Table size="small" aria-label={t('Dağıtım önizlemesi')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Pay</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
+                  <TableCell>{t('Şube')}</TableCell>
+                  <TableCell align="right">{t('Pay')}</TableCell>
+                  <TableCell align="right">{t('Tutar')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {plan.rows.map((r) => (
                   <TableRow key={r.branchId}>
                     <TableCell>{r.branchName}</TableCell>
-                    <TableCell align="right">%{r.share.toLocaleString('tr-TR')}</TableCell>
+                    <TableCell align="right">%{r.share.toLocaleString(currentLocale())}</TableCell>
                     <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
                   </TableRow>
                 ))}
@@ -321,12 +322,12 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button disabled={!ok || preview.isPending} onClick={() => preview.mutate(body, { onSuccess: (p) => setPlan(p) })}>
-          Önizle
+          {t('Önizle')}
         </Button>
         <Button variant="contained" disabled={!ok || !plan || save.isPending} onClick={() => save.mutate({ ...body, entryDate: date, description }, { onSuccess: onClose })}>
-          Dağıt ve kaydet
+          {t('Dağıt ve kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -8,6 +8,15 @@ import { ErrorAlert } from '../../../components/common';
 import { EmailVerifyDialog, needsEmailVerification } from '../../../components/EmailVerification';
 import { timeOf } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { t as translate } from '../../../i18n';
+
+const MARK = '\u0000';
+
+/** Çevrilmiş cümleyi yer tutucu yerinden böler, değeri kalın çizer. */
+function withStrong(sentence: string, value: string) {
+  const [before, after = ''] = sentence.split(MARK);
+  return <>{before}<strong>{value}</strong>{after}</>;
+}
 
 interface Pending { id: string; expiresAt: string; minutes: number }
 interface Status {
@@ -52,8 +61,8 @@ function AccessBanner({ id }: { id: string }) {
   return <Alert severity="warning" role="status" sx={{
     position: 'fixed', zIndex: t => t.zIndex.drawer + 1, bottom: 'max(12px,env(safe-area-inset-bottom))', right: 12,
     maxWidth: 'calc(100vw - 24px)', boxShadow: 4, alignItems: 'center', overflowWrap: 'anywhere',
-  }} action={<Button color="inherit" component={RouterLink} to="/panel/destek">Yönet</Button>}>
-    {session ? session.staffName + ' panelinizi görüntülüyor.' : 'Destek kodunuz kullanım bekliyor.'}
+  }} action={<Button color="inherit" component={RouterLink} to="/panel/destek">{translate('Yönet')}</Button>}>
+    {session ? translate('{gorevli} panelinizi görüntülüyor.', { gorevli: session.staffName }) : translate('Destek kodunuz kullanım bekliyor.')}
   </Alert>;
 }
 
@@ -112,70 +121,69 @@ function AccessCard({ id, name }: { id: string; name: string }) {
     }
   }
 
-  return <Card component="section" aria-label="Panel desteği" variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
+  return <Card component="section" aria-label={translate('Panel desteği')} variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
     <Stack spacing={1.5}>
       <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5}>
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
           <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
             <SecurityOutlined color="primary" />
-            <Typography component="h2" variant="subtitle1" fontWeight={700}>Panel desteği</Typography>
-            <Chip size="small" color={active ? 'warning' : 'default'} label={sessions.length ? 'Bağlı' : pending ? 'Kod bekliyor' : 'Salt okunur'} />
+            <Typography component="h2" variant="subtitle1" fontWeight={700}>{translate('Panel desteği')}</Typography>
+            <Chip size="small" color={active ? 'warning' : 'default'} label={sessions.length ? translate('Bağlı') : pending ? translate('Kod bekliyor') : translate('Salt okunur')} />
           </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>
-            {active ? 'Erişimi dilediğiniz anda durdurabilirsiniz.' : 'Teknik ekibe panelinizi incelemesi için süreli erişim verin.'}
+            {active ? translate('Erişimi dilediğiniz anda durdurabilirsiniz.') : translate('Teknik ekibe panelinizi incelemesi için süreli erişim verin.')}
           </Typography>
         </Box>
         {active ?
           <Button variant="outlined" color="error" disabled={busy} onClick={() => void change(true)}>
-            {sessions.length ? 'Erişimi sonlandır' : 'Kodu iptal et'}
+            {sessions.length ? translate('Erişimi sonlandır') : translate('Kodu iptal et')}
           </Button> :
-          needsEmailVerification(user) ? <Button variant="outlined" onClick={() => setVerify(true)}>E-postayı doğrula</Button> :
+          needsEmailVerification(user) ? <Button variant="outlined" onClick={() => setVerify(true)}>{translate('E-postayı doğrula')}</Button> :
           <Button variant="outlined" disabled={!status.data || status.isError || busy} onClick={() => { setIssue(true); setError(null); }}>
-            Destek kodu oluştur
+            {translate('Destek kodu oluştur')}
           </Button>}
       </Stack>
-      {!active && needsEmailVerification(user) && <Typography variant="body2">Kod oluşturmak için önce e-posta adresinizi doğrulayın.</Typography>}
+      {!active && needsEmailVerification(user) && <Typography variant="body2">{translate('Kod oluşturmak için önce e-posta adresinizi doğrulayın.')}</Typography>}
       {verify && <EmailVerifyDialog open onClose={() => setVerify(false)} />}
       <ErrorAlert error={status.error} onRetry={() => void status.refetch()} />
       {!issue && <ErrorAlert error={error} />}
       {pending && <Box sx={{ bgcolor: 'action.hover', p: 2, borderRadius: 2 }}>
         {left > 0 && secret?.id === pending.id ? <>
-          <Typography variant="body2">Kodu yalnızca görüştüğünüz yetkili destek görevlisine okuyun. Mesajlara yazmayın.</Typography>
+          <Typography variant="body2">{translate('Kodu yalnızca görüştüğünüz yetkili destek görevlisine okuyun. Mesajlara yazmayın.')}</Typography>
           <Typography component="output" sx={{ display: 'block', my: 1, fontFamily: 'monospace', fontSize: 'clamp(18px,5vw,28px)', letterSpacing: '.055em', fontWeight: 700 }}>
             {secret.code.match(/.{1,4}/g)?.join(' ')}
           </Typography>
-        </> : <Typography variant="body2">{left ? 'Kod güvenlik için tekrar gösterilmez. Yeni kod için önce mevcut kodu iptal edin.' : 'Kodun süresi doldu.'}</Typography>}
+        </> : <Typography variant="body2">{left ? translate('Kod güvenlik için tekrar gösterilmez. Yeni kod için önce mevcut kodu iptal edin.') : translate('Kodun süresi doldu.')}</Typography>}
         <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-          {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} kaldı · Bağlantı süresi {pending.minutes} dakika
+          {translate('{sure} kaldı · Bağlantı süresi {dakika} dakika', { sure: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, dakika: pending.minutes })}
         </Typography>
       </Box>}
       {sessions.map(s => <Alert severity="warning" key={s.id} sx={{ overflowWrap: 'anywhere' }}>
-        <strong>{s.staffName}</strong> panelinizi salt okunur görüntülüyor. {timeOf(s.startedAt)} – {timeOf(s.expiresAt)}
+        {withStrong(translate('{gorevli} panelinizi salt okunur görüntülüyor.', { gorevli: MARK }), s.staffName)}{' '}{timeOf(s.startedAt)} – {timeOf(s.expiresAt)}
         <Typography variant="body2">{s.reason}</Typography>
       </Alert>)}
-      {revoked && !active && <Alert severity="success">Destek erişimi kapatıldı. Önceki kod kullanılamaz.</Alert>}
+      {revoked && !active && <Alert severity="success">{translate('Destek erişimi kapatıldı. Önceki kod kullanılamaz.')}</Alert>}
     </Stack>
     {issue && <Dialog open fullWidth maxWidth="xs" onClose={busy ? undefined : () => setIssue(false)} aria-labelledby="access-title">
-      <DialogTitle id="access-title">Panel erişimine izin ver</DialogTitle>
+      <DialogTitle id="access-title">{translate('Panel erişimine izin ver')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-            Destek görevlisi <strong>{name}</strong> hesabınızın tüm şubelerini ve hassas bilgilerini görebilir.
-            Değişiklik yapamaz. Görüntüleme kayda geçer.
+            {withStrong(translate('Destek görevlisi {gorevli} hesabınızın tüm şubelerini ve hassas bilgilerini görebilir. Değişiklik yapamaz. Görüntüleme kayda geçer.', { gorevli: MARK }), name)}
           </Typography>
-          <Typography variant="subtitle2">Bağlantı süresi</Typography>
-          <ToggleButtonGroup exclusive fullWidth color="primary" disabled={busy} aria-label="Bağlantı süresi"
+          <Typography variant="subtitle2">{translate('Bağlantı süresi')}</Typography>
+          <ToggleButtonGroup exclusive fullWidth color="primary" disabled={busy} aria-label={translate('Bağlantı süresi')}
             value={minutes} onChange={(_, v) => { if (v) setMinutes(v); }}>
-            {[15, 30, 60].map(m => <ToggleButton key={m} value={m}>{m} dk</ToggleButton>)}
+            {[15, 30, 60].map(m => <ToggleButton key={m} value={m}>{translate('{n} dk', { n: m })}</ToggleButton>)}
           </ToggleButtonGroup>
-          <Typography variant="body2">Kod 10 dakika içinde bir kez kullanılabilir. Seçtiğiniz süre görevli bağlandığında başlar.</Typography>
+          <Typography variant="body2">{translate('Kod 10 dakika içinde bir kez kullanılabilir. Seçtiğiniz süre görevli bağlandığında başlar.')}</Typography>
           <ErrorAlert error={error} />
-          {active && <Alert severity="warning">Hesabınızda başka bir destek bağlantısı var.</Alert>}
+          {active && <Alert severity="warning">{translate('Hesabınızda başka bir destek bağlantısı var.')}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={() => setIssue(false)}>Vazgeç</Button>
-        <Button variant="contained" disabled={active || busy || status.isError} onClick={() => void change(false)}>Onayla ve kod oluştur</Button>
+        <Button disabled={busy} onClick={() => setIssue(false)}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" disabled={active || busy || status.isError} onClick={() => void change(false)}>{translate('Onayla ve kod oluştur')}</Button>
       </DialogActions>
     </Dialog>}
   </Card>;

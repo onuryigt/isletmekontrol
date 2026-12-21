@@ -12,6 +12,7 @@ import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtChange, fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { reportQs, type ReportRow, useSalesReport } from '../../../lib/salesReports';
+import { currentLocale, t } from '../../../i18n';
 
 export interface BreakdownRange {
   from: string;
@@ -71,7 +72,7 @@ export function topShares(rows: ReportRow[], limit = 5): ShareItem[] {
   return [
     ...items.slice(0, limit - 1),
     {
-      label: 'Diğer',
+      label: t('Diğer'),
       amount: rest.reduce((a, r) => a + r.amount, 0),
       share: Math.round(rest.reduce((a, r) => a + r.share, 0) * 10) / 10,
       receipts: rest.reduce((a, r) => a + r.receipts, 0),
@@ -112,23 +113,23 @@ export function shareChanges(items: ShareItem[], previousRows: ReportRow[], comp
 
 /** "+4,2 puan" / "−1 puan" / "aynı". */
 export function pointsText(v: number): string {
-  if (v === 0) return 'aynı';
-  return `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} puan`;
+  if (v === 0) return t('aynı');
+  return `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} puan`;
 }
 
-const pctText = (v: number) => `%${v.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
+const pctText = (v: number) => `%${v.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}`;
 
 function ReportLink({ to, label }: { to: string; label: string }) {
   return (
     <Link component={RouterLink} to={to} underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }} aria-label={label}>
-      Raporu gör →
+      {t('Raporu gör →')}
     </Link>
   );
 }
 
 function CardSkeleton() {
   return (
-    <Stack spacing={1} aria-busy="true" aria-label="Yükleniyor">
+    <Stack spacing={1} aria-busy="true" aria-label={t('Yükleniyor')}>
       <Skeleton variant="rounded" height={10} />
       {[0, 1, 2].map((i) => (
         <Skeleton key={i} variant="text" height={22} />
@@ -181,8 +182,8 @@ function ChangeText({ c }: { c: ShareChange }) {
   return (
     <Box
       component="span"
-      title={`Önceki dönem: ${fmtMoneyWhole(c.previousAmount)}`}
-      aria-label={`önceki döneme göre ${text}, önceki dönem ${fmtMoneyWhole(c.previousAmount)}`}
+      title={t('Önceki dönem: {fmtMoneyWhole}', { fmtMoneyWhole: fmtMoneyWhole(c.previousAmount) })}
+      aria-label={t('önceki döneme göre {text}, önceki dönem {fmtMoneyWhole}', { text, fmtMoneyWhole: fmtMoneyWhole(c.previousAmount) })}
       sx={{ color, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}
     >
       {text}
@@ -197,9 +198,9 @@ function ShareCard({ title, groupBy, range, compare, empty }: { title: string; g
   const items = q.data ? topShares(q.data.rows) : [];
   // Kıyas gelmezse ya da hata verirse kart kıyassız çizilir; asıl sayılar beklemez.
   const changes = compare && p.data ? shareChanges(items, p.data.rows, compare.complete) : undefined;
-  const subtitle = compare && p.data ? `Önceki dönem ${fmtDate(compare.from)}${compare.from !== compare.to ? ` – ${fmtDate(compare.to)}` : ''}${compare.complete ? '' : ' · pay farkı'}` : undefined;
+  const subtitle = compare && p.data ? t('Önceki dönem {aralik}', { aralik: compare.from !== compare.to ? `${fmtDate(compare.from)} – ${fmtDate(compare.to)}` : fmtDate(compare.from) }) + (compare.complete ? '' : ` · ${t('pay farkı')}`) : undefined;
   return (
-    <SectionCard title={title} subtitle={subtitle} action={<ReportLink to={reportHref('register', range, { groupBy })} label={`${title}: raporu gör`} />} padding={2}>
+    <SectionCard title={title} subtitle={subtitle} action={<ReportLink to={reportHref('register', range, { groupBy })} label={t('{title}: raporu gör', { title })} />} padding={2}>
       {q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data ? <CardSkeleton /> : items.length ? <ShareBar items={items} label={title} changes={changes} /> : <Empty text={empty} />}
     </SectionCard>
   );
@@ -213,7 +214,7 @@ function TopProductsCard({ range }: { range: BreakdownRange }) {
     .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
     .slice(0, 5);
   return (
-    <SectionCard title="En çok satanlar" subtitle="Adede göre ilk 5 ürün" action={<ReportLink to={reportHref('sell-counts', range, { groupBy: 'product' })} label="En çok satanlar: raporu gör" />} padding={2}>
+    <SectionCard title={t('En çok satanlar')} subtitle={t('Adede göre ilk 5 ürün')} action={<ReportLink to={reportHref('sell-counts', range, { groupBy: 'product' })} label={t('En çok satanlar: raporu gör')} />} padding={2}>
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
@@ -225,7 +226,7 @@ function TopProductsCard({ range }: { range: BreakdownRange }) {
               <Stack direction="row" spacing={1}>
                 <Box sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</Box>
                 <Box component="span" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-                  {r.quantity.toLocaleString('tr-TR')} adet
+                  {t('{n} adet', { n: r.quantity.toLocaleString(currentLocale()) })}
                 </Box>
                 <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 88, textAlign: 'right' }}>
                   {fmtMoneyWhole(r.revenue)}
@@ -235,7 +236,7 @@ function TopProductsCard({ range }: { range: BreakdownRange }) {
           ))}
         </Box>
       ) : (
-        <Empty text="Bu dönemde satılan ürün yok." />
+        <Empty text={t('Bu dönemde satılan ürün yok.')} />
       )}
     </SectionCard>
   );
@@ -247,7 +248,7 @@ function OpenChecksCard({ range }: { range: BreakdownRange }) {
   const count = Number(card('count') ?? q.data?.count ?? 0);
   const total = Number(card('total') ?? 0);
   return (
-    <SectionCard title="Açık adisyonlar" subtitle="Henüz kapanmamış; ciroya katılmaz" action={<ReportLink to={reportHref('open-checks', range)} label="Açık adisyonlar: raporu gör" />} padding={2}>
+    <SectionCard title={t('Açık adisyonlar')} subtitle={t('Henüz kapanmamış; ciroya katılmaz')} action={<ReportLink to={reportHref('open-checks', range)} label={t('Açık adisyonlar: raporu gör')} />} padding={2}>
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
@@ -256,10 +257,10 @@ function OpenChecksCard({ range }: { range: BreakdownRange }) {
         <Stack direction="row" spacing={3} alignItems="baseline">
           <Box>
             <Typography component="div" sx={{ fontSize: 24, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-              {count.toLocaleString('tr-TR')}
+              {count.toLocaleString(currentLocale())}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              adisyon
+              {t('adisyon')}
             </Typography>
           </Box>
           <Box>
@@ -267,12 +268,12 @@ function OpenChecksCard({ range }: { range: BreakdownRange }) {
               {fmtMoneyWhole(total)}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              bekleyen tutar
+              {t('bekleyen tutar')}
             </Typography>
           </Box>
         </Stack>
       ) : (
-        <Empty text="Bu dönemde açık adisyon yok." />
+        <Empty text={t('Bu dönemde açık adisyon yok.')} />
       )}
     </SectionCard>
   );
@@ -283,10 +284,10 @@ export function PanoBreakdowns({ range, compare }: { range: BreakdownRange; comp
   return (
     <>
       <Grid size={{ xs: 12, md: 6 }}>
-        <ShareCard title="Kanal dağılımı" groupBy="channel" range={range} compare={compare} empty="Bu dönemde satış yok." />
+        <ShareCard title={t('Kanal dağılımı')} groupBy="channel" range={range} compare={compare} empty={t('Bu dönemde satış yok.')} />
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
-        <ShareCard title="Ödeme dağılımı" groupBy="payment" range={range} compare={compare} empty="Bu dönemde ödeme kaydı yok." />
+        <ShareCard title={t('Ödeme dağılımı')} groupBy="payment" range={range} compare={compare} empty={t('Bu dönemde ödeme kaydı yok.')} />
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
         <TopProductsCard range={range} />

@@ -12,12 +12,13 @@ import { AssetsTab } from './AssetsTab';
 import { JournalTab } from './JournalTab';
 import { MapsTab } from './MapsTab';
 import { PeriodsTab } from './PeriodsTab';
+import { t as translate, tx } from '../../../i18n';
 
 export const ACCOUNTING_TABS = [
-  { value: 'donem', label: 'Dönem kapanışı' },
-  { value: 'hesap-plani', label: 'Hesap planı' },
-  { value: 'aktarim', label: 'Muhasebe aktarımı' },
-  { value: 'demirbas', label: 'Demirbaşlar' },
+  { value: 'donem', label: tx('Dönem kapanışı') },
+  { value: 'hesap-plani', label: tx('Hesap planı') },
+  { value: 'aktarim', label: tx('Muhasebe aktarımı') },
+  { value: 'demirbas', label: tx('Demirbaşlar') },
 ] as const;
 
 export function AccountingClosePage() {
@@ -28,8 +29,8 @@ export function AccountingClosePage() {
   return (
     <>
       <PageHeader
-        title="Muhasebe kapanışı"
-        subtitle="Ay sonu maliyet kapanışı, kapanan aya yazma kilidi, muhasebeci için hesap planı eşlemesi ve aktarım dosyası, demirbaş ve zimmet takibi."
+        title={translate('Muhasebe kapanışı')}
+        subtitle={translate('Ay sonu maliyet kapanışı, kapanan aya yazma kilidi, muhasebeci için hesap planı eşlemesi ve aktarım dosyası, demirbaş ve zimmet takibi.')}
         action={<BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />}
       />
       <Tabs
@@ -43,16 +44,16 @@ export function AccountingClosePage() {
         variant="scrollable"
         allowScrollButtonsMobile
         sx={{ mb: 2 }}
-        aria-label="Muhasebe kapanışı bölümleri"
+        aria-label={translate('Muhasebe kapanışı bölümleri')}
       >
         {ACCOUNTING_TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.label} />
+          <Tab key={t.value} value={t.value} label={translate(t.label)} />
         ))}
       </Tabs>
       {scope.scope.isPending && <Loading />}
       {!scope.scope.isPending && !businessId && (
         <Stack>
-          <Alert severity="info">Görebildiğiniz bir işletme yok. Gider ve kasa ya da fatura yetkisi olan bir rolle tekrar deneyin.</Alert>
+          <Alert severity="info">{translate('Görebildiğiniz bir işletme yok. Gider ve kasa ya da fatura yetkisi olan bir rolle tekrar deneyin.')}</Alert>
         </Stack>
       )}
       {businessId && tab === 'donem' && <PeriodsTab key={businessId} businessId={businessId} />}

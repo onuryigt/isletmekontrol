@@ -30,16 +30,17 @@ import { useStockOverview } from '../../../lib/stock';
 import { BranchSelect } from '../BranchFilter';
 import { navFor } from '../PanelLayout';
 import { PanoShortcuts } from './PanoShortcuts';
+import { currentLocale, t as translate, tx } from '../../../i18n';
 
 const PRESET_BUTTONS: { key: Exclude<PanoPreset, 'custom'>; label: string }[] = [
-  { key: 'today', label: 'Bugün' },
-  { key: 'yesterday', label: 'Dün' },
-  { key: 'thisWeek', label: 'Bu hafta' },
-  { key: 'lastWeek', label: 'Geçen hafta' },
-  { key: 'thisMonth', label: 'Bu ay' },
-  { key: 'lastMonth', label: 'Geçen ay' },
-  { key: 'last7', label: 'Son 7 gün' },
-  { key: 'last30', label: 'Son 30 gün' },
+  { key: 'today', label: tx('Bugün') },
+  { key: 'yesterday', label: tx('Dün') },
+  { key: 'thisWeek', label: tx('Bu hafta') },
+  { key: 'lastWeek', label: tx('Geçen hafta') },
+  { key: 'thisMonth', label: tx('Bu ay') },
+  { key: 'lastMonth', label: tx('Geçen ay') },
+  { key: 'last7', label: tx('Son 7 gün') },
+  { key: 'last30', label: tx('Son 30 gün') },
 ];
 const PRESETS = new Set<string>(PANO_PRESETS);
 
@@ -67,7 +68,7 @@ const FRESH_TONE: Record<FreshnessState, Status> = { FRESH: 'ahead', LATE: 'behi
 export function comparisonNote(p: PanoPeriod): string {
   const prev = p.period.previous;
   const range = prev.from === prev.to ? fmtDate(prev.from) : `${fmtDate(prev.from)} – ${fmtDate(prev.to)}`;
-  return p.sameTimeCompared ? `${range}, aynı saate kadar` : range;
+  return p.sameTimeCompared ? translate('{range}, aynı saate kadar', { range }) : range;
 }
 
 function Shortcuts() {
@@ -109,30 +110,30 @@ function ChangeCell({ pct, good }: { pct: number | null; good: 'up' | 'down' }) 
 function SalesCards({ d }: { d: PanoPeriod }) {
   const s = d.sales!;
   const t = s.total;
-  const note = `önceki döneme göre (${comparisonNote(d)})`;
+  const note = translate('önceki döneme göre ({comparisonNote})', { comparisonNote: comparisonNote(d) });
   return (
     <>
       <Grid size={{ xs: 12, md: 6 }}>
-        <StatTile size="lg" label={`Net satış · ${d.period.label}`} value={fmtMoneyWhole(t.net)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
+        <StatTile size="lg" label={translate('Net satış · {label}', { label: d.period.label })} value={fmtMoneyWhole(t.net)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Fiş" value={t.receipts.toLocaleString('tr-TR')} />
+        <StatTile label={translate('Fiş')} value={t.receipts.toLocaleString(currentLocale())} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Sepet ortalaması" value={fmtMoneyWhole(t.avgBasket)} />
+        <StatTile label={translate('Sepet ortalaması')} value={fmtMoneyWhole(t.avgBasket)} />
       </Grid>
       {s.daily.length > 1 && (
         <Grid size={{ xs: 12 }}>
-          <SectionCard title="Günlere göre net satış" subtitle={`${fmtDate(d.period.from)} – ${fmtDate(d.period.to)}`}>
+          <SectionCard title={translate('Günlere göre net satış')} subtitle={`${fmtDate(d.period.from)} – ${fmtDate(d.period.to)}`}>
             <BarChart
-              title="Günlere göre net satış"
+              title={translate('Günlere göre net satış')}
               axis={(v) => fmtMoneyWhole(v)}
               points={s.daily.map((x) => ({
                 key: x.day,
                 label: String(Number(x.day.slice(8))),
                 value: Math.max(0, x.net),
                 title: fmtDay(x.day),
-                detail: `${fmtMoneyWhole(x.net)}${x.previousNet !== null && x.previousDay ? ` · önceki: ${fmtMoneyWhole(x.previousNet)} (${fmtDay(x.previousDay)})` : ''}`,
+                detail: `${fmtMoneyWhole(x.net)}${x.previousNet !== null && x.previousDay ? ' · ' + translate('önceki: {tutar} ({gun})', { tutar: fmtMoneyWhole(x.previousNet), gun: fmtDay(x.previousDay) }) : ''}`,
               }))}
             />
           </SectionCard>
@@ -140,10 +141,10 @@ function SalesCards({ d }: { d: PanoPeriod }) {
       )}
       {s.branches.length > 1 && (
         <Grid size={{ xs: 12, md: 6 }}>
-          <SectionCard title="Şubelere göre satış" padding={2}>
+          <SectionCard title={translate('Şubelere göre satış')} padding={2}>
             <TableContainer>
-              <Table size="small" aria-label="Şubelere göre satış">
-                <TableHeadRow cells={[{ label: 'Şube' }, { label: 'Net', align: 'right' }, { label: 'Fark', align: 'right' }, { label: 'Fiş', align: 'right', hideXs: true }]} />
+              <Table size="small" aria-label={translate('Şubelere göre satış')}>
+                <TableHeadRow cells={[{ label: translate('Şube') }, { label: translate('Net'), align: 'right' }, { label: translate('Fark'), align: 'right' }, { label: translate('Fiş'), align: 'right', hideXs: true }]} />
                 <TableBody>
                   {s.branches.map((b) => (
                     <TableRow key={b.id}>
@@ -153,7 +154,7 @@ function SalesCards({ d }: { d: PanoPeriod }) {
                       </TableCell>
                       <ChangeCell pct={b.changePct} good="up" />
                       <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
-                        {b.receipts.toLocaleString('tr-TR')}
+                        {b.receipts.toLocaleString(currentLocale())}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -172,21 +173,21 @@ function LaborCard({ d }: { d: PanoPeriod }) {
   return (
     <Grid size={{ xs: 12, md: d.sales && d.sales.branches.length > 1 ? 6 : 12 }}>
       <SectionCard
-        title="Personel maliyeti"
-        subtitle={`${fmtMoneyWhole(l.total.cost)} · ${fmtDuration(l.total.minutes)}${l.total.ratio !== null ? ` · cironun ${fmtPct(l.total.ratio)}'i` : ''} · önceki döneme göre ${fmtChange(l.total.changePct)}`}
+        title={translate('Personel maliyeti')}
+        subtitle={[fmtMoneyWhole(l.total.cost), fmtDuration(l.total.minutes), ...(l.total.ratio !== null ? [translate('cironun {oran}\'i', { oran: fmtPct(l.total.ratio) })] : []), translate('önceki döneme göre {degisim}', { degisim: fmtChange(l.total.changePct) })].join(' · ')}
         action={
           <Link component={RouterLink} to="/panel/personel-maliyeti" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-            Ayrıntı
+            {translate('Ayrıntı')}
           </Link>
         }
         padding={2}
       >
         {l.branches.length === 0 ? (
-          <Typography color="text.secondary">Bu dönemde çalışma kaydı yok.</Typography>
+          <Typography color="text.secondary">{translate('Bu dönemde çalışma kaydı yok.')}</Typography>
         ) : (
           <TableContainer>
-            <Table size="small" aria-label="Şubelere göre personel maliyeti">
-              <TableHeadRow cells={[{ label: 'Şube' }, { label: 'Maliyet', align: 'right' }, { label: 'Fark', align: 'right' }, { label: 'Ciroya oran', align: 'right', hideXs: true }]} />
+            <Table size="small" aria-label={translate('Şubelere göre personel maliyeti')}>
+              <TableHeadRow cells={[{ label: translate('Şube') }, { label: translate('Maliyet'), align: 'right' }, { label: translate('Fark'), align: 'right' }, { label: translate('Ciroya oran'), align: 'right', hideXs: true }]} />
               <TableBody>
                 {l.branches.map((b) => (
                   <TableRow key={b.id}>
@@ -206,8 +207,8 @@ function LaborCard({ d }: { d: PanoPeriod }) {
         )}
         {l.missingRates.length > 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {l.missingRates.length} kişinin ücreti girilmemiş, maliyete katılmadı: {l.missingRates.slice(0, 3).map((m) => m.personName).join(', ')}
-            {l.missingRates.length > 3 ? ' ve diğerleri' : ''}.
+            {translate('{n} kişinin ücreti girilmemiş, maliyete katılmadı: {kisiler}', { n: l.missingRates.length, kisiler: l.missingRates.slice(0, 3).map((m) => m.personName).join(', ') })}
+            {l.missingRates.length > 3 ? ` ${translate('ve diğerleri')}` : ''}.
           </Typography>
         )}
       </SectionCard>
@@ -220,15 +221,15 @@ function TrendCard({ d }: { d: PanoPeriod }) {
   return (
     <Grid size={{ xs: 12 }}>
       <Box data-tour="pano-trend">
-        <SectionCard title="Haftalık satış eğilimi" subtitle={t.sentence}>
+        <SectionCard title={translate('Haftalık satış eğilimi')} subtitle={t.sentence}>
           <BarChart
-            title="Haftalık net satış"
+            title={translate('Haftalık net satış')}
             axis={(v) => fmtMoneyWhole(v)}
             points={t.weeks.map((w) => ({
               key: w.week,
               label: `${Number(w.week.slice(8))}.${Number(w.week.slice(5, 7))}`,
               value: Math.max(0, w.net),
-              title: `${fmtDate(w.week)} haftası${w.partial ? ' (sürüyor)' : ''}`,
+              title: w.partial ? translate('{tarih} haftası (sürüyor)', { tarih: fmtDate(w.week) }) : translate('{tarih} haftası', { tarih: fmtDate(w.week) }),
               detail: fmtMoneyWhole(w.net),
             }))}
           />
@@ -246,11 +247,11 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
   const bad = f.counts.ERROR + f.counts.STALE;
   return (
     <SectionCard
-      title="Kasa verisi"
-      subtitle={bad ? `${bad} kaynakta sorun var` : 'Bütün kaynaklardan veri geliyor'}
+      title={translate('Kasa verisi')}
+      subtitle={bad ? translate('{n} kaynakta sorun var', { n: bad }) : translate('Bütün kaynaklardan veri geliyor')}
       action={
         <Link component={RouterLink} to="/panel/satis-kaynaklari" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-          Kaynaklar
+          {translate('Kaynaklar')}
         </Link>
       }
       padding={2}
@@ -264,11 +265,11 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
                 {s.branchName ? ` · ${s.branchName}` : ''}
               </Typography>
               <Typography variant="caption" color="text.secondary" component="p" noWrap title={s.error ?? undefined}>
-                Son veri {agoText(s.minutesSince)}
+                {translate('Son veri {zaman}', { zaman: agoText(s.minutesSince) })}
                 {s.error ? ` · ${s.error}` : ''}
               </Typography>
             </Box>
-            <StatusBadge status={FRESH_TONE[s.state]} label={FRESHNESS_LABEL[s.state]} />
+            <StatusBadge status={FRESH_TONE[s.state]} label={translate(FRESHNESS_LABEL[s.state])} />
           </Stack>
         ))}
       </Stack>
@@ -283,13 +284,13 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
   // Stok modülü kapalıysa kart gizlenmez: neden boş olduğu ve nereden açılacağı söylenir.
   if (!stockModule)
     return (
-      <SectionCard title="Stok nabzı" padding={2}>
+      <SectionCard title={translate('Stok nabzı')} padding={2}>
         <Typography variant="body2" color="text.secondary">
-          Stok modülü kapalı. Satış, zayi ve ikramın maliyetini görmek için modülü açın.
+          {translate('Stok modülü kapalı. Satış, zayi ve ikramın maliyetini görmek için modülü açın.')}
         </Typography>
         {can(access, 'BUSINESS_UPDATE') && (
           <Link component={RouterLink} to="/panel/ayarlar/moduller" underline="hover" sx={{ fontSize: 14 }}>
-            Modülleri yönet
+            {translate('Modülleri yönet')}
           </Link>
         )}
       </SectionCard>
@@ -299,19 +300,19 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
   if (!s) return null;
   return (
     <SectionCard
-      title="Stok nabzı"
-      subtitle={`${fmtMoneyWhole(s.stockValue)} stok değeri · ${s.productCount} ürün`}
+      title={translate('Stok nabzı')}
+      subtitle={translate('{fmtMoneyWhole} stok değeri · {productCount} ürün', { fmtMoneyWhole: fmtMoneyWhole(s.stockValue), productCount: s.productCount })}
       action={
         <Link component={RouterLink} to="/panel/stok/durum" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-          Stok durumu
+          {translate('Stok durumu')}
         </Link>
       }
       padding={2}
     >
       <StockPulseRows filter={filter} range={range} />
       <Stack direction="row" spacing={1} sx={{ mb: 1 }} useFlexGap flexWrap="wrap">
-        <StatusBadge status={s.criticalCount ? 'behind' : 'ahead'} label={s.criticalCount ? `${s.criticalCount} ürün kritik seviyede` : 'Kritik ürün yok'} />
-        {s.wasteWeek.count > 0 && <StatusBadge status="ontrack" label={`Bu hafta ${s.wasteWeek.count} zayi · ${fmtMoneyWhole(s.wasteWeek.cost)}`} />}
+        <StatusBadge status={s.criticalCount ? 'behind' : 'ahead'} label={s.criticalCount ? translate('{criticalCount} ürün kritik seviyede', { criticalCount: s.criticalCount }) : translate('Kritik ürün yok')} />
+        {s.wasteWeek.count > 0 && <StatusBadge status="ontrack" label={translate('Bu hafta {count} zayi · {fmtMoneyWhole}', { count: s.wasteWeek.count, fmtMoneyWhole: fmtMoneyWhole(s.wasteWeek.cost) })} />}
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <MissingRecipes branchId={branchId}/>}
       {s.critical.slice(0, 4).map((c) => (
@@ -324,7 +325,7 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
             </Box>
           </Link>
           <Box component="span" sx={{ ...num, color: 'text.secondary', ml: 1 }}>
-            {c.quantity.toLocaleString('tr-TR')} / {c.criticalLevel.toLocaleString('tr-TR')} {c.unit}
+            {c.quantity.toLocaleString(currentLocale())} / {c.criticalLevel.toLocaleString(currentLocale())} {c.unit}
           </Box>
         </Stack>
       ))}
@@ -344,22 +345,22 @@ function InvoiceSummaryStrip({ branchId }: { branchId?: string }) {
   const s = summary.data;
   if (!s) return null;
   return (
-    <Box aria-label="Fatura durumu" role="group" sx={{ mb: 1.5 }}>
+    <Box aria-label={translate('Fatura durumu')} role="group" sx={{ mb: 1.5 }}>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
-        Ödenecek <Box component="span" sx={num}>{fmtMoneyWhole(s.payable)}</Box> · tahsil edilecek <Box component="span" sx={num}>{fmtMoneyWhole(s.receivable)}</Box>
+        {translate('Ödenecek')}{' '}<Box component="span" sx={num}>{fmtMoneyWhole(s.payable)}</Box>{' · '}{translate('tahsil edilecek')}{' '}<Box component="span" sx={num}>{fmtMoneyWhole(s.receivable)}</Box>
       </Typography>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         {s.overduePayable.count > 0 && (
           <Link component={RouterLink} to="/panel/finans/faturalar?vade=OVERDUE" underline="none">
-            <StatusBadge status="critical" label={`${s.overduePayable.count} vadesi geçmiş · ${fmtMoneyWhole(s.overduePayable.amount)}`} />
+            <StatusBadge status="critical" label={translate('{count} vadesi geçmiş · {fmtMoneyWhole}', { count: s.overduePayable.count, fmtMoneyWhole: fmtMoneyWhole(s.overduePayable.amount) })} />
           </Link>
         )}
         {s.awaitingApproval > 0 && (
           <Link component={RouterLink} to="/panel/finans/faturalar?durum=PENDING" underline="none">
-            <StatusBadge status="behind" label={`${s.awaitingApproval} onay bekliyor`} />
+            <StatusBadge status="behind" label={translate('{awaitingApproval} onay bekliyor', { awaitingApproval: s.awaitingApproval })} />
           </Link>
         )}
-        {s.soonPayable.count > 0 && <StatusBadge status="info" label={`${s.dueSoonDays} gün içinde ${s.soonPayable.count} ödeme`} />}
+        {s.soonPayable.count > 0 && <StatusBadge status="info" label={translate('{dueSoonDays} gün içinde {count} ödeme', { dueSoonDays: s.dueSoonDays, count: s.soonPayable.count })} />}
       </Stack>
     </Box>
   );
@@ -372,16 +373,16 @@ function ActivityCard() {
   if (!q.data) return null;
   return (
     <SectionCard
-      title="Durum akışı"
+      title={translate('Durum akışı')}
       action={
         <Link component={RouterLink} to="/panel/akis" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-          Tümü
+          {translate('Tümü')}
         </Link>
       }
       padding={2}
     >
       {items.length === 0 ? (
-        <Typography color="text.secondary">Son günlerde kayıtlı işlem yok.</Typography>
+        <Typography color="text.secondary">{translate('Son günlerde kayıtlı işlem yok.')}</Typography>
       ) : (
         <Stack spacing={0.75}>
           {items.map((a) => (
@@ -443,24 +444,24 @@ function PeriodContent() {
   const lagging = !!fresh.data && fresh.data.counts.ERROR + fresh.data.counts.STALE > 0;
 
   return (
-    <Box component="section" aria-label="Dönem görünümü" sx={{ mb: 3 }}>
+    <Box component="section" aria-label={translate('Dönem görünümü')} sx={{ mb: 3 }}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2 }} data-tour="pano-period" useFlexGap flexWrap="wrap">
         <ToggleButtonGroup
           size="small"
           exclusive
           value={preset === 'custom' ? null : preset}
           onChange={(_, v: string | null) => v && set({ donem: v, bas: null, bit: null })}
-          aria-label="Dönem"
+          aria-label={translate('Dönem')}
           sx={{ flexWrap: 'wrap' }}
         >
           {PRESET_BUTTONS.map((p) => (
             <ToggleButton key={p.key} value={p.key}>
-              {p.label}
+              {translate(p.label)}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
         <DateRangeField
-          label="Özel aralık"
+          label={translate('Özel aralık')}
           value={range ?? { from: values.bas || new Date().toISOString().slice(0, 10), to: values.bit || new Date().toISOString().slice(0, 10) }}
           presets={['custom']}
           maxDays={PANO_MAX_DAYS}
@@ -468,7 +469,7 @@ function PeriodContent() {
         />
         {(branches.data?.length ?? 0) > 1 && (
           <Box sx={{ '& .MuiInputBase-root': { height: 36 } }}>
-            <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={values.sube} onChange={(id) => set({ sube: id })} allLabel="Bütün şubeler" />
+            <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={values.sube} onChange={(id) => set({ sube: id })} allLabel={translate('Bütün şubeler')} />
           </Box>
         )}
         <Box sx={{ ml: { md: 'auto' } }}>
@@ -515,7 +516,7 @@ function PeriodContent() {
       {d && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
           {d.period.label}: {fmtDate(d.period.from)}
-          {d.period.from !== d.period.to ? ` – ${fmtDate(d.period.to)}` : ''} · {fmtDateTime(d.asOf)} itibarıyla
+          {d.period.from !== d.period.to ? ` – ${fmtDate(d.period.to)}` : ''} · {translate('{zaman} itibarıyla', { zaman: fmtDateTime(d.asOf) })}
         </Typography>
       )}
     </Box>
