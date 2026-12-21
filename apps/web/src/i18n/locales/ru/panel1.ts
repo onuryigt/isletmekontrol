@@ -1512,7 +1512,7 @@ const dict: Dictionary = {
   'Sırayı değiştirmek için süzgeçleri temizleyip sıra sütununa göre sıralayın.': 'Чтобы изменить порядок, очистите фильтры и отсортируйте по столбцу порядка.',
   'Silme nedeni': 'Причина удаления',
   'Sistem': 'Система',
-  'Son': 'Конец',
+  'Son': 'Последний',
   'Son {days} gün; son kullanım anahtarın bütün geçmişinden': 'Последние {days} дн.; последнее использование — за всю историю ключа',
   'son {tarih}': 'последний {tarih}',
   'Son {tarih}': 'Срок {tarih}',

@@ -145,7 +145,7 @@ export function PosPaymentMethodsPage() {
         onClick={() => archive.mutate({ id: m.id, archived: !m.archived })}
         aria-label={m.archived ? translate('{name} yöntemini arşivden geri al', { name: m.name }) : translate('{name} yöntemini arşivle', { name: m.name })}
       >
-        {m.archived ? translate('Geri al') : translate('Arşivle')}
+        {m.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
       </Button>
     </Stack>
   );

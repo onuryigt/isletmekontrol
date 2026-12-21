@@ -434,7 +434,7 @@ export function FormsPage() {
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {f.archived ? (
                         <Button size="small" onClick={() => archive.mutate({ id: f.id, archived: false }, { onSuccess: () => setNotice(translate('"{name}" arşivden çıkarıldı. Planları ayrıca geri almanız gerekir.', { name: f.name })) })}>
-                          {translate('Geri al')}
+                          {translate('Geri al|arşiv')}
                         </Button>
                       ) : (
                         <>

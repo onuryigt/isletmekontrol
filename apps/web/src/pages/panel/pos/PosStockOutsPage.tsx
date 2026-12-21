@@ -147,7 +147,7 @@ export function PosStockOutsPage() {
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }}>
             {multiBranch && (
-              <ToggleButtonGroup data-tour="menu-tukenen-gorunum" size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label={translate('Görünüm')}>
+              <ToggleButtonGroup data-tour="menu-tukenen-gorunum" size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label={translate('Görünüm|liste')}>
                 <ToggleButton value="branch">{translate('Şube')}</ToggleButton>
                 <ToggleButton value="all">{translate('Bütün şubeler')}</ToggleButton>
               </ToggleButtonGroup>

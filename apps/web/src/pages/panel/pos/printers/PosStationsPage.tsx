@@ -27,7 +27,7 @@ function Stations({ businessId, branchId }: BranchProps) {
       {stations.data?.stations.map(s => <Row key={s.id}>
         <strong>{s.name}</strong>{s.isDefault ? t('Varsayılan · ') : ''}{t('Uyarı {uyari} dk · Hedef {hedef} dk', { uyari: s.warnMinutes, hedef: s.targetMinutes })}
         <Button onClick={() => { setId(s.id); set({ name: s.name, kind: s.kind, targetMinutes: s.targetMinutes, warnMinutes: s.warnMinutes, isDefault: s.isDefault }); }}>{t('Düzenle')}</Button>
-        <Button onClick={() => save.run(a => a.post('/pos/stations/' + s.id + (s.archived ? '/restore' : '/archive')))}>{s.archived ? t('Geri al') : t('Arşivle')}</Button>
+        <Button onClick={() => save.run(a => a.post('/pos/stations/' + s.id + (s.archived ? '/restore' : '/archive')))}>{s.archived ? t('Geri al|arşiv') : t('Arşivle')}</Button>
       </Row>)}
     </Section>
     <Section tour="pos-istasyon-yeni" title={id ? t('İstasyonu düzenle') : t('Yeni mutfak istasyonu')}>

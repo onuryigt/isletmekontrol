@@ -62,7 +62,7 @@ export function DeletedPlanCard({ plan, invalidate }: { plan: BonusPlan; invalid
         )}
         <ErrorAlert error={restore.error} />
         <Button size="small" variant="outlined" sx={{ mt: 1.5 }} disabled={restore.isPending} onClick={() => restore.mutate()}>
-          {translate('Geri al')}
+          {translate('Geri al|arşiv')}
         </Button>
       </CardContent>
     </Card>
