@@ -21,7 +21,11 @@ export const PHASE1_SCOPE = [
 ];
 
 /** Panelden ayrı dil altyapısı olan ya da çevrilmeyen yerler: sayımda ayrı tutulur. */
-const SKIP_DIRS = ['pages/pos/', 'pages/site/', 'pages/kiosk/', 'pages/platform/', 'i18n/locales/', 'test/', 'design/'];
+// `lib/printRender/`: basılı fişi sunucu çizer; buradaki dosyalar
+// `apps/api/src/pos/printing/` dosyalarının birebir kopyasıdır ("elle
+// değiştirmeyin", `lib/printRender/sync.test.ts` farkı yakalar). Web tarafında
+// t() ya da `// i18n-ignore` eklenemez; fiş dili ayrı iştir (sunucu tarafı).
+const SKIP_DIRS = ['pages/pos/', 'pages/site/', 'pages/kiosk/', 'pages/platform/', 'i18n/locales/', 'test/', 'design/', 'lib/printRender/'];
 
 /**
  * Menü verisi dosyaları: modül düzeyindeki metin (menü adı, alt başlık,
@@ -104,17 +108,116 @@ function looksVisible(text, attr) {
   return false;
 }
 
+/*
+ * Geniş kip (`--genis`): Türkçe harf (ç ğ ı ö ş ü) içermeyen metinleri de sayar
+ * ("Kapat", "Gider ekle", `Row k="Tutar"`, `{açık ? 'Kapat' : 'Aç'}`).
+ * Ölçüt, yanlış alarmı düşük tutmak için yalnız metnin GİDECEĞİ YERE bakar:
+ *  1. JSX'in çocuğu olarak çizilen dizgi/şablon (`<b>{'Kapat'}</b>`,
+ *     `{x ? 'Açık' : 'Kapalı'}`, `{ad || 'Adsız'}`) ve
+ *  2. kullanıcıya görünen bir özniteliğe ya da nesne alanına giden değer
+ *     (`TEXT_ATTRS` + projede sık geçen `WIDE_ATTRS`).
+ *  Başka yerdeki (işlev argümanı, değişken, dönüş değeri) Türkçe harfsiz dizgi
+ *  sayılmaz; o yerleri birinci kural (Türkçe harf) zaten yakalar.
+ * Değer kuralı: harf içermeli; adres, yol, kimlik biçimleri (camelCase,
+ * snake_case, kebab-case, BÜYÜK_SABİT, nokta.ayrımlı), rakamla başlayan
+ * (ölçü, stil), tarih biçim dizgisi (`dd.MM.yyyy`, `HH:mm`) ve tek harf dışarıda.
+ * Kalan: boşluk içeren söz öbeği, büyük harfle başlayan tek sözcük; JSX
+ * çocuğunda ayrıca en az üç harfli küçük harfli sözcük ("adet").
+ * 3. `tx()` ile işaretlenmiş modül düzeyi sabitin (dosyada tanımlı ya da adıyla
+ *    içe aktarılmış) `t()` olmadan çizildiği yer: `{DURUM[x]}`, `label={TUR.a}`,
+ *    `{BASLIK}`. Dizi üstünde `.map((o) => o.label)` gibi dolaylı kullanım
+ *    izlenmez (yanlış alarm riski).
+ */
+const WIDE_ATTRS = new Set(['subtitle', 'allLabel', 'k', 'note', 'empty', 'noOptionsText', 'titleAccess', 'legend', 'loadingText', 'intro',
+  'submitLabel', 'openText', 'closeText', 'clearText', 'linkText', 'labelRowsPerPage', 'noun', 'emptyLabel', 'actionLabel', 'header', 'headerName',
+  'okText', 'sub', 'unit', 'summary', 'detail', 'aria-valuetext', 'getOptionLabel', 'tooltipTitle', 'buttonLabel', 'emptyTitle', 'emptyMessage']);
+
+const isTextAttr = (attr) => !!attr && (TEXT_ATTRS.has(attr.replace(/^prop:/, '')) || WIDE_ATTRS.has(attr.replace(/^prop:/, '')));
+
+function looksVisibleWide(text, where) {
+  const s = text.trim();
+  if (!s || !/\p{L}/u.test(s) || s.length < 2) return false;
+  if (/^(https?:|\/|\.\/|#|@|[a-z]+:\/\/|mailto:|tel:)/.test(s)) return false;
+  if (where !== 'child' && where && NON_TEXT_ATTRS.test(where.replace(/^prop:/, ''))) return false;
+  if (TR_CHARS.test(s)) return true;
+  if (where !== 'child' && !isTextAttr(where)) return false;
+  if (/^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/.test(s)) return false; // camelCase
+  if (/^[A-Za-z0-9]+([_.-][A-Za-z0-9]+)+$/.test(s) && !/^[A-ZÇĞİÖŞÜ][a-z]+-[A-Za-z]/.test(s)) return false; // snake_case, kebab-case, nokta.ayrımlı
+  if (/^[A-Z0-9_]+$/.test(s)) return false; // SABİT, kısaltma (KDV, PDF)
+  if (/^\d/.test(s)) return false; // ölçü, stil, sayı
+  if (/^[dDMyYHhmsSaA.:/ ,-]+$/.test(s)) return false; // tarih/saat biçimi
+  if (/\s/.test(s)) return /\p{L}{2,}/u.test(s);
+  if (/^[A-ZÇĞİÖŞÜ][a-zçğıöşü]+[.:!?…]?$/.test(s)) return true;
+  return where === 'child' && /^[a-zçğıöşü]{3,}[.:!?…]?$/.test(s);
+}
+
+/**
+ * Dizginin gideceği yer: JSX çocuğu ('child'), JSX özniteliği (adı) ya da
+ * nesne alanı ('prop:ad'). Koşul, `||`, `??`, `&&` ve parantez üstünden yürür.
+ */
+function destinationOf(node) {
+  let cur = node;
+  for (let p = node.parent; p; cur = p, p = p.parent) {
+    if (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p)) continue;
+    if (ts.isConditionalExpression(p)) { if (p.condition === cur) return null; continue; }
+    if (ts.isBinaryExpression(p) && /^(\|\||\?\?|&&)$/.test(p.operatorToken.getText())) { if (p.left === cur && p.operatorToken.getText() === '&&') return null; continue; }
+    if (ts.isJsxExpression(p)) {
+      if (ts.isJsxAttribute(p.parent)) return p.parent.name.getText();
+      if (ts.isJsxElement(p.parent) || ts.isJsxFragment(p.parent)) return 'child';
+      return null;
+    }
+    if (ts.isJsxAttribute(p)) return p.name.getText();
+    if (ts.isPropertyAssignment(p)) return p.initializer === cur ? 'prop:' + p.name.getText().replace(/['"]/g, '') : null;
+    return null;
+  }
+  return null;
+}
+
+/** Dosyanın modül düzeyinde `tx()` içeren sabitleri. */
+export function txConstantsOf(path, text) {
+  const src = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const out = new Set();
+  const hasTx = (n) => {
+    let found = false;
+    const v = (m) => { if (found) return; if (ts.isCallExpression(m) && ts.isIdentifier(m.expression) && m.expression.text === 'tx') found = true; else ts.forEachChild(m, v); };
+    v(n);
+    return found;
+  };
+  for (const st of src.statements) {
+    if (!ts.isVariableStatement(st)) continue;
+    for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.initializer && hasTx(d.initializer)) out.add(d.name.text);
+  }
+  return out;
+}
+
 /**
  * Bir dosyayı tarar: anahtarlar ve sarılmamış metinler.
+ * `opts.wide`: geniş kip (yukarıdaki ölçüt). `opts.txNames`: bütün ağaçtaki
+ * `tx()` sabitlerinin adları (içe aktarılanları tanımak için).
  * @returns {{ keys: string[], unwrapped: { line: number, text: string }[], dynamic: number }}
  */
-export function scanFile(path, text) {
+export function scanFile(path, text, opts = {}) {
   const src = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const keys = [];
   const unwrapped = [];
   let dynamic = 0;
   const moduleLevel = [];
   const dataFile = DATA_FILES.includes(path);
+  const wide = !!opts.wide;
+  const visible = (node, s) => looksVisible(s, attrName(node)) || (wide && looksVisibleWide(s, destinationOf(node)));
+  // Geniş kipte: bu dosyada görünen tx() sabitleri (yerel ya da adıyla içe aktarılmış).
+  const txNames = new Set();
+  if (wide) {
+    for (const n of txConstantsOf(path, text)) txNames.add(n);
+    for (const st of src.statements) {
+      const nb = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : undefined;
+      if (nb && ts.isNamedImports(nb)) for (const el of nb.elements) if (opts.txNames?.has((el.propertyName ?? el.name).text)) txNames.add(el.name.text);
+    }
+  }
+  const rootName = (e) => {
+    while (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) e = e.expression;
+    return ts.isIdentifier(e) ? e.text : null;
+  };
   const flag = (node, s) => {
     if (ignored(src, node) || inIgnoredBlock(node)) return;
     if (dataFile && !inFunction(node)) return;
@@ -137,11 +240,20 @@ export function scanFile(path, text) {
       const isKey = (ts.isPropertyAssignment(p) && p.name === node) || ts.isLiteralTypeNode(p) || ts.isElementAccessExpression(p)
         || (ts.isBinaryExpression(p) && /^(===|!==|==|!=)$/.test(p.operatorToken.getText()))
         || ts.isCaseClause(p) || (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && /^(get|set|has|includes|startsWith|endsWith|getItem|setItem|removeItem|querySelector|addEventListener|removeEventListener|toLocaleUpperCase|toLocaleLowerCase|toLocaleString|toLocaleDateString|toLocaleTimeString|localeCompare|split|join|replace|test|match|padStart|padEnd)$/.test(p.expression.name.text));
-      if (!isKey && !insideWrap(node) && looksVisible(node.text, attrName(node))) flag(node, node.text);
+      if (!isKey && !insideWrap(node) && visible(node, node.text)) flag(node, node.text);
     } else if (ts.isTemplateExpression(node)) {
       const parts = [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join('…');
-      if (!insideWrap(node) && looksVisible(parts, attrName(node))) flag(node, parts);
+      if (!insideWrap(node) && visible(node, parts)) flag(node, parts);
       // İçteki ifadelere yine in.
+    } else if (wide && txNames.size && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) || ts.isIdentifier(node))) {
+      // tx() sabitinin t() olmadan çizildiği yer. Erişim zincirinin en dışı sayılır.
+      const p = node.parent;
+      const inner = (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === node;
+      const name = ts.isIdentifier(node) ? node.text : rootName(node);
+      if (!inner && name && txNames.has(name) && !(ts.isPropertyAccessExpression(p) && p.name === node) && !insideWrap(node)) {
+        const where = destinationOf(node);
+        if (where === 'child' || isTextAttr(where)) flag(node, `‹tx sabiti› ${node.getText(src)}`);
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -162,15 +274,40 @@ export function areaOf(file) {
   return file.split('/')[0];
 }
 
-export function scanTree(root) {
+/** Ağaçtaki bütün modül düzeyi `tx()` sabitlerinin adları (geniş kip için). */
+export function txConstantsOfTree(root) {
+  const names = new Set();
+  for (const f of listSources(root)) {
+    if (skipped(f)) continue;
+    for (const n of txConstantsOf(f, readFileSync(join(root, f), 'utf8'))) names.add(n);
+  }
+  return names;
+}
+
+/** @param {{ wide?: boolean }} [opts] geniş kip: bkz. `looksVisibleWide`. */
+export function scanTree(root, opts = {}) {
   const files = listSources(root);
+  const txNames = opts.wide ? txConstantsOfTree(root) : undefined;
   const result = [];
   for (const f of files) {
     if (skipped(f)) continue;
-    const r = scanFile(f, readFileSync(join(root, f), 'utf8'));
+    const r = scanFile(f, readFileSync(join(root, f), 'utf8'), { wide: opts.wide, txNames });
     result.push({ file: f, ...r });
   }
   return result;
+}
+
+/**
+ * Bağlamlı anahtar `Metin|bağlam` (bkz. `src/i18n/index.tsx` `splitContext`;
+ * kural aynı olmalı). Sözlükte bağlamlı anahtar AYRI bir anahtardır: kendi
+ * çevirisini ister (denetim, eksik listesi ve test tam anahtara bakar);
+ * bağlamsız anahtarın çevirisine düşüş yalnız çalışma anında olur. Bu yüzden
+ * `'İptal'` ile `'İptal|sayı'` farklı çevrilebilir, çelişki sayılmaz.
+ */
+const CONTEXT_RE = /^(.*\S)\|([a-zçğıöşü][a-zçğıöşü0-9-]{0,23})$/su;
+export function splitContext(key) {
+  const m = CONTEXT_RE.exec(key);
+  return m ? { text: m[1], context: m[2] } : { text: key };
 }
 
 /** Dil dosyasındaki anahtar → çeviri eşlemini okur (TS nesne sabiti). */
@@ -207,6 +344,14 @@ export function partsOf(src, lang) {
 }
 
 /**
+ * İki parçadaki çeviri aynı mı? Yalnız karşılaştırmada bölünmez boşluk
+ * (U+00A0, dar U+202F) düz boşlukla eşit sayılır: Fransızcada `kabuk.ts` iki
+ * noktadan önce düz boşluk, bazı alan parçaları bölünmez boşluk kullanır;
+ * ikisi de doğru görünür, çelişki değildir. Çeviriler değiştirilmez.
+ */
+export const sameTranslation = (a, b) => a === b || (a ?? '').replace(/[\u00a0\u202f]/g, ' ') === (b ?? '').replace(/[\u00a0\u202f]/g, ' ');
+
+/**
  * Bir dilin bütün parçalarını okur ve birleştirir.
  * @returns {{ merged: Map<string,string>, parts: Map<string, Map<string,string>>, conflicts: { key: string, parts: string[] }[] }}
  * `conflicts`: aynı anahtar iki parçada farklı çevrilmiş.
@@ -219,7 +364,7 @@ export function readLanguage(src, lang) {
   const conflicts = new Map();
   for (const [name, dict] of parts) {
     for (const [k, v] of dict) {
-      if (merged.has(k) && merged.get(k) !== v) {
+      if (merged.has(k) && !sameTranslation(merged.get(k), v)) {
         const c = conflicts.get(k) ?? new Set([owner.get(k)]);
         c.add(name);
         conflicts.set(k, c);
