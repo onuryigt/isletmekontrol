@@ -1020,7 +1020,7 @@ const dict: Dictionary = {
   'İşletme ayarı ({gun})': 'Ajuste del negocio ({gun})',
   'İşverene toplam maliyeti girin (brüt ücret ve primler dahil). Personel maliyeti oranı bu tutarla hesaplanır. Ücreti yalnızca izni olanlar görür.': 'Introduzca el coste total para el empleador (salario bruto y primas incluidos). La ratio de coste de personal se calcula con este importe. Solo quienes tienen permiso ven el salario.',
   'İyi': 'Bien',
-  'İzin': 'Permiso',
+  'İzin': 'Permiso de ausencia',
   'İzin ara': 'Buscar permiso',
   'İzin karşılaştırması': 'Comparación de permisos',
   'İzin talebi': 'Solicitud de permiso',

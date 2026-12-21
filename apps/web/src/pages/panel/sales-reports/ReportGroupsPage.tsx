@@ -222,7 +222,7 @@ export function ReportGroupsPage() {
                     )}
                     {canManage && archived && (
                       <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(g.id)}>
-                        {t('Geri al')}
+                        {t('Geri al|arşiv')}
                       </Button>
                     )}
                   </TableCell>

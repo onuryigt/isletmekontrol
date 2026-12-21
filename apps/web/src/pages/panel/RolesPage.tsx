@@ -96,7 +96,7 @@ export function RolesPage() {
       />
       <ErrorAlert error={roles.error ?? catalog.error ?? remove.error} />
       {roles.isSuccess && catalog.isSuccess && roles.data.length > 1 && (
-        <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label={t('Görünüm')} sx={{ mb: 2 }}>
+        <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label={t('Görünüm|liste')} sx={{ mb: 2 }}>
           <Tab value="cards" label={t('Roller')} />
           <Tab value="matrix" label={t('Karşılaştır')} />
         </Tabs>

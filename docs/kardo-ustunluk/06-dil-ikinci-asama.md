@@ -174,6 +174,52 @@ Kabukta (`kabuk.ts`) zaten kullanılan karşılıklar esas alındı. Burada olma
 | kontrol listesi | checklist | Checkliste | liste de contrôle | lista de control | чек-лист | قائمة تحقق |
 | sadakat / puan | loyalty / points | Treue / Punkte | fidélité / points | fidelización / puntos | лояльность / баллы | الولاء / النقاط |
 | kredi (asistan) | credit | Guthaben | crédit | crédito | кредиты | رصيد |
+| parti (stok/üretim) | batch | Charge | lot | lote | партия | دفعة |
+| SKT | expiry date | MHD | DLC | fecha de caducidad | срок годности | تاريخ انتهاء الصلاحية |
+| iş emri | work order | Fertigungsauftrag | ordre de fabrication | orden de producción | производственное задание | أمر عمل |
+| hat (üretim) | line | Linie | ligne | línea | линия | خط إنتاج |
+| yarı mamul | semi-finished product | Halbfertigprodukt | produit semi-fini | producto semielaborado | полуфабрикат | منتج نصف مصنّع |
+| talep (ürün/satın alma) | request | Anforderung | demande | solicitud | заявка | طلب توريد |
+| sevk | dispatch | Versand | expédition | envío | отгрузка | شحن |
+| karantina | quarantine | Sperre (gesperrt) | quarantaine | cuarentena | карантин | الحجر |
+| malzeme | ingredient | Zutat | ingrédient | ingrediente | ингредиент | مكوّن |
+| zimmet | assigned asset | Ausgabe an Mitarbeitende | dotation | asignación | закрепление за сотрудником | عهدة |
+| demirbaş | fixed asset | Anlagegut | immobilisation | activo fijo | основное средство | أصل ثابت |
+| kesim saati | cut-off time | Annahmeschluss | heure limite | hora de corte | время отсечки | آخر موعد |
+| royalty | royalty | Lizenzgebühr | redevance | regalía | роялти | إتاوة |
+| ekran turu | guided tour | Tour | visite guidée | recorrido guiado | тур по экрану | جولة تعريفية |
+| mesai | work hours | Arbeitszeit | temps de travail | jornada | рабочее время | ساعات العمل |
+| ajan | agent | Agent | agent | agente | агент | وكيل |
+| istasyon | station | Station | poste | estación | станция | محطة |
+| hazır vardiya | shift template | Schichtvorlage | modèle de créneau | plantilla de turno | шаблон смены | قالب مناوبة |
+| kadro kuralı | staffing rule | Besetzungsregel | règle d’effectif | regla de plantilla | правило укомплектования | قاعدة التوظيف |
+| giriş-çıkış kaydı | clock-in/out record | Stempelung | pointage | fichaje | отметка прихода и ухода | سجل الحضور والانصراف |
+| karne | scorecard | Bewertungsbogen | fiche d’évaluation | ficha de evaluación | карта оценки | بطاقة تقييم |
+| kiosk | kiosk | Kiosk | borne | quiosco | киоск | كشك |
+| kalem | line item | Position | ligne | línea | позиция | بند |
+| servis / marş | course / fire | Gang / Abruf | service / envoi | pase / marchar | подача / запуск | دفعة التقديم / إطلاق |
+| kroki | floor plan | Grundriss | plan de salle | plano | схема зала | مخطط القاعة |
+| kademe | tier | Stufe | palier | nivel | уровень | مستوى |
+| damga | stamp | Stempel | tampon | sello | штамп | ختم |
+| para puan | cash points | Geldpunkte | points monétaires | puntos monetarios | денежные баллы | نقاط نقدية |
+| kazanım (sadakat) | earning | Gutschrift | gain | acumulación | начисление | الكسب |
+| ciro dışı | non-revenue | umsatzneutral | hors chiffre d’affaires | fuera de ventas | вне выручки | خارج الإيرادات |
+| açık fiyat | open price | offener Preis | prix libre | precio abierto | свободная цена | سعر مفتوح |
+| senet | promissory note | Solawechsel | billet à ordre | pagaré | вексель | سند لأمر |
+| iskonto (satır) / (kırdırma) | discount / discounting | Rabatt / Diskontierung | remise / escompte | descuento / descuento financiero | скидка / дисконтирование | خصم / خصم الأوراق التجارية |
+| matrah | tax base | Bemessungsgrundlage | base imposable | base imponible | налоговая база | الوعاء الضريبي |
+| muhtasar | Muhtasar (withholding return) | Muhtasar (Lohnsteueranmeldung) | Muhtasar (déclaration de retenues) | Muhtasar (declaración de retenciones) | Muhtasar (декларация по удержаниям) | Muhtasar (إقرار الاستقطاع) |
+| Ba-Bs | Ba-Bs forms | Ba-Bs-Formulare | formulaires Ba-Bs | formularios Ba-Bs | формы Ba-Bs | نماذج Ba-Bs |
+| valör | value date | Valuta | date de valeur | fecha valor | дата валютирования | تاريخ الاستحقاق الفعلي |
+| karşılıksız | bounced | geplatzt | impayé | sin fondos | неоплаченный | مرتجع |
+| borç / alacak | debit / credit | Soll / Haben | débit / crédit | debe / haber | дебет / кредит | مدين / دائن |
+| maliyet | cost | Kosten | coût | coste | себестоимость | التكلفة |
+| satış ekranı | sales screen | Verkaufsbildschirm | écran de vente | pantalla de venta | экран продаж | شاشة البيع |
+| Market (modül pazarı) | Marketplace | Marketplace | Marketplace | Marketplace | Маркетплейс | سوق التطبيقات |
+| gel-al | takeaway | zum Mitnehmen | à emporter | para llevar | на вынос | سفري |
+| izin (personel) / izin (yetki) | leave / permission | Urlaub / Berechtigung | congé / autorisation | permiso de ausencia / autorización | отпуск / разрешение | إجازة / صلاحية |
+
+Son satırlar (parti → izin) b-panel, b-pos ve b-finstok terim tablolarının birleşimidir; ayrışan seçimler b-son'da tek karşılığa indirildi (gerekçe: `b-son.md`).
 
 Notlar:
 - Rusçada `fatura` ve `adisyon` ikisi de "счёт". İkisi aynı cümlede geçiyorsa adisyon için "счёт гостя" yazın.

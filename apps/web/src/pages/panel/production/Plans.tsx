@@ -128,7 +128,7 @@ function PlanList({ scope, onOpen }: { scope: StockScope; onOpen(id: string): vo
                 <TableCell>{translate('Tarih')}</TableCell>
                 <TableCell>{translate('Durum')}</TableCell>
                 <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                  {translate('Kalem')}
+                  {translate('Kalem|stok')}
                 </TableCell>
               </TableRow>
             </TableHead>
@@ -291,7 +291,7 @@ function PlanView({ id, scope, onBack }: { id: string; scope: StockScope; onBack
           </Stack>
 
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-            <StatTile label={translate('Kalem')} value={d.items.length} />
+            <StatTile label={translate('Kalem|stok')} value={d.items.length} />
             <StatTile label={translate('Kapasite aşımı')} value={d.overloaded} note={translate('hat × gün')} />
             <StatTile label={translate('Eksik malzeme')} value={d.shortageCount} />
             <StatTile label={translate('Hattı seçilmemiş')} value={d.noLine} />

@@ -703,7 +703,7 @@ export function QuestionBankPage() {
                           )}
                           {x.archived ? (
                             <Button size="small" onClick={() => archive.mutate({ id: x.id, archived: false })}>
-                              {translate('Geri al')}
+                              {translate('Geri al|arşiv')}
                             </Button>
                           ) : (
                             <>

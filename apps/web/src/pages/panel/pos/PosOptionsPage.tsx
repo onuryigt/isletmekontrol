@@ -319,7 +319,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
       </Button>
       {g.archived ? (
         <Button size="small" disabled={archive.isPending} onClick={() => doArchive(g, false)} aria-label={translate('{ad} grubunu arşivden geri al', { ad: g.name })} sx={touchSx}>
-          {translate('Geri al')}
+          {translate('Geri al|arşiv')}
         </Button>
       ) : (
         <Button size="small" color="error" disabled={archive.isPending} onClick={() => (g.items.length ? setArchiving(g) : doArchive(g, true))} aria-label={translate('{ad} grubunu arşivle', { ad: g.name })} sx={touchSx}>
@@ -574,7 +574,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
       </Button>
       {s.archived ? (
         <Button size="small" disabled={archive.isPending} onClick={() => doArchive(s, false)} aria-label={translate('{ad} bölümünü arşivden geri al', { ad: s.name })} sx={touchSx}>
-          {translate('Geri al')}
+          {translate('Geri al|arşiv')}
         </Button>
       ) : (
         <Button size="small" color="error" disabled={archive.isPending} onClick={() => (s.usedBy.length ? setArchiving(s) : doArchive(s, true))} aria-label={translate('{ad} bölümünü arşivle', { ad: s.name })} sx={touchSx}>
@@ -891,7 +891,7 @@ function NotesTab({ businessId }: { businessId: string }) {
                   {n.text}
                 </Typography>
                 <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: n.id, archived: false })} aria-label={translate('"{metin}" notunu arşivden geri al', { metin: n.text })} sx={touchSx}>
-                  {translate('Geri al')}
+                  {translate('Geri al|arşiv')}
                 </Button>
               </Stack>
             ))}

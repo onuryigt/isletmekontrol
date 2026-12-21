@@ -687,7 +687,7 @@ function CategoriesCard({
               </Stack>
               {canEdit && (
                 <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(c.id)} aria-label={translate('{ad} kategorisini arşivden geri al', { ad: c.name })} sx={{ minHeight: 40 }}>
-                  {translate('Geri al')}
+                  {translate('Geri al|arşiv')}
                 </Button>
               )}
             </Stack>
@@ -1153,7 +1153,7 @@ function ItemList({
       )}
       {canEdit && i.archived && (
         <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(i.id)} aria-label={translate('{ad} ürününü arşivden geri al', { ad: i.name })} sx={{ minHeight: 40 }}>
-          {translate('Geri al')}
+          {translate('Geri al|arşiv')}
         </Button>
       )}
       <RowMenu

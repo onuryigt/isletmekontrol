@@ -56,7 +56,7 @@ export const STATUS_COLOR: Record<string, 'warning' | 'success' | 'default'> = {
 
 const FILTERS = [
   { key: 'active', label: tx('Süren') },
-  { key: 'closed', label: tx('Kapanan') },
+  { key: 'closed', label: tx('Kapanan|durum') },
   { key: 'cancelled', label: tx('İptal edilen') },
   { key: 'all', label: tx('Hepsi') },
 ];

@@ -252,7 +252,7 @@ export function ReleaseNotesPage() {
               exclusive
               value={view}
               onChange={(_, v: ReleaseView | null) => v && setView(v)}
-              aria-label={t('Görünüm')}
+              aria-label={t('Görünüm|liste')}
               sx={{ ml: { md: 'auto' } }}
             >
               <ToggleButton value="kart" aria-label={t('Kart görünümü')}>

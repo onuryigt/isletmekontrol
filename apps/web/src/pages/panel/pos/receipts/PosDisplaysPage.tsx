@@ -131,7 +131,7 @@ function Displays({ branchId, businessId, dirty }: BranchProps) {
         {order.handle(s)}{s.title || s.product?.name || (s.kind === 'VIDEO' ? translate('Video') : translate('Görsel'))} · {translate('{n} sn', { n: s.durationSec })} · {s.branchId === branchId ? translate('Bu şube') : s.branchId ? translate('Diğer şube') : translate('Tüm şubeler')}
         {s.expired ? translate('Süresi doldu') : date(s.startsAt) + ' / ' + date(s.endsAt)}
         <Pick label={translate('Ekran')} value={s.screen ?? 'PAY'} options={translatedOptions(SLIDE_SCREENS, translate)} onChange={v => void save.run(a => a.patch('/pos/slides/' + s.id, { screen: v }))} />
-        <Button onClick={() => save.run(a => a.patch('/pos/slides/' + s.id, { archived: !s.archived }))}>{s.archived ? translate('Geri al') : translate('Arşivle')}</Button>
+        <Button onClick={() => save.run(a => a.patch('/pos/slides/' + s.id, { archived: !s.archived }))}>{s.archived ? translate('Geri al|arşiv') : translate('Arşivle')}</Button>
         <Button color="error" onClick={() => { if (window.confirm(translate('Slayt silinsin mi?'))) void save.run(a => a.delete('/pos/slides/' + s.id)); }}>{translate('Sil')}</Button>
       </Row></Box>)}
     </Section>

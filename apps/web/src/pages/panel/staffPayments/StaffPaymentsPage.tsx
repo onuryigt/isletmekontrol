@@ -177,7 +177,7 @@ export function StaffPaymentsPage() {
           </Button>
         }
       />
-      <Tabs value={view} onChange={(_, v: View) => patch({ gorunum: v === 'kayitlar' ? null : v })} sx={{ mb: 2 }} aria-label={t('Görünüm')}>
+      <Tabs value={view} onChange={(_, v: View) => patch({ gorunum: v === 'kayitlar' ? null : v })} sx={{ mb: 2 }} aria-label={t('Görünüm|liste')}>
         {VIEWS.map((v) => (
           <Tab key={v.value} value={v.value} label={t(v.label)} />
         ))}
