@@ -54,7 +54,11 @@ export interface RoyaltyRate {
   branchName: string;
   businessName: string;
   percent: number | null;
+  /** Bugün geçerli oranın başlangıç günü; tarihsiz oran için null. */
+  validFrom?: string | null;
   updatedAt: string | null;
+  /** Tarihli oran geçmişi (eskiden yeniye); validFrom null = bütün dönemler. */
+  history?: { validFrom: string | null; percent: number; updatedAt: string }[];
   canManage: boolean;
 }
 
@@ -71,7 +75,8 @@ export function useSetRoyaltyRate() {
   const { api } = useSession();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { branchId: string; percent: number | null }) => api.put<{ branchId: string; percent: number | null }>(`/sales-reports-network/royalty-rates/${v.branchId}`, { percent: v.percent }),
+    mutationFn: (v: { branchId: string; percent: number | null; validFrom?: string }) =>
+      api.put<{ branchId: string; percent: number | null }>(`/sales-reports-network/royalty-rates/${v.branchId}`, v.validFrom ? { percent: v.percent, validFrom: v.validFrom } : { percent: v.percent }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['royalty-rates'] });
       void qc.invalidateQueries({ queryKey: ['sales-report'] });
