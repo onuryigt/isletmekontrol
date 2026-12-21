@@ -80,6 +80,8 @@ export interface SalesReport {
   range?: { fromDay: string; toDay: string };
   /** u-rapor-satis: ortalama hesabının tabanı (başlıkta gösterilir). */
   basis?: string;
+  /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa). */
+  averageExcluded?: string[];
 }
 
 export interface CatalogEntry {

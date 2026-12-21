@@ -95,6 +95,7 @@ import { RoyaltyRatesDialog } from './RoyaltyRatesDialog';
 import { SalesThresholdsDialog } from './SalesThresholdsDialog';
 import { ChannelSettlementsDialog } from './ChannelSettlementsDialog';
 import { ReceiptDetailDialog } from '../ReceiptDetail';
+import { t as translate } from '../../../i18n';
 
 const PRINT_ID = 'sales-report-print';
 /** Yazdırırken yalnızca rapor görünür; menü, süzgeçler ve düğmeler gizlenir. */
@@ -578,6 +579,25 @@ function SectionTable({ section }: { section: ReportSection }) {
   );
 }
 
+/** Kapatma turu (37): ortalamadan hariç tutulanlar tek cümle (baskı ve ekran okuyucu için). */
+export function averageExcludedText(items: string[]): string {
+  return translate('Ortalamadan hariç tutulanlar: {liste}. Tabloda iki ortalama yan yana: hariç tutulanlar olmadan ve bütün fişler.', { liste: items.join(', ') });
+}
+
+/** Ortalamadan hariç tutulan ödeme türleri, başlığın altında küçük etiketler. */
+export function AverageExcluded({ items }: { items: string[] }) {
+  return (
+    <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mt: 1 }} aria-label={averageExcludedText(items)}>
+      <Typography variant="caption" color="text.secondary">
+        {translate('Ortalamadan hariç:')}
+      </Typography>
+      {items.map((x) => (
+        <Chip key={x} size="small" color="warning" variant="outlined" label={translate(x)} />
+      ))}
+    </Stack>
+  );
+}
+
 export function SalesReportPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
@@ -666,6 +686,7 @@ export function SalesReportPage() {
             {entry.description}
           </Typography>
           {data?.basis && <Chip size="small" variant="outlined" label={data.basis} sx={{ mt: 1, maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }} />}
+          {!!data?.averageExcluded?.length && <AverageExcluded items={data.averageExcluded} />}
         </Box>
         <Stack direction="row" spacing={1} alignItems="flex-start" useFlexGap flexWrap="wrap">
           {(slug === 'items' || slug === 'price-changes') && <Button size="small" startIcon={<TourIcon/>}
@@ -731,6 +752,7 @@ export function SalesReportPage() {
             <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{entry.title}</Typography>
             <Typography sx={{ fontSize: 12 }}>{period}</Typography>
             {data.basis && <Typography sx={{ fontSize: 12 }}>{data.basis}</Typography>}
+            {!!data.averageExcluded?.length && <Typography sx={{ fontSize: 12 }}>{averageExcludedText(data.averageExcluded)}</Typography>}
           </Box>
           {!!data.cards?.length && (
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: `repeat(${Math.min(data.cards.length, 6)}, 1fr)` }, mb: 2.5 }} role="group" aria-label="Özet">

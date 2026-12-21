@@ -290,6 +290,9 @@ describe('personel ve şube ağı raporları', () => {
 
     it('şube gelir raporu hangi ortalama yönteminin kullanıldığını söyler; ayar açıkken cari fiş ortalamadan çıkar', async () => {
       expect((await report('branches')).basis).toBe('Ortalama hesap: bütün tamamlanmış satış fişleri');
+      // Ayar kapalıyken tek ortalama sütunu, hariç listesi yok.
+      expect((await report('branches')).columns.map((x: any) => x.key)).not.toContain('avgBasketAll');
+      expect((await report('branches')).averageExcluded).toBeUndefined();
       await db.query(`UPDATE sale_payments SET method = 'ACCOUNT' WHERE sale_id IN (SELECT id FROM sales WHERE account_id = $1 AND external_id = 'N4')`, [A.accountId]);
       const layer = await db.query(`SELECT 1 FROM pos_settings WHERE business_id = $1`, [A.businessId]);
       if (layer.rowCount) await db.query(`UPDATE pos_settings SET settings = settings || '{"averageExcludesAccountAndTreat": true}'::jsonb WHERE business_id = $1`, [A.businessId]);
@@ -298,6 +301,13 @@ describe('personel ve şube ağı raporları', () => {
       expect(r.basis).toContain('cariye yazılan ve tamamı ikram fişler hariç');
       // Merkez: N1 400 + N2 200 + N3 300 = 900 TL / 3 fiş (N4 cari).
       expect(r.rows.find((x: any) => x.branch === 'Merkez').avgBasket).toBe(30_000);
+      // Kapatma turu (37): hariç tutulanlar dahil ortalama yan yana (N4 dahil 1.150 TL / 4 fiş) ve hariç tutulan türler.
+      expect(r.columns.map((x: any) => x.key)).toEqual(expect.arrayContaining(['avgBasket', 'avgBasketAll']));
+      expect(r.rows.find((x: any) => x.branch === 'Merkez').avgBasketAll).toBe(28_750);
+      expect(r.averageExcluded).toEqual(['Cariye yazılan (veresiye) ödemesi olan fişler', 'Tamamı ikram (0 TL) fişler']);
+      const csv = await api(A).get('/sales-reports/branches/export').query({ ...range, format: 'csv' }).expect(200);
+      expect(csv.text).toContain('Ortalama hesap (bütün fişler)');
+      expect(csv.text).toContain('Ortalamadan hariç: Cariye yazılan (veresiye) ödemesi olan fişler, Tamamı ikram (0 TL) fişler');
       await db.query(`UPDATE pos_settings SET settings = settings - 'averageExcludesAccountAndTreat' WHERE business_id = $1`, [A.businessId]);
       await db.query(`UPDATE sale_payments SET method = 'CASH' WHERE sale_id IN (SELECT id FROM sales WHERE account_id = $1 AND external_id = 'N4')`, [A.accountId]);
     });
