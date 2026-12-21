@@ -16,6 +16,7 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  MenuItem,
   Stack,
   Switch,
   Table,
@@ -31,7 +32,7 @@ import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { Meter, SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, type AiModel, type AiSettings, fmtCredits, modelsByProvider, multiplierLabel, speedLabel, useAiOverview } from '../../../lib/ai';
+import { AI_INVALIDATE, type AiModel, type AiSettings, fmtCredits, MODEL_TASK_LABEL, type ModelTask, modelsByProvider, multiplierLabel, speedLabel, taskModel, useAiOverview } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
 import { OwnKeysCard } from './OwnKeysCard';
 
@@ -193,6 +194,36 @@ export function AiSettingsTab() {
         </SectionCard>
       )}
 
+      {o.models.length > 0 && !o.ownKey && (
+        <SectionCard title="Görev başına model" subtitle="Her iş için ayrı model seçebilirsiniz; örneğin fatura okumada daha dikkatli, asistanda daha hızlı bir model. Seçilmeyen iş genel sırayı izler.">
+          <Stack spacing={2} sx={{ maxWidth: 560 }}>
+            {(Object.keys(MODEL_TASK_LABEL) as ModelTask[]).map((t) => {
+              const cur = taskModel(s, o.models, t);
+              return (
+                <TextField
+                  key={t}
+                  select
+                  size="small"
+                  label={MODEL_TASK_LABEL[t].label}
+                  helperText={MODEL_TASK_LABEL[t].help}
+                  value={cur.custom && cur.key ? cur.key : ''}
+                  disabled={save.isPending}
+                  onChange={(e) => save.mutate({ taskModelOrder: { [t]: e.target.value ? [e.target.value] : [] } })}
+                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                >
+                  <MenuItem value="">Genel sırayı izle ({o.models[0]?.label})</MenuItem>
+                  {o.models.map((m) => (
+                    <MenuItem key={m.key} value={m.key}>
+                      {m.label} · {m.providerLabel} · {multiplierLabel(m.creditMultiplier)}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              );
+            })}
+          </Stack>
+        </SectionCard>
+      )}
+
       <SectionCard title="Özellikler" subtitle="Kapatılan özellik asistanda ve bağlantılarda hemen kapanır; geçmiş silinmez.">
         <Stack spacing={1}>
           {SWITCHES.map((sw) => (
@@ -216,6 +247,27 @@ export function AiSettingsTab() {
           ))}
         </Stack>
       </SectionCard>
+
+      {o.ratings && (
+        <SectionCard title="Yanıt puanları" subtitle="Son 30 günde kişilerin asistan yanıtlarına verdiği puanlar. Beğenilmeyen yanıtı çok olan modeli sıradan çıkarabilirsiniz.">
+          {o.ratings.up + o.ratings.down === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              Henüz puanlanan yanıt yok.
+            </Typography>
+          ) : (
+            <Stack spacing={0.5}>
+              <Typography variant="body2">
+                {o.ratings.up} yararlı · {o.ratings.down} yararlı değil
+              </Typography>
+              {o.ratings.byModel.map((r) => (
+                <Typography key={r.model} variant="caption" color="text.secondary">
+                  {o.models.find((m) => m.key === r.model)?.label ?? r.model}: {r.up} yararlı, {r.down} yararlı değil
+                </Typography>
+              ))}
+            </Stack>
+          )}
+        </SectionCard>
+      )}
 
       <SectionCard title="Kredi sınırları" subtitle={`Hesabın aylık kredisi ${fmtCredits(o.monthlyCredits)}. Kullanılmayan aylık kredi ay sonunda düşer.`}>
         <Stack spacing={2} sx={{ maxWidth: 520 }}>
