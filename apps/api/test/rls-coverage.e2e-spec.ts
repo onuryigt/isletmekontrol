@@ -16,7 +16,7 @@ const GLOBAL_MODELS = new Set(['User', 'PasswordResetToken', 'EmailVerification'
  * Platform yöneticisi tabloları (18. aşama): hesaba ait değiller ama yine de
  * RLS altında; politikaları platform yöneticisi olmayı ister.
  */
-const PLATFORM_TABLES = new Set(['platform_product_snapshots', 'platform_product_runs', 'platform_operating_settings', 'platform_support_mail', 'platform_channels', 'platform_channel_profiles', 'platform_market_tariff', 'platform_billing_config', 'platform_admins', 'platform_audit_logs', 'platform_view_sessions', 'release_notes', 'platform_pos_rollout', 'platform_ai_settings', 'download_releases']);
+const PLATFORM_TABLES = new Set(['platform_hq_owner', 'platform_product_snapshots', 'platform_product_runs', 'platform_operating_settings', 'platform_support_mail', 'platform_channels', 'platform_channel_profiles', 'platform_market_tariff', 'platform_billing_config', 'platform_admins', 'platform_audit_logs', 'platform_view_sessions', 'release_notes', 'platform_pos_rollout', 'platform_ai_settings', 'download_releases']);
 const PLATFORM_MODELS = new Set(['PlatformAdmin', 'PlatformAuditLog', 'PlatformViewSession', 'ReleaseNote', 'PlatformPosRollout', 'DownloadRelease']);
 /**
  * Kişiye ait tablolar (54. aşama): hesaba ait değiller; RLS altında ve

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
+import { currentPortal, portalAdmin, portalDenied } from '../platform/portal';
 import { randomUUID } from 'node:crypto';
 
 import { effectiveLanguage } from '../accounts/languages';
@@ -127,12 +128,18 @@ export class AuthService {
     }
   }
 
+  private async checkPortal(userId: string, verified: Date | null) {
+    if (!currentPortal()) return;
+    if (!verified || !await this.db.run({ userId }, tx => portalAdmin(tx, userId))) throw portalDenied();
+  }
+
   async login(dto: LoginDto) {
     const user = await this.db.run({}, (tx) =>
       tx.user.findUnique({ where: { email: dto.email } }),
     );
     const ok = await verifyPassword(dto.password, user?.passwordHash ?? (await this.dummyHash));
     if (!user || !ok) throw new UnauthorizedException('E-posta veya parola hatalı.');
+    await this.checkPortal(user.id, user.emailVerifiedAt);
     // u-merkez G10: iki adımlı doğrulama açıksa (bu cihaz hatırlanmıyorsa) jeton yerine ikinci adım.
     if (await this.twoFactor.needsSecondStep(user.id, user.totpEnabledAt, dto.deviceToken)) {
       return { twoFactorRequired: true as const, challenge: await this.twoFactor.challenge(user.id), expiresInSeconds: LOGIN_CHALLENGE_SECONDS };
@@ -140,7 +147,7 @@ export class AuthService {
     return {
       accessToken: await this.issueToken(user.id),
       user: publicUser(user),
-      accounts: await this.listAccounts(user.id),
+      accounts: currentPortal() ? [] : await this.listAccounts(user.id),
     };
   }
 
@@ -149,10 +156,11 @@ export class AuthService {
     const done = await this.twoFactor.completeLogin(dto.challenge, dto.code, !!dto.rememberDevice);
     const user = await this.db.run({ userId: done.userId }, (tx) => tx.user.findUnique({ where: { id: done.userId }, select: PUBLIC_USER }));
     if (!user) throw new UnauthorizedException();
+    await this.checkPortal(user.id, user.emailVerifiedAt);
     return {
       accessToken: await this.issueToken(user.id),
       user: publicUser(user),
-      accounts: await this.listAccounts(user.id),
+      accounts: currentPortal() ? [] : await this.listAccounts(user.id),
       deviceToken: done.deviceToken,
       backupCodeUsed: done.backupCodeUsed,
     };

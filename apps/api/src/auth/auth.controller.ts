@@ -6,6 +6,7 @@ import { CurrentAccess, CurrentUserId, Public, RequireVerifiedEmail, UserOnly } 
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
 import { AllowInPlatformView, CurrentPlatformView, PlatformViewContext } from '../platform/decorators';
+import { currentPortal } from '../platform/portal';
 import { AuthService } from './auth.service';
 import { AllowWithoutTwoFactor } from '../account/two-factor.decorator';
 import {
@@ -98,7 +99,7 @@ export class AuthController {
   @Get('me')
   async me(@CurrentUserId() userId: string, @CurrentPlatformView() view?: PlatformViewContext) {
     const out = await this.auth.me(userId);
-    if (!view) return out;
+    if (!view) return currentPortal() ? { ...out, accounts: [] } : out;
     // Salt okunur görüntüleme: yalnızca görüntülenen hesap görünür.
     return {
       ...out,

@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 
+import { currentPortal, portalAdmin } from '../platform/portal';
 import { PrismaService } from '../db/prisma.service';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
 import { recordSecurityEvent } from '../account/sessions.service';
@@ -31,9 +32,14 @@ export class PasswordResetService {
 
   async requestReset(email: string) {
     const lang = await requestLanguage();
-    const issued = await this.db.run({}, async (tx) => {
-      const user = await tx.user.findUnique({ where: { email }, select: { id: true, email: true, fullName: true } });
-      if (!user) return null;
+    const portal = currentPortal();
+    const user = await this.db.run({}, tx => tx.user.findUnique({ where: { email }, select: { id: true, email: true, fullName: true } }));
+    if (!user) return { ok: true };
+    const issued = await this.db.run({ userId: user.id }, async (tx) => {
+      if (portal && !await portalAdmin(tx, user.id)) return null;
+      // Recheck the destination inside the same transaction as token issuance.
+      const current = await tx.user.findUnique({ where: { id: user.id }, select: { email: true } });
+      if (current?.email !== email) return null;
       const recent = await tx.passwordResetToken.count({
         where: { userId: user.id, createdAt: { gte: new Date(Date.now() - WINDOW_MS) } },
       });
@@ -45,7 +51,8 @@ export class PasswordResetService {
       return { user, token: buildResetToken(row.id, secret) };
     });
     if (issued) {
-      const link = `${appUrl()}/sifre-yenile#${issued.token}`;
+      const base = portal ? `https://${portal}.roofpos.com` : appUrl();
+      const link = `${base}/sifre-yenile#${issued.token}`;
       // Yanıt süresi e-postanın kayıtlı olup olmadığını ele vermesin diye beklenmez.
       void this.mail
         .send({ to: issued.user.email, ...passwordResetMail({ name: issued.user.fullName, link }, lang) })

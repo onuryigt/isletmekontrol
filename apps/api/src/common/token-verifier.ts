@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
+import { currentPortal } from '../platform/portal';
 import { sessionActive } from '../account/sessions.service';
 import { PrismaService } from '../db/prisma.service';
 
@@ -26,9 +27,9 @@ export class TokenVerifier {
   /** Jetonu doğrular; kişinin e-postasını doğrulayıp doğrulamadığını da döner. */
   async verify(header: unknown): Promise<{ userId: string; emailVerified: boolean; sessionId?: string; twoFactorEnabled?: boolean }> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) throw new UnauthorizedException();
-    const payload = await this.jwt.verifyAsync<{ sub: string; sid?: string; iat?: number; typ?: string }>(header.slice(7)).catch(() => null);
+    const payload = await this.jwt.verifyAsync<{ sub: string; sid?: string; iat?: number; typ?: string; portal?: string }>(header.slice(7)).catch(() => null);
     // Türü olan jeton (platform/görüntüleme) normal oturum yerine geçmez.
-    if (!payload?.sub || !UUID.test(payload.sub) || payload.typ !== undefined) throw new UnauthorizedException();
+    if (!payload?.sub || !UUID.test(payload.sub) || payload.typ !== undefined || payload.portal !== currentPortal()) throw new UnauthorizedException();
     if (payload.sid !== undefined && (typeof payload.sid !== 'string' || !UUID.test(payload.sid))) throw new UnauthorizedException();
     const sid = payload.sid;
     const found = await this.db.run({ userId: payload.sub }, async (tx) => {

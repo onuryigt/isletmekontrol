@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Roof POS · Sistem durumu</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#161719;color:#f9f8f7;font:16px system-ui,sans-serif}
+main{max-width:640px;padding:48px 24px;margin:auto}header{font-weight:750;letter-spacing:-.04em;font-size:22px}
+header span{color:#ff7938}h1{font-size:clamp(30px,6vw,48px);letter-spacing:-.045em;margin:60px 0 36px;line-height:1.12}
+div,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+div{border-top:1px solid #45474a;padding:22px 0}b{font-size:15px;color:#c6c8c9}b[data-state=ok]{color:#81e1ab}
+b[data-state=error]{color:#ffb08c}footer{margin-top:36px;color:#bcbec1;font-size:14px}
+button{background:#ff7938;color:#171717;font:inherit;font-weight:700;padding:14px 20px;border:0;border-radius:10px;cursor:pointer}
+button:disabled{opacity:.7}
+</style>
+<main>
+<header>Roof <span>POS</span></header>
+<h1>Servis durumu</h1>
+<section aria-live="polite">
+<div>Uygulama sunucusu <b id="api">Kontrol ediliyor</b></div>
+<div>Veritabanı <b id="db">Kontrol ediliyor</b></div>
+</section>
+<footer><time id="stamp"></time><button id="retry">Yeniden kontrol et</button></footer>
+<noscript><a href="/ready">Son sağlık kontrolünü aç</a></noscript>
+</main>
+<script>
+const retry = document.getElementById('retry')
+function statusText(id, state) {
+  const node = document.getElementById(id)
+  node.dataset.state = state
+  node.textContent = {ok:'Çalışıyor',error:'Erişilemiyor',unknown:'Doğrulanamadı'}[state]
+}
+async function check() {
+  if (retry.disabled) return
+  retry.disabled = true
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const result = await fetch('/ready', {cache:'no-store',signal:controller.signal})
+    const data = await result.json()
+    statusText('api',result.ok && data.status === 'ok' ? 'ok' : 'error')
+    statusText('db',data.database === 'ok' ? 'ok' : data.database === 'unreachable' ? 'error' : 'unknown')
+  } catch {
+    statusText('api','error')
+    statusText('db','unknown')
+  } finally {
+    clearTimeout(timer)
+    document.getElementById('stamp').textContent = 'Son kontrol · ' + new Date().toLocaleTimeString('tr-TR')
+    retry.disabled = false
+  }
+}
+retry.addEventListener('click',check)
+check()
+setInterval(check,60000)
+</script>
+</html>

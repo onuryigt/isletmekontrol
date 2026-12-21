@@ -185,13 +185,13 @@ export class TwoFactorService {
   }
 
   challenge(userId: string): Promise<string> {
-    return this.jwt.signAsync({ sub: userId, typ: 'login-2fa' }, { expiresIn: LOGIN_CHALLENGE_SECONDS });
+    return this.jwt.signAsync({ sub: userId, typ: 'login-2fa', portal: currentRequestMeta().portal }, { expiresIn: LOGIN_CHALLENGE_SECONDS });
   }
 
   /** İkinci adım: jeton + kod. Doğruysa kişi kimliği (ve istenirse cihaz jetonu) döner. */
   async completeLogin(challenge: string, code: string, remember: boolean): Promise<{ userId: string; deviceToken: string | null; backupCodeUsed: boolean }> {
-    const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string }>(challenge ?? '').catch(() => null);
-    if (!payload?.sub || payload.typ !== 'login-2fa') throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
+    const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string; portal?: string }>(challenge ?? '').catch(() => null);
+    if (!payload?.sub || payload.typ !== 'login-2fa' || payload.portal !== currentRequestMeta().portal) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
     const userId = payload.sub;
     const user = await this.load(userId);
     if (!user?.totpEnabledAt) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');

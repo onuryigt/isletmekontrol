@@ -5,10 +5,16 @@ import '@fontsource-variable/inter-tight';
 import { BrowserRouter } from 'react-router-dom';
 
 import { App } from './App';
+import { BRAND, isRoofDomain } from './config';
+import { roofPortal } from './lib/staffSite';
 import { initErrorReporting, reportError } from './lib/error-reporting';
 
 // Hata takibi: sunucu adres verdiyse açılır (bkz. docs/asama-14.md).
 initErrorReporting();
+if (isRoofDomain) {
+  document.title = [BRAND, roofPortal()].filter(Boolean).join(' ');
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', document.title);
+}
 
 createRoot(document.getElementById('root')!, {
   // React'in yakaladığı bileşen hataları da takibe gider; konsola yazma sürer.

@@ -22,7 +22,8 @@ import LightbulbOutlined from '@mui/icons-material/LightbulbOutlined';
 import { Alert, Box, Button, Stack } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink, matchPath, Outlet, useLocation } from 'react-router-dom';
-import { adminPath, isStaffSite } from '../../lib/staffSite';
+import { useSession } from '../../lib/session';
+import { adminPath, isStaffSite, roofPortal } from '../../lib/staffSite';
 
 import { useLayoutEffect, useRef } from 'react';
 import { PanelIdentity, navigationSelection } from '../../components/shell/PanelIdentity';
@@ -103,6 +104,8 @@ function QuickFind({ menu }: { menu: typeof NAV }) {
 export function PlatformLayout() {
   const { pathname } = useLocation();
   const p = usePlatform();
+  const { logout } = useSession();
+  const portal = roofPortal();
   const me = usePlatformMe();
   const qc = useQueryClient();
   const nav = useRef<HTMLElement>(null);
@@ -130,7 +133,7 @@ export function PlatformLayout() {
           '& .MuiButton-root': { minHeight: 44, px: 1.25, fontSize: { xs: 13, sm: 14 },
             '&:hover': { bgcolor: darkTokens.surface2 }, '&:focus-visible': { outlineColor: brandColors.mint } } }}>
           <Box sx={{ flex: { xs: '1 1 150px', sm: '1 1 220px' }, minWidth: 0 }}>
-            <PanelIdentity context={ROLE_LABEL[role]} />
+            <PanelIdentity context={portal ? portal + ' · ' + (portal === 'HQ' ? 'Şirket sahibi' : ROLE_LABEL[role]) : ROLE_LABEL[role]} />
           </Box>
           <QuickFind menu={menu} />
           {/* Personel adresinde müşteri paneli yok: dönülecek panel yönetimin kendisi. */}
@@ -138,7 +141,8 @@ export function PlatformLayout() {
           <Button color="inherit" sx={{ border: 1, borderColor: darkTokens.line2 }} onClick={() => {
             p.setSession(null);
             qc.removeQueries({ queryKey: ['platform'], exact: false });
-          }}>Yönetici oturumunu kapat</Button>
+            if (portal) logout();
+          }}>{portal ? 'Çıkış yap' : 'Yönetici oturumunu kapat'}</Button>
         </Stack>
       </Box>
       <Box sx={{ maxWidth: 1550, mx: 'auto', display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: '250px minmax(0,1fr)' }, alignItems: 'start' }}>

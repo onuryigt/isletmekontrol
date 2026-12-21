@@ -7,7 +7,7 @@ import { BrandMark } from '../../design/BrandMark';
 import { customerDisplayColors, loginShade, mandarin, registerTokens } from '../../design/tokens';
 import { LanguageDirection, t } from '../../i18n';
 import { useColorMode } from '../../lib/colorMode';
-import { isStaffSite } from '../../lib/staffSite';
+import { isStaffSite, roofPortal } from '../../lib/staffSite';
 import { makeTheme } from '../../theme';
 import { AuthLanguagePicker } from './AuthShell';
 
@@ -15,6 +15,7 @@ export function LoginShell({ title, subtitle, children }: { title: string; subti
   const { mode } = useColorMode();
   const theme = useMemo(() => makeTheme(mode, registerTokens(mode)), [mode]);
   const staff = isStaffSite();
+  const portal = roofPortal();
   return (
     <ThemeProvider theme={theme}>
       <LanguageDirection>
@@ -29,7 +30,7 @@ export function LoginShell({ title, subtitle, children }: { title: string; subti
               <BrandMark color={mandarin.action} />{BRAND}
             </Stack>
             <Typography sx={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontSize: 'clamp(28px, 5vw, 90px)', lineHeight: 1.04, letterSpacing: '-.05em' }}>
-              {staff ? t('Yönetim paneli') : t('İşletmeniz')}
+              {portal || (staff ? t('Yönetim paneli') : t('İşletmeniz'))}
             </Typography>
           </Stack>
           <Stack sx={{ minWidth: 0, px: { xs: 3, sm: 5 }, py: { xs: 1.5, md: 3 } }}>

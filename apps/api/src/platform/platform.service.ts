@@ -1,3 +1,4 @@
+import { currentPortal, isTeamEmail } from './portal';
 /**
  * Platform yöneticisi (süper yönetici) işlemleri: bütün hesapları görme ve
  * destek işlemleri.
@@ -96,6 +97,9 @@ export class PlatformService {
   }
 
   saveStaff(actor: PlatformActor, userId: string | null, dto: UpdateStaffDto, email?: string) {
+    if (currentPortal() === 'hq' && !userId && !isTeamEmail(email ?? '')) {
+      throw new BadRequestException('Ekip hesabı için doğrulanmış bir @roofpos.com adresi gerekli.');
+    }
     if (!dto.role && typeof dto.disabled !== 'boolean' && !dto.revokeSessions) {
       throw new BadRequestException('Rol, erişim durumu veya oturum iptali seçin.');
     }

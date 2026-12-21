@@ -22,6 +22,7 @@ import { AccessService } from '../access/access.service';
 import { moduleDisabled } from '../modules/errors';
 import { requestMetaStorage } from '../db/request-context';
 import { ALLOW_IN_VIEW_KEY, PLATFORM_KEY, PlatformRule, VIEW_END_KEY } from '../platform/decorators';
+import { currentPortal, portalDenied } from '../platform/portal';
 import { PlatformAuthService } from '../platform/platform-auth.service';
 import { PlatformTokens, ViewClaims } from '../platform/platform-tokens';
 import { PlatformViewService } from '../platform/view.service';
@@ -59,9 +60,13 @@ export class AuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
-    if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, targets)) return true;
-
     const req = context.switchToHttp().getRequest();
+    const portal = currentPortal();
+    if (portal && req.headers.origin && req.headers.origin !== 'https://' + portal + '.roofpos.com') throw portalDenied();
+    if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, targets)) {
+      if (portal && !['/auth/login', '/auth/login/2fa', '/auth/password/forgot', '/auth/password/reset', '/health', '/health/ready'].includes(req.route?.path)) throw portalDenied();
+      return true;
+    }
 
     // Platform destek ekibinin salt okunur görüntüleme jetonu.
     const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
@@ -71,7 +76,13 @@ export class AuthGuard implements CanActivate {
     req.userId = userId;
     req.sessionId = sessionId;
     req.emailVerified = emailVerified;
+    if (portal) {
+      const meta = requestMetaStorage.getStore();
+      if (!sessionId || !meta) throw portalDenied();
+      meta.portalSessionId = sessionId;
+    }
 
+    if (portal && !emailVerified && req.route?.path !== '/auth/logout') throw portalDenied();
     if (!emailVerified && this.reflector.getAllAndOverride<boolean>(VERIFIED_EMAIL_KEY, targets)) {
       throw new ForbiddenException({
         statusCode: 403,
@@ -87,6 +98,9 @@ export class AuthGuard implements CanActivate {
       return true;
     }
 
+    // Platform logins do not double as customer sessions. A consented,
+    // read-only support view is authenticated separately above.
+    if (portal && !['/me', '/platform/me', '/auth/logout'].includes(req.route?.path)) throw portalDenied();
     if (this.reflector.getAllAndOverride<boolean>(USER_ONLY_KEY, targets)) return true;
 
     const accountId = req.headers['x-account-id'];

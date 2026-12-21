@@ -19,7 +19,7 @@ import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS
 import { REQUEST_READERS } from './lib/stockRequests';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
-import { adminPath, customerSiteUrl, isStaffSite, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
+import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
@@ -249,7 +249,7 @@ const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token, loading } = useSession();
   const location = useLocation();
-  if (!token) return <Navigate to="/giris" replace state={{ from: location.pathname }} />;
+  if (!token) return <Navigate to="/giris" replace state={{ from: moduleTarget(location.pathname + location.search) ?? location.pathname }} />;
   if (loading) return <Loading />;
   return <>{children}</>;
 }
@@ -257,9 +257,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
 /** Hesap seçilmiş ve o hesaptaki yetki yüklenmiş olmalı. */
 function RequireAccount({ children, manager }: { children: ReactNode; manager?: boolean }) {
   const { accountId, selectAccount } = useSession();
+  const loc = useLocation();
   const access = useAccess();
   // Hesabı olmayan işletmesiz platform yöneticisi müşteri panelinde bilgi ekranı görür.
-  if (!accountId) return <PlatformOnlyCheck><Navigate to="/hesaplar" replace /></PlatformOnlyCheck>;
+  if (!accountId) return <PlatformOnlyCheck><Navigate to="/hesaplar" replace state={{ from: moduleTarget(loc.pathname + loc.search) }} /></PlatformOnlyCheck>;
   if (access.isPending) return <Loading />;
   if (access.isError) {
     return (
@@ -280,7 +281,7 @@ function RequireAccount({ children, manager }: { children: ReactNode; manager?: 
 /** Ziyaretçiye tanıtım sayfası; oturum açmış kullanıcıya kendi ana ekranı. */
 function Root() {
   const { token } = useSession();
-  if (!token) return <LandingPage />;
+  if (!token) return window.location.hostname === 'app.roofpos.com' ? <Navigate to="/giris" replace /> : <LandingPage />;
   return (
     <RequireAuth>
       <Home />

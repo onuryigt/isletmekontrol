@@ -86,7 +86,9 @@ async function issuePasswordLink(tx, userId) {
     secretHash,
     LINK_MINUTES,
   );
-  return `${linkBase()}/sifre-yenile#${rows[0].id}.${secret}`;
+  const [owner] = await tx.$queryRaw`SELECT user_id FROM platform_hq_owner`;
+  const base = owner ? (owner.user_id === userId ? 'https://hq.roofpos.com' : 'https://team.roofpos.com') : linkBase();
+  return `${base}/sifre-yenile#${rows[0].id}.${secret}`;
 }
 
 /**

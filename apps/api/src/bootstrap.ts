@@ -1,3 +1,4 @@
+import { portalForHost } from './platform/portal';
 import { Diagnostics } from './observability/diagnostics';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -34,6 +35,8 @@ export function configureApp(app: INestApplication) {
     res.setHeader('X-Request-Id', requestId);
     requestMetaStorage.run(
       {
+        portal: portalForHost(req.headers.host),
+        roofHost: /(^|\.)roofpos\.com\.?(?::\d+)?$/i.test(req.headers.host ?? ''),
         ip: req.ip,
         userAgent: typeof ua === 'string' ? ua : undefined,
         requestId,

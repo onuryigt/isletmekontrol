@@ -163,8 +163,8 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
   const { api, user } = useSession();
   const maxMb = useSupportLimitMb();
   const qc = useQueryClient();
-  const [category, setCategory] = useState('TECHNICAL');
-  const [subject, setSubject] = useState('');
+  const [category, setCategory] = useState(fromPage === 'partners' ? 'SETUP' : 'TECHNICAL');
+  const [subject, setSubject] = useState(fromPage === 'partners' ? translate('Bayi ve iş ortaklığı başvurusu') : '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [body, setBody] = useState('');
   const [file, setFile] = useState<File | null>(null);

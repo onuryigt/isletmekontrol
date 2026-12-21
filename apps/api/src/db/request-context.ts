@@ -46,6 +46,9 @@ export const relayMarkStorage = new AsyncLocalStorage<RelayMark>();
 
 /** İsteğin kaynağı: işlem kaydına yazılır. */
 export interface RequestMeta {
+  portal?: import('../platform/portal').Portal;
+  roofHost?: boolean;
+  portalSessionId?: string;
   diagnosticTerminalAccount?: string;
   diagnosticCode?: string;
   ip?: string;

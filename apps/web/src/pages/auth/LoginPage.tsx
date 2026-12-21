@@ -5,14 +5,16 @@ import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
+import { BRAND } from '../../config';
 import { useSession } from '../../lib/session';
-import { adminPath, isStaffSite, STAFF_ADMIN_BASE } from '../../lib/staffSite';
+import { adminPath, isStaffSite, moduleTarget, roofPortal, STAFF_ADMIN_BASE } from '../../lib/staffSite';
 import { LoginShell } from './LoginShell';
 import { t, useLanguage } from '../../i18n';
 import type { LoginResponse } from '../../api/types';
 
 export function LoginPage() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
+  const portal = roofPortal();
   const { login, loginSecondStep } = useSession();
   const location = useLocation();
   const navigate = useNavigate();
@@ -53,6 +55,11 @@ export function LoginPage() {
       navigate(back, { replace: true });
       return;
     }
+    const target = moduleTarget(from);
+    if (target && res.accounts.length) {
+      navigate(res.accounts.length === 1 ? target : '/hesaplar', { replace: true, state: { from: target } });
+      return;
+    }
     // Hesabı olmayan kişi ana sayfaya gider: işletmesiz platform yöneticisi oradan /yonetim'e, diğerleri hesap seçmeye.
     navigate(from === adminPath() ? adminPath() : res.accounts.length <= 1 ? '/' : '/hesaplar', { replace: true });
   }
@@ -89,7 +96,10 @@ export function LoginPage() {
   }
 
   return (
-    <LoginShell title={t('Giriş yap')} subtitle={t('İşletmenize ve ekibinize kaldığınız yerden devam edin.')}>
+    <LoginShell title={portal ? BRAND + ' ' + portal : t('Giriş yap')} subtitle={
+      portal === 'HQ' ? t('Şirket sahibi hesabınızla giriş yapın.') :
+      portal === 'Team' ? t('Size tanımlanan @roofpos.com adresiyle giriş yapın.') :
+      t('İşletmenize ve ekibinize kaldığınız yerden devam edin.')}>
       <form onSubmit={submit} noValidate>
         <ErrorAlert error={error} />
         <Stack spacing={2}>

@@ -2,6 +2,8 @@ import { Alert, Box, Button, Card, Chip, Stack, TextField, Typography } from '@m
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { useSession } from '../../lib/session';
+import { roofPortal, TEAM_LOGIN } from '../../lib/staffSite';
 import { fmtDateTime } from '../../lib/format';
 import { usePlatform, usePlatformMe, usePlatformQuery } from './platformApi';
 
@@ -55,6 +57,7 @@ export function PlatformStaffPage() {
 
 function StaffManager() {
   const platform = usePlatform();
+  const { user } = useSession();
   const cache = useQueryClient();
   const staff = usePlatformQuery<{ items: Member[] }>(['staff'], path);
   const [email, setEmail] = useState('');
@@ -85,17 +88,23 @@ function StaffManager() {
   const review = (change: Change) => { setNotice(''); save.reset(); setConfirm(change); };
   const details = confirm && confirmation(confirm);
   const normalized = email.trim().toLowerCase();
+  const hq = roofPortal() === 'HQ';
+  const invalidDomain = hq && !!normalized && !/^[^@\s]+@roofpos\.com$/i.test(normalized);
   const duplicate = staff.data?.items.some(row => row.email.toLowerCase() === normalized);
   if (staff.isPending) return <Loading />;
   if (staff.isError) return <ErrorAlert error={staff.error} />;
   return <>
     <PageHeader title="Şirket ekibi" subtitle="Yönetim paneline erişebilen çalışma arkadaşlarınızı ve görevlerini yönetin." />
     <Stack spacing={2}>
+      {hq && <Alert severity="info">
+        Ekip girişi <a href={TEAM_LOGIN} target="_blank" rel="noreferrer">team.roofpos.com</a> üzerinden yapılır.
+        Çalışanın doğrulanmış @roofpos.com adresine görev atayın. HQ yalnızca şirket sahibine açıktır.
+      </Alert>}
       {notice && <Alert role="status" severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
       <Card variant="outlined" sx={{ p: 2 }}>
         <Stack component="form" spacing={2} onSubmit={e => {
           e.preventDefault();
-          if (normalized && !duplicate && role && !busy) review({ kind: 'add', email: normalized, role });
+          if (normalized && !invalidDomain && !duplicate && role && !busy) review({ kind: 'add', email: normalized, role });
         }}>
           <Box>
             <Typography variant="h6" component="h2">Üye ekle</Typography>
@@ -103,7 +112,7 @@ function StaffManager() {
           </Box>
           <Stack direction={{ xs: 'column', md: 'row' }} gap={1.5} alignItems={{ md: 'flex-start' }}>
             <TextField fullWidth size="small" label="E-posta adresi" type="email" value={email} required
-              error={!!duplicate} helperText={duplicate ? 'Bu kişi zaten ekipte.' : undefined}
+              error={invalidDomain || !!duplicate} helperText={invalidDomain ? 'Çalışanın @roofpos.com adresini kullanın.' : duplicate ? 'Bu kişi zaten ekipte.' : undefined}
               disabled={busy} inputProps={{ maxLength: 254 }} onChange={e => setEmail(e.target.value)} />
             <TextField select label="Görev" fullWidth size="small" value={role} required disabled={busy}
               slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
@@ -112,7 +121,7 @@ function StaffManager() {
               <option value="OPERATIONS">{roles.OPERATIONS}</option>
               <option value="SUPPORT">{roles.SUPPORT}</option>
             </TextField>
-            <Button type="submit" variant="contained" disabled={busy || !normalized || duplicate || !role} sx={{ flexShrink: 0, minHeight: 40 }}>
+            <Button type="submit" variant="contained" disabled={busy || !normalized || invalidDomain || duplicate || !role} sx={{ flexShrink: 0, minHeight: 40 }}>
               Yetkiyi incele
             </Button>
           </Stack>
@@ -121,6 +130,10 @@ function StaffManager() {
       </Card>
       <Typography variant="h6" component="h2">Üyeler · {staff.data.items.length}</Typography>
       {staff.data.items.map(m => {
+        const gate = !hq ? null : m.role === 'ADMIN'
+          ? (m.userId === user?.id ? 'HQ' : 'Portal erişimi yok')
+          : (!/^[^@\s]+@roofpos\.com$/i.test(m.email) ? 'Şirket adresi gerekli' : 'Team');
+        const closed = m.disabled || (gate !== null && gate !== 'HQ' && gate !== 'Team');
         const nextRole = m.role === 'SUPPORT' ? 'OPERATIONS' : 'SUPPORT';
         return <Card variant="outlined" component="article" aria-label={m.email} key={m.userId} sx={{ p: 2 }}>
           <Stack direction={{ xs: 'column', md: 'row' }} alignItems={{ md: 'center' }} gap={1.5}>
@@ -128,7 +141,8 @@ function StaffManager() {
               <Typography component="h3" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{m.email}</Typography>
               <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" my={1}>
                 <Chip size="small" label={roles[m.role]} />
-                <Chip size="small" color={m.disabled ? 'default' : 'success'} label={m.disabled ? 'Erişim kapalı' : 'Erişim açık'} />
+                {gate && <Chip size="small" variant="outlined" label={gate} />}
+                <Chip size="small" color={closed ? 'default' : 'success'} label={closed ? 'Erişim kapalı' : 'Erişim açık'} />
                 <Typography variant="body2" color="text.secondary">{m.twoFactorEnabled ? 'İki adımlı doğrulama etkin' : 'Doğrulama kurulumu bekleniyor'}</Typography>
               </Stack>
               <Typography variant="body2" color="text.secondary">{m.lastSessionAt ? 'Son yönetim oturumu · ' + fmtDateTime(m.lastSessionAt) : 'Henüz yönetim oturumu açmadı'}</Typography>

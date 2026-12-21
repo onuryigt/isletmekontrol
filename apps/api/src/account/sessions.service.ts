@@ -94,7 +94,7 @@ export class SessionsService {
       if (opts.event !== false) await recordSecurityEvent(tx, userId, 'LOGIN', { sessionId: row.id });
       return row;
     });
-    const token = await this.jwt.signAsync({ sub: userId, sid: session.id });
+    const token = await this.jwt.signAsync({ sub: userId, sid: session.id, portal: req.portal });
     return { token, sessionId: session.id };
   }
 

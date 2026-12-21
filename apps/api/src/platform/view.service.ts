@@ -1,3 +1,4 @@
+import { currentPortal, portalAdmin } from './portal';
 /**
  * Salt okunur hesap görüntüleme ("müşterinin gözünden bak").
  *
@@ -189,6 +190,9 @@ export class PlatformViewService {
       s.viewed_user_id !== claims.sub
     ) {
       throw new UnauthorizedException({ statusCode: 401, code: 'PLATFORM_VIEW_ENDED', message: 'Görüntüleme süresi doldu ya da bitirildi.' });
+    }
+    if (currentPortal() && !await this.db.run({ userId: s.admin_user_id }, tx => portalAdmin(tx, s.admin_user_id))) {
+      throw new UnauthorizedException('Görüntüleme erişimi sona erdi.');
     }
     await this.db.run({ userId: s.admin_user_id }, (tx) =>
       platformAudit(tx, s.admin_user_id, {

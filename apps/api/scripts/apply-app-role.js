@@ -125,6 +125,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION platform_overview(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION support_access_owner(), support_access_resolve(text), support_access_consume(text), support_access_sessions(boolean) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_view_session_check(uuid) TO ${r}`,
+      `REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "platform_hq_owner" FROM ${r}`,
       `REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "platform_admins" FROM ${r}`,
       `GRANT UPDATE ("totp_secret", "totp_pending_secret", "totp_enabled_at", "totp_last_step", "last_session_at", "updated_at") ON TABLE "platform_admins" TO ${r}`,
       // Platform işlem kaydı da yalnızca eklenir.

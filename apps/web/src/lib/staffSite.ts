@@ -41,8 +41,27 @@ function sameHost(configured: string, loc: Pick<Location, 'host' | 'hostname'>):
   return configured.includes(':') ? configured === loc.host.toLowerCase() : configured === loc.hostname.toLowerCase();
 }
 
+export function roofPortal(hostname = window.location.hostname) {
+  switch (hostname.toLowerCase()) {
+    case 'hq.roofpos.com': return 'HQ';
+    case 'team.roofpos.com': return 'Team';
+    default: return null;
+  }
+}
+
+export const TEAM_LOGIN = 'https://team.roofpos.com';
+export const PARTNER_REQUEST = '/panel/destek?yeni=1&sayfa=partners';
+const CUSTOMER_TARGETS = ['/panel/market', '/panel/market/api', '/panel/destek', PARTNER_REQUEST];
+
+/** Only our own known module entrances survive sign-in and account selection. */
+export function moduleTarget(value: unknown) {
+  return typeof value === 'string' && CUSTOMER_TARGETS.includes(value) ? value : null;
+}
+
 /** Ayarlı personel adresi; boşsa ya da müşteri adresiyle aynıysa null. */
 export function staffHost(w: Window = window): string | null {
+  if (roofPortal(w.location.hostname)) return w.location.hostname.toLowerCase();
+  if (w.location.hostname.toLowerCase().endsWith('.roofpos.com')) return 'team.roofpos.com';
   const staff = normalizeHost(w.__APP_STAFF_HOST__);
   if (!staff) return null;
   if (staff === normalizeHost(w.__APP_SITE_HOST__)) return null;
@@ -75,7 +94,7 @@ export function staffAdminUrl(pathname: string, search = '', hash = '', w: Windo
 
 /** Personel adresinden müşteri adresine bağlantı (bilgi ekranı için); bilinmiyorsa null. */
 export function customerSiteUrl(path = '/', w: Window = window): string | null {
-  const site = normalizeHost(w.__APP_SITE_HOST__);
+  const site = roofPortal(w.location.hostname) ? 'app.roofpos.com' : normalizeHost(w.__APP_SITE_HOST__);
   if (!site) return null;
   const protocol = w.location.protocol === 'http:' ? 'http:' : 'https:';
   return `${protocol}//${site}${path}`;

@@ -3,6 +3,9 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Şirket sahibi hesabınızla giriş yapın.': 'Melden Sie sich mit Ihrem Firmeninhaberkonto an.',
+  'Size tanımlanan @roofpos.com adresiyle giriş yapın.': 'Melden Sie sich mit Ihrer zugewiesenen @roofpos.com-Adresse an.',
+  'Bayi ve iş ortaklığı başvurusu': 'Antrag auf Vertriebs- und Geschäftspartnerschaft',
   ' · {v}. adımda kaldı': ' · bei Schritt {v} stehen geblieben',
   ' · atlandı': ' · übersprungen',
   ' · Fotoğraf zorunlu': ' · Foto erforderlich',

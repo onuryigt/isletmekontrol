@@ -8,6 +8,7 @@
  * ya da parola yoktur: ADMIN rolü yalnızca sunucuda
  * `scripts/platform-admin.js` ile verilir.
  */
+import { portalAdmin } from './portal';
 import { operatingSettings } from './operating-settings';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
@@ -38,7 +39,7 @@ export class PlatformAuthService {
 
   /** Kişinin etkin yöneticilik kaydı (satır düzeyi güvenlik kişinin yalnızca kendi kaydını gösterir). */
   private loadAdmin(userId: string) {
-    return this.db.run({ userId }, (tx) => tx.platformAdmin.findUnique({ where: { userId } }));
+    return this.db.run({ userId }, (tx) => portalAdmin(tx, userId));
   }
 
   /** Platform ucunun kapısı (AuthGuard çağırır). */

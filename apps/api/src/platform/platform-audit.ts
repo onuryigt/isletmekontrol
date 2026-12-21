@@ -11,6 +11,7 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 
 export const PLATFORM_ACTIONS = {
+  'hq.activated': 'HQ sahibi doğrulandı ve ekip erişimi ayrıldı',
   'market.rollout.view': 'Ürün açıklamasının şube dağıtımı görüntülendi',
   'market.rollout.change': 'Şubedeki ürün açıklamasının sürümü değiştirildi',
   'channels.profiles': 'Gönderim profilleri görüntülendi',

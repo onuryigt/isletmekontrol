@@ -1,0 +1,75 @@
+# Import in the PUBLIC TLS edge only. Keep the current 8110 Docker listener private.
+(roof_proxy) {
+	reverse_proxy {$ROOF_UPSTREAM:127.0.0.1:8110} {
+		header_up Host {host}
+		header_up -X-Forwarded-Host
+		flush_interval -1
+	}
+}
+
+hq.roofpos.com, team.roofpos.com {
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		Cache-Control "private, no-store"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+	import roof_proxy
+}
+
+app.roofpos.com {
+	import roof_proxy
+}
+
+pos.roofpos.com {
+	redir / /satis 302
+	import roof_proxy
+}
+
+menu.roofpos.com {
+	redir / /menu 302
+	import roof_proxy
+}
+
+market.roofpos.com {
+	redir https://app.roofpos.com/panel/market 302
+}
+
+developers.roofpos.com {
+	redir https://app.roofpos.com/panel/market/api 302
+}
+
+support.roofpos.com {
+	redir https://app.roofpos.com/panel/destek 302
+}
+
+partners.roofpos.com {
+	redir https://app.roofpos.com/panel/destek?yeni=1&sayfa=partners 302
+}
+
+api.roofpos.com {
+	@data path /v1/*
+	handle @data {
+		rewrite * /api{uri}
+		import roof_proxy
+	}
+	handle {
+		respond 404
+	}
+}
+
+status.roofpos.com {
+	header Cache-Control no-store
+	handle /ready {
+		rewrite * /api/health/ready
+		import roof_proxy
+	}
+	handle / {
+		root * {$ROOF_STATUS_DIR:/srv/roofpos-status}
+		rewrite * /index.html
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}

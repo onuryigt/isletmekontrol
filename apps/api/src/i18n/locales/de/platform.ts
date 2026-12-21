@@ -1,5 +1,8 @@
 // Sunucu sözlüğü: platform (de). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Ekip hesabı için doğrulanmış bir @roofpos.com adresi gerekli.": "Für ein Teamkonto ist eine bestätigte @roofpos.com-Adresse erforderlich.",
+  "Bu hesap bu giriş adresini kullanamaz.": "Dieses Konto kann sich hier nicht anmelden.",
+  "Görüntüleme erişimi sona erdi.": "Der Lesezugriff ist abgelaufen.",
   "\"Koptu\" eşiği, \"gecikti\" eşiğinden uzun olmalı.": "Der Schwellenwert „Getrennt“ muss länger sein als der Schwellenwert „Verzögert“.",
   "\"{ad}\" iki kez yazılmış.": "„{ad}“ wurde zweimal eingegeben.",
   "\"{alan}\" sütunu seçilmeli.": "Die Spalte „{alan}“ muss ausgewählt werden.",
