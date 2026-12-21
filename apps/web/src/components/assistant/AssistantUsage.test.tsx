@@ -145,6 +145,15 @@ describe('Asistanda ödeme kaynağı', () => {
     expect(panel.getByText(/Kişisel kullanımınız 0 \/ 20 kredi/)).toBeVisible();
   });
 
+  it('kişisel sınır dolunca yalnız hazır soruların kaldığını yazar', async () => {
+    const { panel, write } = await open({ ...overview, me: { used: 20, limit: 20 } });
+    write('Ciro neden düştü?');
+    expect(panel.getByText(/Kişisel sınırınız doldu\. Hazır soruları ücretsiz kullanabilirsiniz\./)).toBeVisible();
+    expect(panel.queryByText(/ortak paketinizden/)).toBeNull();
+    write(revenue.question);
+    expect(panel.getByText(FREE)).toBeVisible();
+  });
+
   it('yeni konuşma önceki konuşmanın model ve ayrıntı seçimini taşımaz', async () => {
     const { panel, write, asked, send } = await open();
     await pickDeepModel(panel);
