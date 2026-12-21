@@ -161,7 +161,7 @@ export class StockReportsService {
     return this.db.run(access, async (tx) => {
       const s = await this.scope(tx, access, q);
       const period = q.period ?? 'day';
-      if (!s.wh) return { from: s.range.fromDay, to: s.range.toDay, period, periods: [], items: [], total: null };
+      if (!s.wh) return { from: s.range.fromDay, to: s.range.toDay, period, threshold: null, periods: [], items: [], total: null };
       const rows = await tx.$queryRaw<{ period: string; product_id: string; type: string; quantity: Prisma.Decimal; value: Prisma.Decimal }[]>(Prisma.sql`
         SELECT to_char(date_trunc(${period}, m."business_date"::timestamp), 'YYYY-MM-DD') AS period, m."product_id", m."type",
                SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
@@ -191,10 +191,13 @@ export class StockReportsService {
       const products = byProduct.size ? await tx.stockProduct.findMany({ where: { id: { in: [...byProduct.keys()] } }, select: { id: true, name: true, code: true, unitId: true } }) : [];
       const units = await unitMap(tx);
       const rate = (count: number, recipe: number) => (recipe > 0 ? Math.round((count / recipe) * 1000) / 10 : null);
+      // 49–50: sapma eşiği (işletmenin stok ayarı; kapsamda tek işletme yoksa varsayılan).
+      const threshold = await usageThreshold(tx, [...new Set(s.branches.map((b) => b.businessId))]);
       const items = products
         .map((p) => {
           const v = byProduct.get(p.id)!;
-          return { productId: p.id, productName: p.name, productCode: p.code, unit: units.get(p.unitId)?.abbreviation ?? '', ...v, actual: r4(v.recipe + v.waste + v.count), actualValue: v.recipeValue + v.wasteValue + v.countValue, deviation: rate(v.count, v.recipe) };
+          const deviation = rate(v.count, v.recipe);
+          return { productId: p.id, productName: p.name, productCode: p.code, unit: units.get(p.unitId)?.abbreviation ?? '', ...v, actual: r4(v.recipe + v.waste + v.count), actualValue: v.recipeValue + v.wasteValue + v.countValue, deviation, overThreshold: overUsageThreshold(deviation, threshold) };
         })
         .sort((a, b) => b.actualValue - a.actualValue);
       const list = [...periods.entries()].map(([p, v]) => ({ period: p, ...v, actual: r4(v.recipe + v.waste + v.count), actualValue: v.recipeValue + v.wasteValue + v.countValue, deviation: rate(v.countValue, v.recipeValue) }));
@@ -203,10 +206,25 @@ export class StockReportsService {
         from: s.range.fromDay,
         to: s.range.toDay,
         period,
+        threshold,
         periods: list,
         items,
         total: { recipeValue: sum('recipeValue'), wasteValue: sum('wasteValue'), countValue: sum('countValue'), actualValue: sum('recipeValue') + sum('wasteValue') + sum('countValue'), deviation: rate(sum('countValue'), sum('recipeValue')) },
       };
     });
   }
+}
+
+/** Tüketim raporunda ürün sapma eşiği varsayılanı (%). */
+export const USAGE_DEVIATION_DEFAULT = 10;
+
+/** Sapma (sayım farkı / reçeteden, %) eşiği aştı mı: mutlak değer eşiğe eşit ya da büyük. Eşik yoksa hiçbir satır işaretlenmez. */
+export function overUsageThreshold(deviation: number | null, threshold: number | null): boolean {
+  return threshold !== null && deviation !== null && Math.abs(deviation) >= threshold;
+}
+
+async function usageThreshold(tx: Tx, businessIds: string[]): Promise<number | null> {
+  if (businessIds.length !== 1) return USAGE_DEVIATION_DEFAULT;
+  const row = await tx.stockSettings.findUnique({ where: { businessId: businessIds[0] }, select: { usageDeviationAlert: true } });
+  return row ? row.usageDeviationAlert : USAGE_DEVIATION_DEFAULT;
 }

@@ -24,6 +24,7 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
@@ -473,8 +474,17 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
   const [day, setDay] = useState(todayKey());
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  // k4-muhasebe C6: sunucu son alış fiyatından sapan satırları 409 PRICE_DEVIATION ile döndürürse
+  // satırlar gösterilir; kullanıcı onay kutusunu işaretleyip yeniden kaydeder.
+  const [deviation, setDeviation] = useState<{ message: string; rows: ReceiveDeviation[] } | null>(null);
+  const [confirmDeviation, setConfirmDeviation] = useState(false);
   const save = usePurchaseMutation((api, body: unknown) => api.post<PurchaseOrder & { receipt: { stockSkipped: boolean } }>(`/purchasing/orders/${order.id}/receipts`, body));
-  const set = (id: string, patch: Partial<ReceiveRow>) => setRows((rs) => rs.map((r) => (r.orderLineId === id ? { ...r, ...patch } : r)));
+  const set = (id: string, patch: Partial<ReceiveRow>) => {
+    setRows((rs) => rs.map((r) => (r.orderLineId === id ? { ...r, ...patch } : r)));
+    // Miktar ya da fiyat değişince eski uyarının onayı geçmez.
+    setDeviation(null);
+    setConfirmDeviation(false);
+  };
 
   const submit = () => {
     setFormError(null);
@@ -494,7 +504,21 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
       lines.push({ orderLineId: l.id, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
     }
     if (!lines.length) return setFormError(t('Teslim alınan en az bir satır girin.'));
-    save.mutate({ receiptDate: day, note: note.trim() || null, lines }, { onSuccess: (res) => onDone(!!res.receipt?.stockSkipped) });
+    if (deviation && !confirmDeviation) return setFormError(t('Fiyat sapmasını onaylamak için kutuyu işaretleyin ya da fiyatı düzeltin.'));
+    save.mutate(
+      { receiptDate: day, note: note.trim() || null, lines, ...(deviation && confirmDeviation ? { confirmPriceDeviation: true } : {}) },
+      {
+        onSuccess: (res) => onDone(!!res.receipt?.stockSkipped),
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
+            const d = err.details as { deviations?: ReceiveDeviation[] } | undefined;
+            save.reset();
+            setConfirmDeviation(false);
+            setDeviation({ message: err.message, rows: d?.deviations ?? [] });
+          }
+        },
+      },
+    );
   };
 
   return (
@@ -538,18 +562,54 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
               </Box>
             );
           })}
+          {deviation && (
+            <Alert severity="warning" role="group" aria-label={t('Fiyat sapması')}>
+              <Typography variant="body2" sx={{ mb: 0.5 }}>
+                {deviation.message}
+              </Typography>
+              <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
+                {deviation.rows.map((r) => (
+                  <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
+                    {t('{name}: son alış {last} / {unit}, girilen {next} / {unit} ({pct})', {
+                      name: r.name,
+                      last: fmtUnitCost(r.lastCost),
+                      next: fmtUnitCost(r.newCost),
+                      unit: r.unit,
+                      pct: `${r.pct > 0 ? '+' : ''}%${fmtQty(r.pct)}`,
+                    })}
+                  </Typography>
+                ))}
+              </Stack>
+              <FormControlLabel
+                sx={{ mt: 0.5 }}
+                control={<Checkbox checked={confirmDeviation} onChange={(e) => setConfirmDeviation(e.target.checked)} />}
+                label={t('Fiyatlar doğru; sapmayı gördüm, teslimi kaydet')}
+              />
+            </Alert>
+          )}
           {formError && <Alert severity="warning">{formError}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (!!deviation && !confirmDeviation)}>
           {t('Teslimi kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
   );
+}
+
+/** Sunucunun döndürdüğü fiyat sapması satırı (stok birimi başına kuruş); stok girişiyle aynı biçim. */
+interface ReceiveDeviation {
+  line: number;
+  productId: string;
+  name: string;
+  unit: string;
+  lastCost: number;
+  newCost: number;
+  pct: number;
 }
 
 // ---------------------------------------------------------------------------

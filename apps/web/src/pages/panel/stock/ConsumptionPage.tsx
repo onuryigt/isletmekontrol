@@ -6,7 +6,12 @@
  */
 import {
   Alert,
+  Button,
   Card,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Grid,
   MenuItem,
   Stack,
@@ -21,13 +26,17 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { fmtQty, stockQs, useCategories } from '../../../lib/stock';
-import { useConsumption, type UsagePeriod, useUsage } from '../../../lib/stock2';
+import { useAccountMutation } from '../../../lib/queries';
+import { useAccess } from '../../../lib/session';
+import { can } from '../../../lib/permissions';
+import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, type UsagePeriod, useSaleSettings, useUsage } from '../../../lib/stock2';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 import { t as translate, tx } from '../../../i18n';
 
@@ -134,9 +143,13 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
   );
 }
 
-function UsageTable({ filter, period, onPeriod }: { filter: Record<string, string | undefined>; period: UsagePeriod; onPeriod(p: UsagePeriod): void }) {
+function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filter: Record<string, string | undefined>; period: UsagePeriod; onPeriod(p: UsagePeriod): void; businessId?: string; warehouses: { id: string; name: string; branchId: string }[] }) {
   const report = useUsage({ ...filter, period });
   const d = report.data;
+  const access = useAccess();
+  const canCount = can(access.data, 'STOCK_COUNT');
+  const [counting, setCounting] = useState<{ productId: string; productName: string } | null>(null);
+  const flagged = d?.items.filter((r) => r.overThreshold).length ?? 0;
   return (
     <>
       <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
@@ -147,7 +160,13 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
             </MenuItem>
           ))}
         </TextField>
+        {businessId && <UsageThresholdField businessId={businessId} />}
       </Stack>
+      {d && d.threshold != null && flagged > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {translate('{n} ürünün sapması %{pct} eşiğini aşıyor: sayım isteyin ya da reçetesini düzeltin.', { n: flagged, pct: d.threshold })}
+        </Alert>
+      )}
       {report.isPending && <Loading />}
       <ErrorAlert error={report.error} />
       {d &&
@@ -215,11 +234,13 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
                     <TableCell align="right">{translate('Sayım farkı')}</TableCell>
                     <TableCell align="right">{translate('Gerçek kullanım')}</TableCell>
                     <TableCell align="right">{translate('Tutar')}</TableCell>
+                    <TableCell align="right">{translate('Sapma')}</TableCell>
+                    <TableCell>{translate('Eylem')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {d.items.map((r) => (
-                    <TableRow key={r.productId}>
+                    <TableRow key={r.productId} selected={!!r.overThreshold}>
                       <TableCell>{r.productName}</TableCell>
                       <TableCell align="right" sx={numCell}>
                         {fmtQty(r.recipe)} {r.unit}
@@ -236,6 +257,23 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
                       <TableCell align="right" sx={numCell}>
                         <Money v={r.actualValue} />
                       </TableCell>
+                      <TableCell align="right" sx={{ ...numCell, ...(r.overThreshold ? { color: 'error.main', fontWeight: 600 } : {}) }}>
+                        {r.deviation === null ? '–' : `%${r.deviation}`}
+                      </TableCell>
+                      <TableCell>
+                        {r.overThreshold && (
+                          <Stack direction="row" spacing={1}>
+                            {canCount && (
+                              <Button size="small" onClick={() => setCounting({ productId: r.productId, productName: r.productName })} aria-label={translate('{name} için sayım iste', { name: r.productName })}>
+                                {translate('Sayım iste')}
+                              </Button>
+                            )}
+                            <Button size="small" component={RouterLink} to={`${STOCK2_PATHS.recipes}?malzeme=${r.productId}`} aria-label={translate('{name} reçetelerini düzelt', { name: r.productName })}>
+                              {translate('Reçeteyi düzelt')}
+                            </Button>
+                          </Stack>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -243,7 +281,94 @@ function UsageTable({ filter, period, onPeriod }: { filter: Record<string, strin
             </TableContainer>
           </>
         ))}
+      {counting && <RequestCountDialog product={counting} warehouses={warehouses} initialWarehouse={filter.warehouseId} onClose={() => setCounting(null)} />}
     </>
+  );
+}
+
+/** 49–50: sapma eşiği (işletmenin stok ayarı). Boş: kapalı. */
+function UsageThresholdField({ businessId }: { businessId: string }) {
+  const settings = useSaleSettings(businessId);
+  const s = settings.data;
+  const [value, setValue] = useState<string | null>(null);
+  const save = useAccountMutation((a, body: Record<string, unknown>) => a.put<SaleSettings>('/stock/sale-deduction/settings', body), STOCK2_INVALIDATE);
+  if (!s) return null;
+  const current = value ?? (s.usageDeviationAlert == null ? '' : String(s.usageDeviationAlert));
+  const pct = current.trim() ? Number(current) : null;
+  const invalid = pct !== null && (!Number.isInteger(pct) || pct < 1 || pct > 500);
+  return (
+    <Stack direction="row" spacing={1} alignItems="center">
+      <TextField
+        size="small"
+        label={translate('Sapma eşiği (%)')}
+        value={current}
+        onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ''))}
+        placeholder={translate('Kapalı')}
+        disabled={!s.canManage}
+        error={invalid}
+        sx={{ width: 150 }}
+        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+      />
+      {s.canManage && value !== null && (
+        <Button
+          size="small"
+          disabled={invalid || save.isPending}
+          onClick={() =>
+            save.mutate(
+              { businessId, saleDeduction: s.saleDeduction, allowNegative: s.allowNegative, restockReturns: s.restockReturns, ...(s.deductSince ? { deductSince: s.deductSince } : {}), usageDeviationAlert: pct },
+              { onSuccess: () => setValue(null) },
+            )
+          }
+        >
+          {translate('Kaydet')}
+        </Button>
+      )}
+      <ErrorAlert error={save.error} />
+    </Stack>
+  );
+}
+
+/** 49–50: o ürün için bugünün sayım kartını açar (yalnız o ürün satırıyla). */
+function RequestCountDialog({ product, warehouses, initialWarehouse, onClose }: { product: { productId: string; productName: string }; warehouses: { id: string; name: string }[]; initialWarehouse?: string; onClose(): void }) {
+  const navigate = useNavigate();
+  const [warehouseId, setWarehouseId] = useState(initialWarehouse && warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse : (warehouses[0]?.id ?? ''));
+  const create = useAccountMutation(
+    (api, body: Record<string, unknown>) => api.post<{ created: string[]; skipped: { warehouseName: string; countId: string }[] }>('/stock/counts', body),
+    STOCK2_INVALIDATE,
+  );
+  const submit = () =>
+    create.mutate(
+      { warehouseIds: [warehouseId], productIds: [product.productId], note: translate('Tüketim raporu: {name} sapması', { name: product.productName }) },
+      {
+        onSuccess: (res) => {
+          const id = res.created[0] ?? res.skipped[0]?.countId;
+          if (id) navigate(countPath(id));
+        },
+      },
+    );
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{translate('{name} için sayım iste', { name: product.productName })}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" sx={{ mb: 2 }}>
+          {translate('Bugün için yalnız bu ürünün sayılacağı bir sayım kartı açılır. Depoda bugünün sayım kartı zaten varsa o açılır.')}
+        </Typography>
+        <TextField select fullWidth size="small" label={translate('Depo')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+          {warehouses.map((w) => (
+            <MenuItem key={w.id} value={w.id}>
+              {w.name}
+            </MenuItem>
+          ))}
+        </TextField>
+        <ErrorAlert error={create.error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" onClick={submit} disabled={!warehouseId || create.isPending}>
+          {translate('Sayım kartı aç')}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -289,7 +414,7 @@ export function StockConsumptionPage() {
         <Tab value="kullanim" label={translate('Reçete, zayi ve sayım')} />
       </Tabs>
       {tab === 'kullanim' ? (
-        <UsageTable filter={filter} period={(Object.keys(PERIOD_LABEL).includes(period) ? period : 'day') as UsagePeriod} onPeriod={setPeriod} />
+        <UsageTable businessId={scope.businessId} warehouses={warehouses} filter={filter} period={(Object.keys(PERIOD_LABEL).includes(period) ? period : 'day') as UsagePeriod} onPeriod={setPeriod} />
       ) : (
         <ConsumptionTable filter={filter} />
       )}

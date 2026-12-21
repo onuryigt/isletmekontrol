@@ -24,3 +24,9 @@ import { MobilePickupController, MobilePosGiftController } from '../mobile-app/m
 import { MobilePosService } from '../mobile-app/mobile-pos.service';
 (LOYALTY_CONTROLLERS as unknown[]).push(MobilePickupController, MobilePosGiftController);
 (LOYALTY_PROVIDERS as unknown[]).push(MobilePosService);
+// k4-sadakat: sadakat üyesine doğum günü kutlaması (program anahtarı, üye izni, pano kartı, zamanlayıcı).
+import { LoyaltyBirthdayController } from './loyalty-birthday.controller';
+import { LoyaltyBirthdayScheduler } from './loyalty-birthday.scheduler';
+import { LoyaltyBirthdayService } from './loyalty-birthday.service';
+(LOYALTY_CONTROLLERS as unknown[]).push(LoyaltyBirthdayController);
+(LOYALTY_PROVIDERS as unknown[]).push(LoyaltyBirthdayService, LoyaltyBirthdayScheduler);

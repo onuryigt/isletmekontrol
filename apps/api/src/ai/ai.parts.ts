@@ -7,6 +7,8 @@ import { AiOAuthConsentController, OAuthController, OAuthMetadataController } fr
 import { AiOAuthService } from './oauth.service';
 import { OwnKeysController } from './own-key/own-keys.controller';
 import { OwnKeysService } from './own-key/own-keys.service';
+import { PrismaService } from '../db/prisma.service';
+import { PlatformKeyStore } from './platform-key-store';
 import { AI_PROVIDER, aiProviderFromEnv } from './provider';
 import { AiToolsService } from './tools';
 import { AiWriteActionsController } from './write-actions.controller';
@@ -17,7 +19,8 @@ import { AiInvoiceDraftService } from './invoice-draft.service';
 export const AI_CONTROLLERS = [AiController, McpController, OwnKeysController, AiWriteActionsController, OAuthMetadataController, OAuthController, AiOAuthConsentController, AiCreditPurchaseController];
 
 export const AI_PROVIDERS = [
-  { provide: AI_PROVIDER, useFactory: () => aiProviderFromEnv() },
+  // k4-sadakat (5): platform anahtarı panelde mühürlüyse sürücü onu, değilse AI_API_KEY'i kullanır.
+  { provide: AI_PROVIDER, useFactory: (db: PrismaService) => aiProviderFromEnv(process.env, new PlatformKeyStore(db).read), inject: [PrismaService] },
   AiToolsService,
   AiService,
   AiConnectionsService,

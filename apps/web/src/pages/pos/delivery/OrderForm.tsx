@@ -2,6 +2,7 @@ import { ApiError } from '../../../api/client';
 import { RegisterInput } from '../RegisterInput';
 import { noteChoice, NoteLimitHint } from '../NoteEditor';
 import { NoteKeyboard } from '../NoteKeyboard';
+import { notesForMenuItem } from '../../../lib/noteScope';
 import { lineTotal } from '../../../lib/pos';
 import { kgText } from '../../../lib/posCatalog';
 import { weighedTotal, needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
@@ -73,7 +74,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const editing = editor?.index === undefined ? undefined : cart[editor.index];
   const select = editor && pkg ? {
     item: editor.item, groups, mode: editing ? 'edit' as const : 'add' as const,
-    notePresets: pkg.notePresets, onClose: () => setEditor(undefined),
+    // k4-sadakat 4: satış ekranıyla aynı kapsam (yalnız bu ürünün ya da kategorisinin notları).
+    notePresets: notesForMenuItem(pkg.notePresets, pkg.items, pkg.categories, editor.item.id), onClose: () => setEditor(undefined),
     onSubmit: (r: OptionDialogResult | SetMenuDialogResult) => {
       const menuItemId = editor.item.id;
       const lines = 'units' in r && r.units ? r.units.map(u => ({ ...u, menuItemId, quantity: 1 })) : [{ ...r, menuItemId }];
