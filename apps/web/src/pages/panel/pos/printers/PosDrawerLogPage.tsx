@@ -100,6 +100,7 @@ function LogView({ branch, units, changeBranch }: {
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
+  const [windowRange, setWindowRange] = useState<Pick<Log, 'from' | 'to'>>();
   const [size, setSize] = useState(25);
   const [now, setNow] = useState(() => new Date().toISOString());
   const today = zonedOf(now, tz).date;
@@ -112,7 +113,10 @@ function LogView({ branch, units, changeBranch }: {
     : days > 92 ? t('{n} gün seçili · En fazla {sinir} gün', { n: days, sinir: 92 }) : '';
   const params = new URLSearchParams();
   if (!all) params.set('branchId', branchId);
-  if (!issue && period !== 'rolling') {
+  if (period === 'rolling' && windowRange) {
+    params.set('from', windowRange.from);
+    params.set('to', windowRange.to);
+  } else if (!issue && period !== 'rolling') {
     params.set('from', zonedIso(from, '00:00', tz));
     params.set('to', zonedIso(shift(to, 1), '00:00', tz));
   }
@@ -130,7 +134,7 @@ function LogView({ branch, units, changeBranch }: {
   // Yeteneği öğrenince anahtar değişirse satırlar kaybolur ve aynı istek tekrarlanır.
   const initial = !reason && !status && !staffId && !terminalId && page === 0 && size === 25;
   const q = useQuery({
-    queryKey: ['pos6', accountId, initial ? base : path], enabled: !issue && !!accountId,
+    queryKey: ['pos6', accountId, initial ? base : path, now], enabled: !issue && !!accountId,
     queryFn: async () => {
       try { return await api.get<Log>(path); }
       catch (e) {
@@ -163,6 +167,13 @@ function LogView({ branch, units, changeBranch }: {
   useEffect(() => {
     if (log && current !== page) setPage(current);
   }, [log, current, page]);
+  function changePage(next: number) {
+    // Yeni açılışlar sonraki sayfada satırları kaydırmasın. Saat sunucudan gelir.
+    if (!windowRange && period === 'rolling' && paged && log?.from && log.to) {
+      setWindowRange({ from: log.from, to: log.to });
+    }
+    setPage(next);
+  }
   function resetPage() {
     setStaff('');
     setTerminal('');
@@ -181,6 +192,7 @@ function LogView({ branch, units, changeBranch }: {
           onChange={e => {
             const id = e.target.value;
             setAll(id === '*');
+            setWindowRange(undefined);
             resetPage();
             if (id !== '*') changeBranch(id);
           }}>
@@ -195,6 +207,7 @@ function LogView({ branch, units, changeBranch }: {
           resetPage();
           setNow(new Date().toISOString());
           if (e.target.value === 'custom') setDates({ from, to });
+          setWindowRange(undefined);
           setPeriod(e.target.value as Period);
         }}>
           {Object.entries(periods).map(([k, label]) => <MenuItem key={k} value={k}>{t(label)}</MenuItem>)}
@@ -235,7 +248,8 @@ function LogView({ branch, units, changeBranch }: {
         {active && <Button onClick={() => { setReason(''); setStatus(''); setSearch(''); resetPage(); }}>{t('Süzgeçleri temizle')}</Button>}
         <Button startIcon={<RefreshIcon />} disabled={!!issue || q.isFetching} onClick={() => {
           setNow(new Date().toISOString());
-          void q.refetch();
+          setPage(0);
+          setWindowRange(undefined);
         }}>{t('Yenile')}</Button>
       </Stack>
     </Stack>
@@ -287,8 +301,8 @@ function LogView({ branch, units, changeBranch }: {
         {total > 10 && <TablePagination component="div" count={total} rowsPerPage={size} page={current}
           labelRowsPerPage={t('Sayfa başına satır')} rowsPerPageOptions={[10, 25, 50, 100]}
           labelDisplayedRows={({ from, to, count }) => from + '–' + to + ' / ' + count}
-          onPageChange={(_, next) => setPage(next)}
-          onRowsPerPageChange={e => { setSize(Number(e.target.value)); setPage(0); }}
+          onPageChange={(_, next) => changePage(next)}
+          onRowsPerPageChange={e => { setSize(Number(e.target.value)); changePage(0); }}
           sx={{ '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', justifyContent: 'center', px: 0.5 } }} />}
       </>}
     </Section>}
