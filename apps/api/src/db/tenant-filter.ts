@@ -433,6 +433,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TrainingCertificate: 'accountId',
   BonusShare: 'accountId',
   BonusShareLine: 'accountId',
+  // Kapanış turu (k-egitim): yüz yüze oturum ve eğitim ihtiyacı.
+  TrainingSession: 'accountId',
+  TrainingSessionAttendee: 'accountId',
+  TrainingNeed: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

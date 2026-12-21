@@ -775,6 +775,15 @@ export const AUDIT_ACTIONS = {
   'bonus_share.finalized': 'Prim paylaşımı personel ödemelerine aktarıldı',
   'bonus_share.reopened': 'Prim paylaşımının aktarımı geri alındı',
   'bonus_share.archived': 'Prim paylaşımı kaldırıldı',
+  // Kapanış turu (k-egitim): yüz yüze oturum ve eğitim ihtiyacı
+  'training.session_created': 'Eğitim oturumu planlandı',
+  'training.session_updated': 'Eğitim oturumu değişti',
+  'training.session_invited': 'Eğitim oturumuna davet gönderildi',
+  'training.session_checked_in': 'Eğitim oturumunda yoklama alındı',
+  'training.session_closed': 'Eğitim oturumu bitirildi',
+  'training.session_cancelled': 'Eğitim oturumu iptal edildi',
+  'training.need_created': 'Eğitim ihtiyacı açıldı',
+  'training.need_updated': 'Eğitim ihtiyacı güncellendi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
