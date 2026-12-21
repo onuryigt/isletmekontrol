@@ -22,6 +22,8 @@ import { Barcode128 } from '../../components/Barcode128';
 import { API_BASE } from '../../config';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
+import { numberFormat, t, tx } from '../../i18n';
+import { MemberLanguage } from './MemberLanguage';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
@@ -47,7 +49,7 @@ interface Me {
   orders: { id: string; soldAt: string; total: number; status: string; branchName: string | null; items: { name: string; quantity: number; total: number }[] }[];
   gifts: { id: string; direction: 'SENT' | 'RECEIVED'; other: string; points: number; note: string | null; createdAt: string }[];
   giftsLeftToday: number;
-  payments: { id: string; amount: number; note: string | null; status: string; createdAt: string }[];
+  payments: { id: string; provider?: string; amount: number; note: string | null; status: string; createdAt: string }[];
   devices: number;
 }
 
@@ -55,10 +57,10 @@ const TOKEN_KEY = 'uye-uygulama';
 const sessionKey = (token: string) => 'uye-oturum:' + token.split('.')[1];
 const read = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 const write = (k: string, v: string | null) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* gizli kip */ } };
-const TX_LABEL: Record<string, string> = { EARN: 'Kazanım', REDEEM: 'Kullanım', ADJUST: 'Düzeltme', EXPIRE: 'Süre dolumu' };
+const TX_LABEL: Record<string, string> = { EARN: tx('Kazanım'), REDEEM: tx('Kullanım'), ADJUST: tx('Düzeltme'), EXPIRE: tx('Süre dolumu') };
 
 function unitOf(type: Home['program']['type'], n: number) {
-  return type === 'STAMP' ? `${n} damga` : type === 'POINTS' ? fmtMoney(n) + ' puan' : String(n);
+  return type === 'STAMP' ? t('{n} damga', { n }) : type === 'POINTS' ? t('{tutar} puan', { tutar: fmtMoney(n) }) : String(n);
 }
 
 /** Ana ekrana kurulum ve bildirim için uygulamaya özel bildirge ve hizmet çalışanı. */
@@ -75,6 +77,10 @@ function useInstallable() {
 }
 
 export default function MemberAppPage() {
+  return <MemberLanguage>{() => <MemberContent />}</MemberLanguage>;
+}
+
+function MemberContent() {
   const { hash } = useLocation();
   useInstallable();
   const fromHash = hash.slice(1);
@@ -85,7 +91,7 @@ export default function MemberAppPage() {
       setToken(fromHash);
     }
   }, [fromHash]);
-  if (!token) return <Container maxWidth="sm" sx={{ py: 4 }}><Alert severity="info">Uygulamayı işletmenin paylaştığı bağlantıdan açın.</Alert></Container>;
+  if (!token) return <Container maxWidth="sm" sx={{ py: 4 }}><Alert severity="info">{t('Uygulamayı işletmenin paylaştığı bağlantıdan açın.')}</Alert></Container>;
   return <MemberApp key={token} token={token} />;
 }
 
@@ -121,10 +127,10 @@ function Stories({ token, items }: { token: string; items: Content[] }) {
   const cur = open ? frames(open.story)[open.frame] : null;
   return (
     <>
-      <Stack direction="row" spacing={1.5} sx={{ overflowX: 'auto', pb: 1, mb: 1 }} role="list" aria-label="Hikâyeler">
+      <Stack direction="row" spacing={1.5} sx={{ overflowX: 'auto', pb: 1, mb: 1 }} role="list" aria-label={t('Hikâyeler')}>
         {items.map((s) => (
           <Stack key={s.id} role="listitem" alignItems="center" spacing={0.5} sx={{ minWidth: 72 }}>
-            <Box component="button" type="button" onClick={() => show(s)} aria-label={`${s.title} hikâyesini aç`} sx={{ p: '3px', border: 2, borderColor: 'primary.main', borderRadius: '50%', bgcolor: 'background.paper', cursor: 'pointer' }}>
+            <Box component="button" type="button" onClick={() => show(s)} aria-label={t('{ad} hikâyesini aç', { ad: s.title })} sx={{ p: '3px', border: 2, borderColor: 'primary.main', borderRadius: '50%', bgcolor: 'background.paper', cursor: 'pointer' }}>
               <Box component="img" src={frames(s)[0]?.imageUrl} alt="" sx={{ width: 60, height: 60, borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
             </Box>
             <Typography variant="caption" noWrap sx={{ maxWidth: 72 }}>{s.title}</Typography>
@@ -135,12 +141,12 @@ function Stories({ token, items }: { token: string; items: Content[] }) {
         {open && cur && (
           <Box sx={{ position: 'relative', height: '100%', bgcolor: 'common.black', color: 'common.white' }} onClick={() => setOpen(open.frame + 1 < frames(open.story).length ? { ...open, frame: open.frame + 1 } : null)}>
             <LinearProgress variant="determinate" value={((open.frame + 1) / frames(open.story).length) * 100} sx={{ position: 'absolute', top: 0, left: 0, right: 0 }} />
-            <IconButton aria-label="Kapat" onClick={(e) => { e.stopPropagation(); setOpen(null); }} sx={{ position: 'absolute', top: 8, right: 8, color: 'common.white' }}><CloseIcon /></IconButton>
+            <IconButton aria-label={t('Kapat')} onClick={(e) => { e.stopPropagation(); setOpen(null); }} sx={{ position: 'absolute', top: 8, insetInlineEnd: 8, color: 'common.white' }}><CloseIcon /></IconButton>
             <Box component="img" src={cur.imageUrl} alt={open.story.title} sx={{ width: '100%', height: '100%', objectFit: 'contain' }} />
             <Box sx={{ position: 'absolute', bottom: 24, left: 16, right: 16 }}>
               <Typography variant="h6">{open.story.title}</Typography>
               {cur.caption && <Typography>{cur.caption}</Typography>}
-              {open.story.linkUrl && <Button variant="contained" href={open.story.linkUrl} onClick={(e) => e.stopPropagation()} sx={{ mt: 1 }}>İncele</Button>}
+              {open.story.linkUrl && <Button variant="contained" href={open.story.linkUrl} onClick={(e) => e.stopPropagation()} sx={{ mt: 1 }}>{t('İncele')}</Button>}
             </Box>
           </Box>
         )}
@@ -152,7 +158,7 @@ function Stories({ token, items }: { token: string; items: Content[] }) {
 function Slider({ items }: { items: Content[] }) {
   if (!items.length) return null;
   return (
-    <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', scrollSnapType: 'x mandatory', mb: 2 }} aria-label="Öne çıkanlar">
+    <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', scrollSnapType: 'x mandatory', mb: 2 }} aria-label={t('Öne çıkanlar')}>
       {items.map((s) => (
         <Box key={s.id} component={s.linkUrl ? 'a' : 'div'} href={s.linkUrl ?? undefined} sx={{ flex: '0 0 88%', scrollSnapAlign: 'start', borderRadius: 2, overflow: 'hidden', position: 'relative', display: 'block' }}>
           <Box component="img" src={s.imageUrl ?? ''} alt={s.title} sx={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block' }} />
@@ -177,8 +183,8 @@ function Popup({ token, item }: { token: string; item: Content | null }) {
       <DialogTitle>{item.title}</DialogTitle>
       {item.body && <DialogContent><Typography>{item.body}</Typography></DialogContent>}
       <DialogActions>
-        {item.linkUrl && <Button href={item.linkUrl} onClick={close}>İncele</Button>}
-        <Button variant="contained" onClick={close}>Tamam</Button>
+        {item.linkUrl && <Button href={item.linkUrl} onClick={close}>{t('İncele')}</Button>}
+        <Button variant="contained" onClick={close}>{t('Tamam')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -197,25 +203,25 @@ function SignIn({ token, home, onSession }: { token: string; home: Home; onSessi
   return (
     <Stack spacing={2}>
       <Campaigns home={home} />
-      <SectionCard title="Üye olun" subtitle="Kartınız hemen açılır; her alışverişte puan kazanırsınız.">
+      <SectionCard title={t('Üye olun')} subtitle={t('Kartınız hemen açılır; her alışverişte puan kazanırsınız.')}>
         <Stack spacing={2} component="form" onSubmit={(e) => { e.preventDefault(); if (consent && name.trim().length >= 2) join.mutate(); }}>
-          <TextField required label="Ad veya takma ad" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
-          <FormControlLabel control={<Checkbox checked={consent} onChange={(_, v) => setConsent(v)} />} label="Bu işletmenin üyelik ve puan takibi için adımı ve kart hareketlerimi kaydetmesine izin veriyorum." />
-          <Button type="submit" variant="contained" disabled={!consent || name.trim().length < 2 || join.isPending}>Üye ol</Button>
+          <TextField required label={t('Ad veya takma ad')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <FormControlLabel control={<Checkbox checked={consent} onChange={(_, v) => setConsent(v)} />} label={t('Bu işletmenin üyelik ve puan takibi için adımı ve kart hareketlerimi kaydetmesine izin veriyorum.')} />
+          <Button type="submit" variant="contained" disabled={!consent || name.trim().length < 2 || join.isPending}>{t('Üye ol')}</Button>
           <ErrorAlert error={join.error} />
         </Stack>
       </SectionCard>
       {home.smsLogin && (
-        <SectionCard title="Zaten üyeyim" subtitle="Kasada kayıtlı telefonunuza giriş kodu gönderilir.">
+        <SectionCard title={t('Zaten üyeyim')} subtitle={t('Kasada kayıtlı telefonunuza giriş kodu gönderilir.')}>
           <Stack spacing={2}>
-            <TextField label="Cep telefonu" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <TextField label={t('Cep telefonu')} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
             {ask.isSuccess ? (
               <>
-                <TextField label="SMS kodu" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} helperText="Numara kayıtlıysa kod birkaç saniyede gelir." />
-                <Button variant="contained" disabled={code.length < 6 || verify.isPending} onClick={() => verify.mutate()}>Giriş yap</Button>
+                <TextField label={t('SMS kodu')} inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} helperText={t('Numara kayıtlıysa kod birkaç saniyede gelir.')} />
+                <Button variant="contained" disabled={code.length < 6 || verify.isPending} onClick={() => verify.mutate()}>{t('Giriş yap')}</Button>
               </>
             ) : (
-              <Button variant="outlined" disabled={phone.replace(/\D/g, '').length < 10 || ask.isPending} onClick={() => ask.mutate()}>Kod gönder</Button>
+              <Button variant="outlined" disabled={phone.replace(/\D/g, '').length < 10 || ask.isPending} onClick={() => ask.mutate()}>{t('Kod gönder')}</Button>
             )}
             <ErrorAlert error={ask.error ?? verify.error} />
           </Stack>
@@ -228,14 +234,14 @@ function SignIn({ token, home, onSession }: { token: string; home: Home; onSessi
 function Campaigns({ home }: { home: Home }) {
   if (!home.campaigns.length) return null;
   return (
-    <SectionCard title="Kampanyalar">
+    <SectionCard title={t('Kampanyalar')}>
       <Stack spacing={1.5}>
         {home.campaigns.map((c) => (
           <Box key={c.id}>
             <Typography fontWeight={600}>{c.name}</Typography>
             {c.description && <Typography variant="body2">{c.description}</Typography>}
             <Typography variant="caption" color="text.secondary">
-              {[c.membersOnly ? 'Üyelere özel' : null, c.couponCode ? `Kupon: ${c.couponCode}` : null, c.endsAt ? `${fmtDateTime(c.endsAt)} tarihine kadar` : null].filter(Boolean).join(' · ')}
+              {[c.membersOnly ? t('Üyelere özel') : null, c.couponCode ? t('Kupon: {kod}', { kod: c.couponCode }) : null, c.endsAt ? t('{tarih} tarihine kadar', { tarih: fmtDateTime(c.endsAt) }) : null].filter(Boolean).join(' · ')}
             </Typography>
           </Box>
         ))}
@@ -255,7 +261,7 @@ function PushToggle({ session, publicKey, devices }: { session: string; publicKe
   const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const enable = useMutation({
     mutationFn: async () => {
-      if ((await Notification.requestPermission()) !== 'granted') throw new Error('Bildirim izni verilmedi. Tarayıcı ayarlarından açabilirsiniz.');
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error(t('Bildirim izni verilmedi. Tarayıcı ayarlarından açabilirsiniz.'));
       const reg = await navigator.serviceWorker.register('/uye-sw.js?api=' + encodeURIComponent(API_BASE), { scope: '/uye' });
       await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(publicKey) }));
@@ -264,10 +270,10 @@ function PushToggle({ session, publicKey, devices }: { session: string; publicKe
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['uye-me'] }),
   });
-  if (!supported) return <Typography variant="body2" color="text.secondary">Bu tarayıcı bildirim desteklemiyor. iPhone'da önce “Ana ekrana ekle” ile kurun.</Typography>;
+  if (!supported) return <Typography variant="body2" color="text.secondary">{t('Bu tarayıcı bildirim desteklemiyor. iPhone\'da önce “Ana ekrana ekle” ile kurun.')}</Typography>;
   return (
     <Stack spacing={1}>
-      {devices > 0 ? <Alert severity="success">Bildirimler açık ({devices} cihaz).</Alert> : <Button variant="outlined" onClick={() => enable.mutate()} disabled={enable.isPending}>Bildirimleri aç</Button>}
+      {devices > 0 ? <Alert severity="success">{t('Bildirimler açık ({n} cihaz).', { n: devices })}</Alert> : <Button variant="outlined" onClick={() => enable.mutate()} disabled={enable.isPending}>{t('Bildirimleri aç')}</Button>}
       <ErrorAlert error={enable.error} />
     </Stack>
   );
@@ -295,28 +301,28 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
     <>
       {tab === 0 && (
         <Stack spacing={2}>
-          <SectionCard title={`Merhaba ${d.member.name.split(' ')[0]}`} subtitle={d.member.frozen ? 'Kartınız incelemede; puan hareketleri geçici olarak durdu.' : `${d.member.visitCount} ziyaret`}>
+          <SectionCard title={t('Merhaba {ad}', { ad: d.member.name.split(' ')[0] })} subtitle={d.member.frozen ? t('Kartınız incelemede; puan hareketleri geçici olarak durdu.') : t('{n} ziyaret', { n: d.member.visitCount })}>
             <Stack spacing={1.5} alignItems="center">
-              <Typography variant="h4" sx={{ fontWeight: 700 }}>{type === 'DISCOUNT' ? `%${home.program.discountRateBp / 100} indirim` : unitOf(type, d.member.balance)}</Typography>
+              <Typography variant="h4" sx={{ fontWeight: 700 }}>{type === 'DISCOUNT' ? t('%{oran} indirim', { oran: numberFormat({ maximumFractionDigits: 2, useGrouping: false }).format(home.program.discountRateBp / 100) }) : unitOf(type, d.member.balance)}</Typography>
               {type === 'STAMP' && (
                 <Box sx={{ width: '100%' }}>
                   <LinearProgress variant="determinate" value={Math.min(100, ((d.member.balance % d.program.stampThreshold) / d.program.stampThreshold) * 100)} />
-                  <Typography variant="caption" color="text.secondary">{d.program.stampThreshold - (d.member.balance % d.program.stampThreshold)} damga sonra: {d.program.stampReward}</Typography>
+                  <Typography variant="caption" color="text.secondary">{t('{n} damga sonra: {ödül}', { n: d.program.stampThreshold - (d.member.balance % d.program.stampThreshold), ödül: d.program.stampReward })}</Typography>
                 </Box>
               )}
-              {d.program.codeFormat === 'BARCODE' ? <Barcode128 value={d.member.code} label={'Kart barkodu ' + d.member.code} /> : <Typography variant="h5" sx={{ letterSpacing: 3 }} aria-label="Kart kodu">{d.member.code}</Typography>}
-              <Typography variant="caption" color="text.secondary">Kasada bu kodu gösterin.</Typography>
+              {d.program.codeFormat === 'BARCODE' ? <Barcode128 value={d.member.code} label={t('Kart barkodu {kod}', { kod: d.member.code })} /> : <Typography variant="h5" sx={{ letterSpacing: 3 }} dir="ltr" aria-label={t('Kart kodu')}>{d.member.code}</Typography>}
+              <Typography variant="caption" color="text.secondary">{t('Kasada bu kodu gösterin.')}</Typography>
             </Stack>
           </SectionCard>
           <CardLocation token={token} nearby={nearby} onAll={() => setTab(4)} />
           {x && <BadgesCard extras={x} />}
           {x && <SuggestionsCard extras={x} />}
           <Campaigns home={home} />
-          <SectionCard title="Bildirimler"><PushToggle session={session} publicKey={home.pushPublicKey} devices={d.devices} /></SectionCard>
-          <PayCard session={session} onDone={refresh} fake={home.payments === 'FAKE'} />
+          <SectionCard title={t('Bildirimler')}><PushToggle session={session} publicKey={home.pushPublicKey} devices={d.devices} /></SectionCard>
+          {home.payments === 'FAKE' && <PayCard session={session} onDone={refresh} />}
           {x && <ProfileCard session={session} extras={x} />}
           {x && <ContactConsentCard session={session} extras={x} />}
-          <Button onClick={() => { void api.post('/mobile-app/logout', {}, init).finally(onExpired); }}>Çıkış yap</Button>
+          <Button onClick={() => { void api.post('/mobile-app/logout', {}, init).finally(onExpired); }}>{t('Çıkış yap')}</Button>
         </Stack>
       )}
       {tab === 1 && (
@@ -328,9 +334,9 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
       {tab === 2 && (x ? <OrderSection session={session} extras={x} fakePay={home.payments === 'FAKE'} appToken={token} /> : <Loading />)}
       {tab === 3 && (
         <Stack spacing={2}>
-          <SectionCard title="Siparişlerim">
-            {d.orders.length === 0 ? <Typography variant="body2" color="text.secondary">Kartla yapılmış sipariş yok.</Typography> : (
-              <Stack spacing={1.5} role="list" aria-label="Siparişlerim">
+          <SectionCard title={t('Siparişlerim')}>
+            {d.orders.length === 0 ? <Typography variant="body2" color="text.secondary">{t('Kartla yapılmış sipariş yok.')}</Typography> : (
+              <Stack spacing={1.5} role="list" aria-label={t('Siparişlerim')}>
                 {d.orders.map((o) => (
                   <Box key={o.id} role="listitem">
                     <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.soldAt)}</Typography><Typography>{fmtMoney(o.total)}</Typography></Stack>
@@ -341,30 +347,30 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
               </Stack>
             )}
           </SectionCard>
-          <SectionCard title="Puan hareketleri">
-            <Stack spacing={1} role="list" aria-label="Puan hareketleri">
-              {d.transactions.length === 0 ? <Typography variant="body2" color="text.secondary">Henüz hareket yok.</Typography> : d.transactions.map((t) => (
-                <Stack key={t.id} role="listitem" direction="row" justifyContent="space-between">
-                  <Box><Typography variant="body2">{TX_LABEL[t.kind] ?? t.kind}{t.reversed ? ' (geri alındı)' : ''}</Typography><Typography variant="caption" color="text.secondary">{fmtDateTime(t.createdAt)}{t.note ? ` · ${t.note}` : ''}</Typography></Box>
-                  <Typography variant="body2" color={t.points < 0 ? 'error' : 'success.main'}>{t.points > 0 ? '+' : ''}{unitOf(type, t.points)}</Typography>
+          <SectionCard title={t('Puan hareketleri')}>
+            <Stack spacing={1} role="list" aria-label={t('Puan hareketleri')}>
+              {d.transactions.length === 0 ? <Typography variant="body2" color="text.secondary">{t('Henüz hareket yok.')}</Typography> : d.transactions.map((row) => (
+                <Stack key={row.id} role="listitem" direction="row" justifyContent="space-between">
+                  <Box><Typography variant="body2">{t(TX_LABEL[row.kind] ?? row.kind)}{row.reversed ? t(' (geri alındı)') : ''}</Typography><Typography variant="caption" color="text.secondary">{fmtDateTime(row.createdAt)}{row.note ? ` · ${row.note}` : ''}</Typography></Box>
+                  <Typography variant="body2" color={row.points < 0 ? 'error' : 'success.main'}>{row.points > 0 ? '+' : ''}{unitOf(type, row.points)}</Typography>
                 </Stack>
               ))}
             </Stack>
           </SectionCard>
           {d.payments.length > 0 && (
-            <SectionCard title="Ödemelerim">
-              {d.payments.map((p) => <Typography key={p.id} variant="body2">{fmtDateTime(p.createdAt)} · {fmtMoney(p.amount)} · {p.status === 'PAID' ? 'Ödendi' : p.status === 'REFUNDED' ? 'İade edildi' : p.status === 'CANCELLED' ? 'İptal' : 'Reddedildi'}</Typography>)}
+            <SectionCard title={t('Ödemelerim')}>
+              {d.payments.map((p) => <Typography key={p.id} variant="body2">{fmtDateTime(p.createdAt)} · {fmtMoney(p.amount)} · {p.provider === 'FAKE' && t('Deneme') + ' · '}{p.status === 'PAID' ? t('Ödendi') : p.status === 'REFUNDED' ? t('İade edildi') : p.status === 'CANCELLED' ? t('İptal') : t('Reddedildi')}</Typography>)}
             </SectionCard>
           )}
         </Stack>
       )}
       {tab === 4 && <BranchesSection token={token} nearby={nearby} />}
-      <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider' }}>
-        <BottomNavigationAction label="Kartım" icon={<LoyaltyIcon />} />
-        <BottomNavigationAction label="Hediye" icon={<CardGiftcardIcon />} />
-        <BottomNavigationAction label="Sipariş" icon={<RestaurantMenuIcon />} />
-        <BottomNavigationAction label="Geçmiş" icon={<HistoryIcon />} />
-        <BottomNavigationAction label="Şubeler" icon={<StorefrontIcon />} />
+      <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider', height: 'auto', minHeight: 56, '& .MuiBottomNavigationAction-root': { minWidth: 0, px: 0.5, py: 1 }, '& .MuiBottomNavigationAction-label': { overflowWrap: 'anywhere' } }}>
+        <BottomNavigationAction label={t('Kartım')} icon={<LoyaltyIcon />} />
+        <BottomNavigationAction label={t('Hediye')} icon={<CardGiftcardIcon />} />
+        <BottomNavigationAction label={t('Sipariş')} icon={<RestaurantMenuIcon />} />
+        <BottomNavigationAction label={t('Geçmiş')} icon={<HistoryIcon />} />
+        <BottomNavigationAction label={t('Şubeler')} icon={<StorefrontIcon />} />
       </BottomNavigation>
     </>
   );
@@ -378,43 +384,43 @@ function GiftCard({ session, me, onDone }: { session: string; me: Me; onDone(): 
   const type = me.program.type;
   const points = type === 'STAMP' ? Number(amount) || 0 : (kurusOf(amount) ?? 0);
   const send = useMutation({ mutationFn: () => api.post('/mobile-app/gifts', { toCode: to, points, note: note || null }, { account: false, headers: { 'x-member-session': session } }), onSuccess: () => { setTo(''); setAmount(''); setNote(''); onDone(); } });
-  if (type === 'DISCOUNT') return <Alert severity="info">Bu programda hediye edilecek puan yok.</Alert>;
+  if (type === 'DISCOUNT') return <Alert severity="info">{t('Bu programda hediye edilecek puan yok.')}</Alert>;
   return (
     <Stack spacing={2}>
-      <SectionCard title="Puan hediye et" subtitle={`Bakiyeniz ${unitOf(type, me.member.balance)} · bugün ${me.giftsLeftToday} hediye hakkınız var.`}>
+      <SectionCard title={t('Puan hediye et')} subtitle={t('Bakiyeniz {tutar} · bugün {n} hediye hakkınız var.', { tutar: unitOf(type, me.member.balance), n: me.giftsLeftToday })}>
         <Stack spacing={2}>
-          <TextField label="Alıcının kart kodu" value={to} onChange={(e) => setTo(e.target.value)} inputMode="numeric" />
-          <TextField label={type === 'STAMP' ? 'Damga' : 'Puan (TL)'} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
-          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
-          {send.isSuccess && <Alert severity="success">Hediye gönderildi.</Alert>}
+          <TextField label={t('Alıcının kart kodu')} value={to} onChange={(e) => setTo(e.target.value)} inputMode="numeric" />
+          <TextField label={type === 'STAMP' ? t('Damga') : t('Puan (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+          <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
+          {send.isSuccess && <Alert severity="success">{t('Hediye gönderildi.')}</Alert>}
           <ErrorAlert error={send.error} />
-          <Button variant="contained" disabled={!to || points <= 0 || points > me.member.balance || me.giftsLeftToday === 0 || send.isPending} onClick={() => send.mutate()}>Gönder</Button>
+          <Button variant="contained" disabled={!to || points <= 0 || points > me.member.balance || me.giftsLeftToday === 0 || send.isPending} onClick={() => send.mutate()}>{t('Gönder')}</Button>
         </Stack>
       </SectionCard>
       {me.gifts.length > 0 && (
-        <SectionCard title="Hediyelerim">
-          {me.gifts.map((g) => <Typography key={g.id} variant="body2">{fmtDateTime(g.createdAt)} · {g.direction === 'SENT' ? `${g.other} kişisine gönderdiniz` : `${g.other} gönderdi`} · {unitOf(type, g.points)}</Typography>)}
+        <SectionCard title={t('Hediyelerim')}>
+          {me.gifts.map((g) => <Typography key={g.id} variant="body2">{fmtDateTime(g.createdAt)} · {g.direction === 'SENT' ? t('{ad} kişisine gönderdiniz', { ad: g.other }) : t('{ad} gönderdi', { ad: g.other })} · {unitOf(type, g.points)}</Typography>)}
         </SectionCard>
       )}
     </Stack>
   );
 }
 
-function PayCard({ session, onDone, fake }: { session: string; onDone(): void; fake: boolean }) {
+function PayCard({ session, onDone }: { session: string; onDone(): void }) {
   const { api } = useSession();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const kurus = kurusOf(amount) ?? 0;
   const pay = useMutation({ mutationFn: () => api.post('/mobile-app/payments', { amount: kurus, note: note || null }, { account: false, headers: { 'x-member-session': session } }), onSuccess: () => { setAmount(''); setNote(''); onDone(); } });
   return (
-    <SectionCard title="Uygulamadan öde" subtitle="Masa ya da sipariş notuyla ödeme.">
+    <SectionCard title={t('Uygulamadan öde')} subtitle={t('Masa ya da sipariş notuyla ödeme.')}>
       <Stack spacing={1.5}>
-        {fake && <Alert severity="warning">Deneme kipi: gerçek tahsilat yapılmaz.</Alert>}
-        <TextField label="Tutar (TL)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        <TextField label="Not (ör. Masa 4)" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
-        {pay.isSuccess && <Alert severity="success">Ödeme alındı.</Alert>}
+        <Alert severity="warning">{t('Deneme kipi: gerçek tahsilat yapılmaz.')}</Alert>
+        <TextField label={t('Tutar (TL)')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <TextField label={t('Not (ör. Masa 4)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
+        {pay.isSuccess && <Alert severity="success">{t('Ödeme alındı.')}</Alert>}
         <ErrorAlert error={pay.error} />
-        <Button variant="outlined" disabled={kurus < 100 || pay.isPending} onClick={() => pay.mutate()}>Öde</Button>
+        <Button variant="outlined" disabled={kurus < 100 || pay.isPending} onClick={() => pay.mutate()}>{t('Öde')}</Button>
       </Stack>
     </SectionCard>
   );

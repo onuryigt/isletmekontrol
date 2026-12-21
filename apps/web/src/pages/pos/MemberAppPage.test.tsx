@@ -217,3 +217,50 @@ it('panel: teslim kodu, kuyruktaki kampanya ve rapor karşılaştırması', asyn
   expect(screen.getAllByText('+50%').length).toBeGreaterThan(0);
   expect(screen.getByText('Kış menüsü · 9 görüntülenme')).toBeVisible();
 });
+
+it('üye dili panel tercihini değiştirmez, yön değişiminde formu ve işletme içeriğini korur', async () => {
+  localStorage.setItem('ik.panel.dil', 'fr');
+  const { unmount } = renderApp('/uye#' + TOKEN, { routes: { 'GET /mobile-app/home': { ...home, popup: null } } });
+  fireEvent.change(await screen.findByLabelText(/Ad veya takma ad/), { target: { value: 'Ayşe' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Dil' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'English' }));
+  expect(await screen.findByLabelText(/Name or nickname/, {}, { timeout: 6000 })).toHaveValue('Ayşe');
+  fireEvent.mouseDown(screen.getByRole('combobox'));
+  fireEvent.click(await screen.findByRole('option', { name: 'العربية' }));
+  expect(await screen.findByRole('button', { name: 'انضم' }, { timeout: 6000 })).toBeVisible();
+  expect(document.documentElement.dir).toBe('rtl');
+  expect(screen.getByLabelText(/الاسم أو اللقب/)).toHaveValue('Ayşe');
+  expect(screen.getByRole('heading', { name: 'Deneme Kahve' })).toBeVisible();
+  expect(localStorage.getItem('uye-dil')).toBe('ar');
+  expect(localStorage.getItem('ik.panel.dil')).toBe('fr');
+  unmount();
+  expect(document.documentElement.dir).not.toBe('rtl');
+});
+
+it('üyede ödeme sağlayıcısı yokken uygulama ödemesi sunulmaz, kasadan ödeme korunur', async () => {
+  signedIn();
+  renderApp('/uye', { routes: { 'GET /mobile-app/home': { ...home, payments: 'NONE' }, 'GET /mobile-app/me': me, 'GET /mobile-app/extras': extras, 'GET /mobile-app/branches': { items: [] } } });
+  await screen.findByText('Müdavim');
+  expect(screen.queryByText('Uygulamadan öde')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sipariş' }));
+  expect(await screen.findByRole('button', { name: 'Kasada öde' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Teslimde öde' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText('Uygulamadan öde')).toBeNull();
+});
+
+it('eski deneme ödeme ve siparişleri gerçek tahsilattan ayırır', async () => {
+  signedIn();
+  const createdAt = '2026-12-01T10:00:00Z';
+  const payments = [{ id: 'pay1', provider: 'FAKE', amount: 700, status: 'PAID', createdAt }];
+  const orders = [{ id: 'order1', provider: 'FAKE', payMode: 'APP', total: 700, createdAt }];
+  renderApp('/uye', { routes: {
+    'GET /mobile-app/home': { ...home, payments: 'NONE' },
+    'GET /mobile-app/me': { ...me, payments },
+    'GET /mobile-app/extras': { ...extras, orders },
+    'GET /mobile-app/branches': { items: [] },
+  } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Geçmiş' }));
+  expect(await screen.findByText(/Deneme · Ödendi/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Sipariş' }));
+  expect(await screen.findByText(/Deneme · Mobil ödeme/)).toBeVisible();
+});
