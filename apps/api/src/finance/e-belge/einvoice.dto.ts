@@ -70,6 +70,11 @@ export class IncomingQueryDto {
   @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
 
+/** Gelen kutusunu dışa aktarma: listedeki süzgeçler ve dosya biçimi. */
+export class IncomingExportQueryDto extends IncomingQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
 export class ConvertLineDto {
   /** Belgedeki sıra (0'dan). */
   @IsInt() @Min(0) @Max(199) index!: number;
