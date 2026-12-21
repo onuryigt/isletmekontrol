@@ -11555,6 +11555,9 @@ model ReportFile {
   startedAt     DateTime? @map("started_at")
   finishedAt    DateTime? @map("finished_at")
   expiresAt     DateTime  @map("expires_at")
+  /// Dosyanın kapsadığı bilgi: { branchIds: string[], permission: string | null }.
+  /// İndirirken erişim buna göre yeniden denetlenir. Boş: kapsamı bilinmeyen eski dosya.
+  accessScope   Json?     @map("access_scope")
 
   @@unique([accountId, id])
   @@index([accountId, createdById, createdAt])
