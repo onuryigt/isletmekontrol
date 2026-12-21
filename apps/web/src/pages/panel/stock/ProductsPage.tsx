@@ -41,6 +41,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { BranchLevelsEditor } from './BranchLevelsEditor';
 import {
   fmtUnitCost,
   parseQty,
@@ -301,6 +302,11 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
           <Grid size={{ xs: 12, sm: 4 }}>
             <MoneyField label="Liste fiyatı" value={d.listPrice} onChange={(listPrice) => set({ listPrice })} fullWidth helperText={unit ? `1 ${unit.abbreviation} için beklenen alış fiyatı.` : 'Beklenen alış fiyatı.'} />
           </Grid>
+          {product && (
+            <Grid size={12}>
+              <BranchLevelsEditor productId={product.id} />
+            </Grid>
+          )}
           <Grid size={12}>
             <FormControlLabel
               control={<Switch checked={d.trackLots} onChange={(e) => set({ trackLots: e.target.checked })} />}

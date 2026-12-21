@@ -30,6 +30,7 @@ import {
   ZERO,
 } from './stock';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_PERMISSIONS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
+import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 
 export interface ExportFile {
@@ -158,11 +159,12 @@ export class StockProductsService {
     const units = await unitMap(tx);
     const rows = await tx.stockProduct.findMany({ where: this.where(q), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
     const totals = await branchTotals(tx, { product: { businessId: q.businessId }, warehouse: { branchId: { in: branches.map((b) => b.id) } } });
+    const overrides = await loadBranchLevels(tx, { businessIds: [q.businessId], branchIds: branches.map((b) => b.id) });
     const items = rows.slice(0, LIST_LIMIT).map((p) => {
       const perBranch = totals.get(p.id) ?? new Map<string, Dec>();
       const total = [...perBranch.values()].reduce((a, b) => a.add(b), ZERO);
       // Şube ürünü hiç taşımadıysa (hareketi yoksa) o şubede kritik sayılmaz.
-      const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, p.criticalLevel)).map((b) => b.id);
+      const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, effectiveCritical(overrides, b.id, p.id, p))).map((b) => b.id);
       return { ...productView(p, units), quantity: Number(total), stockValue: valueOf(total, p.lastCost), criticalBranchIds: criticalBranches, critical: criticalBranches.length > 0 };
     });
     return { branches, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
@@ -252,12 +254,13 @@ export class StockProductsService {
           const q = levelOf.get(w.id)?.quantity ?? ZERO;
           return { warehouseId: w.id, warehouseName: w.name, isSales: w.isSales, branchId: w.branchId, branchName: branchOf.get(w.branchId)?.name ?? '', quantity: Number(q), stockValue: valueOf(q, p.lastCost), updatedAt: levelOf.get(w.id)?.updatedAt ?? null };
         });
+      const overrides = await loadBranchLevels(tx, { productIds: [id], branchIds: branches.map((b) => b.id) });
       const byBranch = branches
         .filter((b) => !b.archived || rows.some((r) => r.branchId === b.id && r.quantity !== 0))
         .map((b) => {
           const total = rows.filter((r) => r.branchId === b.id).reduce((s, r) => s.add(r.quantity), ZERO);
           const carried = warehouses.some((w) => w.branchId === b.id && levelOf.has(w.id));
-          return { branchId: b.id, branchName: b.name, quantity: Number(total), critical: carried && isCritical(total, p.criticalLevel), stockValue: valueOf(total, p.lastCost) };
+          return { branchId: b.id, branchName: b.name, quantity: Number(total), critical: carried && isCritical(total, effectiveCritical(overrides, b.id, p.id, p)), criticalLevel: num(effectiveCritical(overrides, b.id, p.id, p)), stockValue: valueOf(total, p.lastCost) };
         });
       const total = byBranch.reduce((s, b) => s.add(b.quantity), ZERO);
       return {
