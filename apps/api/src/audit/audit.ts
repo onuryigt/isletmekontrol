@@ -261,6 +261,8 @@ export const AUDIT_ACTIONS = {
   'stock.count_archived': 'Envanter sayımı arşivlendi ya da geri alındı',
   'stock.transfer_sent': 'Depo transferi gönderildi',
   'stock.transfer_updated': 'Depo transferi düzeltildi',
+  'stock.recall_opened': 'Parti geri çağırması başlatıldı',
+  'stock.recall_closed': 'Parti geri çağırması kapatıldı',
   'stock.transfer_received': 'Depo transferi teslim alındı',
   'stock.transfer_cancelled': 'Depo transferi iptal edildi',
   'stock.transfer_invoiced': 'Depo transferinin irsaliye ve faturaları oluşturuldu',
