@@ -51,7 +51,7 @@ export function AreaTables({ area, dirty }: { area: AreaAdmin; dirty?: boolean }
           <Typography sx={{ fontSize: 13, color: ds.ink2, mt: 0.25 }}>{translate('Aşağıdaki krokide "Masa ekle" ya da "Toplu masa ekle" ile masaları ekleyip kaydedin; burada listelenirler.')}</Typography>
         </Box>
       ) : (
-        <Box component="ol" aria-label={translate('{name} masaları', { name: area.name })} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fill, minmax(260px, 1fr))' } }}>
+        <Box component="ol" aria-label={translate('{ad} masaları', { ad: area.name })} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 0.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fill, minmax(260px, 1fr))' } }}>
           {sort.ordered.map((t, i) => {
             const st = tableStatus(t);
             return (

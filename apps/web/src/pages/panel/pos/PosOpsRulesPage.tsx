@@ -540,7 +540,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
   const dirty = key(draft) !== key(base);
   useReportDirty(dirty, onDirtyChange);
   const bad = data.rules.filter((r) => draft[r.action].own && thresholdOf(draft[r.action]?.threshold ?? '') === null);
-  const problem = bad.length ? translate('{label} eşiğini TL olarak yazın (ör. 250 ya da 99,90; boş = her zaman).', { label: bad[0].label }) : null;
+  const problem = bad.length ? translate('{etiket} eşiğini TL olarak yazın (ör. 250 ya da 99,90; boş = her zaman).', { etiket: bad[0].label }) : null;
   const set = (action: string, patch: Partial<RuleDraft>) => {
     setSaved(false);
     save.reset();
@@ -655,17 +655,17 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
                       onChange={(e) => set(r.action, { threshold: e.target.value })}
                       error={t === null}
                       placeholder="0"
-                      slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': translate('{label} eşiği', { label: r.label }) }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
+                      slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': translate('{etiket} eşiği', { etiket: r.label }) }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
                       sx={{ width: { xs: '100%', sm: 160 } }}
                     />
                   )}
                   {branchId &&
                     (d.own ? (
-                      <Button onClick={() => set(r.action, { own: false, enabled: r.enabled, threshold: r.threshold ? kurusInput(r.threshold) : '' })} disabled={save.isPending} sx={{ minHeight: 44, whiteSpace: 'nowrap' }} aria-label={translate('{label}: işletme kuralına dön', { label: r.label })}>
+                      <Button onClick={() => set(r.action, { own: false, enabled: r.enabled, threshold: r.threshold ? kurusInput(r.threshold) : '' })} disabled={save.isPending} sx={{ minHeight: 44, whiteSpace: 'nowrap' }} aria-label={translate('{etiket}: işletme kuralına dön', { etiket: r.label })}>
                         {translate('İşletme kuralına dön')}
                       </Button>
                     ) : (
-                      <Button variant="outlined" onClick={() => set(r.action, { own: true })} disabled={save.isPending} sx={{ minHeight: 44, whiteSpace: 'nowrap' }} aria-label={translate('{label}: şubeye özel kural', { label: r.label })}>
+                      <Button variant="outlined" onClick={() => set(r.action, { own: true })} disabled={save.isPending} sx={{ minHeight: 44, whiteSpace: 'nowrap' }} aria-label={translate('{etiket}: şubeye özel kural', { etiket: r.label })}>
                         {translate('Şubeye özel kural')}
                       </Button>
                     ))}

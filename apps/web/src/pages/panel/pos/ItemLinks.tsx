@@ -111,8 +111,8 @@ export function OptionGroupLinks({
         lost
           .map((id) => {
             const name = byId.get(id)?.name ?? 'Grup';
-            if (ids.indexOf(id) === 0) return t('{name} artık ilk sırada; koşulu kaldırıldı.', { name });
-            return next[id]?.length ? t('{name}: koşuldaki bazı seçenekler artık önceki gruplarda değil; çıkarıldı.', { name }) : t('{name}: koşuldaki seçenekler artık önceki gruplarda değil; koşul kaldırıldı.', { name });
+            if (ids.indexOf(id) === 0) return t('{ad} artık ilk sırada; koşulu kaldırıldı.', { ad: name });
+            return next[id]?.length ? t('{ad}: koşuldaki bazı seçenekler artık önceki gruplarda değil; çıkarıldı.', { ad: name }) : t('{ad}: koşuldaki seçenekler artık önceki gruplarda değil; koşul kaldırıldı.', { ad: name });
           })
           .join(' '),
       );
@@ -188,7 +188,7 @@ export function OptionGroupLinks({
                       {onHidden && g.options && (
                         <IconButton
                           size="small"
-                          aria-label={t('{name}: bu üründe gizlenecek seçenekler', { name: g.name })}
+                          aria-label={t('{ad}: bu üründe gizlenecek seçenekler', { ad: g.name })}
                           aria-expanded={hiding === g.id}
                           onClick={() => setHiding(hiding === g.id ? null : g.id)}
                           sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
@@ -196,7 +196,7 @@ export function OptionGroupLinks({
                           <VisibilityOffOutlinedIcon fontSize="small" />
                         </IconButton>
                       )}
-                      <IconButton size="small" aria-label={t('{name} grubunu üründen kaldır', { name: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
+                      <IconButton size="small" aria-label={t('{ad} grubunu üründen kaldır', { ad: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
                         <CloseIcon fontSize="small" />
                       </IconButton>
                     </Stack>
@@ -224,7 +224,7 @@ export function OptionGroupLinks({
                               label={t('Bu üründe gizle')}
                               placeholder={off.length ? undefined : t('Hepsi görünür')}
                               helperText={off.length ? t('Bu seçenekler bu üründe sorulmaz; grubu kullanan diğer ürünlerde görünür (ör. bu üründe yulaf sütü yok).') : t('Boş: grubun bütün seçenekleri sorulur.')}
-                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': t('{name}: bu üründe gizle', { name: g.name }) } }}
+                              slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': t('{ad}: bu üründe gizle', { ad: g.name }) } }}
                             />
                           )}
                           sx={{ maxWidth: 480 }}
@@ -417,10 +417,10 @@ export function SetSlotLinks({ businessId, value, onChange, tried }: { businessI
                           onChange={(e) => onChange(value.map((v) => (v.slotId === r.slotId ? { ...v, alternativeGroup: e.target.value || null } : v)))}
                           error={bad && tried}
                           helperText={bad ? t('En az iki bölüm aynı adı taşımalı') : t('Boş: her zaman sorulur')}
-                          slotProps={{ htmlInput: { maxLength: 40, list: 'pos-alt-groups', 'aria-label': t('{name} alternatif grubu', { name }) } }}
+                          slotProps={{ htmlInput: { maxLength: 40, list: 'pos-alt-groups', 'aria-label': t('{ad} alternatif grubu', { ad: name }) } }}
                           sx={{ width: { xs: '100%', sm: 220 } }}
                         />
-                        <IconButton size="small" aria-label={t('{name} bölümünü menüden kaldır', { name })} onClick={() => onChange(value.filter((v) => v.slotId !== r.slotId))} sx={iconSx}>
+                        <IconButton size="small" aria-label={t('{ad} bölümünü menüden kaldır', { ad: name })} onClick={() => onChange(value.filter((v) => v.slotId !== r.slotId))} sx={iconSx}>
                           <CloseIcon fontSize="small" />
                         </IconButton>
                       </Stack>

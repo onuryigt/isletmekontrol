@@ -128,7 +128,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
 
   return (
     <>
-      <BackLink to={category ? categoryPath(category.id, businessId) : `${POS_PATHS.catalog}?isletme=${businessId}&gorunum=urunler`} label={category ? t('{name} kategorisi', { name: category.name }) : t('Satış kataloğu')} />
+      <BackLink to={category ? categoryPath(category.id, businessId) : `${POS_PATHS.catalog}?isletme=${businessId}&gorunum=urunler`} label={category ? t('{ad} kategorisi', { ad: category.name }) : t('Satış kataloğu')} />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 3 }} justifyContent="space-between" alignItems={{ md: 'flex-start' }}>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -218,7 +218,7 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
               {canEdit && !item.archived ? (
                 <ItemImageField itemId={item.id} imageUrl={item.kioskImageUrl ?? null} endpoint={`/pos/menu/items/${item.id}/kiosk-image`} resultKey="kioskImageUrl" label={t('Kiosk görseli')} noun="Kiosk" />
               ) : item.kioskImageUrl ? (
-                <Box component="img" src={imageSrc(item.kioskImageUrl)} alt={t('{name} kiosk görseli', { name: item.name })} sx={{ width: 120, borderRadius: 2 }} />
+                <Box component="img" src={imageSrc(item.kioskImageUrl)} alt={t('{ad} kiosk görseli', { ad: item.name })} sx={{ width: 120, borderRadius: 2 }} />
               ) : (
                 <Typography color="text.secondary">{t('Kiosk görseli yok; ürün görseli kullanılır.')}</Typography>
               )}
@@ -655,7 +655,7 @@ export function DailyLimitCard({ item }: { item: PosMenuItem }) {
               disableGutters
               secondaryAction={
                 b.canEdit && (
-                  <Button size="small" onClick={() => setEditing(b)} aria-label={t('{branchName} şubesinin günlük sınırını düzenle', { branchName: b.branchName })} sx={{ minHeight: 40 }}>
+                  <Button size="small" onClick={() => setEditing(b)} aria-label={t('{sube} şubesinin günlük sınırını düzenle', { sube: b.branchName })} sx={{ minHeight: 40 }}>
                     {t('Düzenle')}
                   </Button>
                 )
@@ -751,7 +751,7 @@ export function ReportGroupsCard({ item }: { item: PosMenuItem }) {
           ))}
         </Typography>
       ) : canManage ? (
-        <Stack role="group" aria-label={t('{name} ürününün rapor grupları', { name: item.name })}>
+        <Stack role="group" aria-label={t('{ad} ürününün rapor grupları', { ad: item.name })}>
           {groups.map((g) => (
             <FormControlLabel
               key={g.id}

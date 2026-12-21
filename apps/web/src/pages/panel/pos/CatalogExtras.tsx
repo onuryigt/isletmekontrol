@@ -166,7 +166,7 @@ export function ItemImageField({
         type="file"
         accept={IMAGE_TYPES.join(',')}
         hidden
-        aria-label={resultKey === 'kioskImageUrl' ? translate('{label} dosyası', { label }) : translate('Görsel dosyası')}
+        aria-label={resultKey === 'kioskImageUrl' ? translate('{etiket} dosyası', { etiket: label }) : translate('Görsel dosyası')}
         onChange={(e) => {
           void pick(e.target.files?.[0]);
           e.target.value = '';

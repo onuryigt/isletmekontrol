@@ -4,7 +4,7 @@
  */
 import CheckIcon from '@mui/icons-material/Check';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Stack, TextField, Tooltip, Typography, useMediaQuery, type Theme } from '@mui/material';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { type FormEvent, Fragment, type ReactNode, useId, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
 import { useDs } from '../../../design/ds';
@@ -22,6 +22,12 @@ export const PART = '\u0000';
 export function withPart(sentence: string, part: ReactNode) {
   const [before, after = ''] = sentence.split(PART);
   return <>{before}{part}{after}</>;
+}
+
+/** Cümlede sırayla geçen birden çok PART yerine sırayla verilen parçaları koyar. */
+export function withParts(sentence: string, parts: ReactNode[]) {
+  const pieces = sentence.split(PART);
+  return <>{pieces.map((piece, i) => <Fragment key={i}>{piece}{i < parts.length ? parts[i] : null}</Fragment>)}</>;
 }
 
 export const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));

@@ -564,7 +564,7 @@ export function OptionGroupDialog({
                                 onChange={(e) => setRow(r.key, { barcode: e.target.value })}
                                 error={tried && !!r.barcode.trim() && !BARCODE_RE.test(r.barcode.trim())}
                                 helperText={translate('Okutulunca ürün bu boyla eklenir')}
-                                inputProps={{ inputMode: 'numeric', 'aria-label': translate('{label} barkodu', { label }) }}
+                                inputProps={{ inputMode: 'numeric', 'aria-label': translate('{etiket} barkodu', { etiket: label }) }}
                                 sx={{ flex: 1, minWidth: 140 }}
                               />
                             )}
@@ -572,7 +572,7 @@ export function OptionGroupDialog({
                               <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label={translate('Varsayılan')} />
                               <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık') : translate('Tükendi')} />
                               <IconButton
-                                aria-label={r.sourced ? translate('{label} kategoriden geliyor; kaldırılamaz, kapatabilirsiniz', { label }) : translate('{label} seçeneğini kaldır', { label })}
+                                aria-label={r.sourced ? translate('{etiket} kategoriden geliyor; kaldırılamaz, kapatabilirsiniz', { etiket: label }) : translate('{etiket} seçeneğini kaldır', { etiket: label })}
                                 onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
                                 disabled={rows.length === 1 || r.sourced}
                               >
@@ -788,12 +788,12 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
                                 placeholder="0"
                                 error={bad}
                                 helperText={bad ? translate('TL olarak yazın') : undefined}
-                                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14, 'aria-label': translate('{name} fiyat farkı', { name: r.name }) }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
+                                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14, 'aria-label': translate('{ad} fiyat farkı', { ad: r.name }) }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                                 sx={{ width: 140 }}
                               />
                               <FormControlLabel control={<Checkbox checked={r.isDefault} onChange={(e) => setRow(r.key, { isDefault: e.target.checked })} />} label={translate('Varsayılan')} />
                               <FormControlLabel control={<Switch checked={r.active} onChange={(e) => setRow(r.key, { active: e.target.checked })} />} label={r.active ? translate('Açık') : translate('Kapalı')} />
-                              <IconButton aria-label={translate('{name} ürününü bölümden çıkar', { name: r.name })} onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}>
+                              <IconButton aria-label={translate('{ad} ürününü bölümden çıkar', { ad: r.name })} onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}>
                                 <CloseIcon fontSize="small" />
                               </IconButton>
                             </Stack>

@@ -77,7 +77,7 @@ export function HubSelectCard({ branchId, branchName }: { branchId: string; bran
   return (
     <SectionCard
       title={t('Ana kasa')}
-      subtitle={t('{branchName} şubesinde internet kesildiğinde diğer kasaların ve tabletlerin siparişlerini toplayan kasa. Ana kasa, kasa uygulamasıyla çalışan bir terminal olmalıdır.', { branchName })}
+      subtitle={t('{sube} şubesinde internet kesildiğinde diğer kasaların ve tabletlerin siparişlerini toplayan kasa. Ana kasa, kasa uygulamasıyla çalışan bir terminal olmalıdır.', { sube: branchName })}
     >
       <ErrorAlert error={q.error} />
       {!queueBlocked && <ErrorAlert error={save.error} />}

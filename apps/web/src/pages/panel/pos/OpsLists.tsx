@@ -107,7 +107,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
   const usageText = (d: OpsDiscount) => (d.usage ? (d.usage.count ? translate('{adet} kez · {tutar}', { adet: fmtNumber(d.usage.count), tutar: fmtMoney(d.usage.amount) }) : translate('Kullanılmadı')) : '—');
   const activeSwitch = (d: OpsDiscount) => (
     <FormControlLabel
-      control={<Switch checked={d.active !== false} disabled={patch.isPending} onChange={(e) => patch.mutate({ id: d.id, body: { active: e.target.checked } })} slotProps={{ input: { 'aria-label': translate('{name}: aktif', { name: d.name }) } }} />}
+      control={<Switch checked={d.active !== false} disabled={patch.isPending} onChange={(e) => patch.mutate({ id: d.id, body: { active: e.target.checked } })} slotProps={{ input: { 'aria-label': translate('{ad}: aktif', { ad: d.name }) } }} />}
       label={d.active !== false ? translate('Aktif') : translate('Pasif')}
       sx={{ mr: 0, minHeight: 44 }}
     />
@@ -115,13 +115,13 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
   const actions = (d: OpsDiscount) => (
     <Stack direction="row" spacing={0.5} justifyContent={narrow ? 'flex-start' : 'flex-end'} alignItems="center" flexWrap="wrap" useFlexGap>
       {d.archived ? (
-        <Button disabled={patch.isPending} onClick={() => patch.mutate({ id: d.id, body: { archived: false } })} aria-label={translate('{name} indirimini arşivden çıkar', { name: d.name })} sx={{ minHeight: 44 }}>
+        <Button disabled={patch.isPending} onClick={() => patch.mutate({ id: d.id, body: { archived: false } })} aria-label={translate('{ad} indirimini arşivden çıkar', { ad: d.name })} sx={{ minHeight: 44 }}>
           {translate('Arşivden çıkar')}
         </Button>
       ) : (
         <>
           {activeSwitch(d)}
-          <Button onClick={() => setEditing(d)} aria-label={translate('{name} indirimini düzenle', { name: d.name })} sx={{ minHeight: 44 }}>
+          <Button onClick={() => setEditing(d)} aria-label={translate('{ad} indirimini düzenle', { ad: d.name })} sx={{ minHeight: 44 }}>
             {translate('Düzenle')}
           </Button>
           <Button
@@ -130,7 +130,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
               patch.reset();
               setArchiving(d);
             }}
-            aria-label={translate('{name} indirimini arşivle', { name: d.name })}
+            aria-label={translate('{ad} indirimini arşivle', { ad: d.name })}
             sx={{ minHeight: 44 }}
           >
             {translate('Arşivle')}
@@ -248,7 +248,7 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
       <ConfirmDialog
         open={!!archiving}
         title={translate('İndirim türünü arşivle')}
-        text={archiving ? translate('{name} arşivlensin mi? Satış ekranında artık seçilemez; geçmiş adisyonlardaki indirimler değişmez. "Arşivi göster" ile görüp arşivden çıkarabilirsiniz.', { name: archiving.name }) : ''}
+        text={archiving ? translate('{ad} arşivlensin mi? Satış ekranında artık seçilemez; geçmiş adisyonlardaki indirimler değişmez. "Arşivi göster" ile görüp arşivden çıkarabilirsiniz.', { ad: archiving.name }) : ''}
         confirmLabel={translate('Arşivle')}
         danger
         busy={patch.isPending}
@@ -502,14 +502,14 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
               {translate('Düzenlemek için kopyala')}
             </Button>
           </Stack>
-          <Box component="ol" aria-label={translate('{label}: hazır sebepler', { label })} sx={{ m: 0, mt: 1.5, pl: 2.5, columns: { sm: 2 }, fontSize: 14 }}>
+          <Box component="ol" aria-label={translate('{etiket}: hazır sebepler', { etiket: label })} sx={{ m: 0, mt: 1.5, pl: 2.5, columns: { sm: 2 }, fontSize: 14 }}>
             {defaults.map((n) => (
               <li key={n}>{n}</li>
             ))}
           </Box>
         </Box>
       ) : (
-        <Stack component="ul" aria-label={translate('{label} sebepleri', { label })} sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${ds.line}`, borderRadius: 3 }}>
+        <Stack component="ul" aria-label={translate('{etiket} sebepleri', { etiket: label })} sx={{ listStyle: 'none', p: 0, m: 0, border: `1px solid ${ds.line}`, borderRadius: 3 }}>
           {own.map((r, i) => (
             <Stack
               key={r.id}
@@ -524,14 +524,14 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
               <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
                 <Tooltip title={translate('Yukarı taşı')}>
                   <span>
-                    <IconButton size="small" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={translate('{name} yukarı taşı', { name: r.name })}>
+                    <IconButton size="small" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={translate('{ad} yukarı taşı', { ad: r.name })}>
                       <ArrowUpwardIcon fontSize="small" />
                     </IconButton>
                   </span>
                 </Tooltip>
                 <Tooltip title={translate('Aşağı taşı')}>
                   <span>
-                    <IconButton size="small" disabled={busy || i === own.length - 1} onClick={() => move(i, 1)} aria-label={translate('{name} aşağı taşı', { name: r.name })}>
+                    <IconButton size="small" disabled={busy || i === own.length - 1} onClick={() => move(i, 1)} aria-label={translate('{ad} aşağı taşı', { ad: r.name })}>
                       <ArrowDownwardIcon fontSize="small" />
                     </IconButton>
                   </span>
@@ -544,12 +544,12 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
                   r.needsNote && <StatusBadge status="info" label={translate('Açıklama ister')} />
                 ) : (
                   <FormControlLabel
-                    control={<Switch size="small" checked={r.needsNote} disabled={busy} onChange={(e) => patch.mutate({ id: r.id, body: { needsNote: e.target.checked } })} slotProps={{ input: { 'aria-label': translate('{name}: açıklama ister', { name: r.name }) } }} />}
+                    control={<Switch size="small" checked={r.needsNote} disabled={busy} onChange={(e) => patch.mutate({ id: r.id, body: { needsNote: e.target.checked } })} slotProps={{ input: { 'aria-label': translate('{ad}: açıklama ister', { ad: r.name }) } }} />}
                     label={translate('Açıklama ister')}
                     sx={{ mr: 1, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
                   />
                 )}
-                <Button size="small" disabled={busy || !!r.builtin} onClick={() => setEditing(r)} aria-label={translate('{name} sebebini yeniden adlandır', { name: r.name })}>
+                <Button size="small" disabled={busy || !!r.builtin} onClick={() => setEditing(r)} aria-label={translate('{ad} sebebini yeniden adlandır', { ad: r.name })}>
                   {translate('Adını değiştir')}
                 </Button>
                 <Tooltip title={r.builtin ? translate('Yerleşik neden arşivlenemez.') : stock && own.length === 1 ? translate('Son açık neden arşivlenemez.') : ''}>
@@ -559,7 +559,7 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
                       color="error"
                       disabled={busy || !!r.builtin || (stock && own.length === 1)}
                       onClick={() => patch.mutate({ id: r.id, body: { archived: true } })}
-                      aria-label={translate('{name} sebebini arşivle', { name: r.name })}
+                      aria-label={translate('{ad} sebebini arşivle', { ad: r.name })}
                     >
                       {translate('Arşivle')}
                     </Button>
@@ -576,7 +576,7 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
         </Typography>
       )}
 
-      <Box component="form" onSubmit={add} noValidate aria-label={translate('{label}: sebep ekle', { label })}>
+      <Box component="form" onSubmit={add} noValidate aria-label={translate('{etiket}: sebep ekle', { etiket: label })}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'flex-start' }}>
           <TextField
             size="small"
@@ -605,11 +605,11 @@ function ReasonKindPanel({ data, kind, label }: { data: OpsAdmin; kind: ReasonKi
             {showArchived ? translate('Arşivdekileri gizle') : translate('Arşivdekileri göster ({adet})', { adet: archived.length })}
           </Button>
           {showArchived && (
-            <Stack component="ul" aria-label={translate('{label}: arşivdeki sebepler', { label })} spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }}>
+            <Stack component="ul" aria-label={translate('{etiket}: arşivdeki sebepler', { etiket: label })} spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }}>
               {archived.map((r) => (
                 <Stack key={r.id} component="li" direction="row" spacing={1} alignItems="center" aria-label={r.name}>
                   <Typography sx={{ color: ds.ink3, textDecoration: 'line-through' }}>{r.name}</Typography>
-                  <Button size="small" disabled={busy} onClick={() => patch.mutate({ id: r.id, body: { archived: false } })} aria-label={translate('{name} sebebini arşivden geri al', { name: r.name })}>
+                  <Button size="small" disabled={busy} onClick={() => patch.mutate({ id: r.id, body: { archived: false } })} aria-label={translate('{ad} sebebini arşivden geri al', { ad: r.name })}>
                     {translate('Geri al')}
                   </Button>
                 </Stack>

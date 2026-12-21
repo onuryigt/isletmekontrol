@@ -402,7 +402,7 @@ function CategoryBlock({
                   if (instant && !saving && dirty && priceK !== null && d.name.trim() && !e.currentTarget.contains(e.relatedTarget)) onSave(i);
                 }} data-changed={dirty || undefined} sx={{ bgcolor: dirty ? ds.accentSoft : undefined, boxShadow: dirty ? `inset 3px 0 0 ${ds.accent}` : undefined }}>
                   <TableCell padding="checkbox">
-                    <Checkbox checked={picked.has(i.id)} onChange={() => onPick(i.id)} disabled={isSet} slotProps={{ input: { 'aria-label': translate('{name} seç', { name: i.name }) } }} />
+                    <Checkbox checked={picked.has(i.id)} onChange={() => onPick(i.id)} disabled={isSet} slotProps={{ input: { 'aria-label': translate('{ad} seç', { ad: i.name }) } }} />
                   </TableCell>
                   <TableCell sx={{ minWidth: 180 }}>
                     <TextField
@@ -412,7 +412,7 @@ function CategoryBlock({
                       onChange={(e) => onDraft(i, { name: e.target.value })}
                       error={!d.name.trim()}
                       fullWidth
-                      slotProps={{ htmlInput: { 'aria-label': translate('{name}: ad', { name: i.name }), maxLength: 120 } }}
+                      slotProps={{ htmlInput: { 'aria-label': translate('{ad}: ad', { ad: i.name }), maxLength: 120 } }}
                     />
                     {isSet && <StatusBadge status="info" label={translate('Menü')} />}
                     {i.saleUnit === 'KG' && (
@@ -422,7 +422,7 @@ function CategoryBlock({
                     )}
                   </TableCell>
                   <TableCell sx={{ minWidth: 150 }}>
-                    <TextField size="small" disabled={saving} value={d.barcode} onChange={(e) => onDraft(i, { barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { 'aria-label': translate('{name}: barkod', { name: i.name }), maxLength: 40 } }} />
+                    <TextField size="small" disabled={saving} value={d.barcode} onChange={(e) => onDraft(i, { barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { 'aria-label': translate('{ad}: barkod', { ad: i.name }), maxLength: 40 } }} />
                   </TableCell>
                   <TableCell sx={{ minWidth: 130 }}>
                     <TextField
@@ -432,7 +432,7 @@ function CategoryBlock({
                       onChange={(e) => onDraft(i, { price: e.target.value })}
                       error={priceK === null}
                       helperText={priceK === null ? translate('Geçersiz') : priceK !== i.price ? translate('Önce {fiyat}', { fiyat: fmtMoney(i.price) }) : undefined}
-                      slotProps={{ htmlInput: { 'aria-label': translate('{name}: fiyat', { name: i.name }), inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
+                      slotProps={{ htmlInput: { 'aria-label': translate('{ad}: fiyat', { ad: i.name }), inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                     />
                   </TableCell>
                   <TableCell sx={{ minWidth: 100 }}>
@@ -441,7 +441,7 @@ function CategoryBlock({
                         {translate('Bileşenlerden')}
                       </Typography>
                     ) : (
-                      <TextField select size="small" disabled={saving || !!i.fiscalTaxGroupId} helperText={i.fiscalTaxGroupId ? translate('KDV grubuna bağlı') : undefined} value={String(d.taxRateBp)} onChange={(e) => onDraft(i, { taxRateBp: Number(e.target.value) })} slotProps={{ htmlInput: { 'aria-label': translate('{name}: KDV', { name: i.name }) } }}>
+                      <TextField select size="small" disabled={saving || !!i.fiscalTaxGroupId} helperText={i.fiscalTaxGroupId ? translate('KDV grubuna bağlı') : undefined} value={String(d.taxRateBp)} onChange={(e) => onDraft(i, { taxRateBp: Number(e.target.value) })} slotProps={{ htmlInput: { 'aria-label': translate('{ad}: KDV', { ad: i.name }) } }}>
                         {taxChoices.map((bp) => (
                           <MenuItem key={bp} value={String(bp)}>
                             {taxLabel(bp)}
@@ -454,7 +454,7 @@ function CategoryBlock({
                     {dirty && (
                       <Stack alignItems="flex-start">
                         <StatusBadge status="info" label={translate('Değişti')} />
-                        <Button size="small" disabled={saving || priceK === null || !d.name.trim()} aria-label={translate('{name} satırını kaydet', { name: i.name })} onClick={() => onSave(i)}>
+                        <Button size="small" disabled={saving || priceK === null || !d.name.trim()} aria-label={translate('{ad} satırını kaydet', { ad: i.name })} onClick={() => onSave(i)}>
                           {translate('Şimdi kaydet')}
                         </Button>
                       </Stack>

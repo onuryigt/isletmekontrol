@@ -163,7 +163,7 @@ export function CopyCategoryDialog({ category, onClose, onCopied }: { category: 
         </DialogContentText>
         <FormControlLabel
           control={<Checkbox checked={withItems} onChange={(e) => setWithItems(e.target.checked)} disabled={category.itemCount === 0} />}
-          label={category.itemCount ? t('{itemCount} ürünü de kopyala (fiyatları ve seçenek bağlarıyla)', { itemCount: category.itemCount }) : t('Bu kategoride ürün yok')}
+          label={category.itemCount ? t('{adet} ürünü de kopyala (fiyatları ve seçenek bağlarıyla)', { adet: category.itemCount }) : t('Bu kategoride ürün yok')}
         />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {t('Kısa kod, barkod ve görsel işletmede tekil olduğu için kopyalanmaz.')}
@@ -205,7 +205,7 @@ export function CategoryHeader({
   return (
     <Box
       role="region"
-      aria-label={t('{name} kategorisi', { name: category.name })}
+      aria-label={t('{ad} kategorisi', { ad: category.name })}
       sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', p: 1.5, mb: 2, borderRadius: 2, border: `1px solid ${ds.line}`, bgcolor: ds.surface2 }}
     >
       <IconButton aria-label={t('Bütün ürünlere dön')} onClick={onClose} sx={{ width: 44, height: 44 }}>

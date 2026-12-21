@@ -69,7 +69,7 @@ export function PosLoyaltyControl({ businessId }: { businessId: string }) {
       <SectionCard title={translate('Kademe dağılımı')} subtitle={translate('{members} etkin üye · {frozen} dondurulmuş', { members: d.totals.members, frozen: d.totals.frozen })}>
         {d.totals.members ? <TierDistribution data={d} /> : <Typography>{translate('Henüz üye yok.')}</Typography>}
       </SectionCard>
-      <SectionCard title={translate('İçgörüler')} subtitle={translate('{days} günden uzun gelmeyen: {members} üye', { days: d.dormant.days, members: d.dormant.members })}>
+      <SectionCard title={translate('İçgörüler')} subtitle={translate('{gun} günden uzun gelmeyen: {members} üye', { gun: d.dormant.days, members: d.dormant.members })}>
         <Stack spacing={1}>
           {d.notes.length ? d.notes.map((n) => <Alert key={n.text} severity={n.tone}>{n.text}</Alert>) : <Typography>{translate('Şu an dikkat gerektiren bir durum yok.')}</Typography>}
         </Stack>

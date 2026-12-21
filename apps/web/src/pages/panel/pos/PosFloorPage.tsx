@@ -95,7 +95,7 @@ export function PosFloorPage() {
           ) : active.length === 0 && archived.length === 0 ? (
             <EmptyState
               title={translate('İlk bölümü ekleyin')}
-              text={translate('{name} şubesinde henüz bölüm yok. Salon, Bahçe, Teras gibi bölümler ekleyip masaları krokiye yerleştirin.', { name: branch.name })}
+              text={translate('{ad} şubesinde henüz bölüm yok. Salon, Bahçe, Teras gibi bölümler ekleyip masaları krokiye yerleştirin.', { ad: branch.name })}
               action={
                 <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
                   {translate('Bölüm ekle')}
@@ -211,7 +211,7 @@ function AreaList(props: {
               {props.archived.map((a) => (
                 <Stack key={a.id} component="li" direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1 }}>
                   <Typography sx={{ fontSize: 14, color: ds.ink2 }}>{a.name}</Typography>
-                  <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(a.id)} aria-label={translate('{name} bölümünü arşivden geri al', { name: a.name })}>
+                  <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(a.id)} aria-label={translate('{ad} bölümünü arşivden geri al', { ad: a.name })}>
                     {translate('Geri al')}
                   </Button>
                 </Stack>
@@ -240,10 +240,10 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
         action={
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent="flex-end">
             <Button size="small" startIcon={<TourIcon/>} onClick={() => startTour('salon-bolum')}>{translate('Bölüm rehberi · 3 dk')}</Button>
-            <Button size="small" onClick={() => setRenaming(true)} aria-label={translate('{name} bölümünün adını değiştir', { name: area.name })}>
+            <Button size="small" onClick={() => setRenaming(true)} aria-label={translate('{ad} bölümünün adını değiştir', { ad: area.name })}>
               {translate('Adını değiştir')}
             </Button>
-            <Button size="small" color="error" onClick={() => setArchiving(true)} aria-label={translate('{name} bölümünü arşivle', { name: area.name })}>
+            <Button size="small" color="error" onClick={() => setArchiving(true)} aria-label={translate('{ad} bölümünü arşivle', { ad: area.name })}>
               {translate('Arşivle')}
             </Button>
           </Stack>
@@ -273,7 +273,7 @@ function AreaPanel({ area, plan, onDirtyChange, dirty }: { area: AreaAdmin; plan
       <ConfirmDialog
         open={archiving}
         title={translate('Bölümü arşivle')}
-        text={translate('{name} arşivlensin mi? Satış ekranında görünmez; masaları ve krokisi silinmez, arşivden geri alınabilir. Açık adisyonu olan bölüm arşivlenemez.', { name: area.name })}
+        text={translate('{ad} arşivlensin mi? Satış ekranında görünmez; masaları ve krokisi silinmez, arşivden geri alınabilir. Açık adisyonu olan bölüm arşivlenemez.', { ad: area.name })}
         confirmLabel={translate('Arşivle')}
         danger
         busy={archive.isPending}

@@ -232,8 +232,8 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     const it = getItem(draft, s);
     if (!it) return;
     if (s.kind === 'table' && openOf(it as DraftTable)) {
-      setMsg(translate('{name} masasında açık adisyon var; silinemez.', { name: (it as DraftTable).name }));
-      setNotice(translate('"{name}" masasında açık adisyon var; adisyon kapanmadan silinemez.', { name: (it as DraftTable).name }));
+      setMsg(translate('{ad} masasında açık adisyon var; silinemez.', { ad: (it as DraftTable).name }));
+      setNotice(translate('"{ad}" masasında açık adisyon var; adisyon kapanmadan silinemez.', { ad: (it as DraftTable).name }));
       return;
     }
     set(removeItem(draft, s));
@@ -378,7 +378,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
       component="span"
       data-resize-handle={s.key}
       aria-hidden
-      title={translate('{name}: boyutlandır (klavyede Shift+ok)', { name })}
+      title={translate('{ad}: boyutlandır (klavyede Shift+ok)', { ad: name })}
       onPointerDown={onResizeDown(s)}
       onPointerMove={onResizeMove}
       onPointerUp={endResize(false)}
@@ -421,7 +421,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     set({ ...draft, tables: draft.tables.filter(t => t.key !== next.key), waiting: [...waiting, next] });
     setSel(null);
     cancelPlacement();
-    setMsg(translate('{name} yerleştirme bekliyor.', { name: next.name }));
+    setMsg(translate('{ad} yerleştirme bekliyor.', { ad: next.name }));
   };
 
   const bind = (table: DraftTable, at: Cell) => {
@@ -439,7 +439,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     cancelPlacement();
     set(next);
     select({ kind: 'table', key: table.key }, true);
-    setMsg(translate('{name} yerleştirildi, {coordinates}.', { name: table.name, coordinates: coordinates(at) }));
+    setMsg(translate('{ad} yerleştirildi, {coordinates}.', { ad: table.name, coordinates: coordinates(at) }));
   };
 
   const chooseCell = (at: Cell) => {
@@ -610,7 +610,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
               ref={gridRef}
               role="grid"
               tabIndex={-1}
-              aria-label={translate('{name} krokisi: {cols} sütun, {rows} satır', { name: area.name, cols: grid.cols, rows: grid.rows })}
+              aria-label={translate('{ad} krokisi: {cols} sütun, {rows} satır', { ad: area.name, cols: grid.cols, rows: grid.rows })}
               aria-describedby={helpId}
               aria-colcount={grid.cols}
               aria-rowcount={grid.rows}
@@ -948,7 +948,7 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
     <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
       <Typography sx={{ fontSize: 13, color: ds.ink2 }}>{label}</Typography>
       <Stack direction="row" alignItems="center" spacing={0.5}>
-        <IconButton size="small" aria-label={translate('{label}: azalt', { label })} disabled={value <= min} onClick={() => onChange(value - 1)} sx={{ minWidth: 44, minHeight: 44 }}>
+        <IconButton size="small" aria-label={translate('{etiket}: azalt', { etiket: label })} disabled={value <= min} onClick={() => onChange(value - 1)} sx={{ minWidth: 44, minHeight: 44 }}>
           <RemoveIcon fontSize="small" />
         </IconButton>
         <TextField
@@ -960,7 +960,7 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
           }}
           slotProps={{ htmlInput: { 'aria-label': label, inputMode: 'numeric', style: { textAlign: 'center', width: 36 } } }}
         />
-        <IconButton size="small" aria-label={translate('{label}: artır', { label })} disabled={value >= max} onClick={() => onChange(value + 1)} sx={{ minWidth: 44, minHeight: 44 }}>
+        <IconButton size="small" aria-label={translate('{etiket}: artır', { etiket: label })} disabled={value >= max} onClick={() => onChange(value + 1)} sx={{ minWidth: 44, minHeight: 44 }}>
           <AddIcon fontSize="small" />
         </IconButton>
       </Stack>

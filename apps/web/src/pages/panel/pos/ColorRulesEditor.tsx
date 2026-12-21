@@ -140,7 +140,7 @@ function CustomColor({ value, onChange, label }: { value: string; onChange(c: st
         type="color"
         value={(parseHex(value) ?? RULE_COLORS[0]).toLowerCase()}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value.toUpperCase())}
-        aria-label={translate('{label}: özel renk seç', { label })}
+        aria-label={translate('{etiket}: özel renk seç', { etiket: label })}
         title={translate('Özel renk')}
         sx={{ width: 44, height: 40, p: 0.25, border: `1px solid ${ds.line2}`, borderRadius: 2, bgcolor: ds.surface, cursor: 'pointer' }}
       />
@@ -160,7 +160,7 @@ function CustomColor({ value, onChange, label }: { value: string; onChange(c: st
             commit();
           }
         }}
-        slotProps={{ htmlInput: { 'aria-label': translate('{label}: renk kodu (#RRGGBB)', { label }), 'aria-invalid': bad || undefined, 'aria-describedby': bad ? errId : undefined, spellCheck: false, autoCapitalize: 'characters' }, formHelperText: { id: errId } }}
+        slotProps={{ htmlInput: { 'aria-label': translate('{etiket}: renk kodu (#RRGGBB)', { etiket: label }), 'aria-invalid': bad || undefined, 'aria-describedby': bad ? errId : undefined, spellCheck: false, autoCapitalize: 'characters' }, formHelperText: { id: errId } }}
         sx={{ width: 120, '& input': { fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase' } }}
       />
     </Stack>
