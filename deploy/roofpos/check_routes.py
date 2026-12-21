@@ -1,6 +1,10 @@
-"""Check the production routes on loopback with a disposable upstream. No DNS or certificates."""
+"""Check the production routes on loopback with a disposable upstream. No DNS or certificates.
+
+test_chain runs both proxies in a row: this directory's edge Caddyfile in front of
+deploy/Caddyfile, the way the 8110 listener is used."""
 from contextlib import closing
 import http.client
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
@@ -79,5 +83,107 @@ def test_routes():
             server.shutdown()
 
 
+class Echo(BaseHTTPRequestHandler):
+    """Stands in for the API: reports what actually reached it."""
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({'host': self.headers['Host'], 'path': self.path,
+                                     'ip': self.headers['X-Forwarded-For']}).encode())
+
+    def log_message(self, *_):
+        pass
+
+
+def free_port():
+    with closing(socket.socket()) as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+def chain(extra, trusted, probe):
+    """Edge -> deploy/Caddyfile -> API. The visitor connects from 127.0.0.9, the edge from 127.0.0.1."""
+    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Echo) as api:
+        threading.Thread(target=api.serve_forever, daemon=True).start()
+        edge, inner = free_port(), free_port()
+        web = Path(tmp) / 'srv'
+        web.mkdir()
+        (web / 'index.html').write_text('APP')
+        config = (ROOT.parent / 'Caddyfile').read_text()
+        # Only local plumbing changes: ports, upstream, files and certificates.
+        for old, new in {'api:3000': f'127.0.0.1:{api.server_port}', 'root * /srv': f'root * {web}',
+                         'health_uri /health': '', 'health_interval 15s': '',
+                         'email {$ACME_EMAIL}': 'admin off\n\tpersist_config off\n\tauto_https off'}.items():
+            assert old in config, old
+            config = config.replace(old, new)
+        front = re.sub(r'([a-z]+\.roofpos\.com)(?=,| \{)', rf'http://\1:{edge}', (ROOT / 'Caddyfile').read_text())
+        front = '{\n admin off\n persist_config off\n}\n' + front
+        env = dict(os.environ, SITE_ADDRESS=f'http://kasa.example.com:{inner}', STAFF_SITE_ADDRESS='',
+                   EXTRA_SITE_ADDRESSES=' '.join(f'http://{name}.roofpos.com:{inner}' for name in extra),
+                   TRUSTED_PROXY_ADDRESSES=trusted, ROOF_UPSTREAM=f'127.0.0.1:{inner}',
+                   ROOF_STATUS_DIR=str(ROOT / 'status'), XDG_DATA_HOME=tmp, XDG_CONFIG_HOME=tmp)
+        children = []
+
+        def get(port, host, uri):
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3, source_address=('127.0.0.9', 0))
+            try:
+                connection.request('GET', uri, headers={'Host': host, 'X-Forwarded-For': '198.51.100.66'})
+                response = connection.getresponse()
+                return response.status, response.read().decode()
+            finally:
+                connection.close()
+
+        try:
+            for name, text in (('inner', config), ('edge', front)):
+                path = Path(tmp) / name
+                path.write_text(text)
+                children.append(subprocess.Popen(
+                    [os.environ.get('CADDY', 'caddy'), 'run', '--adapter', 'caddyfile', '--config', str(path)],
+                    env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            for port in (inner, edge):
+                for _ in range(80):
+                    if any(child.poll() is not None for child in children):
+                        raise RuntimeError('Caddy exited')
+                    try:
+                        get(port, 'app.roofpos.com', '/')
+                        break
+                    except ConnectionRefusedError:
+                        time.sleep(.05)
+            probe(lambda site, uri: get(edge, site + '.roofpos.com', uri), lambda uri: get(inner, 'kasa.example.com', uri))
+        finally:
+            for child in children:
+                child.terminate()
+                child.wait(timeout=5)
+            api.shutdown()
+
+
+def test_chain():
+    names = ('hq', 'team', 'app', 'pos', 'menu', 'api', 'status')
+
+    def ready(get, direct):
+        for site in names[:5]:
+            status, body = get(site, '/api/health/ready')
+            assert status == 200, site
+            # The API sees the original host and the visitor, not the edge proxy or a forged header.
+            assert json.loads(body) == {'host': site + '.roofpos.com', 'path': '/health/ready', 'ip': '127.0.0.9'}, body
+            assert get(site, '/giris') == (200, 'APP'), site
+        assert json.loads(get('api', '/v1/me')[1])['path'] == '/v1/me'
+        assert json.loads(get('status', '/ready')[1])['path'] == '/health/ready'
+        assert json.loads(direct('/api/health')[1])['ip'] == '127.0.0.9'
+
+    def missing(get, _):
+        # Why a 200 alone proves nothing: an unlisted name gets an empty page.
+        assert get('hq', '/api/health/ready') == (200, '')
+
+    def untrusted(get, _):
+        assert json.loads(get('hq', '/api/health/ready')[1])['ip'] == '127.0.0.1'
+
+    chain(names, '127.0.0.1/32', ready)
+    chain((), '127.0.0.1/32', missing)
+    chain(names, '', untrusted)
+    print('Edge and app proxy chain OK')
+
+
 if __name__ == '__main__':
     test_routes()
+    test_chain()
