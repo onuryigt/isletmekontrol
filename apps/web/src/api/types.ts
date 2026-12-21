@@ -465,6 +465,17 @@ export interface Invitation {
   createdAt: string;
   /** D1b: davette satış ekranı PIN'i belirlendi. */
   hasPosPin?: boolean;
+  /** Kaç kez gönderildi (ilk gönderim dahil) ve son gönderim (eski sunucularda yok). */
+  sendCount?: number;
+  lastSentAt?: string;
+  /** Süresi doldu mu (yeniden gönderilebilir). */
+  expired?: boolean;
+}
+
+export interface ResentInvitation extends CreatedInvitation {
+  sendCount: number;
+  lastSentAt: string;
+  wasExpired: boolean;
 }
 
 export interface CreatedInvitation {
@@ -1326,8 +1337,10 @@ export interface BillingProfile {
 export interface Payment {
   id: string;
   /** CARD_UPDATE: kart değiştirirken çekilip hemen iade edilen doğrulama tutarı. */
-  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
+  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE' | 'AI_CREDITS';
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  /** AI_CREDITS: yüklenen kredi. */
+  aiCredits?: number | null;
   period: BillingPeriod;
   branchCount: number;
   modules?: string[];
