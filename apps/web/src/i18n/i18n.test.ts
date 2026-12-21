@@ -59,6 +59,18 @@ describe('panel dili: sözlükler', () => {
     for (const l of LANGS) expect({ l, parts: partsOf(src, l) }).toEqual({ l, parts: en });
   });
 
+  it('kurulum asistanı parçası her dilde aynı anahtarları taşır, çevirisi boş kalmaz', () => {
+    const dictOf = (l: string) => readLanguage(src, l).parts.get('assistant-setup')!;
+    const en = [...dictOf('en').keys()].sort();
+    expect(en).toContain('Hangi hizmetleri sunuyorsunuz?');
+    for (const l of LANGS) {
+      const dict = dictOf(l);
+      expect({ l, keys: [...dict.keys()].sort() }).toEqual({ l, keys: en });
+      expect({ l, empty: [...dict].filter(([, v]) => !v.trim()).map(([k]) => k) }).toEqual({ l, empty: [] });
+      expect({ l, vars: [...dict].filter(([k, v]) => placeholders(v) !== placeholders(k)).map(([k]) => k) }).toEqual({ l, vars: [] });
+    }
+  });
+
   it('birinci aşama kapsamında (kabuk, menü, ortak bileşenler, giriş/kayıt) sarılmamış metin yok', () => {
     const left = scans.filter((s) => inScope(s.file)).flatMap((s) => s.unwrapped.map((u) => `${s.file}:${u.line} ${u.text}`));
     expect(left).toEqual([]);

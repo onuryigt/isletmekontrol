@@ -46,6 +46,12 @@ const dict: Record<string, string> = {
   "Çalışan adı, iletişim bilgisi, vergi numarası veya şifre yazmayın.": "Ne saisissez ni noms du personnel, ni coordonnées, ni identifiants fiscaux, ni mots de passe.",
   "Açıklamanın {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.": "J’accepte l’envoi de la description à {recipient} et le coût en crédits affiché.",
   "Önerilen kurulum adımları": "Étapes de configuration suggérées",
+  "Hangi hizmetleri sunuyorsunuz?": "Quels services proposez-vous ?",
+  "Seçimler bu sayfa yenilenene kadar rehberi düzenler. İşletme ayarlarını değiştirmez.": "Ces choix personnalisent le guide jusqu’au rechargement de la page. Les réglages de l’établissement restent inchangés.",
+  "Kasa profilinde hızlı satışı ve personel PIN’lerini kontrol edin.": "Vérifiez la vente rapide dans le profil de caisse et les codes PIN du personnel.",
+  "Paket kanallarını ve kurye tercihlerinizi kontrol edin.": "Vérifiez vos canaux de livraison et vos préférences de coursiers.",
+  "Hizmetleri düzenle": "Modifier les services",
+  "Hizmet seçin": "Choisir les services",
   "Formu doldur ve kontrol et": "Remplir et vérifier"
 };
 export default dict;

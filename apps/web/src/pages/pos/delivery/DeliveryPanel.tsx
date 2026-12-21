@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtMoney } from '../../../lib/format';
@@ -21,19 +21,28 @@ export default function DeliveryPanel() {
   const { units, branch, setBranchId } = usePosBranch();
   const { accountId, user } = useSession();
   const { section = 'siparisler' } = useParams();
+  const [params] = useSearchParams();
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   if (!branch) return <NoUnits />;
+  // Menüden giren kişi geri döndüğünde ortak şube seçimi geçerli kalır.
+  // Yalnız açıkça şubeye bağlanmış bağlantılarda şubeyi adreste tut.
+  const scope = new URLSearchParams();
+  if (params.has('sube') || params.has('rehber')) {
+    scope.set('sube', branch.id);
+    if (params.has('isletme')) scope.set('isletme', branch.businessId);
+    if (params.has('rehber')) scope.set('rehber', '1');
+  }
   return <main className="p7 stack p7-admin">
     <header className="p7-admin__header">
       <div><p className="p7-admin__eyebrow">SATIŞ KANALLARI</p><h1>Paket ve QR</h1><p className="hint">Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.</p></div>
       <div className="p7-admin__branch" data-tour="c-paket-sube"><span>ÇALIŞILAN ŞUBE</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
     </header>
-    <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi" data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
-    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />
+    <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi" data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={{ pathname: panelPath + key, search: scope.size ? '?' + scope : '' }} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
+    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} scope={scope.toString()} />
   </main>;
 }
-function Section({ branchId, businessId, section }: { branchId: string; businessId?: string; section: string }) {
+function Section({ branchId, businessId, section, scope }: { scope: string; branchId: string; businessId?: string; section: string }) {
   const { api } = useSession();
   const base = '/pos/delivery/' + branchId;
   const client = useMemo<Client>(() => ({ get: path => api.get(base + path), post: (path, body) => api.post(base + path, body) }), [base, api]);
@@ -49,7 +58,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'gecmis') return <OrderHistory api={client} download={query => api.download(base + '/history/export?' + query, 'paket_gecmisi.xlsx')} />;
   if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
   if (section === 'formlar') return <FeedbackForms api={client} />;
-  if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
+  if (section === 'rapor') return <Reports scope={scope} api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})} />;
   return <>
     {error && <p role="alert">{error}</p>}
     {section === 'adresler' ? <PanelAddressBook api={client} download={() => download('export')} /> : <Config api={client} section={section} download={(card, format) => download('codes', card, format)} upload={async file => {
@@ -159,7 +168,7 @@ export function feedbackCsv(rows: Feedback[], timezone: string) {
     f.recommend == null ? '' : f.recommend ? 'Evet' : 'Hayır', f.comment ?? '', f.complaint?.number ?? ''].map(csvCell).join(';'));
   return '\uFEFF' + [head.join(';'), ...body].join('\n');
 }
-export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: string) => Promise<unknown> }) {
+export function Reports({ api, convert, scope }: { scope?: string; api: Client; convert?: (feedbackId: string) => Promise<unknown> }) {
   const [period, setPeriod] = useState<{ from: string; to: string }>();
   const [show, setShow] = useState<'ALL' | 'NEGATIVE' | 'COMMENT'>('ALL');
   const [busy, setBusy] = useState('');
@@ -197,7 +206,7 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
         {!!r.feedback?.length && <div className="row" role="group" aria-label="Görüş süzgeci">
           {([['ALL', 'Tümü'], ['NEGATIVE', 'Olumsuz'], ['COMMENT', 'Yorumlu']] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
-        <small>Soru bazlı sonuçlar için <a className="link" href={panelPath + 'formlar'}>Geri bildirim formları</a>.</small>
+        <small>Soru bazlı sonuçlar için <a className="link" href={panelPath + 'formlar' + (scope ? '?' + scope : '')}>Geri bildirim formları</a>.</small>
         {!r.feedback?.length && <p>Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.</p>}
         {!!r.feedback?.length && !list.length && <p>Bu süzgece uyan görüş yok.</p>}
         {list.map((entry, i) => <article key={entry.id ?? i} className="rule">

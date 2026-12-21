@@ -3,11 +3,12 @@ import { Alert, Button, Checkbox, FormControlLabel, Stack, TextField, Typography
 import { ApiError } from '../../api/client';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
+import { serviceNames, type OpeningService } from './OpeningServices';
 import { CreditHeader, ModelQuote, useQuote, useSetupWallet } from './pos/SetupWallet';
 
 type Fields = { name?: string; sector?: string };
-type Draft = Fields & { services: ('tables' | 'delivery' | 'counter' | 'qr')[] };
-type Props = { branchId: string; onApply(draft: Fields): void };
+type Draft = Fields & { services: OpeningService[] };
+type Props = { branchId: string; onApply(draft: Fields, services: OpeningService[]): void };
 
 export function BusinessIntake(props: Props) {
   const { accountId, user, view } = useSession();
@@ -27,10 +28,7 @@ function Intake({ branchId, onApply }: Props) {
   const quote = useQuote(wallet, 'guide');
   const text = description.normalize('NFKC').trim();
   const blocked = /@|:\/\/|www\.|\b[\w-]+\.[a-z]{2,}\b|(?:\d[\s().+-]*){4}|\b(?:bearer|sk-|ipc_|ikpos_)|(?:pin|şifre|parola|token|anahtar|kod)\w*\s*[:=]|[\w-]{24,}|[<>]/iu.test(text) || text.length > 400;
-  const hints = {
-    tables: t('Masalar ve salonlar'), delivery: t('Paket servis'),
-    counter: t('Hızlı satış'), qr: t('QR menü'),
-  };
+  const hints = serviceNames();
   function clear() {
     setError('');
     setResult(undefined);
@@ -84,7 +82,7 @@ function Intake({ branchId, onApply }: Props) {
       {result.sector && <Typography>{t('Sektör')} · {result.sector}</Typography>}
       {!!result.services.length && <Typography>{t('Önerilen kurulum adımları')} · {result.services.map(s => hints[s]).join(' · ')}</Typography>}
       <Button variant="contained" onClick={() => {
-        onApply({ ...(result.name ? { name: result.name } : {}), ...(result.sector ? { sector: result.sector } : {}) });
+        onApply({ ...(result.name ? { name: result.name } : {}), ...(result.sector ? { sector: result.sector } : {}) }, result.services);
         clear(); setDescription(''); setOpen(false);
       }}>{t('Formu doldur ve kontrol et')}</Button>
     </Stack>}
