@@ -74,11 +74,13 @@ export function JournalTab({ businessId }: { businessId: string }) {
   const [to, setTo] = useState(initial.to);
   const [layout, setLayout] = useState('GENEL');
   const [companyCode, setCompanyCode] = useState('1000');
+  // u-muhasebe B2: satışlar adisyon bazında (her adisyon ayrı satış fişi) aktarılabilir.
+  const [salesBasis, setSalesBasis] = useState<'INVOICE' | 'TICKET'>('INVOICE');
   const companyError = layout === 'SAP' && !/^[A-Za-z0-9]{1,4}$/.test(companyCode) ? 'Şirket kodu en çok 4 harf ya da rakam.' : null;
   const rangeError = !from || !to ? 'Tarih aralığını seçin.' : to < from ? 'Bitiş tarihi başlangıçtan önce olamaz.' : null;
-  const journal = useJournal(businessId, from, to, !rangeError);
+  const journal = useJournal(businessId, from, to, !rangeError, salesBasis);
   const j = journal.data;
-  const exportPath = (format: 'csv' | 'xlsx') => `/accounting/journal/export${qs({ businessId, from, to, layout, format, ...(layout === 'SAP' ? { companyCode } : {}) })}`;
+  const exportPath = (format: 'csv' | 'xlsx') => `/accounting/journal/export${qs({ businessId, from, to, layout, format, ...(layout === 'SAP' ? { companyCode } : {}), ...(salesBasis === 'TICKET' ? { salesBasis } : {}) })}`;
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
@@ -95,12 +97,16 @@ export function JournalTab({ businessId }: { businessId: string }) {
             </MenuItem>
           ))}
         </TextField>
+        <TextField select size="small" label="Satışlar" value={salesBasis} onChange={(e) => setSalesBasis(e.target.value as 'INVOICE' | 'TICKET')} sx={{ minWidth: 200 }}>
+          <MenuItem value="INVOICE">Gelir faturasına göre</MenuItem>
+          <MenuItem value="TICKET">Adisyon bazında</MenuItem>
+        </TextField>
         {layout === 'SAP' && (
           <TextField size="small" label="SAP şirket kodu" value={companyCode} onChange={(e) => setCompanyCode(e.target.value.trim())} error={!!companyError} helperText={companyError ?? 'BUKRS'} sx={{ width: 140 }} inputProps={{ maxLength: 4 }} />
         )}
         <Stack direction="row" gap={1}>
-          <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${from}-${to}.xlsx`} label="Excel" disabled={!!rangeError || !!companyError || !j?.entryCount} />
-          <DownloadButton path={exportPath('csv')} name={`yevmiye-${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !!companyError || !j?.entryCount} />
+          <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.xlsx`} label="Excel" disabled={!!rangeError || !!companyError || !j?.entryCount} />
+          <DownloadButton path={exportPath('csv')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !!companyError || !j?.entryCount} />
         </Stack>
       </Stack>
       <Typography variant="caption" color="text.secondary">
@@ -110,6 +116,9 @@ export function JournalTab({ businessId }: { businessId: string }) {
         <Alert severity="warning" data-testid="duzen-denenmedi">
           Denenmedi: bu düzen programın yaygın fiş aktarım şablonuna göre hazırlandı, gerçek {layout === 'LUCA' ? 'Luca' : layout === 'LOGO' ? 'Logo' : 'Mikro'} kurulumuna yüklenerek doğrulanmadı. İlk aktarımı deneme şirketinde yapın.
         </Alert>
+      )}
+      {salesBasis === 'TICKET' && (
+        <Alert severity="info">Adisyon bazında: kapanan her adisyon kendi satış fişi olur (adisyon no, KDV oranlarına göre satış ve KDV, ödeme türüne göre kasa/banka). Aynı satış için gelir faturası da kesildiyse iki kez sayılmaması için muhasebecinizle hangisinin aktarılacağını belirleyin.</Alert>
       )}
       {rangeError && <Alert severity="warning">{rangeError}</Alert>}
       {journal.isPending && !rangeError && <Loading label="Fişler hazırlanıyor" />}
