@@ -28,6 +28,7 @@ import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LAB
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
 import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
 import { completionCredits } from './credits';
+import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, ToolResult } from './tools';
 
@@ -94,6 +95,7 @@ export class AiService {
     private readonly suggest: ShiftSuggestService,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
+    private readonly ownKeys: OwnKeysService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -154,12 +156,15 @@ export class AiService {
    * için). Kredi bitmişse de kapalı sayılır; neden metni ekranda gösterilir.
    */
   async invoiceReadStatus(access: Access): Promise<{ enabled: boolean; reason: string | null }> {
-    if (!this.provider.available) return { enabled: false, reason: 'Yapay zekâ sağlayıcısı tanımlı değil.' };
     if (!access.moduleEnabled('AI')) return { enabled: false, reason: 'Belgeden okuma için Yapay zekâ asistanı modülü açık olmalı.' };
+    const own = await this.ownKeys.activeInfo(access);
+    if (!own && !this.provider.available) return { enabled: false, reason: 'Yapay zekâ sağlayıcısı tanımlı değil.' };
     const now = this.now();
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       if (!settings.invoiceReadEnabled) return { enabled: false, reason: 'Fatura okuma yapay zekâ ayarlarında kapalı.' };
+      // Kendi anahtarıyla kredi gerekmez; anahtarın durumu belirleyicidir.
+      if (own) return own.status === 'OK' || own.status === 'UNTESTED' ? { enabled: true, reason: null } : { enabled: false, reason: `Kendi anahtarınız (${own.label}): ${own.statusLabel}. Yapay zekâ ayarlarından anahtarı yenileyin.` };
       const bal = await this.credit(tx, access.accountId, settings, now);
       if (bal.balance <= 0) return { enabled: false, reason: 'Bu ayın yapay zekâ kredisi bitti; belgeden okuma ay başında açılır.' };
       return { enabled: true, reason: null };
@@ -171,16 +176,27 @@ export class AiService {
    * kredi yeter mi; tamamlanınca krediyi düşer. Asistan dışındaki işler
    * bunu kullanır.
    */
-  async spendFor<T>(access: Access, feature: AiFeatureKey, work: (model: AiModel) => Promise<{ result: T; inputUnits: number; outputUnits: number }>): Promise<{ result: T; credits: number }> {
-    if (!this.provider.available) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
+  async spendFor<T>(
+    access: Access,
+    feature: AiFeatureKey,
+    work: (model: AiModel, provider: AiProvider) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
+  ): Promise<{ result: T; credits: number }> {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
+    const own = await this.ownKeys.route(access);
+    if (!own && !this.provider.available) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
     const now = this.now();
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (feature === 'INVOICE_READ' && !settings.invoiceReadEnabled) throw featureOff('Fatura okuma yapay zekâ ayarlarında kapalı.');
     if (feature === 'SHIFT_EXPLAIN' && !settings.shiftExplainEnabled) throw featureOff('Vardiya önerisi açıklaması yapay zekâ ayarlarında kapalı.');
+    if (own) {
+      // Kendi anahtarı: ücreti sağlayıcı alır, kredi düşmez; kullanım anahtarın satırına yazılır.
+      const ownModel = own.client.models()[0]!;
+      const out = await this.ownKeys.run(access, own, () => work(ownModel, own.client));
+      return { result: out.result, credits: 0 };
+    }
     await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
     const model = this.resolveModel(undefined, settings.modelOrder);
-    const out = await work(model);
+    const out = await work(model, this.provider);
     const credits = await this.db.run(access, async (tx) => {
       await walletLock(tx, access.accountId);
       const now = this.now();
@@ -206,6 +222,7 @@ export class AiService {
 
   async overview(access: Access) {
     const now = this.now();
+    const own = await this.ownKeys.activeInfo(access);
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       const bal = await this.credit(tx, access.accountId, settings, now);
@@ -216,18 +233,22 @@ export class AiService {
       const featured = new Set(ordered.slice(0, 4).map((t) => t.key));
       const presets = ordered.map((t) => ({ key: t.key, question: t.question, category: t.category, categoryLabel: CATEGORY_LABEL[t.category], featured: featured.has(t.key) }));
       const canManage = access.has('AI_MANAGE');
-      const models = this.orderedModels(settings.modelOrder);
+      const available = !!own || this.provider.available;
+      const models = own
+        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.' }]
+        : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
         driver: this.provider.driver,
-        providerAvailable: this.provider.available,
+        providerAvailable: available,
+        ownKey: own,
         canManage,
         features: {
           assistant: settings.assistantEnabled,
-          freeText: settings.freeTextEnabled && this.provider.available,
-          document: settings.documentEnabled && this.provider.available,
-          shiftExplain: settings.shiftExplainEnabled && this.provider.available,
-          invoiceRead: settings.invoiceReadEnabled && this.provider.available,
+          freeText: settings.freeTextEnabled && available,
+          document: settings.documentEnabled && available,
+          shiftExplain: settings.shiftExplainEnabled && available,
+          invoiceRead: settings.invoiceReadEnabled && available,
           connections: settings.connectionsEnabled,
         },
         models: models.map((m) => ({ ...m })),
@@ -357,36 +378,40 @@ export class AiService {
     const toolKey = dto.tool ?? matchTool(dto.text);
 
     let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number };
+    // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
+    const own = toolKey && !attachment ? null : await this.ownKeys.route(access);
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       const r = await this.tools.run(toolKey, access, now);
       reply = { content: r.text, sources: r.sources, data: r.table ? { table: r.table } : null, intent: toolKey, model: null, credits: 0 };
-    } else if (!this.provider.available) {
+    } else if (!own && !this.provider.available) {
       reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.available(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })) }, intent: 'help', model: null, credits: 0 };
     } else {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
-      const bal = await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
-      const model = this.resolveModel(dto.model, settings.modelOrder);
+      // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
+      const bal = own ? null : await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
+      const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, settings.modelOrder);
       const context = toolKey ? await this.tools.run(toolKey, access, now) : null;
       const history = dto.conversationId
         ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY }))).reverse()
         : [];
-      const out = await this.provider.complete({
+      const input = {
         model: model.key,
         system: SYSTEM_PROMPT,
-        messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user', content: dto.text }],
+        messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
         document: attachment,
         context: context && !context.denied ? { tool: context.tool, text: context.text, table: context.table ?? null, data: context.data ?? null } : null,
-      });
-      const credits = completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier);
+      };
+      const out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
+      const credits = bal ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
       reply = {
         content: out.text,
         sources: [...(context && !context.denied ? context.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])],
         data: null,
         intent: attachment ? 'document' : 'free',
         model: model.key,
-        credits: Math.min(credits, bal.balance),
+        credits: bal ? Math.min(credits, bal.balance) : 0,
       };
     }
 
@@ -553,9 +578,10 @@ export class AiService {
   async shiftExplain(access: Access, dto: ShiftExplainDto) {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });
-    const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model) => {
-      const out = await this.provider.complete({
-        model: dto.model && dto.model !== 'auto' ? this.resolveModel(dto.model, []).key : model.key,
+    const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model, provider) => {
+      const own = provider !== this.provider;
+      const out = await provider.complete({
+        model: !own && dto.model && dto.model !== 'auto' ? this.resolveModel(dto.model, []).key : model.key,
         system: `${SYSTEM_PROMPT} Kural tabanlı bir vardiya önerisini yöneticiye 3-5 cümleyle açıkla; öneriyi değiştirme.`,
         messages: [{ role: 'user', content: 'Bu haftanın vardiya önerisini açıklar mısın?' }],
         context: {
