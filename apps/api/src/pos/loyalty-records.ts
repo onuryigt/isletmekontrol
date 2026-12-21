@@ -2,7 +2,9 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { toCsv } from '../reports/csv';
+import { type CsvColumn, toCsv } from '../reports/csv';
+import { buildXlsx, type XlsxCell } from '../timesheet/xlsx';
+import { campaignReady } from './loyalty-control';
 
 /** Kayıt listelerinde en uzun aralık: bir yıl (gün sınırı yuvarlamaları için bir gün pay). */
 export const MAX_RANGE_DAYS = 367;
@@ -95,12 +97,34 @@ export interface CardExportRow {
   lastVisitAt: Date | null;
   createdAt: Date;
   archivedAt: Date | null;
+  frozenAt?: Date | null;
   posWallet: { email: string | null; verifiedAt: Date | null; consentAt: Date | null } | null;
 }
 
-/** Kampanya izni olmayan üyenin e-postası dosyaya hiç yazılmaz (KVKK). */
-export function cardsCsv(rows: CardExportRow[]) {
-  return toCsv<CardExportRow>([
+type Format = 'csv' | 'xlsx';
+type Cell = string | number | boolean | null | undefined | Date;
+
+/** Excel hücresi: tarih işletme saatinde okunur metin, mantıksal Evet/Hayır. */
+const xlsxCell = (v: Cell): XlsxCell => {
+  if (v instanceof Date) return v.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
+  if (typeof v === 'boolean') return v ? 'Evet' : 'Hayır';
+  return v;
+};
+
+function file<T>(sheet: string, columns: CsvColumn<T>[], rows: T[], format: Format): Buffer | string {
+  if (format === 'csv') return toCsv(columns, rows);
+  const table: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => xlsxCell(c.value(r))))];
+  return buildXlsx([{ name: sheet, rows: table, widths: columns.map((c) => Math.max(12, c.header.length + 4)) }]);
+}
+
+const tl = (k: number | null | undefined) => (k === null || k === undefined ? null : k / 100);
+
+/**
+ * Kampanya izni olmayan üyenin e-postası dosyaya hiç yazılmaz (KVKK). İşletme
+ * e-posta doğrulamasını zorunlu tuttuysa doğrulanmamış adres de yazılmaz.
+ */
+export function cardsFile(rows: CardExportRow[], format: Format, verifyEmail = false) {
+  return file<CardExportRow>('Kartlar', [
     { header: 'Müşteri', value: (r) => r.name },
     { header: 'Telefon', value: (r) => r.phone },
     { header: 'Kart kodu', value: (r) => r.code },
@@ -108,11 +132,50 @@ export function cardsCsv(rows: CardExportRow[]) {
     { header: 'Ziyaret', value: (r) => r.visitCount },
     { header: 'Toplam kazanım', value: (r) => r.earnedTotal },
     { header: 'Toplam kullanım', value: (r) => r.redeemedTotal },
-    { header: 'E-posta (izinli)', value: (r) => (r.posWallet?.consentAt ? r.posWallet.email : null) },
+    { header: 'E-posta (izinli)', value: (r) => (campaignReady(r.posWallet, verifyEmail) ? r.posWallet!.email : null) },
     { header: 'E-posta doğrulandı', value: (r) => (r.posWallet?.consentAt ? !!r.posWallet.verifiedAt : null) },
     { header: 'Kampanya izni', value: (r) => !!r.posWallet?.consentAt },
     { header: 'Son ziyaret', value: (r) => r.lastVisitAt },
     { header: 'Kayıt', value: (r) => r.createdAt },
-    { header: 'Kart durumu', value: (r) => (r.archivedAt ? 'Arşivde' : 'Etkin') },
-  ], rows);
+    { header: 'Kart durumu', value: (r) => (r.archivedAt ? 'Arşivde' : r.frozenAt ? 'Dondurulmuş' : 'Etkin') },
+  ], rows, format);
+}
+
+/** Geriye dönük ad: kart CSV'si. */
+export const cardsCsv = (rows: CardExportRow[]) => cardsFile(rows, 'csv') as string;
+
+const KIND: Record<string, string> = { EARN: 'Kazanım', REDEEM: 'Harcama', ADJUST: 'Düzeltme', EXPIRE: 'Süre dolumu' };
+const STATUS: Record<string, string> = {
+  PENDING: 'Beklemede', SUCCESS: 'Tamamlandı', REJECTED: 'Reddedildi', REVERSED: 'Geri alındı (iade)',
+  OPEN: 'Açık', PAID: 'Kapandı', CANCELLED: 'İptal', MERGED: 'Birleştirildi',
+};
+const MODE: Record<string, string> = { POINTS: 'Para puan', PRODUCT: 'Ürün puanı', STAMP: 'Damga', DISCOUNT: 'Yüzde indirim' };
+
+export interface HistoryExportRow { name: string; kind: string; points: number; amount: number | null; createdAt: Date; status: string }
+
+export function historyFile(rows: HistoryExportRow[], format: Format) {
+  return file<HistoryExportRow>('Hareketler', [
+    { header: 'Tarih', value: (r) => r.createdAt },
+    { header: 'Müşteri', value: (r) => r.name },
+    { header: 'Tür', value: (r) => KIND[r.kind] ?? r.kind },
+    { header: 'Puan / damga', value: (r) => r.points },
+    { header: 'Tutar (TL)', value: (r) => tl(r.amount) },
+    { header: 'Durum', value: (r) => STATUS[r.status] ?? r.status },
+  ], rows, format);
+}
+
+export interface TicketExportRow { number: number; createdAt: Date; name: string; mode: string | null; total: number; refundedTotal: number; amount: number; points: number | null; status: string }
+
+export function ticketsFile(rows: TicketExportRow[], format: Format) {
+  return file<TicketExportRow>('Adisyonlar', [
+    { header: 'Adisyon no', value: (r) => r.number },
+    { header: 'Tarih', value: (r) => r.createdAt },
+    { header: 'Müşteri', value: (r) => r.name },
+    { header: 'Mod', value: (r) => (r.mode ? MODE[r.mode] ?? r.mode : null) },
+    { header: 'Adisyon tutarı (TL)', value: (r) => tl(r.total) },
+    { header: 'İade (TL)', value: (r) => tl(r.refundedTotal) },
+    { header: 'Sadakat indirimi (TL)', value: (r) => tl(r.amount) },
+    { header: 'Kazanılan', value: (r) => r.points },
+    { header: 'Durum', value: (r) => STATUS[r.status] ?? r.status },
+  ], rows, format);
 }
