@@ -13,6 +13,7 @@ import { useAccess } from '../../../lib/session';
 import { fmtQty, parseQty, showQty, STOCK_INVALIDATE } from '../../../lib/stock';
 import { QtyField } from './common';
 import { type BranchLevelRow, qtyText, useBranchLevels } from './levels2';
+import { t } from '../../../i18n';
 
 type Draft = Record<string, { critical: string; max: string }>;
 
@@ -52,11 +53,11 @@ function BranchLevelsForm({ productId }: { productId: string }) {
       const d = current[r.branchId];
       const critical = d.critical.trim() ? parseQty(d.critical) : null;
       const max = d.max.trim() ? parseQty(d.max) : null;
-      if (d.critical.trim() && critical === null) return setError(`${r.branchName}: kritik seviye geçerli bir sayı olmalı.`);
-      if (d.max.trim() && max === null) return setError(`${r.branchName}: azami seviye geçerli bir sayı olmalı.`);
+      if (d.critical.trim() && critical === null) return setError(t('{branchName}: kritik seviye geçerli bir sayı olmalı.', { branchName: r.branchName }));
+      if (d.max.trim() && max === null) return setError(t('{branchName}: azami seviye geçerli bir sayı olmalı.', { branchName: r.branchName }));
       const effCritical = critical ?? data.product.criticalLevel;
       const effMax = max ?? data.product.maxLevel;
-      if (effCritical && effMax && effMax < effCritical) return setError(`${r.branchName}: azami seviye kritik seviyeden küçük olamaz.`);
+      if (effCritical && effMax && effMax < effCritical) return setError(t('{branchName}: azami seviye kritik seviyeden küçük olamaz.', { branchName: r.branchName }));
       levels.push({ branchId: r.branchId, criticalLevel: critical, maxLevel: max });
     }
     setError(null);
@@ -71,19 +72,19 @@ function BranchLevelsForm({ productId }: { productId: string }) {
     );
   };
 
-  const cardText = (n: number | null) => (n === null || n === 0 ? 'kartta yok' : `kartta ${fmtQty(n)} ${unit.abbreviation}`);
+  const cardText = (n: number | null) => (n === null || n === 0 ? t('kartta yok') : t('kartta {miktar}', { miktar: `${fmtQty(n)} ${unit.abbreviation}` }));
 
   return (
     <Card variant="outlined" component="section" aria-labelledby={`sube-seviye-${productId}`} sx={{ p: 2 }}>
       <Typography id={`sube-seviye-${productId}`} variant="subtitle2" component="h3">
-        Şubeye özel seviyeler
+        {t('Şubeye özel seviyeler')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Boş bırakılan alan kart değerini kullanır ({cardText(data.product.criticalLevel)} kritik, {cardText(data.product.maxLevel)} azami). 0 yazarsanız o şubede kritik izleme kapanır.
+        {t('Boş bırakılan alan kart değerini kullanır ({kritik} kritik, {azami} azami). 0 yazarsanız o şubede kritik izleme kapanır.', { kritik: cardText(data.product.criticalLevel), azami: cardText(data.product.maxLevel) })}
       </Typography>
       {data.branches.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Görebildiğiniz şube yok.
+          {t('Görebildiğiniz şube yok.')}
         </Typography>
       ) : (
         <Stack divider={<Divider flexItem />} spacing={1.5}>
@@ -96,32 +97,32 @@ function BranchLevelsForm({ productId }: { productId: string }) {
                     {r.branchName}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" component="div">
-                    Şimdi {showQty(r.quantity, unit, data.product.displayUnit)}
-                    {r.monitoringOff ? ' · izleme kapalı' : r.effectiveCritical !== null ? ` · etkin kritik ${fmtQty(r.effectiveCritical)} ${unit.abbreviation}` : ' · kritik seviye yok'}
+                    {t('Şimdi')}{' '}{showQty(r.quantity, unit, data.product.displayUnit)}
+                    {r.monitoringOff ? t(' · izleme kapalı') : r.effectiveCritical !== null ? t(' · etkin kritik {miktar}', { miktar: `${fmtQty(r.effectiveCritical)} ${unit.abbreviation}` }) : t(' · kritik seviye yok')}
                   </Typography>
                   <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
-                    {r.status === 'CRITICAL' && <Chip size="small" color="error" label="Kritik" />}
-                    {(r.criticalSource === 'BRANCH' || r.maxSource === 'BRANCH') && <Chip size="small" variant="outlined" label="Şubeye özel" />}
+                    {r.status === 'CRITICAL' && <Chip size="small" color="error" label={t('Kritik')} />}
+                    {(r.criticalSource === 'BRANCH' || r.maxSource === 'BRANCH') && <Chip size="small" variant="outlined" label={t('Şubeye özel')} />}
                   </Stack>
                 </Box>
                 <QtyField
-                  label="Kritik seviye"
+                  label={t('Kritik seviye')}
                   value={d.critical}
                   onChange={(critical) => set(r.branchId, { critical })}
                   unit={unit.abbreviation}
                   disabled={!r.canEdit || !data.canEdit}
-                  placeholder={qtyText(data.product.criticalLevel) || 'Kart'}
-                  slotProps={{ htmlInput: { 'aria-label': `${r.branchName} kritik seviye` } }}
+                  placeholder={qtyText(data.product.criticalLevel) || t('Kart')}
+                  slotProps={{ htmlInput: { 'aria-label': t('{branchName} kritik seviye', { branchName: r.branchName }) } }}
                   fullWidth
                 />
                 <QtyField
-                  label="Azami seviye"
+                  label={t('Azami seviye')}
                   value={d.max}
                   onChange={(max) => set(r.branchId, { max })}
                   unit={unit.abbreviation}
                   disabled={!r.canEdit || !data.canEdit}
-                  placeholder={qtyText(data.product.maxLevel) || 'Kart'}
-                  slotProps={{ htmlInput: { 'aria-label': `${r.branchName} azami seviye` } }}
+                  placeholder={qtyText(data.product.maxLevel) || t('Kart')}
+                  slotProps={{ htmlInput: { 'aria-label': t('{branchName} azami seviye', { branchName: r.branchName }) } }}
                   fullWidth
                 />
               </Box>
@@ -131,7 +132,7 @@ function BranchLevelsForm({ productId }: { productId: string }) {
       )}
       {!data.canEdit && data.branches.length > 0 && (
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          {data.product.archived ? 'Arşivdeki ürünün seviyeleri değiştirilemez.' : 'Şube seviyelerini değiştirmek için o şubede stok tanımlarını yönetme yetkisi gerekir.'}
+          {data.product.archived ? t('Arşivdeki ürünün seviyeleri değiştirilemez.') : t('Şube seviyelerini değiştirmek için o şubede stok tanımlarını yönetme yetkisi gerekir.')}
         </Typography>
       )}
       {error && (
@@ -142,16 +143,16 @@ function BranchLevelsForm({ productId }: { productId: string }) {
       <ErrorAlert error={save.error} />
       {saved && !changed.length && (
         <Alert severity="success" sx={{ mt: 1.5 }}>
-          Şube seviyeleri kaydedildi.
+          {t('Şube seviyeleri kaydedildi.')}
         </Alert>
       )}
       {data.canEdit && (
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
           <Button size="small" disabled={!changed.length || save.isPending} onClick={() => setDraft(null)}>
-            Geri al
+            {t('Geri al')}
           </Button>
           <Button size="small" variant="outlined" disabled={!changed.length || save.isPending} onClick={submit}>
-            Şube seviyelerini kaydet
+            {t('Şube seviyelerini kaydet')}
           </Button>
         </Stack>
       )}

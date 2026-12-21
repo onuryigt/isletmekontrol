@@ -96,12 +96,13 @@ import {
   useUrlRange,
   WarehouseSelect,
 } from './common';
+import { t as translate } from '../../../i18n';
 
 const useNarrow = () => useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
 
 export function RequestStatusChip({ status, label }: { status: RequestStatus; label?: string }) {
   const color = REQUEST_STATUS_COLOR[status];
-  return <Chip size="small" color={color} variant={status === 'CANCELLED' ? 'outlined' : 'filled'} label={label ?? REQUEST_STATUS_LABEL[status]} />;
+  return <Chip size="small" color={color} variant={status === 'CANCELLED' ? 'outlined' : 'filled'} label={label ?? translate(REQUEST_STATUS_LABEL[status])} />;
 }
 
 const qtyInput = (n: number) => String(n).replace('.', ',');
@@ -116,9 +117,9 @@ function supplyText(r: RequestView) {
 
 function TransferLink({ transfer }: { transfer: NonNullable<RequestView['transfer']> }) {
   return (
-    <Link component={RouterLink} to={`${STOCK2_PATHS.transfers}?ara=${encodeURIComponent(transfer.documentNo)}`} aria-label={`Transfer ${transfer.documentNo} ayrıntısı`}>
+    <Link component={RouterLink} to={`${STOCK2_PATHS.transfers}?ara=${encodeURIComponent(transfer.documentNo)}`} aria-label={translate('Transfer {documentNo} ayrıntısı', { documentNo: transfer.documentNo })}>
       {transfer.documentNo}
-      {transfer.hasDifference ? ' (teslimde fark var)' : ''}
+      {transfer.hasDifference ? translate(' (teslimde fark var)') : ''}
     </Link>
   );
 }
@@ -193,18 +194,18 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
   const filled = lines.filter((l) => l.productId);
 
   const submit = () => {
-    if (!warehouseId) return setError('Talep eden depoyu seçin.');
-    if (!supplyId) return setError('Tedarik deposunu seçin.');
-    if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
+    if (!warehouseId) return setError(translate('Talep eden depoyu seçin.'));
+    if (!supplyId) return setError(translate('Tedarik deposunu seçin.'));
+    if (filled.length === 0) return setError(translate('En az bir ürün satırı ekleyin.'));
     const seen = new Set<string>();
     const out: RequestLineInput[] = [];
     for (const [i, l] of filled.entries()) {
-      const name = products.find((p) => p.id === l.productId)?.name ?? `${i + 1}. satır`;
-      if (seen.has(l.productId)) return setError(`${name} iki kez eklenmiş. Aynı ürünü tek satırda isteyin.`);
+      const name = products.find((p) => p.id === l.productId)?.name ?? translate('{sira}. satır', { sira: i + 1 });
+      if (seen.has(l.productId)) return setError(translate('{name} iki kez eklenmiş. Aynı ürünü tek satırda isteyin.', { name }));
       seen.add(l.productId);
       const quantity = parseQty(l.quantity);
-      if (!quantity || quantity <= 0) return setError(`${name}: miktarı sıfırdan büyük bir sayı olarak girin.`);
-      if (!l.unitId) return setError(`${name}: birimi seçin.`);
+      if (!quantity || quantity <= 0) return setError(translate('{name}: miktarı sıfırdan büyük bir sayı olarak girin.', { name }));
+      if (!l.unitId) return setError(translate('{name}: birimi seçin.', { name }));
       out.push({ productId: l.productId, quantity, unitId: l.unitId, ...(l.note.trim() ? { note: l.note.trim() } : {}) });
     }
     setError(null);
@@ -221,15 +222,15 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
 
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
-      <DialogTitle>{editing ? `Talebi düzelt: ${editing.documentNo}` : 'Yeni ürün talebi'}</DialogTitle>
+      <DialogTitle>{editing ? translate('Talebi düzelt: {documentNo}', { documentNo: editing.documentNo }) : translate('Yeni ürün talebi')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {editing ? (
-              <TextField size="small" label="Talep eden depo" value={sideText(editing)} disabled fullWidth />
+              <TextField size="small" label={translate('Talep eden depo')} value={sideText(editing)} disabled fullWidth />
             ) : (
               <WarehouseSelect
-                label="Talep eden depo"
+                label={translate('Talep eden depo')}
                 warehouses={warehouses}
                 value={warehouseId}
                 onChange={(id) => {
@@ -244,12 +245,12 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {editing ? (
-              <TextField size="small" label="Tedarik deposu" value={supplyText(editing)} disabled fullWidth />
+              <TextField size="small" label={translate('Tedarik deposu')} value={supplyText(editing)} disabled fullWidth />
             ) : (
               <TextField
                 select
                 size="small"
-                label="Tedarik deposu"
+                label={translate('Tedarik deposu')}
                 value={sourceList.some((s) => s.id === supplyId) ? supplyId : ''}
                 onChange={(e) => {
                   setSupplyId(e.target.value);
@@ -258,58 +259,58 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
                 required
                 fullWidth
                 disabled={!warehouseId}
-                helperText={warehouseId && sources.data && sourceList.length === 0 ? 'Bu depo için talep açılabilecek tedarik deposu yok.' : undefined}
+                helperText={warehouseId && sources.data && sourceList.length === 0 ? translate('Bu depo için talep açılabilecek tedarik deposu yok.') : undefined}
               >
                 {sourceList.map((s) => (
                   <MenuItem key={s.id} value={s.id}>
-                    {s.sameBranch ? s.name : `${s.crossBusiness ? `${s.businessName} · ` : ''}${s.branchName} · ${s.name}`} ({s.requestableCount} ürün)
+                    {s.sameBranch ? s.name : `${s.crossBusiness ? `${s.businessName} · ` : ''}${s.branchName} · ${s.name}`} {translate('({n} ürün)', { n: s.requestableCount })}
                   </MenuItem>
                 ))}
               </TextField>
             )}
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-            <DayField label="İstenen tarih" value={neededDate} onChange={setNeededDate} min={todayKey()} fullWidth />
+            <DayField label={translate('İstenen tarih')} value={neededDate} onChange={setNeededDate} min={todayKey()} fullWidth />
           </Grid>
         </Grid>
         {source?.crossBusiness && (
           <Alert severity="info" sx={{ mt: 2 }}>
-            Tedarik deposu başka işletmede. Sevkte ürünler sizin işletmenizde stok koduyla, bulunamazsa adıyla eşleştirilir.
+            {translate('Tedarik deposu başka işletmede. Sevkte ürünler sizin işletmenizde stok koduyla, bulunamazsa adıyla eşleştirilir.')}
           </Alert>
         )}
         <Typography variant="subtitle2" sx={{ mt: 2.5, mb: 1 }}>
-          Ürünler
+          {translate('Ürünler')}
         </Typography>
         {!supplyId ? (
-          <Alert severity="info">Ürün eklemek için önce tedarik deposunu seçin.</Alert>
+          <Alert severity="info">{translate('Ürün eklemek için önce tedarik deposunu seçin.')}</Alert>
         ) : catalog.isPending ? (
-          <Loading rows={2} label="Ürünler yükleniyor" />
+          <Loading rows={2} label={translate('Ürünler yükleniyor')} />
         ) : products.length === 0 && !catalog.error ? (
-          <Alert severity="warning">Bu depoda talep edilebilir olarak işaretlenmiş ürün yok.</Alert>
+          <Alert severity="warning">{translate('Bu depoda talep edilebilir olarak işaretlenmiş ürün yok.')}</Alert>
         ) : (
-          <Stack spacing={1.5} role="group" aria-label="Talep satırları">
+          <Stack spacing={1.5} role="group" aria-label={translate('Talep satırları')}>
             {lines.map((l, i) => {
               const p = products.find((x) => x.id === l.productId);
               const options = familyUnits(units, p);
               return (
                 <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr', md: 'minmax(220px, 3fr) 110px 100px minmax(140px, 2fr) 40px' } }}>
                   <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-                    <ProductPicker products={lookups} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={`${i + 1}. ürün`} fullWidth />
+                    <ProductPicker products={lookups} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={translate('{sira}. ürün', { sira: i + 1 })} fullWidth />
                     {p && (
                       <Typography variant="caption" color={p.available > 0 ? 'text.secondary' : 'warning.main'} sx={{ display: 'block', mt: 0.25 }}>
-                        Tedarik deposunda mevcut: {fmtQty(p.available)} {p.stockUnit}
+                        {translate('Tedarik deposunda mevcut:')}{' '}{fmtQty(p.available)} {p.stockUnit}
                       </Typography>
                     )}
                   </Box>
-                  <QtyField label="Miktar" value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır miktar` } }} />
+                  <QtyField label={translate('Miktar')} value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': translate('{sira}. satır miktar', { sira: i + 1 }) } }} />
                   <TextField
                     select
                     size="small"
-                    label="Birim"
+                    label={translate('Birim')}
                     value={options.some((u) => u.id === l.unitId) ? l.unitId : ''}
                     onChange={(e) => setLine(l.key, { unitId: e.target.value })}
                     disabled={!p}
-                    slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır birim` } }}
+                    slotProps={{ htmlInput: { 'aria-label': translate('{sira}. satır birim', { sira: i + 1 }) } }}
                   >
                     {options.map((u) => (
                       <MenuItem key={u.id} value={u.id}>
@@ -319,14 +320,14 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
                   </TextField>
                   <TextField
                     size="small"
-                    label="Satır notu"
+                    label={translate('Satır notu')}
                     value={l.note}
                     onChange={(e) => setLine(l.key, { note: e.target.value })}
                     disabled={!p}
                     sx={{ gridColumn: { xs: '1 / 2', md: 'auto' } }}
-                    slotProps={{ htmlInput: { maxLength: 200, 'aria-label': `${i + 1}. satır notu` } }}
+                    slotProps={{ htmlInput: { maxLength: 200, 'aria-label': translate('{sira}. satır notu', { sira: i + 1 }) } }}
                   />
-                  <IconButton size="small" aria-label={`${i + 1}. satırı sil`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25, justifySelf: 'start' }}>
+                  <IconButton size="small" aria-label={translate('{sira}. satırı sil', { sira: i + 1 })} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25, justifySelf: 'start' }}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                 </Box>
@@ -334,25 +335,25 @@ function RequestDialog({ scope, editing, onClose, onSaved }: { scope: StockScope
             })}
             <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap gap={1}>
               <Button size="small" startIcon={<AddIcon />} onClick={() => setLines((all) => [...all, emptyLine()])} disabled={lines.length >= 200}>
-                Satır ekle
+                {translate('Satır ekle')}
               </Button>
-              <Typography variant="body2">{filled.length} ürün</Typography>
+              <Typography variant="body2">{translate('{n} ürün', { n: filled.length })}</Typography>
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              Barkodu ya da stok kodunu okutunca ürün seçilir ve yeni satır açılır.
+              {translate('Barkodu ya da stok kodunu okutunca ürün seçilir ve yeni satır açılır.')}
             </Typography>
           </Stack>
         )}
-        <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={1} sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 500 } }} />
+        <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={1} sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 500 } }} />
         <Box sx={{ mt: 2 }}>
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error ?? catalog.error ?? sources.error} />
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          {editing ? 'Değişiklikleri kaydet' : 'Talebi gönder'}
+          {editing ? translate('Değişiklikleri kaydet') : translate('Talebi gönder')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -374,23 +375,23 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
     let changed = false;
     for (const l of request.lines) {
       const q = parseQty(values[l.id] ?? '');
-      if (q === null || q < 0) return setError(`${l.productName}: onaylanan miktarı sıfır ya da daha büyük bir sayı olarak girin.`);
-      if (q > l.quantity) return setError(`${l.productName}: onaylanan miktar istenenden fazla olamaz.`);
+      if (q === null || q < 0) return setError(translate('{productName}: onaylanan miktarı sıfır ya da daha büyük bir sayı olarak girin.', { productName: l.productName }));
+      if (q > l.quantity) return setError(translate('{urun}: onaylanan miktar istenenden fazla olamaz.', { urun: l.productName }));
       if (q !== l.quantity) changed = true;
       lines.push({ lineId: l.id, approvedQuantity: q });
     }
-    if (lines.every((l) => l.approvedQuantity === 0)) return setError('En az bir satırda sıfırdan büyük miktar onaylayın; hiçbir şey gönderilmeyecekse talebi reddedin.');
+    if (lines.every((l) => l.approvedQuantity === 0)) return setError(translate('En az bir satırda sıfırdan büyük miktar onaylayın; hiçbir şey gönderilmeyecekse talebi reddedin.'));
     setError(null);
     approve.mutate({ ...(changed ? { lines } : {}), ...(note.trim() ? { note: note.trim() } : {}) }, { onSuccess: onDone });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
-      <DialogTitle>Talebi onayla: {request.documentNo}</DialogTitle>
+      <DialogTitle>{translate('Talebi onayla:')}{' '}{request.documentNo}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Her satırda gönderebileceğiniz miktarı girin. Sıfır yazılan satır gönderilmez. Mevcut, {request.supplyWarehouseName} deposundaki stoktur.
+          {translate('Her satırda gönderebileceğiniz miktarı girin. Sıfır yazılan satır gönderilmez. Mevcut, {depo} deposundaki stoktur.', { depo: request.supplyWarehouseName })}
         </Typography>
-        <Stack spacing={1.5} role="group" aria-label="Onaylanacak miktarlar">
+        <Stack spacing={1.5} role="group" aria-label={translate('Onaylanacak miktarlar')}>
           {request.lines.map((l) => {
             const q = parseQty(values[l.id] ?? '');
             return (
@@ -398,35 +399,35 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
                 <Box>
                   <Typography variant="body2">{l.productName}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    İstenen {fmtQty(l.quantity)} {l.unit}
+                    {translate('İstenen')}{' '}{fmtQty(l.quantity)} {l.unit}
                     {l.note ? ` · ${l.note}` : ''}
                   </Typography>
                 </Box>
                 <QtyField
-                  label="Onaylanan"
+                  label={translate('Onaylanan')}
                   value={values[l.id] ?? ''}
                   onChange={(v) => setValues((all) => ({ ...all, [l.id]: v }))}
                   unit={l.unit}
                   error={q === null || q > l.quantity}
-                  slotProps={{ htmlInput: { 'aria-label': `${l.productName} onaylanan miktar` } }}
+                  slotProps={{ htmlInput: { 'aria-label': translate('{productName} onaylanan miktar', { productName: l.productName }) } }}
                 />
                 <Typography variant="body2" color={l.available > 0 ? 'text.secondary' : 'warning.main'}>
-                  Mevcut: {fmtQty(l.available)} {l.stockUnit}
+                  {translate('Mevcut:')}{' '}{fmtQty(l.available)} {l.stockUnit}
                 </Typography>
               </Box>
             );
           })}
         </Stack>
-        <TextField size="small" label="Onay notu" value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        <TextField size="small" label={translate('Onay notu')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
         <Box sx={{ mt: 2 }}>
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={approve.error} />
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={approve.isPending}>
-          Onayla
+          {translate('Onayla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -476,12 +477,12 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
   const shortage = isShortage(ship.error) ? (ship.error as ApiError).message : null;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow}>
-      <DialogTitle>{result ? 'Sevk edildi' : `${ids.length} talebi sevk et`}</DialogTitle>
+      <DialogTitle>{result ? translate('Sevk edildi') : translate('{n} talebi sevk et', { n: ids.length })}</DialogTitle>
       <DialogContent>
         {result ? (
-          <Stack spacing={1.5} aria-label="Oluşan transferler">
+          <Stack spacing={1.5} aria-label={translate('Oluşan transferler')}>
             <Alert severity="success">
-              {result.transfers.length} transfer oluştu. Hedef depo teslim alınca stok girişi yapılır.
+              {translate('{n} transfer oluştu. Hedef depo teslim alınca stok girişi yapılır.', { n: result.transfers.length })}
             </Alert>
             {result.transfers.map((t) => (
               <Box key={t.transferId}>
@@ -489,7 +490,7 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
                   {t.transferNo}
                 </Link>
                 <Typography variant="body2" color="text.secondary">
-                  Talepler: {t.requests.map((r) => (r.partial ? `${r.documentNo} (kısmen; kalan sonra)` : r.documentNo)).join(', ')}
+                  {translate('Talepler:')}{' '}{t.requests.map((r) => (r.partial ? translate('{belge} (kısmen; kalan sonra)', { belge: r.documentNo }) : r.documentNo)).join(', ')}
                 </Typography>
               </Box>
             ))}
@@ -497,17 +498,17 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
         ) : (
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             <Typography variant="body2" color="text.secondary">
-              {labels.join(', ')}. Aynı tedarik deposundan aynı depoya gidenler tek transferde birleşir; onaylanan miktarlar gönderilir.
+              {labels.join(', ')}{translate('. Aynı tedarik deposundan aynı depoya gidenler tek transferde birleşir; onaylanan miktarlar gönderilir.')}
             </Typography>
             {!lines && !result && (
-              <FormControlLabel control={<Checkbox checked={perLine} onChange={(e) => setPerLine(e.target.checked)} />} label="Satır satır miktar gir (kısmi sevk)" />
+              <FormControlLabel control={<Checkbox checked={perLine} onChange={(e) => setPerLine(e.target.checked)} />} label={translate('Satır satır miktar gir (kısmi sevk)')} />
             )}
-            {perLine && details.some((d) => d.isPending) && <Loading label="Talep satırları yükleniyor" />}
+            {perLine && details.some((d) => d.isPending) && <Loading label={translate('Talep satırları yükleniyor')} />}
             {open.length > 0 && (
-              <Stack spacing={1} aria-label="Sevk miktarları">
-                <Typography variant="subtitle2">Şimdi gönderilecek miktar</Typography>
+              <Stack spacing={1} aria-label={translate('Sevk miktarları')}>
+                <Typography variant="subtitle2">{translate('Şimdi gönderilecek miktar')}</Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Boş bırakılan satırın kalanının tamamı gider. Eksik gönderilen satır için talep "kısmen sevk edildi" olur; kalan sonra gönderilir.
+                  {translate('Boş bırakılan satırın kalanının tamamı gider. Eksik gönderilen satır için talep "kısmen sevk edildi" olur; kalan sonra gönderilir.')}
                 </Typography>
                 {open.map((l) => (
                   <Stack key={l.id} direction="row" spacing={1} alignItems="center">
@@ -516,7 +517,7 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
                       {l.productName}
                       <Typography component="span" variant="caption" color="text.secondary">
                         {' '}
-                        · kalan {fmtQty(l.remaining ?? 0)} {l.unit}
+                        {translate('· kalan {miktar}', { miktar: `${fmtQty(l.remaining ?? 0)} ${l.unit}` })}
                       </Typography>
                     </Typography>
                     <TextField
@@ -525,25 +526,25 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
                       value={qty[l.id] ?? ''}
                       placeholder={fmtQty(l.remaining ?? 0)}
                       onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })}
-                      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${l.productName} sevk miktarı` } }}
+                      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{urun} sevk miktarı', { urun: l.productName }) } }}
                     />
                   </Stack>
                 ))}
-                {overflow && <Alert severity="error">Sevk miktarı 0 ile kalan arasında olmalı.</Alert>}
+                {overflow && <Alert severity="error">{translate('Sevk miktarı 0 ile kalan arasında olmalı.')}</Alert>}
               </Stack>
             )}
-            <DayField label="Transfer günü" value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
-            <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
+            <DayField label={translate('Transfer günü')} value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
+            <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
             {shortage ? (
               <Alert
                 severity="warning"
                 action={
                   <Button color="inherit" size="small" disabled={ship.isPending} onClick={() => run(true)}>
-                    Yine de gönder
+                    {translate('Yine de gönder')}
                   </Button>
                 }
               >
-                {shortage} Tedarik deposunda kayıtlı stok yetersiz görünüyor. Ürün gerçekten gönderiliyorsa yine de sevk edebilirsiniz; bakiye eksiye düşer ve sayımla düzeltilir.
+                {shortage}{' '}{translate('Tedarik deposunda kayıtlı stok yetersiz görünüyor. Ürün gerçekten gönderiliyorsa yine de sevk edebilirsiniz; bakiye eksiye düşer ve sayımla düzeltilir.')}
               </Alert>
             ) : (
               <ErrorAlert error={ship.error} />
@@ -552,10 +553,10 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
           <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || !transferDate || overflow}>
-            Sevk et
+            {translate('Sevk et')}
           </Button>
         )}
       </DialogActions>
@@ -577,12 +578,12 @@ function ConfirmDialog(props: { title: string; text: string; confirmLabel: strin
           <Typography variant="body2" color="text.secondary">
             {props.text}
           </Typography>
-          {props.withNote && <TextField size="small" label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />}
+          {props.withNote && <TextField size="small" label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />}
           <ErrorAlert error={props.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={props.danger ? 'error' : 'primary'} disabled={props.busy} onClick={() => props.onConfirm(note.trim())}>
           {props.confirmLabel}
         </Button>
@@ -612,7 +613,7 @@ function DetailLines({ r }: { r: RequestDetail }) {
   const narrow = useNarrow();
   if (narrow) {
     return (
-      <Stack spacing={1} role="list" aria-label="Talep satırları">
+      <Stack spacing={1} role="list" aria-label={translate('Talep satırları')}>
         {r.lines.map((l) => (
           <Card key={l.id} variant="outlined" role="listitem" sx={{ p: 1.5 }}>
             <Typography variant="body2" fontWeight={600}>
@@ -622,20 +623,20 @@ function DetailLines({ r }: { r: RequestDetail }) {
               {l.productCode}
             </Typography>
             <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
-              <Typography variant="body2">İstenen {fmtQty(l.quantity)} {l.unit}</Typography>
-              <Typography variant="body2">Onaylanan {l.approvedQuantity === null ? '–' : `${fmtQty(l.approvedQuantity)} ${l.unit}`}</Typography>
+              <Typography variant="body2">{translate('İstenen')}{' '}{fmtQty(l.quantity)} {l.unit}</Typography>
+              <Typography variant="body2">{translate('Onaylanan')}{' '}{l.approvedQuantity === null ? '–' : `${fmtQty(l.approvedQuantity)} ${l.unit}`}</Typography>
               {(l.shippedQuantity ?? 0) > 0 && (
                 <Typography variant="body2">
-                  Sevk edilen {fmtQty(l.shippedQuantity ?? 0)} {l.unit}
+                  {translate('Sevk edilen')}{' '}{fmtQty(l.shippedQuantity ?? 0)} {l.unit}
                 </Typography>
               )}
               <Typography variant="body2" color="text.secondary">
-                Mevcut {fmtQty(l.available)} {l.stockUnit}
+                {translate('Mevcut')}{' '}{fmtQty(l.available)} {l.stockUnit}
               </Typography>
             </Stack>
             {l.note && (
               <Typography variant="caption" color="text.secondary">
-                Not: {l.note}
+                {translate('Not:')}{' '}{l.note}
               </Typography>
             )}
           </Card>
@@ -645,13 +646,13 @@ function DetailLines({ r }: { r: RequestDetail }) {
   }
   return (
     <TableContainer component={Card} variant="outlined">
-      <Table size="small" aria-label="Talep satırları">
+      <Table size="small" aria-label={translate('Talep satırları')}>
         <TableHead>
           <TableRow>
-            <TableCell>Ürün</TableCell>
-            <TableCell align="right">İstenen</TableCell>
-            <TableCell align="right">Onaylanan</TableCell>
-            <TableCell align="right">Mevcut</TableCell>
+            <TableCell>{translate('Ürün')}</TableCell>
+            <TableCell align="right">{translate('İstenen')}</TableCell>
+            <TableCell align="right">{translate('Onaylanan')}</TableCell>
+            <TableCell align="right">{translate('Mevcut')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -671,7 +672,7 @@ function DetailLines({ r }: { r: RequestDetail }) {
                 {l.approvedQuantity === null ? '–' : `${fmtQty(l.approvedQuantity)} ${l.unit}`}
                 {(l.shippedQuantity ?? 0) > 0 && (
                   <Typography variant="caption" color="text.secondary" display="block">
-                    sevk {fmtQty(l.shippedQuantity ?? 0)}
+                    {translate('sevk')}{' '}{fmtQty(l.shippedQuantity ?? 0)}
                   </Typography>
                 )}
               </TableCell>
@@ -706,9 +707,9 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
   if (action === 'edit' && r) return <RequestDialog scope={scope} editing={r} onClose={() => setAction(null)} />;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
-      <DialogTitle>{r ? `Ürün talebi ${r.documentNo}` : 'Ürün talebi'}</DialogTitle>
+      <DialogTitle>{r ? translate('Ürün talebi {documentNo}', { documentNo: r.documentNo }) : translate('Ürün talebi')}</DialogTitle>
       <DialogContent>
-        {query.isPending && <Loading label="Talep yükleniyor" />}
+        {query.isPending && <Loading label={translate('Talep yükleniyor')} />}
         <ErrorAlert error={query.error} />
         {r && (
           <Stack spacing={2}>
@@ -720,20 +721,20 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
             </Stack>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6 }}>
-                <Field label="Talep eden">{sideText(r)}</Field>
+                <Field label={translate('Talep eden')}>{sideText(r)}</Field>
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
-                <Field label="Tedarik eden">{supplyText(r)}</Field>
+                <Field label={translate('Tedarik eden')}>{supplyText(r)}</Field>
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <Field label="İstenen tarih">{r.neededDate ? fmtDate(r.neededDate) : '–'}</Field>
+                <Field label={translate('İstenen tarih')}>{r.neededDate ? fmtDate(r.neededDate) : '–'}</Field>
               </Grid>
               <Grid size={{ xs: 6, sm: 3 }}>
-                <Field label="Satır">{r.lineCount}</Field>
+                <Field label={translate('Satır')}>{r.lineCount}</Field>
               </Grid>
               {r.transfer && (
                 <Grid size={{ xs: 12, sm: 6 }}>
-                  <Field label="Transfer">
+                  <Field label={translate('Transfer')}>
                     <TransferLink transfer={r.transfer} />
                   </Field>
                 </Grid>
@@ -741,28 +742,32 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
             </Grid>
             {r.note && (
               <Typography variant="body2" color="text.secondary">
-                Not: {r.note}
+                {translate('Not:')}{' '}{r.note}
               </Typography>
             )}
             {r.decidedAt && (
               <Alert severity={r.status === 'REJECTED' ? 'warning' : 'info'}>
-                {r.decidedByName} {fmtDateTime(r.decidedAt)} {r.status === 'REJECTED' ? 'reddetti' : r.status === 'CANCELLED' ? 'geri çekti' : 'karar verdi'}.
-                {r.decisionNote ? ` ${r.status === 'REJECTED' ? 'Gerekçe' : 'Not'}: ${r.decisionNote}` : ''}
+                {r.status === 'REJECTED'
+                  ? translate('{kisi} {zaman} reddetti.', { kisi: r.decidedByName ?? '', zaman: fmtDateTime(r.decidedAt) })
+                  : r.status === 'CANCELLED'
+                    ? translate('{kisi} {zaman} geri çekti.', { kisi: r.decidedByName ?? '', zaman: fmtDateTime(r.decidedAt) })
+                    : translate('{kisi} {zaman} karar verdi.', { kisi: r.decidedByName ?? '', zaman: fmtDateTime(r.decidedAt) })}
+                {r.decisionNote ? ` ${r.status === 'REJECTED' ? translate('Gerekçe') : translate('Not')}: ${r.decisionNote}` : ''}
               </Alert>
             )}
             {r.mergedIntoId && (
-              <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => onOpen(r.mergedIntoId!)}>Aç</Button>}>
-                Bu talep başka bir talepte birleştirildi.
+              <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => onOpen(r.mergedIntoId!)}>{translate('Aç')}</Button>}>
+                {translate('Bu talep başka bir talepte birleştirildi.')}
               </Alert>
             )}
             <DetailLines r={r} />
             {r.merged.length > 0 && (
               <>
                 <Divider />
-                <Typography variant="subtitle2">Birleşen talepler</Typography>
+                <Typography variant="subtitle2">{translate('Birleşen talepler')}</Typography>
                 <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                   {r.merged.map((m) => (
-                    <Chip key={m.id} size="small" label={m.documentNo} onClick={() => onOpen(m.id)} aria-label={`Birleşen talep ${m.documentNo}`} />
+                    <Chip key={m.id} size="small" label={m.documentNo} onClick={() => onOpen(m.id)} aria-label={translate('Birleşen talep {documentNo}', { documentNo: m.documentNo })} />
                   ))}
                 </Stack>
               </>
@@ -771,27 +776,27 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>Kapat</Button>
-        {r?.can.edit && <Button onClick={() => setAction('edit')}>Düzelt</Button>}
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        {r?.can.edit && <Button onClick={() => setAction('edit')}>{translate('Düzelt')}</Button>}
         {r?.can.cancel && (
           <Button color="error" onClick={() => setAction('cancel')}>
-            Geri çek
+            {translate('Geri çek')}
           </Button>
         )}
-        {r?.can.revert && <Button onClick={() => setAction('revert')}>Kararı geri al</Button>}
+        {r?.can.revert && <Button onClick={() => setAction('revert')}>{translate('Kararı geri al')}</Button>}
         {r?.can.reject && (
           <Button color="error" onClick={() => setAction('reject')}>
-            Reddet
+            {translate('Reddet')}
           </Button>
         )}
         {r?.can.approve && (
           <Button variant="contained" onClick={() => setAction('approve')}>
-            Onayla
+            {translate('Onayla')}
           </Button>
         )}
         {r?.can.ship && (
           <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => setAction('ship')}>
-            Sevk et
+            {translate('Sevk et')}
           </Button>
         )}
       </DialogActions>
@@ -799,9 +804,9 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
       {r && action === 'ship' && <ShipDialog ids={[r.id]} labels={[r.documentNo]} lines={r.lines} onClose={() => setAction(null)} onDone={() => undefined} />}
       {r && action === 'reject' && (
         <ReasonDialog
-          title="Talebi reddet"
-          text="Talep eden tarafa gerekçe gösterilir. Kararı sonradan geri alabilirsiniz."
-          confirmLabel="Reddet"
+          title={translate('Talebi reddet')}
+          text={translate('Talep eden tarafa gerekçe gösterilir. Kararı sonradan geri alabilirsiniz.')}
+          confirmLabel={translate('Reddet')}
           minLength={5}
           busy={act.isPending}
           error={act.error}
@@ -811,9 +816,9 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
       )}
       {r && action === 'cancel' && (
         <ConfirmDialog
-          title="Talebi geri çek"
-          text="Talep tedarik eden tarafın listesinden düşer. Geri çekilen talep yeniden açılmaz; gerekirse yeni talep açın."
-          confirmLabel="Geri çek"
+          title={translate('Talebi geri çek')}
+          text={translate('Talep tedarik eden tarafın listesinden düşer. Geri çekilen talep yeniden açılmaz; gerekirse yeni talep açın.')}
+          confirmLabel={translate('Geri çek')}
           withNote
           danger
           busy={act.isPending}
@@ -824,9 +829,9 @@ function RequestDetailDialog({ id, scope, onClose, onOpen }: { id: string; scope
       )}
       {r && action === 'revert' && (
         <ConfirmDialog
-          title="Kararı geri al"
-          text="Onay ya da ret kaldırılır, talep yeniden onay bekler."
-          confirmLabel="Kararı geri al"
+          title={translate('Kararı geri al')}
+          text={translate('Onay ya da ret kaldırılır, talep yeniden onay bekler.')}
+          confirmLabel={translate('Kararı geri al')}
           busy={act.isPending}
           error={act.error}
           onConfirm={() => act.mutate({ kind: 'revert' }, { onSuccess: close })}
@@ -877,21 +882,21 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
   return (
     <>
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <TextField select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Tümü</MenuItem>
-          <MenuItem value="IN">Benim taleplerim</MenuItem>
-          <MenuItem value="OUT">Bana gelenler</MenuItem>
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <TextField select size="small" label={translate('Yön')} value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{translate('Tümü')}</MenuItem>
+          <MenuItem value="IN">{translate('Benim taleplerim')}</MenuItem>
+          <MenuItem value="OUT">{translate('Bana gelenler')}</MenuItem>
         </TextField>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(Object.keys(REQUEST_STATUS_LABEL) as RequestStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {REQUEST_STATUS_LABEL[k]}
+              {translate(REQUEST_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Belge no, depo ya da ürün" />
+        <SearchField value={q} onChange={setQ} placeholder={translate('Belge no, depo ya da ürün')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
       {rangeError && (
@@ -904,38 +909,38 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
           {notice}
         </Alert>
       )}
-      {list.isPending && <Loading label="Talepler yükleniyor" />}
+      {list.isPending && <Loading label={translate('Talepler yükleniyor')} />}
       <ErrorAlert error={list.error ?? scope.list.error} />
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Talep" value={data.total.count} />
+              <StatTile label={translate('Talep')} value={data.total.count} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Onay bekleyen" value={data.total.pending} />
+              <StatTile label={translate('Onay bekleyen')} value={data.total.pending} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Sevk bekleyen" value={data.total.approved} />
+              <StatTile label={translate('Sevk bekleyen')} value={data.total.approved} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Sevk edilen" value={data.total.shipped} />
+              <StatTile label={translate('Sevk edilen')} value={data.total.shipped} />
             </Grid>
           </Grid>
-          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1} sx={{ mb: 1 }} role="toolbar" aria-label="Seçili talepler">
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1} sx={{ mb: 1 }} role="toolbar" aria-label={translate('Seçili talepler')}>
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
               <Typography variant="body2" color="text.secondary">
-                {selected.size ? `${selected.size} talep seçili` : 'Toplu işlem için talepleri seçin'}
+                {selected.size ? translate('{size} talep seçili', { size: selected.size }) : translate('Toplu işlem için talepleri seçin')}
               </Typography>
               <Button size="small" variant="contained" startIcon={<LocalShippingOutlinedIcon />} disabled={shipIds.length === 0} onClick={() => setShipping(true)}>
-                Sevk et{shipIds.length ? ` (${shipIds.length})` : ''}
+                {translate('Sevk et')}{shipIds.length ? ` (${shipIds.length})` : ''}
               </Button>
               <Button size="small" variant="outlined" startIcon={<CallMergeIcon />} disabled={merge.ids.length < 2} onClick={() => setMerging(true)} title={merge.reason ?? undefined}>
-                Birleştir{merge.ids.length ? ` (${merge.ids.length})` : ''}
+                {translate('Birleştir')}{merge.ids.length ? ` (${merge.ids.length})` : ''}
               </Button>
               {selected.size > 0 && (
                 <Button size="small" onClick={() => setSelected(new Set())}>
-                  Seçimi temizle
+                  {translate('Seçimi temizle')}
                 </Button>
               )}
             </Stack>
@@ -943,23 +948,23 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
           </Stack>
           {hiddenSelected > 0 && (
             <Alert severity="info" sx={{ mb: 1 }}>
-              Seçili {hiddenSelected} talep bu süzgeçlerle listede görünmüyor; toplu işleme yalnız görünenler girer.
+              {translate('Seçili {n} talep bu süzgeçlerle listede görünmüyor; toplu işleme yalnız görünenler girer.', { n: hiddenSelected })}
             </Alert>
           )}
           {items.length === 0 ? (
             <EmptyState
-              title="Bu aralıkta ürün talebi yok"
-              text={data.canCreate ? 'Başka bir depodan ürün istemek için yeni talep açın.' : 'Süzgeçleri ya da tarih aralığını değiştirin.'}
+              title={translate('Bu aralıkta ürün talebi yok')}
+              text={data.canCreate ? translate('Başka bir depodan ürün istemek için yeni talep açın.') : translate('Süzgeçleri ya da tarih aralığını değiştirin.')}
               action={
                 data.canCreate && (
                   <Button variant="contained" onClick={onAdd}>
-                    Yeni talep
+                    {translate('Yeni talep')}
                   </Button>
                 )
               }
             />
           ) : narrow ? (
-            <Stack spacing={1} role="list" aria-label="Ürün talepleri">
+            <Stack spacing={1} role="list" aria-label={translate('Ürün talepleri')}>
               {items.map((r) => (
                 <Card key={r.id} variant="outlined" role="listitem">
                   <Stack direction="row" alignItems="flex-start">
@@ -967,9 +972,9 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                       checked={selected.has(r.id)}
                       disabled={!selectable(r)}
                       onChange={(e) => toggle(r.id, e.target.checked)}
-                      slotProps={{ input: { 'aria-label': `${r.documentNo} seç` } }}
+                      slotProps={{ input: { 'aria-label': translate('{documentNo} seç', { documentNo: r.documentNo }) } }}
                     />
-                    <CardActionArea onClick={() => onOpen(r.id)} sx={{ p: 1.25, pl: 0 }} aria-label={`${r.documentNo} ayrıntısı`}>
+                    <CardActionArea onClick={() => onOpen(r.id)} sx={{ p: 1.25, pl: 0 }} aria-label={translate('{documentNo} ayrıntısı', { documentNo: r.documentNo })}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                         <Typography variant="body2" fontWeight={600}>
                           {r.documentNo}
@@ -980,8 +985,8 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                         {r.branchName} · {r.warehouseName} ← {r.supplyBranchName} · {r.supplyWarehouseName}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {fmtDate(r.createdAt.slice(0, 10))} · {r.lineCount} ürün
-                        {r.neededDate ? ` · istenen ${fmtDate(r.neededDate)}` : ''}
+                        {fmtDate(r.createdAt.slice(0, 10))} · {translate('{n} ürün', { n: r.lineCount })}
+                        {r.neededDate ? translate(' · istenen {tarih}', { tarih: fmtDate(r.neededDate) }) : ''}
                         {r.transfer ? ` · ${r.transfer.documentNo}` : ''}
                       </Typography>
                     </CardActionArea>
@@ -991,7 +996,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
             </Stack>
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Ürün talepleri">
+              <Table size="small" aria-label={translate('Ürün talepleri')}>
                 <TableHead>
                   <TableRow>
                     <TableCell padding="checkbox">
@@ -999,17 +1004,17 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                         checked={allOn}
                         indeterminate={!allOn && visibleSelected.length > 0}
                         onChange={(e) => setSelected(new Set(e.target.checked ? items.filter(selectable).map((r) => r.id) : []))}
-                        slotProps={{ input: { 'aria-label': 'Tümünü seç' } }}
+                        slotProps={{ input: { 'aria-label': translate('Tümünü seç') } }}
                       />
                     </TableCell>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Belge</TableCell>
-                    <TableCell>Talep eden</TableCell>
-                    <TableCell>Tedarik eden</TableCell>
-                    <TableCell>İstenen tarih</TableCell>
-                    <TableCell align="right">Ürün</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell>Transfer</TableCell>
+                    <TableCell>{translate('Gün')}</TableCell>
+                    <TableCell>{translate('Belge')}</TableCell>
+                    <TableCell>{translate('Talep eden')}</TableCell>
+                    <TableCell>{translate('Tedarik eden')}</TableCell>
+                    <TableCell>{translate('İstenen tarih')}</TableCell>
+                    <TableCell align="right">{translate('Ürün')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell>{translate('Transfer')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -1020,7 +1025,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                           checked={selected.has(r.id)}
                           disabled={!selectable(r)}
                           onChange={(e) => toggle(r.id, e.target.checked)}
-                          slotProps={{ input: { 'aria-label': `${r.documentNo} seç` } }}
+                          slotProps={{ input: { 'aria-label': translate('{documentNo} seç', { documentNo: r.documentNo }) } }}
                         />
                       </TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.createdAt.slice(0, 10))}</TableCell>
@@ -1058,9 +1063,9 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
       )}
       {merging && (
         <ConfirmDialog
-          title="Talepleri birleştir"
-          text={`${merge.ids.length} talep en eski talepte tek belgede birleşir; aynı ürünün miktarları toplanır. Birleşen talepler listede "birleşti" olarak kalır.`}
-          confirmLabel="Birleştir"
+          title={translate('Talepleri birleştir')}
+          text={translate('{n} talep en eski talepte tek belgede birleşir; aynı ürünün miktarları toplanır. Birleşen talepler listede "birleşti" olarak kalır.', { n: merge.ids.length })}
+          confirmLabel={translate('Birleştir')}
           busy={mergeRun.isPending}
           error={mergeRun.error}
           onConfirm={() =>
@@ -1068,7 +1073,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
               onSuccess: (r) => {
                 setMerging(false);
                 setSelected(new Set());
-                setNotice(`Talepler ${r.documentNo} numaralı talepte birleşti.`);
+                setNotice(translate('Talepler {documentNo} numaralı talepte birleşti.', { documentNo: r.documentNo }));
               },
             })
           }
@@ -1109,11 +1114,11 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
     );
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow}>
-      <DialogTitle>Eksikten satın alma siparişi</DialogTitle>
+      <DialogTitle>{translate('Eksikten satın alma siparişi')}</DialogTitle>
       <DialogContent>
         {done ? (
           <Stack spacing={1}>
-            <Alert severity="success">{done.length} taslak sipariş açıldı. Onaylayıp tedarikçiye Satın alma sayfasından gönderin.</Alert>
+            <Alert severity="success">{translate('{n} taslak sipariş açıldı. Onaylayıp tedarikçiye Satın alma sayfasından gönderin.', { n: done.length })}</Alert>
             {done.map((o) => (
               <Link key={o.id} component={RouterLink} to={`${PURCHASING_PATH}?sekme=siparisler&siparis=${o.id}`}>
                 {o.no}
@@ -1123,24 +1128,24 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
         ) : (
           <Stack spacing={1.5} sx={{ mt: 0.5 }}>
             <Typography variant="body2" color="text.secondary">
-              Tedarik deposundaki eksik, tedarikçi başına taslak siparişe dönüşür; notuna talep numaraları yazılır. Tedarikçi, ürünün son alındığı yerden önerilir.
+              {translate('Tedarik deposundaki eksik, tedarikçi başına taslak siparişe dönüşür; notuna talep numaraları yazılır. Tedarikçi, ürünün son alındığı yerden önerilir.')}
             </Typography>
             {rows.map((r, i) => (
               <Stack key={r.d.productId} direction={narrow ? 'column' : 'row'} spacing={1} alignItems={narrow ? 'stretch' : 'center'}>
                 <FormControlLabel
                   sx={{ flex: 1 }}
                   control={<Checkbox checked={r.on} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} />}
-                  label={`${r.d.productName} · eksik ${fmtQty(r.d.shortage)} ${r.d.unit}`}
+                  label={translate('{productName} · eksik {miktar} {unit}', { productName: r.d.productName, miktar: fmtQty(r.d.shortage), unit: r.d.unit })}
                 />
                 <TextField
                   select
                   size="small"
-                  label="Tedarikçi"
+                  label={translate('Tedarikçi')}
                   sx={{ minWidth: 200 }}
                   value={r.supplierId}
                   disabled={!r.on}
                   onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, supplierId: e.target.value } : x)))}
-                  slotProps={{ htmlInput: { 'aria-label': `${r.d.productName} tedarikçisi` } }}
+                  slotProps={{ htmlInput: { 'aria-label': translate('{productName} tedarikçisi', { productName: r.d.productName }) } }}
                 >
                   {active.map((s) => (
                     <MenuItem key={s.id} value={s.id}>
@@ -1150,7 +1155,7 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
                 </TextField>
                 <TextField
                   size="small"
-                  label={`Miktar (${r.d.unit})`}
+                  label={translate('Miktar ({unit})', { unit: r.d.unit })}
                   sx={{ width: 130 }}
                   value={r.qty}
                   disabled={!r.on}
@@ -1159,16 +1164,16 @@ function DemandOrderDialog({ warehouseId, items, suppliers, onClose }: { warehou
                 />
               </Stack>
             ))}
-            {invalid && <Alert severity="info">Seçili her satıra tedarikçi ve sıfırdan büyük miktar girin.</Alert>}
+            {invalid && <Alert severity="info">{translate('Seçili her satıra tedarikçi ve sıfırdan büyük miktar girin.')}</Alert>}
             <ErrorAlert error={create.error} />
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{done ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{done ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!done && (
           <Button variant="contained" onClick={submit} disabled={create.isPending || picked.length === 0 || invalid}>
-            Sipariş aç
+            {translate('Sipariş aç')}
           </Button>
         )}
       </DialogActions>
@@ -1200,38 +1205,38 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
   return (
     <>
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect label="Tedarik deposu" warehouses={warehouses} value={validSupply} onChange={setSupplyId} allLabel="Bütün depolar" />
-        <FormControlLabel control={<Checkbox checked={includePending} onChange={(e) => setPendingRaw(e.target.checked ? '1' : '0')} />} label="Onay bekleyenleri de say" />
-        <FormControlLabel control={<Checkbox checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} />} label="Yalnız eksik olanlar" />
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <WarehouseSelect label={translate('Tedarik deposu')} warehouses={warehouses} value={validSupply} onChange={setSupplyId} allLabel={translate('Bütün depolar')} />
+        <FormControlLabel control={<Checkbox checked={includePending} onChange={(e) => setPendingRaw(e.target.checked ? '1' : '0')} />} label={translate('Onay bekleyenleri de say')} />
+        <FormControlLabel control={<Checkbox checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} />} label={translate('Yalnız eksik olanlar')} />
       </Filters>
-      {list.isPending && <Loading label="Bekleyen talepler yükleniyor" />}
+      {list.isPending && <Loading label={translate('Bekleyen talepler yükleniyor')} />}
       <ErrorAlert error={list.error} />
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 4 }}>
-              <StatTile label="Ürün" value={data.total.products} />
+              <StatTile label={translate('Ürün')} value={data.total.products} />
             </Grid>
             <Grid size={{ xs: 4 }}>
-              <StatTile label="Eksik ürün" value={data.total.short} />
+              <StatTile label={translate('Eksik ürün')} value={data.total.short} />
             </Grid>
             <Grid size={{ xs: 4 }}>
-              <StatTile label="Talep" value={data.total.requests} />
+              <StatTile label={translate('Talep')} value={data.total.requests} />
             </Grid>
           </Grid>
           <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mb: 1 }}>
             {canOrder && (
-              <Button size="small" variant="outlined" disabled={!validSupply || shortItems.length === 0} onClick={() => setOrdering(true)} title={validSupply ? undefined : 'Önce tedarik deposunu seçin'}>
-                Eksikten satın alma siparişi
+              <Button size="small" variant="outlined" disabled={!validSupply || shortItems.length === 0} onClick={() => setOrdering(true)} title={validSupply ? undefined : translate('Önce tedarik deposunu seçin')}>
+                {translate('Eksikten satın alma siparişi')}
               </Button>
             )}
             <ExportButtons path={requestPaths.demandsExport(filter)} name="bekleyen-talepler" disabled={data.items.length === 0} />
           </Stack>
           {items.length === 0 ? (
-            <EmptyState title="Bekleyen talep yok" text={onlyShort ? 'Eksik kalan ürün yok; bütün talepler mevcut stokla karşılanabiliyor.' : 'Size gelen onaylı ya da onay bekleyen talep olduğunda burada ürün bazında toplanır.'} />
+            <EmptyState title={translate('Bekleyen talep yok')} text={onlyShort ? translate('Eksik kalan ürün yok; bütün talepler mevcut stokla karşılanabiliyor.') : translate('Size gelen onaylı ya da onay bekleyen talep olduğunda burada ürün bazında toplanır.')} />
           ) : narrow ? (
-            <Stack spacing={1} role="list" aria-label="Bekleyen talepler">
+            <Stack spacing={1} role="list" aria-label={translate('Bekleyen talepler')}>
               {items.map((d) => (
                 <Card
                   key={`${d.supplyWarehouseId}:${d.productId}`}
@@ -1244,34 +1249,34 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
                     <Typography variant="body2" fontWeight={600}>
                       {d.productName}
                     </Typography>
-                    {d.shortage > 0 && <Chip size="small" color="error" label={`Eksik ${fmtQty(d.shortage)} ${d.unit}`} />}
+                    {d.shortage > 0 && <Chip size="small" color="error" label={translate('Eksik {miktar} {unit}', { miktar: fmtQty(d.shortage), unit: d.unit })} />}
                   </Stack>
                   <Typography variant="caption" color="text.secondary" display="block">
                     {d.supplyWarehouseName} · {d.branches.join(', ')}
                   </Typography>
                   <Typography variant="body2" sx={{ mt: 0.5 }}>
-                    İstenen {fmtQty(d.quantity)} · mevcut {fmtQty(d.available)} {d.unit}
+                    {translate('İstenen {istenen} · mevcut {mevcut}', { istenen: fmtQty(d.quantity), mevcut: `${fmtQty(d.available)} ${d.unit}` })}
                   </Typography>
-                  <Button size="small" sx={{ mt: 0.5, px: 0 }} onClick={() => onPick(d)} aria-label={`${d.productName}: ${d.requestCount} talebi seç`}>
-                    {d.requestCount} talebi seç
+                  <Button size="small" sx={{ mt: 0.5, px: 0 }} onClick={() => onPick(d)} aria-label={translate('{urun}: {n} talebi seç', { urun: d.productName, n: d.requestCount })}>
+                    {translate('{n} talebi seç', { n: d.requestCount })}
                   </Button>
                 </Card>
               ))}
             </Stack>
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Bekleyen talepler">
+              <Table size="small" aria-label={translate('Bekleyen talepler')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Ürün</TableCell>
-                    <TableCell>Tedarik deposu</TableCell>
-                    <TableCell align="right">İstenen</TableCell>
-                    <TableCell align="right">Onaylı</TableCell>
-                    <TableCell align="right">Onay bekleyen</TableCell>
-                    <TableCell align="right">Mevcut</TableCell>
-                    <TableCell align="right">Eksik</TableCell>
-                    <TableCell>Şubeler</TableCell>
-                    <TableCell>İlk istenen</TableCell>
+                    <TableCell>{translate('Ürün')}</TableCell>
+                    <TableCell>{translate('Tedarik deposu')}</TableCell>
+                    <TableCell align="right">{translate('İstenen')}</TableCell>
+                    <TableCell align="right">{translate('Onaylı')}</TableCell>
+                    <TableCell align="right">{translate('Onay bekleyen')}</TableCell>
+                    <TableCell align="right">{translate('Mevcut')}</TableCell>
+                    <TableCell align="right">{translate('Eksik')}</TableCell>
+                    <TableCell>{translate('Şubeler')}</TableCell>
+                    <TableCell>{translate('İlk istenen')}</TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
@@ -1300,13 +1305,13 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
                           {fmtQty(d.available)}
                         </TableCell>
                         <TableCell align="right" sx={{ ...numCell, color: short ? 'error.main' : undefined, fontWeight: short ? 700 : undefined }}>
-                          {short ? <span aria-label={`Eksik ${fmtQty(d.shortage)} ${d.unit}`}>{fmtQty(d.shortage)}</span> : '–'}
+                          {short ? <span aria-label={translate('Eksik {miktar} {unit}', { miktar: fmtQty(d.shortage), unit: d.unit })}>{fmtQty(d.shortage)}</span> : '–'}
                         </TableCell>
                         <TableCell>{d.branches.join(', ')}</TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{d.neededDate ? fmtDate(d.neededDate) : '–'}</TableCell>
                         <TableCell>
-                          <Button size="small" onClick={() => onPick(d)} aria-label={`${d.productName}: ${d.requestCount} talebi seç`} sx={{ whiteSpace: 'nowrap' }}>
-                            {d.requestCount} talep
+                          <Button size="small" onClick={() => onPick(d)} aria-label={translate('{urun}: {n} talebi seç', { urun: d.productName, n: d.requestCount })} sx={{ whiteSpace: 'nowrap' }}>
+                            {translate('{n} talep', { n: d.requestCount })}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -1317,7 +1322,7 @@ function DemandsTab({ scope, onPick }: { scope: StockScope; onPick(d: PendingDem
             </TableContainer>
           )}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            Eksik = istenen toplam − depodaki mevcut. Satırdaki düğme ilgili talepleri seçip Talepler sekmesine geçer; oradan onaylıları sevk edebilirsiniz.
+            {translate('Eksik = istenen toplam − depodaki mevcut. Satırdaki düğme ilgili talepleri seçip Talepler sekmesine geçer; oradan onaylıları sevk edebilirsiniz.')}
           </Typography>
         </>
       )}
@@ -1346,23 +1351,23 @@ export default function ProductRequestsPage() {
   return (
     <>
       <PageHeader
-        title="Ürün talepleri"
-        subtitle="Başka depodan ürün isteyin; tedarik eden onaylar, birleştirir ve tek tıkla transfer olarak sevk eder."
+        title={translate('Ürün talepleri')}
+        subtitle={translate('Başka depodan ürün isteyin; tedarik eden onaylar, birleştirir ve tek tıkla transfer olarak sevk eder.')}
         action={
           canCreate && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              Yeni talep
+              {translate('Yeni talep')}
             </Button>
           )
         }
       />
-      <Tabs value={current} onChange={(_, v: string) => setTab(v === 'talepler' ? '' : v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label="Ürün talepleri sekmeleri">
-        <Tab value="talepler" label="Talepler" />
-        <Tab value="bekleyen" label="Bekleyen talepler" />
+      <Tabs value={current} onChange={(_, v: string) => setTab(v === 'talepler' ? '' : v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Ürün talepleri sekmeleri')}>
+        <Tab value="talepler" label={translate('Talepler')} />
+        <Tab value="bekleyen" label={translate('Bekleyen talepler')} />
       </Tabs>
       {created && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setCreated(null)}>
-          {created} numaralı talep gönderildi.
+          {translate('{belge} numaralı talep gönderildi.', { belge: created })}
         </Alert>
       )}
       {current === 'talepler' ? (
