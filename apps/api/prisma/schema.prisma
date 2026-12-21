@@ -12484,9 +12484,13 @@ model MobilePushCampaign {
   sentByName    String?   @map("sent_by_name")
   createdByName String    @map("created_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
+  queuedAt      DateTime? @map("queued_at")
+  cursor        String?   @db.Uuid
+  noDevice      Int       @default(0) @map("no_device")
 
   @@index([accountId])
   @@index([businessId, createdAt])
+  @@index([status])
   @@map("mobile_push_campaigns")
 }
 
@@ -12504,6 +12508,7 @@ model MobilePushDelivery {
   error          String?
   devices        Int       @default(0)
   openedAt       DateTime? @map("opened_at")
+  ruleKind       String?   @map("rule_kind")
   createdAt      DateTime  @default(now()) @map("created_at")
 
   @@index([accountId])
@@ -12551,4 +12556,195 @@ model MobilePayment {
   @@index([businessId, createdAt])
   @@index([memberId, createdAt])
   @@map("mobile_payments")
+}
+
+// ---- k-mobil ikinci tur ----
+
+/// Puanla alınan hediye ürünü (uygulama kataloğu).
+model MobileGiftProduct {
+  id             String   @id @default(uuid()) @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  name           String
+  description    String?
+  imageUrl       String?  @map("image_url")
+  points         Int
+  stock          Int?
+  perMemberLimit Int?     @map("per_member_limit")
+  validDays      Int      @default(30) @map("valid_days")
+  minVisits      Int      @default(0) @map("min_visits")
+  sortOrder      Int      @default(0) @map("sort_order")
+  active         Boolean  @default(true)
+  updatedByName  String?  @map("updated_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, sortOrder])
+  @@map("mobile_gift_products")
+}
+
+/// Hediye alımı: kasada okutulan teslim kodu. Süresi dolan ya da iptal edilen kodun puanı iade edilir.
+model MobileGiftRedemption {
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  productId    String    @map("product_id") @db.Uuid
+  memberId     String    @map("member_id") @db.Uuid
+  productName  String    @map("product_name")
+  points       Int
+  code         String
+  status       String    @default("ISSUED")
+  expiresAt    DateTime  @map("expires_at")
+  closedAt     DateTime? @map("closed_at")
+  closedByName String?   @map("closed_by_name")
+  branchId     String?   @map("branch_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@index([status, expiresAt])
+  @@map("mobile_gift_redemptions")
+}
+
+/// Ziyaret ya da uygulama siparişi değerlendirmesi; panel yanıtı üyeye bildirim olarak gider.
+model MobileRating {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  memberId      String    @map("member_id") @db.Uuid
+  kind          String
+  refId         String    @map("ref_id") @db.Uuid
+  branchId      String?   @map("branch_id") @db.Uuid
+  stars         Int
+  comment       String?
+  reply         String?
+  repliedAt     DateTime? @map("replied_at")
+  repliedByName String?   @map("replied_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@unique([memberId, kind, refId], map: "mobile_ratings_member_ref_key")
+  @@index([accountId])
+  @@index([businessId, createdAt])
+  @@map("mobile_ratings")
+}
+
+/// Üyenin uygulama profili: doğum günü (yalnız ay ve gün) ve otomatik bildirim tercihi.
+model MobileMemberProfile {
+  memberId   String   @id @map("member_id") @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  birthMonth Int?     @map("birth_month")
+  birthDay   Int?     @map("birth_day")
+  autoOff    Boolean  @default(false) @map("auto_off")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId, birthMonth, birthDay])
+  @@map("mobile_member_profiles")
+}
+
+/// Otomatik bildirim kuralı (doğum günü, X gün gelmeyen, puanı sona erecek).
+model MobileAutoRule {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  kind          String
+  active        Boolean   @default(false)
+  days          Int       @default(30)
+  title         String
+  body          String
+  bonusPoints   Int       @default(0) @map("bonus_points")
+  sendHour      Int       @default(11) @map("send_hour")
+  lastRunOn     DateTime? @map("last_run_on") @db.Date
+  updatedByName String?   @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([businessId, kind], map: "mobile_auto_rules_business_kind_key")
+  @@index([accountId])
+  @@map("mobile_auto_rules")
+}
+
+model MobileAutoSend {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  ruleId      String   @map("rule_id") @db.Uuid
+  memberId    String   @map("member_id") @db.Uuid
+  periodKey   String   @map("period_key")
+  deliveryId  String?  @map("delivery_id") @db.Uuid
+  bonusPoints Int      @default(0) @map("bonus_points")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([ruleId, memberId, periodKey], map: "mobile_auto_sends_once_key")
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@map("mobile_auto_sends")
+}
+
+/// Uygulamadan verilen masa siparişi: mevcut QR isteğine ve adisyona bağ.
+model MobileOrder {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  memberId    String   @map("member_id") @db.Uuid
+  qrRequestId String   @map("qr_request_id") @db.Uuid
+  ticketId    String   @map("ticket_id") @db.Uuid
+  payMode     String   @default("CASHIER") @map("pay_mode")
+  paymentId   String?  @map("payment_id") @db.Uuid
+  cardLinked  Boolean  @default(false) @map("card_linked")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, qrRequestId], map: "mobile_orders_qr_request_key")
+  @@index([accountId])
+  @@index([memberId, createdAt])
+  @@index([businessId, createdAt])
+  @@map("mobile_orders")
+}
+
+/// Uygulamada gösterilen şube bilgisi.
+model MobileBranchInfo {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  /// [{ day: 0-6 (pazar 0), open: "09:00", close: "22:00" }]
+  hours         Json?
+  phone         String?
+  note          String?
+  visible       Boolean  @default(true)
+  updatedByName String?  @map("updated_by_name")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, branchId], map: "mobile_branch_infos_branch_key")
+  @@index([accountId])
+  @@map("mobile_branch_infos")
+}
+
+model MobileActivityDay {
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  day        DateTime @db.Date
+
+  @@id([accountId, memberId, day])
+  @@index([accountId])
+  @@index([businessId, day])
+  @@map("mobile_activity_days")
+}
+
+model MobileContentViewDay {
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  contentId  String   @map("content_id") @db.Uuid
+  day        DateTime @db.Date
+  views      Int      @default(0)
+
+  @@id([accountId, contentId, day])
+  @@index([accountId])
+  @@index([businessId, day])
+  @@map("mobile_content_view_days")
 }
