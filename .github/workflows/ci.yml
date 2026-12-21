@@ -74,8 +74,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   deploy:
-    # Aynı makinedeki veritabanı testleri ile ağır imaj derlemesi çakışmasın.
-    needs: [api, web, mobile]
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
     # ardından otomatik yayın ve geri dönüş denemesi (deploy/deploy-test.sh).
@@ -89,8 +87,7 @@ jobs:
       - run: deploy/deploy-test.sh
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
-    # deploy yalnızca api, web ve mobile birlikte başarılıysa çalışır.
-    needs: deploy
+    needs: [api, web, mobile, deploy]
     runs-on: [self-hosted, linux, kasa]
     timeout-minutes: 5
     permissions:
