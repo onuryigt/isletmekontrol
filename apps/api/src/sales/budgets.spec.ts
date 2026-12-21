@@ -1,5 +1,6 @@
 import { daysInMonth, expectedShare, monthState, parseBudgetCell, planBudgetImport, shouldAlert, suggestFromLastYear, BUDGET_HEADERS, BudgetImportBranch } from './budgets';
 import { monthlyLimitState } from '../pos/staff-points';
+import { leaveActual } from '../workforce/leave-actuals';
 import { changePct, digestSheets, renderDigest, DigestData } from '../report-delivery/digest';
 
 describe('aylık ciro bütçesi', () => {
@@ -115,5 +116,20 @@ describe('rapor aboneliği: bütçe ve müşteri uygulaması bölümleri', () =>
     expect(mail.text).toContain('Bu ay için girilmiş bütçe yok.');
     expect(mail.text).toContain('Müşteri uygulaması raporunu görme yetkiniz yok.');
     expect(changePct(5, 0)).toBeNull();
+  });
+});
+
+describe('izinde planlanan ile gerçekleşen', () => {
+  const base = { id: 'l', membershipId: 'm', status: 'APPROVED', startDate: '2027-03-01', endDate: '2027-03-05', days: 5, workDays: 5, startTime: null };
+  it('izin günlerinde çalışılan gün farkı; aralık dışı sayılmaz', () => {
+    const w = [{ day: '2027-03-02', minutes: 120 }, { day: '2027-03-02', minutes: 60 }, { day: '2027-03-04', minutes: 30 }, { day: '2027-03-06', minutes: 500 }];
+    expect(leaveActual(base, '2027-03-10', w)).toEqual({ plannedDays: 5, elapsedDays: 5, workedDays: 2, workedMinutes: 210, actualDays: 3, diffDays: -2 });
+    expect(leaveActual(base, '2027-03-03', [])).toMatchObject({ elapsedDays: 3, workedDays: 0, diffDays: 0 });
+  });
+  it('başlamamış, onaysız ve saatlik izinde yok', () => {
+    expect(leaveActual(base, '2027-02-28', [])).toBeNull();
+    expect(leaveActual({ ...base, status: 'PENDING' }, '2027-03-10', [])).toBeNull();
+    expect(leaveActual({ ...base, startTime: '09:00' }, '2027-03-10', [])).toBeNull();
+    expect(leaveActual({ ...base, workDays: null }, '2027-03-10', [{ day: '2027-03-01', minutes: 0 }])).toMatchObject({ plannedDays: 5, actualDays: 4 });
   });
 });

@@ -8,6 +8,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringPerson } from '../notifications/recipients';
 import { DAY, daysInclusive, parseDay } from './dates';
 import { balancesFor, loadLeaveConfig, workDaysFor } from './leave-data';
+import { leaveActual, workedByDay } from './leave-actuals';
+import { todayIn } from '../stock/stock-common';
 import { parseHours, findLeaveOverlap } from './leave-rules';
 import { clockText, LeaveTypeKey } from './leave-terms';
 import { CreateLeaveDto, DecideLeaveDto, LeaveQueryDto } from './dto';
@@ -267,6 +269,13 @@ export class LeavesService {
         return n;
       };
       const live = candidates.filter((c) => covered.has(c.membershipId));
+      // u-rapor-isletme (52): onaylı izinde planlanan ile gerçekleşen (izinliyken giriş kaydı).
+      const tz = (await tx.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } }))?.timezone ?? 'Europe/Istanbul';
+      const today = todayIn(tz);
+      const started = visible.filter((r) => r.status === 'APPROVED' && r.startMinute == null && day(r.startDate) <= today);
+      const worked = started.length
+        ? await workedByDay(tx, [...new Set(started.map((r) => r.membershipId))], day(new Date(Math.min(...started.map((r) => r.startDate.getTime())))), day(new Date(Math.max(...started.map((r) => r.endDate.getTime())))))
+        : new Map<string, { day: string; minutes: number }[]>();
       const result = [];
       for (const r of visible) {
         let shiftConflicts = 0;
@@ -293,8 +302,10 @@ export class LeavesService {
                 .map((o) => ({ membershipId: o.membershipId, personName: o.membership.user.fullName, type: o.type, status: o.status, startDate: day(o.startDate), endDate: day(o.endDate) }))
             : [];
         const bal = r.status === 'PENDING' ? balances.get(r.membershipId) : undefined;
+        const view = leaveView(r, config.types);
         result.push({
-          ...leaveView(r, config.types),
+          ...view,
+          actual: leaveActual(view, today, worked.get(r.membershipId) ?? []),
           balance: bal
             ? {
                 status: bal.status,
