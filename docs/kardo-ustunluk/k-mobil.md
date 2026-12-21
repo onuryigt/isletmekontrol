@@ -20,16 +20,22 @@ Karar: mağaza yayını dış hesap istediği için uygulama **telefona kurulabi
 | 10 | Tarayıcı bildirimi (web push) | Anahtarlar (VAPID, P-256) hesap başına **sunucuda üretilir**; RFC 8291 şifreleme ve RFC 8292 imza dış paket olmadan `node:crypto` ile (`apps/api/src/mobile-app/web-push.ts`). Abonelik adresi yalnız bilinen bildirim servislerinde (Google, Mozilla, Apple, Microsoft) kabul edilir (sunucu keyfi adrese istek atmaz). | **Dış hesap ve dış paket yok**; hedef servis süzgeci |
 | 11 | Mobil ödeme ve iade/iptal (G2) | Uygulamadan tutar + notla ödeme; panelde liste, iade ve iptal; reddedilen ödeme de kaydedilir | Reddedilen ödemenin kaydı; iade/iptalde kapatan kişi ve neden. **Kodla kapanmaz:** sağlayıcı sahte (`FakeMobilePayProvider`); gerçek tahsilat ödeme kuruluşu hesabı ister. |
 
-Panel sayfası: **Sadakat → Müşteri uygulaması** (`/panel/sadakat/mobil-uygulama`): uygulama bağlantısı (kopyala/aç), üye / uygulamayı kullanan / bildirimi açık sayıları, sekmeler İçerik, Bildirimler, Hediyeler, Ödemeler. Bütün listeler `ResponsiveTable` ile dar ekranda karta döner. Turu: `lib/tours/partC.ts` `k-mobil-uygulama` (çapalar `data-tour="k-mobil-*"`).
+| 12 | Hediye kataloğu (M26) | Panelde puanla alınan hediye ürünleri (ad, açıklama, görsel, bedel, stok, üye başına sınır, kod geçerliliği); üye uygulamada "Al" der, puan düşer, 6 haneli **teslim kodu** çıkar; kasada panelin "Teslim kodu" alanına yazılıp teslim edilir | **Ziyaret eşiği** (sadık üyeye özel hediye), stok ve kişi sınırı, **süresi dolan kodun puanı kendiliğinden iade**, üyenin kodu iptal edip puanını geri alması |
+| 13 | Rozet, öneri, değerlendirme, şubeler | 8 rozet; "yine ister misin" ve "henüz denemediğin" önerisi; ziyaret ve uygulama siparişine 1-5 yıldız + yorum (14 gün içinde); şube listesi (adres, saatler, telefon, yol tarifi) | **Rozet ilerlemesi** (3/10), önerinin **gerekçesi**, şube **şu an açık mı / kaç dk sonra kapanıyor** (gece yarısını geçen saat dahil), konum izniyle en yakın şube üstte, değerlendirmeye panel yanıtı **üyeye bildirim** olarak gider |
+| 14 | Uygulama içi sipariş | Üye masadaki QR'ı okutur ya da bağlantıyı yapıştırır; mevcut QR menüsü (`GuestMenu`, `/pos/qr/order`) açılır; yeni sipariş motoru yok. Sipariş gidince `POST /mobile-app/orders` QR oturum özetini doğrular, `mobile_orders` kaydı açar; ödeme "kasada" ya da "uygulamadan" (sahte sağlayıcı) | **Sipariş karta kendiliğinden bağlanır** (adisyonun müşteri alanı boşsa üye kartı yazılır; kasada kart okutmadan puan) |
+| 15 | Otomatik bildirimler | Doğum günü, X gündür gelmeyen, puanı X gün içinde silinecek; mevcut saat deseni (`MobileClock`, dakikada bir, `mobile_due_accounts()`); işletmenin yerel saatinde seçilen saatte günde bir kez; dönem anahtarıyla tekrar yok | **Haftada en çok 2 otomatik bildirim** sınırı, `{ad}` kişiselleştirme, doğum gününe **hediye puan**, üyenin uygulamadan kapatabilmesi, 21:00 sonrası gönderilmez |
+| 16 | Mobil raporlar | 7/30/90 gün: etkin üye, yeni kurulum, bildirim açılma oranı, hikâye görüntülenmesi, uygulama siparişi ve tutarı, teslim edilen hediye, ortalama puan, bildirimi açık cihaz | **Önceki dönemle karşılaştırma**, günlük seyir, en çok izlenen içerik |
+| 17 | Kampanya kuyruğu | Gönder artık `QUEUED` yapar; saat 500'lük parçalarla üye kimliği imleciyle gönderir (`SENDING` → `SENT`); panelde durum 5 sn'de bir yenilenir | 20.000 üye sınırı kalktı; yarıda kalan gönderim kaldığı yerden sürer |
+| 18 | İmza anahtarının şifrelenmesi | VAPID özel anahtarı mevcut `sealConnectionSecret` (AES-256-GCM, hesaba bağlı ek veri) ile şifreli saklanır; eski düz satır ilk kullanımda şifrelenir | — |
 
-## Açık kalanlar (öncelik sırasıyla)
+Panel sayfası: **Sadakat → Müşteri uygulaması** (`/panel/sadakat/mobil-uygulama`): sekmeler İçerik, Bildirimler, Otomatik, Hediye kataloğu (teslim kodu alanıyla), Değerlendirmeler, Şubeler, Siparişler, Raporlar, Hediyeler, Ödemeler. Üye uygulamasında alt sekmeler Kartım (kart, rozet, öneri, kampanya, doğum günü), Hediye, Sipariş, Geçmiş (ziyaret yıldızı), Şubeler. Bütün listeler `ResponsiveTable`; tur `k-mobil-uygulama` 5 adım eklendi (çapalar `k-mobil-otomatik`, `-teslim`, `-degerlendirme`, `-subeler`, `-rapor`).
 
-1. **Mobil hediye ürünleri (M26)**: ürünü puanla "hediye" olarak tanımlama. Bizde puanla ödeme ve ürün puanı kasada var; uygulamada ürün kataloğu gösterilmedi.
-2. Rozetler, öneriler (suggestions), puanlama (ratings), şube listesi ve çalışma saatleri (`mobile_badges`, `mobile_suggestions`, `ratings`, `mobile_branches`).
-3. Uygulama içi sipariş verme (QR menü/paket akışına bağlanma); şu an "Uygulamadan öde" adisyona bağlı değil, not alanıyla eşleşiyor.
-4. Zamanlanmış bildirim (ileri tarihli gönderim) ve otomatik tetikler (doğum günü, X gün gelmeyene kendiliğinden).
-5. Mobil raporlar (`mobile-payment-statistics`, `mobile-users-count-graphics`, `mobile-ratings`).
-6. Kart koduyla giriş yok (8 haneli kod tahmin edilebilir; bilerek yapılmadı). Telefonu kayıtsız, uygulamadan üye olan kişi cihazını değiştirirse karta erişimi için kasada telefon eklenmeli.
+## Açık kalanlar
+
+- Kart koduyla giriş **bilerek yapılmadı** (8 haneli kod tahmin edilebilir).
+- Gel-al siparişi yok: QR sipariş ucu masa ister; uygulama siparişi masadan verilir.
+- "Uygulamadan öde" tutarı mobil ödeme kaydına düşer, adisyona ödeme olarak işlenmez; kasada kapatılır.
+- Teslim kodu panel sekmesinden girilir; satış ekranının (POS) kendi ekranına alan eklenmedi.
 
 ## Kodla kapanmayanlar
 
@@ -40,23 +46,22 @@ Panel sayfası: **Sadakat → Müşteri uygulaması** (`/panel/sadakat/mobil-uyg
 
 ## Göç
 
+- `20270301157001_mobil_genisleme`: `mobile_gift_products`, `mobile_gift_redemptions`, `mobile_ratings`, `mobile_member_profiles`, `mobile_auto_rules`, `mobile_auto_sends`, `mobile_orders`, `mobile_branch_infos`, `mobile_activity_days`, `mobile_content_view_days` (hepsi RLS + FORCE + `tenant_isolation`, `tenant-filter.ts` kaydı); kampanyaya kuyruk alanları; `mobile_due_accounts()` (SECURITY DEFINER, uygulama rolüne `apply-app-role.js` ile yetki).
 - `20270301157000_mobil_uygulama`: `mobile_contents`, `mobile_member_sessions`, `mobile_login_codes`, `mobile_push_keys`, `mobile_push_subscriptions`, `mobile_push_campaigns`, `mobile_push_deliveries`, `mobile_point_gifts`, `mobile_payments`. Hepsinde RLS + FORCE + `tenant_isolation`; `tenant-filter.ts` kaydı var; üyeye bağlı tablolarda `(account_id, member_id)` yabancı anahtarı. Prisma modellerinde ilişki alanı yok (mevcut modellere satır eklememek için); bağlar göçte.
 
 ## Testler
 
-- API birim: `src/mobile-app/web-push.spec.ts` 3/3 (şifreli ileti tarayıcı gibi çözülür, VAPID imzası doğrulanır, servis süzgeci).
-- API veritabanı (PG 54467): `test/mobile-app.e2e-spec.ts` 6/6; birlikte koşulan `rls-coverage`, `pos-loyalty-control`, `bonus-loyalty` ile 20/20.
+- API birim: 2306/2306 (244 dosya; `web-push.spec.ts` dahil).
+- API veritabanı (PG 54467): `mobile-extras` (6, yeni), `mobile-app` (6), `rls-coverage`, `pos-loyalty-control`, `bonus-loyalty` birlikte 28/28.
 - API tip denetimi: hatasız.
-- Web tip denetimi: hatasız.
-- Web (`MemberAppPage.test.tsx` 3, `pages/panel/loyalty` sadakat testleri, `rehber.test.tsx` 13, `pwa.test.ts` 7, `design.test.tsx` 19): 50 testten 49 geçti; düşen tek test aşağıdaki önceden var olan renk denetimi. Sadakat menü testi yeni satırı (Müşteri uygulaması) bekleyecek biçimde güncellendi.
-- `src/design/design.test.tsx`: "kaynak dosyalarda #rrggbb renk yok" düşüyor; düşen 5 satır bu dalın dosyaları değil (`Barcode128.tsx:21`, `AssistantPanel.tsx:91`, `chartExport.tsx:39`, `ShiftCalendarViews.tsx:671`, `ReportDeliveryPage.tsx:584`), değişikliklerim kaldırılınca da aynı biçimde düşüyor. Diğer 18 test geçiyor.
+- Web: `MemberAppPage.test.tsx` (8, 5'i yeni), `pages/panel/loyalty`, `rehber.test.tsx`, `design.test.tsx`, `pwa.test.ts`: 55/55; web tip denetimi hatasız. **Not:** ortak dalda `apps/web/src/lib/guides.ts:286` sözdizimi hatası var (`89b2ee06` birleştirmesi: `...PART_K_EGITIM_TOURS];` satırından sonra `.map` geliyor); bu yüzden ortak dalda web tip denetimi ve rehber/sadakat testleri düşer. Ortak dosya olduğu için düzeltmedim; testleri yalnız çalışma kopyamda `;` kaldırılarak koştum, değişikliği geri aldım.
 
 ## Çakışma beklenen dosyalar (yalnız ekleme yapıldı)
 
-`apps/api/prisma/schema.prisma` (sona), `apps/api/src/db/tenant-filter.ts` (listenin sonu), `apps/api/src/audit/audit.ts` (eylem listesinin sonu), `apps/api/src/loyalty/loyalty.parts.ts` (sona `push`), `apps/web/src/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/pos/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/panel/PanelLayout.tsx` (Sadakat grubuna bir satır), `apps/web/src/lib/tours/partC.ts` (SADAKAT dizisinin başına bir tur).
+`apps/api/prisma/schema.prisma` (sona), `apps/api/src/db/tenant-filter.ts` (listenin sonu), `apps/api/src/audit/audit.ts` (eylem listesinin sonu), `apps/api/src/loyalty/loyalty.parts.ts` (sona `push`), `apps/web/src/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/pos/routes.tsx` (bir lazy + bir Route), `apps/web/src/pages/panel/PanelLayout.tsx` (Sadakat grubuna bir satır), `apps/web/src/lib/tours/partC.ts` (SADAKAT dizisinin başına bir tur, ikinci turda o tura 5 adım), `apps/api/scripts/apply-app-role.js` (bir GRANT satırı).
 
 ## Riskler
 
-- VAPID özel anahtarı veritabanında düz (RLS korumalı) saklanır; ayrı bir sır şifreleme yardımcısı yok.
-- Kampanya gönderimi istek içinde eşzamanlı (en çok 20.000 üye); büyük kitlede kuyruk gerekir.
+- Otomatik bildirim ve kampanya kuyruğu aynı süreçte saatle çalışır; birden çok sunucu kopyasında aynı kampanya iki kopya tarafından işlenebilir (koşullu durum geçişi ve dönem anahtarı tekrarı önler, ama aynı parça iki kez gidebilir).
 - `/uye` sayfası ana `sw.js` kapsamındadır; `uye-sw.js` yalnız bildirim izni verilince `/uye` kapsamıyla kaydolur.
+- Ajan çağrıları (paralel alt ekip) bu turda araç katmanında reddedildi; arayüz tek elden yazıldı.
