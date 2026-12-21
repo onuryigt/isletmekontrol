@@ -2,6 +2,7 @@
 import type { AvailabilityKind } from '../../api/types';
 import { clockMinutes, endForApi, isWholeDay, WEEKDAY_LONG, WEEKDAYS } from '../../lib/availability';
 import { hoursText } from './myShiftInsights';
+import { t } from '../../i18n';
 
 /** Düzenleyicideki bir aralık: bitiş "00:00" gece yarısı. */
 export interface RangeLike {
@@ -28,27 +29,28 @@ export function dayState(rows: RangeLike[]): DayState {
 /** Gün kartının başlığı yanında: "8 sa uygun", "Tüm gün uygun değil", "6 sa uygun değil". */
 export function dayLabel(s: DayState): string | null {
   if (s.kind === 'empty') return null;
-  if (s.kind === 'off') return 'Tüm gün uygun değil';
+  if (s.kind === 'off') return t('Tüm gün uygun değil');
   if (s.available) return `${hoursText(s.available)} uygun`;
-  return s.unavailable ? `${hoursText(s.unavailable)} uygun değil` : null;
+  return s.unavailable ? t('{hoursText} uygun değil', { hoursText: hoursText(s.unavailable) }) : null;
 }
 
 /** "5 gün için bilgi verdiniz: toplam 40 sa uygun, 1 gün tamamen uygun değil. Boş günler: Cumartesi, Pazar." */
 export function weekText(week: Record<number, RangeLike[]>): string {
   const states = WEEKDAYS.map((d) => ({ d, s: dayState(week[d] ?? []) }));
   const given = states.filter((x) => x.s.kind !== 'empty');
-  if (given.length === 0) return 'Henüz hiçbir gün için bilgi vermediniz. Yöneticiniz tüm günlerde uygun olduğunuzu varsayar.';
+  if (given.length === 0) return t('Henüz hiçbir gün için bilgi vermediniz. Yöneticiniz tüm günlerde uygun olduğunuzu varsayar.');
   const available = states.reduce((a, x) => a + (x.s.kind === 'hours' ? x.s.available : 0), 0);
   const off = states.filter((x) => x.s.kind === 'off').length;
-  const parts = [available ? `toplam ${hoursText(available)} uygun` : null, off ? `${off} gün tamamen uygun değil` : null].filter(Boolean);
+  const parts = [available ? t('toplam {sure} uygun', { sure: hoursText(available) }) : null, off ? t('{off} gün tamamen uygun değil', { off }) : null].filter(Boolean);
   const empty = states.filter((x) => x.s.kind === 'empty').map((x) => WEEKDAY_LONG[x.d]);
-  return `${given.length} gün için bilgi verdiniz${parts.length ? `: ${parts.join(', ')}` : ''}.${empty.length ? ` Boş günler: ${empty.join(', ')}.` : ''}`;
+  const head = parts.length ? t('{n} gün için bilgi verdiniz: {ozet}.', { n: given.length, ozet: parts.join(', ') }) : t('{n} gün için bilgi verdiniz.', { n: given.length });
+  return empty.length ? `${head} ${t('Boş günler: {gunler}.', { gunler: empty.map((d) => t(d)).join(', ') })}` : head;
 }
 
 /** Tek seferlik kayda: "bugün", "yarın", "5 gün sonra". */
 export function daysAway(date: string, today: string): string {
   const n = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
-  if (n <= 0) return 'bugün';
-  if (n === 1) return 'yarın';
-  return `${n} gün sonra`;
+  if (n <= 0) return t('bugün');
+  if (n === 1) return t('yarın');
+  return t('{n} gün sonra', { n });
 }

@@ -8,6 +8,7 @@ import { fmtDate } from '../../lib/format';
 import { fmtScore, HR_METRIC_ORDER, HR_PERIOD_LABEL, hrPeriod, useMyHrScore } from '../../lib/phase54';
 import { factText, ScoreChip } from '../panel/HrScorePage';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 type PeriodKey = keyof typeof HR_PERIOD_LABEL;
 
@@ -17,16 +18,16 @@ export function MyHrScorePage() {
   const row = report.data?.rows[0];
   const closed = report.error instanceof ApiError && report.error.status === 403;
   return (
-    <StaffShell title="Karnem">
-      <TextField select size="small" label="Dönem" value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} sx={{ mb: 2, minWidth: 160 }}>
+    <StaffShell title={t('Karnem')}>
+      <TextField select size="small" label={t('Dönem')} value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} sx={{ mb: 2, minWidth: 160 }}>
         {Object.entries(HR_PERIOD_LABEL).map(([k, v]) => (
           <MenuItem key={k} value={k}>
-            {v}
+            {t(v)}
           </MenuItem>
         ))}
       </TextField>
       {closed ? (
-        <Alert severity="info">İşletmeniz çalışanların kendi karnesini görmesini açmamış.</Alert>
+        <Alert severity="info">{t('İşletmeniz çalışanların kendi karnesini görmesini açmamış.')}</Alert>
       ) : (
         <ErrorAlert error={report.error} />
       )}
@@ -37,7 +38,7 @@ export function MyHrScorePage() {
           <Card sx={{ p: 2 }}>
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1 }}>
               <Typography variant="h6" component="h2">
-                Genel puanım
+                {t('Genel puanım')}
               </Typography>
               <ScoreChip value={row.score} />
             </Stack>

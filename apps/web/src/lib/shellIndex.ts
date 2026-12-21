@@ -208,7 +208,7 @@ export const SEARCH_TYPE_LABEL: Record<string, string> = {
   branch: tx('Şubeler'),
   task: tx('Görevler'),
   receipt: tx('Fişler'),
-  party: 'Cariler',
-  invoice: 'Faturalar',
+  party: tx('Cariler'),
+  invoice: tx('Faturalar'),
   product: tx('Ürünler'),
 };

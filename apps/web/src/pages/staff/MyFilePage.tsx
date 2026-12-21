@@ -30,6 +30,7 @@ import {
 } from '../../lib/personnel';
 import { useAccountMutation } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 export function MyFilePage() {
   const file = useMyFile();
@@ -40,7 +41,7 @@ export function MyFilePage() {
   const data = file.data;
 
   return (
-    <StaffShell title="Dosyam">
+    <StaffShell title={t('Dosyam')}>
       <ErrorAlert error={file.error} onRetry={() => void file.refetch()} />
       {file.isPending ? (
         <Loading />
@@ -57,21 +58,21 @@ export function MyFilePage() {
                 {data.person.branches.length > 0 ? ` · ${data.person.branches.map((b) => b.name).join(', ')}` : ''}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {data.person.hiredOn ? `İşe giriş ${fmtDate(data.person.hiredOn)}${data.person.seniority ? ` · kıdem ${data.person.seniority.text}` : ''}` : 'İşe giriş tarihiniz henüz girilmemiş.'}
+                {data.person.hiredOn ? data.person.seniority ? t('İşe giriş {tarih} · kıdem {kidem}', { tarih: fmtDate(data.person.hiredOn), kidem: data.person.seniority.text }) : t('İşe giriş {tarih}', { tarih: fmtDate(data.person.hiredOn) }) : t('İşe giriş tarihiniz henüz girilmemiş.')}
               </Typography>
             </Card>
 
-            {sent && !data.pendingChange && <Alert severity="success">Düzeltmeniz gönderildi.</Alert>}
+            {sent && !data.pendingChange && <Alert severity="success">{t('Düzeltmeniz gönderildi.')}</Alert>}
             {data.pendingChange && (
               <Alert
                 severity="info"
                 action={
                   <Button color="inherit" size="small" onClick={() => setWithdrawing(true)}>
-                    Geri çek
+                    {t('Geri çek')}
                   </Button>
                 }
               >
-                <strong>Düzeltmeniz onay bekliyor.</strong> Yöneticiniz onaylayınca dosyanıza işlenir.
+                <strong>{t('Düzeltmeniz onay bekliyor.')}</strong>{' '}{t('Yöneticiniz onaylayınca dosyanıza işlenir.')}
                 <br />
                 {data.pendingChange.fields.map((f) => f.label).join(', ')}
               </Alert>
@@ -81,20 +82,20 @@ export function MyFilePage() {
             <Card sx={{ p: 2 }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
                 <Typography variant="h6" component="h2">
-                  Bilgilerim
+                  {t('Bilgilerim')}
                 </Typography>
                 <Button variant="contained" startIcon={<EditIcon />} onClick={() => setEditing(true)}>
-                  Düzeltme gönder
+                  {t('Düzeltme gönder')}
                 </Button>
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Kimlik numarası ve banka bilgileriniz şifreli saklanır; burada yalnızca son haneleri görünür.
+                {t('Kimlik numarası ve banka bilgileriniz şifreli saklanır; burada yalnızca son haneleri görünür.')}
               </Typography>
               <Stack spacing={2.5}>
                 {PROFILE_SECTIONS.map((s) => (
-                  <Box key={s.key} component="section" aria-label={s.title}>
+                  <Box key={s.key} component="section" aria-label={t(s.title)}>
                     <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                      {s.title}
+                      {t(s.title)}
                     </Typography>
                     <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.5, m: 0 }}>
                       {s.fields.map((f) => (
@@ -126,9 +127,9 @@ export function MyFilePage() {
       )}
       <ConfirmDialog
         open={withdrawing}
-        title="Düzeltme geri çekilsin mi?"
-        text="Onay bekleyen düzeltme isteğiniz iptal edilir; dosyanızdaki bilgiler değişmez."
-        confirmLabel="Geri çek"
+        title={t('Düzeltme geri çekilsin mi?')}
+        text={t('Onay bekleyen düzeltme isteğiniz iptal edilir; dosyanızdaki bilgiler değişmez.')}
+        confirmLabel={t('Geri çek')}
         busy={withdraw.isPending}
         error={withdraw.error}
         onClose={() => {
@@ -158,14 +159,14 @@ function LastDecision({ change }: { change: NonNullable<MyPersonnelFile['lastDec
   const fields = (approved && change.appliedFields.length ? change.appliedFields : change.fields).map((f) => f.label).join(', ');
   return (
     <Alert severity={approved ? 'success' : 'warning'}>
-      <strong>{approved ? 'Son düzeltmeniz onaylandı.' : 'Son düzeltmeniz reddedildi.'}</strong>
+      <strong>{approved ? t('Son düzeltmeniz onaylandı.') : t('Son düzeltmeniz reddedildi.')}</strong>
       {change.decidedAt ? ` ${fmtDay(change.decidedAt)}` : ''}
       <br />
-      {approved ? `Dosyanıza işlenen: ${fields}` : `İstenen: ${fields}`}
+      {approved ? t('Dosyanıza işlenen: {fields}', { fields }) : t('İstenen: {fields}', { fields })}
       {change.decisionNote && (
         <>
           <br />
-          Yönetici notu: {change.decisionNote}
+          {t('Yönetici notu:')}{' '}{change.decisionNote}
         </>
       )}
     </Alert>
@@ -174,32 +175,32 @@ function LastDecision({ change }: { change: NonNullable<MyPersonnelFile['lastDec
 
 function Documents({ data }: { data: MyPersonnelFile }) {
   return (
-    <Card component="section" aria-label="Belgelerim" sx={{ p: 2 }}>
+    <Card component="section" aria-label={t('Belgelerim')} sx={{ p: 2 }}>
       <Typography variant="h6" component="h2" sx={{ mb: 0.5 }}>
-        Belgelerim
+        {t('Belgelerim')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Belgelerinizi yöneticiniz ekler. Süresi yaklaşınca size de bildirim gelir.
+        {t('Belgelerinizi yöneticiniz ekler. Süresi yaklaşınca size de bildirim gelir.')}
       </Typography>
       {data.missingDocuments.length > 0 && (
         <Alert severity="warning" sx={{ mb: 1.5 }}>
-          Eksik zorunlu belge: {data.missingDocuments.map((m) => m.typeName).join(', ')}. Belgenizi yöneticinize iletin.
+          {t('Eksik zorunlu belge: {belgeler}. Belgenizi yöneticinize iletin.', { belgeler: data.missingDocuments.map((m) => m.typeName).join(', ') })}
         </Alert>
       )}
       {data.documents.length === 0 ? (
-        <EmptyState title="Kayıtlı belgeniz yok" />
+        <EmptyState title={t('Kayıtlı belgeniz yok')} />
       ) : (
         <Stack spacing={1.25} divider={<Box sx={{ borderTop: '1px solid', borderColor: 'divider' }} />}>
           {data.documents.map((d) => (
             <Box key={d.id}>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <Typography sx={{ fontWeight: 600 }}>{d.typeName}</Typography>
-                <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={DOCUMENT_STATUS[d.status].label} />
+                <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={t(DOCUMENT_STATUS[d.status].label)} />
               </Stack>
               <Typography variant="body2" color="text.secondary">
                 {[
                   d.number ? `No: ${d.number}` : '',
-                  d.expiresOn ? `Bitiş ${fmtDate(d.expiresOn)}` : '',
+                  d.expiresOn ? t('Bitiş {tarih}', { tarih: fmtDate(d.expiresOn) }) : '',
                   d.daysLeft !== null && d.status !== 'VALID' ? daysLeftText(d.daysLeft) : '',
                 ]
                   .filter(Boolean)
@@ -216,19 +217,19 @@ function Documents({ data }: { data: MyPersonnelFile }) {
 function Records({ data }: { data: MyPersonnelFile }) {
   if (data.records.length === 0) return null;
   return (
-    <Card component="section" aria-label="Dosyamdaki kayıtlar" sx={{ p: 2 }}>
+    <Card component="section" aria-label={t('Dosyamdaki kayıtlar')} sx={{ p: 2 }}>
       <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
-        Dosyamdaki kayıtlar
+        {t('Dosyamdaki kayıtlar')}
       </Typography>
       <Stack spacing={1.5} divider={<Box sx={{ borderTop: '1px solid', borderColor: 'divider' }} />}>
         {data.records.map((r) => (
-          <Box key={r.id} component="article" aria-label={`${RECORD_KIND[r.kind].label}: ${r.title}`}>
+          <Box key={r.id} component="article" aria-label={`${t(RECORD_KIND[r.kind].label)}: ${r.title}`}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-              <StatusBadge status={RECORD_KIND[r.kind].status} label={RECORD_KIND[r.kind].label} />
+              <StatusBadge status={RECORD_KIND[r.kind].status} label={t(RECORD_KIND[r.kind].label)} />
               <Typography variant="body2" color="text.secondary">
                 {fmtDate(r.occurredOn)}
               </Typography>
-              {r.isNew && <StatusBadge status="info" label="Yeni" />}
+              {r.isNew && <StatusBadge status="info" label={t('Yeni')} />}
             </Stack>
             <Typography sx={{ fontWeight: 600, mt: 0.5 }}>{r.title}</Typography>
             {r.body && (
@@ -264,7 +265,7 @@ function CorrectionDialog({ profile, onClose, onSent }: { profile: PersonnelProf
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen}>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Bilgilerimi düzelt</DialogTitle>
+        <DialogTitle>{t('Bilgilerimi düzelt')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={send.error} />
           {localError && (
@@ -273,7 +274,7 @@ function CorrectionDialog({ profile, onClose, onSent }: { profile: PersonnelProf
             </Alert>
           )}
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Değiştirdiğiniz alanlar yöneticinizin onayına gider; onaylanınca dosyanıza işlenir. Değiştirmediğiniz alanlar gönderilmez.
+            {t('Değiştirdiğiniz alanlar yöneticinizin onayına gider; onaylanınca dosyanıza işlenir. Değiştirmediğiniz alanlar gönderilmez.')}
           </Typography>
           <ProfileFields
             form={form}
@@ -283,12 +284,12 @@ function CorrectionDialog({ profile, onClose, onSent }: { profile: PersonnelProf
             clear={clear}
             onClearToggle={(field) => setClear((c) => (c.includes(field) ? c.filter((x) => x !== field) : [...c, field]))}
           />
-          <TextField label="Yöneticinize not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ mt: 3 }} />
+          <TextField label={t('Yöneticinize not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} sx={{ mt: 3 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={send.isPending || Object.keys(body).length === 0}>
-            Onaya gönder
+            {t('Onaya gönder')}
           </Button>
         </DialogActions>
       </form>

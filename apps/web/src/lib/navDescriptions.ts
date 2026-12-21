@@ -7,7 +7,7 @@
  * çıkarırdı. Yeni sayfa ekleyen ekip ister menü satırına `desc` yazar, ister
  * buraya tek satır ekler. Menü satırındaki `desc` buradakini geçersiz kılar.
  */
-import { t } from '../i18n';
+import { t, tx } from '../i18n';
 import { AI_PATH } from './ai';
 import { EBELGE_PATHS } from './ebelge';
 import { INSPECTION_PATHS } from './inspections';
@@ -103,7 +103,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   // Muhasebe: gider ve kasa
   '/panel/finans/kasa-kapanisi': 'Günlük kasa kapanışı ve onayı',
   '/panel/finans/giderler': 'Gider kayıtları ve belgeleri',
-  '/panel/finans/sabit-maliyetler': 'Kira, abonelik gibi tekrarlayan giderler',
+  '/panel/finans/sabit-maliyetler': tx('Kira, abonelik gibi tekrarlayan giderler'),
   '/panel/finans/diger-odemeler': 'Fatura dışı ödemeler',
   '/panel/finans/elle-ciro': 'Kasa bağlantısı olmayan günler için ciro girişi',
   '/panel/finans/raporlar': 'Gider, kasa ve kârlılık raporları',
@@ -120,7 +120,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   [EBELGE_PATHS.matches]: 'Fatura kalemlerini stok ürünleriyle eşleyin',
   [EBELGE_PATHS.batch]: 'Birden çok fatura belgesini birlikte okutun, onaylayın',
   '/panel/finans/kdv-raporlari': 'Dönemsel KDV özetleri',
-  '/panel/finans/etiketler': 'Gelir ve gider etiketleri',
+  '/panel/finans/etiketler': tx('Gelir ve gider etiketleri'),
 
   // Muhasebe: satış kayıtları
   [`${POS_PATHS.paymentReports}?sekme=gunluk-hesap`]: 'Gün gün ödeme yöntemi toplamları',
@@ -143,18 +143,18 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   [STOCK_PATHS.movements]: 'Bütün giriş, çıkış ve düzeltmeler',
   [STOCK2_PATHS.consumption]: 'Dönem tüketimi ve beklenen-gerçek farkı',
   [STOCK_PATHS.lots]: 'Parti, son kullanma tarihi ve geri çağırma',
-  [STOCK_PATHS.settings]: 'Depolar, birimler ve stok kategorileri',
+  [STOCK_PATHS.settings]: tx('Depolar, birimler ve stok kategorileri'),
 
   // Sadakat
   [LOYALTY_PATHS.members]: 'Sadakat kartı sahipleri ve bakiyeleri',
   [LOYALTY_PATHS.program]: 'Puan, ödül ve seviye kuralları',
-  [LOYALTY_PATHS.transactions]: 'Puan kazanma ve harcama hareketleri',
+  [LOYALTY_PATHS.transactions]: tx('Puan kazanma ve harcama hareketleri'),
   [LOYALTY_PATHS.report]: 'Üye sayısı, geri dönüş ve harcama raporu',
 
   // Operasyon denetimi
   [INSPECTION_PATHS.list]: 'Yapılan ve planlanan şube denetimleri',
   [INSPECTION_PATHS.report]: 'Denetim puanları ve tekrar eden bulgular',
-  [INSPECTION_PATHS.plan]: 'Denetim takvimi ve atamalar',
+  [INSPECTION_PATHS.plan]: tx('Denetim takvimi ve atamalar'),
   [INSPECTION_PATHS.forms]: 'Denetim formları',
   [INSPECTION_PATHS.questions]: 'Formlarda kullanılan soru bankası',
 

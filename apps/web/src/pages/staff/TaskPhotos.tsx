@@ -10,6 +10,7 @@ import { ErrorAlert } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { t } from '../../i18n';
 
 export const MAX_TASK_PHOTOS = 5;
 
@@ -62,7 +63,7 @@ function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: Task
   const { url, loading } = usePhotoUrl(task.id, photo.id);
   const [open, setOpen] = useState(false);
   const remove = useAccountMutation((api, id: string) => api.delete<Task>(`/tasks/${task.id}/photos/${id}`), ['tasks']);
-  const label = `Fotoğraf: ${photo.uploadedByName ?? 'bilinmiyor'}, ${fmtDateTime(photo.createdAt)}`;
+  const label = t('Fotoğraf: {deger}, {zaman}', { deger: photo.uploadedByName ?? 'bilinmiyor', zaman: fmtDateTime(photo.createdAt) });
   return (
     <>
       <ButtonBase
@@ -75,18 +76,18 @@ function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: Task
         ) : loading ? (
           <CircularProgress size={20} />
         ) : (
-          <Typography variant="caption">Foto</Typography>
+          <Typography variant="caption">{t('Foto')}</Typography>
         )}
       </ButtonBase>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label="Fotoğraf">
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label={t('Fotoğraf')}>
         <DialogContent sx={{ p: 1, position: 'relative' }}>
-          <IconButton aria-label="Kapat" onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
+          <IconButton aria-label={t('Kapat')} onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
             <CloseIcon />
           </IconButton>
           {url && <Box component="img" src={url} alt={task.title} sx={{ width: '100%', display: 'block', borderRadius: 1 }} />}
           <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1, px: 1 }}>
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-              {photo.uploadedByName ?? 'Bir kişi'} · {fmtDateTime(photo.createdAt)}
+              {photo.uploadedByName ?? t('Bir kişi')} · {fmtDateTime(photo.createdAt)}
             </Typography>
             {canRemove && (
               <Button
@@ -96,7 +97,7 @@ function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: Task
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(photo.id, { onSuccess: () => setOpen(false) })}
               >
-                Fotoğrafı kaldır
+                {t('Fotoğrafı kaldır')}
               </Button>
             )}
           </Stack>
@@ -150,9 +151,9 @@ export function TaskPhotos({ task, item }: { task: Task; item?: { id: string; te
               startIcon={upload.isPending ? <CircularProgress size={16} /> : <AddAPhotoIcon />}
               disabled={upload.isPending}
               onClick={() => input.current?.click()}
-              aria-label={item ? `${item.text} fotoğraf ekle` : undefined}
+              aria-label={item ? t('{text} fotoğraf ekle', { text: item.text }) : undefined}
             >
-              {upload.isPending ? 'Yükleniyor…' : item ? 'Fotoğraf' : 'Fotoğraf ekle'}
+              {upload.isPending ? t('Yükleniyor…') : item ? t('Fotoğraf') : t('Fotoğraf ekle')}
             </Button>
             <input
               ref={input}

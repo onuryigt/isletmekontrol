@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { financeQs } from './finance';
 import { useSession } from './session';
 import type { Status } from '../components/ui';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 export type VersionStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'FAILED' | 'DISCARDED';
 
@@ -15,11 +16,11 @@ export const priceVersionPath = (id: string) => `${PRICE_VERSIONS_PATH}/${id}`;
 
 export const VERSION_STATUSES: VersionStatus[] = ['DRAFT', 'SCHEDULED', 'PUBLISHED', 'FAILED', 'DISCARDED'];
 export const VERSION_STATUS_LABEL: Record<VersionStatus, string> = {
-  DRAFT: 'Taslak',
-  SCHEDULED: 'Zamanlandı',
-  PUBLISHED: 'Yayında',
-  FAILED: 'Başarısız',
-  DISCARDED: 'Atıldı',
+  DRAFT: tx('Taslak'),
+  SCHEDULED: tx('Zamanlandı'),
+  PUBLISHED: tx('Yayında'),
+  FAILED: tx('Başarısız'),
+  DISCARDED: tx('Atıldı'),
 };
 export const VERSION_STATUS_BADGE: Record<VersionStatus, Status> = {
   DRAFT: 'info',
@@ -98,31 +99,31 @@ export type LineScope = 'all' | 'base' | 'channel' | string;
 /** menu2: fiyat versiyonuna yazılabilen satış kanalları (sunucudaki `CHANNELS`). */
 export const PRICE_CHANNELS = ['DELIVERY', 'TAKEAWAY', 'DINE_IN', 'QR_ORDER', 'GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'] as const;
 export const CHANNEL_LABEL: Record<string, string> = {
-  DELIVERY: 'Paket servis',
-  TAKEAWAY: 'Gel-al',
-  DINE_IN: 'Salon',
-  QR_ORDER: 'QR sipariş',
+  DELIVERY: tx('Paket servis'),
+  TAKEAWAY: tx('Gel-al'),
+  DINE_IN: tx('Salon'),
+  QR_ORDER: tx('QR sipariş'),
   GETIR: 'Getir',
   YEMEKSEPETI: 'Yemeksepeti',
   DELIVERY_HERO: 'Delivery Hero',
   TRENDYOL: 'Trendyol Yemek',
   MIGROS: 'Migros Yemek',
   FUUDY: 'Fuudy',
-  MOBILE: 'Mobil uygulama',
+  MOBILE: tx('Mobil uygulama'),
 };
 export const channelLabel = (c: string) => CHANNEL_LABEL[c] ?? c;
 
 /** Kalemin kapsam metni: "Merkez fiyatı", "Kadıköy", "Kadıköy · Paket servis". */
 export function lineScopeText(l: Pick<PriceVersionLine, 'branchId' | 'branchName' | 'channel'>): string {
-  if (!l.branchId) return 'Merkez fiyatı';
-  const b = l.branchName ?? 'Kapatılmış şube';
+  if (!l.branchId) return translate('Merkez fiyatı');
+  const b = l.branchName ?? translate('Kapatılmış şube');
   return l.channel ? `${b} · ${channelLabel(l.channel)}` : b;
 }
 
 /** Kalem girişi sorunu (istemci): kanal fiyatı şubesiz girilmez. */
 export function lineInputProblem(v: { branchId: string | null; channel: string | null; price: number | null }): string | null {
-  if (v.channel && !v.branchId) return 'Kanal fiyatı şubeye göredir; önce şube seçin.';
-  if (v.price === null || v.price < 0) return 'Yeni fiyatı TL olarak yazın.';
+  if (v.channel && !v.branchId) return translate('Kanal fiyatı şubeye göredir; önce şube seçin.');
+  if (v.price === null || v.price < 0) return translate('Yeni fiyatı TL olarak yazın.');
   return null;
 }
 
@@ -134,7 +135,7 @@ export function versionTitle(v: Pick<PriceVersion, 'number' | 'name'>): string {
 export function pctText(pct: number | null): string {
   if (pct === null) return 'yeni';
   if (pct === 0) return '%0';
-  const abs = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  const abs = Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 });
   return `${pct > 0 ? '+' : '−'}%${abs}`;
 }
 
@@ -159,24 +160,24 @@ export function filterLines(lines: PriceVersionLine[], query: string, scope: Lin
 export function warningText(w: ImpactWarning): string {
   switch (w.code) {
     case 'BIG_CHANGE':
-      return `${w.count} kalemde fiyat %20 ya da daha fazla değişiyor. Tutarları bir kez daha kontrol edin.`;
+      return translate('{count} kalemde fiyat %20 ya da daha fazla değişiyor. Tutarları bir kez daha kontrol edin.', { count: w.count });
     case 'INHERITED_BRANCHES':
-      return `${w.lines} merkez fiyatı değişikliği, kendi fiyatı olmayan ${w.branches} şubeyi birlikte etkiler.`;
+      return translate('{lines} merkez fiyatı değişikliği, kendi fiyatı olmayan {branches} şubeyi birlikte etkiler.', { lines: w.lines, branches: w.branches });
     case 'OWN_PRICE_UNCHANGED':
-      return `${w.lines} üründe kendi fiyatı olan ${w.branches} şubenin fiyatı değişmez (merkez fiyatını kullanmıyorlar).`;
+      return translate('{lines} üründe kendi fiyatı olan {branches} şubenin fiyatı değişmez (merkez fiyatını kullanmıyorlar).', { lines: w.lines, branches: w.branches });
     case 'NO_CHANGE':
-      return `${w.count} kalemin yeni fiyatı şu anki fiyatla aynı; yayında bir şey değiştirmez.`;
+      return translate('{count} kalemin yeni fiyatı şu anki fiyatla aynı; yayında bir şey değiştirmez.', { count: w.count });
     case 'CHANNEL_NOT_COMPUTED':
-      return `${w.count} kanal fiyatı kaleminin ciro etkisi hesaplanamadı: salon, gel-al ve QR satışlarında kayıt fiyatın hangi kanaldan geldiğini ayırmıyor. Birim fark gösterilir; paket servis ve platform kalemleri hesaba katıldı.`;
+      return translate('{count} kanal fiyatı kaleminin ciro etkisi hesaplanamadı: salon, gel-al ve QR satışlarında kayıt fiyatın hangi kanaldan geldiğini ayırmıyor. Birim fark gösterilir; paket servis ve platform kalemleri hesaba katıldı.', { count: w.count });
   }
 }
 
 /** `datetime-local` değeri ileri tarih ve sınır içinde mi; sorun varsa metni. */
 export function scheduleProblem(iso: string | null, maxDays: number, now = Date.now()): string | null {
-  if (!iso) return 'Geçerli bir tarih ve saat girin.';
+  if (!iso) return translate('Geçerli bir tarih ve saat girin.');
   const t = new Date(iso).getTime();
-  if (t <= now) return 'Yayın zamanı gelecekte olmalı.';
-  if (t > now + maxDays * 86_400_000) return `Yayın en çok ${maxDays} gün sonrası için zamanlanır.`;
+  if (t <= now) return translate('Yayın zamanı gelecekte olmalı.');
+  if (t > now + maxDays * 86_400_000) return translate('Yayın en çok {maxDays} gün sonrası için zamanlanır.', { maxDays });
   return null;
 }
 

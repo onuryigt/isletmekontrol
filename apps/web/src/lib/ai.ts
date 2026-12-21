@@ -5,6 +5,7 @@
 import { API_BASE } from '../config';
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
 export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions'];
@@ -46,9 +47,9 @@ export interface AiPreset {
 export type ModelTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
 
 export const MODEL_TASK_LABEL: Record<ModelTask, { label: string; help: string }> = {
-  ASSISTANT: { label: 'Asistan ve belge soruları', help: 'Serbest sorular ve eklenen belgeyle ilgili sorular.' },
-  INVOICE_READ: { label: 'Fatura okuma', help: 'Gelen e-fatura ve fotoğraftan fatura taslağı çıkarma.' },
-  SHIFT_EXPLAIN: { label: 'Vardiya önerisi açıklaması', help: 'Vardiya önerisinin gerekçesini düz metne çevirme.' },
+  ASSISTANT: { label: tx('Asistan ve belge soruları'), help: tx('Serbest sorular ve eklenen belgeyle ilgili sorular.') },
+  INVOICE_READ: { label: tx('Fatura okuma'), help: tx('Gelen e-fatura ve fotoğraftan fatura taslağı çıkarma.') },
+  SHIFT_EXPLAIN: { label: tx('Vardiya önerisi açıklaması'), help: tx('Vardiya önerisinin gerekçesini düz metne çevirme.') },
 };
 
 /** Görevin kullanacağı model: kendi sırası varsa onun ilki, yoksa genel sıranın ilki. */
@@ -127,11 +128,11 @@ export interface AiMessage {
 /** s-ai: konuşma konu sekmeleri (hazır soru kategorileri + Genel). */
 export type ConversationTopic = AiCategory | 'GENERAL';
 export const TOPIC_LABEL: Record<ConversationTopic, string> = {
-  SALES: 'Satış ve ürünler',
-  FINANCE: 'Gelir ve gider',
-  STAFF: 'Personel',
-  OPERATIONS: 'Operasyon',
-  GENERAL: 'Genel',
+  SALES: tx('Satış ve ürünler'),
+  FINANCE: tx('Gelir ve gider'),
+  STAFF: tx('Personel'),
+  OPERATIONS: tx('Operasyon'),
+  GENERAL: tx('Genel'),
 };
 export const TOPIC_KEYS = Object.keys(TOPIC_LABEL) as ConversationTopic[];
 
@@ -266,25 +267,25 @@ export interface AiConnectionList {
 }
 
 export const CATEGORY_LABEL: Record<AiCategory, string> = {
-  SALES: 'Satış ve ürünler',
-  FINANCE: 'Gelir ve gider',
-  STAFF: 'Personel',
-  OPERATIONS: 'Operasyon',
+  SALES: tx('Satış ve ürünler'),
+  FINANCE: tx('Gelir ve gider'),
+  STAFF: tx('Personel'),
+  OPERATIONS: tx('Operasyon'),
 };
 
 export const FEATURE_LABEL: Record<AiFeature, string> = {
-  ASSISTANT: 'Asistan',
-  DOCUMENT: 'Belge okuma',
-  SHIFT_EXPLAIN: 'Vardiya önerisi açıklaması',
-  INVOICE_READ: 'Fatura okuma',
+  ASSISTANT: tx('Asistan'),
+  DOCUMENT: tx('Belge okuma'),
+  SHIFT_EXPLAIN: tx('Vardiya önerisi açıklaması'),
+  INVOICE_READ: tx('Fatura okuma'),
 };
 
 export const KIND_LABEL: Record<AiCreditKind, string> = {
-  MONTHLY_GRANT: 'Aylık kredi',
-  USAGE: 'Kullanım',
-  ADJUSTMENT: 'Düzeltme',
-  EXPIRY: 'Süresi dolan',
-  PURCHASE: 'Satın alınan paket',
+  MONTHLY_GRANT: tx('Aylık kredi'),
+  USAGE: tx('Kullanım'),
+  ADJUSTMENT: tx('Düzeltme'),
+  EXPIRY: tx('Süresi dolan'),
+  PURCHASE: tx('Satın alınan paket'),
 };
 
 // ---------------------------------------------------------------------------
@@ -380,23 +381,23 @@ export const canUndo = (a: Pick<AiWriteAction, 'status' | 'entityId'>) => a.stat
 
 /** Cari güncelleme önerisinde değişen alanlar: önce → sonra. */
 export const PARTY_FIELD_LABEL: Record<string, string> = {
-  name: 'Ad',
-  contactName: 'Yetkili',
-  city: 'Şehir',
-  taxId: 'Vergi no',
-  taxOffice: 'Vergi dairesi',
-  phone: 'Telefon',
-  email: 'E-posta',
-  address: 'Adres',
+  name: tx('Ad'),
+  contactName: tx('Yetkili'),
+  city: tx('Şehir'),
+  taxId: tx('Vergi no'),
+  taxOffice: tx('Vergi dairesi'),
+  phone: tx('Telefon'),
+  email: tx('E-posta'),
+  address: tx('Adres'),
   iban: 'IBAN',
-  note: 'Not',
-  isSupplier: 'Tedarikçi',
-  isCustomer: 'Müşteri',
-  paymentTermDays: 'Vade (gün)',
+  note: tx('Not'),
+  isSupplier: tx('Tedarikçi'),
+  isCustomer: tx('Müşteri'),
+  paymentTermDays: tx('Vade (gün)'),
 };
 
 export function partyDiff(a: Pick<AiWriteAction, 'payload' | 'before'>): { field: string; label: string; before: string; after: string }[] {
-  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'Evet' : 'Hayır') : String(v));
+  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? translate('Evet') : translate('Hayır')) : String(v));
   return Object.entries(a.payload ?? {}).map(([field, after]) => ({ field, label: PARTY_FIELD_LABEL[field] ?? field, before: show(a.before?.[field]), after: show(after) }));
 }
 
@@ -404,19 +405,19 @@ export function partyDiff(a: Pick<AiWriteAction, 'payload' | 'before'>): { field
 // Ortak hesaplar
 // ---------------------------------------------------------------------------
 
-const credits = new Intl.NumberFormat('tr-TR');
+const credits = { format: (n: number) => numberFormat().format(n) };
 
 /** "1.240 kredi" */
-export const fmtCredits = (n: number) => `${credits.format(n)} kredi`;
+export const fmtCredits = (n: number) => translate('{n} kredi', { n: credits.format(n) });
 
 /** İşaretli kredi: "+500", "−12". */
 export const fmtSignedCredits = (n: number) => (n > 0 ? `+${credits.format(n)}` : n < 0 ? `−${credits.format(-n)}` : '0');
 
 /** Model hızının okunur hali. */
-export const speedLabel = (speed: number) => (speed >= 3 ? 'Hızlı' : speed === 2 ? 'Dengeli' : 'Derin');
+export const speedLabel = (speed: number) => (speed >= 3 ? translate('Hızlı') : speed === 2 ? translate('Dengeli') : translate('Derin'));
 
 /** Kredi çarpanı: "×1", "×0,5". */
-export const multiplierLabel = (m: number) => `×${m.toLocaleString('tr-TR')}`;
+export const multiplierLabel = (m: number) => `×${numberFormat().format(m)}`;
 
 /** Sağlayıcıya göre gruplanmış modeller (açılır listede başlıklarla). */
 export function modelsByProvider(models: AiModel[]): { provider: string; label: string; models: AiModel[] }[] {
@@ -489,11 +490,11 @@ export class AttachmentError extends Error {}
 export async function readAttachment(file: { name: string; size: number; text(): Promise<string> }): Promise<{ name: string; text: string }> {
   const lower = file.name.toLocaleLowerCase('tr');
   if (!ATTACHMENT_EXTENSIONS.some((e) => lower.endsWith(e))) {
-    throw new AttachmentError(`Yalnızca metin belgeleri eklenebilir (${ATTACHMENT_EXTENSIONS.join(', ')}).`);
+    throw new AttachmentError(translate('Yalnızca metin belgeleri eklenebilir ({liste}).', { liste: ATTACHMENT_EXTENSIONS.join(', ') }));
   }
-  if (file.size > ATTACHMENT_MAX_BYTES) throw new AttachmentError('Belge en çok 100 KB olabilir.');
+  if (file.size > ATTACHMENT_MAX_BYTES) throw new AttachmentError(translate('Belge en çok 100 KB olabilir.'));
   const text = await file.text();
-  if (!text.trim()) throw new AttachmentError('Belge boş.');
+  if (!text.trim()) throw new AttachmentError(translate('Belge boş.'));
   return { name: file.name.slice(0, 120), text };
 }
 
@@ -513,7 +514,7 @@ export interface OwnKeyActive {
 }
 
 export type OwnKeyTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
-export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: 'Asistan soruları', INVOICE_READ: 'Fatura okuma', SHIFT_EXPLAIN: 'Vardiya açıklaması' };
+export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: tx('Asistan soruları'), INVOICE_READ: tx('Fatura okuma'), SHIFT_EXPLAIN: tx('Vardiya açıklaması') };
 
 export interface OwnKeyProvider {
   provider: OwnKeyProviderId;
@@ -579,14 +580,14 @@ export function ownKeyTone(status: OwnKeyStatus | null): 'ahead' | 'ontrack' | '
   return 'critical';
 }
 
-export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: 'Ucuz', 2: 'Orta', 3: 'Pahalı' };
+export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: tx('Ucuz'), 2: tx('Orta'), 3: tx('Pahalı') };
 
 // ---------------------------------------------------------------------------
 // Asistan yanıtı: grafik, çaba, sesli soru
 // ---------------------------------------------------------------------------
 
 export type AiEffort = 'low' | 'medium' | 'high';
-export const EFFORT_LABEL: Record<AiEffort, string> = { low: 'Kısa', medium: 'Dengeli', high: 'Ayrıntılı' };
+export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı') };
 
 /** "1.234,56 ₺", "%12", "12,5 sa" gibi Türkçe sayıları okur; sayı değilse null. */
 export function parseTrNumber(v: string | number): number | null {

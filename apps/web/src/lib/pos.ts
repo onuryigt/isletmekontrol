@@ -1,3 +1,4 @@
+import { numberFormat, tx } from '../i18n';
 /**
  * Satış ekranı (POS-1) yanıt tipleri ve yardımcıları. Tutarlar kuruş, KDV
  * dahil; KDV oranı on binde (1000 = %10). API: apps/api/src/pos/.
@@ -6,17 +7,17 @@
 export type PaymentKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER' | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
-  CASH: 'Nakit',
-  CARD: 'Kredi/banka kartı',
-  MEAL_CARD: 'Yemek kartı',
-  ONLINE: 'Online / paket platformu',
-  OTHER: 'Diğer',
+  CASH: tx('Nakit'),
+  CARD: tx('Kredi/banka kartı'),
+  MEAL_CARD: tx('Yemek kartı'),
+  ONLINE: tx('Online / paket platformu'),
+  OTHER: tx('Diğer'),
   // ---- POS-5 ----
-  MOBILE: 'Mobil ödeme',
-  ACCOUNT: 'Cari hesap',
-  LOYALTY: 'Sadakat puanı',
-  UNPAID: 'Ödenmez',
-  STAFF_POINTS: 'Personel puanı',
+  MOBILE: tx('Mobil ödeme'),
+  ACCOUNT: tx('Cari hesap'),
+  LOYALTY: tx('Sadakat puanı'),
+  UNPAID: tx('Ödenmez'),
+  STAFF_POINTS: tx('Personel puanı'),
 };
 
 // ---- POS-1b: ödeme yöntemi bayrakları ----
@@ -44,12 +45,12 @@ export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 
 
 /** POS ödeme tipi seçenekleri: ad ve kısa açıklama. */
 export const TERMINAL_TYPE_INFO: Record<TerminalType, { label: string; hint: string }> = {
-  NONE: { label: 'Seçim yok', hint: 'POS cihazına bir şey gönderilmez; ödeme yalnız kayda geçer.' },
-  CASH: { label: 'Nakit', hint: 'Ödeme cihaza nakit olarak bildirilir.' },
-  CARD: { label: 'Kredi kartı', hint: 'Tutar cihaza gönderilir; kart cihazda çekilir.' },
-  MOBILE: { label: 'Mobil', hint: 'QR ya da cüzdanla ödeme (temassız mobil ödeme).' },
-  MEAL_CARD_APP: { label: 'Yemek kartı uygulaması', hint: 'Cihazdaki yemek kartı uygulamasına (Multinet, Sodexo vb.) gönderilir.' },
-  BANK_QR: { label: 'Banka QR', hint: 'Ekranda QR gösterilir; müşteri banka uygulamasıyla öder (60 sn içinde onay gelmezse başarısız).' },
+  NONE: { label: tx('Seçim yok'), hint: tx('POS cihazına bir şey gönderilmez; ödeme yalnız kayda geçer.') },
+  CASH: { label: tx('Nakit'), hint: tx('Ödeme cihaza nakit olarak bildirilir.') },
+  CARD: { label: tx('Kredi kartı'), hint: tx('Tutar cihaza gönderilir; kart cihazda çekilir.') },
+  MOBILE: { label: tx('Mobil'), hint: tx('QR ya da cüzdanla ödeme (temassız mobil ödeme).') },
+  MEAL_CARD_APP: { label: tx('Yemek kartı uygulaması'), hint: tx('Cihazdaki yemek kartı uygulamasına (Multinet, Sodexo vb.) gönderilir.') },
+  BANK_QR: { label: tx('Banka QR'), hint: tx('Ekranda QR gösterilir; müşteri banka uygulamasıyla öder (60 sn içinde onay gelmezse başarısız).') },
 };
 
 /** Nakit ödemede para üstü adımı: yalnız nakit yöntemde ve bayrak kapalı değilse. */
@@ -1080,7 +1081,7 @@ export function cashButtons(due: number): number[] {
 }
 
 /** "%10" */
-export const taxLabel = (rateBp: number) => `%${(rateBp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+export const taxLabel = (rateBp: number) => `%${numberFormat({ maximumFractionDigits: 2 }).format(rateBp / 100)}`;
 
 /** Net fiyata göre marj metni: "%32" ya da "—". */
 export const marginText = (bp: number | null) => (bp === null ? '—' : `%${Math.round(bp / 100)}`);

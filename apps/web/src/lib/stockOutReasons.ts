@@ -1,3 +1,4 @@
+import { tx } from '../i18n';
 /**
  * Tükendi işaretinin kapatma sebepleri ve ekrandaki adları. Sunucudaki
  * `apps/api/src/pos/stock-out-reasons.ts` ile aynı listeyi tutar.
@@ -14,13 +15,13 @@ export const NO_REASON = 'NONE';
 export const LOT_BLOCKED = 'LOT_BLOCKED';
 
 const LABELS: Record<StockOutReason | typeof NO_REASON | typeof LOT_BLOCKED, string> = {
-  NOT_DELIVERED: 'Malzeme gelmedi',
-  SOLD_OUT: 'Stok bitti',
-  MACHINE_FAULT: 'Cihaz arızası',
-  MERGED_MENU: 'Menü kapsamında kapalı',
-  CLOSED_PERMANENTLY: 'Kalıcı olarak kapalı',
-  LOT_BLOCKED: 'Parti geri çağrıldı ya da karantinada',
-  NONE: 'Sebep belirtilmedi',
+  NOT_DELIVERED: tx('Malzeme gelmedi'),
+  SOLD_OUT: tx('Stok bitti'),
+  MACHINE_FAULT: tx('Cihaz arızası'),
+  MERGED_MENU: tx('Menü kapsamında kapalı'),
+  CLOSED_PERMANENTLY: tx('Kalıcı olarak kapalı'),
+  LOT_BLOCKED: tx('Parti geri çağrıldı ya da karantinada'),
+  NONE: tx('Sebep belirtilmedi'),
 };
 
 export const isStockOutReason = (v: unknown): v is StockOutReason => typeof v === 'string' && (STOCK_OUT_REASONS as readonly string[]).includes(v);

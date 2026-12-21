@@ -3,6 +3,7 @@
  * kilidi, itiraz e-postası. Sunucu: `apps/api/src/finance/controls/`.
  */
 import { useAccountQuery } from './queries';
+import { t } from '../i18n';
 
 export interface ControlSettings {
   priceDeviationPct: number;
@@ -72,7 +73,7 @@ export const useVatLocks = (businessId: string | undefined, period: string) =>
 
 /** Beyanname dönemi seçenekleri: son 12 ay (aylık) ya da son 4 çeyrek. */
 export function vatPeriodOptions(cadence: 'MONTHLY' | 'QUARTERLY', today = new Date()): { value: string; label: string }[] {
-  const names = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  const names = [t('Ocak'), t('Şubat'), t('Mart'), t('Nisan'), t('Mayıs'), t('Haziran'), t('Temmuz'), t('Ağustos'), t('Eylül'), t('Ekim'), t('Kasım'), t('Aralık')];
   const out: { value: string; label: string }[] = [];
   let y = today.getFullYear();
   let m = today.getMonth() + 1;
@@ -85,7 +86,7 @@ export function vatPeriodOptions(cadence: 'MONTHLY' | 'QUARTERLY', today = new D
       y -= 1;
     }
     const value = `${y}-${String(m).padStart(2, '0')}`;
-    out.push({ value, label: cadence === 'QUARTERLY' ? `${y} ${(m + 2) / 3}. çeyrek` : `${names[m - 1]} ${y}` });
+    out.push({ value, label: cadence === 'QUARTERLY' ? t('{y} {deger}. çeyrek', { y, deger: (m + 2) / 3 }) : `${names[m - 1]} ${y}` });
   }
   return out;
 }

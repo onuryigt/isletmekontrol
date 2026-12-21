@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, type FinanceDocument, financeQs, type PaymentMethodKey } from './finance';
 import { useSession } from './session';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -473,11 +474,11 @@ export const DUE_BADGE: Record<DueState, Status> = {
 };
 
 export const KIND_OPTIONS: { key: InvoiceKind; label: string }[] = [
-  { key: 'PURCHASE', label: 'Gider faturası' },
-  { key: 'SALES', label: 'Gelir faturası' },
-  { key: 'PAYMENT', label: 'Ödeme' },
-  { key: 'COLLECTION', label: 'Tahsilat' },
-  { key: 'DISPATCH', label: 'İrsaliye' },
+  { key: 'PURCHASE', label: tx('Gider faturası') },
+  { key: 'SALES', label: tx('Gelir faturası') },
+  { key: 'PAYMENT', label: tx('Ödeme') },
+  { key: 'COLLECTION', label: tx('Tahsilat') },
+  { key: 'DISPATCH', label: tx('İrsaliye') },
 ];
 
 /** Türün kabul ettiği karşı taraflar (sunucudaki kuralla aynı). */
@@ -489,7 +490,7 @@ export const PARTY_TYPES_OF: Record<InvoiceKind, PartyType[]> = {
   DISPATCH: ['SUPPLIER', 'CUSTOMER', 'BRANCH'],
 };
 
-export const PARTY_TYPE_LABEL: Record<PartyType, string> = { SUPPLIER: 'Tedarikçi', CUSTOMER: 'Müşteri işletme', BRANCH: 'Kendi şubemiz' };
+export const PARTY_TYPE_LABEL: Record<PartyType, string> = { SUPPLIER: tx('Tedarikçi'), CUSTOMER: tx('Müşteri işletme'), BRANCH: tx('Kendi şubemiz') };
 
 export const isMoneyKind = (k: InvoiceKind) => k === 'PAYMENT' || k === 'COLLECTION';
 /** Etiket bu belge türüne takılabilir mi? */
@@ -507,14 +508,14 @@ export function tagFitsKind(tag: { direction: TagDirection }, kind: InvoiceKind)
  */
 const tone = (c: { 100: string; 900: string }, label: string) => ({ bg: c[100], fg: c[900], label });
 export const TAG_COLOR: Record<string, { bg: string; fg: string; label: string }> = {
-  green: tone(muiGreen, 'Yeşil'),
-  blue: tone(muiBlue, 'Mavi'),
-  purple: tone(muiPurple, 'Mor'),
-  pink: tone(muiPink, 'Pembe'),
-  red: tone(muiRed, 'Kırmızı'),
-  amber: tone(muiAmber, 'Sarı'),
-  teal: tone(muiTeal, 'Camgöbeği'),
-  gray: tone(muiGrey, 'Gri'),
+  green: tone(muiGreen, tx('Yeşil')),
+  blue: tone(muiBlue, tx('Mavi')),
+  purple: tone(muiPurple, tx('Mor')),
+  pink: tone(muiPink, tx('Pembe')),
+  red: tone(muiRed, tx('Kırmızı')),
+  amber: tone(muiAmber, tx('Sarı')),
+  teal: tone(muiTeal, tx('Camgöbeği')),
+  gray: tone(muiGrey, tx('Gri')),
 };
 
 /** Cari sayfası ve fatura ekranı adresleri: bildirimler ve bağlantılar aynı adresi kullanır. */
@@ -525,7 +526,7 @@ export const invoicePath = (id?: string) => `/panel/finans/faturalar${id ? `?bel
 export function taxIdHint(text: string): string | null {
   const digits = text.replace(/[\s.\-/]/g, '');
   if (!digits) return null;
-  if (!/^\d+$/.test(digits)) return 'Vergi numarası yalnızca rakamlardan oluşur.';
+  if (!/^\d+$/.test(digits)) return translate('Vergi numarası yalnızca rakamlardan oluşur.');
   if (digits.length !== 10 && digits.length !== 11) return 'VKN 10, TCKN 11 hanedir.';
   return null;
 }
@@ -543,9 +544,9 @@ export const qtyInput = (n: number) => String(n).replace('.', ',');
 /** Fiyat değişimi metni: "%20 arttı", "%5 düştü". */
 export function changeLabel(pct: number | null | undefined): string | null {
   if (pct === null || pct === undefined) return null;
-  if (pct === 0) return 'Aynı fiyat';
-  const abs = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
-  return `%${abs} ${pct > 0 ? 'arttı' : 'düştü'}`;
+  if (pct === 0) return translate('Aynı fiyat');
+  const abs = numberFormat({ maximumFractionDigits: 1 }).format(Math.abs(pct));
+  return pct > 0 ? translate('%{oran} arttı', { oran: abs }) : translate('%{oran} düştü', { oran: abs });
 }
 
 /** Yüzde değişim, bir ondalık haneye yuvarlanmış. */

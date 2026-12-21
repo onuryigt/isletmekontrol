@@ -1,6 +1,7 @@
 /** Personelin açık vardiya ekranı: özet satırı ve kartta süre / ne zaman. */
 import type { StaffOpenShift } from '../../api/types';
 import { hoursText, shiftMinutes, untilText } from './myShiftInsights';
+import { t } from '../../i18n';
 
 export interface OpenShiftSummary {
   /** Şu an başvurabileceği. */
@@ -26,9 +27,9 @@ export function openShiftSummary(list: StaffOpenShift[]): OpenShiftSummary {
 /** "2 vardiyaya başvurabilirsiniz · 1 başvurunuz sonuç bekliyor · son 30 günde 3 başvurunuzun 1'i size verildi". */
 export function summaryText(s: OpenShiftSummary): string | null {
   const parts: string[] = [];
-  if (s.applicable) parts.push(`${s.applicable} vardiyaya başvurabilirsiniz`);
-  if (s.waiting) parts.push(`${s.waiting} başvurunuz sonuç bekliyor`);
-  if (s.decided) parts.push(s.won ? `son 30 günde ${s.decided} başvurunuzun ${s.won} tanesi size verildi` : `son 30 günde ${s.decided} başvurunuz sonuçlandı`);
+  if (s.applicable) parts.push(t('{applicable} vardiyaya başvurabilirsiniz', { applicable: s.applicable }));
+  if (s.waiting) parts.push(t('{waiting} başvurunuz sonuç bekliyor', { waiting: s.waiting }));
+  if (s.decided) parts.push(s.won ? t('son 30 günde {decided} başvurunuzun {won} tanesi size verildi', { decided: s.decided, won: s.won }) : t('son 30 günde {decided} başvurunuz sonuçlandı', { decided: s.decided }));
   return parts.length ? parts.join(' · ') : null;
 }
 
@@ -36,5 +37,5 @@ export function summaryText(s: OpenShiftSummary): string | null {
 export function whenText(o: Pick<StaffOpenShift, 'startsAt' | 'endsAt'>, now = new Date()): string {
   const length = hoursText(shiftMinutes(o));
   const until = Math.round((new Date(o.startsAt).getTime() - now.getTime()) / 60_000);
-  return until > 0 ? `${length} · ${untilText(until)} sonra` : length;
+  return until > 0 ? `${length} · ${t('{sure} sonra', { sure: untilText(until) })}` : length;
 }

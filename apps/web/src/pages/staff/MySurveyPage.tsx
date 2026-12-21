@@ -15,6 +15,7 @@ import { StatusBadge } from '../../components/ui';
 import { useAccountQuery } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { StaffShell } from './StaffShell';
+import { currentLocale, t } from '../../i18n';
 
 export const MY_SURVEY_PATH = '/m/anket';
 
@@ -53,19 +54,19 @@ export function MySurveyCard() {
   if (!items.length) return null;
   const pending = items.filter((i) => !i.answered).length;
   return (
-    <Card component="section" aria-label="Günlük anket">
+    <Card component="section" aria-label={t('Günlük anket')}>
       <CardActionArea onClick={() => navigate(MY_SURVEY_PATH)} sx={{ p: 2 }}>
         <Stack direction="row" spacing={1.5} alignItems="center">
           <ChecklistIcon color={pending ? 'warning' : 'success'} />
           <Box sx={{ flex: 1 }}>
             <Typography variant="subtitle1" fontWeight={700}>
-              Günlük anket
+              {t('Günlük anket')}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {pending ? `Vardiya başında doldurmanız gereken ${pending} anket var.` : 'Bugünkü anketleri doldurdunuz.'}
+              {pending ? t('Vardiya başında doldurmanız gereken {pending} anket var.', { pending }) : t('Bugünkü anketleri doldurdunuz.')}
             </Typography>
           </Box>
-          {pending > 0 && <StatusBadge status="behind" label="Bekliyor" />}
+          {pending > 0 && <StatusBadge status="behind" label={t('Bekliyor')} />}
         </Stack>
       </CardActionArea>
     </Card>
@@ -85,8 +86,8 @@ function SurveyForm({ item }: { item: MySurveyItem }) {
     const r = submit.data ?? { yesCount: item.yesCount ?? 0, total: item.total ?? 0, no: [] };
     return (
       <Alert severity={r.yesCount === r.total ? 'success' : 'warning'}>
-        Bugün doldurdunuz: {r.total} sorunun {r.yesCount} tanesine "Evet".
-        {r.no.length > 0 && <div>"Hayır" dediğiniz maddeler yöneticinize iletildi: {r.no.join(', ')}.</div>}
+        {t('Bugün doldurdunuz: {toplam} sorunun {evet} tanesine "Evet".', { toplam: r.total, evet: r.yesCount })}
+        {r.no.length > 0 && <div>{t('"Hayır" dediğiniz maddeler yöneticinize iletildi: {maddeler}.', { maddeler: r.no.join(', ') })}</div>}
       </Alert>
     );
   }
@@ -110,17 +111,17 @@ function SurveyForm({ item }: { item: MySurveyItem }) {
             aria-label={q.text}
           >
             <ToggleButton value="yes" color="success">
-              Evet
+              {t('Evet')}
             </ToggleButton>
             <ToggleButton value="no" color="error">
-              Hayır
+              {t('Hayır')}
             </ToggleButton>
           </ToggleButtonGroup>
         </Box>
       ))}
       <ErrorAlert error={submit.error} />
       <Button variant="contained" size="large" onClick={() => submit.mutate()} disabled={left > 0 || submit.isPending}>
-        {left > 0 ? `${left} soru kaldı` : submit.isPending ? 'Gönderiliyor…' : 'Gönder'}
+        {left > 0 ? t('{left} soru kaldı', { left }) : submit.isPending ? t('Gönderiliyor…') : t('Gönder')}
       </Button>
     </Stack>
   );
@@ -130,12 +131,12 @@ export function MySurveyPage() {
   const q = useMySurveys();
   const items = surveyItems(q.data?.items ?? []);
   return (
-    <StaffShell title="Günlük anket">
+    <StaffShell title={t('Günlük anket')}>
       <ErrorAlert error={q.error} />
       {q.isPending ? (
         <Loading />
       ) : items.length === 0 ? (
-        <EmptyState title="Bugün için anket yok" text="Yöneticiniz bir günlük anket tanımlayınca burada görünür." />
+        <EmptyState title={t('Bugün için anket yok')} text={t('Yöneticiniz bir günlük anket tanımlayınca burada görünür.')} />
       ) : (
         <Stack spacing={2}>
           {items.map((it) => (
@@ -143,7 +144,7 @@ export function MySurveyPage() {
               <CardContent>
                 <Typography variant="h6">{it.formName}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  {it.businessName} {it.branchName} · {new Date(`${it.day}T12:00:00Z`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}
+                  {it.businessName} {it.branchName} · {new Date(`${it.day}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', weekday: 'long' })}
                   {it.description ? ` · ${it.description}` : ''}
                 </Typography>
                 <SurveyForm item={it} />
