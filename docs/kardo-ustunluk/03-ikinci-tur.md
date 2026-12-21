@@ -1,0 +1,56 @@
+# İkinci tur: denetimde çıkan açıkları kapatma
+
+İlk tur bitti; bağımsız denetim Kardo'nun hâlâ önde olduğu maddeleri çıkardı. Bu turun işi o maddeleri kapatmak. Hedef cümlesi değişmedi: "bizim sistemimiz Kardo'dan her konuda daha iyi".
+
+## Kurallar (ilk turdan farklı olanlar)
+
+`00-ekip-kurallari.md` aynen geçerli; şu farklarla:
+
+- **Kardo'ya tarayıcıyla girme.** Bu turda Kardo incelemesi yok. Kaynağın: `00-rea-harita.md` (sayfa, alan ve uç adları), `denetim-*.md` (açık listesi) ve ilk tur raporları. Kardo'nun bir ekranı haritada yalnız uç adıyla geçiyorsa işi kendi aklınla, işletmenin gerçek ihtiyacına göre tasarla; Kardo'yu taklit etmek zorunda değilsin, ondan iyi olmak zorundasın (denetim kaydı, dört göz onayı, şube kapsamı, satır güvenliği, Excel dışa aktarma, boş/yükleniyor/hata durumları, dar ekran).
+- **Dal ve çalışma kopyası:** `git -C ~/Projects/isletmekontrol fetch origin kardo/ustunluk` sonra `git -C ~/Projects/isletmekontrol worktree add -b kardo/t-<ad> ~/Projects/isletmekontrol-wt/t-<ad> origin/kardo/ustunluk`. node_modules ve prisma adımları ilk turdaki gibi (kaynak kopya: `~/Projects/isletmekontrol-wt/ustun`).
+- **Rapor:** `docs/kardo-ustunluk/t-<ad>.md`; aynı tablo biçimi. Her denetim maddesi için tek satır: kapandı / açık (nedeniyle).
+- **Menü:** `apps/web/src/pages/panel/PanelLayout.tsx` artık gruplu. Yeni sayfan için ilgili grubun (`id`: `genel`, `satis`, `satis-ekrani`, `qr`, `personel`, `gider`, `cari`, `stok`, `sadakat`, `operasyon`, `raporlar`, `entegrasyon`, `yonetim`, `yardim`) içine tek satır ekle; varsa `section` alt başlığını kullan. Grupları yeniden düzenleme; onu yalnız "kabuk2" ekibi yapar.
+- **Yeni tablo:** RLS + FORCE + `tenant_isolation` politikası, `apps/api/src/db/tenant-filter.ts` kaydı, `rls-coverage` testini koştur. Denetim eylemleri `apps/api/src/audit/audit.ts` içine. İzinler mevcut izin adlarıyla; yeni izin gerekiyorsa mevcut izin kataloğunun desenine uy ve rol şablonlarına ekle.
+- **Tek şubeli işletme:** `businessModel` SINGLE olan hesapta genel merkez/şubeler arası ekranlar gizlenir (mevcut `NavItem.models` deseni).
+- **Dış hesap gerektiren adımlar** (banka bağlantısı, gerçek e-belge gönderimi, muhasebe programına canlı bağlantı) sahte sağlayıcıyla ya da dosya içe/dışa aktarmayla yapılır; "Yapılmayanlar"a gerçeği yaz.
+- İş büyükse alt ekip kur (model opus). Alt ekip kuramazsan işi kendin yap.
+- Soru sorma; bitir, sına, raporu yaz, dalı gönder.
+
+## Ekipler
+
+| Kısa ad | Göç aralığı | PG_PORT |
+|---|---|---|
+| satinalma | 20270301120000–120999 | 54421 |
+| sevkiyat | 20270301121000–121999 | 54422 |
+| stok2 | 20270301122000–122999 | 54423 |
+| banka | 20270301123000–123999 | 54424 |
+| uretim | 20270301124000–124999 | 54425 |
+| kapanis | 20270301125000–125999 | 54426 |
+| cari2 | 20270301126000–126999 | 54427 |
+| adisyon2 | 20270301127000–127999 | 54428 |
+
+Numaralar `denetim-b.md` 1. bölümündeki madde numaralarıdır.
+
+### satinalma
+Madde 1, 5 ve 13'ün "satın alma siparişiyle eşleme" kısmı. Satın alma talebi → sipariş (talepten sipariş üretme) → siparişe karşı kısmi/tam teslim alma (stok girişine bağlanır) → alış faturasıyla eşleme adayları (miktar ve fiyat farkı uyarısı) → tedarikçi özeti ve karnesi (zamanında teslim, eksik teslim, fiyat sapması). Sipariş önerisi: kritik/azami seviye, ortalama tüketim ve tedarikçi teslim takviminden öneri; her önerinin "neden" açıklaması; öneriden siparişe tek tık. Sipariş PDF'i ve e-postayla gönderilecek metin (gerçek gönderim yok).
+
+### sevkiyat
+Madde 2, 3, 23. Şubenin merkezden/depodan ürün talebi (talep edilebilir ürün işareti, onay, geri alma, talepleri birleştirme, bekleyen talepler, dışa aktarma) → sevkiyat → şubede satır satır teslim alma: alınan miktar, eksik/fazla/hasarlı farkı, fotoğraf eki, fark raporu. Mevcut depo transferi akışını bozma; üstüne kur. Transfer formuna barkodla ürün ekleme.
+
+### stok2
+Madde 16, 18, 21, 24 ve ilk turdan açık: geri çağrılan ya da karantinadaki partinin satış ekranında satışını engelleme (satış ekranı stok düşümünde ve ürün seçiminde uyarı; POS dosyalarında yalnız gerekli en küçük değişiklik). Parti karantinası (geri çağırmadan bağımsız), geri çağırmaya belge eki, şubede gelen geri çağırmanın sayılıp onaylanması; şube × ürün stok matrisi, şubeler genelinde kritik liste, şubeye özel kritik seviye; ürün ayrıntısında zamana göre tüketim/zayi/giriş grafiği; stok durumu tablosunda toplu düzenleme modu (tek gerekçeyle tek toplu düzeltme).
+
+### banka
+Madde 4, 8, 9, 11. Banka hesabı kartları; ekstre içe aktarma (CSV/XLSX, yaygın banka sütunlarını eşleyen sihirbaz), satırları cari/fatura/gider ile eşleme önerileri (IBAN, tutar, tarih, açıklama), toplu onay, bilinen IBAN eşlemesi. Çek/senet portföyü ve durum geçişleri (portföyde, ciro, tahsil, karşılıksız, iade) ile cari bakiyeye etkisi ve vade takvimi. Hazine: kasa + banka + çek toplu görünümü ve haftalık nakit akışı projeksiyonu (vadesi gelen alacak/borç, sabit maliyetler). Vergi takvimi: dönemsel KDV, muhtasar, SGK tarihlerini üreten takvim ve hatırlatma.
+
+### uretim
+Madde 6 ve ilk turdan açık "sürümlü reçete". Merkez mutfak üretimi: reçete kategorileri, reçete sürümü ve onay/ret, iş emri (başlat, kaydet, durdur, tamamla, geri al, iptal; tamamlanınca hammadde düşer, yarı mamul/mamul girer; parti takibiyle uyumlu), üretim planı (kapasite, malzeme ihtiyacı, kilitleme), üretim hattı. Mevcut yarı mamul reçetesini bozma.
+
+### kapanis
+Madde 7, 10, 15. Ay sonu maliyet kapanışı: dönem stok değeri, satılan malın maliyeti ve zayiyi dondurur, kapanmış döneme yazmayı engeller (yetkiyle geri açma, denetim kaydı), yevmiye özeti. Muhasebe hesap planı eşlemesi (gelir/gider etiketi, ödeme yöntemi, KDV oranı → hesap kodu) ve muhasebeciye aktarım dosyası (XLSX/CSV; yaygın muhasebe programlarının içe aktarma düzenine uygun sütunlar, biçim seçilebilir). Demirbaş kartı: alış faturasından oluşturma, amortisman tablosu, zimmet.
+
+### cari2
+Madde 12, 13 (şubeye taşıma ve irsaliye PDF'i), 14, 19. Taksitli ödeme planı, ödeme sözü, cari mutabakat mektubu turları (PDF ve e-posta metni, cevap takibi), fatura itirazı durumu. Taslak/onaysız belgede şube değiştirme (denetim kaydıyla), irsaliye PDF'i. Gelen e-faturaya kabul/ret/geri alma (sağlayıcı arayüzüne ekle, sahte sağlayıcıyla uçtan uca sına). Cari tahsilatta iskonto: borcu kapatan ile kasaya giren tutar farkı iskonto gideri olarak yazılır.
+
+### adisyon2
+Madde 17, 20, 22, 26. Adisyon düzeltmede satılmış kalemin ürününü değiştirme (fiyat farkı, stok etkisi, denetim kaydı, yetki). Tutar hatalı adisyonda "incelendi/uzlaştırıldı" işareti ve not; işaretlenenleri gizleyen süzgeç. Günlük hesap tablosuna PDF. Muhasebe ve stok listelerinde dar ekranda kart görünümü (ortak bir tablo bileşeni varsa orada çöz; yoksa en çok kullanılan listelerde).
