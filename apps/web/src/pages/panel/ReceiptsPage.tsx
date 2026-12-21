@@ -35,7 +35,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { SaleListRow, SalesList } from '../../api/types';
 import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
-import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtPct, timeOf } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtNumber, fmtPct, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers, useSaleAlertSummary, useSalesList } from '../../lib/queries';
 import {
@@ -68,9 +68,10 @@ import { ReceiptAlerts, ReceiptPager } from './ReceiptAlerts';
 import { ReceiptDetailDialog } from './ReceiptDetail';
 import { ReceiptDiscounts } from './ReceiptDiscounts';
 import { salesRangeError } from './salesFilters';
+import { currentLocale, t as translate, tx } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
-const count = (n: number) => n.toLocaleString('tr-TR');
+const count = (n: number) => fmtNumber(n, 3);
 
 /** Sayfa değişmeden kalan yamalar: ayrıntıyı açıp kapatmak ve sayfa çevirmek. */
 const keepsPage = (patch: Partial<ReceiptFilters>) => Object.keys(patch).every((k) => k === 'saleId' || k === 'page');
@@ -118,20 +119,20 @@ export function ReceiptsPage() {
 
   return (
     <>
-      <PageHeader title="Fişler" subtitle="Kasadan gelen her fiş, yöneticinin bakması gereken işlemler ve indirimler. Tutarlar KDV dahil." />
+      <PageHeader title={translate('Fişler')} subtitle={translate('Kasadan gelen her fiş, yöneticinin bakması gereken işlemler ve indirimler. Tutarlar KDV dahil.')} />
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label="Hazır tarih aralıkları">
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label={translate('Hazır tarih aralıkları')}>
           {presets.map((p) => {
             const active = p.from === filters.from && p.to === filters.to;
-            return <Chip key={p.key} label={p.label} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => update({ from: p.from, to: p.to })} />;
+            return <Chip key={p.key} label={translate(p.label)} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => update({ from: p.from, to: p.to })} />;
           })}
         </Stack>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
-          <TextField type="date" label="Başlangıç" value={filters.from} onChange={(e) => e.target.value && update({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField type="date" label="Bitiş" value={filters.to} onChange={(e) => e.target.value && update({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => e.target.value && update({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => e.target.value && update({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
-            <TextField select label="İşletme" value={businesses.data!.some((b) => b.id === filters.businessId) ? filters.businessId : ''} onChange={(e) => update({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
-              <MenuItem value="">Bütün işletmeler</MenuItem>
+            <TextField select label={translate('İşletme')} value={businesses.data!.some((b) => b.id === filters.businessId) ? filters.businessId : ''} onChange={(e) => update({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
               {businesses.data!.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -144,11 +145,11 @@ export function ReceiptsPage() {
             businesses={businesses.data ?? []}
             value={branchList.some((b) => b.id === filters.branchId) ? filters.branchId : ''}
             onChange={setBranch}
-            allLabel="Bütün şubeler"
+            allLabel={translate('Bütün şubeler')}
           />
           {staffOptions.length > 0 && (
-            <TextField select label="Personel" value={filters.staffId} onChange={(e) => update({ staffId: e.target.value })} sx={{ minWidth: 200 }}>
-              <MenuItem value="">Bütün personel</MenuItem>
+            <TextField select label={translate('Personel')} value={filters.staffId} onChange={(e) => update({ staffId: e.target.value })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">{translate('Bütün personel')}</MenuItem>
               {staffOptions.map((s) => (
                 <MenuItem key={s.id} value={s.id}>
                   {s.name}
@@ -162,7 +163,7 @@ export function ReceiptsPage() {
               onClick={() => update({ businessId: '', branchId: '', staffId: '', kind: 'ALL', method: '', q: '', alertKind: 'ALL', review: 'ALL' })}
               sx={{ alignSelf: { md: 'center' } }}
             >
-              Süzgeçleri temizle
+              {translate('Süzgeçleri temizle')}
             </Button>
           )}
         </Stack>
@@ -174,15 +175,15 @@ export function ReceiptsPage() {
       )}
       <Tabs value={filters.tab} onChange={(_, v: ReceiptTab) => update({ tab: v })} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
         {RECEIPT_TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.value === 'supheli' && pending > 0 ? `${t.label} (${count(pending)})` : t.label} />
+          <Tab key={t.value} value={t.value} label={t.value === 'supheli' && pending > 0 ? `${translate(t.label)} (${count(pending)})` : translate(t.label)} />
         ))}
       </Tabs>
       {filters.tab === 'fisler' && <ReceiptTour />}
       {filters.tab === 'fisler' && (
-        <Stack direction="row" spacing={1} sx={{ mb: 1 }} aria-label="Adisyon durumu">
+        <Stack direction="row" spacing={1} sx={{ mb: 1 }} aria-label={translate('Adisyon durumu')}>
           {(['ALL', 'OPEN', 'SALE'] as const).map((kind, i) => (
             <Button key={kind} size="small" aria-pressed={filters.kind === kind} variant={filters.kind === kind ? 'contained' : 'outlined'}
-              onClick={() => update({ kind })}>{['Tümü', 'Açık', 'Kapalı'][i]}</Button>
+              onClick={() => update({ kind })}>{[translate('Tümü'), translate('Açık'), translate('Kapalı')][i]}</Button>
           ))}
         </Stack>
       )}
@@ -220,46 +221,46 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
   return (
     <>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-        <TextField select label="Fiş türü" value={filters.kind} onChange={(e) => update({ kind: e.target.value as ReceiptKind })} sx={{ minWidth: 220 }}>
+        <TextField select label={translate('Fiş türü')} value={filters.kind} onChange={(e) => update({ kind: e.target.value as ReceiptKind })} sx={{ minWidth: 220 }}>
           {RECEIPT_KINDS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select label="Ödeme tipi" value={filters.method} onChange={(e) => update({ method: e.target.value as PaymentFilter })} sx={{ minWidth: 220 }}>
+        <TextField select label={translate('Ödeme tipi')} value={filters.method} onChange={(e) => update({ method: e.target.value as PaymentFilter })} sx={{ minWidth: 220 }}>
           {PAYMENT_FILTERS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
         <TextField
-          label="Fiş no ara"
+          label={translate('Fiş no ara')}
           value={text}
           onChange={(e) => setText(e.target.value.slice(0, 60))}
-          placeholder="Fiş numarası ya da kasadaki kimlik"
+          placeholder={translate('Fiş numarası ya da kasadaki kimlik')}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }, inputLabel: { shrink: true } }}
           sx={{ minWidth: 280 }}
         />
       </Stack>
       <ErrorAlert error={list.error} />
-      {enabled && list.isPending && <Loading label="Fişler yükleniyor" />}
+      {enabled && list.isPending && <Loading label={translate('Fişler yükleniyor')} />}
       {list.data &&
         (list.data.rows.length === 0 ? (
           <EmptyState
-            title={narrowed ? 'Bu süzgeçlere uyan fiş yok' : 'Bu aralıkta fiş yok'}
+            title={narrowed ? translate('Bu süzgeçlere uyan fiş yok') : translate('Bu aralıkta fiş yok')}
             text={
               narrowed
-                ? 'Fiş türünü, ödeme tipini ya da aramayı değiştirin; tarih aralığını genişletmeyi de deneyebilirsiniz.'
+                ? translate('Fiş türünü, ödeme tipini ya da aramayı değiştirin; tarih aralığını genişletmeyi de deneyebilirsiniz.')
                 : canManage
                   ? undefined
-                  : 'Fişler kasadan ya da dosyadan alındıkça burada görünür. Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.'
+                  : translate('Fişler kasadan ya da dosyadan alındıkça burada görünür. Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')
             }
             action={
               !narrowed && canManage ? (
                 <Typography variant="body2" color="text.secondary">
-                  Fişleri <RouterLink to="/panel/satis-kaynaklari">Satış kaynakları</RouterLink> sayfasından dosyayla ya da kasa bağlantısıyla alabilirsiniz.
+                  {translate('Fişleri')}{' '}<RouterLink to="/panel/satis-kaynaklari">{translate('Satış kaynakları')}</RouterLink>{' '}{translate('sayfasından dosyayla ya da kasa bağlantısıyla alabilirsiniz.')}
                 </Typography>
               ) : undefined
             }
@@ -280,10 +281,10 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
 
 /** Sıralanabilir başlık hücresi: tıklanınca sütuna göre sıralar, yeniden tıklanınca yönü çevirir. */
 const tourSteps = [
-  ['Fişi bulun', 'Şubeyi ve tarih aralığını seçin. Fiş numarasının bir bölümünü arayabilir, ödeme tipini daraltabilirsiniz.'],
-  ['Açık hesapları izleyin', 'Açık düğmesi henüz kapanmamış adisyonları getirir. Kapanış başlığıyla kapananları sıralayın. İkinci dokunuş yönü değiştirir.'],
-  ['Ayrıntıyı inceleyin', 'Fiş satırını açıp ödemeleri, kalan tutarı ve silinen kalemleri karşılaştırın. Şüpheli işlemler sekmesinde inceleme durumunu izleyin.'],
-  ['Listeyi paylaşın', 'Excel veya CSV çıktısı geçerli süzgeç ve sıralamayı kullanır. Aynı görünüme dönmek için sayfa adresini saklayın.'],
+  [tx('Fişi bulun'), tx('Şubeyi ve tarih aralığını seçin. Fiş numarasının bir bölümünü arayabilir, ödeme tipini daraltabilirsiniz.')],
+  [tx('Açık hesapları izleyin'), tx('Açık düğmesi henüz kapanmamış adisyonları getirir. Kapanış başlığıyla kapananları sıralayın. İkinci dokunuş yönü değiştirir.')],
+  [tx('Ayrıntıyı inceleyin'), tx('Fiş satırını açıp ödemeleri, kalan tutarı ve silinen kalemleri karşılaştırın. Şüpheli işlemler sekmesinde inceleme durumunu izleyin.')],
+  [tx('Listeyi paylaşın'), tx('Excel veya CSV çıktısı geçerli süzgeç ve sıralamayı kullanır. Aynı görünüme dönmek için sayfa adresini saklayın.')],
 ];
 
 export function ReceiptTour() {
@@ -302,19 +303,19 @@ export function ReceiptTour() {
   }, [paused, seconds, step]);
   const current = tourSteps[step];
   return <>
-    <Button onClick={() => { setPaused(false); go(0); }}>2 dakikalık tur</Button>
+    <Button onClick={() => { setPaused(false); go(0); }}>{translate('2 dakikalık tur')}</Button>
     <Dialog open={step >= 0} onClose={() => go(-1)} fullWidth maxWidth="xs">
-      <DialogTitle>{current ? (step + 1) + '/4 · ' + current[0] : 'Tur tamamlandı'}</DialogTitle>
+      <DialogTitle>{current ? (step + 1) + '/4 · ' + translate(current[0]) : translate('Tur tamamlandı')}</DialogTitle>
       <DialogContent>
         <LinearProgress variant="determinate" value={Math.max(0, step * 30 + seconds) / 120 * 100} sx={{ mb: 2 }} />
-        <Typography>{current?.[1] ?? 'Fişler sayfasında kendi süzgeçlerinizi deneyebilirsiniz.'}</Typography>
+        <Typography>{current ? translate(current[1]) : translate('Fişler sayfasında kendi süzgeçlerinizi deneyebilirsiniz.')}</Typography>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap' }}>
-        <Button onClick={() => go(-1)}>Turu kapat</Button>
+        <Button onClick={() => go(-1)}>{translate('Turu kapat')}</Button>
         {current && <>
-          <Button onClick={() => setPaused(!paused)}>{paused ? 'Devam et' : 'Duraklat'}</Button>
-          <Button disabled={!step} onClick={() => go(step - 1)}>Geri</Button>
-          <Button variant="contained" onClick={() => go(step + 1)}>{step === 3 ? 'Bitir' : 'İleri'}</Button>
+          <Button onClick={() => setPaused(!paused)}>{paused ? translate('Devam et') : translate('Duraklat')}</Button>
+          <Button disabled={!step} onClick={() => go(step - 1)}>{translate('Geri')}</Button>
+          <Button variant="contained" onClick={() => go(step + 1)}>{step === 3 ? translate('Bitir') : translate('İleri')}</Button>
         </>}
       </DialogActions>
     </Dialog>
@@ -338,22 +339,25 @@ const LG = { display: { xs: 'none', lg: 'table-cell' } } as const;
 
 function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: SalesList; filters: ReceiptFilters; stale: boolean; onPage(p: number): void; onSort(s: ReceiptSort): void; onOpen(id: string): void }) {
   const hasOther = filters.kind === 'ALL' && data.rows.some((r) => r.status === 'CANCELLED' || r.type === 'RETURN');
-  const sortLabel = RECEIPT_SORTS.find((o) => o.value === filters.sort)?.label ?? 'Satış zamanı';
+  const sortKey = RECEIPT_SORTS.find((o) => o.value === filters.sort)?.label;
+  const sortLabel = sortKey ? translate(sortKey) : translate('Satış zamanı');
   const order =
     filters.sort === 'soldAt'
       ? filters.dir === 'desc'
-        ? 'yeniden eskiye'
-        : 'eskiden yeniye'
-      : `${sortLabel.toLocaleLowerCase('tr')} sütununa göre ${filters.dir === 'desc' ? 'büyükten küçüğe' : 'küçükten büyüğe'}`;
+        ? translate('yeniden eskiye')
+        : translate('eskiden yeniye')
+      : filters.dir === 'desc'
+        ? translate('{sutun} sütununa göre büyükten küçüğe', { sutun: sortLabel.toLocaleLowerCase(currentLocale()) })
+        : translate('{sutun} sütununa göre küçükten büyüğe', { sutun: sortLabel.toLocaleLowerCase(currentLocale()) });
   const head = { filters, onSort };
   return (
     <Card sx={{ opacity: stale ? 0.6 : 1 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ px: 2, pt: 1.5 }}>
         <Typography variant="body2" color="text.secondary">
-          {count(data.total)} fiş · {fmtDate(data.period.from)} – {fmtDate(data.period.to)}, {order}
+          {translate('{n} fiş · {bas} – {bit}, {sira}', { n: count(data.total), bas: fmtDate(data.period.from), bit: fmtDate(data.period.to), sira: order })}
         </Typography>
         <Button sx={{ display: { lg: 'none' } }} onClick={() => onSort('closedAt')}>
-          Kapanışa göre sırala {filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
+          {translate('Kapanışa göre sırala')}{' '}{filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
         </Button>
         <Stack direction="row" spacing={1} alignItems="center">
           <EAdisyonButton rows={data.rows} />
@@ -361,41 +365,41 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         </Stack>
       </Stack>
       <TableContainer>
-        <Table size="small" aria-label="Fişler">
+        <Table size="small" aria-label={translate('Fişler')}>
           <TableHead>
             <TableRow>
               <SortHead sort="receipt" {...head}>
-                Fiş no
+                {translate('Fiş no')}
               </SortHead>
               <SortHead sort="soldAt" {...head}>
-                Zaman
+                {translate('Zaman')}
               </SortHead>
-              <TableCell sx={MD}>Şube</TableCell>
+              <TableCell sx={MD}>{translate('Şube')}</TableCell>
               <SortHead sort="table" {...head} sx={SM}>
-                Masa
+                {translate('Masa')}
               </SortHead>
               <SortHead sort="guests" align="right" {...head} sx={SM}>
-                Kişi
+                {translate('Kişi')}
               </SortHead>
               <TableCell sx={LG} sortDirection={['openedAt', 'closedAt'].includes(filters.sort) ? filters.dir : false}>
-                <TableSortLabel active={filters.sort === 'openedAt'} direction={filters.dir} onClick={() => onSort('openedAt')}>Açılış</TableSortLabel>
+                <TableSortLabel active={filters.sort === 'openedAt'} direction={filters.dir} onClick={() => onSort('openedAt')}>{translate('Açılış')}</TableSortLabel>
                 {' – '}
-                <TableSortLabel aria-label="Kapanış" active={filters.sort === 'closedAt'} direction={filters.dir} onClick={() => onSort('closedAt')}>kapanış</TableSortLabel>
+                <TableSortLabel aria-label={translate('Kapanış')} active={filters.sort === 'closedAt'} direction={filters.dir} onClick={() => onSort('closedAt')}>{translate('kapanış')}</TableSortLabel>
               </TableCell>
-              <TableCell sx={MD}>Personel</TableCell>
+              <TableCell sx={MD}>{translate('Personel')}</TableCell>
               <TableCell align="right" sx={LG}>
-                Kalem
+                {translate('Kalem')}
               </TableCell>
               <SortHead sort="total" align="right" {...head}>
-                Toplam
+                {translate('Toplam')}
               </SortHead>
               <SortHead sort="discount" align="right" {...head} sx={SM}>
-                İndirim
+                {translate('İndirim')}
               </SortHead>
               <TableCell align="right" sx={MD}>
-                Ödenen
+                {translate('Ödenen')}
               </TableCell>
-              <TableCell>Durum</TableCell>
+              <TableCell>{translate('Durum')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -406,7 +410,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           <TableFooter>
             <TableRow>
               <TableCell colSpan={2} sx={{ fontWeight: 600, color: 'text.primary' }}>
-                Toplam ({count(data.total)} fiş)
+                {translate('Toplam ({n} fiş)', { n: count(data.total) })}
               </TableCell>
               <TableCell sx={MD} />
               <TableCell sx={SM} />
@@ -430,7 +434,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
       </TableContainer>
       {hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
-          Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için <RouterLink to="/panel/satislar">Satışlar</RouterLink> sayfasına bakın.
+          {translate('Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için')}{' '}<RouterLink to="/panel/satislar">{translate('Satışlar')}</RouterLink>{' '}{translate('sayfasına bakın.')}
         </Typography>
       )}
       <ReceiptPager total={data.total} page={filters.page} onPage={onPage} />
@@ -451,15 +455,15 @@ function EAdisyonButton({ rows }: { rows: SaleListRow[] }) {
     try {
       const { blob, filename } = await api.download('/sales/receipts/e-adisyon', 'e-adisyon.zip', { postBody: { ids: closed.slice(0, 200).map((r) => r.id) } });
       saveBlob(blob, filename);
-      setState({ busy: false, note: `${closed.length > 200 ? 200 : closed.length} adisyon XML olarak indi.`, error: null });
+      setState({ busy: false, note: translate('{n} adisyon XML olarak indi.', { n: closed.length > 200 ? 200 : closed.length }), error: null });
     } catch (e) {
       setState({ busy: false, note: null, error: errorText(e) });
     }
   };
   return (
     <>
-      <Button size="small" variant="outlined" disabled={!closed.length || state.busy} onClick={() => void run()} title="Bu sayfadaki kapanmış adisyonlar; GİB'e gönderilmez, arşiv içindir.">
-        e-Adisyon XML
+      <Button size="small" variant="outlined" disabled={!closed.length || state.busy} onClick={() => void run()} title={translate('Bu sayfadaki kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}>
+        {translate('e-Adisyon XML')}
       </Button>
       {state.note && (
         <Typography variant="caption" color="text.secondary" role="status">
@@ -477,8 +481,8 @@ function EAdisyonButton({ rows }: { rows: SaleListRow[] }) {
 
 /** "11:40 – 12:30 (50 dk)"; açılış saati gelmemişse yalnızca kapanış. */
 function openCloseText(r: SaleListRow): string | null {
-  if (!r.openedAt) return r.status === 'OPEN' ? null : r.closedAt ? `kapanış ${timeOf(r.closedAt)}` : null;
-  const span = `${timeOf(r.openedAt)} – ${r.closedAt ? timeOf(r.closedAt) : 'açık'}`;
+  if (!r.openedAt) return r.status === 'OPEN' ? null : r.closedAt ? translate('kapanış {saat}', { saat: timeOf(r.closedAt) }) : null;
+  const span = `${timeOf(r.openedAt)} – ${r.closedAt ? timeOf(r.closedAt) : translate('açık')}`;
   return r.openMinutes !== null && r.openMinutes !== undefined ? `${span} (${fmtDuration(r.openMinutes)})` : span;
 }
 
@@ -497,7 +501,7 @@ function ReceiptRow({ row, onOpen }: { row: SaleListRow; onOpen(id: string): voi
             e.stopPropagation();
             onOpen(row.id);
           }}
-          aria-label={`Fiş ${receiptTitle(row)} ayrıntısı`}
+          aria-label={translate('Fiş {fis} ayrıntısı', { fis: receiptTitle(row) })}
           sx={{ fontWeight: 600, textAlign: 'left' }}
         >
           {receiptTitle(row)}
@@ -524,19 +528,19 @@ function ReceiptRow({ row, onOpen }: { row: SaleListRow; onOpen(id: string): voi
         {row.paidTotal === null ? '–' : fmtMoney(row.paidTotal)}
         {paidDiffers && (
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-            toplamdan farklı
+            {translate('toplamdan farklı')}
           </Box>
         )}
       </TableCell>
       <TableCell>
         {badges.length === 0 ? (
           <Typography component="span" variant="body2" color="text.secondary">
-            Satış
+            {translate('Satış')}
           </Typography>
         ) : (
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
             {badges.map((b) => (
-              <StatusBadge key={b.key} status={b.status} label={b.label} />
+              <StatusBadge key={b.key} status={b.status} label={translate(b.label)} />
             ))}
           </Stack>
         )}
