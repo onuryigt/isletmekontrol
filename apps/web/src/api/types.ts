@@ -1236,6 +1236,8 @@ export interface Leave {
   usedDaysThisYear?: number;
   /** Aynı şubeden aynı günlere düşen onaylı ya da bekleyen izinler. */
   overlaps?: LeaveOverlap[];
+  /** u-rapor-isletme (52): onaylı ve başlamış gün izninde planlanan ile gerçekleşen. */
+  actual?: LeaveActual | null;
   /** 40. aşama: iş günü (eski kayıtta boş), saatlik izin saatleri, ücret ve bakiye bilgisi. */
   workDays?: number | null;
   startTime?: string | null;
@@ -3529,4 +3531,14 @@ export interface ApiWritePage {
   filters: { tools: { keyId: string; name: string; prefix: string; type: ApiToolType }[]; approvers: { id: string; name: string }[] };
   from: string;
   to: string;
+}
+
+/** İzinde planlanan ile gerçekleşen: izin günlerinde giriş kaydı olan gün ve dakika. */
+export interface LeaveActual {
+  plannedDays: number;
+  elapsedDays: number;
+  workedDays: number;
+  workedMinutes: number;
+  actualDays: number;
+  diffDays: number;
 }
