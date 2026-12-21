@@ -59,14 +59,15 @@ describe('rapor2 süzgeçleri', () => {
 
 describe('rapor2 tablolar', () => {
   it('silinenler personel × gün hücresinden o günün silmelerine iner', async () => {
-    page('removed', ['range', 'groupBy'], {
+    const { api } = page('removed', ['range', 'groupBy'], {
       columns: [{ key: 'label', label: 'Silen', kind: 'text' }, { key: 'b_2026-01-02', label: '2026-01-02', kind: 'money' }],
       rows: [{ label: 'Ali', 'b_2026-01-02': 3000, 'pair_b_2026-01-02': 2, _cells: { 'b_2026-01-02': { slug: 'removed', params: { staff: 'ali', from: '2026-01-02', to: '2026-01-02' } } } }],
     });
     const cell = await screen.findByRole('button', { name: 'Ali · 2026-01-02 ayrıntısı' });
     expect(cell).toHaveTextContent('30,00');
     await userEvent.click(cell);
-    await waitFor(() => expect(window.location.search).toContain('staff=ali'));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/removed').at(-1)!.query.get('staff')).toBe('ali'));
+    expect(api.find('GET', '/sales-reports/removed').at(-1)!.query.get('to')).toBe('2026-01-02');
   });
 
   it('masa raporunda açık fiş rozeti ve bugün sütunu', async () => {

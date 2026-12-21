@@ -552,7 +552,7 @@ export function SalesReportPage() {
   const emptyDays = slug === 'days-side' && params.has('bos');
   const report = useSalesReport(slug, qs, !!entry && !emptyDays);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, branchId: params.get('branchId') ?? undefined });
-  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'category', 'group', 'channel', 'device', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f));
+  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f));
   const options = useSalesReportOptions(optionQs, needsOptions);
   const [saleId, setSaleId] = useState<string | null>(null);
 
