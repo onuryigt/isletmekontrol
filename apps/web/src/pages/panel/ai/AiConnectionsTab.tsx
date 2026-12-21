@@ -45,9 +45,10 @@ import {
   mcpServerUrl,
   useConnections,
 } from '../../../lib/ai';
-import { fmtDateTime } from '../../../lib/format';
+import { fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { AiWriteLog } from './AiWriteLog';
+import { t, tx } from '../../../i18n';
 
 const STATUS_TONE = { ACTIVE: 'ahead', EXPIRED: 'behind', REVOKED: 'locked' } as const;
 
@@ -72,8 +73,8 @@ function CopyField({ label, value, multiline = false }: { label: string; value: 
         multiline={multiline}
         slotProps={{ input: { readOnly: true, sx: { fontFamily: 'monospace', fontSize: 13 } } }}
       />
-      <Tooltip title={copied ? 'Kopyalandı' : 'Kopyala'}>
-        <IconButton aria-label={`${label} kopyala`} onClick={copy}>
+      <Tooltip title={copied ? t('Kopyalandı') : t('Kopyala')}>
+        <IconButton aria-label={t('{alan} kopyala', { alan: label })} onClick={copy}>
           <ContentCopyIcon fontSize="small" />
         </IconButton>
       </Tooltip>
@@ -98,34 +99,34 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
   const url = mcpServerUrl();
   return (
     <Dialog open={open} onClose={created ? undefined : close} maxWidth="sm" fullWidth>
-      <DialogTitle>{created ? 'Bağlantı anahtarı hazır' : 'Asistan bağla'}</DialogTitle>
+      <DialogTitle>{created ? t('Bağlantı anahtarı hazır') : t('Asistan bağla')}</DialogTitle>
       <DialogContent>
         {created ? (
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <Alert severity="warning">Bu anahtar yalnızca şimdi gösterilir. Kopyalayıp asistanınıza girin; kaybederseniz bağlantıyı iptal edip yenisini oluşturun.</Alert>
-            <CopyField label="Bağlantı anahtarı" value={created.token} />
-            <CopyField label="Sunucu adresi" value={url} />
-            <CopyField label="Yetkilendirme başlığı" value={`Authorization: Bearer ${created.token}`} />
-            <CopyField label="Claude Code komutu" value={claudeCodeCommand(url, created.token)} />
-            <CopyField label="Claude Desktop yapılandırması" value={desktopConfig(url, created.token)} multiline />
+            <Alert severity="warning">{t('Bu anahtar yalnızca şimdi gösterilir. Kopyalayıp asistanınıza girin; kaybederseniz bağlantıyı iptal edip yenisini oluşturun.')}</Alert>
+            <CopyField label={t('Bağlantı anahtarı')} value={created.token} />
+            <CopyField label={t('Sunucu adresi')} value={url} />
+            <CopyField label={t('Yetkilendirme başlığı')} value={`Authorization: Bearer ${created.token}`} />
+            <CopyField label={t('Claude Code komutu')} value={claudeCodeCommand(url, created.token)} />
+            <CopyField label={t('Claude Desktop yapılandırması')} value={desktopConfig(url, created.token)} multiline />
             <Typography variant="body2" color="text.secondary">
-              Geçerlilik: {fmtDateTime(created.connection.expiresAt)} tarihine kadar.
+              {t('Geçerlilik: {tarih} tarihine kadar.', { tarih: fmtDateTime(created.connection.expiresAt) })}
             </Typography>
           </Stack>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <ErrorAlert error={create.error} />
-            <TextField label="Bağlantı adı" placeholder="Ör. Telefondaki ChatGPT" value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} autoFocus required />
-            <TextField select label="Geçerlilik" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <TextField label={t('Bağlantı adı')} placeholder={t('Ör. Telefondaki ChatGPT')} value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} autoFocus required />
+            <TextField select label={t('Geçerlilik')} value={days} onChange={(e) => setDays(Number(e.target.value))}>
               {[7, 30, 60, 90].filter((d) => d <= maxDays).map((d) => (
                 <MenuItem key={d} value={d}>
-                  {d} gün
+                  {t('{n} gün', { n: d })}
                 </MenuItem>
               ))}
             </TextField>
             <Box>
               <Typography variant="body2" sx={{ mb: 0.5 }}>
-                Erişilebilecek veri grupları
+                {t('Erişilebilecek veri grupları')}
               </Typography>
               <FormGroup row>
                 {(Object.keys(CATEGORY_LABEL) as AiCategory[]).map((c) => (
@@ -137,7 +138,7 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
                 ))}
               </FormGroup>
               <Typography variant="caption" color="text.secondary">
-                Hiçbiri seçilmezse bütün gruplar açılır. Her durumda asistan yalnızca sizin yetkinizdeki veriyi okur. Yazma, bağlantı oluştuktan sonra listeden ayrıca açılır.
+                {t('Hiçbiri seçilmezse bütün gruplar açılır. Her durumda asistan yalnızca sizin yetkinizdeki veriyi okur. Yazma, bağlantı oluştuktan sonra listeden ayrıca açılır.')}
               </Typography>
             </Box>
           </Stack>
@@ -146,17 +147,17 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
       <DialogActions>
         {created ? (
           <Button variant="contained" onClick={close}>
-            Tamam, anahtarı kopyaladım
+            {t('Tamam, anahtarı kopyaladım')}
           </Button>
         ) : (
           <>
-            <Button onClick={close}>Vazgeç</Button>
+            <Button onClick={close}>{t('Vazgeç')}</Button>
             <Button
               variant="contained"
               disabled={!name.trim() || create.isPending}
               onClick={() => create.mutate({ name: name.trim(), days, ...(cats.length ? { categories: cats } : {}) }, { onSuccess: (r) => setCreated(r) })}
             >
-              Anahtar oluştur
+              {t('Anahtar oluştur')}
             </Button>
           </>
         )}
@@ -169,20 +170,20 @@ const GUIDES = [
   {
     title: 'ChatGPT',
     steps: [
-      'ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.',
-      'Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.',
-      'Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.',
-      'Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.',
+      tx('ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.'),
+      tx('Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.'),
+      tx('Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
+      tx('Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.'),
     ],
   },
   {
-    title: 'Claude',
+    title: tx('Claude'),
     steps: [
-      'Claude uygulamasında özel bağlayıcı olarak sunucu adresini ekleyin; onay ekranı açılır.',
-      'Claude Code kullanıyorsanız gelişmiş bölümdeki tek satırlık komutu terminalde çalıştırın.',
-      'Claude Desktop için yapılandırma dosyasına gelişmiş bölümdeki JSON parçasını ekleyin.',
-      'Uygulamayı yeniden başlatın; araç listesinde "isletmekontrol" görünür.',
-      'Sorularınızda işletme verisi gerektiğinde Claude bu araçları kendisi çağırır.',
+      tx('Claude uygulamasında özel bağlayıcı olarak sunucu adresini ekleyin; onay ekranı açılır.'),
+      tx('Claude Code kullanıyorsanız gelişmiş bölümdeki tek satırlık komutu terminalde çalıştırın.'),
+      tx('Claude Desktop için yapılandırma dosyasına gelişmiş bölümdeki JSON parçasını ekleyin.'),
+      tx('Uygulamayı yeniden başlatın; araç listesinde "isletmekontrol" görünür.'),
+      tx('Sorularınızda işletme verisi gerektiğinde Claude bu araçları kendisi çağırır.'),
     ],
   },
 ];
@@ -208,66 +209,66 @@ export function AiConnectionsTab() {
 
   return (
     <Stack spacing={3}>
-      {!d.connectionsEnabled && <Alert severity="info">Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.</Alert>}
+      {!d.connectionsEnabled && <Alert severity="info">{t('Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.')}</Alert>}
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Önce okur, yazmayı siz açarsınız">
+          <SectionCard title={t('Önce okur, yazmayı siz açarsınız')}>
             <Typography variant="body2" color="text.secondary">
-              Bağlantı yalnız okuyarak başlar. Yazmayı açarsanız asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerisi sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.
+              {t('Bağlantı yalnız okuyarak başlar. Yazmayı açarsanız asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerisi sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.')}
             </Typography>
           </SectionCard>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Sizin yetkinizle">
+          <SectionCard title={t('Sizin yetkinizle')}>
             <Typography variant="body2" color="text.secondary">
-              Asistan, anahtarı oluşturan kişinin görebildiğinden fazlasını göremez. Yetkiniz değişirse bağlantı da değişir; hesaptan çıkarsanız çalışmaz.
+              {t('Asistan, anahtarı oluşturan kişinin görebildiğinden fazlasını göremez. Yetkiniz değişirse bağlantı da değişir; hesaptan çıkarsanız çalışmaz.')}
             </Typography>
           </SectionCard>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <SectionCard title="Anahtarı paylaşmayın">
+          <SectionCard title={t('Anahtarı paylaşmayın')}>
             <Typography variant="body2" color="text.secondary">
-              Anahtar bir parola gibidir ve en çok {d.maxDays} gün geçerlidir. Okunan veri bağlandığınız asistanın sağlayıcısına gider; kullanmadığınız bağlantıyı iptal edin.
+              {t('Anahtar bir parola gibidir ve en çok {n} gün geçerlidir. Okunan veri bağlandığınız asistanın sağlayıcısına gider; kullanmadığınız bağlantıyı iptal edin.', { n: d.maxDays })}
             </Typography>
           </SectionCard>
         </Grid>
       </Grid>
 
       <SectionCard
-        title="Bağlı asistanlar"
-        subtitle={`${d.totals.active} etkin bağlantı (en çok ${d.maxActive}).`}
+        title={t('Bağlı asistanlar')}
+        subtitle={t('{n} etkin bağlantı (en çok {enCok}).', { n: d.totals.active, enCok: d.maxActive })}
         action={
           <Button variant="contained" onClick={() => setCreating(true)} disabled={!d.connectionsEnabled || d.totals.active >= d.maxActive}>
-            Asistan bağla
+            {t('Asistan bağla')}
           </Button>
         }
       >
         <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
-          <FormControlLabel control={<Switch checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label="Arşivdekiler" />
-          {d.canManage && <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Hesaptaki herkesin bağlantıları" />}
+          <FormControlLabel control={<Switch checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label={t('Arşivdekiler')} />
+          {d.canManage && <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label={t('Hesaptaki herkesin bağlantıları')} />}
           {!archived && inactive > 0 && (
             <Button size="small" onClick={() => setConfirm({ kind: 'archiveInactive' })}>
-              İptal ve süresi dolanları arşivle ({inactive})
+              {t('İptal ve süresi dolanları arşivle (')}{inactive})
             </Button>
           )}
         </Stack>
         <ErrorAlert error={act.error ?? toggle.error} />
         {d.items.length === 0 ? (
-          <EmptyState title={archived ? 'Arşivde bağlantı yok' : 'Henüz bağlı asistan yok'} text={archived ? undefined : 'ChatGPT ya da Claude gibi bir asistanı bağlamak için anahtar oluşturun.'} />
+          <EmptyState title={archived ? t('Arşivde bağlantı yok') : t('Henüz bağlı asistan yok')} text={archived ? undefined : t('ChatGPT ya da Claude gibi bir asistanı bağlamak için anahtar oluşturun.')} />
         ) : (
           <TableContainer>
-            <Table size="small" aria-label="Bağlı asistanlar">
+            <Table size="small" aria-label={t('Bağlı asistanlar')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ad</TableCell>
-                  {all && <TableCell>Kişi</TableCell>}
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Veri grupları</TableCell>
-                  <TableCell>Yazma</TableCell>
-                  <TableCell>Son kullanım</TableCell>
-                  <TableCell align="right">Çağrı</TableCell>
-                  <TableCell>Bitiş</TableCell>
+                  <TableCell>{t('Ad')}</TableCell>
+                  {all && <TableCell>{t('Kişi')}</TableCell>}
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell>{t('Veri grupları')}</TableCell>
+                  <TableCell>{t('Yazma')}</TableCell>
+                  <TableCell>{t('Son kullanım')}</TableCell>
+                  <TableCell align="right">{t('Çağrı')}</TableCell>
+                  <TableCell>{t('Bitiş')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -280,8 +281,8 @@ export function AiConnectionsTab() {
                       </Typography>
                       {c.clientKind === 'OAUTH' ? (
                         <Typography variant="caption" color="text.secondary" display="block">
-                          Onay ekranıyla bağlandı{c.oauthRedirectHost ? ` · ${c.oauthRedirectHost}` : ''}
-                          {c.oauthPending ? ' · tamamlanmadı' : ''}
+                          {t('Onay ekranıyla bağlandı')}{c.oauthRedirectHost ? ` · ${c.oauthRedirectHost}` : ''}
+                          {c.oauthPending ? t(' · tamamlanmadı') : ''}
                         </Typography>
                       ) : (
                         <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
@@ -293,7 +294,7 @@ export function AiConnectionsTab() {
                     <TableCell>
                       <StatusBadge status={STATUS_TONE[c.status]} label={c.statusLabel} />
                     </TableCell>
-                    <TableCell>{c.categories.length ? c.categories.map((k) => CATEGORY_LABEL[k]).join(', ') : 'Hepsi'}</TableCell>
+                    <TableCell>{c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') : t('Hepsi')}</TableCell>
                     <TableCell>
                       <FormControlLabel
                         sx={{ m: 0 }}
@@ -303,24 +304,24 @@ export function AiConnectionsTab() {
                             checked={!!c.writeEnabled}
                             disabled={c.status !== 'ACTIVE' || toggle.isPending}
                             onChange={(e) => (e.target.checked ? setConfirmWrite(c) : toggle.mutate({ id: c.id, enabled: false }))}
-                            slotProps={{ input: { 'aria-label': `${c.name} yazma izni` } }}
+                            slotProps={{ input: { 'aria-label': t('{ad} yazma izni', { ad: c.name }) } }}
                           />
                         }
-                        label={c.writeEnabled ? 'Açık' : 'Yalnız okuma'}
+                        label={c.writeEnabled ? t('Açık') : t('Yalnız okuma')}
                       />
                     </TableCell>
-                    <TableCell>{c.lastUsedAt ? `${fmtDateTime(c.lastUsedAt)}${c.lastTool ? ` · ${c.lastTool}` : ''}` : 'Kullanılmadı'}</TableCell>
+                    <TableCell>{c.lastUsedAt ? `${fmtDateTime(c.lastUsedAt)}${c.lastTool ? ` · ${c.lastTool}` : ''}` : t('Kullanılmadı')}</TableCell>
                     <TableCell align="right">{c.callCount}</TableCell>
-                    <TableCell>{c.status === 'ACTIVE' ? `${c.daysLeft} gün kaldı` : fmtDateTime(c.revokedAt ?? c.expiresAt)}</TableCell>
+                    <TableCell>{c.status === 'ACTIVE' ? t('{n} gün kaldı', { n: c.daysLeft }) : fmtDateTime(c.revokedAt ?? c.expiresAt)}</TableCell>
                     <TableCell align="right">
                       {c.status === 'ACTIVE' ? (
                         <Button size="small" color="error" onClick={() => setConfirm({ kind: 'revoke', c })}>
-                          İptal et
+                          {t('İptal et')}
                         </Button>
                       ) : (
                         !c.archivedAt && (
                           <Button size="small" onClick={() => setConfirm({ kind: 'archive', c })}>
-                            Arşivle
+                            {t('Arşivle')}
                           </Button>
                         )
                       )}
@@ -335,21 +336,21 @@ export function AiConnectionsTab() {
 
       <AiWriteLog />
 
-      <SectionCard title="Son erişimler" subtitle="Bağlı asistanların son 30 çağrısı.">
+      <SectionCard title={t('Son erişimler')} subtitle={t('Bağlı asistanların son 30 çağrısı.')}>
         {d.recentCalls.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            Henüz erişim yok.
+            {t('Henüz erişim yok.')}
           </Typography>
         ) : (
           <TableContainer>
-            <Table size="small" aria-label="Son erişimler">
+            <Table size="small" aria-label={t('Son erişimler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Zaman</TableCell>
-                  <TableCell>Bağlantı</TableCell>
-                  <TableCell>İstek</TableCell>
-                  <TableCell>Sonuç</TableCell>
-                  <TableCell align="right">Süre</TableCell>
+                  <TableCell>{t('Zaman')}</TableCell>
+                  <TableCell>{t('Bağlantı')}</TableCell>
+                  <TableCell>{t('İstek')}</TableCell>
+                  <TableCell>{t('Sonuç')}</TableCell>
+                  <TableCell align="right">{t('Süre')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -361,8 +362,8 @@ export function AiConnectionsTab() {
                       {all ? ` · ${r.personName}` : ''}
                     </TableCell>
                     <TableCell>{r.tool ?? r.method}</TableCell>
-                    <TableCell>{r.ok ? <StatusBadge status="ahead" label="Başarılı" /> : <StatusBadge status="critical" label={r.error ?? 'Hata'} />}</TableCell>
-                    <TableCell align="right">{r.durationMs} ms</TableCell>
+                    <TableCell>{r.ok ? <StatusBadge status="ahead" label={t('Başarılı')} /> : <StatusBadge status="critical" label={r.error ?? t('Hata')} />}</TableCell>
+                    <TableCell align="right">{t('{n} ms', { n: fmtNumber(r.durationMs) })}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -374,11 +375,11 @@ export function AiConnectionsTab() {
       <Grid container spacing={2}>
         {GUIDES.map((g) => (
           <Grid key={g.title} size={{ xs: 12, md: 6 }}>
-            <SectionCard title={`${g.title} ile bağlama`}>
+            <SectionCard title={t('{asistan} ile bağlama', { asistan: g.title })}>
               <Box component="ol" sx={{ pl: 2.5, m: 0 }}>
                 {g.steps.map((s) => (
                   <Typography key={s} component="li" variant="body2" sx={{ mb: 0.75 }}>
-                    {s}
+                    {t(s)}
                   </Typography>
                 ))}
               </Box>
@@ -387,20 +388,20 @@ export function AiConnectionsTab() {
         ))}
       </Grid>
 
-      <SectionCard title="Gelişmiş" subtitle="MCP destekleyen her istemci aynı bilgilerle bağlanır. Anahtar yerine kendi anahtarınızı yazın.">
+      <SectionCard title={t('Gelişmiş')} subtitle={t('MCP destekleyen her istemci aynı bilgilerle bağlanır. Anahtar yerine kendi anahtarınızı yazın.')}>
         <Stack spacing={2}>
-          <CopyField label="Sunucu adresi" value={url} />
-          <CopyField label="Yetkilendirme başlığı" value="Authorization: Bearer ANAHTARINIZ" />
-          <CopyField label="Claude Code komutu" value={claudeCodeCommand(url, 'ANAHTARINIZ')} />
-          <CopyField label="Claude Desktop yapılandırması" value={desktopConfig(url, 'ANAHTARINIZ')} multiline />
+          <CopyField label={t('Sunucu adresi')} value={url} />
+          <CopyField label={t('Yetkilendirme başlığı')} value="Authorization: Bearer ANAHTARINIZ" />
+          <CopyField label={t('Claude Code komutu')} value={claudeCodeCommand(url, 'ANAHTARINIZ')} />
+          <CopyField label={t('Claude Desktop yapılandırması')} value={desktopConfig(url, 'ANAHTARINIZ')} multiline />
         </Stack>
       </SectionCard>
 
       <ConfirmDialog
         open={!!confirmWrite}
-        title="Bu bağlantıda yazma açılsın mı?"
-        text={`"${confirmWrite?.name ?? ''}" bundan sonra sizin yetkinizle fatura ve tahsilat taslağı, vardiya taslağı yazabilir; cari kart açma ve güncelleme önerileri onayınızı bekler. Her yazma "Son yazma işlemleri"nde görünür ve denetim kaydına geçer.`}
-        confirmLabel="Yazmayı aç"
+        title={t('Bu bağlantıda yazma açılsın mı?')}
+        text={t('"{baglanti}" bundan sonra sizin yetkinizle fatura ve tahsilat taslağı, vardiya taslağı yazabilir; cari kart açma ve güncelleme önerileri onayınızı bekler. Her yazma "Son yazma işlemleri"nde görünür ve denetim kaydına geçer.', { baglanti: confirmWrite?.name ?? '' })}
+        confirmLabel={t('Yazmayı aç')}
         busy={toggle.isPending}
         onConfirm={() => confirmWrite && toggle.mutate({ id: confirmWrite.id, enabled: true }, { onSuccess: () => setConfirmWrite(null) })}
         onClose={() => setConfirmWrite(null)}
@@ -408,15 +409,15 @@ export function AiConnectionsTab() {
       <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} />
       <ConfirmDialog
         open={!!confirm}
-        title={confirm?.kind === 'revoke' ? 'Bağlantı iptal edilsin mi?' : confirm?.kind === 'archive' ? 'Bağlantı arşivlensin mi?' : 'Etkin olmayan bağlantılar arşivlensin mi?'}
+        title={confirm?.kind === 'revoke' ? t('Bağlantı iptal edilsin mi?') : confirm?.kind === 'archive' ? t('Bağlantı arşivlensin mi?') : t('Etkin olmayan bağlantılar arşivlensin mi?')}
         text={
           confirm?.kind === 'revoke'
-            ? `"${confirm.c?.name}" anahtarı hemen çalışmaz olur. Asistanınızı yeniden bağlamak için yeni anahtar gerekir.`
+            ? t('"{ad}" anahtarı hemen çalışmaz olur. Asistanınızı yeniden bağlamak için yeni anahtar gerekir.', { ad: confirm.c?.name ?? '' })
             : confirm?.kind === 'archive'
-              ? `"${confirm.c?.name}" listeden kalkar, arşivde görünmeye devam eder.`
-              : `${inactive} iptal edilmiş ya da süresi dolmuş bağlantı arşive taşınır.`
+              ? t('"{ad}" listeden kalkar, arşivde görünmeye devam eder.', { ad: confirm.c?.name ?? '' })
+              : t('{n} iptal edilmiş ya da süresi dolmuş bağlantı arşive taşınır.', { n: inactive })
         }
-        confirmLabel={confirm?.kind === 'revoke' ? 'İptal et' : 'Arşivle'}
+        confirmLabel={confirm?.kind === 'revoke' ? t('İptal et') : t('Arşivle')}
         danger={confirm?.kind === 'revoke'}
         busy={act.isPending}
         onConfirm={() => confirm && act.mutate({ kind: confirm.kind, id: confirm.c?.id }, { onSuccess: () => setConfirm(null) })}
