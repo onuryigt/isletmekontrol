@@ -12,8 +12,9 @@
  *    ciroyu göremeyen maliyet oranından ciroyu, ücreti göremeyen oranından
  *    maliyeti çıkaramaz (oran, iki izni de olmayana hiç gösterilmez).
  *  - İkisi de yoksa 403.
- * Her şube kendi saat dilimindeki günle hesaplanır. Arşivlenmiş şubeler dahil
- * edilmez.
+ * Ciro satışın kayıtlı iş gününe yazılır ve ciro dışı tutarı saymaz (satış
+ * raporlarıyla aynı). Personel süresi her şubenin kendi saat dilimindeki
+ * takvim gününden gelir. Arşivlenmiş şubeler dahil edilmez.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { readLayer } from '../pos/settings';
@@ -21,7 +22,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { businessClock, businessDayShift, zonedInstant } from '../common/clock';
+import { businessClock, businessDayShift, localClock, zonedInstant } from '../common/clock';
 import { costRatio, LaborFigures, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { expectedShare, expectedSoFar } from '../sales/intraday';
@@ -238,7 +239,7 @@ export class OverviewService {
         } else {
           const shift = businessDayShift(hours);
           const start = zonedInstant(local.day, shift, tz);
-          const profile = await branchHourlyProfile(tx, r.branchId, start, tz, weekdayIndex(day) + 1, shift);
+          const profile = await branchHourlyProfile(tx, r.branchId, start, tz, weekdayIndex(day) + 1);
           expectedNow = expectedSoFar(target, expectedShare(hours, local.minute, profile.hourly, profile.days));
         }
       }
@@ -252,15 +253,14 @@ export class OverviewService {
   }
 
   /**
-   * Saatlik net ciro: seçilen gün ve geçen haftanın aynı günü, günün
-   * başından itibaren saat (0-23; yaz saati geçişinde 25. saat son saate
-   * eklenir). Her şube kendi saat dilimindeki günle sayılır. Bugün
-   * seçiliyse `currentHour` şu anki saattir (grafikte henüz bitmemiş saat).
+   * Saatlik net ciro: seçilen iş günü ve geçen haftanın aynı günü, şubenin
+   * saatiyle (0-23; gece yarısını geçen satış 1, 2 gibi kendi saatindedir).
+   * Bugün seçiliyse `currentHour` şu anki saattir (grafikte henüz bitmemiş saat).
    */
   private async hourly(
     tx: Tx,
     branches: OvBranch[],
-    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { start: Date; end: Date }>>,
+    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { day: Date }>>,
     now: Date | null,
   ) {
     const keys: DayKey[] = ['day', 'lastWeek'];
@@ -270,24 +270,20 @@ export class OverviewService {
     for (const b of branches) {
       const w = windowsOf(b);
       for (const k of keys) {
-        const x = w[k]!;
-        values.push(
-          Prisma.sql`(${b.id}::uuid, ${k}::text, (${x.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${x.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`,
-        );
+        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${b.timezone}::text, ${w[k]!.day.toISOString().slice(0, 10)}::date)`);
       }
-      if (now && currentHour === null) currentHour = Math.min(23, Math.max(0, Math.floor((now.getTime() - w.day!.start.getTime()) / 3_600_000)));
+      if (now && currentHour === null) currentHour = Math.floor(localClock(now, b.timezone).minute / 60);
     }
     if (values.length) {
       const rows = await tx.$queryRaw<{ k: string; h: number; net: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
-        SELECT w.k, FLOOR(EXTRACT(EPOCH FROM (s.sold_at - w.ws)) / 3600)::int AS h,
-          SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        WITH w(branch_id, k, tz, d) AS (VALUES ${Prisma.join(values)})
+        SELECT w.k, EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE w.tz)::int AS h,
+          SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
       for (const r of rows) {
         const series = out[r.k as 'day' | 'lastWeek'];
-        if (!series) continue;
-        series[Math.min(23, Math.max(0, Number(r.h)))] += Math.round(Number(r.net));
+        if (series) series[Number(r.h)] += Math.round(Number(r.net));
       }
     }
     return { ...out, currentHour };
@@ -296,7 +292,7 @@ export class OverviewService {
   private async sales(
     tx: Tx,
     branches: OvBranch[],
-    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { start: Date; end: Date }>>,
+    windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { end: Date; day: Date }>>,
     isToday: boolean,
   ) {
     const keys: WindowKey[] = isToday ? [...DAY_KEYS, ...SAME_TIME_KEYS] : [...DAY_KEYS];
@@ -305,26 +301,26 @@ export class OverviewService {
       const w = windowsOf(b);
       for (const k of keys) {
         const x = w[k]!;
-        values.push(
-          Prisma.sql`(${b.id}::uuid, ${k}::text, (${x.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${x.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`,
-        );
+        // Tam günü iş günü belirler; yalnız "aynı saate kadar" rakamı saatle kesilir.
+        const until = k === 'previousDaySameTime' || k === 'lastWeekSameTime' ? x.end.toISOString() : null;
+        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${x.day.toISOString().slice(0, 10)}::date, (${until}::timestamptz AT TIME ZONE 'UTC'))`);
       }
     }
     const byBranch = new Map<string, Record<string, SalesFigures>>();
     let lastSaleAt: Date | null = null;
     if (values.length) {
       const rows = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-        WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
+        WITH w(branch_id, k, d, until) AS (VALUES ${Prisma.join(values)})
         SELECT w.branch_id, w.k,
-          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
-          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
           COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE')::int AS receipts,
           COUNT(s.id) FILTER (WHERE s.status = 'CANCELLED')::int AS cancelled,
-          COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
           COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d AND (w.until IS NULL OR s.sold_at < w.until)
         GROUP BY 1, 2`);
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
       const posSettings = await tx.posSettings.findMany({ where: { businessId: { in: businessIds } }, select: { businessId: true, settings: true } });

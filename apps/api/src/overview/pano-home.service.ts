@@ -164,22 +164,16 @@ export class PanoHomeService {
 
       const groups: Record<'sale' | 'treat' | 'staff' | 'waste', PulseEntry[]> = { sale: [], treat: [], staff: [], waste: [] };
       if (salesBranches.length) {
-        const values = salesBranches.map((b) => {
-          const start = dayStartIn(fromDay(p.from), b.timezone);
-          let end = dayStartIn(fromDay(addDays(p.to, 1)), b.timezone);
-          if (end > now) end = now;
-          return Prisma.sql`(${b.id}::uuid, (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`;
-        });
         const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; list: number; revenue: number }[]>(Prisma.sql`
-          WITH w(branch_id, ws, we) AS (VALUES ${Prisma.join(values)}),
-          x AS (
-            SELECT s.business_id, i.product_key AS key, i.name, COALESCE(s.business_date, s.sold_at::date)::text AS day,
+          WITH x AS (
+            SELECT s.business_id, i.product_key AS key, i.name, s.business_date::text AS day,
               CASE WHEN NOT i.treat THEN 'sale' WHEN i.discount_name = ${STAFF_DISCOUNT_NAME} THEN 'staff' ELSE 'treat' END AS kind,
               CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END AS sign, i.quantity,
               COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int) AS list,
               CASE WHEN i.non_revenue OR i.treat THEN 0 ELSE i.total END AS revenue
-            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
-            JOIN sale_items i ON i.sale_id = s.id
+            FROM sales s JOIN sale_items i ON i.sale_id = s.id
+            WHERE s.branch_id = ANY(${salesBranches.map((b) => b.id)}::uuid[]) AND s.status = 'COMPLETED'
+              AND s.business_date BETWEEN ${p.from}::date AND ${p.to}::date AND s.sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           )
           SELECT business_id, key, MAX(name) AS name, kind, day,
             SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue

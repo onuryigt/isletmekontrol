@@ -21,7 +21,6 @@ import { BranchSalesTarget, Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import {
-  addDays,
   businessClock,
   businessDayShift,
   businessMinuteOfHour,
@@ -96,17 +95,17 @@ export async function liveBranchIds(tx: Tx, branchIds: string[], now: Date): Pro
   return new Set(keys.map((k) => k.branchId));
 }
 
-/** Bugün şimdiye kadarki net ciro, fiş sayısı ve son satış anı. */
-export async function branchSalesSoFar(tx: Tx, branchId: string, dayStart: Date, now: Date) {
+/** Bir iş gününün şimdiye kadarki net cirosu, fiş sayısı ve son satış anı. */
+export async function branchSalesSoFar(tx: Tx, branchId: string, day: string, now: Date) {
   const rows = await tx.$queryRaw<{ gross: number; returns: number; receipts: number; last: Date | null }[]>(Prisma.sql`
     SELECT
-      COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
-      COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'RETURN'), 0)::float8 AS returns,
+      COALESCE(SUM(total - non_revenue_total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
+      COALESCE(SUM(total - non_revenue_total) FILTER (WHERE status = 'COMPLETED' AND type = 'RETURN'), 0)::float8 AS returns,
       COUNT(*) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE')::int AS receipts,
       (MAX(sold_at) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE')) AT TIME ZONE 'UTC' AS last
     FROM sales
     WHERE branch_id = ${branchId}::uuid
-      AND sold_at >= (${dayStart.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND business_date = ${day}::date
       AND sold_at <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`);
   const r = rows[0] ?? { gross: 0, returns: 0, receipts: 0, last: null };
   return { net: Math.round(Number(r.gross) - Number(r.returns)), receipts: Number(r.receipts), lastSaleAt: r.last ? new Date(r.last) : null };
@@ -114,22 +113,19 @@ export async function branchSalesSoFar(tx: Tx, branchId: string, dayStart: Date,
 
 /**
  * Şubenin aynı haftagününde son haftalardaki saatlik net cirosu ve satış
- * olan gün sayısı. Saatler iş gününün başından sayılır (0-47): gece
- * yarısını geçen şubede kapanıştan önceki satışlar önceki iş gününe yazılır
- * (`shiftMinutes`, bkz. businessDayShift).
+ * olan gün sayısı. Saatler kayıtlı iş gününün başından sayılır (0-47): gece
+ * yarısından sonraki satış önceki iş günündeyse 24 ve üstü saattedir.
  */
-export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Date, timeZone: string, isoDow: number, shiftMinutes = 0) {
+export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Date, timeZone: string, isoDow: number) {
   const from = new Date(dayStart.getTime() - PROFILE_WEEKS * 7 * DAY - DAY);
   const rows = await tx.$queryRaw<{ h: number; d: string; net: number }[]>(Prisma.sql`
-    WITH s AS (
-      SELECT (sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone} AS local_at, type, total
+    WITH b AS (
+      SELECT (sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone} AS local_at, business_date AS bday, type, total - non_revenue_total AS total
       FROM sales
       WHERE branch_id = ${branchId}::uuid
         AND status = 'COMPLETED'
         AND sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND sold_at < (${dayStart.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-    ), b AS (
-      SELECT local_at, (local_at - make_interval(mins => ${shiftMinutes}::int))::date AS bday, type, total FROM s
     )
     SELECT FLOOR(EXTRACT(EPOCH FROM (local_at - bday::timestamp)) / 3600)::int AS h, to_char(bday, 'YYYY-MM-DD') AS d,
       SUM(CASE WHEN type = 'SALE' THEN total ELSE -total END)::float8 AS net
@@ -145,24 +141,15 @@ export async function branchHourlyProfile(tx: Tx, branchId: string, dayStart: Da
   return { hourly, days: days.size };
 }
 
-/**
- * Bir şubenin bir iş günündeki net cirosu ve fiş sayısı (gün şubenin saat
- * diliminde). Gece yarısını geçen şubede gün kapanış saatinde biter
- * (`shiftMinutes`).
- */
-export async function branchDaySales(tx: Tx, branchId: string, day: Date, timeZone: string, shiftMinutes = 0) {
-  const dayStr = day.toISOString().slice(0, 10);
-  const start = zonedInstant(dayStr, shiftMinutes, timeZone);
-  const end = zonedInstant(addDays(dayStr, 1), shiftMinutes, timeZone);
+/** Bir şubenin kayıtlı iş günündeki net cirosu ve fiş sayısı (satış raporlarıyla aynı). */
+export async function branchDaySales(tx: Tx, branchId: string, day: Date) {
   const rows = await tx.$queryRaw<{ gross: number; returns: number; receipts: number }[]>(Prisma.sql`
     SELECT
-      COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
-      COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'RETURN'), 0)::float8 AS returns,
+      COALESCE(SUM(total - non_revenue_total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
+      COALESCE(SUM(total - non_revenue_total) FILTER (WHERE status = 'COMPLETED' AND type = 'RETURN'), 0)::float8 AS returns,
       COUNT(*) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE')::int AS receipts
     FROM sales
-    WHERE branch_id = ${branchId}::uuid
-      AND sold_at >= (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-      AND sold_at < (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC')`);
+    WHERE branch_id = ${branchId}::uuid AND business_date = ${day.toISOString().slice(0, 10)}::date`);
   const r = rows[0] ?? { gross: 0, returns: 0, receipts: 0 };
   return { net: Math.round(Number(r.gross) - Number(r.returns)), receipts: Number(r.receipts) };
 }
@@ -346,8 +333,8 @@ export class SalesTargetsService {
       for (const b of branches) {
         const tz = b.timezone ?? b.business.timezone;
         const rows = await tx.$queryRaw<{ dow: number; net: number }[]>(Prisma.sql`
-          SELECT EXTRACT(ISODOW FROM ((sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}))::int AS dow,
-            (COALESCE(SUM(total) FILTER (WHERE type = 'SALE'), 0) - COALESCE(SUM(total) FILTER (WHERE type = 'RETURN'), 0))::float8 AS net
+          SELECT EXTRACT(ISODOW FROM business_date)::int AS dow,
+            (COALESCE(SUM(total - non_revenue_total) FILTER (WHERE type = 'SALE'), 0) - COALESCE(SUM(total - non_revenue_total) FILTER (WHERE type = 'RETURN'), 0))::float8 AS net
           FROM sales
           WHERE branch_id = ${b.id}::uuid AND status = 'COMPLETED'
             AND sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
@@ -446,7 +433,7 @@ export class SalesTargetsService {
         if (!target) continue;
         const done = await tx.branchSalesTargetResult.findUnique({ where: { branchId_day: { branchId: t.branchId, day } } });
         if (done) continue;
-        const { net, receipts } = await branchDaySales(tx, t.branchId, day, tz, businessDayShift(t));
+        const { net, receipts } = await branchDaySales(tx, t.branchId, day);
         const status = evaluateTarget({ target, net, receipts, thresholdPct: t.alertThresholdPct });
         const created = await tx.branchSalesTargetResult.createMany({
           data: [{ accountId, branchId: t.branchId, day, target, net, receipts, status }],
@@ -525,7 +512,7 @@ export class SalesTargetsService {
         if (!isOpenDay(t.dailyAmounts, weekday)) continue;
         const shift = businessDayShift(hours);
         const dayStart = zonedInstant(local.day, shift, tz);
-        const sofar = await branchSalesSoFar(tx, t.branchId, dayStart, now);
+        const sofar = await branchSalesSoFar(tx, t.branchId, local.day, now);
         const recipients = () => membersCoveringBranch(tx, accountId, VIEW, { id: t.branchId, businessId: t.branch.businessId });
         const link = `/panel?gun=${local.day}&sube=${t.branchId}`;
 
@@ -533,7 +520,7 @@ export class SalesTargetsService {
         if (t.intradayEnabled && target && local.minute >= businessMinuteOfHour(t.intradayFromHour, hours)) {
           const key = { branchId_day_kind_ref: { branchId: t.branchId, day, kind: 'BEHIND_TARGET' as const, ref: '' } };
           if (!(await tx.branchSalesAlert.findUnique({ where: key }))) {
-            const profile = await branchHourlyProfile(tx, t.branchId, dayStart, tz, weekday + 1, shift);
+            const profile = await branchHourlyProfile(tx, t.branchId, dayStart, tz, weekday + 1);
             const share = expectedShare(hours, local.minute, profile.hourly, profile.days);
             const expected = expectedSoFar(target, share);
             if (isBehind({ net: sofar.net, receipts: sofar.receipts, expected, thresholdPct: t.intradayThresholdPct })) {

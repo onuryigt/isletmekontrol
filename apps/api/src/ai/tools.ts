@@ -15,6 +15,7 @@ import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
+import { dbDate } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
@@ -357,17 +358,18 @@ export class AiToolsService {
         const thisFrom = zoned(monday, tz);
         const lastFrom = zoned(addDays(monday, -7), tz);
         const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
-        const sum = async (from: Date, to: Date) => {
+        // Satış raporu gibi: gün kayıtlı iş günüdür, ciro dışı tutar sayılmaz; saat yalnız sonu keser.
+        const sum = async (from: string, until: Date) => {
           const rows = await tx.sale.groupBy({
             by: ['branchId', 'type'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
-            _sum: { total: true },
+            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', businessDate: { gte: dbDate(from), lte: dbDate(addDays(from, 6)) }, soldAt: { lt: until } },
+            _sum: { total: true, nonRevenueTotal: true },
           });
           const out = new Map<string, number>();
-          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * (r._sum.total ?? 0));
+          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * ((r._sum.total ?? 0) - (r._sum.nonRevenueTotal ?? 0)));
           return out;
         };
-        const [cur, prev] = [await sum(thisFrom, now), await sum(lastFrom, lastTo)];
+        const [cur, prev] = [await sum(monday, now), await sum(addDays(monday, -7), lastTo)];
         const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
         const c = total(cur);
         const p = total(prev);

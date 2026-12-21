@@ -109,7 +109,7 @@ export async function assistantBranchDay(tx: Tx, access: Access, day: string, br
   const settings = await tx.posSettings.findUnique({ where: { businessId: branch.businessId }, select: { settings: true } });
   if (settings && readLayer(settings.settings).averageExcludesAccountAndTreat === true) {
     const [basis] = await tx.$queryRaw<{ gross: number; receipts: number }[]>(sql`
-      SELECT COALESCE(SUM(s.total), 0)::float8 AS gross, COUNT(*)::int AS receipts
+      SELECT COALESCE(SUM(s.total - s.non_revenue_total), 0)::float8 AS gross, COUNT(*)::int AS receipts
       FROM sales s
       WHERE s.branch_id = ${branch.id}::uuid AND s.business_date = ${day}::date
         AND s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0

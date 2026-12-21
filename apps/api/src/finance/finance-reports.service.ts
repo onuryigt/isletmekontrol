@@ -325,6 +325,8 @@ export class FinanceReportsService {
           source: resolved.source,
           sourceLabel: REVENUE_SOURCE_LABEL[resolved.source],
           net: resolved.net,
+          /** Ödemelerin içinde olup ciroya girmeyen tutar (ciro dışı kategoriler). */
+          nonRevenue: resolved.source === 'TILL' ? system!.total - resolved.net! : 0,
           receipts: resolved.receipts,
           manualIgnored: resolved.manualIgnored,
           lines: system ? lines.map((l) => ({ lineId: l.id, name: l.name, kindLabel: LINE_KIND_LABEL[l.kind], amount: system.byLine.get(l.id) ?? 0 })).filter((l) => l.amount !== 0) : [],
