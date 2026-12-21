@@ -14,14 +14,15 @@ import { useAccess } from '../../lib/session';
 import { balanceLabel, LOYALTY_ALL, type LoyaltyMember, useLoyaltyMember, useLoyaltyMembers, useLoyaltyProgram } from '../../lib/loyalty';
 import { BalanceView, MemberCreateDialog, OperatePanel, UnitSelects, useLoyaltyUnits } from '../panel/loyalty/common';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 export function LoyaltyStaffPage() {
   const access = useAccess();
   if (access.isPending) return <Loading />;
   if (!canAny(access.data, LOYALTY_ALL)) {
     return (
-      <StaffShell title="Sadakat">
-        <Alert severity="info">{moduleOn(access.data, 'LOYALTY') ? 'Sadakat işlemi yapma yetkiniz yok.' : 'Sadakat modülü bu hesapta kapalı.'}</Alert>
+      <StaffShell title={t('Sadakat')}>
+        <Alert severity="info">{moduleOn(access.data, 'LOYALTY') ? t('Sadakat işlemi yapma yetkiniz yok.') : t('Sadakat modülü bu hesapta kapalı.')}</Alert>
       </StaffShell>
     );
   }
@@ -41,17 +42,17 @@ function LoyaltyStaff() {
   const m = member.data;
 
   return (
-    <StaffShell title="Sadakat">
+    <StaffShell title={t('Sadakat')}>
       <Stack spacing={2}>
         {(units.scope.isPending || program.isPending) && <Loading />}
         <ErrorAlert error={units.scope.error ?? program.error} />
-        {units.scope.data && units.branches.length === 0 && <Alert severity="info">Sadakat işlemi yapabildiğiniz şube yok.</Alert>}
+        {units.scope.data && units.branches.length === 0 && <Alert severity="info">{t('Sadakat işlemi yapabildiğiniz şube yok.')}</Alert>}
         {(units.businesses.length > 1 || units.businessBranches.length > 1) && (
           <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap">
             <UnitSelects units={units} />
           </Stack>
         )}
-        {p && !p.active && <Alert severity="info">Sadakat programı etkin değil. Yöneticiniz programı açınca puan verebilirsiniz.</Alert>}
+        {p && !p.active && <Alert severity="info">{t('Sadakat programı etkin değil. Yöneticiniz programı açınca puan verebilirsiniz.')}</Alert>}
 
         {pickedId ? (
           <Card>
@@ -65,7 +66,7 @@ function LoyaltyStaff() {
                       {m.name}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Kart {m.code}
+                      {t('Kart {kod}', { kod: m.code })}
                       {m.phone ? ` · ${m.phone}` : ''}
                     </Typography>
                   </Box>
@@ -74,28 +75,28 @@ function LoyaltyStaff() {
                 </Stack>
               )}
               <Button sx={{ mt: 2 }} onClick={() => setPickedId(null)}>
-                Başka üye ara
+                {t('Başka üye ara')}
               </Button>
             </CardContent>
           </Card>
         ) : (
           <>
             <TextField
-              label="Üye ara"
-              placeholder="Ad, telefon ya da kart kodu"
+              label={t('Üye ara')}
+              placeholder={t('Ad, telefon ya da kart kodu')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              helperText={term.length > 0 && term.length < 3 ? 'En az üç harf ya da rakam yazın.' : ' '}
+              helperText={term.length > 0 && term.length < 3 ? t('En az üç harf ya da rakam yazın.') : ' '}
               autoComplete="off"
               slotProps={{ htmlInput: { maxLength: 60 } }}
             />
             {search.isFetching && term.length >= 3 && <Loading rows={2} />}
             <ErrorAlert error={search.error} />
-            {term.length >= 3 && search.data && search.data.items.length === 0 && <EmptyState title="Üye bulunamadı" text="Müşteri ilk kez geliyorsa rızasını alıp üye kaydedin." />}
+            {term.length >= 3 && search.data && search.data.items.length === 0 && <EmptyState title={t('Üye bulunamadı')} text={t('Müşteri ilk kez geliyorsa rızasını alıp üye kaydedin.')} />}
             {term.length >= 3 &&
               search.data?.items.map((x: LoyaltyMember) => (
                 <Card key={x.id} variant="outlined">
-                  <CardActionArea onClick={() => setPickedId(x.id)} aria-label={`${x.name} üyesini seç`}>
+                  <CardActionArea onClick={() => setPickedId(x.id)} aria-label={t('{name} üyesini seç', { name: x.name })}>
                     <CardContent>
                       <Stack direction="row" justifyContent="space-between" spacing={2}>
                         <Box sx={{ minWidth: 0 }}>
@@ -113,7 +114,7 @@ function LoyaltyStaff() {
               ))}
             {units.businessId && (
               <Button variant="outlined" startIcon={<PersonAddIcon />} onClick={() => setCreating(true)}>
-                Yeni üye kaydet
+                {t('Yeni üye kaydet')}
               </Button>
             )}
           </>

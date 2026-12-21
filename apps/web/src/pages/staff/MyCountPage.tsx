@@ -29,7 +29,7 @@ import { useAccountMutation, useAttendanceMe, useMyCounts } from '../../lib/quer
 import { Meter } from '../../components/ui';
 import { cashOutTotal, countProgress, missingText, recentCounts } from './myCountInsights';
 import { StaffShell } from './StaffShell';
-import { currentLocale } from '../../i18n';
+import { currentLocale, t as translate } from '../../i18n';
 
 type Branch = MyCounts['branches'][number];
 
@@ -96,35 +96,35 @@ export function MyCountPage() {
 
   if (my.isPending) {
     return (
-      <StaffShell title="Gün sonu sayım">
+      <StaffShell title={translate('Gün sonu sayım')}>
         <Loading />
       </StaffShell>
     );
   }
 
   return (
-    <StaffShell title="Gün sonu sayım">
+    <StaffShell title={translate('Gün sonu sayım')}>
       <ErrorAlert error={my.error} />
       {sent && (
         <Alert severity="success" sx={{ mb: 2 }}>
-          {sent} Sonucu yöneticiniz görür.
+          {sent}{' '}{translate('Sonucu yöneticiniz görür.')}
         </Alert>
       )}
       {branches.length > 1 && (
-        <TextField select fullWidth sx={{ mb: 1.5 }} label="Şube" value={branch?.id ?? ''} disabled={submit.isPending}
+        <TextField select fullWidth sx={{ mb: 1.5 }} label={translate('Şube')} value={branch?.id ?? ''} disabled={submit.isPending}
           onChange={(e) => { setBranchId(e.target.value); setTemplateId(''); setDate(''); }}>
           {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.businessName} {b.name}</MenuItem>)}
         </TextField>
       )}
       {!branch && branches.length > 1 ? (
-        <Alert severity="info">Sayım yapacağınız şubeyi seçin.</Alert>
+        <Alert severity="info">{translate('Sayım yapacağınız şubeyi seçin.')}</Alert>
       ) : !branch || !template ? (
-        <EmptyState title="Sayım tanımlı değil" text="Çalıştığınız şube için sayım listesi yok. Yöneticiniz tanımlayınca burada görünür." />
+        <EmptyState title={translate('Sayım tanımlı değil')} text={translate('Çalıştığınız şube için sayım listesi yok. Yöneticiniz tanımlayınca burada görünür.')} />
       ) : (
         <>
           <Stack spacing={1.5} sx={{ mb: 2 }}>
             {branch.templates.length > 1 && (
-              <TextField select label="Sayım" value={template.id} disabled={submit.isPending} onChange={(e) => { setBranchId(branch.id); setTemplateId(e.target.value); }}>
+              <TextField select label={translate('Sayım')} value={template.id} disabled={submit.isPending} onChange={(e) => { setBranchId(branch.id); setTemplateId(e.target.value); }}>
                 {branch.templates.map((t) => (
                   <MenuItem key={t.id} value={t.id}>
                     {t.name}
@@ -132,10 +132,10 @@ export function MyCountPage() {
                 ))}
               </TextField>
             )}
-            <ToggleButtonGroup exclusive fullWidth size="small" value={day} disabled={submit.isPending} onChange={(_, v) => { if (v) { setBranchId(branch.id); setDate(v); } }} aria-label="Sayım günü">
+            <ToggleButtonGroup exclusive fullWidth size="small" value={day} disabled={submit.isPending} onChange={(_, v) => { if (v) { setBranchId(branch.id); setDate(v); } }} aria-label={translate('Sayım günü')}>
               {branch.dates.map((d, i) => (
                 <ToggleButton key={d} value={d}>
-                  {i === 0 ? 'Bugün' : 'Dün'} · {fmtDate(d)}
+                  {i === 0 ? translate('Bugün') : translate('Dün')} · {fmtDate(d)}
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
@@ -143,14 +143,15 @@ export function MyCountPage() {
 
           {done ? (
             <Alert severity="info">
-              {template.name} bu gün için {done.mine ? 'sizin tarafınızdan' : `${done.countedByName} tarafından`} {timeOf(done.submittedAt)}'de girildi. Yeniden
-              sayılması gerekirse yöneticiniz önceki sayımı geçersiz sayar.
+              {done.mine
+                ? translate('{sayim} bu gün için sizin tarafınızdan {saat}\'de girildi. Yeniden sayılması gerekirse yöneticiniz önceki sayımı geçersiz sayar.', { sayim: template.name, saat: timeOf(done.submittedAt) })
+                : translate('{sayim} bu gün için {kisi} tarafından {saat}\'de girildi. Yeniden sayılması gerekirse yöneticiniz önceki sayımı geçersiz sayar.', { sayim: template.name, kisi: done.countedByName, saat: timeOf(done.submittedAt) })}
             </Alert>
           ) : (
             <Card component="form" onSubmit={onSubmit} noValidate>
               <CardContent>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  Gördüğünüzü yazın. Olmayan için 0 girin. Beklenen sayıyı sistem tutar, size gösterilmez.
+                  {translate('Gördüğünüzü yazın. Olmayan için 0 girin. Beklenen sayıyı sistem tutar, size gösterilmez.')}
                 </Typography>
                 <Stack spacing={2} divider={<Divider flexItem />}>
                   {template.items.map((item) => {
@@ -160,16 +161,16 @@ export function MyCountPage() {
                         <Box key={item.id}>
                           <TextField
                             fullWidth
-                            label={`${item.name} (TL)`}
+                            label={translate('{name} (TL)', { name: item.name })}
                             value={d.counted}
                             onChange={(e) => setDraft(item.id, { counted: e.target.value })}
                             slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': item.name } }}
-                            helperText="Kasadaki nakit toplamı"
+                            helperText={translate('Kasadaki nakit toplamı')}
                           />
                           {d.cashOuts.map((c, idx) => (
                             <Stack key={idx} direction="row" spacing={1} sx={{ mt: 1 }} alignItems="center">
                               <TextField
-                                label="Tutar (TL)"
+                                label={translate('Tutar (TL)')}
                                 value={c.amount}
                                 onChange={(e) => setDraft(item.id, { cashOuts: d.cashOuts.map((x, j) => (j === idx ? { ...x, amount: e.target.value } : x)) })}
                                 slotProps={{ htmlInput: { inputMode: 'decimal' } }}
@@ -177,21 +178,21 @@ export function MyCountPage() {
                               />
                               <TextField
                                 fullWidth
-                                label="Ne için"
+                                label={translate('Ne için')}
                                 value={c.note}
                                 onChange={(e) => setDraft(item.id, { cashOuts: d.cashOuts.map((x, j) => (j === idx ? { ...x, note: e.target.value } : x)) })}
                               />
-                              <IconButton aria-label="Kaldır" onClick={() => setDraft(item.id, { cashOuts: d.cashOuts.filter((_, j) => j !== idx) })}>
+                              <IconButton aria-label={translate('Kaldır')} onClick={() => setDraft(item.id, { cashOuts: d.cashOuts.filter((_, j) => j !== idx) })}>
                                 <DeleteIcon />
                               </IconButton>
                             </Stack>
                           ))}
                           <Button size="small" startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => setDraft(item.id, { cashOuts: [...d.cashOuts, { amount: '', note: '' }] })}>
-                            Kasadan çıkan para ekle
+                            {translate('Kasadan çıkan para ekle')}
                           </Button>
                           {cashOutTotal(d) > 0 && (
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                              Kasadan çıkan toplam: {cashOutTotal(d).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL
+                              {translate('Kasadan çıkan toplam: {tutar} TL', { tutar: cashOutTotal(d).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
                             </Typography>
                           )}
                         </Box>
@@ -207,33 +208,33 @@ export function MyCountPage() {
                           slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': item.name } }}
                         />
                         <TextField
-                          label="Bugün gelen"
+                          label={translate('Bugün gelen')}
                           value={d.received}
                           onChange={(e) => setDraft(item.id, { received: e.target.value })}
-                          slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${item.name} gelen` } }}
+                          slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{name} gelen', { name: item.name }) } }}
                           sx={{ width: 130 }}
                         />
                       </Stack>
                     );
                   })}
                 </Stack>
-                <TextField fullWidth label="Not (isteğe bağlı)" value={note} onChange={(e) => updateForm({note:e.target.value})} multiline minRows={2} sx={{ mt: 2 }} />
+                <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => updateForm({note:e.target.value})} multiline minRows={2} sx={{ mt: 2 }} />
                 {formError && (
                   <Alert severity="warning" sx={{ mt: 2 }}>
                     {formError}
                   </Alert>
                 )}
                 <Box sx={{ mt: 2 }}>
-                  <Meter value={progress.filled} max={Math.max(1, progress.total)} label="Sayım ilerlemesi" height={6} />
+                  <Meter value={progress.filled} max={Math.max(1, progress.total)} label={translate('Sayım ilerlemesi')} height={6} />
                   <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-                    {progress.total} kalemden {progress.filled} tanesi girildi.{missingText(progress.missing) ? ` ${missingText(progress.missing)}.` : ''}
+                    {translate('{toplam} kalemden {girilen} tanesi girildi.', { toplam: progress.total, girilen: progress.filled })}{missingText(progress.missing) ? ` ${missingText(progress.missing)}.` : ''}
                   </Typography>
                 </Box>
                 <Box sx={{ mt: 1 }}>
                   <ErrorAlert error={submit.error} />
                 </Box>
                 <Button type="submit" fullWidth variant="contained" size="large" sx={{ mt: 1 }} disabled={submit.isPending}>
-                  Sayımı gönder ({filled}/{template.items.length})
+                  {translate('Sayımı gönder ({girilen}/{toplam})', { girilen: filled, toplam: template.items.length })}
                 </Button>
               </CardContent>
             </Card>
@@ -250,16 +251,16 @@ function RecentCounts({ template }: { template: Branch['templates'][number] }) {
   const list = recentCounts(template);
   if (list.length === 0) return null;
   return (
-    <Box component="section" aria-label="Son sayımlar" sx={{ mt: 3 }}>
+    <Box component="section" aria-label={translate('Son sayımlar')} sx={{ mt: 3 }}>
       <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
-        Son sayımlar
+        {translate('Son sayımlar')}
       </Typography>
       <Stack spacing={0.5}>
         {list.map((c) => (
           <Stack key={c.id} direction="row" justifyContent="space-between">
             <Typography variant="body2">{fmtDate(c.businessDate)}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {c.mine ? 'Siz' : c.countedByName} · {timeOf(c.submittedAt)}
+              {c.mine ? translate('Siz') : c.countedByName} · {timeOf(c.submittedAt)}
             </Typography>
           </Stack>
         ))}
