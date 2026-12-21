@@ -23,6 +23,9 @@ import { franchiseDaily } from '../franchise-office/franchise-daily';
 import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailAttachment, type MailSender } from '../mail/mail';
 import { buildXlsx } from '../timesheet/xlsx';
 import { SalesReportsService } from '../sales/sales-reports.service';
+import { SalesBudgetsService } from '../sales/budgets.service';
+import { MONTH_LABELS } from '../sales/budgets';
+import { mobileDigest } from './mobile-digest';
 import {
   attachmentName,
   type DigestData,
@@ -77,6 +80,7 @@ export class ReportSubscriptionsService {
     private readonly accessService: AccessService,
     private readonly sales: SalesReportsService,
     @Inject(MAIL_SENDER) private readonly mail: MailSender,
+    private readonly budgets: SalesBudgetsService,
   ) {}
 
   catalog() {
@@ -331,7 +335,7 @@ export class ReportSubscriptionsService {
   // Özet hesaplama ve önizleme
   // ---------------------------------------------------------------------------
 
-  private async digestData(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData> {
+  private async digestData(owner: Access, s: { businessId: string | null; branchId: string | null; sections?: string[] }, period: { from: string; to: string }): Promise<DigestData> {
     const res = await this.sales.summary(owner, { from: period.from, to: period.to, businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined, compare: 'previous', top: 10 });
     return {
       period: { from: res.period.from, to: res.period.to },
@@ -343,7 +347,33 @@ export class ReportSubscriptionsService {
       payments: res.payments,
       hours: res.hours,
       franchise: await this.franchiseOf(owner, s, period.to),
+      // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
+      budget: s.sections?.includes('budget') ? await this.budgetOf(owner, s, period.to) : null,
+      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period) : null,
     };
+  }
+
+  /** u-rapor-isletme: dönemin son gününün ayındaki bütçe ilerlemesi; yetki yoksa null. */
+  private async budgetOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['budget']> {
+    const year = Number(day.slice(0, 4));
+    const month = Number(day.slice(5, 7));
+    try {
+      // Ay içi ilerleme dönemin son gününün ertesi sabahına göre: o gün dahil sayılır.
+      const at = new Date(`${addDaysIso(day, 1)}T12:00:00.000Z`);
+      const rows = await this.budgets.monthProgress(owner, s, year, month, at);
+      return {
+        month: `${MONTH_LABELS[month - 1]} ${year}`,
+        rows: rows.map((r) => ({ branch: r.branch, budget: r.budget ?? 0, actual: r.actual, progressPct: r.progressPct, expectedPct: r.expectedPct, forecast: r.forecast, behind: r.status === 'BEHIND' })),
+      };
+    } catch (e) {
+      if (e instanceof HttpException) return null;
+      throw e;
+    }
+  }
+
+  /** u-rapor-isletme: müşteri uygulaması göstergeleri; yetki yoksa null. */
+  private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['mobile']> {
+    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period));
   }
 
   /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */
@@ -540,3 +570,5 @@ export class ReportSubscriptionsService {
     return sent;
   }
 }
+
+const addDaysIso = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
