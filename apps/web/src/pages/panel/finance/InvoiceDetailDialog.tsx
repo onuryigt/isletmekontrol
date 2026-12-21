@@ -37,6 +37,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { hasBranches } from '../../../lib/businessModel';
 import { useAccess } from '../../../lib/session';
 import { Documents, MoneyField } from './common';
+import { ApproveInvoiceDialog } from './ApproveInvoiceDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { InvoiceDisputePanel } from './PartyDisputesTab';
 import { DocumentPdfButton, type LedgerBranch, MoveBranchDialog, moveTargets, NUM, ReasonDialog, TagChips } from './ledgerCommon';
@@ -122,9 +123,9 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
   const [allocating, setAllocating] = useState(false);
   const [moving, setMoving] = useState(false);
   const move = useAccountMutation((api, v: { branchId: string; reason: string }) => api.post(`/finance/invoices/${id}/move-branch`, v), LEDGER_INVALIDATE);
-  const run = useAccountMutation((api, v: { action: Action; reason?: string }) => {
+  const run = useAccountMutation((api, v: { action: Action; reason?: string; ack?: boolean }) => {
     if (v.action === 'delete') return api.delete(`/finance/invoices/${id}`);
-    return api.post(`/finance/invoices/${id}/${v.action}`, v.reason ? { reason: v.reason } : {});
+    return api.post(`/finance/invoices/${id}/${v.action}`, v.reason ? { reason: v.reason } : v.ack ? { acknowledgePriceDeviation: true } : {});
   }, LEDGER_INVALIDATE);
   const inv = query.data;
   const { data: myAccess } = useAccess();
@@ -371,14 +372,14 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
             onConfirm={() => run.mutate({ action: 'submit' }, { onSuccess: done('submit') })}
             onClose={closeAction}
           />
-          <ConfirmDialog
+          <ApproveInvoiceDialog
             open={action === 'approve'}
-            title="Belge onaylansın mı?"
+            invoiceId={inv.id}
+            purchase={inv.kind === 'PURCHASE' && !inv.isReturn}
             text={`${inv.partyName} · ${fmtMoney(inv.grandTotal)}. ${inv.effects.join(' ')}`}
-            confirmLabel="Onayla"
             busy={run.isPending}
             error={run.error}
-            onConfirm={() => run.mutate({ action: 'approve' }, { onSuccess: done('approve') })}
+            onConfirm={(ack) => run.mutate({ action: 'approve', ack }, { onSuccess: done('approve') })}
             onClose={closeAction}
           />
           <ConfirmDialog
