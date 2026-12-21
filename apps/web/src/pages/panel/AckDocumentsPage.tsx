@@ -64,7 +64,7 @@ export function AckDocumentsPage() {
       />
       <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
       {data && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="h-belge-onay-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label="Yayındaki belge" value={String(data.totals.published)} note={data.totals.draft ? `${data.totals.draft} taslak` : undefined} />
           </Grid>
@@ -88,7 +88,7 @@ export function AckDocumentsPage() {
         </Grid>
       )}
 
-      <Card sx={{ p: 2, mb: 2 }}>
+      <Card sx={{ p: 2, mb: 2 }} data-tour="h-belge-onay-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
           <ToggleButtonGroup size="small" exclusive value={status} onChange={(_, v: StatusFilter | null) => v && setStatus(v)} aria-label="Belge durumu">
             <ToggleButton value="ALL">Tümü</ToggleButton>

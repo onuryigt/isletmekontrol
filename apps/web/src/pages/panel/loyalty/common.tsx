@@ -109,8 +109,24 @@ export function BalanceView({ program, member }: { program: Pick<LoyaltyProgram,
   );
 }
 
-/** Yeni üye: ad, isteğe bağlı cep telefonu ve zorunlu açık rıza. */
-export function MemberCreateDialog({ businessId, onClose, onCreated, extra }: { businessId: string; onClose(): void; onCreated?(m: LoyaltyMember): void; extra?: ReactNode }) {
+/**
+ * Yeni üye: ad, isteğe bağlı cep telefonu ve zorunlu açık rıza. `branchId`
+ * seçili şubedir; üyeliğin açıldığı şube olarak kaydedilir (prim hedefinde
+ * şube toplamı için).
+ */
+export function MemberCreateDialog({
+  businessId,
+  branchId,
+  onClose,
+  onCreated,
+  extra,
+}: {
+  businessId: string;
+  branchId?: string | null;
+  onClose(): void;
+  onCreated?(m: LoyaltyMember): void;
+  extra?: ReactNode;
+}) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
@@ -120,7 +136,7 @@ export function MemberCreateDialog({ businessId, onClose, onCreated, extra }: { 
     if (!name.trim()) return setError('Üyenin adını yazın.');
     if (!consent) return setError('Üyenin açık rızası alınmadan kayıt yapılamaz.');
     setError(null);
-    create.mutate({ businessId, name: name.trim(), phone: phone.trim() || null, consent: true }, { onSuccess: (m) => (onCreated ? onCreated(m) : onClose()) });
+    create.mutate({ businessId, ...(branchId ? { branchId } : {}), name: name.trim(), phone: phone.trim() || null, consent: true }, { onSuccess: (m) => (onCreated ? onCreated(m) : onClose()) });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="member-create-title">

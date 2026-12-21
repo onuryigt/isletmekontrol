@@ -67,7 +67,7 @@ function Connection({ base, d }: { base: string; d: View }) {
     provider, autoHourly: d.settings.autoHourly, transferFrom: from, ...(apiKey ? { apiKey } : {}), ...body,
   }), ok).then(r => { if (r) setApiKey(''); });
   const blockers = d.autoBlockers;
-  return <Section title="Bağlantı">
+  return <Section title="Bağlantı" tour="g-muhasebe-baglanti">
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,230px),1fr))' }}>
       <TextField select label="Muhasebe programı" value={provider} onChange={e => setProvider(e.target.value)}>
         {Object.entries(PROVIDERS).map(([k, v]) => <MenuItem key={k} value={k} disabled={k === 'FAKE' && !d.fakeAvailable}>{v}</MenuItem>)}
@@ -139,7 +139,7 @@ function Mapping({ base, d }: { base: string; d: View }) {
       </> : <Typography variant="body2" color="text.secondary">{type === 'ACCOUNT' ? 'Adisyonun carisine yazılır.' : type === 'SKIP' ? 'Muhasebeye gönderilmez.' : '—'}</Typography>}
     </>;
   };
-  return <Section title="Ödeme yöntemi eşlemesi">
+  return <Section title="Ödeme yöntemi eşlemesi" tour="g-muhasebe-esleme">
     <Typography variant="body2" color="text.secondary">
       Her ödeme yöntemi için muhasebedeki karşılığını seçin. Hesap kodu, muhasebe programınızdaki kasa ya da banka kartının kodudur.
     </Typography>
@@ -170,7 +170,7 @@ function Transfers({ base, d }: { base: string; d: View }) {
   const [showPreview, setShowPreview] = useState(false);
   const preview = useRead<{ provider: string; items: PreviewItem[] }>(showPreview ? base + '/preview' : '');
   const off = d.settings.provider === 'NONE';
-  return <Section title="Aktarım">
+  return <Section title="Aktarım" tour="g-muhasebe-aktarim">
     <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} alignItems="center">
       <Chip label={'Aktarılan: ' + (d.counts.OK ?? 0)} color="success" variant="outlined" />
       <Chip label={'Başarısız: ' + (d.counts.FAILED ?? 0)} color={d.counts.FAILED ? 'error' : 'default'} variant="outlined" />

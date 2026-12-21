@@ -80,7 +80,7 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
         <BranchSettings p={p} save={save} />
         <CallerDevices api={api} enabled={p.branch.phone} />
       </div>
-      <section className="card stack p7-admin__connections" aria-labelledby="channel-heading">
+      <section className="card stack p7-admin__connections" aria-labelledby="channel-heading" data-tour="f-teslimat-baglantilar">
         <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">ENTEGRASYONLAR</p><h2 id="channel-heading">Kanal ve kurye bağlantıları</h2><p className="hint">Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.</p></div></div>
         <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3>{p.bridgeMode
             ? <p className="hint">Test ortamında önce şube kodunu, aracı servis anahtarını ve ürün kodlarını kaydedin. Bağlantıyı sınadıktan sonra sipariş alımını açın. Paket servis ekranı açıkken siparişler alınır.</p>

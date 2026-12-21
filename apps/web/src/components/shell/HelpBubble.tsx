@@ -64,10 +64,10 @@ export interface HelpBubbleProps {
 }
 
 export function HelpBubble({ access, scope, page, hidden, onHide }: HelpBubbleProps) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const tour = tourForPath(access, pathname);
+  const tour = tourForPath(access, pathname + search);
   const shellTour = TOURS.find((t) => t.key === 'kabuk' && canSeeTour(access, t));
   const progress = useGuideProgress(!!access && !!anchor);
   if (hidden) return null;

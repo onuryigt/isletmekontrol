@@ -621,6 +621,7 @@ export function SalesReportPage() {
             {data && freshnessLabel(data.generatedAt) && (
               <Tooltip title="Rapor bu saatte hesaplandı. Yenilemek için tıklayın.">
                 <Chip
+                  data-tour="rapor-tazelik"
                   className="no-print"
                   size="small"
                   color="success"

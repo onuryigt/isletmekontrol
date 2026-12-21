@@ -184,7 +184,7 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   return summary?.ticketId === id ? summary : undefined;
 }
 
-export function KitchenTools({ api, ticket, summary, send, disabled, open, toggle }: { api: PosApi; ticket?: Ticket | null; summary?: Summary; send: (cmd: TicketCommand) => Promise<Ticket>; disabled: boolean; open: boolean; toggle: (v: boolean) => void }) {
+export function KitchenTools({ api, ticket, summary, send, disabled, open, toggle, canReprint = true }: { api: PosApi; ticket?: Ticket | null; summary?: Summary; send: (cmd: TicketCommand) => Promise<Ticket>; disabled: boolean; open: boolean; toggle: (v: boolean) => void; /** POS_REPRINT yoksa "Son fişi bas" gizlenir. */ canReprint?: boolean }) {
   const { status, refresh, second, displayId, selectDisplay } = useStationEvents();
   const [displays, setDisplays] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -308,11 +308,11 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
         <Row>
           <Pick label="Yazıcı" empty={defaultName || 'Varsayılan'} value={printerId} options={names(printers)} onChange={pick} />
           {ticket && <Button disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL', printerId: printerId || undefined })}>Hesap fişi</Button>}
-          <Button disabled={busy} onClick={() => act(async () => {
+          {canReprint && <Button disabled={busy} onClick={() => act(async () => {
             const last = (await api.listTickets('RECENT'))[0];
             if (!last) throw new Error('Son adisyon bulunamadı.');
             await api.kitchenPost('print/requests', { kind: 'REPRINT_BILL', ticketId: last.id, printerId: printerId || undefined, clientRequestId: newOpId() });
-          }, 'Son fiş kuyruğa alındı.')}>Son fişi bas</Button>
+          }, 'Son fiş kuyruğa alındı.')}>Son fişi bas</Button>}
           <Button disabled={busy || !printerId} onClick={() => request('TEST')}>Yazıcıyı dene</Button>
         </Row>
         {print?.failures.map(f => <Row key={f.id}>{f.printerName} · {f.errorCode} {f.error}

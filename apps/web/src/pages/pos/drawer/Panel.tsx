@@ -65,7 +65,7 @@ function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): vo
   const [notes, setNotes] = useState<Record<string,string>>({});
   const types = ['İnceleme bekleyen','Fazla ödenmiş','Eksik ödenmiş','Uzlaştırılmış','Kalem uyuşmazlığı','Ödeme uyuşmazlığı'];
   return <Stack spacing={1}>
-    <TextField select label="Tutar uyuşmazlıkları" value={filter} onChange={e => setFilter(e.target.value)}>
+    <TextField select data-tour="f-kasa-uyusmazlik" label="Tutar uyuşmazlıkları" value={filter} onChange={e => setFilter(e.target.value)}>
       <MenuItem value="">Tümü</MenuItem>{types.map(k => <MenuItem key={k} value={k}>{k}</MenuItem>)}
     </TextField>
     {rows.filter(r => !filter || [!r.note,r.diff>0,r.diff<0,!!r.note,r.types.includes('ITEMS'),r.types.includes('PAYMENTS')][types.indexOf(filter)]).map(r => <Box key={r.id} sx={wrap}>
@@ -83,7 +83,7 @@ function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): vo
 
 function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
   const [r, set] = useState<Rules>(item.drawer ?? { noSaleLimit: 3, treatPoints: 5, deviation: 50, resetStock: false });
-  return <Box sx={wrap}>
+  return <Box sx={wrap} data-tour="f-kasa-kurallar">
     {(['noSaleLimit','treatPoints','deviation'] as const).map((k,i) => <TextField key={k} type="number" label={['Satışsız açılış sınırı','İkram farkı (puan)','Dört haftadan sapma (%)'][i]}
       value={r[k]} onChange={e => set({ ...r, [k]: Number(e.target.value) })}/>)}
     <label><input type="checkbox" checked={r.resetStock} onChange={e => set({ ...r, resetStock: e.target.checked })}/>Z sonrası tükendi işaretlerini kaldır</label>
@@ -136,7 +136,7 @@ export default function DrawerPanel() {
     {(q.isLoading || panel.isLoading) && <Loading/>}
     {q.data && !item && <Alert severity="info">Görülebilen şube yok.</Alert>}
     {item && <>
-      <Box sx={wrap}>
+      <Box sx={wrap} data-tour="f-kasa-suzgec">
         <TextField select label="Şube" value={item.branchId} onChange={e => { setBranch(e.target.value); setFrom(''); setTo(''); setParams(''); }} sx={{ minWidth: 190 }}>
           {q.data?.map(r => <MenuItem key={r.branchId} value={r.branchId}>{r.name} · {r.issues.length} uyuşmazlık</MenuItem>)}
         </TextField>
@@ -148,7 +148,7 @@ export default function DrawerPanel() {
       <PulseCard key={item.branchId} item={item}/>
       {panel.error && <ErrorAlert error={panel.error}/>}
       {data && <>
-        <Typography variant="h6">Kasa açılışları ve Z kayıtları</Typography>
+        <Typography variant="h6" data-tour="f-kasa-z-kayitlar">Kasa açılışları ve Z kayıtları</Typography>
         {!data.sessions.length && <Alert severity="info">Bu aralıkta kasa açılmamış.</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
           <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · Açılış {fmtMoney(s.opening)} · {s.closedBy ?? 'Kasa açık'} · {title[s.status ?? '']}</Typography>

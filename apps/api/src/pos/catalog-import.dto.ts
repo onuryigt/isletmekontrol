@@ -15,6 +15,8 @@ export class ProductImportRowDto {
   /** Ek barkodlar: virgül, noktalı virgül ya da boşlukla ayrılmış. */
   @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 500) extraBarcodes?: string | null;
   @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 20) unit?: string | null;
+  /** Menü açıklaması (ürün formundaki gibi en çok 1000 karakter; uzunu satır hatası). */
+  @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 2000) description?: string | null;
   /** "45,50", 45.5 … */
   @IsOptional() price?: string | number | null;
   /** "10", "%10", 10 … */

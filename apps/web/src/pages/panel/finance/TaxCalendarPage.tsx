@@ -320,7 +320,7 @@ export function TaxCalendarPage() {
 
       {d && (
         <>
-          <Grid container spacing={1.5} sx={{ mb: 2 }}>
+          <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-vergi-ozet">
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label="Geciken" value={String(d.summary.overdue)} trend={d.summary.overdue ? 'bad' : 'neutral'} />
             </Grid>
@@ -355,7 +355,7 @@ export function TaxCalendarPage() {
           ) : months.length === 0 ? (
             <EmptyState title="Gösterilecek kayıt yok" text="Bütün kayıtlar tamamlanmış. “Tamamlananları gizle” işaretini kaldırarak görebilirsiniz." />
           ) : (
-            <Stack spacing={2.5}>
+            <Stack spacing={2.5} data-tour="h-vergi-liste">
               {months.map((m) => (
                 <Box key={m.month} component="section" aria-label={m.label}>
                   <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 650, mb: 1 }}>

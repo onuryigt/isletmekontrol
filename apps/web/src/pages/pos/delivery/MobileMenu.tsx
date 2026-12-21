@@ -17,7 +17,7 @@ type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI1
 type Item = {
   id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
   /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
-  categoryPath?: string[]; descriptions?: Record<string, string>; allergenCodes?: string[];
+  categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
   tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
   /** qr2: ürün şu an saat aralığı dışında; yalnız bu saatlerde sipariş edilir. */
   availableAt?: string;
@@ -138,12 +138,27 @@ function GuestForm({ item, send, quick, busy, lang = 'tr' }: { item: Item; quick
 /** M11: ürünün kategori yolu ("Ana › Alt › Alt2"); yol yoksa boş. */
 export const pathOf = (i: Pick<Item, 'categoryPath'>) => (i.categoryPath?.length ? i.categoryPath.join(' › ') : '');
 
+/** Misafir aramasının baktığı metin: ürün ve kategori adı (Türkçe ve seçilen dilde) ile kategori yolu (iki dilde). */
+export function searchText(i: Pick<Item, 'name' | 'names' | 'category' | 'categoryNames' | 'categoryPath' | 'categoryPathNames'>, lang: string): string {
+  const tr = lang !== 'tr';
+  return [
+    i.name,
+    tr ? i.names?.[lang] : '',
+    i.category,
+    tr ? i.categoryNames?.[lang] : '',
+    pathOf(i),
+    tr ? (i.categoryPathNames ?? []).map((n) => n?.[lang] ?? '').join(' ') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /**
  * Misafir menüsünü kategori yoluna göre bölümler (bölüm sırası ilk ürünün
  * sırası; bölüm içinde menü sırası korunur). Arama ad ve kategori yolunda.
  */
 export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[], text: (i: T) => string, search: string) {
-  const q = search.toLocaleLowerCase('tr');
+  const q = search.trim().toLocaleLowerCase('tr');
   const out = new Map<string, T[]>();
   for (const i of items) {
     if (q && !(text(i) + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(q)) continue;
@@ -316,7 +331,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           <small id="guest-name-hint">Yalnız adınız istenir; telefon numarası gerekmez.</small></label>}
         <button className="go" disabled={!price || busy || nameMissing} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
-      {menuSections(m.items, i => (i.names?.[lang] || i.name) + ' ' + pathOf(i), search).map(({ path, items }, _n, all) => {
+      {menuSections(m.items, i => searchText(i, lang), search).map(({ path, items }, _n, all) => {
         const grouped = all.length > 1 || !!path;
         const Title = grouped ? 'h3' : 'h2';
         const list = items.map(i => {
