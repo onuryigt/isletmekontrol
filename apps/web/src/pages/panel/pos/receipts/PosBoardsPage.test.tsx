@@ -57,7 +57,7 @@ it('görünüm ayarları düzenlenir, önizlemede görünür ve kaydedilir', asy
   // Ses türü ve dinleme.
   fireEvent.change(screen.getByLabelText('Ses türü'), { target: { value: 'CHIME' } });
   fireEvent.click(screen.getByRole('button', { name: 'Dinle' }));
-  expect(sound).toHaveBeenCalledWith('CHIME');
+  expect(sound).toHaveBeenCalledWith('CHIME', 80, 1);
 
   // Okunmayan özel renk kaydı engeller; temaya dönünce açılır.
   fireEvent.change(screen.getByLabelText('Yazı'), { target: { value: '#101010' } });
@@ -67,7 +67,7 @@ it('görünüm ayarları düzenlenir, önizlemede görünür ve kaydedilir', asy
   fireEvent.change(screen.getByLabelText('Zemin'), { target: { value: '#0b1f3a' } });
   expect(screen.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'İşletme logosunu göster' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'TV’de logo göster' }));
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(patch).toHaveBeenCalled());
   const [path, body] = patch.mock.calls.at(-1)!;
