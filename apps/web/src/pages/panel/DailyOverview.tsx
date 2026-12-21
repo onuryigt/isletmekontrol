@@ -12,9 +12,11 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { DailyOverview as Overview, DayFigures } from '../../api/types';
 import { HourlyChart } from '../../components/charts/HourlyChart';
 import { ErrorAlert, Loading } from '../../components/common';
+import { CurrencyTotals, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
 import { Meter, StatTile, type Status, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { dayKey, fmtChange, fmtDate, fmtDateTime, fmtDuration, fmtLongDay, fmtMoneyWhole, fmtNumber, fmtPct, timeOf } from '../../lib/format';
+import { canCompareLabor } from '../../lib/pano';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -60,14 +62,14 @@ export function targetStatus(net: number, target: number, expectedNow: number | 
 }
 
 /** Karşılaştırma satırı: etiket, tutar ve bugünün ona göre farkı. */
-function Compare({ label, value, current }: { label: string; value: number; current: number }) {
+function Compare({ label, value, current, currency }: { label: string; value: number; current: number; currency?: string | null }) {
   const ds = useDs();
   const pct = pctChange(current, value);
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{label}</Typography>
       <Stack direction="row" spacing={1} alignItems="baseline">
-        <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{fmtMoneyWhole(value)}</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{fmtMoneyWhole(value, currency)}</Typography>
         {pct !== null && (
           <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: pct >= 0 ? ds.good : ds.crit }}>
             {fmtChange(pct)}
@@ -99,7 +101,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
             component="p"
             sx={(th) => ({ fontFamily: th.typography.h1.fontFamily, fontWeight: 600, fontSize: { xs: 38, sm: 48 }, letterSpacing: '-0.035em', lineHeight: 1.1, mt: 1, mb: 0 })}
           >
-            {fmtMoneyWhole(day.net)}
+            {fmtMoneyWhole(day.net, o.currency)}
           </Typography>
           <Stack direction="row" spacing={0.75} alignItems="baseline" sx={{ mt: 0.75, fontSize: 13 }}>
             {weekPct !== null && (
@@ -110,7 +112,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
             <Box component="span" sx={{ color: 'text.secondary' }}>
               {weekPct !== null ? (o.isToday ? translate('geçen haftanın aynı saatine göre') : translate('geçen haftanın aynı gününe göre')) : translate('geçen hafta aynı gün satış yoktu')}
               {` · ${translate('{n} fiş', { n: day.receipts })}`}
-              {day.returns > 0 && ` · ${translate('iade {tutar}', { tutar: fmtMoneyWhole(day.returns) })}`}
+              {day.returns > 0 && ` · ${translate('iade {tutar}', { tutar: fmtMoneyWhole(day.returns, o.currency) })}`}
               {day.cancelledCount > 0 && ` · ${translate('{n} iptal', { n: day.cancelledCount })}`}
             </Box>
           </Stack>
@@ -119,8 +121,8 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
       </Stack>
 
       <Stack direction="row" spacing={{ xs: 2, sm: 4 }} sx={{ mt: 2.5 }}>
-        <Compare label={prev.label} value={prev.figures.net} current={day.net} />
-        <Compare label={week.label} value={week.figures.net} current={day.net} />
+        <Compare label={prev.label} value={prev.figures.net} current={day.net} currency={o.currency} />
+        <Compare label={week.label} value={week.figures.net} current={day.net} currency={o.currency} />
       </Stack>
 
       {t && (
@@ -128,7 +130,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1} sx={{ mb: 1 }}>
             <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{o.isToday ? translate('Bugünün hedefi') : translate('{tarih} hedefi', { tarih: fmtDate(o.day) })}</Typography>
             <Typography sx={{ fontSize: 13 }}>
-              {fmtMoneyWhole(t.net)} / {fmtMoneyWhole(t.target)} · <b>{fmtPct(t.achievement, 0)}</b>
+              {fmtMoneyWhole(t.net, o.currency)} / {fmtMoneyWhole(t.target, o.currency)} · <b>{fmtPct(t.achievement, 0)}</b>
             </Typography>
           </Stack>
           <Meter
@@ -138,7 +140,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
             label={translate('Hedefin yüzde {achievement}\'i', { achievement: t.achievement })}
           />
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
-            {t.expectedNow ? translate('Bu saatte beklenen {tutar}; çizgi o noktayı gösterir.', { tutar: fmtMoneyWhole(t.expectedNow) }) : null}
+            {t.expectedNow ? translate('Bu saatte beklenen {tutar}; çizgi o noktayı gösterir.', { tutar: fmtMoneyWhole(t.expectedNow, o.currency) }) : null}
             {t.branches.length < (o.sales?.branches.length ?? 0) && ` ${translate('Yalnızca hedefi olan {n} şubenin cirosu sayıldı.', { n: t.branches.length })}`}
           </Typography>
         </Box>
@@ -149,7 +151,7 @@ function SalesHero({ o, dayLabel }: { o: Overview; dayLabel: string }) {
           {hourly.day.some(v => v > 0) && <Typography variant="body2" color="text.secondary">
             {translate('En yoğun saat · {saat}', { saat: `${String(hourly.day.indexOf(Math.max(...hourly.day))).padStart(2, '0')}:00` })}
           </Typography>}
-          <HourlyChart day={hourly.day} lastWeek={hourly.lastWeek} currentHour={hourly.currentHour} dayLabel={dayLabel} />
+          <HourlyChart currency={o.currency} day={hourly.day} lastWeek={hourly.lastWeek} currentHour={hourly.currentHour} dayLabel={dayLabel} />
         </Box>
       )}
     </Card>
@@ -176,7 +178,7 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
       {s && (
         <Stack direction="row" spacing={1} alignItems="baseline" sx={{ mt: 1 }}>
           <Typography sx={(th) => ({ fontFamily: th.typography.h1.fontFamily, fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em' })}>
-            {fmtMoneyWhole(s.day.net)}
+            {fmtMoneyWhole(s.day.net, o.currency)}
           </Typography>
           <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: pct === null ? 'text.secondary' : pct >= 0 ? ds.good : ds.crit }}>
             {fmtChange(pct)}
@@ -190,14 +192,14 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
         <Box sx={{ mt: 1.25 }}>
           <Meter value={t.net} max={t.target} expected={t.expectedNow && t.target > 0 ? t.expectedNow / t.target : undefined} label={translate('{name} hedefe ilerleme', { name })} height={6} />
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
-            {translate('Hedefin {oran}\'i · hedef {tutar}', { oran: fmtPct(t.achievement, 0), tutar: fmtMoneyWhole(t.target) })}
+            {translate('Hedefin {oran}\'i · hedef {tutar}', { oran: fmtPct(t.achievement, 0), tutar: fmtMoneyWhole(t.target, o.currency) })}
           </Typography>
         </Box>
       )}
       <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>
         {s && translate('{receipts} fiş', { receipts: s.day.receipts })}
         {l && s && ' · '}
-        {l && (o.sales ? translate('personel/ciro {oran}', { oran: fmtRatio(l.day.ratio) }) : translate('personel {tutar}', { tutar: fmtMoneyWhole(l.day.cost) }))}
+        {l && (o.sales && canCompareLabor(o) ? translate('personel/ciro {oran}', { oran: fmtRatio(l.day.ratio) }) : translate('personel {tutar}', { tutar: fmtMoneyWhole(l.day.cost, o.laborCurrency) }))}
       </Typography>
     </Card>
   );
@@ -214,7 +216,9 @@ function BranchBoard({ o }: { o: Overview }) {
   const ref = (id: string) => all.find((b) => b.id === id)!;
   const nameOf = (id: string) => (multiBusiness ? `${ref(id).businessName} · ${ref(id).name}` : ref(id).name);
   // Ciroya göre büyükten küçüğe; ciro yoksa maliyete göre.
-  const value = (id: string) => o.sales?.branches.find((b) => b.id === id)?.day.net ?? o.labor?.branches.find((b) => b.id === id)?.day.cost ?? 0;
+  const value = (id: string) => o.sales
+    ? o.sales.branches.find((b) => b.id === id)?.day.net ?? 0
+    : o.labor?.branches.find((b) => b.id === id)?.day.cost ?? 0;
   const sorted = [...ids].sort((a, b) => value(b) - value(a));
   return (
     <Box component="section" aria-label={translate('Şubelere göre')} sx={{ mt: 3 }}>
@@ -237,6 +241,7 @@ function BranchBoard({ o }: { o: Overview }) {
 }
 
 function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (id: string) => string }) {
+  const compareLabor = !!o.sales && canCompareLabor(o);
   const targets = new Map((o.target?.branches ?? []).map((t) => [t.branchId, t]));
   return (
     <TableContainer component={Card}>
@@ -247,7 +252,7 @@ function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (
             {o.sales && <TableCell align="right">{translate('Net ciro')}</TableCell>}
             {o.sales && <TableCell align="right">{o.isToday ? translate('Düne göre (bu saate kadar)') : translate('Önceki güne göre')}</TableCell>}
             {targets.size > 0 && <TableCell>{translate('Hedef')}</TableCell>}
-            {o.labor && <TableCell align="right">{o.sales ? translate('Personel/ciro') : translate('Personel maliyeti')}</TableCell>}
+            {o.labor && <TableCell align="right">{compareLabor ? translate('Personel/ciro') : translate('Personel maliyeti')}</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -260,12 +265,12 @@ function BranchTable({ o, ids, nameOf }: { o: Overview; ids: string[]; nameOf: (
             return (
               <TableRow key={id}>
                 <TableCell>{nameOf(id)}</TableCell>
-                {o.sales && <TableCell align="right">{s ? fmtMoneyWhole(s.day.net) : '–'}</TableCell>}
+                {o.sales && <TableCell align="right">{s ? fmtMoneyWhole(s.day.net, o.currency) : '–'}</TableCell>}
                 {o.sales && <TableCell align="right">{s && prev ? fmtChange(pctChange(s.day.net, prev.net)) : '–'}</TableCell>}
                 {targets.size > 0 && (
                   <TableCell>{t && st ? <StatusBadge status={st.status} label={`${st.label} · ${fmtPct(t.achievement, 0)}`} /> : '–'}</TableCell>
                 )}
-                {o.labor && <TableCell align="right">{l ? (o.sales ? fmtRatio(l.day.ratio) : fmtMoneyWhole(l.day.cost)) : '–'}</TableCell>}
+                {o.labor && <TableCell align="right">{l ? (compareLabor ? fmtRatio(l.day.ratio) : fmtMoneyWhole(l.day.cost, o.laborCurrency)) : '–'}</TableCell>}
               </TableRow>
             );
           })}
@@ -310,7 +315,13 @@ export function DailyOverview() {
   const [branchId, setBranchId] = useSharedBranch(branches.data);
   const q = useOverview(day, branchId);
   const today = useToday(branchId);
-  const o = q.data;
+  const mixedSales = (q.data?.currencies?.length ?? 0) > 1;
+  const mixedLabor = (q.data?.laborCurrencies?.length ?? 0) > 1;
+  const o = q.data && {
+    ...q.data,
+    ...(mixedSales && { sales: null, target: null }),
+    ...(mixedLabor && { labor: null }),
+  };
 
   const dayLabel = o ? (o.isToday ? translate('Bugün') : fmtDate(o.day)) : '';
   const noSalesYet = o?.sales && !o.sales.lastSaleAt;
@@ -332,7 +343,7 @@ export function DailyOverview() {
       node: (
         <StatTile
           label={translate('Ortalama sepet')}
-          value={fmtMoneyWhole(d.avgBasket)}
+          value={fmtMoneyWhole(d.avgBasket, o.currency)}
           change={basketPct === null ? undefined : fmtChange(basketPct)}
           trend={basketPct === null ? 'neutral' : basketPct >= 0 ? 'good' : 'bad'}
           note={translate('geçen haftaya göre')}
@@ -344,13 +355,13 @@ export function DailyOverview() {
     const ld = o.labor.total.day;
     tiles.push({
       key: 'labor',
-      node: o.sales ? (
-        <StatTile label={translate('Personel maliyetinin ciroya oranı')} value={fmtRatio(ld.ratio)} note={translate('{fmtMoneyWhole} · {fmtDuration} çalışıldı', { fmtMoneyWhole: fmtMoneyWhole(ld.cost), fmtDuration: fmtDuration(ld.minutes) })} />
+      node: o.sales && canCompareLabor(o) ? (
+        <StatTile label={translate('Personel maliyetinin ciroya oranı')} value={fmtRatio(ld.ratio)} note={translate('{fmtMoneyWhole} · {fmtDuration} çalışıldı', { fmtMoneyWhole: fmtMoneyWhole(ld.cost, o.laborCurrency), fmtDuration: fmtDuration(ld.minutes) })} />
       ) : (
         <StatTile
           label={translate('Personel maliyeti')}
-          value={fmtMoneyWhole(ld.cost)}
-          note={translate('{fmtDuration} çalışıldı · dün {fmtMoneyWhole}', { fmtDuration: fmtDuration(ld.minutes), fmtMoneyWhole: fmtMoneyWhole(o.labor.total.previousDay.cost) })}
+          value={fmtMoneyWhole(ld.cost, o.laborCurrency)}
+          note={translate('{fmtDuration} çalışıldı · dün {fmtMoneyWhole}', { fmtDuration: fmtDuration(ld.minutes), fmtMoneyWhole: fmtMoneyWhole(o.labor.total.previousDay.cost, o.laborCurrency) })}
         />
       ),
     });
@@ -416,14 +427,24 @@ export function DailyOverview() {
             </Alert>
           ) : null}
           <Grid container spacing={2}>
-            {o.sales && (
+            {(mixedSales || o.sales) && (
               <Grid size={{ xs: 12, lg: showAttention ? 8 : 12 }}>
-                <SalesHero o={o} dayLabel={dayLabel} />
+                {mixedSales ? (
+                  <Card component="section" aria-label={translate('Ciro')} sx={{ p: 2.5 }}>
+                    <CurrencyTotals totals={o.currencyTotals} />
+                  </Card>
+                ) : <SalesHero o={o} dayLabel={dayLabel} />}
               </Grid>
             )}
             {showAttention && (
-              <Grid size={{ xs: 12, lg: o.sales ? 4 : 12 }}>
+              <Grid size={{ xs: 12, lg: o.sales || mixedSales ? 4 : 12 }}>
                 <AttentionList today={today.data} failed={today.isError} showBranch={multiBranch} />
+              </Grid>
+            )}
+            {mixedLabor && (
+              <Grid size={{ xs: 12 }}>
+                <Typography variant="subtitle2">{translate('Personel maliyeti')}</Typography>
+                <MixedCurrencyNotice currencies={o.laborCurrencies} compact />
               </Grid>
             )}
             {tiles.map((t) => (

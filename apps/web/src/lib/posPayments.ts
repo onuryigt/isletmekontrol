@@ -7,6 +7,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
+import { fmtMoney } from './format';
 import { PAYMENT_KIND_LABEL, TERMINAL_TYPE_INFO } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
@@ -304,12 +305,12 @@ export function lineChangeBlocker(l: AdminTicketLine, status: AdminTicketStatus,
 }
 
 /** Önizlemenin ödeme sonucu cümlesi ve uyarı düzeyi. */
-export function changeOutcomeText(p: ChangePreview): { severity: 'success' | 'info' | 'warning' | 'error'; text: string } {
+export function changeOutcomeText(p: ChangePreview, currency?: string | null): { severity: 'success' | 'info' | 'warning' | 'error'; text: string } {
   const t = p.ticket;
-  if (t.outcome === 'BLOCKED') return { severity: 'error', text: translate('Yeni toplam ({moneyText}) alınan ödemenin ({moneyText2}) altına düşer. "Tutarı koru"yu seçin ya da önce iade yapın.', { moneyText: moneyText(t.totalAfter), moneyText2: moneyText(t.paid + t.pending) }) };
+  if (t.outcome === 'BLOCKED') return { severity: 'error', text: translate('Yeni toplam ({moneyText}) alınan ödemenin ({moneyText2}) altına düşer. "Tutarı koru"yu seçin ya da önce iade yapın.', { moneyText: fmtMoney(t.totalAfter, currency), moneyText2: fmtMoney(t.paid + t.pending, currency) }) };
   if (t.outcome === 'STAYS_CLOSED') return { severity: 'success', text: translate('Adisyon toplamı ödemeyle tutuyor; adisyon kapalı kalır.') };
-  if (t.outcome === 'REOPENS') return { severity: 'warning', text: translate('Adisyon {moneyText} kalanla açık kalır; kalan ödenince kapatın.', { moneyText: moneyText(t.balanceAfter) }) };
-  return t.balanceAfter > 0 ? { severity: 'info', text: translate('Açık adisyon; değişimden sonra kalan {moneyText}.', { moneyText: moneyText(t.balanceAfter) }) } : { severity: 'success', text: translate('Açık adisyon; ödemeler yeni toplamı tutuyor.') };
+  if (t.outcome === 'REOPENS') return { severity: 'warning', text: translate('Adisyon {moneyText} kalanla açık kalır; kalan ödenince kapatın.', { moneyText: fmtMoney(t.balanceAfter, currency) }) };
+  return t.balanceAfter > 0 ? { severity: 'info', text: translate('Açık adisyon; değişimden sonra kalan {moneyText}.', { moneyText: fmtMoney(t.balanceAfter, currency) }) } : { severity: 'success', text: translate('Açık adisyon; ödemeler yeni toplamı tutuyor.') };
 }
 
 /** Stok etkisinin açıklaması. */
@@ -363,11 +364,11 @@ export const PAYMENT_SOURCE_TEXT: Record<string, string> = {
 export const remainingOf = (t: Pick<AdminTicket, 'total' | 'paidTotal' | 'pendingTotal' | 'remaining'>) => t.remaining ?? Math.max(0, t.total - t.paidTotal - (t.pendingTotal ?? 0));
 
 /** "Adisyonu kapat" neden pasif; kapatılabiliyorsa null. */
-export function closeBlocker(t: AdminTicket): string | null {
+export function closeBlocker(t: AdminTicket, currency?: string | null): string | null {
   if (t.status !== 'OPEN') return translate('Adisyon açık değil.');
   if ((t.pendingTotal ?? 0) > 0) return translate('Bekleyen kart ödemesi var; sonuçlanınca kapatılabilir.');
   const rest = remainingOf(t);
-  if (rest > 0) return translate('Kalan {moneyText} ödenmeden adisyon kapatılamaz.', { moneyText: moneyText(rest) });
+  if (rest > 0) return translate('Kalan {moneyText} ödenmeden adisyon kapatılamaz.', { moneyText: fmtMoney(rest, currency) });
   if (t.paidTotal > t.total) return translate('Ödenen, adisyon toplamından fazla; önce fazla ödemeyi silin.');
   if (t.canClose === false) return translate('Adisyon şu an kapatılamıyor.');
   return null;

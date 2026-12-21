@@ -15,26 +15,27 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { SalesSummary } from '../../api/types';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
 import { BarChart } from '../../components/charts/BarChart';
 import { StatTile, type Trend } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { dsOf } from '../../design/ds';
-import { fmtDate, fmtChange, fmtMoney, fmtPct } from '../../lib/format';
+import { fmtDate, fmtChange, fmtMoney, fmtMoneyCompact, fmtPct } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { RegionBranchSelect } from './BranchFilter';
-import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffPanel, TaxPanel } from './SalesInsights';
+import { Bar, HoursPanel, ProductDrawer, ReceiptsPanel, Row, SimpleTable, StaffPanel, TaxPanel, useBreakdown, useProductDetail } from './SalesInsights';
 import { SalesTargets } from './SalesTargets';
 import { SalesBudgets } from './SalesBudgets';
 import { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters } from './salesFilters';
-import { t as translate, tx, currentLocale, numberFormat } from '../../i18n';
+import { t as translate, tx, currentLocale } from '../../i18n';
 import { withParts } from './textParts';
 
 export { defaultSalesFilters, salesQuery, salesRangeError, type SalesFilters };
@@ -70,7 +71,8 @@ export function SalesPage() {
   const branches = useBranches();
   const [tab, setTab] = useState<SalesTab>('branches');
   const [filters, setFilters] = useState<SalesFilters>(() => defaultSalesFilters());
-  const [downloadError, setDownloadError] = useState<unknown>(null);
+  const [downloadFailure, setDownloadFailure] = useState<{ scope: string; error: unknown } | null>(null);
+  const downloadScope = useRef<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [productCategory, setProductCategory] = useState('');
@@ -85,27 +87,47 @@ export function SalesPage() {
     enabled: !!accountId && !invalid,
   });
 
-  const set = (patch: Partial<SalesFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const ready = !!accountId && !invalid && summary.isSuccess;
+  const needsBreakdown = tab === 'hours' || tab === 'tax' || tab === 'staff';
+  const breakdown = useBreakdown(filters, ready && needsBreakdown);
+  const detail = useProductDetail(filters, ready ? product : null);
+  const scope = accountId + ':' + path;
+  const downloadError = downloadFailure?.scope === scope ? downloadFailure.error : null;
+  // Bütün sekmeler aynı tarih ve şube kapsamını paylaşır. Tek bir 409 tüm raporu geçersiz kılar.
+  const mixed = [summary.error, downloadError, needsBreakdown && breakdown.error, product && detail.error].find(isMixedCurrency);
+  const data = ready && !mixed ? summary.data : undefined;
+
+  const set = (patch: Partial<SalesFilters>) => {
+    setProduct(null);
+    setDownloadFailure(null);
+    setFilters((f) => ({ ...f, ...patch }));
+  };
   const branchList = (branches.data ?? []).filter((b) => !filters.businessId || b.businessId === filters.businessId);
   // Seçilen şube öbür ekranlarda da açık kalsın (lib/sharedBranch).
   useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
   const csvTable = TABS.find((t) => t.value === tab)?.csv;
 
+  const canDownload = !!csvTable && !!data && !downloading && (!needsBreakdown || breakdown.isSuccess);
+  // Bekleyen dosya yeni şubeye ya da para birimi karışık bir ekrana taşınmasın.
+  useLayoutEffect(() => {
+    downloadScope.current = data ? scope : null;
+    return () => { downloadScope.current = null; };
+  }, [data, scope]);
+
   async function downloadCsv() {
-    if (!csvTable) return;
-    setDownloadError(null);
+    if (!csvTable || !canDownload) return;
+    setDownloadFailure(null);
     setDownloading(true);
     try {
       const out = await api.download(`/sales/export?${salesQuery(filters, { table: csvTable })}`, `satis_${csvTable}_${filters.from}_${filters.to}.csv`);
-      saveBlob(out.blob, out.filename);
+      if (downloadScope.current === scope) saveBlob(out.blob, out.filename);
     } catch (e) {
-      setDownloadError(e);
+      if (downloadScope.current === scope) setDownloadFailure({ scope, error: e });
     } finally {
       setDownloading(false);
     }
   }
 
-  const data = summary.data;
   const products = useMemo(() => filterProducts(data?.products ?? [], productSearch, productCategory, productSort), [data, productSearch, productCategory, productSort]);
   const categoryTotal = (data?.categories ?? []).reduce((a, c) => a + c.revenue, 0);
   const maxCategory = Math.max(0, ...(data?.categories ?? []).map((c) => c.revenue));
@@ -117,7 +139,7 @@ export function SalesPage() {
         title={translate('Satışlar')}
         subtitle={translate('Kasadan gelen satışlar: ciro, yoğun saatler, ürünler, personel, KDV ve tek tek fişler. Tutarlar KDV dahil, iadeler düşülmüş.')}
         action={
-          <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!csvTable || !!invalid || downloading}>
+          <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!canDownload}>
             {translate('CSV indir')}
           </Button>
         }
@@ -149,12 +171,23 @@ export function SalesPage() {
           {invalid}
         </Alert>
       )}
-      <ErrorAlert error={downloadError} />
-      <ErrorAlert error={summary.error} />
+      {mixed ? (
+        <MixedCurrencyNotice error={mixed} />
+      ) : (
+        <>
+          <ErrorAlert error={downloadError} />
+          <ErrorAlert error={summary.error} />
+        </>
+      )}
       {!invalid && summary.isPending && <Loading />}
       {data && (
         <>
           <Kpis data={data} />
+          {filters.compare && data.compare === null && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {translate('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')}
+            </Alert>
+          )}
           {noSales && (
             <Alert severity="info" sx={{ mb: 2 }}>
               {translate('Bu aralıkta satış yok.')}{' '}
@@ -171,13 +204,13 @@ export function SalesPage() {
             <Card sx={{ p: 2.5, mb: 2 }}>
               <BarChart
                 title={translate('Günlere göre net ciro')}
-                axis={(v) => `₺${compactMoney.format(v / 100)}`}
+                axis={(v) => fmtMoneyCompact(v, data.currency)}
                 points={data.days.map((d) => ({
                   key: d.day,
                   label: d.day.slice(8),
                   value: d.net,
                   title: fmtDate(d.day),
-                  detail: translate('{fmtMoney} · {receipts} fiş', { fmtMoney: fmtMoney(d.net), receipts: d.receipts }),
+                  detail: translate('{fmtMoney} · {receipts} fiş', { fmtMoney: fmtMoney(d.net, data.currency), receipts: d.receipts }),
                 }))}
               />
             </Card>
@@ -189,18 +222,19 @@ export function SalesPage() {
           </Tabs>
           {tab === 'branches' && (
             <UnitTable
+              currency={data.currency}
               first={translate('Şube')}
               compare={!!data.compare}
               rows={data.branches.map((r) => ({ key: r.branchId, name: (data.businesses.length > 1 ? `${r.businessName} · ` : '') + r.branchName, ...r }))}
             />
           )}
-          {tab === 'businesses' && <UnitTable first={translate('İşletme')} compare={!!data.compare} rows={data.businesses.map((r) => ({ key: r.businessId, name: r.businessName, ...r }))} />}
+          {tab === 'businesses' && <UnitTable currency={data.currency} first={translate('İşletme')} compare={!!data.compare} rows={data.businesses.map((r) => ({ key: r.businessId, name: r.businessName, ...r }))} />}
           {tab === 'days' && <DaysTable data={data} />}
-          {tab === 'hours' && <HoursPanel filters={filters} hours={data.hours} />}
+          {tab === 'hours' && <HoursPanel q={breakdown} hours={data.hours} />}
           {tab === 'payments' && (
             <SimpleTable label={translate('Ödeme tipleri')} empty={data.payments.length === 0} head={[translate('Ödeme tipi'), translate('Tutar'), translate('Pay'), translate('Fiş')]}>
               {data.payments.map((p) => (
-                <Row key={p.method} cells={[p.label, fmtMoney(p.amount), `%${p.share.toLocaleString(currentLocale())}`, p.count]} />
+                <Row key={p.method} cells={[p.label, fmtMoney(p.amount, data.currency), `%${p.share.toLocaleString(currentLocale())}`, p.count]} />
               ))}
             </SimpleTable>
           )}
@@ -248,7 +282,7 @@ export function SalesPage() {
                       </Button>,
                       p.category ?? '–',
                       p.quantity.toLocaleString(currentLocale()),
-                      fmtMoney(p.revenue),
+                      fmtMoney(p.revenue, data.currency),
                       categoryTotal ? fmtPct((p.revenue / categoryTotal) * 100) : '–',
                       p.receipts,
                     ]}
@@ -275,7 +309,7 @@ export function SalesPage() {
                   cells={[
                     c.category,
                     c.quantity.toLocaleString(currentLocale()),
-                    fmtMoney(c.revenue),
+                    fmtMoney(c.revenue, data.currency),
                     categoryTotal ? fmtPct((c.revenue / categoryTotal) * 100) : '–',
                     <Bar key="b" value={c.revenue} max={maxCategory} />,
                   ]}
@@ -283,10 +317,10 @@ export function SalesPage() {
               ))}
             </SimpleTable>
           )}
-          {tab === 'staff' && <StaffPanel filters={filters} canManage={can(access.data, 'SALES_MANAGE')} />}
-          {tab === 'tax' && <TaxPanel filters={filters} />}
+          {tab === 'staff' && <StaffPanel q={breakdown} canManage={can(access.data, 'SALES_MANAGE')} />}
+          {tab === 'tax' && <TaxPanel q={breakdown} />}
           {tab === 'receipts' && <ReceiptsPanel filters={filters} />}
-          <ProductDrawer name={product} filters={filters} onClose={() => setProduct(null)} />
+          <ProductDrawer name={product} q={detail} onClose={() => setProduct(null)} />
         </>
       )}
       <SalesTargets />
@@ -327,22 +361,22 @@ function Kpis({ data }: { data: SalesSummary }) {
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile
             label={translate('Net ciro')}
-            value={fmtMoney(t.net)}
+            value={fmtMoney(t.net, data.currency)}
             {...changeProps(c?.change.net, cmpNote)}
-            note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns)}` : '', t.nonRevenue ? translate('ciro dışı {fmtMoney} hariç', { fmtMoney: fmtMoney(t.nonRevenue) }) : ''].filter(Boolean).join(' · ') || undefined)}
+            note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns, data.currency)}` : '', t.nonRevenue ? translate('ciro dışı {fmtMoney} hariç', { fmtMoney: fmtMoney(t.nonRevenue, data.currency) }) : ''].filter(Boolean).join(' · ') || undefined)}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
           <StatTile label={translate('Fiş sayısı')} value={t.receipts.toLocaleString(currentLocale())} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label={translate('Ortalama sepet')} value={fmtMoney(t.avgBasket)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
+          <StatTile label={translate('Ortalama sepet')} value={fmtMoney(t.avgBasket, data.currency)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label={translate('İndirim')} value={fmtMoney(t.discount)} note={t.discount ? translate('indirimsiz tutarın {oran}', { oran: fmtPct(discountRate(t)) }) : translate('indirim yok')} />
+          <StatTile label={translate('İndirim')} value={fmtMoney(t.discount, data.currency)} note={t.discount ? translate('indirimsiz tutarın {oran}', { oran: fmtPct(discountRate(t)) }) : translate('indirim yok')} />
         </Grid>
         <Grid size={{ xs: 12, md: 'grow' }}>
-          <StatTile label={translate('İptal ve iade')} value={translate('{iptal} iptal · {iade} iade', { iptal: t.cancelledCount, iade: t.returnCount })} note={t.cancelledCount || t.returnCount ? translate('{iptal} iptal · {iade} iade', { iptal: fmtMoney(t.cancelledTotal), iade: fmtMoney(t.returns) }) : translate('iptal ve iade yok')} />
+          <StatTile label={translate('İptal ve iade')} value={translate('{iptal} iptal · {iade} iade', { iptal: t.cancelledCount, iade: t.returnCount })} note={t.cancelledCount || t.returnCount ? translate('{iptal} iptal · {iade} iade', { iptal: fmtMoney(t.cancelledTotal, data.currency), iade: fmtMoney(t.returns, data.currency) }) : translate('iptal ve iade yok')} />
         </Grid>
       </Grid>
     </>
@@ -359,7 +393,7 @@ function ChangeText({ value }: { value: number | null }) {
 
 type UnitRow = { key: string; name: string; gross: number; returns: number; net: number; receipts: number; avgBasket: number; cancelledCount: number; previousNet: number | null; change: number | null };
 
-function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; compare: boolean }) {
+function UnitTable({ first, rows, compare, currency }: { currency?: string | null; first: string; rows: UnitRow[]; compare: boolean }) {
   const head = [first, translate('Brüt'), translate('İade'), translate('Net'), translate('Fiş'), translate('Ort. sepet'), translate('İptal|sayı'), ...(compare ? [translate('Önceki net'), translate('Değişim')] : [])];
   return (
     <SimpleTable empty={rows.length === 0} head={head}>
@@ -368,13 +402,13 @@ function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; c
           key={r.key}
           cells={[
             r.name,
-            fmtMoney(r.gross),
-            fmtMoney(r.returns),
-            <b key="n">{fmtMoney(r.net)}</b>,
+            fmtMoney(r.gross, currency),
+            fmtMoney(r.returns, currency),
+            <b key="n">{fmtMoney(r.net, currency)}</b>,
             r.receipts,
-            fmtMoney(r.avgBasket),
+            fmtMoney(r.avgBasket, currency),
             r.cancelledCount,
-            ...(compare ? [r.previousNet === null ? '–' : fmtMoney(r.previousNet), <ChangeText key="c" value={r.change} />] : []),
+            ...(compare ? [r.previousNet === null ? '–' : fmtMoney(r.previousNet, currency), <ChangeText key="c" value={r.change} />] : []),
           ]}
         />
       ))}
@@ -382,14 +416,13 @@ function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; c
   );
 }
 
-const compactMoney = { format: (n: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(n) };
 
 function DaysTable({ data }: { data: SalesSummary }) {
   const max = Math.max(0, ...data.days.map((d) => d.net));
   return (
     <SimpleTable empty={data.days.length === 0} head={[translate('Gün'), translate('Net ciro'), translate('Fiş'), '']}>
       {data.days.map((d) => (
-        <Row key={d.day} cells={[fmtDate(d.day), fmtMoney(d.net), d.receipts, <Bar key="b" value={d.net} max={max} />]} />
+        <Row key={d.day} cells={[fmtDate(d.day), fmtMoney(d.net, data.currency), d.receipts, <Bar key="b" value={d.net} max={max} />]} />
       ))}
     </SimpleTable>
   );

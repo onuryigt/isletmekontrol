@@ -148,11 +148,11 @@ export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: S
           </Typography>
         </Stack>
         <Typography sx={{ mb: 2 }}>
-          {rich(translate('Tutar {tutar}', { tutar: slot('tutar') }), { tutar: <b>{fmtMoney(row.total)}</b> })}
+          {rich(translate('Tutar {tutar}', { tutar: slot('tutar') }), { tutar: <b>{fmtMoney(row.total, row.currency)}</b> })}
           {row.discountTotal > 0 && (
             <>
               {' '}
-              · {rich(translate('indirim {tutar} ({oran})', { tutar: slot('tutar'), oran: fmtPct(row.discountPct) }), { tutar: <b>{fmtMoney(row.discountTotal)}</b> })}
+              · {rich(translate('indirim {tutar} ({oran})', { tutar: slot('tutar'), oran: fmtPct(row.discountPct) }), { tutar: <b>{fmtMoney(row.discountTotal, row.currency)}</b> })}
             </>
           )}
         </Typography>
@@ -206,12 +206,12 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
         <Fact label={translate('Tür')}>{sale.type === 'RETURN' ? translate('İade fişi') : sale.status === 'OPEN' ? translate('Açık adisyon') : translate('Satış fişi')}</Fact>
         <Fact label={translate('Toplam')}>
           <Box component="span" sx={{ fontWeight: 600, ...numeric }}>
-            {fmtMoney(sale.total)}
+            {fmtMoney(sale.total, sale.currency)}
           </Box>
         </Fact>
-        <Fact label={translate('İndirim')}>{sale.discountTotal > 0 ? `${fmtMoney(sale.discountTotal)} (${fmtPct(sale.discountPct)})` : translate('Yok')}</Fact>
-        <Fact label={translate('Ödenen')}>{sale.paidTotal === null ? translate('Ödeme bilgisi gelmedi') : fmtMoney(sale.paidTotal)}</Fact>
-        <Fact label={translate('KDV')}>{sale.taxTotal === null ? '–' : fmtMoney(sale.taxTotal)}</Fact>
+        <Fact label={translate('İndirim')}>{sale.discountTotal > 0 ? `${fmtMoney(sale.discountTotal, sale.currency)} (${fmtPct(sale.discountPct)})` : translate('Yok')}</Fact>
+        <Fact label={translate('Ödenen')}>{sale.paidTotal === null ? translate('Ödeme bilgisi gelmedi') : fmtMoney(sale.paidTotal, sale.currency)}</Fact>
+        <Fact label={translate('KDV')}>{sale.taxTotal === null ? '–' : fmtMoney(sale.taxTotal, sale.currency)}</Fact>
         <Fact label={translate('Kaynak')}>
           {sale.sourceName}
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
@@ -229,7 +229,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
       </Box>
       {paidDiff !== 0 && (
         <Alert severity="warning" sx={{ mt: 2 }}>
-          {paidDiff > 0 ? translate('Ödenen tutar fiş toplamından {tutar} fazla.', { tutar: fmtMoney(Math.abs(paidDiff)) }) : translate('Ödenen tutar fiş toplamından {tutar} eksik.', { tutar: fmtMoney(Math.abs(paidDiff)) })}
+          {paidDiff > 0 ? translate('Ödenen tutar fiş toplamından {tutar} fazla.', { tutar: fmtMoney(Math.abs(paidDiff), sale.currency) }) : translate('Ödenen tutar fiş toplamından {tutar} eksik.', { tutar: fmtMoney(Math.abs(paidDiff), sale.currency) })}
         </Alert>
       )}
       {sale.cancelledAfterClose && (
@@ -267,9 +267,9 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                         {i.productCode}
                       </Box>
                     )}
-                    {itemDepthNote(i) && (
+                    {itemDepthNote(i, sale.currency) && (
                       <Box component="span" sx={{ display: 'block', color: 'text.secondary', fontSize: 12 }}>
-                        {itemDepthNote(i)}
+                        {itemDepthNote(i, sale.currency)}
                       </Box>
                     )}
                   </TableCell>
@@ -278,14 +278,14 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                     {fmtNumber(i.quantity, 3)}
                   </TableCell>
                   <TableCell align="right" sx={numeric}>
-                    {fmtMoney(i.unitPrice)}
+                    {fmtMoney(i.unitPrice, sale.currency)}
                   </TableCell>
                   <TableCell align="right" sx={numeric}>
                     {fmtTaxRate(i.taxRateBp, i.taxLabel)}
                   </TableCell>
                   {itemStaff && <TableCell>{i.staffName ?? '–'}</TableCell>}
                   <TableCell align="right" sx={numeric}>
-                    {fmtMoney(i.total)}
+                    {fmtMoney(i.total, sale.currency)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -296,7 +296,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                   {translate('{n} kalem', { n: sale.items.length })}
                 </TableCell>
                 <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
-                  {fmtMoney(itemsTotal)}
+                  {fmtMoney(itemsTotal, sale.currency)}
                 </TableCell>
               </TableRow>
             </TableFooter>
@@ -323,7 +323,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                 <TableRow key={n}>
                   <TableCell>{p.label}</TableCell>
                   <TableCell align="right" sx={numeric}>
-                    {fmtMoney(p.amount)}
+                    {fmtMoney(p.amount, sale.currency)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -334,7 +334,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
 
       <ReceiptDepthSections sale={sale} />
 
-      {sale.sourceKind === 'POS' && <PosReceiptActions saleId={sale.id} branchId={sale.branchId} />}
+      {sale.sourceKind === 'POS' && <PosReceiptActions saleId={sale.id} branchId={sale.branchId} currency={sale.currency} />}
 
       {(sale.flags.length > 0 || sale.review) && (
         <Box component="section" aria-label={translate('İnceleme')}>

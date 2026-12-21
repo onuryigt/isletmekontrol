@@ -147,7 +147,7 @@ function Empty({ text }: { text: string }) {
 }
 
 /** Tek yatay şerit üzerinde paylar ve altında kalem listesi. */
-export function ShareBar({ items, label, changes }: { items: ShareItem[]; label: string; changes?: Map<string, ShareChange> }) {
+export function ShareBar({ items, label, changes, currency }: { currency?: string | null; items: ShareItem[]; label: string; changes?: Map<string, ShareChange> }) {
   const total = items.reduce((a, r) => a + Math.max(0, r.amount), 0);
   return (
     <Box>
@@ -162,9 +162,9 @@ export function ShareBar({ items, label, changes }: { items: ShareItem[]; label:
             <Box component="span" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
               {pctText(r.share)}
             </Box>
-            {changes?.has(r.label) && <ChangeText c={changes.get(r.label)!} />}
+            {changes?.has(r.label) && <ChangeText currency={currency} c={changes.get(r.label)!} />}
             <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 88, textAlign: 'right' }}>
-              {fmtMoneyWhole(r.amount)}
+              {fmtMoneyWhole(r.amount, currency)}
             </Box>
           </Stack>
         ))}
@@ -174,7 +174,7 @@ export function ShareBar({ items, label, changes }: { items: ShareItem[]; label:
 }
 
 /** Kalemin yanındaki kıyas: pay farkı (puan) ve tamamlanmış dönemde tutar değişimi; renk yalnız yön için. */
-function ChangeText({ c }: { c: ShareChange }) {
+function ChangeText({ c, currency }: { c: ShareChange; currency?: string | null }) {
   const ds = useDs();
   const text = c.isNew ? 'yeni' : c.amountPct !== null ? `${fmtChange(c.amountPct)} · ${pointsText(c.sharePoints)}` : pointsText(c.sharePoints);
   const dir = c.isNew ? 1 : c.amountPct ?? c.sharePoints;
@@ -182,8 +182,8 @@ function ChangeText({ c }: { c: ShareChange }) {
   return (
     <Box
       component="span"
-      title={t('Önceki dönem: {fmtMoneyWhole}', { fmtMoneyWhole: fmtMoneyWhole(c.previousAmount) })}
-      aria-label={t('önceki döneme göre {text}, önceki dönem {fmtMoneyWhole}', { text, fmtMoneyWhole: fmtMoneyWhole(c.previousAmount) })}
+      title={t('Önceki dönem: {fmtMoneyWhole}', { fmtMoneyWhole: fmtMoneyWhole(c.previousAmount, currency) })}
+      aria-label={t('önceki döneme göre {text}, önceki dönem {fmtMoneyWhole}', { text, fmtMoneyWhole: fmtMoneyWhole(c.previousAmount, currency) })}
       sx={{ color, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}
     >
       {text}
@@ -197,11 +197,11 @@ function ShareCard({ title, groupBy, range, compare, empty }: { title: string; g
   const p = useSalesReport('register', prevQs, !!compare);
   const items = q.data ? topShares(q.data.rows) : [];
   // Kıyas gelmezse ya da hata verirse kart kıyassız çizilir; asıl sayılar beklemez.
-  const changes = compare && p.data ? shareChanges(items, p.data.rows, compare.complete) : undefined;
-  const subtitle = compare && p.data ? t('Önceki dönem {aralik}', { aralik: compare.from !== compare.to ? `${fmtDate(compare.from)} – ${fmtDate(compare.to)}` : fmtDate(compare.from) }) + (compare.complete ? '' : ` · ${t('pay farkı')}`) : undefined;
+  const changes = compare && !p.error && !p.isPlaceholderData && p.data && p.data.currency === q.data?.currency ? shareChanges(items, p.data.rows, compare.complete) : undefined;
+  const subtitle = compare && !p.error && !p.isPlaceholderData && p.data && p.data.currency === q.data?.currency ? t('Önceki dönem {aralik}', { aralik: compare.from !== compare.to ? `${fmtDate(compare.from)} – ${fmtDate(compare.to)}` : fmtDate(compare.from) }) + (compare.complete ? '' : ` · ${t('pay farkı')}`) : undefined;
   return (
     <SectionCard title={title} subtitle={subtitle} action={<ReportLink to={reportHref('register', range, { groupBy })} label={t('{title}: raporu gör', { title })} />} padding={2}>
-      {q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data ? <CardSkeleton /> : items.length ? <ShareBar items={items} label={title} changes={changes} /> : <Empty text={empty} />}
+      {q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data || q.isPlaceholderData ? <CardSkeleton /> : items.length ? <ShareBar currency={q.data.currency} items={items} label={title} changes={changes} /> : <Empty text={empty} />}
     </SectionCard>
   );
 }
@@ -217,7 +217,7 @@ function TopProductsCard({ range }: { range: BreakdownRange }) {
     <SectionCard title={t('En çok satanlar')} subtitle={t('Adede göre ilk 5 ürün')} action={<ReportLink to={reportHref('sell-counts', range, { groupBy: 'product' })} label={t('En çok satanlar: raporu gör')} />} padding={2}>
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
-      ) : !q.data ? (
+      ) : !q.data || q.isPlaceholderData ? (
         <CardSkeleton />
       ) : rows.length ? (
         <Box component="ol" sx={{ m: 0, pl: 2.5 }}>
@@ -229,7 +229,7 @@ function TopProductsCard({ range }: { range: BreakdownRange }) {
                   {t('{n} adet', { n: r.quantity.toLocaleString(currentLocale()) })}
                 </Box>
                 <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 88, textAlign: 'right' }}>
-                  {fmtMoneyWhole(r.revenue)}
+                  {fmtMoneyWhole(r.revenue, q.data?.currency)}
                 </Box>
               </Stack>
             </Box>
@@ -251,7 +251,7 @@ function OpenChecksCard({ range }: { range: BreakdownRange }) {
     <SectionCard title={t('Açık adisyonlar')} subtitle={t('Henüz kapanmamış; ciroya katılmaz')} action={<ReportLink to={reportHref('open-checks', range)} label={t('Açık adisyonlar: raporu gör')} />} padding={2}>
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
-      ) : !q.data ? (
+      ) : !q.data || q.isPlaceholderData ? (
         <CardSkeleton />
       ) : count ? (
         <Stack direction="row" spacing={3} alignItems="baseline">
@@ -265,7 +265,7 @@ function OpenChecksCard({ range }: { range: BreakdownRange }) {
           </Box>
           <Box>
             <Typography component="div" sx={{ fontSize: 24, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-              {fmtMoneyWhole(total)}
+              {fmtMoneyWhole(total, q.data.currency)}
             </Typography>
             <Typography variant="caption" color="text.secondary">
               {t('bekleyen tutar')}

@@ -12,12 +12,19 @@ import { fmtMoneyWhole } from '../../lib/format';
 import { numberFormat, t } from '../../i18n';
 
 const HEIGHT = 168;
-const PAD_LEFT = 48;
 const PAD_BOTTOM = 22;
 const PAD_TOP = 8;
 
-/** Kuruş → "₺12 B" (eksen etiketi). */
-const axisMoney = (kurus: number) => `₺${numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(kurus / 100)}`;
+/** Eksen etiketleri de tablo ve bilgi kutusuyla aynı para biriminde. */
+function axisMoney(kurus: number, currency?: string | null) {
+  const code = currency ?? 'TRY';
+  if (!/^[A-Z]{3}$/.test(code)) return fmtMoneyWhole(kurus, currency);
+  try {
+    return numberFormat({ style: 'currency', currency: code, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(kurus / 100);
+  } catch {
+    return fmtMoneyWhole(kurus, currency);
+  }
+}
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
 /** Gösterilecek saat aralığı: verisi olan ilk ve son saat, en az 8 saat. */
@@ -78,12 +85,14 @@ export function HourlyChart({
   day,
   lastWeek,
   currentHour,
+  currency,
   dayLabel = t('Bugün'),
   compareLabel = t('Geçen hafta aynı gün'),
 }: {
   day: number[];
   lastWeek: number[];
   currentHour: number | null;
+  currency?: string | null;
   dayLabel?: string;
   compareLabel?: string;
 }) {
@@ -97,12 +106,14 @@ export function HourlyChart({
   const [first, last] = visibleHours(day, lastWeek, currentHour);
   const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const max = niceMax(Math.max(...hours.map((h) => Math.max(day[h] ?? 0, lastWeek[h] ?? 0))));
-  const plotW = Math.max(120, width - PAD_LEFT);
+  const ticks = [0, 0.5, 1].map((f) => ({ value: max * f, label: axisMoney(max * f, currency) }));
+  const padLeft = Math.max(48, ...ticks.map(({ label }) => 10 + label.length * 6));
+  const plotW = Math.max(120, width - padLeft);
   const plotH = HEIGHT - PAD_BOTTOM - PAD_TOP;
   const slot = plotW / hours.length;
   const barW = Math.max(4, Math.min(24, slot - 2));
   const y = (v: number) => PAD_TOP + plotH - (Math.max(0, v) / max) * plotH;
-  const xOf = (i: number) => PAD_LEFT + i * slot;
+  const xOf = (i: number) => padLeft + i * slot;
   // Geçen haftanın çizgisi saat ortalarından geçer; gelecek saatler de çizilir.
   const line = hours.map((h, i) => `${i ? 'L' : 'M'}${(xOf(i) + slot / 2).toFixed(1)},${y(lastWeek[h] ?? 0).toFixed(1)}`).join(' ');
   const labelEvery = slot < 34 ? 3 : slot < 52 ? 2 : 1;
@@ -144,8 +155,8 @@ export function HourlyChart({
                   {hh(h)}–{hh((h + 1) % 24)}
                   {h === currentHour ? t(' (sürüyor)') : ''}
                 </TableCell>
-                <TableCell align="right">{currentHour !== null && h > currentHour ? '–' : fmtMoneyWhole(day[h] ?? 0)}</TableCell>
-                <TableCell align="right">{fmtMoneyWhole(lastWeek[h] ?? 0)}</TableCell>
+                <TableCell align="right">{currentHour !== null && h > currentHour ? '–' : fmtMoneyWhole(day[h] ?? 0, currency)}</TableCell>
+                <TableCell align="right">{fmtMoneyWhole(lastWeek[h] ?? 0, currency)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -153,11 +164,11 @@ export function HourlyChart({
       ) : (
         <Box ref={boxRef} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
           <svg width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
-            {[0, 0.5, 1].map((f) => (
-              <g key={f}>
-                <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(max * f)} y2={y(max * f)} stroke={ds.line} strokeWidth={1} />
-                <text x={PAD_LEFT - 8} y={y(max * f) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
-                  {axisMoney(max * f)}
+            {ticks.map(({ value, label }) => (
+              <g key={value}>
+                <line x1={padLeft} x2={padLeft + plotW} y1={y(value)} y2={y(value)} stroke={ds.line} strokeWidth={1} />
+                <text x={padLeft - 8} y={y(value) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
+                  {label}
                 </text>
               </g>
             ))}
@@ -222,11 +233,11 @@ export function HourlyChart({
               </Box>
               <Stack direction="row" justifyContent="space-between">
                 <span>{dayLabel}</span>
-                <b>{currentHour !== null && hovered > currentHour ? '–' : fmtMoneyWhole(day[hovered] ?? 0)}</b>
+                <b>{currentHour !== null && hovered > currentHour ? '–' : fmtMoneyWhole(day[hovered] ?? 0, currency)}</b>
               </Stack>
               <Stack direction="row" justifyContent="space-between" sx={{ color: 'text.secondary' }}>
                 <span>{compareLabel}</span>
-                <span>{fmtMoneyWhole(lastWeek[hovered] ?? 0)}</span>
+                <span>{fmtMoneyWhole(lastWeek[hovered] ?? 0, currency)}</span>
               </Stack>
             </Box>
           )}
