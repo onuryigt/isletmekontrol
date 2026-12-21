@@ -725,7 +725,7 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
                   </Typography>
                   {v.canDecide && v.noteRequired && (
                     <Typography variant="caption" color="warning.main" display="block">
-                      {v.costPct !== null ? t('Birim maliyet %{pct} artıyor; onaylarken karar notu istenir.', { pct: v.costPct }) : t('Onaylarken karar notu istenir.')}
+                      {v.costPct != null ? t('Birim maliyet %{pct} artıyor; onaylarken karar notu istenir.', { pct: v.costPct ?? 0 }) : t('Onaylarken karar notu istenir.')}
                     </Typography>
                   )}
                 </Box>
@@ -751,7 +751,7 @@ export function PendingTab({ businessId, canApprove }: { businessId: string | un
       {noting && (
         <ApproveNoteDialog
           title={t('{recipe}: {no}. sürüm onaylansın mı?', { recipe: noting.v.recipeName, no: noting.v.versionNo })}
-          text={noting.message ?? (noting.v.costPct !== null ? t('Bu sürüm birim maliyeti %{pct} artırıyor; onaylamak için karar notu yazın.', { pct: noting.v.costPct }) : t('Bu sürüm maliyeti belirgin artırıyor; onaylamak için karar notu yazın.'))}
+          text={noting.message ?? (noting.v.costPct != null ? t('Bu sürüm birim maliyeti %{pct} artırıyor; onaylamak için karar notu yazın.', { pct: noting.v.costPct ?? 0 }) : t('Bu sürüm maliyeti belirgin artırıyor; onaylamak için karar notu yazın.'))}
           busy={decide.isPending}
           error={decide.error}
           onClose={() => {
