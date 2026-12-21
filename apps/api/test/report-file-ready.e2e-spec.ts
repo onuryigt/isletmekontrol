@@ -109,6 +109,21 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
     const src = await api(account, account).post('/sales-sources').send({ businessId: account.businessId, name: `Kasa ${randomUUID().slice(0, 6)}`, kind: 'API' }).expect(201);
     return (await api(account, account).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
   }
+  const memberOf = async (account: SignedUp) => (await db.query('SELECT id FROM memberships WHERE account_id = $1', [account.accountId])).rows[0].id as string;
+  /** Bir dakikalık çok sayıda kapanmış giriş-çıkış kaydı. */
+  const manyRecords = (account: SignedUp, membershipId: string, day: string, n: number) =>
+    db.query(
+      `INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, created_at, updated_at)
+       SELECT gen_random_uuid(), $1, $2, $3, $4::timestamptz + g * interval '1 second', $4::timestamptz + g * interval '1 second' + interval '1 minute', now(), now() FROM generate_series(1, $5::int) g`,
+      [account.accountId, account.branchId, membershipId, ist(day, '01:00'), n],
+    );
+  async function until(done: () => boolean) {
+    for (let i = 0; i < 1500; i += 1) {
+      if (done()) return;
+      await sleep(20);
+    }
+    throw new Error('Beklenen durum oluşmadı.');
+  }
   const push = (key: string, sales: object[]) => request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
 
   beforeAll(async () => {
@@ -175,6 +190,34 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       const money = await text((await make(A, 'branch-sell-counts', { ...range, measure: 'revenue' })).id);
       expect(money).toContain('(TL)');
       expect(qty).not.toContain('(TL)');
+    });
+
+    it('personel-saat: kapanmış mola düşülür, açık kalmış mola yok sayılır; dosya ve ekran aynı saati yazar', async () => {
+      const C = await signup(app, 'Mola Kafe');
+      const m = await memberOf(C);
+      const record = async (day: string, from: string, to: string, breaks: [string, string | null][] = []) => {
+        const r = await db.query(
+          `INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4::timestamptz, $5::timestamptz, now(), now()) RETURNING id`,
+          [C.accountId, C.branchId, m, ist(day, from), ist(day, to)],
+        );
+        for (const [start, end] of breaks) {
+          await db.query(
+            `INSERT INTO attendance_breaks (id, account_id, attendance_record_id, membership_id, started_at, ended_at, limit_minutes, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, $4::timestamptz, $5::timestamptz, 30, now(), now())`,
+            [C.accountId, r.rows[0].id, m, ist(day, start), end && ist(day, end)],
+          );
+        }
+      };
+      await record(D, '09:00', '13:00', [['10:00', '10:30'], ['12:00', null]]); // 4 saat - 30 dk = 3,5
+      await record(D, '14:00', '16:00'); // 2
+      await record(D1, '12:00', '18:00', [['13:00', '13:45']]); // 6 saat - 45 dk = 5,25
+      const screen = (await api(C, C).get('/sales-reports/staff-hours').query(range).expect(200)).body;
+      expect(screen.rows).toEqual([expect.objectContaining({ staff: 'Hesap Sahibi', hours: 10.75 })]);
+      expect(screen.totals.hours).toBe(10.75);
+      const lines = (await text((await make(C, 'staff-hours', range, 'csv', C)).id, C, C)).replace(/^\uFEFF/, '').trim().split('\r\n').map((l) => l.split(';'));
+      const at = lines[0].indexOf('Çalışılan saat');
+      expect(lines.slice(1).map((l) => [l[0], Number(l[at].replace(',', '.'))])).toEqual([['Hesap Sahibi', 10.75], ['Toplam', 10.75]]);
     });
 
     it('tek işletmeli hesap: şube ağı raporları listede yok ve reddedilir; personel-saat çalışır', async () => {
@@ -261,20 +304,49 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
 
     it('50.000 üstü giriş-çıkış kaydı eksik sayılmaz, reddedilir', async () => {
       const C = await signup(app, 'Çok Kayıt Kafe');
-      const m = (await db.query('SELECT id FROM memberships WHERE account_id = $1', [C.accountId])).rows[0].id;
-      const fill = (n: number) =>
-        db.query(
-          `INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, created_at, updated_at)
-           SELECT gen_random_uuid(), $1, $2, $3, $4::timestamptz + g * interval '1 second', $4::timestamptz + g * interval '1 second' + interval '1 minute', now(), now() FROM generate_series(1, $5::int) g`,
-          [C.accountId, C.branchId, m, ist(D, '01:00'), n],
-        );
-      await fill(50_000);
+      const m = await memberOf(C);
+      await manyRecords(C, m, D, 50_000);
       expect((await make(C, 'staff-hours', range, 'csv', C)).status).toBe('READY');
-      await fill(1);
+      await manyRecords(C, m, D, 1);
       const message = 'Bu aralıkta çok fazla giriş-çıkış kaydı var. Tarih aralığını daraltın.';
       expect(await make(C, 'staff-hours', range, 'csv', C)).toMatchObject({ status: 'FAILED', error: message });
       expect((await api(C, C).get('/sales-reports/staff-hours').query(range).expect(400)).body.message).toBe(message);
       await db.query('DELETE FROM attendance_records WHERE account_id = $1', [C.accountId]);
+    });
+
+    it('özet e-postası, atlanan personel-saat uyarısının gerçek nedenini yazar: kayıt sınırı ya da izin', async () => {
+      const LIMIT = 'Bu aralıkta çok fazla giriş-çıkış kaydı var. Tarih aralığını daraltın.';
+      const PERMISSION = 'Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.';
+      const threshold = (account: SignedUp, staffHourMin: number | null) => api(account, account).put('/sales-report-settings').send({ paymentFees: [], staffHourMin }).expect(200);
+      const preview = async (who: { token: string }, account: SignedUp, membershipId: string, branchId: string) =>
+        (await api(who, account).post('/report-subscriptions/preview').send({ name: 'Uyarılı', sections: ['alerts'], frequency: 'DAILY', sendHour: 8, branchId, memberIds: [membershipId], emails: [], attachXlsx: false }).expect(200)).body;
+
+      const C = await signup(app, 'Çok Kayıtlı Özet Kafe');
+      const m = await memberOf(C);
+      await threshold(C, 20_000);
+      const clean = await preview(C, C, m, C.branchId);
+      expect(clean.text).toContain('Uyarı yok.');
+      expect(clean.text).not.toContain(LIMIT);
+      await manyRecords(C, m, clean.period.from, 50_001);
+      const over = await preview(C, C, m, C.branchId);
+      expect(over.text).toContain(`Uyarı yok. (${LIMIT})`);
+      expect(over.text).not.toContain(PERMISSION);
+      await db.query('DELETE FROM attendance_records WHERE account_id = $1', [C.accountId]);
+
+      await threshold(A, 20_000);
+      try {
+        await revoke(kad, 'REPORT_VIEW');
+        expect((await preview(kad, A, kad.membershipId, kadikoyId)).text).toContain(`Uyarı yok. (${PERMISSION})`);
+      } finally {
+        await threshold(A, null);
+      }
+    });
+
+    it('hazırlama süresi 60 saniyedir: takılmış sayma süresinden (5 dakika) kısa kalır', async () => {
+      const id = await queued(A);
+      const spy = jest.spyOn(depth(), 'export');
+      expect(await files().process(A.accountId, id)).toBe(true);
+      expect(spy.mock.calls.map((c) => c[5])).toEqual([{ timeoutMs: 60_000 }]);
     });
 
     it('5 saniyeyi aşan rapor arka planda hazırlanır; anında dışa aktarma sınırı değişmez', async () => {
@@ -340,6 +412,23 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       await revoke(both, 'PERSONNEL_VIEW');
       await denied(people.id);
       for (const f of [hours, people]) await text(f.id, A);
+    });
+
+    it('ek izin satış şubelerinin yalnız bir bölümünü kapsıyorsa dosyanın kapsamı o bölümdür ve kişi kendi dosyasını indirir', async () => {
+      await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, updated_at) VALUES ($1, $2, $3, 'SALES_VIEW', 'GRANT', 'ACCOUNT', now())`, [randomUUID(), A.accountId, kad.membershipId]);
+      const hours = await make(kad, 'staff-hours', { ...range, groupBy: 'branch' });
+      expect(hours.status).toBe('READY');
+      expect((await row(hours.id)).access_scope).toEqual({ branchIds: [kadikoyId], permission: 'REPORT_VIEW' });
+      const body = await text(hours.id, kad);
+      expect(body).toContain('Kadıköy');
+      expect(body).not.toContain('Merkez');
+      // Ek izin istemeyen raporun dosyası satış yetkisinin bütün şubelerini kapsar.
+      const plain = await make(kad, 'ledger');
+      expect((await row(plain.id)).access_scope).toEqual({ branchIds: expect.arrayContaining([A.branchId, kadikoyId]), permission: null });
+      // Satış yetkisi yeniden tek şubeye inince yalnız o şubeyi kapsayan dosya iner.
+      await restore(kad);
+      expect(await text(hours.id, kad)).toBe(body);
+      await denied(plain.id, kad);
     });
 
     it('kapsamı bilinmeyen eski dosya: şube müdürüne kapalı, sahibe ve hesap genelinde satış görene açık', async () => {
@@ -597,6 +686,60 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       }
     });
 
+    it('geç kalan ilk deneme, ikincisi hâlâ hazırlanırken biterse de yazamaz; dosyayı ikinci deneme bitirir', async () => {
+      const id = await queued(both);
+      const release: (() => void)[] = [];
+      const real = depth().export.bind(depth());
+      jest.spyOn(depth(), 'export').mockImplementation(async (...a: Parameters<typeof real>) => {
+        const late = !release.length;
+        const gate = new Promise<void>((r) => release.push(r));
+        const out = await real(...a);
+        await gate;
+        return late ? { ...out, filename: 'gec.csv', body: 'geç kalan içerik' } : out;
+      });
+      const one = files().process(A.accountId, id);
+      let two: Promise<{ ready: number }> | undefined;
+      try {
+        await until(() => release.length === 1);
+        // Takılmış sayılır; ikinci sunucu, kişi bu arada bir şubeyi kaybetmişken yeniden alır.
+        await db.query(`UPDATE report_files SET started_at = now() - interval '1 hour' WHERE id = $1`, [id]);
+        await db.query('DELETE FROM membership_units WHERE membership_id = $1 AND branch_id = $2', [both.membershipId, A.branchId]);
+        two = otherServer().runAccount(A.accountId);
+        await until(() => release.length === 2);
+        const before = await row(id);
+        expect(before).toMatchObject({ status: 'RUNNING', attempts: 2, file_name: null, access_scope: null });
+
+        release[0]();
+        expect(await one).toBe(false);
+        expect(await row(id)).toEqual(before);
+        expect(await notes(id)).toHaveLength(0);
+        expect(onDisk(id)).toBe(false);
+
+        release[1]();
+        expect((await two).ready).toBe(1);
+        expect(await row(id)).toMatchObject({ status: 'READY', attempts: 2, access_scope: { branchIds: [kadikoyId], permission: null } });
+        expect(await text(id, both)).not.toContain('geç kalan');
+        expect(await notes(id)).toHaveLength(1);
+      } finally {
+        release.forEach((r) => r());
+        await Promise.allSettled([one, two]);
+        await db.query('INSERT INTO membership_units (id, account_id, membership_id, branch_id) VALUES (gen_random_uuid(), $1, $2, $3)', [A.accountId, both.membershipId, A.branchId]);
+      }
+    });
+
+    it('dosyayı alırken veritabanı hatası sırayı bozmaz: o dosya beklemede kalır, sonraki hazırlanır', async () => {
+      const a = await queued(both);
+      const b = await queued(both);
+      const server = otherServer();
+      jest.spyOn(prisma(), 'run').mockRejectedValueOnce(new Error('Veritabanına ulaşılamadı.'));
+      const [first, second] = await Promise.allSettled([server.process(A.accountId, a), server.process(A.accountId, b)]);
+      expect(first).toMatchObject({ status: 'rejected', reason: { message: 'Veritabanına ulaşılamadı.' } });
+      expect(second).toEqual({ status: 'fulfilled', value: true });
+      expect(await row(a)).toMatchObject({ status: 'PENDING', attempts: 0 });
+      expect((await row(b)).status).toBe('READY');
+      expect(await server.process(A.accountId, a)).toBe(true);
+    });
+
     it('iki sunucu aynı anda alırsa bir kez hazırlanır, bir bildirim gider', async () => {
       const id = await queued(both);
       const done = await Promise.all([files().process(A.accountId, id), otherServer().process(A.accountId, id), files().process(A.accountId, id)]);
@@ -663,6 +806,63 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       await files().runAccount(A.accountId, new Date(Date.now() + 6 * MIN));
       expect((await row(waiting)).status).toBe('READY');
       expect(await notes(waiting)).toHaveLength(1);
+    });
+
+    it('başarısızlık yazılırken sunucu kapanırsa kayıt bildirimsiz kapatılmaz; yeniden açılınca nedeniyle bildirilir', async () => {
+      const id = await queued(both, 'staff-hours', { from: dayOf(-100), to: D1 });
+      jest.spyOn(app.get(NotificationsService), 'notifyLocalized').mockImplementationOnce(async () => {
+        prisma().closing = true;
+        throw new Error('Veritabanı bağlantısı kapandı.');
+      });
+      expect(await files().process(A.accountId, id)).toBe(false);
+      expect(prisma().closing).toBe(true);
+      expect(await row(id)).toMatchObject({ status: 'RUNNING', attempts: 1, error: null, finished_at: null });
+      expect(await notes(id)).toHaveLength(0);
+
+      prisma().closing = false;
+      await files().runAccount(A.accountId, new Date(Date.now() + 6 * MIN));
+      expect(await row(id)).toMatchObject({ status: 'FAILED', attempts: 2, error: 'Bu raporun aralığı en fazla 93 gün olabilir.' });
+      expect(await notes(id)).toHaveLength(1);
+    });
+
+    it('uygulama kapanırken hazırlanan dosyanın bitmesi beklenir, sıradaki dosyaya başlanmaz', async () => {
+      const server = await createTestApp({ mail: new MemoryMailSender() });
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let closing: Promise<void> | undefined;
+      let closed = false;
+      try {
+        const reports = server.get(SalesDepthService);
+        const real = reports.export.bind(reports);
+        const spy = jest.spyOn(reports, 'export').mockImplementation(async (...a: Parameters<typeof real>) => {
+          await gate;
+          return real(...a);
+        });
+        const create = async () => (await as(server, both.token, A.accountId).post('/report-files').send({ slug: 'ledger', format: 'csv', params: range }).expect(201)).body.id as string;
+        const running = await create();
+        await until(() => spy.mock.calls.length === 1);
+        const waiting = await create();
+        closing = server.close().then(() => {
+          closed = true;
+        });
+        await until(() => server.get(PrismaService).closing);
+        await sleep(500);
+        expect(closed).toBe(false);
+        expect((await row(running)).status).toBe('RUNNING');
+        release();
+        await closing;
+        expect(await row(running)).toMatchObject({ status: 'READY', attempts: 1 });
+        expect(await notes(running)).toHaveLength(1);
+        expect(await row(waiting)).toMatchObject({ status: 'PENDING', attempts: 0 });
+        expect(await notes(waiting)).toHaveLength(0);
+        expect(spy).toHaveBeenCalledTimes(1);
+        // Bekleyeni ayakta kalan sunucu bitirir.
+        await files().runAccount(A.accountId);
+        expect((await row(waiting)).status).toBe('READY');
+      } finally {
+        release();
+        await (closing ?? server.close());
+      }
     });
 
     it('kapanış başlar başlamaz yeni iş alınmaz', async () => {
