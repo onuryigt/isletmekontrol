@@ -1,0 +1,167 @@
+/**
+ * Dosyaya soru: yüklenen dosyanın iş başlamadan denetlenmesi. Dosya yalnız
+ * bellekte işlenir; diske ya da günlüğe yazılmaz.
+ */
+import { inflateSync } from 'node:zlib';
+import { UnprocessableEntityException } from '@nestjs/common';
+import sharp from 'sharp';
+
+import { tmsg } from '../i18n/msg';
+import { IMAGE_MAX_PIXELS, IMAGE_MIN_SIDE, PDF, PDF_MAX_PAGES } from './file-question';
+
+export type FileLimit = 'PDF_PAGES' | 'PDF_TOKENS' | 'IMAGE_PIXELS' | 'IMAGE_SIDE';
+
+export function fileLimit(limit: FileLimit, actual: number, o: { max?: number; min?: number }) {
+  const messages: Record<FileLimit, string> = {
+    PDF_PAGES: tmsg('PDF en çok {max} sayfa olabilir; bu dosya {actual} sayfa.', { max: o.max ?? 0, actual }),
+    PDF_TOKENS: tmsg('Bu PDF çok yoğun; onaylanan tutara sığmıyor. Daha az sayfayla yeniden deneyin. Kredi düşülmedi.'),
+    IMAGE_PIXELS: tmsg('Fotoğraf çok büyük. Daha düşük çözünürlükle yeniden deneyin.'),
+    IMAGE_SIDE: tmsg('Fotoğraf çok küçük; kısa kenarı en az {min} piksel olmalı.', { min: o.min ?? 0 }),
+  };
+  return new UnprocessableEntityException({ statusCode: 422, code: 'AI_FILE_LIMIT', limit, max: o.max ?? null, min: o.min ?? null, actual, message: messages[limit] });
+}
+
+export const unreadable = () =>
+  new UnprocessableEntityException({ statusCode: 422, code: 'AI_FILE_UNREADABLE', message: 'Dosya okunamadı. Bozuk ya da şifreli olabilir; başka bir dosya deneyin.' });
+
+const MAX_SIDE = 1568;
+
+/**
+ * Fotoğraf: sınırlar önce başlıktan okunur, sonra resim çözülür, döndürülür,
+ * küçültülür ve JPEG olarak yeniden yazılır (konum gibi EXIF bilgisi kalmaz).
+ */
+export async function preparePhoto(bytes: Buffer): Promise<Buffer> {
+  let width: number;
+  let height: number;
+  try {
+    const m = await sharp(bytes, { limitInputPixels: false }).metadata();
+    width = m.width ?? 0;
+    height = m.height ?? 0;
+  } catch {
+    throw unreadable();
+  }
+  if (!width || !height) throw unreadable();
+  if (width * height > IMAGE_MAX_PIXELS) throw fileLimit('IMAGE_PIXELS', width * height, { max: IMAGE_MAX_PIXELS });
+  if (Math.min(width, height) < IMAGE_MIN_SIDE) throw fileLimit('IMAGE_SIDE', Math.min(width, height), { min: IMAGE_MIN_SIDE });
+  try {
+    return await sharp(bytes, { limitInputPixels: IMAGE_MAX_PIXELS, failOn: 'error' })
+      .rotate()
+      .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+  } catch {
+    throw unreadable();
+  }
+}
+
+/** Bir PDF'in sıkıştırılmış nesne akışları toplamda en çok bu kadar açılır. */
+const MAX_UNPACKED = 20 * 1024 * 1024;
+
+const PAGE = /\/Type\s{0,20}\/Page(?![A-Za-z0-9])/g;
+const PAGES = /\/Type\s{0,20}\/Pages(?![A-Za-z0-9])/;
+const COUNT = /\/Count\s{0,20}(\d{1,9})(?!\d)(?!\s{1,20}\d{1,9}\s{1,20}R)/g;
+
+const direct = (dict: string, name: string): number | null => {
+  const m = new RegExp(`/${name}\\s{0,20}(\\d{1,9})(?!\\d)(?!\\s{1,20}\\d{1,9}\\s{1,20}R)`).exec(dict);
+  return m ? Number(m[1]) : null;
+};
+
+/** `indexOf`, ama aynı aranan için geriye dönmez: bozuk dosyada tarama karesel büyümez. */
+function finder(text: string, needle: string) {
+  let at = -2;
+  return (from: number) => {
+    if (at === -1 || at >= from) return at;
+    return (at = text.indexOf(needle, from));
+  };
+}
+
+/**
+ * PDF'in sayfa sayısı, ek paket olmadan. Dosyadaki ve sıkıştırılmış nesne
+ * akışlarındaki ayrı sayfa nesneleri sayılır; sayfa ağacının bildirdiği sayı
+ * daha büyükse o alınır. Şifreli, bozuk ya da sayfası bulunamayan dosya
+ * okunamaz sayılır. Kesin bütçe denetimi sağlayıcının birim sayımıdır.
+ */
+export function pdfPageCount(bytes: Buffer): number {
+  const text = bytes.toString('latin1');
+  const pages = new Set<string>();
+  let declared = 0;
+  let unpacked = 0;
+
+  const read = (id: string, raw: string) => {
+    // Adlar onaltılık kaçışla yazılmış olabilir (/P#61ge).
+    const body = raw.includes('#') ? raw.replace(/#([0-9a-fA-F]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16))) : raw;
+    if (/\/Encrypt(?![A-Za-z0-9])/.test(body)) throw unreadable();
+    let i = 0;
+    for (const _ of body.matchAll(PAGE)) pages.add(`${id}:${i++}`);
+    if (PAGES.test(body)) for (const m of body.matchAll(COUNT)) declared = Math.max(declared, Number(m[1]));
+  };
+
+  const readObjectStream = (dict: string, start: number, end: number) => {
+    if (direct(dict, 'Predictor') !== null && direct(dict, 'Predictor')! > 1) throw unreadable();
+    let data: Buffer;
+    if (/\/Filter/.test(dict)) {
+      if (!/\/Filter\s{0,20}\[?\s{0,20}\/(?:FlateDecode|Fl)\s{0,20}(?:\]|\/(?!\w{1,20}Decode)|>>)/.test(dict)) throw unreadable();
+      try {
+        data = inflateSync(bytes.subarray(start, end), { maxOutputLength: Math.max(1, MAX_UNPACKED - unpacked) });
+      } catch {
+        throw unreadable();
+      }
+    } else data = bytes.subarray(start, end);
+    unpacked += data.length;
+    if (unpacked > MAX_UNPACKED) throw unreadable();
+    const n = direct(dict, 'N');
+    const first = direct(dict, 'First');
+    if (n === null || first === null || first > data.length) throw unreadable();
+    const inner = data.toString('latin1');
+    const heads = inner.slice(0, first).trim().split(/\s+/).map(Number);
+    if (heads.length < n * 2 || heads.some((x) => !Number.isInteger(x))) throw unreadable();
+    for (let i = 0; i < n; i++) {
+      const to = i + 1 < n ? first + heads[i * 2 + 3]! : inner.length;
+      read(String(heads[i * 2]), inner.slice(first + heads[i * 2 + 1]!, to));
+    }
+  };
+
+  const nextStream = finder(text, 'stream');
+  const nextEndObj = finder(text, 'endobj');
+  const nextEndStream = finder(text, 'endstream');
+  const head = /(\d{1,10})\s{1,20}\d{1,5}\s{1,20}obj/g;
+  let last = 0;
+  for (let m = head.exec(text); m; m = head.exec(text)) {
+    // Nesneler arasında kalan kısım (trailer) da okunur; şifreleme orada yazar.
+    read(`t${m.index}`, text.slice(last, m.index).replace(/\/Type/g, ' '));
+    const start = head.lastIndex;
+    const close = nextEndObj(start);
+    let at = nextStream(start);
+    // Metin içinde geçen "stream" sözcüğü akış başlangıcı değildir.
+    while (at !== -1 && (close === -1 || at < close) && !(/^stream\r?\n/.test(text.slice(at, at + 8)) && />>\s{0,20}$/.test(text.slice(Math.max(start, at - 22), at)))) at = nextStream(at + 6);
+    if (at !== -1 && (close === -1 || at < close)) {
+      const dict = text.slice(start, at);
+      const from = at + (text[at + 6] === '\r' ? 8 : 7);
+      const length = direct(dict, 'Length');
+      // Bildirilen uzunluk tutuyorsa o, tutmuyorsa ilk "endstream".
+      const end = length !== null && /^\s{0,4}endstream/.test(text.slice(from + length, from + length + 14)) ? from + length : nextEndStream(from);
+      if (end === -1) throw unreadable();
+      read(m[1]!, dict);
+      if (/\/Type\s{0,20}\/ObjStm(?![A-Za-z0-9])/.test(dict)) readObjectStream(dict, from, end);
+      last = end;
+    } else {
+      if (close === -1) throw unreadable();
+      read(m[1]!, text.slice(start, close));
+      last = close;
+    }
+    head.lastIndex = last;
+  }
+  read('son', text.slice(last).replace(/\/Type/g, ' '));
+  const count = Math.max(pages.size, declared);
+  if (!pages.size || !count) throw unreadable();
+  return count;
+}
+
+/** Sınırları denetler ve sağlayıcıya gidecek hâlini döner. */
+export async function prepareFile(mimeType: string, bytes: Buffer): Promise<{ mimeType: string; bytes: Buffer }> {
+  if (mimeType !== PDF) return { mimeType: 'image/jpeg', bytes: await preparePhoto(bytes) };
+  const pages = pdfPageCount(bytes);
+  if (pages > PDF_MAX_PAGES) throw fileLimit('PDF_PAGES', pages, { max: PDF_MAX_PAGES });
+  return { mimeType, bytes };
+}

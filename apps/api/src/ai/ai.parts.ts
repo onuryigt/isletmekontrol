@@ -15,6 +15,7 @@ import { AiToolsService } from './tools';
 import { AiWriteActionsController } from './write-actions.controller';
 import { AiWriteActionsService } from './write-actions.service';
 import { AiInvoiceDraftService } from './invoice-draft.service';
+import { AiFileQuestionService } from './file-question.service';
 
 /** 56. aşama: yapay zekâ asistanı, kredi ve dış asistan bağlantısı (MCP). */
 export const AI_CONTROLLERS = [AiController, McpController, OwnKeysController, AiWriteActionsController, OAuthMetadataController, OAuthController, AiOAuthConsentController, AiCreditPurchaseController];
@@ -29,5 +30,6 @@ export const AI_PROVIDERS = [
   OwnKeysService,
   AiWriteActionsService,
   AiInvoiceDraftService,
+  AiFileQuestionService,
   AiOAuthService,
 ];

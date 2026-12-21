@@ -25,6 +25,7 @@ import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
+import { fileQuestionLimits, offReason, OffReason } from './file-question';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { analysisTool, conversationScope, savedScope } from './conversation-scope';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
@@ -37,7 +38,9 @@ import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, ToolResult } from './tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
-import type { Lang } from '../i18n/language';
+import { type Lang, requestLanguage } from '../i18n/language';
+import { currentRequestMeta } from '../db/request-context';
+import { effectiveAccountState } from '../billing/account-state';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -133,6 +136,16 @@ export function mergeTaskOrder(before: TaskModelOrder, sent: Partial<Record<Mode
   return out;
 }
 
+/** Dosyaya soru neden kapalı: ekranda ve 403 yanıtında gösterilen metin. */
+export const FILE_QUESTION_OFF: Record<OffReason, string> = {
+  SUPPORT_VIEW: tmsg('Destek görüntülemesinde dosyaya soru sorulamaz.'),
+  ACCOUNT_READ_ONLY: tmsg('Hesap salt okunur; dosyaya soru sorulamaz.'),
+  ASSISTANT_OFF: tmsg('Asistan yapay zekâ ayarlarında kapalı.'),
+  DOCUMENT_OFF: tmsg('Belge okuma yapay zekâ ayarlarında kapalı.'),
+  OWN_KEY: tmsg('Kendi yapay zekâ anahtarınız etkinken dosyaya soru sorulamaz; bu özellik yalnız yapay zekâ kredisiyle çalışır.'),
+  NO_PROVIDER: tmsg('Yapay zekâ sağlayıcısı tanımlı değil.'),
+};
+
 const featureOff = (message: string) => new ForbiddenException({ statusCode: 403, code: 'AI_FEATURE_OFF', message });
 
 @Injectable()
@@ -164,7 +177,7 @@ export class AiService {
     return [...models].sort((a, b) => idx(a.key) - idx(b.key) || Number(b.recommended) - Number(a.recommended) || a.label.localeCompare(b.label, 'tr'));
   }
 
-  private resolveModel(requested: string | undefined, order: string[], task?: ModelTask): AiModel {
+  resolveModel(requested: string | undefined, order: string[], task?: ModelTask): AiModel {
     // Hesabın kendi sırası yoksa platformun görev varsayılanı öne alınır.
     const platformDefault = !order.length && task ? this.provider.taskModel?.(task) : null;
     const models = this.orderedModels(platformDefault ? [platformDefault] : order);
@@ -180,7 +193,8 @@ export class AiService {
   // -------------------------------------------------------------------------
 
   private async credit(tx: Tx, accountId: string, settings: AiSettingsValue, now: Date) {
-    await ensureMonthlyGrant(tx, accountId, this.pricing.aiMonthlyCredits, now);
+    // Destek görüntülemesinin işlemi salt okunurdur; ayın kredisi orada yazılamaz.
+    if (!currentRequestMeta().readOnly) await ensureMonthlyGrant(tx, accountId, this.pricing.aiMonthlyCredits, now);
     return balanceOf(tx, now, settings.warnPercent);
   }
 
@@ -308,8 +322,20 @@ export class AiService {
   async overview(access: Access) {
     const now = this.now();
     const own = await this.ownKeys.activeInfo(access);
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
+      const account = await tx.account.findUniqueOrThrow({
+        where: { id: access.accountId },
+        select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true },
+      });
+      const fileOff = offReason({
+        supportView: currentRequestMeta().readOnly,
+        accountReadOnly: effectiveAccountState(account).status !== 'ACTIVE' && effectiveAccountState(account).status !== 'TRIAL',
+        settings,
+        ownKey: !!own,
+        provider: this.provider,
+      });
       const bal = await this.credit(tx, access.accountId, settings, now);
       const myUsage = await memberUsage(tx, access.membershipId, now);
       // Öne çıkan dört soru: yetkide olan öne çıkanlar, eksikse diğerleriyle tamamlanır.
@@ -336,6 +362,7 @@ export class AiService {
           invoiceRead: settings.invoiceReadEnabled && available,
           connections: settings.connectionsEnabled,
         },
+        fileQuestion: { enabled: !fileOff, reason: fileOff, message: fileOff && t(lang, FILE_QUESTION_OFF[fileOff]), limits: fileQuestionLimits(this.provider) },
         models: models.map((m) => ({ ...m })),
         balance: bal,
         monthlyCredits: this.pricing.aiMonthlyCredits,
@@ -693,6 +720,52 @@ export class AiService {
   /** s-ai: konuşmanın sahibi mi (yoksa 404). */
   async assertOwnConversation(access: Access, id: string) {
     await this.db.run(access, (tx) => this.ownConversation(tx, access, id));
+  }
+
+  /**
+   * Dosyaya sorulan soruyu ve yanıtını, düşümle aynı işlemde konuşmaya yazar.
+   * Konuşma çağrı sırasında silindiyse yenisi açılır. `settle` konuşma
+   * belli olunca tek düşümü yapar; hata atarsa hiçbir şey yazılmaz.
+   */
+  async appendFileAnswer(
+    tx: Tx,
+    access: Access,
+    e: { conversationId: string | null; question: string; attachmentName: string; answer: string; model: string; now: Date },
+    settle: (conversationId: string) => Promise<number>,
+  ): Promise<string> {
+    const { accountId, membershipId } = access;
+    const [kept] = e.conversationId
+      ? await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM ai_conversations WHERE id = ${e.conversationId}::uuid AND account_id = ${accountId}::uuid AND membership_id = ${membershipId}::uuid FOR UPDATE`
+      : [];
+    const conversationId =
+      kept?.id ??
+      (await tx.aiConversation.create({ data: { accountId, membershipId, title: titleOf(e.question), topic: topicOf(e.question), lastMessageAt: e.now } })).id;
+    const credits = await settle(conversationId);
+    // `scope` bilerek yazılmaz: kapsamı olmayan mesaj sonraki soruların geçmişine
+    // girmez; dosyanın sorusu ve yanıtı modele bir daha gönderilmez.
+    await tx.aiMessage.create({
+      data: { accountId, conversationId, role: 'USER', content: e.question, attachmentName: e.attachmentName, createdAt: e.now },
+    });
+    await tx.aiMessage.create({
+      data: {
+        accountId,
+        conversationId,
+        role: 'ASSISTANT',
+        content: e.answer,
+        sources: [],
+        data: { grounding: 'document', asOf: null },
+        intent: 'document',
+        model: e.model,
+        credits,
+        createdAt: new Date(e.now.getTime() + 1),
+      },
+    });
+    await tx.aiConversation.update({
+      where: { id: conversationId },
+      data: { messageCount: { increment: 2 }, creditsUsed: { increment: credits }, lastMessageAt: e.now, archivedAt: null, model: e.model },
+    });
+    return conversationId;
   }
 
   /**
