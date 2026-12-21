@@ -14,6 +14,7 @@ import { ErrorAlert } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { useReportShortcuts, useShortcutMutations } from '../../../lib/reportShortcuts';
+import { t } from '../../../i18n';
 
 export interface FixedShortcut {
   to: string;
@@ -52,8 +53,8 @@ export function PanoShortcuts({ fixed }: { fixed: FixedShortcut[] }) {
   const text = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
   return (
     <Grid size={{ xs: 12 }}>
-      <SectionCard title="Kısayollar" padding={2}>
-        <Box data-tour="pano-shortcuts" component="nav" aria-label="Kısayollar" sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' } }}>
+      <SectionCard title={t('Kısayollar')} padding={2}>
+        <Box data-tour="pano-shortcuts" component="nav" aria-label={t('Kısayollar')} sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' } }}>
           {own.map((s) => (
             <Box key={s.id} sx={{ position: 'relative', display: 'flex', minWidth: 0 }}>
               <Box component={RouterLink} to={s.path} title={s.title} sx={{ ...tile, flex: 1, pr: 4.5, '& svg': { fontSize: 18, color: 'warning.main' } }}>
@@ -64,7 +65,7 @@ export function PanoShortcuts({ fixed }: { fixed: FixedShortcut[] }) {
               </Box>
               <IconButton
                 size="small"
-                aria-label={`Kısayolu kaldır: ${s.title}`}
+                aria-label={t('Kısayolu kaldır: {title}', { title: s.title })}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(s.id)}
                 sx={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)' }}
@@ -84,7 +85,7 @@ export function PanoShortcuts({ fixed }: { fixed: FixedShortcut[] }) {
         </Box>
         {!own.length && !mine.isLoading && !mine.error && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            Rapor sayfalarındaki yıldızla kendi kısayollarınızı ekleyin; burada önce görünürler.
+            {t('Rapor sayfalarındaki yıldızla kendi kısayollarınızı ekleyin; burada önce görünürler.')}
           </Typography>
         )}
         <ErrorAlert error={remove.error} />

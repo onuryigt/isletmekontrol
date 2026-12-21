@@ -34,6 +34,7 @@ import { fmtDate } from '../../lib/format';
 import { useAckDocuments, useAckOptions } from '../../lib/queries';
 import { useDebounced } from '../../lib/useDebounced';
 import { AckDocumentEditor } from './AckDocumentEditor';
+import { t as translate } from '../../i18n';
 
 type StatusFilter = AckDocumentStatus | 'ALL';
 
@@ -52,12 +53,12 @@ export function AckDocumentsPage() {
   return (
     <>
       <PageHeader
-        title="Belge onayları"
-        subtitle="Sözleşme, yönetmelik ve talimatları personele okutun; kimin, hangi sürümü, ne zaman onayladığını kayıt altında tutun."
+        title={translate('Belge onayları')}
+        subtitle={translate('Sözleşme, yönetmelik ve talimatları personele okutun; kimin, hangi sürümü, ne zaman onayladığını kayıt altında tutun.')}
         action={
           data?.canCreate && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-              Yeni belge
+              {translate('Yeni belge')}
             </Button>
           )
         }
@@ -66,23 +67,23 @@ export function AckDocumentsPage() {
       {data && (
         <Grid container spacing={2} sx={{ mb: 2 }} data-tour="h-belge-onay-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Yayındaki belge" value={String(data.totals.published)} note={data.totals.draft ? `${data.totals.draft} taslak` : undefined} />
+            <StatTile label={translate('Yayındaki belge')} value={String(data.totals.published)} note={data.totals.draft ? `${data.totals.draft} taslak` : undefined} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Bekleyen onay" value={String(data.totals.pending)} note="kişi ve belge bazında" />
+            <StatTile label={translate('Bekleyen onay')} value={String(data.totals.pending)} note={translate('kişi ve belge bazında')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Süresi geçen"
+              label={translate('Süresi geçen')}
               value={String(data.totals.overdue)}
-              note={data.totals.overdue ? <StatusBadge status="critical" label="Hatırlatma gerekli" /> : 'geciken yok'}
+              note={data.totals.overdue ? <StatusBadge status="critical" label={translate('Hatırlatma gerekli')} /> : translate('geciken yok')}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Yanıt bekleyen soru"
+              label={translate('Yanıt bekleyen soru')}
               value={String(data.totals.openResponses)}
-              note={data.totals.openResponses ? <StatusBadge status="behind" label="Yanıtlanmalı" /> : 'açık soru yok'}
+              note={data.totals.openResponses ? <StatusBadge status="behind" label={translate('Yanıtlanmalı')} /> : translate('açık soru yok')}
             />
           </Grid>
         </Grid>
@@ -90,21 +91,21 @@ export function AckDocumentsPage() {
 
       <Card sx={{ p: 2, mb: 2 }} data-tour="h-belge-onay-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-          <ToggleButtonGroup size="small" exclusive value={status} onChange={(_, v: StatusFilter | null) => v && setStatus(v)} aria-label="Belge durumu">
-            <ToggleButton value="ALL">Tümü</ToggleButton>
-            <ToggleButton value="PUBLISHED">Yayında</ToggleButton>
-            <ToggleButton value="DRAFT">Taslak</ToggleButton>
-            <ToggleButton value="ARCHIVED">Arşiv</ToggleButton>
+          <ToggleButtonGroup size="small" exclusive value={status} onChange={(_, v: StatusFilter | null) => v && setStatus(v)} aria-label={translate('Belge durumu')}>
+            <ToggleButton value="ALL">{translate('Tümü')}</ToggleButton>
+            <ToggleButton value="PUBLISHED">{translate('Yayında')}</ToggleButton>
+            <ToggleButton value="DRAFT">{translate('Taslak')}</ToggleButton>
+            <ToggleButton value="ARCHIVED">{translate('Arşiv')}</ToggleButton>
           </ToggleButtonGroup>
-          <TextField select size="small" label="Tür" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 180 }}>
-            <MenuItem value="">Bütün türler</MenuItem>
+          <TextField select size="small" label={translate('Tür')} value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Bütün türler')}</MenuItem>
             {(options.data?.types ?? []).map((t) => (
               <MenuItem key={t.id} value={t.id}>
                 {t.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Başlıkta ara" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 220 }} />
+          <TextField size="small" label={translate('Başlıkta ara')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 220 }} />
         </Stack>
       </Card>
 
@@ -114,17 +115,17 @@ export function AckDocumentsPage() {
         !list.error && (
           <EmptyState
             icon={<DescriptionIcon />}
-            title={filtered ? 'Bu süzgece uyan belge yok' : 'Henüz belge hazırlanmadı'}
+            title={filtered ? translate('Bu süzgece uyan belge yok') : translate('Henüz belge hazırlanmadı')}
             text={
               filtered
-                ? 'Durum, tür ya da arama seçimini değiştirin.'
-                : 'İş sözleşmesi eki, personel yönetmeliği ya da hijyen talimatı gibi bir belge hazırlayın; personel telefonundan okuyup onaylasın.'
+                ? translate('Durum, tür ya da arama seçimini değiştirin.')
+                : translate('İş sözleşmesi eki, personel yönetmeliği ya da hijyen talimatı gibi bir belge hazırlayın; personel telefonundan okuyup onaylasın.')
             }
             action={
               !filtered &&
               data?.canCreate && (
                 <Button variant="outlined" onClick={() => setCreating(true)}>
-                  İlk belgeyi hazırla
+                  {translate('İlk belgeyi hazırla')}
                 </Button>
               )
             }
@@ -136,13 +137,13 @@ export function AckDocumentsPage() {
             <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell>Belge</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Hedef kitle</TableCell>
-                  <TableCell sx={{ minWidth: 190 }}>Onay ilerlemesi</TableCell>
-                  <TableCell align="right">Bekleyen</TableCell>
-                  <TableCell align="right">Süresi geçen</TableCell>
-                  <TableCell>Son onay günü</TableCell>
+                  <TableCell>{translate('Belge')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell>{translate('Hedef kitle')}</TableCell>
+                  <TableCell sx={{ minWidth: 190 }}>{translate('Onay ilerlemesi')}</TableCell>
+                  <TableCell align="right">{translate('Bekleyen')}</TableCell>
+                  <TableCell align="right">{translate('Süresi geçen')}</TableCell>
+                  <TableCell>{translate('Son onay günü')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -153,9 +154,9 @@ export function AckDocumentsPage() {
                         {d.title}
                       </Typography>
                       <Typography variant="body2" color="text.secondary">
-                        {[d.type?.name, d.currentVersion ? `Sürüm ${d.currentVersion.number}` : null, d.openResponses ? `${d.openResponses} yanıt bekleyen soru` : null]
+                        {[d.type?.name, d.currentVersion ? translate('Sürüm {number}', { number: d.currentVersion.number }) : null, d.openResponses ? translate('{openResponses} yanıt bekleyen soru', { openResponses: d.openResponses }) : null]
                           .filter(Boolean)
-                          .join(' · ') || 'Tür seçilmedi'}
+                          .join(' · ') || translate('Tür seçilmedi')}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -165,7 +166,7 @@ export function AckDocumentsPage() {
                       {d.audienceSummary}
                       {d.status !== 'DRAFT' && (
                         <Typography variant="body2" color="text.secondary">
-                          {d.audienceCount} kişi
+                          {translate('{n} kişi', { n: d.audienceCount })}
                         </Typography>
                       )}
                     </TableCell>
@@ -176,7 +177,7 @@ export function AckDocumentsPage() {
                     <TableCell align="right" sx={(t) => (d.progress?.overdue ? { color: dsOf(t).crit, fontWeight: 600 } : {})}>
                       {d.progress ? d.progress.overdue : ''}
                     </TableCell>
-                    <TableCell>{d.dueDate ? fmtDate(d.dueDate) : d.requiresConfirmation ? 'Süre yok' : ''}</TableCell>
+                    <TableCell>{d.dueDate ? fmtDate(d.dueDate) : d.requiresConfirmation ? translate('Süre yok') : ''}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -204,21 +205,21 @@ export function DocStatus({ doc }: { doc: Pick<AckDocumentSummary, 'status' | 'h
   const s = ACK_DOC_STATUS[doc.status];
   return (
     <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-      <StatusBadge status={s.status} label={s.label} />
-      {doc.hasDraft && <StatusBadge status="info" label="Yayınlanmamış değişiklik" />}
+      <StatusBadge status={s.status} label={translate(s.label)} />
+      {doc.hasDraft && <StatusBadge status="info" label={translate('Yayınlanmamış değişiklik')} />}
     </Stack>
   );
 }
 
 export function ProgressCell({ doc }: { doc: Pick<AckDocumentSummary, 'progress' | 'status' | 'requiresConfirmation' | 'title'> }) {
-  if (doc.status === 'DRAFT') return <Typography color="text.secondary">Yayınlanmadı</Typography>;
-  if (!doc.requiresConfirmation || !doc.progress) return <Typography color="text.secondary">Bilgilendirme, onay istenmiyor</Typography>;
+  if (doc.status === 'DRAFT') return <Typography color="text.secondary">{translate('Yayınlanmadı')}</Typography>;
+  if (!doc.requiresConfirmation || !doc.progress) return <Typography color="text.secondary">{translate('Bilgilendirme, onay istenmiyor')}</Typography>;
   const p = doc.progress;
   return (
     <Box>
-      <Meter value={p.confirmed} max={Math.max(p.total, 1)} label={`${doc.title}: onaylayanların oranı`} />
+      <Meter value={p.confirmed} max={Math.max(p.total, 1)} label={translate('{title}: onaylayanların oranı', { title: doc.title })} />
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        {p.confirmed} / {p.total} kişi · %{p.percent}
+        {translate('{onaylayan} / {toplam} kişi · %{oran}', { onaylayan: p.confirmed, toplam: p.total, oran: p.percent })}
       </Typography>
     </Box>
   );

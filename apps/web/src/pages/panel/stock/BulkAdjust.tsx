@@ -9,6 +9,8 @@ import { useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, STOCK_INVALIDATE, useStockMeta } from '../../../lib/stock';
+import { t } from '../../../i18n';
+import { BOLD_MARK, withBold } from './common';
 
 export const BULK_MAX_LINES = 500;
 
@@ -37,26 +39,26 @@ export function BulkSaveBar({ count, invalid, onSave, onCancel }: { count: numbe
     <Paper
       elevation={6}
       role="region"
-      aria-label="Toplu düzeltme"
+      aria-label={t('Toplu düzeltme')}
       sx={{ position: 'sticky', bottom: 8, zIndex: 5, mt: 2, px: 2, py: 1.25, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}
     >
       <Typography variant="body2" aria-live="polite" sx={{ fontWeight: 500 }}>
-        {count === 0 ? 'Değişen satır yok' : `${count} satır değişti`}
+        {count === 0 ? t('Değişen satır yok') : t('{count} satır değişti', { count })}
         {invalid > 0 && (
           <Typography component="span" variant="body2" color="error.main">
-            {` · ${invalid} geçersiz miktar`}
+            {t(' · {invalid} geçersiz miktar', { invalid })}
           </Typography>
         )}
         {count > BULK_MAX_LINES && (
           <Typography component="span" variant="body2" color="error.main">
-            {` · tek seferde en çok ${BULK_MAX_LINES} satır`}
+            {t(' · tek seferde en çok {BULK_MAX_LINES} satır', { BULK_MAX_LINES })}
           </Typography>
         )}
       </Typography>
       <Stack direction="row" spacing={1}>
-        <Button onClick={onCancel}>Vazgeç</Button>
+        <Button onClick={onCancel}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={count === 0 || invalid > 0 || count > BULK_MAX_LINES} onClick={onSave}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </Stack>
     </Paper>
@@ -73,48 +75,48 @@ export function BulkReasonDialog({ warehouseId, warehouseLabel, lines, onClose, 
   const units = new Set(lines.map((l) => l.unit));
 
   const submit = () => {
-    if (!reason) return setError('Düzeltme nedenini seçin.');
-    if (reason === 'OTHER' && note.trim().length < 3) return setError('Neden "Diğer" ise açıklama yazın.');
+    if (!reason) return setError(t('Düzeltme nedenini seçin.'));
+    if (reason === 'OTHER' && note.trim().length < 3) return setError(t('Neden "Diğer" ise açıklama yazın.'));
     setError(null);
     save.mutate({ warehouseId, reason, note: note.trim() || undefined, lines: lines.map((l) => (l.enteredUnitId ? { productId: l.productId, quantity: l.entered, unitId: l.enteredUnitId } : { productId: l.productId, quantity: l.quantity })) }, { onSuccess: onDone });
   };
 
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Toplu düzeltmeyi kaydet</DialogTitle>
+      <DialogTitle>{t('Toplu düzeltmeyi kaydet')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2">
-            <strong>{warehouseLabel}</strong> deposunda {lines.length} ürünün miktarı yeni sayılan değerle değişecek.
-            {units.size === 1 && ` Toplam fark: ${diff > 0 ? '+' : ''}${fmtQty(diff)} ${[...units][0]}.`}
+            {withBold(t('{depo} deposunda {n} ürünün miktarı yeni sayılan değerle değişecek.', { depo: BOLD_MARK, n: lines.length }), warehouseLabel)}
+            {units.size === 1 && t(' Toplam fark: {fark}.', { fark: `${diff > 0 ? '+' : ''}${fmtQty(diff)} ${[...units][0]}` })}
           </Typography>
           {lines.some((l) => l.enteredUnitId) && (
             <Typography variant="caption" color="text.secondary">
-              {`Başka birimle girilen: ${lines
+              {t('Başka birimle girilen: {join}. Stok birimine çevrilerek yazılır.', { join: lines
                 .filter((l) => l.enteredUnitId)
                 .map((l) => `${l.name} ${fmtQty(l.entered!)} ${l.enteredUnit} = ${fmtQty(l.quantity)} ${l.unit}`)
-                .join('; ')}. Stok birimine çevrilerek yazılır.`}
+                .join('; ') })}
             </Typography>
           )}
-          <TextField select size="small" label="Düzeltme nedeni" value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth>
+          <TextField select size="small" label={t('Düzeltme nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} required fullWidth>
             {(meta.data?.adjustReasons ?? []).map((r) => (
               <MenuItem key={r.key} value={r.key}>
                 {r.label}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Açıklama" value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} required={reason === 'OTHER'} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={t('Açıklama')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} required={reason === 'OTHER'} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Typography variant="caption" color="text.secondary">
-            Bütün satırlar tek gerekçeyle, tek toplu düzeltme olarak hareket defterine yazılır ve denetim kaydına geçer.
+            {t('Bütün satırlar tek gerekçeyle, tek toplu düzeltme olarak hareket defterine yazılır ve denetim kaydına geçer.')}
           </Typography>
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          {`${lines.length} satırı kaydet`}
+          {t('{n} satırı kaydet', { n: lines.length })}
         </Button>
       </DialogActions>
     </Dialog>

@@ -36,6 +36,8 @@ import { useAccountMutation } from '../../../lib/queries';
 import { STOCK_PATHS, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { useNarrow } from './common';
+import { t as translate } from '../../../i18n';
+import { mark, richText } from './richText';
 
 const DEFAULT_GROUP = 'Ekstralar';
 
@@ -49,9 +51,9 @@ export function stockQuantityOf(text: string): number | null {
 
 /** Sonuç cümlesi: kaç ürüne eklendi, grup kaç ürüne yeni bağlandı, kaç reçete açıldı. */
 export function stockOptionResultText(name: string, r: Pick<StockOptionResult, 'items' | 'linked' | 'recipesCreated'>): string {
-  const linked = r.linked ? `grup ${r.linked} ürüne yeni bağlandı` : 'grup ürünlere zaten bağlıydı';
-  const recipes = r.recipesCreated ? `${r.recipesCreated} menü reçetesi açıldı.` : 'Yeni reçete açılmadı; mevcut reçetelere eklendi.';
-  return `"${name}" ${r.items} ürüne eklendi; ${linked}. ${recipes}`;
+  const linked = r.linked ? translate('grup {n} ürüne yeni bağlandı', { n: r.linked }) : translate('grup ürünlere zaten bağlıydı');
+  const recipes = r.recipesCreated ? translate('{n} menü reçetesi açıldı.', { n: r.recipesCreated }) : translate('Yeni reçete açılmadı; mevcut reçetelere eklendi.');
+  return translate('"{secenek}" {n} ürüne eklendi; {grup}. {receteler}', { secenek: name, n: r.items, grup: linked, receteler: recipes });
 }
 
 export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; groups: OptionGroupAdmin[]; onClose(): void }) {
@@ -76,7 +78,7 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
   // Porsiyon grubuna stok seçeneği eklenmez.
   const optionGroups = groups.filter((g) => !g.archived && g.kind === 'OPTION');
   const items = useMemo(() => menu.items.filter((i) => i.kind !== 'SET' && !i.archived), [menu.items]);
-  const categoryOf = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? 'Kategorisiz';
+  const categoryOf = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? translate('Kategorisiz');
 
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<StockOptionResult>('/pos/option-groups/from-stock', body), POS_LINKS_INVALIDATE);
 
@@ -97,19 +99,19 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
     const quantity = stockQuantityOf(qty);
     const delta = price.trim() ? kurusOf(price) : 0;
     const p = !card
-      ? 'Bir stok kartı seçin.'
+      ? translate('Bir stok kartı seçin.')
       : quantity === null
-        ? 'Seçenek başına düşecek miktarı yazın (ör. 30 ya da 0,5).'
+        ? translate('Seçenek başına düşecek miktarı yazın (ör. 30 ya da 0,5).')
         : !units.some((u) => u.id === unitId)
-          ? 'Birimi seçin.'
+          ? translate('Birimi seçin.')
           : delta === null
-            ? 'Ek fiyatı TL olarak yazın (eksi olamaz).'
+            ? translate('Ek fiyatı TL olarak yazın (eksi olamaz).')
             : groupMode === 'existing' && !groupId
-              ? 'Var olan bir grup seçin.'
+              ? translate('Var olan bir grup seçin.')
               : groupMode === 'new' && !groupName.trim()
-                ? 'Grubun adını yazın.'
+                ? translate('Grubun adını yazın.')
                 : !itemIds.length
-                  ? 'En az bir ürün seçin.'
+                  ? translate('En az bir ürün seçin.')
                   : null;
     setProblem(p);
     if (p || !card || quantity === null || delta === null) return;
@@ -130,10 +132,10 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-stock-option-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-stock-option-title">Stok kartından seçenek ekle</DialogTitle>
+        <DialogTitle id="pos-stock-option-title">{translate('Stok kartından seçenek ekle')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
-            Ekstra peynir gibi stoktan düşmesi gereken bir seçeneği tek seferde birçok ürüne ekleyin. Seçenek seçilince her ürünün reçetesinden bu miktar stoktan düşer; grup listesinde maliyeti görünür.
+            {translate('Ekstra peynir gibi stoktan düşmesi gereken bir seçeneği tek seferde birçok ürüne ekleyin. Seçenek seçilince her ürünün reçetesinden bu miktar stoktan düşer; grup listesinde maliyeti görünür.')}
           </DialogContentText>
           {result ? (
             <Alert severity="success" role="status">
@@ -145,11 +147,13 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
             <ErrorAlert error={lookup.error} onRetry={() => void lookup.refetch()} />
           ) : products.length === 0 ? (
             <Alert severity="info">
-              Henüz stok kartı yok. Önce{' '}
-              <Link component={RouterLink} to={STOCK_PATHS.products}>
-                Stok kartları
-              </Link>{' '}
-              sayfasından malzemeyi (ör. Cheddar) ekleyin.
+              {richText(translate('Henüz stok kartı yok. Önce {sayfa} sayfasından malzemeyi (ör. Cheddar) ekleyin.', { sayfa: mark('sayfa') }), {
+                sayfa: (
+                  <Link component={RouterLink} to={STOCK_PATHS.products}>
+                    {translate('Stok kartları')}
+                  </Link>
+                ),
+              })}
             </Alert>
           ) : (
             <Stack spacing={2}>
@@ -160,22 +164,22 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
                   setProductId(p?.id ?? '');
                   setUnitId(p ? (p.displayUnitId ?? p.unitId) : '');
                 }}
-                label="Stok kartı"
+                label={translate('Stok kartı')}
                 required
                 autoFocus
                 fullWidth
               />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField
-                  label="Miktar"
+                  label={translate('Miktar')}
                   value={qty}
                   onChange={(e) => setQty(e.target.value)}
                   required
-                  helperText="Bir seçimde düşecek miktar"
+                  helperText={translate('Bir seçimde düşecek miktar')}
                   slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 } }}
                   fullWidth
                 />
-                <TextField select label="Birim" value={units.some((u) => u.id === unitId) ? unitId : ''} onChange={(e) => setUnitId(e.target.value)} disabled={!card} required fullWidth>
+                <TextField select label={translate('Birim')} value={units.some((u) => u.id === unitId) ? unitId : ''} onChange={(e) => setUnitId(e.target.value)} disabled={!card} required fullWidth>
                   {units.map((u) => (
                     <MenuItem key={u.id} value={u.id}>
                       {u.name} ({u.abbreviation})
@@ -185,43 +189,43 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
               </Stack>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField
-                  label="Seçenek adı"
+                  label={translate('Seçenek adı')}
                   value={optionName}
                   onChange={(e) => setOptionName(e.target.value)}
-                  placeholder={card?.name ?? 'Örn. Ekstra cheddar'}
-                  helperText="Boş: stok kartının adı. Grupta aynı adla varsa güncellenir."
+                  placeholder={card?.name ?? translate('Örn. Ekstra cheddar')}
+                  helperText={translate('Boş: stok kartının adı. Grupta aynı adla varsa güncellenir.')}
                   slotProps={{ htmlInput: { maxLength: 80 } }}
                   fullWidth
                 />
                 <TextField
-                  label="Ek fiyat"
+                  label={translate('Ek fiyat')}
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   placeholder="0"
-                  helperText="KDV dahil; boş: ücretsiz"
-                  slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> } }}
+                  helperText={translate('KDV dahil; boş: ücretsiz')}
+                  slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                   fullWidth
                 />
               </Stack>
               <Box>
                 <Typography id="pos-stock-option-group" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>
-                  Grup
+                  {translate('Grup')}
                 </Typography>
                 <RadioGroup row aria-labelledby="pos-stock-option-group" value={groupMode} onChange={(e) => setGroupMode(e.target.value as 'new' | 'existing')}>
-                  <FormControlLabel value="new" control={<Radio />} label="Grup adıyla" />
-                  <FormControlLabel value="existing" control={<Radio />} label="Var olan grup" disabled={!optionGroups.length} />
+                  <FormControlLabel value="new" control={<Radio />} label={translate('Grup adıyla')} />
+                  <FormControlLabel value="existing" control={<Radio />} label={translate('Var olan grup')} disabled={!optionGroups.length} />
                 </RadioGroup>
                 {groupMode === 'new' ? (
                   <TextField
-                    label="Grup adı"
+                    label={translate('Grup adı')}
                     value={groupName}
                     onChange={(e) => setGroupName(e.target.value)}
-                    helperText="Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır."
+                    helperText={translate('Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır.')}
                     slotProps={{ htmlInput: { maxLength: 60 } }}
                     fullWidth
                   />
                 ) : (
-                  <TextField select label="Seçim grubu" value={groupId} onChange={(e) => setGroupId(e.target.value)} helperText="Porsiyon (boy) grupları listelenmez." fullWidth>
+                  <TextField select label={translate('Seçim grubu')} value={groupId} onChange={(e) => setGroupId(e.target.value)} helperText={translate('Porsiyon (boy) grupları listelenmez.')} fullWidth>
                     {optionGroups.map((g) => (
                       <MenuItem key={g.id} value={g.id}>
                         {g.name}
@@ -240,9 +244,9 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
                 groupBy={(i) => categoryOf(i.menuCategoryId)}
                 filterSelectedOptions
                 disableCloseOnSelect
-                noOptionsText="Eklenecek ürün yok"
+                noOptionsText={translate('Eklenecek ürün yok')}
                 renderInput={(params) => (
-                  <TextField {...params} label="Ürünler" required helperText="Seçenek bu ürünlere eklenir. Menü ürünleri listelenmez; seçenekleri bileşen ürünlere ekleyin." />
+                  <TextField {...params} label={translate('Ürünler')} required helperText={translate('Seçenek bu ürünlere eklenir. Menü ürünleri listelenmez; seçenekleri bileşen ürünlere ekleyin.')} />
                 )}
               />
               {problem && (
@@ -257,16 +261,16 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
         <DialogActions>
           {result ? (
             <>
-              <Button onClick={reset}>Bir tane daha ekle</Button>
+              <Button onClick={reset}>{translate('Bir tane daha ekle')}</Button>
               <Button variant="contained" onClick={onClose}>
-                Kapat
+                {translate('Kapat')}
               </Button>
             </>
           ) : (
             <>
-              <Button onClick={onClose}>Vazgeç</Button>
+              <Button onClick={onClose}>{translate('Vazgeç')}</Button>
               <Button type="submit" variant="contained" disabled={save.isPending || lookup.isPending || !products.length}>
-                Ekle
+                {translate('Ekle')}
               </Button>
             </>
           )}

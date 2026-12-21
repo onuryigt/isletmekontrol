@@ -43,36 +43,37 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
-import { fmtDateTime } from '../../lib/format';
+import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ago } from '../../lib/posHub';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
+import { currentLocale, t as translate, tx } from '../../i18n';
 
 type TabKey = 'anahtarlar' | 'kullanim' | 'yazma' | 'yenilikler';
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'anahtarlar', label: 'Anahtarlar' },
-  { key: 'kullanim', label: 'Kullanım' },
-  { key: 'yazma', label: 'Yazma kayıtları' },
-  { key: 'yenilikler', label: 'Yenilikler' },
+  { key: 'anahtarlar', label: tx('Anahtarlar') },
+  { key: 'kullanim', label: tx('Kullanım') },
+  { key: 'yazma', label: tx('Yazma kayıtları') },
+  { key: 'yenilikler', label: tx('Yenilikler') },
 ];
 
 const KEY_QUERIES = ['api-keys', 'api-usage', 'api-requests'];
 
 export const API_ENDPOINTS: { method: 'GET' | 'POST'; path: string; text: string; write?: boolean }[] = [
-  { method: 'GET', path: '/v1/pos/catalog?branchId=', text: 'Şube kataloğu ve liste fiyatları' },
-  { method: 'GET', path: '/v1/pos/sales?branchId=&from=&to=', text: 'POS fişleri, satış ve iade durumları' },
-  { method: 'GET', path: '/v1/pos/payments?branchId=&from=&to=', text: 'POS fişlerindeki ödeme satırları' },
-  { method: 'GET', path: '/v1/pos/products?branchId=&from=&to=', text: 'POS fişlerindeki ürün satırları' },
-  { method: 'GET', path: '/v1/me', text: 'Anahtarın adı, yetkisi ve kapsadığı şubeler' },
-  { method: 'GET', path: '/v1/branches', text: 'İşletmeler ve şubeler' },
-  { method: 'GET', path: '/v1/staff', text: 'Personel (ad, rol, şube; iletişim bilgisi yok)' },
-  { method: 'GET', path: '/v1/shifts?from=&to=', text: 'Vardiyalar' },
-  { method: 'GET', path: '/v1/attendance?from=&to=', text: 'Giriş-çıkış kayıtları (konum yok)' },
-  { method: 'GET', path: '/v1/sales/summary?from=&to=', text: 'Şube ve gün bazında ciro özeti' },
-  { method: 'GET', path: '/v1/sales/receipts?from=&to=', text: 'Fişler' },
-  { method: 'GET', path: '/v1/stock/levels', text: 'Depo stok bakiyeleri' },
-  { method: 'POST', path: '/v1/sales?branchId=&dryRun=1', text: 'Satış yazma (kasa bağlantısı biçimi); dryRun=1 yalnızca doğrular', write: true },
+  { method: 'GET', path: '/v1/pos/catalog?branchId=', text: tx('Şube kataloğu ve liste fiyatları') },
+  { method: 'GET', path: '/v1/pos/sales?branchId=&from=&to=', text: tx('POS fişleri, satış ve iade durumları') },
+  { method: 'GET', path: '/v1/pos/payments?branchId=&from=&to=', text: tx('POS fişlerindeki ödeme satırları') },
+  { method: 'GET', path: '/v1/pos/products?branchId=&from=&to=', text: tx('POS fişlerindeki ürün satırları') },
+  { method: 'GET', path: '/v1/me', text: tx('Anahtarın adı, yetkisi ve kapsadığı şubeler') },
+  { method: 'GET', path: '/v1/branches', text: tx('İşletmeler ve şubeler') },
+  { method: 'GET', path: '/v1/staff', text: tx('Personel (ad, rol, şube; iletişim bilgisi yok)') },
+  { method: 'GET', path: '/v1/shifts?from=&to=', text: tx('Vardiyalar') },
+  { method: 'GET', path: '/v1/attendance?from=&to=', text: tx('Giriş-çıkış kayıtları (konum yok)') },
+  { method: 'GET', path: '/v1/sales/summary?from=&to=', text: tx('Şube ve gün bazında ciro özeti') },
+  { method: 'GET', path: '/v1/sales/receipts?from=&to=', text: tx('Fişler') },
+  { method: 'GET', path: '/v1/stock/levels', text: tx('Depo stok bakiyeleri') },
+  { method: 'POST', path: '/v1/sales?branchId=&dryRun=1', text: tx('Satış yazma (kasa bağlantısı biçimi); dryRun=1 yalnızca doğrular'), write: true },
 ];
 
 function useKeys(archived: boolean) {
@@ -94,12 +95,12 @@ export function ApiAccessPage() {
   return (
     <>
       <PageHeader
-        title="API ve dış bağlantılar"
-        subtitle="Muhasebe, raporlama ya da kendi yazılımlarınızın verilerinize erişmesi için anahtarlar. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada."
+        title={translate('API ve dış bağlantılar')}
+        subtitle={translate('Muhasebe, raporlama ya da kendi yazılımlarınızın verilerinize erişmesi için anahtarlar. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.')}
       />
-      <Tabs data-tour="c-api-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label="API bölümleri">
+      <Tabs data-tour="c-api-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label={translate('API bölümleri')}>
         {TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.label} />
+          <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
       {tab === 'anahtarlar' && <KeysTab showArchived={params.get('arsiv') === '1'} onArchived={(v) => go({ arsiv: v ? '1' : null })} />}
@@ -136,45 +137,45 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Etkin anahtar" value={data.keys.filter((k) => k.status === 'ACTIVE').length} />
+              <StatTile label={translate('Etkin anahtar')} value={data.keys.filter((k) => k.status === 'ACTIVE').length} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Bugünkü istek" value={data.keys.reduce((a, k) => a + k.today.requests, 0).toLocaleString('tr-TR')} />
+              <StatTile label={translate('Bugünkü istek')} value={data.keys.reduce((a, k) => a + k.today.requests, 0).toLocaleString(currentLocale())} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="İstek sınırı" value={data.limits.perMinute ? `${data.limits.perMinute} / dk` : 'Sınırsız'} note="API kredisi her anahtar için dakikada yenilenir." />
+              <StatTile label={translate('İstek sınırı')} value={data.limits.perMinute ? translate('{n} / dk', { n: data.limits.perMinute }) : translate('Sınırsız')} note={translate('API kredisi her anahtar için dakikada yenilenir.')} />
             </Grid>
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
             <Button data-tour="c-api-anahtar-olustur" variant="contained" onClick={() => setCreating(true)}>
-              + Anahtar oluştur
+              {translate('+ Anahtar oluştur')}
             </Button>
-            <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onArchived(e.target.checked)} />} label="Arşivlenenleri göster" />
+            <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onArchived(e.target.checked)} />} label={translate('Arşivlenenleri göster')} />
             <Box sx={{ flex: 1 }} />
             <Button onClick={() => setArchiving(true)} disabled={data.archivable === 0}>
-              İptal edilenleri arşivle{data.archivable ? ` (${data.archivable})` : ''}
+              {translate('İptal edilenleri arşivle')}{data.archivable ? ` (${data.archivable})` : ''}
             </Button>
           </Stack>
           {archive.data && (
             <Alert severity="success" onClose={() => archive.reset()}>
-              {archive.data.archived} anahtar arşivlendi. "Arşivlenenleri göster" ile görüp geri alabilirsiniz.
+              {translate('{n} anahtar arşivlendi. "Arşivlenenleri göster" ile görüp geri alabilirsiniz.', { n: archive.data.archived })}
             </Alert>
           )}
           {data.keys.length === 0 ? (
             <EmptyState
-              title={showArchived ? 'Anahtar yok' : 'Henüz API anahtarı yok'}
-              text="Bir anahtar oluşturup kendi yazılımınıza ya da muhasebe aracınıza verin. Okuma anahtarı veri değiştiremez; şubelerle sınırlayabilir, son kullanma tarihi koyabilirsiniz."
+              title={showArchived ? translate('Anahtar yok') : translate('Henüz API anahtarı yok')}
+              text={translate('Bir anahtar oluşturup kendi yazılımınıza ya da muhasebe aracınıza verin. Okuma anahtarı veri değiştiremez; şubelerle sınırlayabilir, son kullanma tarihi koyabilirsiniz.')}
             />
           ) : (
             <TableContainer>
-              <Table data-tour="c-api-anahtarlar" size="small" aria-label="API anahtarları">
+              <Table data-tour="c-api-anahtarlar" size="small" aria-label={translate('API anahtarları')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Ad</TableCell>
-                    <TableCell>Yetki ve kapsam</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell>Son kullanım</TableCell>
-                    <TableCell align="right">Bugün</TableCell>
+                    <TableCell>{translate('Ad')}</TableCell>
+                    <TableCell>{translate('Yetki ve kapsam')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell>{translate('Son kullanım')}</TableCell>
+                    <TableCell align="right">{translate('Bugün')}</TableCell>
                     <TableCell />
                   </TableRow>
                 </TableHead>
@@ -196,9 +197,9 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                         )}
                       </TableCell>
                       <TableCell>
-                        {SCOPE_LABEL[k.scope]}
+                        {translate(SCOPE_LABEL[k.scope])}
                         <Typography variant="caption" color="text.secondary" component="div">
-                          {k.scope !== 'POS_READ' && (k.allBranches ? 'Bütün şubeler' : k.branches.map((b) => b.name).join(', '))}
+                          {k.scope !== 'POS_READ' && (k.allBranches ? translate('Bütün şubeler') : k.branches.map((b) => b.name).join(', '))}
                           {k.scope === 'POS_READ' && k.branches.map(b => (
                             <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
                           ))}
@@ -206,33 +207,33 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? 'Arşivde' : KEY_STATUS[k.status].label} />
+                        <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
                       </TableCell>
-                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : 'hiç'}</TableCell>
+                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
                       <TableCell align="right">
                         {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
-                          API kredisi · {k.remainingRequests === null ? 'Sınırsız' : k.remainingRequests + ' istek kaldı'}
+                          {k.remainingRequests === null ? translate('API kredisi · Sınırsız') : translate('API kredisi · {n} istek kaldı', { n: k.remainingRequests })}
                         </Typography>}
-                        {k.today.requests.toLocaleString('tr-TR')}
-                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString('tr-TR')}` : ''}
-                        {k.today.rejected ? ` (${k.today.rejected} ret)` : ''}
+                        {k.today.requests.toLocaleString(currentLocale())}
+                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString(currentLocale())}` : ''}
+                        {k.today.rejected ? ` ${translate('({n} ret)', { n: k.today.rejected })}` : ''}
                         {k.dailyLimit && dailyCapReached(k) && (
-                          <Typography variant="caption" color="error" display="block">Günlük tavan doldu; gece yarısı açılır</Typography>
+                          <Typography variant="caption" color="error" display="block">{translate('Günlük tavan doldu; gece yarısı açılır')}</Typography>
                         )}
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {k.archivedAt ? (
                           <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
-                            Geri al
+                            {translate('Geri al')}
                           </Button>
                         ) : (
                           <>
                             <Button size="small" onClick={() => setEditing(k)}>
-                              Düzenle
+                              {translate('Düzenle')}
                             </Button>
                             {k.status !== 'REVOKED' && (
                               <Button size="small" color="error" onClick={() => setRevoking(k)}>
-                                İptal et
+                                {translate('İptal et')}
                               </Button>
                             )}
                           </>
@@ -245,13 +246,13 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
             </TableContainer>
           )}
 
-          <SectionCard title="Kasa anahtarları" subtitle="Kasa yazılımının ve yerel ajanın satış göndermek için kullandığı anahtarlar. Bunlar Satış kaynakları sayfasından yönetilir.">
+          <SectionCard title={translate('Kasa anahtarları')} subtitle={translate('Kasa yazılımının ve yerel ajanın satış göndermek için kullandığı anahtarlar. Bunlar Satış kaynakları sayfasından yönetilir.')}>
             {data.salesKeys.length === 0 ? (
               <Typography variant="body2" color="text.secondary">
-                Kasa anahtarı yok.
+                {translate('Kasa anahtarı yok.')}
               </Typography>
             ) : (
-              <Table size="small" aria-label="Kasa anahtarları">
+              <Table size="small" aria-label={translate('Kasa anahtarları')}>
                 <TableBody>
                   {data.salesKeys.map((k) => (
                     <TableRow key={k.id}>
@@ -262,31 +263,30 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                           {k.branch ? ` · ${k.branch.name}` : ''}
                         </Typography>
                       </TableCell>
-                      <TableCell>{SCOPE_LABEL.SALES_PUSH}</TableCell>
+                      <TableCell>{translate(SCOPE_LABEL.SALES_PUSH)}</TableCell>
                       <TableCell>
-                        <StatusBadge status={KEY_STATUS[k.status].status} label={KEY_STATUS[k.status].label} />
+                        <StatusBadge status={KEY_STATUS[k.status].status} label={translate(KEY_STATUS[k.status].label)} />
                       </TableCell>
-                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : 'hiç'}</TableCell>
+                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             )}
             <Link component={RouterLink} to="/panel/satis-kaynaklari" sx={{ display: 'inline-block', mt: 1.5 }}>
-              Satış kaynaklarına git
+              {translate('Satış kaynaklarına git')}
             </Link>
           </SectionCard>
 
-          <SectionCard title="Nasıl kullanılır" subtitle={`Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.`}>
+          <SectionCard title={translate('Nasıl kullanılır')} subtitle={translate('Her isteğe "Authorization: Bearer <anahtar>" başlığını ekleyin. Tarih aralığı en çok 93 gün, sayfa başına en çok 200 kayıt.')}>
             <Typography variant="body2" sx={{ fontFamily: 'monospace', mb: 1.5, wordBreak: 'break-all' }}>
               {base}
             </Typography>
             <Typography variant="body2" sx={{ mb: 1.5 }}>
-              /v1/pos/ yolları yalnızca ikpos_ ile başlayan POS okuma anahtarıyla çalışır. Her istekte seçili şubelerden birinin kimliğini branchId olarak gönderin.
-              Tarihler şubenin iş günüdür. Tutarlar para birimi cinsindendir. Ödeme ve ürün satırlarını saleId ile fişe bağlayın.
+              {translate('/v1/pos/ yolları yalnızca ikpos_ ile başlayan POS okuma anahtarıyla çalışır. Her istekte seçili şubelerden birinin kimliğini branchId olarak gönderin. Tarihler şubenin iş günüdür. Tutarlar para birimi cinsindendir. Ödeme ve ürün satırlarını saleId ile fişe bağlayın.')}
             </Typography>
             <TableContainer>
-            <Table size="small" aria-label="Veri API'si uçları">
+            <Table size="small" aria-label={translate('Veri API\'si uçları')}>
               <TableBody>
                 {API_ENDPOINTS.map((e) => (
                   <TableRow key={e.path}>
@@ -294,8 +294,8 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                       {e.method} {e.path}
                     </TableCell>
                     <TableCell>
-                      {e.text}
-                      {e.write ? ' (okuma ve yazma anahtarı gerekir)' : ''}
+                      {translate(e.text)}
+                      {e.write ? ` ${translate('(okuma ve yazma anahtarı gerekir)')}` : ''}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -303,8 +303,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
             </Table>
             </TableContainer>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-              Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, DAILY_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve
-              yerel ajan için ayrıntılı kılavuz Kasa bağlantı merkezinin olay günlüğündedir.
+              {translate('Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, DAILY_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve yerel ajan için ayrıntılı kılavuz Kasa bağlantı merkezinin olay günlüğündedir.')}
             </Typography>
           </SectionCard>
         </>
@@ -322,9 +321,9 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
       {editing && <EditKeyDialog apiKey={editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!revoking}
-        title="Anahtar iptal edilsin mi?"
-        text={`"${revoking?.name ?? ''}" anahtarıyla yapılan istekler hemen reddedilir. İptal geri alınamaz; gerekirse yeni bir anahtar oluşturursunuz. Kullanım kayıtları silinmez.`}
-        confirmLabel="İptal et"
+        title={translate('Anahtar iptal edilsin mi?')}
+        text={translate('"{anahtar}" anahtarıyla yapılan istekler hemen reddedilir. İptal geri alınamaz; gerekirse yeni bir anahtar oluşturursunuz. Kullanım kayıtları silinmez.', { anahtar: revoking?.name ?? '' })}
+        confirmLabel={translate('İptal et')}
         danger
         busy={revoke.isPending}
         error={revoke.error}
@@ -333,9 +332,9 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
       />
       <ConfirmDialog
         open={archiving}
-        title="İptal edilenler arşivlensin mi?"
-        text={`İptal edilmiş ve süresi dolmuş ${data?.archivable ?? 0} anahtar listeden kalkar. Arşivdeki anahtarlar çalışmaz; "Arşivlenenleri göster" ile görüp listeye geri alabilirsiniz.`}
-        confirmLabel="Arşivle"
+        title={translate('İptal edilenler arşivlensin mi?')}
+        text={translate('İptal edilmiş ve süresi dolmuş {n} anahtar listeden kalkar. Arşivdeki anahtarlar çalışmaz; "Arşivlenenleri göster" ile görüp listeye geri alabilirsiniz.', { n: data?.archivable ?? 0 })}
+        confirmLabel={translate('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() => archive.mutate(undefined, { onSuccess: () => setArchiving(false) })}
@@ -366,14 +365,14 @@ function DailyLimitField({ value, onChange }: { value: string; onChange(v: strin
   const bad = parseDailyLimit(value) === 'invalid';
   return (
     <TextField
-      label="Günlük istek tavanı (isteğe bağlı)"
+      label={translate('Günlük istek tavanı (isteğe bağlı)')}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       inputProps={{ inputMode: 'numeric', maxLength: 12 }}
       error={bad}
       helperText={bad
-        ? `1 ile ${DAILY_LIMIT_MAX.toLocaleString('tr-TR')} arasında bir sayı yazın.`
-        : 'Gün içinde (İstanbul saati) bu sayıya ulaşan anahtar gece yarısına kadar 429 DAILY_LIMIT yanıtı alır. Boş bırakılırsa tavan yok.'}
+        ? translate('1 ile {n} arasında bir sayı yazın.', { n: DAILY_LIMIT_MAX.toLocaleString(currentLocale()) })
+        : translate('Gün içinde (İstanbul saati) bu sayıya ulaşan anahtar gece yarısına kadar 429 DAILY_LIMIT yanıtı alır. Boş bırakılırsa tavan yok.')}
     />
   );
 }
@@ -405,29 +404,29 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid';
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Anahtar oluştur</DialogTitle>
+      <DialogTitle>{translate('Anahtar oluştur')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={create.error} />
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} helperText="Anahtarı kimin, hangi araç için kullandığını anlatın. Örneğin: Muhasebe aktarımı." />
-          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
+          <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} helperText={translate('Anahtarı kimin, hangi araç için kullandığını anlatın. Örneğin: Muhasebe aktarımı.')} />
+          <TextField label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
           <RadioGroup value={scope} onChange={(e) => setScope(e.target.value as ApiKeyScope)}>
-            <FormControlLabel value="POS_READ" control={<Radio />} label="Yalnızca POS okuma · Katalog, fişler, ödemeler ve ürün satırları" />
-            <FormControlLabel value="READ" control={<Radio />} label="Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur" />
-            <FormControlLabel value="READ_WRITE" control={<Radio />} label="Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)" />
+            <FormControlLabel value="POS_READ" control={<Radio />} label={translate('Yalnızca POS okuma · Katalog, fişler, ödemeler ve ürün satırları')} />
+            <FormControlLabel value="READ" control={<Radio />} label={translate('Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur')} />
+            <FormControlLabel value="READ_WRITE" control={<Radio />} label={translate('Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)')} />
           </RadioGroup>
           {scope === 'POS_READ'
-            ? <Alert severity="info">Yalnızca seçilen şubelere erişir. Personel, vardiya ve stok verilerini okuyamaz. Kayıt oluşturamaz.</Alert>
-            : <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Bütün şubeler (sonradan açılanlar dahil)" />}
+            ? <Alert severity="info">{translate('Yalnızca seçilen şubelere erişir. Personel, vardiya ve stok verilerini okuyamaz. Kayıt oluşturamaz.')}</Alert>
+            : <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label={translate('Bütün şubeler (sonradan açılanlar dahil)')} />}
           {!allBranches && (
             <TextField
               select
-              label="Şubeler"
+              label={translate('Şubeler')}
               value={picked}
               onChange={(e) => setPicked(typeof e.target.value === 'string' ? e.target.value.split(',') : (e.target.value as string[]))}
               SelectProps={{ multiple: true }}
               error={picked.length === 0}
-              helperText={picked.length === 0 ? 'En az bir şube seçin.' : 'Anahtar yalnızca bu şubelerin verisini görür.'}
+              helperText={picked.length === 0 ? translate('En az bir şube seçin.') : translate('Anahtar yalnızca bu şubelerin verisini görür.')}
             >
               {open.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
@@ -438,19 +437,19 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
           )}
           <TextField
             type="date"
-            label="Son kullanma (isteğe bağlı)"
+            label={translate('Son kullanma (isteğe bağlı)')}
             value={expires}
             onChange={(e) => setExpires(e.target.value)}
             InputLabelProps={{ shrink: true }}
-            helperText="Bu günün sonunda anahtar kendiliğinden çalışmaz olur."
+            helperText={translate('Bu günün sonunda anahtar kendiliğinden çalışmaz olur.')}
           />
           <DailyLimitField value={limit} onChange={setLimit} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ready || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: onCreated })}>
-          Oluştur
+          {translate('Oluştur')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -469,23 +468,23 @@ function CreatedKeyDialog({ created, onClose }: { created: CreatedApiKey; onClos
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Anahtar oluşturuldu</DialogTitle>
+      <DialogTitle>{translate('Anahtar oluşturuldu')}</DialogTitle>
       <DialogContent>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.
+          {translate('Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.')}
         </Alert>
         <Typography data-testid="api-created-key" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
           {created.key}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          {created.name} · {SCOPE_LABEL[created.scope]}
+          {created.name} · {translate(SCOPE_LABEL[created.scope])}
           {created.expiresAt ? ` · ${fmtDateTime(created.expiresAt)} tarihine kadar` : ''}
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={copy}>{copied ? 'Kopyalandı' : 'Kopyala'}</Button>
+        <Button onClick={copy}>{copied ? translate('Kopyalandı') : translate('Kopyala')}</Button>
         <Button variant="contained" onClick={onClose}>
-          Kopyaladım, kapat
+          {translate('Kopyaladım, kapat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -508,22 +507,22 @@ function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): voi
   );
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Anahtarı düzenle</DialogTitle>
+      <DialogTitle>{translate('Anahtarı düzenle')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
-          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
+          <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
+          <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
           <DailyLimitField value={limit} onChange={setLimit} />
           <Typography variant="body2" color="text.secondary">
-            Yetki, şubeler ve son kullanma tarihi sonradan değişmez; gerekirse yeni bir anahtar oluşturup bunu iptal edin.
+            {translate('Yetki, şubeler ve son kullanma tarihi sonradan değişmez; gerekirse yeni bir anahtar oluşturup bunu iptal edin.')}
           </Typography>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={name.trim().length < 2 || limitValue === 'invalid' || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -560,12 +559,12 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <TextField select size="small" label="Dönem" value={String(days)} onChange={(e) => go({ gun: e.target.value === '30' ? '30' : null })} sx={{ minWidth: 140 }}>
-          <MenuItem value="7">Son 7 gün</MenuItem>
-          <MenuItem value="30">Son 30 gün</MenuItem>
+        <TextField select size="small" label={translate('Dönem')} value={String(days)} onChange={(e) => go({ gun: e.target.value === '30' ? '30' : null })} sx={{ minWidth: 140 }}>
+          <MenuItem value="7">{translate('Son 7 gün')}</MenuItem>
+          <MenuItem value="30">{translate('Son 30 gün')}</MenuItem>
         </TextField>
-        <TextField select size="small" label="Anahtar" value={keyId} onChange={(e) => go({ anahtar: e.target.value || null })} sx={{ minWidth: 220 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={translate('Anahtar')} value={keyId} onChange={(e) => go({ anahtar: e.target.value || null })} sx={{ minWidth: 220 }}>
+          <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(keys.data?.keys ?? []).map((k) => (
             <MenuItem key={k.id} value={k.id}>
               {k.name}
@@ -579,44 +578,44 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="İstek" value={u.totals.requests.toLocaleString('tr-TR')} />
+              <StatTile label={translate('İstek')} value={u.totals.requests.toLocaleString(currentLocale())} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Reddedilen" value={u.totals.rejected.toLocaleString('tr-TR')} trend={u.totals.rejected ? 'bad' : 'neutral'} />
+              <StatTile label={translate('Reddedilen')} value={u.totals.rejected.toLocaleString(currentLocale())} trend={u.totals.rejected ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Yazma" value={u.totals.writes.toLocaleString('tr-TR')} />
+              <StatTile label={translate('Yazma')} value={u.totals.writes.toLocaleString(currentLocale())} />
             </Grid>
           </Grid>
           <SectionCard>
             <BarChart
-              title="Günlük istek"
-              axis={(v) => v.toLocaleString('tr-TR')}
+              title={translate('Günlük istek')}
+              axis={(v) => v.toLocaleString(currentLocale())}
               points={u.series.map((d) => ({
                 key: d.day,
                 label: shortDay(d.day),
                 value: d.requests,
                 title: shortDay(d.day),
-                detail: `${d.requests.toLocaleString('tr-TR')} istek · ${d.rejected.toLocaleString('tr-TR')} ret`,
+                detail: translate('{istek} istek · {ret} ret', { istek: fmtNumber(d.requests), ret: fmtNumber(d.rejected) }),
               }))}
             />
           </SectionCard>
-          <SectionCard title="Anahtar başına kullanım" subtitle={`Son ${u.days} gün; son kullanım anahtarın bütün geçmişinden`}>
+          <SectionCard title={translate('Anahtar başına kullanım')} subtitle={translate('Son {days} gün; son kullanım anahtarın bütün geçmişinden', { days: u.days })}>
             {u.byKey.length === 0 ? (
               <Typography variant="body2" color="text.secondary">
-                Anahtar yok.
+                {translate('Anahtar yok.')}
               </Typography>
             ) : (
               <TableContainer>
-                <Table size="small" aria-label="Anahtar başına kullanım">
+                <Table size="small" aria-label={translate('Anahtar başına kullanım')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Anahtar</TableCell>
-                      <TableCell>Durum</TableCell>
-                      <TableCell align="right">İstek</TableCell>
-                      <TableCell align="right">Ret</TableCell>
-                      <TableCell align="right">Yazma</TableCell>
-                      <TableCell>Son kullanım</TableCell>
+                      <TableCell>{translate('Anahtar')}</TableCell>
+                      <TableCell>{translate('Durum')}</TableCell>
+                      <TableCell align="right">{translate('İstek')}</TableCell>
+                      <TableCell align="right">{translate('Ret')}</TableCell>
+                      <TableCell align="right">{translate('Yazma')}</TableCell>
+                      <TableCell>{translate('Son kullanım')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -627,14 +626,14 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
                             {k.name}
                           </Link>
                           <Typography variant="caption" color="text.secondary" component="div">
-                            {k.prefix}…{k.archived ? ' · arşivde' : ''}
+                            {k.prefix}…{k.archived ? ` · ${translate('arşivde')}` : ''}
                           </Typography>
                         </TableCell>
-                        <TableCell>{k.status ? <StatusBadge status={KEY_STATUS[k.status].status} label={KEY_STATUS[k.status].label} /> : '—'}</TableCell>
-                        <TableCell align="right">{k.requests.toLocaleString('tr-TR')}</TableCell>
-                        <TableCell align="right">{k.rejected.toLocaleString('tr-TR')}</TableCell>
-                        <TableCell align="right">{k.writes.toLocaleString('tr-TR')}</TableCell>
-                        <TableCell>{k.lastUsedAt ? <span title={fmtDateTime(k.lastUsedAt)}>{ago(k.lastUsedAt)}</span> : 'hiç'}</TableCell>
+                        <TableCell>{k.status ? <StatusBadge status={KEY_STATUS[k.status].status} label={translate(KEY_STATUS[k.status].label)} /> : '—'}</TableCell>
+                        <TableCell align="right">{k.requests.toLocaleString(currentLocale())}</TableCell>
+                        <TableCell align="right">{k.rejected.toLocaleString(currentLocale())}</TableCell>
+                        <TableCell align="right">{fmtNumber(k.writes)}</TableCell>
+                        <TableCell>{k.lastUsedAt ? <span title={fmtDateTime(k.lastUsedAt)}>{ago(k.lastUsedAt)}</span> : translate('hiç')}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -643,11 +642,11 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
             )}
           </SectionCard>
           {u.reasons.length > 0 && (
-            <SectionCard title="Ret nedenleri" subtitle="Son 90 günün istek kaydından">
+            <SectionCard title={translate('Ret nedenleri')} subtitle={translate('Son 90 günün istek kaydından')}>
               <Stack spacing={0.5}>
                 {u.reasons.map((r) => (
                   <Typography key={r.code} variant="body2">
-                    {r.label || r.code} ({r.code}): {r.count.toLocaleString('tr-TR')}
+                    {r.label || r.code} ({r.code}): {r.count.toLocaleString(currentLocale())}
                   </Typography>
                 ))}
               </Stack>
@@ -656,13 +655,13 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
         </>
       )}
       <SectionCard
-        title="İstek kaydı"
-        subtitle="Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur."
+        title={translate('İstek kaydı')}
+        subtitle={translate('Her isteğin yolu, sonucu ve süresi. İsteğin içeriği ve sorgu değerleri saklanmaz. Satırlar 90 gün, günlük toplamlar süresiz tutulur.')}
         action={
-          <TextField select size="small" label="Sonuç" value={result} onChange={(e) => go({ sonuc: e.target.value || null })} sx={{ minWidth: 150 }}>
-            <MenuItem value="">Tümü</MenuItem>
-            <MenuItem value="ok">Başarılı</MenuItem>
-            <MenuItem value="rejected">Reddedilen</MenuItem>
+          <TextField select size="small" label={translate('Sonuç')} value={result} onChange={(e) => go({ sonuc: e.target.value || null })} sx={{ minWidth: 150 }}>
+            <MenuItem value="">{translate('Tümü')}</MenuItem>
+            <MenuItem value="ok">{translate('Başarılı')}</MenuItem>
+            <MenuItem value="rejected">{translate('Reddedilen')}</MenuItem>
           </TextField>
         }
       >
@@ -670,18 +669,18 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
           <Loading />
         ) : rows.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            Kayıt yok.
+            {translate('Kayıt yok.')}
           </Typography>
         ) : (
           <TableContainer>
-            <Table size="small" aria-label="İstek kaydı">
+            <Table size="small" aria-label={translate('İstek kaydı')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Zaman</TableCell>
-                  <TableCell>Anahtar</TableCell>
-                  <TableCell>İstek</TableCell>
-                  <TableCell>Sonuç</TableCell>
-                  <TableCell align="right">Süre</TableCell>
+                  <TableCell>{translate('Zaman')}</TableCell>
+                  <TableCell>{translate('Anahtar')}</TableCell>
+                  <TableCell>{translate('İstek')}</TableCell>
+                  <TableCell>{translate('Sonuç')}</TableCell>
+                  <TableCell align="right">{translate('Süre')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -709,7 +708,7 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
         )}
         {requests.hasNextPage && (
           <Button sx={{ mt: 1 }} onClick={() => requests.fetchNextPage()} disabled={requests.isFetchingNextPage}>
-            {requests.isFetchingNextPage ? 'Yükleniyor…' : 'Daha fazla göster'}
+            {requests.isFetchingNextPage ? translate('Yükleniyor…') : translate('Daha fazla göster')}
           </Button>
         )}
       </SectionCard>
@@ -741,21 +740,21 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        Kasa anahtarlarının ve veri API'si anahtarlarının hesaba yazdığı her kayıt. "Onaylayan", anahtarı oluşturan kişidir. Tarih seçilmezse son 30 gün gösterilir.
+        {translate('Kasa anahtarlarının ve veri API\'si anahtarlarının hesaba yazdığı her kayıt. "Onaylayan", anahtarı oluşturan kişidir. Tarih seçilmezse son 30 gün gösterilir.')}
       </Typography>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
-        <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
-        <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
-        <TextField select size="small" label="Onaylayan" value={approvedById} onChange={(e) => go({ onaylayan: e.target.value || null })} sx={{ minWidth: 180 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
+        <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
+        <TextField select size="small" label={translate('Onaylayan')} value={approvedById} onChange={(e) => go({ onaylayan: e.target.value || null })} sx={{ minWidth: 180 }}>
+          <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(first?.filters.approvers ?? []).map((u) => (
             <MenuItem key={u.id} value={u.id}>
               {u.name}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Araç" value={keyId} onChange={(e) => go({ arac: e.target.value || null })} sx={{ minWidth: 220 }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={translate('Araç')} value={keyId} onChange={(e) => go({ arac: e.target.value || null })} sx={{ minWidth: 220 }}>
+          <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(first?.filters.tools ?? []).map((t) => (
             <MenuItem key={t.keyId} value={t.keyId}>
               {t.name} ({t.type === 'DATA_API' ? "veri API'si" : 'kasa'})
@@ -765,18 +764,18 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
       </Stack>
       <ErrorAlert error={writes.error} />
       {writes.isPending && <Loading />}
-      {first && rows.length === 0 && <EmptyState title="Bu dönemde dış bağlantı yazmadı" text="Kasa yazılımı, yerel ajan ya da veri API'si satış yazdıkça her gönderim burada bir satır olur." />}
+      {first && rows.length === 0 && <EmptyState title={translate('Bu dönemde dış bağlantı yazmadı')} text={translate('Kasa yazılımı, yerel ajan ya da veri API\'si satış yazdıkça her gönderim burada bir satır olur.')} />}
       {rows.length > 0 && (
         <TableContainer>
-          <Table size="small" aria-label="Yazma kayıtları">
+          <Table size="small" aria-label={translate('Yazma kayıtları')}>
             <TableHead>
               <TableRow>
-                <TableCell>Zaman</TableCell>
-                <TableCell>Araç</TableCell>
-                <TableCell>Kayıt</TableCell>
-                <TableCell>Bağlantı</TableCell>
-                <TableCell>Onaylayan</TableCell>
-                <TableCell>Hedef</TableCell>
+                <TableCell>{translate('Zaman')}</TableCell>
+                <TableCell>{translate('Araç')}</TableCell>
+                <TableCell>{translate('Kayıt')}</TableCell>
+                <TableCell>{translate('Bağlantı')}</TableCell>
+                <TableCell>{translate('Onaylayan')}</TableCell>
+                <TableCell>{translate('Hedef')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -790,15 +789,15 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    {EVENT_KIND_LABEL[r.kind]}
+                    {translate(EVENT_KIND_LABEL[r.kind])}
                     <Typography variant="caption" color="text.secondary" component="div">
-                      {[r.rows !== null ? `${r.rows} kayıt` : null, r.created ? `${r.created} yeni` : null, r.updated ? `${r.updated} güncellenen` : null].filter(Boolean).join(', ')}
+                      {[r.rows !== null ? translate('{n} kayıt', { n: r.rows }) : null, r.created ? translate('{n} yeni', { n: r.created }) : null, r.updated ? translate('{n} güncellenen', { n: r.updated }) : null].filter(Boolean).join(', ')}
                     </Typography>
                   </TableCell>
-                  <TableCell>{r.tool.type === 'DATA_API' ? "Veri API'si" : 'Kasa anahtarı'}</TableCell>
+                  <TableCell>{r.tool.type === 'DATA_API' ? translate('Veri API\'si') : translate('Kasa anahtarı')}</TableCell>
                   <TableCell>{r.approvedByName ?? 'bilinmiyor'}</TableCell>
                   <TableCell>
-                    {r.branchName ?? 'şube yok'}
+                    {r.branchName ?? translate('şube yok')}
                     <Typography variant="caption" color="text.secondary" component="div">
                       {r.sourceName}
                     </Typography>
@@ -812,7 +811,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
       {writes.hasNextPage && (
         <Box>
           <Button onClick={() => writes.fetchNextPage()} disabled={writes.isFetchingNextPage}>
-            {writes.isFetchingNextPage ? 'Yükleniyor…' : 'Daha fazla göster'}
+            {writes.isFetchingNextPage ? translate('Yükleniyor…') : translate('Daha fazla göster')}
           </Button>
         </Box>
       )}

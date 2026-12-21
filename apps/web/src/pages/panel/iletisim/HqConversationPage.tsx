@@ -34,6 +34,7 @@ import { HQ_KEYS, HQ_PATH, HqConversationDetail, SIDE_LABEL, useHqConversation, 
 import { fileSizeText, SUPPORT_CATEGORY_OPTIONS, useSupportLimitMb } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
 import { ReplyBox, saveDownload } from '../support/SupportThread';
+import { t } from '../../../i18n';
 
 export function HqConversationPage() {
   const { id } = useParams();
@@ -67,12 +68,12 @@ export function HqConversationPage() {
   if (conv.error || !conv.data) return <ErrorAlert error={conv.error} />;
   const c = conv.data;
   const wait = waitText(c);
-  const other = SIDE_LABEL[c.mySide === 'HQ' ? 'BRANCH' : 'HQ'];
+  const other = t(SIDE_LABEL[c.mySide === 'HQ' ? 'BRANCH' : 'HQ']);
 
   return (
     <Box sx={{ maxWidth: 1100 }}>
       <Button component={RouterLink} to={HQ_PATH} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 1, ml: -0.5 }}>
-        Şube yazışmaları
+        {t('Şube yazışmaları')}
       </Button>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 8 }}>
@@ -80,11 +81,11 @@ export function HqConversationPage() {
             <Typography variant="h5" component="h1">
               #{c.number} {c.subject}
             </Typography>
-            {c.urgent && <Chip size="small" color="error" variant="outlined" label="Acil" />}
-            <Chip size="small" color={c.status === 'OPEN' ? 'warning' : 'default'} label={c.status === 'OPEN' ? 'Süren' : 'Kapandı'} />
+            {c.urgent && <Chip size="small" color="error" variant="outlined" label={t('Acil')} />}
+            <Chip size="small" color={c.status === 'OPEN' ? 'warning' : 'default'} label={c.status === 'OPEN' ? t('Süren') : t('Kapandı')} />
             {wait && <Chip size="small" variant="outlined" color={c.overdue ? 'error' : 'default'} label={wait} />}
           </Stack>
-          <Stack spacing={1.5} aria-label="Mesajlar" component="section" data-tour="k-hq-mesajlar">
+          <Stack spacing={1.5} aria-label={t('Mesajlar')} component="section" data-tour="k-hq-mesajlar">
             {c.messages.map((m) => (
               <Paper
                 key={m.id}
@@ -109,10 +110,10 @@ export function HqConversationPage() {
                   <Typography variant="caption" color={m.seenAt ? 'success.main' : 'text.secondary'} component="div" sx={{ mt: 0.5, display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     {m.seenAt ? (
                       <>
-                        <DoneAllIcon sx={{ fontSize: 14 }} /> {other} gördü{m.seenBy ? ` (${m.seenBy})` : ''} · {fmtDateTime(m.seenAt)}
+                        <DoneAllIcon sx={{ fontSize: 14 }} /> {m.seenBy ? t('{taraf} gördü ({kisi})', { taraf: other, kisi: m.seenBy }) : t('{taraf} gördü', { taraf: other })} · {fmtDateTime(m.seenAt)}
                       </>
                     ) : (
-                      `${other} henüz görmedi`
+                      t('{other} henüz görmedi', { other })
                     )}
                   </Typography>
                 )}
@@ -122,50 +123,50 @@ export function HqConversationPage() {
           <Box sx={{ mt: 2 }}>
             {c.status === 'CLOSED' && (
               <Alert severity="info" sx={{ mb: 1 }}>
-                Bu yazışma kapandı. Yazarsanız yeniden açılır.
+                {t('Bu yazışma kapandı. Yazarsanız yeniden açılır.')}
               </Alert>
             )}
-            <ReplyBox maxMb={maxMb} label="Mesajınız" submitLabel={c.status === 'CLOSED' ? 'Yaz ve yeniden aç' : 'Gönder'} send={send} />
+            <ReplyBox maxMb={maxMb} label={t('Mesajınız')} submitLabel={c.status === 'CLOSED' ? t('Yaz ve yeniden aç') : t('Gönder')} send={send} />
           </Box>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
           <Card sx={{ p: 2 }} data-tour="k-hq-islemler">
             <Typography variant="h6" component="h2" gutterBottom>
-              Yazışma
+              {t('Yazışma')}
             </Typography>
             <Stack spacing={0.5} sx={{ mb: 1.5 }}>
-              <Typography variant="body2">Şube: {c.branchName}</Typography>
-              <Typography variant="body2">Tür: {c.categoryLabel}</Typography>
+              <Typography variant="body2">{t('Şube:')}{' '}{c.branchName}</Typography>
+              <Typography variant="body2">{t('Tür:')}{' '}{c.categoryLabel}</Typography>
               <Typography variant="body2">
-                Açan: {c.createdByName} ({SIDE_LABEL[c.startedBy]})
+                {t('Açan:')}{' '}{c.createdByName} ({t(SIDE_LABEL[c.startedBy])})
               </Typography>
-              <Typography variant="body2">Açılış: {fmtDateTime(c.createdAt)}</Typography>
-              {c.replyDueAt && <Typography variant="body2">Yanıt beklenen: {fmtDateTime(c.replyDueAt)}</Typography>}
-              {c.groupId && <Typography variant="body2" color="text.secondary">Aynı konu başka şubelere de gönderildi.</Typography>}
+              <Typography variant="body2">{t('Açılış:')}{' '}{fmtDateTime(c.createdAt)}</Typography>
+              {c.replyDueAt && <Typography variant="body2">{t('Yanıt beklenen:')}{' '}{fmtDateTime(c.replyDueAt)}</Typography>}
+              {c.groupId && <Typography variant="body2" color="text.secondary">{t('Aynı konu başka şubelere de gönderildi.')}</Typography>}
               {c.taskId && (
                 <Link component={RouterLink} to={`/panel/gorevler?gorev=${c.taskId}`} variant="body2">
-                  Bu yazışmadan açılan görev
+                  {t('Bu yazışmadan açılan görev')}
                 </Link>
               )}
               {c.supportTicketId && (
                 <Link component={RouterLink} to={`/panel/destek/${c.supportTicketId}`} variant="body2">
-                  Bu yazışmadan açılan destek talebi
+                  {t('Bu yazışmadan açılan destek talebi')}
                 </Link>
               )}
             </Stack>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               {c.canConvertToTask && (
                 <Button variant="outlined" onClick={() => setDialog('task')}>
-                  Göreve çevir
+                  {t('Göreve çevir')}
                 </Button>
               )}
               {c.canConvertToTicket && (
                 <Button variant="outlined" onClick={() => setDialog('ticket')}>
-                  Destek talebine çevir
+                  {t('Destek talebine çevir')}
                 </Button>
               )}
               <Button variant="outlined" color="inherit" disabled={status.isPending} onClick={() => status.mutate(c.status === 'CLOSED')}>
-                {c.status === 'CLOSED' ? 'Yeniden aç' : 'Kapat'}
+                {c.status === 'CLOSED' ? t('Yeniden aç') : t('Kapat')}
               </Button>
             </Stack>
             <ErrorAlert error={status.error} />
@@ -194,17 +195,17 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
   });
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{kind === 'task' ? 'Şubeye görev aç' : 'Destek ekibine ilet'}</DialogTitle>
+      <DialogTitle>{kind === 'task' ? t('Şubeye görev aç') : t('Destek ekibine ilet')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={m.error} />
         <Stack spacing={2} sx={{ pt: 1 }}>
           {kind === 'task' ? (
             <>
-              <TextField label="Görev" value={title} onChange={(e) => setTitle(e.target.value)} helperText="Son mesajlar görevin açıklamasına eklenir; görev şubedeki ekibe açılır." />
-              <TextField label="Son zaman (isteğe bağlı)" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} InputLabelProps={{ shrink: true }} />
+              <TextField label={t('Görev')} value={title} onChange={(e) => setTitle(e.target.value)} helperText={t('Son mesajlar görevin açıklamasına eklenir; görev şubedeki ekibe açılır.')} />
+              <TextField label={t('Son zaman (isteğe bağlı)')} type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} InputLabelProps={{ shrink: true }} />
             </>
           ) : (
-            <TextField select label="Talep türü" value={category} onChange={(e) => setCategory(e.target.value)} helperText="Konu ve son mesajlar talebe aktarılır.">
+            <TextField select label={t('Talep türü')} value={category} onChange={(e) => setCategory(e.target.value)} helperText={t('Konu ve son mesajlar talebe aktarılır.')}>
               {SUPPORT_CATEGORY_OPTIONS.map((o) => (
                 <MenuItem key={o.value} value={o.value}>
                   {o.label}
@@ -215,9 +216,9 @@ function ConvertDialog({ kind, conv, onClose, onDone }: { kind: 'task' | 'ticket
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={m.isPending || (kind === 'task' && title.trim().length < 2)} onClick={() => m.mutate()}>
-          {kind === 'task' ? 'Görevi aç' : 'Talebi aç'}
+          {kind === 'task' ? t('Görevi aç') : t('Talebi aç')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -57,11 +57,12 @@ import {
   useTrainingMutation,
   useTrainingOptions,
 } from '../../lib/training';
+import { t } from '../../i18n';
 
 export function TrainingCoursePage() {
   const { id } = useParams();
   const q = useTrainingCourse(id);
-  if (q.isPending) return <Loading label="Kurs yükleniyor" />;
+  if (q.isPending) return <Loading label={t('Kurs yükleniyor')} />;
   if (q.isError || !q.data) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   return <CourseEditor course={q.data} />;
 }
@@ -72,14 +73,14 @@ function CourseEditor({ course: c }: { course: TrainingCourseDetail }) {
   const act = useTrainingMutation<'publish' | 'archive' | 'delete'>((api, a) => (a === 'delete' ? api.delete(`/training/courses/${c.id}`) : api.post(`/training/courses/${c.id}/${a}`)));
   const editable = c.canManage && c.status !== 'ARCHIVED';
   const confirmText = {
-    publish: 'Kurs hedef kitleye atanır ve kişilere bildirim gider. Sonradan katılanlara da kendiliğinden atanır.',
-    archive: 'Kurs personelin listesinden kalkar; verilen sertifikalar ve rapor geçmişi kalır.',
-    delete: 'Taslak kurs ve dersleri silinir.',
+    publish: t('Kurs hedef kitleye atanır ve kişilere bildirim gider. Sonradan katılanlara da kendiliğinden atanır.'),
+    archive: t('Kurs personelin listesinden kalkar; verilen sertifikalar ve rapor geçmişi kalır.'),
+    delete: t('Taslak kurs ve dersleri silinir.'),
   } as const;
   return (
     <>
       <Button component={RouterLink} to={TRAINING_PATH} startIcon={<ArrowBackIcon />} size="small" sx={{ mb: 1 }}>
-        Eğitimler
+        {t('Eğitimler')}
       </Button>
       <PageHeader
         title={c.title}
@@ -89,13 +90,13 @@ function CourseEditor({ course: c }: { course: TrainingCourseDetail }) {
             <Stack direction="row" spacing={1}>
               {c.status === 'DRAFT' && (
                 <Button variant="text" color="error" onClick={() => setConfirm('delete')}>
-                  Sil
+                  {t('Sil')}
                 </Button>
               )}
-              {c.status === 'PUBLISHED' && <Button onClick={() => setConfirm('archive')}>Arşivle</Button>}
+              {c.status === 'PUBLISHED' && <Button onClick={() => setConfirm('archive')}>{t('Arşivle')}</Button>}
               {c.status !== 'PUBLISHED' && (
                 <Button variant="contained" onClick={() => setConfirm('publish')}>
-                  {c.status === 'ARCHIVED' ? 'Yeniden yayınla' : 'Yayınla'}
+                  {c.status === 'ARCHIVED' ? t('Yeniden yayınla') : t('Yayınla')}
                 </Button>
               )}
             </Stack>
@@ -111,9 +112,9 @@ function CourseEditor({ course: c }: { course: TrainingCourseDetail }) {
       {confirm && (
         <ConfirmDialog
           open
-          title={confirm === 'publish' ? 'Kurs yayınlansın mı?' : confirm === 'archive' ? 'Kurs arşivlensin mi?' : 'Kurs silinsin mi?'}
+          title={confirm === 'publish' ? t('Kurs yayınlansın mı?') : confirm === 'archive' ? t('Kurs arşivlensin mi?') : t('Kurs silinsin mi?')}
           text={confirmText[confirm]}
-          confirmLabel={confirm === 'publish' ? 'Yayınla' : confirm === 'archive' ? 'Arşivle' : 'Sil'}
+          confirmLabel={confirm === 'publish' ? t('Yayınla') : confirm === 'archive' ? t('Arşivle') : t('Sil')}
           danger={confirm === 'delete'}
           busy={act.isPending}
           error={act.error}
@@ -170,24 +171,24 @@ function SettingsCard({ course: c, editable }: { course: TrainingCourseDetail; e
   const o = options.data;
   const pick = <T extends { id: string }>(list: T[] | undefined, ids: string[]) => (list ?? []).filter((x) => ids.includes(x.id));
   return (
-    <SectionCard title="Ayarlar ve hedef kitle">
+    <SectionCard title={t('Ayarlar ve hedef kitle')}>
       <Box component="form" onSubmit={submit} data-tour="egitim-ayarlar">
         <Stack spacing={2}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="Kurs adı" value={f.title} onChange={set('title')} disabled={!editable} required sx={{ flex: 2 }} inputProps={{ maxLength: 160 }} />
-            <TextField label="Kategori" value={f.category} onChange={set('category')} disabled={!editable} sx={{ flex: 1 }} inputProps={{ maxLength: 60 }} />
+            <TextField label={t('Kurs adı')} value={f.title} onChange={set('title')} disabled={!editable} required sx={{ flex: 2 }} inputProps={{ maxLength: 160 }} />
+            <TextField label={t('Kategori')} value={f.category} onChange={set('category')} disabled={!editable} sx={{ flex: 1 }} inputProps={{ maxLength: 60 }} />
           </Stack>
-          <TextField label="Açıklama" value={f.description} onChange={set('description')} disabled={!editable} multiline minRows={2} inputProps={{ maxLength: 5000 }} />
+          <TextField label={t('Açıklama')} value={f.description} onChange={set('description')} disabled={!editable} multiline minRows={2} inputProps={{ maxLength: 5000 }} />
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-            <TextField label="Geçme notu (%)" type="number" value={f.passScore} onChange={set('passScore')} disabled={!editable} inputProps={{ min: 0, max: 100 }} />
-            <TextField label="Deneme hakkı" type="number" value={f.maxAttempts} onChange={set('maxAttempts')} disabled={!editable} helperText="0: sınırsız" inputProps={{ min: 0, max: 20 }} />
-            <TextField label="Tamamlama süresi (gün)" type="number" value={f.dueDays} onChange={set('dueDays')} disabled={!editable} helperText="Sonradan katılana katıldığı günden" inputProps={{ min: 1, max: 365 }} />
-            <TextField label="Sertifika geçerliliği (gün)" type="number" value={f.certificateValidDays} onChange={set('certificateValidDays')} disabled={!editable} helperText="Boş: süresiz" inputProps={{ min: 1, max: 3650 }} />
+            <TextField label={t('Geçme notu (%)')} type="number" value={f.passScore} onChange={set('passScore')} disabled={!editable} inputProps={{ min: 0, max: 100 }} />
+            <TextField label={t('Deneme hakkı')} type="number" value={f.maxAttempts} onChange={set('maxAttempts')} disabled={!editable} helperText={t('0: sınırsız')} inputProps={{ min: 0, max: 20 }} />
+            <TextField label={t('Tamamlama süresi (gün)')} type="number" value={f.dueDays} onChange={set('dueDays')} disabled={!editable} helperText={t('Sonradan katılana katıldığı günden')} inputProps={{ min: 1, max: 365 }} />
+            <TextField label={t('Sertifika geçerliliği (gün)')} type="number" value={f.certificateValidDays} onChange={set('certificateValidDays')} disabled={!editable} helperText={t('Boş: süresiz')} inputProps={{ min: 1, max: 3650 }} />
           </Box>
-          <Typography variant="subtitle2">Kimler alacak?</Typography>
+          <Typography variant="subtitle2">{t('Kimler alacak?')}</Typography>
           <FormControlLabel
             control={<Checkbox checked={aud.all} disabled={!editable || (o ? !o.accountScope : false)} onChange={(e) => setAud({ ...aud, all: e.target.checked })} />}
-            label="Bütün çalışanlar (sonradan katılanlar dahil)"
+            label={t('Bütün çalışanlar (sonradan katılanlar dahil)')}
           />
           {!aud.all && (
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
@@ -198,7 +199,7 @@ function SettingsCard({ course: c, editable }: { course: TrainingCourseDetail; e
                 getOptionLabel={(b) => `${b.businessName} › ${b.name}`}
                 onChange={(_, v) => setAud({ ...aud, branchIds: v.map((x) => x.id) })}
                 disabled={!editable}
-                renderInput={(p) => <TextField {...p} label="Şubeler" />}
+                renderInput={(p) => <TextField {...p} label={t('Şubeler')} />}
               />
               <Autocomplete
                 multiple
@@ -207,7 +208,7 @@ function SettingsCard({ course: c, editable }: { course: TrainingCourseDetail; e
                 getOptionLabel={(r) => r.name}
                 onChange={(_, v) => setAud({ ...aud, roleIds: v.map((x) => x.id) })}
                 disabled={!editable}
-                renderInput={(p) => <TextField {...p} label="Roller" />}
+                renderInput={(p) => <TextField {...p} label={t('Roller')} />}
               />
               <Autocomplete
                 multiple
@@ -216,7 +217,7 @@ function SettingsCard({ course: c, editable }: { course: TrainingCourseDetail; e
                 getOptionLabel={(b) => b.name}
                 onChange={(_, v) => setAud({ ...aud, businessIds: v.map((x) => x.id) })}
                 disabled={!editable}
-                renderInput={(p) => <TextField {...p} label="İşletmeler" />}
+                renderInput={(p) => <TextField {...p} label={t('İşletmeler')} />}
               />
               <Autocomplete
                 multiple
@@ -225,16 +226,16 @@ function SettingsCard({ course: c, editable }: { course: TrainingCourseDetail; e
                 getOptionLabel={(p) => `${p.name} (${p.roleName})`}
                 onChange={(_, v) => setAud({ ...aud, membershipIds: v.map((x) => x.id) })}
                 disabled={!editable}
-                renderInput={(p) => <TextField {...p} label="Kişiler" />}
+                renderInput={(p) => <TextField {...p} label={t('Kişiler')} />}
               />
             </Box>
           )}
           <ErrorAlert error={save.error} />
-          {saved && <Alert severity="success">Kaydedildi.</Alert>}
+          {saved && <Alert severity="success">{t('Kaydedildi.')}</Alert>}
           {editable && (
             <Box>
               <Button type="submit" variant="outlined" disabled={save.isPending}>
-                Ayarları kaydet
+                {t('Ayarları kaydet')}
               </Button>
             </Box>
           )}
@@ -261,21 +262,21 @@ function LessonsCard({ course: c, editable }: { course: TrainingCourseDetail; ed
   }
   return (
     <SectionCard
-      title="Dersler"
-      subtitle="Metin, bağlantı (video ya da sayfa) ya da dosya (PDF, görsel, belge)."
+      title={t('Dersler')}
+      subtitle={t('Metin, bağlantı (video ya da sayfa) ya da dosya (PDF, görsel, belge).')}
       action={
         editable ? (
           <Button size="small" onClick={() => setAdding(true)} data-tour="egitim-ders-ekle">
-            Ders ekle
+            {t('Ders ekle')}
           </Button>
         ) : undefined
       }
     >
       <ErrorAlert error={order.error ?? remove.error} />
       {!c.lessons.length ? (
-        <EmptyState title="Ders yok" text="Kursu yayınlamak için en az bir ders ya da bir sınav sorusu gerekir." />
+        <EmptyState title={t('Ders yok')} text={t('Kursu yayınlamak için en az bir ders ya da bir sınav sorusu gerekir.')} />
       ) : (
-        <Stack spacing={1} role="list" aria-label="Dersler">
+        <Stack spacing={1} role="list" aria-label={t('Dersler')}>
           {c.lessons.map((l, i) => (
             <Stack key={l.id} role="listitem" direction="row" spacing={1} alignItems="flex-start" sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -311,13 +312,13 @@ function LessonsCard({ course: c, editable }: { course: TrainingCourseDetail; ed
               </Box>
               {editable && (
                 <Stack direction="row">
-                  <IconButton size="small" aria-label={`${l.title} dersini yukarı al`} disabled={i === 0 || order.isPending} onClick={() => move(i, -1)}>
+                  <IconButton size="small" aria-label={t('{title} dersini yukarı al', { title: l.title })} disabled={i === 0 || order.isPending} onClick={() => move(i, -1)}>
                     <ArrowUpIcon fontSize="small" />
                   </IconButton>
-                  <IconButton size="small" aria-label={`${l.title} dersini aşağı al`} disabled={i === c.lessons.length - 1 || order.isPending} onClick={() => move(i, 1)}>
+                  <IconButton size="small" aria-label={t('{title} dersini aşağı al', { title: l.title })} disabled={i === c.lessons.length - 1 || order.isPending} onClick={() => move(i, 1)}>
                     <ArrowDownIcon fontSize="small" />
                   </IconButton>
-                  <IconButton size="small" aria-label={`${l.title} dersini sil`} onClick={() => setRemoving(l.id)}>
+                  <IconButton size="small" aria-label={t('{title} dersini sil', { title: l.title })} onClick={() => setRemoving(l.id)}>
                     <DeleteIcon fontSize="small" />
                   </IconButton>
                 </Stack>
@@ -329,9 +330,9 @@ function LessonsCard({ course: c, editable }: { course: TrainingCourseDetail; ed
       {adding && <LessonDialog courseId={c.id} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Ders silinsin mi?"
-        text="Bu dersi bitirmiş kişilerin ilerlemesinden düşer; kursu tamamlamış olanların sertifikası değişmez."
-        confirmLabel="Sil"
+        title={t('Ders silinsin mi?')}
+        text={t('Bu dersi bitirmiş kişilerin ilerlemesinden düşer; kursu tamamlamış olanların sertifikası değişmez.')}
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -351,7 +352,7 @@ function FileUpload({ courseId, lessonId }: { courseId: string; lessonId: string
   return (
     <Box sx={{ mt: 0.5 }}>
       <Button size="small" variant="outlined" component="label" disabled={upload.isPending}>
-        Dosya yükle
+        {t('Dosya yükle')}
         <input hidden type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} />
       </Button>
       <ErrorAlert error={upload.error} />
@@ -372,28 +373,28 @@ function LessonDialog({ courseId, onClose }: { courseId: string; onClose(): void
   }
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
-      <DialogTitle>Ders ekle</DialogTitle>
+      <DialogTitle>{t('Ders ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField select label="Ders türü" value={kind} onChange={(e) => setKind(e.target.value as LessonKind)}>
+          <TextField select label={t('Ders türü')} value={kind} onChange={(e) => setKind(e.target.value as LessonKind)}>
             {(['TEXT', 'LINK', 'FILE'] as const).map((k) => (
               <MenuItem key={k} value={k}>
                 {LESSON_KIND_LABEL[k]}
               </MenuItem>
             ))}
           </TextField>
-          <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus inputProps={{ maxLength: 160 }} />
-          {kind === 'LINK' && <TextField label="Bağlantı" value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="https://" type="url" />}
-          <TextField label={kind === 'TEXT' ? 'Ders metni' : 'Not (isteğe bağlı)'} value={body} onChange={(e) => setBody(e.target.value)} multiline minRows={kind === 'TEXT' ? 6 : 2} required={kind === 'TEXT'} inputProps={{ maxLength: 20000 }} />
-          <TextField label="Tahmini süre (dakika)" type="number" value={minutes} onChange={(e) => setMinutes(e.target.value)} inputProps={{ min: 0, max: 600 }} />
-          {kind === 'FILE' && <Alert severity="info">Dersi kaydettikten sonra listede “Dosya yükle” ile dosyayı ekleyin.</Alert>}
+          <TextField label={t('Başlık')} value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus inputProps={{ maxLength: 160 }} />
+          {kind === 'LINK' && <TextField label={t('Bağlantı')} value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="https://" type="url" />}
+          <TextField label={kind === 'TEXT' ? t('Ders metni') : t('Not (isteğe bağlı)')} value={body} onChange={(e) => setBody(e.target.value)} multiline minRows={kind === 'TEXT' ? 6 : 2} required={kind === 'TEXT'} inputProps={{ maxLength: 20000 }} />
+          <TextField label={t('Tahmini süre (dakika)')} type="number" value={minutes} onChange={(e) => setMinutes(e.target.value)} inputProps={{ min: 0, max: 600 }} />
+          {kind === 'FILE' && <Alert severity="info">{t('Dersi kaydettikten sonra listede “Dosya yükle” ile dosyayı ekleyin.')}</Alert>}
           <ErrorAlert error={add.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={add.isPending}>
-          Ekle
+          {t('Ekle')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -416,16 +417,16 @@ function QuestionsCard({ course: c, editable }: { course: TrainingCourseDetail; 
     setQs(qs.map((q, j) => (j === i ? next : q)));
   };
   return (
-    <SectionCard title="Kısa sınav" subtitle={`Geçme notu %${c.passScore}${c.maxAttempts ? ` · ${c.maxAttempts} deneme hakkı` : ' · sınırsız deneme'}. Doğru şık, kişi geçince ya da hakkı bitince gösterilir.`}>
+    <SectionCard title={t('Kısa sınav')} subtitle={t('Geçme notu %{passScore}{v}. Doğru şık, kişi geçince ya da hakkı bitince gösterilir.', { passScore: c.passScore, v: c.maxAttempts ? ` · ${c.maxAttempts} deneme hakkı` : ' · sınırsız deneme' })}>
       <Stack spacing={2} data-tour="egitim-sinav">
-        {!qs.length && <Typography color="text.secondary">Sınav yok: kişi dersleri bitirince kursu tamamlar.</Typography>}
+        {!qs.length && <Typography color="text.secondary">{t('Sınav yok: kişi dersleri bitirince kursu tamamlar.')}</Typography>}
         {qs.map((q, i) => (
           <Box key={q.id ?? `yeni-${i}`} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
             <Stack direction="row" spacing={1} alignItems="flex-start">
-              <TextField label={`${i + 1}. soru`} value={q.text} onChange={(e) => update(i, { ...q, text: e.target.value })} disabled={!editable} fullWidth multiline inputProps={{ maxLength: 500 }} />
+              <TextField label={t('{sira}. soru', { sira: i + 1 })} value={q.text} onChange={(e) => update(i, { ...q, text: e.target.value })} disabled={!editable} fullWidth multiline inputProps={{ maxLength: 500 }} />
               {editable && (
                 <IconButton
-                  aria-label={`${i + 1}. soruyu sil`}
+                  aria-label={t('{sira}. soruyu sil', { sira: i + 1 })}
                   onClick={() => {
                     setDirty(true);
                     setQs(qs.filter((_, j) => j !== i));
@@ -435,15 +436,15 @@ function QuestionsCard({ course: c, editable }: { course: TrainingCourseDetail; 
                 </IconButton>
               )}
             </Stack>
-            <Stack spacing={1} sx={{ mt: 1, pl: { sm: 2 } }} role="radiogroup" aria-label={`${i + 1}. sorunun şıkları`}>
+            <Stack spacing={1} sx={{ mt: 1, pl: { sm: 2 } }} role="radiogroup" aria-label={t('{sira}. sorunun şıkları', { sira: i + 1 })}>
               {q.options.map((o, k) => (
                 <Stack key={k} direction="row" spacing={1} alignItems="center">
-                  <Radio checked={q.correctIndex === k} onChange={() => update(i, { ...q, correctIndex: k })} disabled={!editable} inputProps={{ 'aria-label': `${k + 1}. şık doğru` }} />
-                  <TextField size="small" value={o} placeholder={`${k + 1}. şık`} onChange={(e) => update(i, { ...q, options: q.options.map((x, m) => (m === k ? e.target.value : x)) })} disabled={!editable} fullWidth inputProps={{ maxLength: 200 }} />
+                  <Radio checked={q.correctIndex === k} onChange={() => update(i, { ...q, correctIndex: k })} disabled={!editable} inputProps={{ 'aria-label': t('{sira}. şık doğru', { sira: k + 1 }) }} />
+                  <TextField size="small" value={o} placeholder={t('{sira}. şık', { sira: k + 1 })} onChange={(e) => update(i, { ...q, options: q.options.map((x, m) => (m === k ? e.target.value : x)) })} disabled={!editable} fullWidth inputProps={{ maxLength: 200 }} />
                   {editable && q.options.length > 2 && (
                     <IconButton
                       size="small"
-                      aria-label={`${k + 1}. şıkkı sil`}
+                      aria-label={t('{sira}. şıkkı sil', { sira: k + 1 })}
                       onClick={() => update(i, { ...q, options: q.options.filter((_, m) => m !== k), correctIndex: q.correctIndex === k ? 0 : q.correctIndex > k ? q.correctIndex - 1 : q.correctIndex })}
                     >
                       <DeleteIcon fontSize="small" />
@@ -454,11 +455,11 @@ function QuestionsCard({ course: c, editable }: { course: TrainingCourseDetail; 
               {editable && q.options.length < 6 && (
                 <Box>
                   <Button size="small" onClick={() => update(i, { ...q, options: [...q.options, ''] })}>
-                    Şık ekle
+                    {t('Şık ekle')}
                   </Button>
                 </Box>
               )}
-              <TextField size="small" label="Açıklama (doğru cevapla gösterilir)" value={q.explanation ?? ''} onChange={(e) => update(i, { ...q, explanation: e.target.value })} disabled={!editable} inputProps={{ maxLength: 500 }} />
+              <TextField size="small" label={t('Açıklama (doğru cevapla gösterilir)')} value={q.explanation ?? ''} onChange={(e) => update(i, { ...q, explanation: e.target.value })} disabled={!editable} inputProps={{ maxLength: 500 }} />
             </Stack>
           </Box>
         ))}
@@ -472,10 +473,10 @@ function QuestionsCard({ course: c, editable }: { course: TrainingCourseDetail; 
               }}
               disabled={qs.length >= 40}
             >
-              Soru ekle
+              {t('Soru ekle')}
             </Button>
             <Button variant="outlined" disabled={!dirty || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => setDirty(false) })}>
-              Sınavı kaydet
+              {t('Sınavı kaydet')}
             </Button>
           </Stack>
         )}
@@ -498,30 +499,30 @@ function PeopleCard({ course: c }: { course: TrainingCourseDetail }) {
     c.canManage ? (
       <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
         {p.state === 'FAILED' && (
-          <Button size="small" onClick={() => reset.mutate(p.membershipId)} aria-label={`${p.name} için deneme hakkını yenile`}>
-            Hakkı yenile
+          <Button size="small" onClick={() => reset.mutate(p.membershipId)} aria-label={t('{name} için deneme hakkını yenile', { name: p.name })}>
+            {t('Hakkı yenile')}
           </Button>
         )}
         {p.certificate && (
           <>
-            <Button size="small" onClick={() => pdf(p)} aria-label={`${p.name} sertifikasını indir`}>
-              Sertifika
+            <Button size="small" onClick={() => pdf(p)} aria-label={t('{name} sertifikasını indir', { name: p.name })}>
+              {t('Sertifika')}
             </Button>
-            <Button size="small" color="error" onClick={() => setRevoking(p)} aria-label={`${p.name} sertifikasını iptal et`}>
-              İptal
+            <Button size="small" color="error" onClick={() => setRevoking(p)} aria-label={t('{name} sertifikasını iptal et', { name: p.name })}>
+              {t('İptal')}
             </Button>
           </>
         )}
       </Stack>
     ) : null;
   return (
-    <SectionCard title="Kişiler" subtitle="Süresi geçenler üstte.">
+    <SectionCard title={t('Kişiler')} subtitle={t('Süresi geçenler üstte.')}>
       <ErrorAlert error={reset.error} />
       {!c.people.length ? (
-        <EmptyState title="Atanmış kimse yok" text="Hedef kitleyi genişletin ya da ekibe kişi ekleyin." />
+        <EmptyState title={t('Atanmış kimse yok')} text={t('Hedef kitleyi genişletin ya da ekibe kişi ekleyin.')} />
       ) : (
         <ResponsiveTable
-          label="Kişiler"
+          label={t('Kişiler')}
           rows={c.people}
           rowKey={(p) => p.membershipId}
           card={(p) => ({
@@ -529,21 +530,21 @@ function PeopleCard({ course: c }: { course: TrainingCourseDetail }) {
             subtitle: p.roleName,
             badge: <StatusBadge status={stateTone(p)} label={p.stateLabel} />,
             amount: `%${p.percent}`,
-            fields: [{ label: 'Son gün', value: p.dueDay ? fmtDate(p.dueDay) : '–' }, { label: 'Deneme', value: p.attempts }, p.certificate && { label: 'Sertifika', value: p.certificate.number }],
+            fields: [{ label: t('Son gün'), value: p.dueDay ? fmtDate(p.dueDay) : '–' }, { label: t('Deneme'), value: p.attempts }, p.certificate && { label: t('Sertifika'), value: p.certificate.number }],
             actions: actions(p),
           })}
         >
           <TableContainer>
-            <Table size="small" aria-label="Kişiler">
+            <Table size="small" aria-label={t('Kişiler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kişi</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell align="right">İlerleme</TableCell>
-                  <TableCell align="right">Deneme</TableCell>
-                  <TableCell align="right">En iyi puan</TableCell>
-                  <TableCell>Son gün</TableCell>
-                  <TableCell>Sertifika</TableCell>
+                  <TableCell>{t('Kişi')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell align="right">{t('İlerleme')}</TableCell>
+                  <TableCell align="right">{t('Deneme')}</TableCell>
+                  <TableCell align="right">{t('En iyi puan')}</TableCell>
+                  <TableCell>{t('Son gün')}</TableCell>
+                  <TableCell>{t('Sertifika')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -574,9 +575,9 @@ function PeopleCard({ course: c }: { course: TrainingCourseDetail }) {
       )}
       <ConfirmDialog
         open={!!revoking}
-        title="Sertifika iptal edilsin mi?"
-        text={`${revoking?.name ?? ''} kişisinin sertifikası geçersiz sayılır ve eğitimi yeniden tamamlaması gerekir. Numarayla sorgulayan "İptal edildi" görür.`}
-        confirmLabel="İptal et"
+        title={t('Sertifika iptal edilsin mi?')}
+        text={t('{kisi} kişisinin sertifikası geçersiz sayılır ve eğitimi yeniden tamamlaması gerekir. Numarayla sorgulayan "İptal edildi" görür.', { kisi: revoking?.name ?? '' })}
+        confirmLabel={t('İptal et')}
         danger
         busy={revoke.isPending}
         error={revoke.error}

@@ -18,6 +18,7 @@ import { fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { isMissing, type PanoFilter } from '../../../lib/pano';
 import { useAccountMutation } from '../../../lib/queries';
 import { birthdayText, clockOf, coverageText, type HomeLeave, PANO_QUERY_NAMES, pulseHref, type RecentEntry, useHomePeople, useRecentEntries, useStockPulse } from '../../../lib/panoHome';
+import { currentLocale, t as translate } from '../../../i18n';
 
 const num = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 const REFRESH_MS = 5 * 60_000;
@@ -42,7 +43,7 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
   if (q.error && isMissing(q.error)) return null;
   if (q.error) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const d = q.data;
-  if (!d) return <Loading label="Stok tüketimi yükleniyor" />;
+  if (!d) return <Loading label={translate('Stok tüketimi yükleniyor')} />;
   const r = { from: d.period.from, to: d.period.to, branchId: filter.branchId };
   const unknownCount = d.coverage ? d.coverage.items - d.coverage.known : 0;
   const empty = d.lines.every((l) => l.quantity === 0 && !l.value);
@@ -50,23 +51,23 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
     <Box sx={{ mb: 1.5 }}>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
         {d.period.label}
-        {range && range.from !== range.to ? ` (${fmtDate(range.from)} – ${fmtDate(range.to)})` : ''} stok tüketimi
+        {range && range.from !== range.to ? ` (${fmtDate(range.from)} – ${fmtDate(range.to)})` : ''} · {translate('stok tüketimi')}
       </Typography>
       {empty ? (
         <Typography variant="body2" color="text.secondary">
-          Bu dönemde satış, zayi, ikram ya da personel tüketimi yok.
+          {translate('Bu dönemde satış, zayi, ikram ya da personel tüketimi yok.')}
         </Typography>
       ) : (
         <TableContainer>
-          <Table size="small" aria-label="Dönemin stok tüketimi">
+          <Table size="small" aria-label={translate('Dönemin stok tüketimi')}>
             <TableHead>
               <TableRow>
-                <TableCell>Tür</TableCell>
+                <TableCell>{translate('Tür')}</TableCell>
                 <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                  Adet
+                  {translate('Adet')}
                 </TableCell>
-                <TableCell align="right">Satış değeri</TableCell>
-                {d.costAvailable && <TableCell align="right">Maliyet</TableCell>}
+                <TableCell align="right">{translate('Satış değeri')}</TableCell>
+                {d.costAvailable && <TableCell align="right">{translate('Maliyet')}</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -75,16 +76,16 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
                 return (
                   <TableRow key={l.kind}>
                     <TableCell sx={{ minWidth: 0 }}>
-                      <Link component={RouterLink} to={pulseHref(l.kind, r)} underline="hover" color="text.primary" aria-label={`${l.label}: raporu gör`}>
+                      <Link component={RouterLink} to={pulseHref(l.kind, r)} underline="hover" color="text.primary" aria-label={translate('{label}: raporu gör', { label: l.label })}>
                         {l.label}
                       </Link>
                     </TableCell>
                     <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
-                      {l.kind === 'waste' ? `${l.quantity.toLocaleString('tr-TR')} kayıt` : l.quantity.toLocaleString('tr-TR')}
+                      {l.kind === 'waste' ? translate('{toLocaleString} kayıt', { toLocaleString: l.quantity.toLocaleString(currentLocale()) }) : l.quantity.toLocaleString(currentLocale())}
                     </TableCell>
                     <TableCell align="right" sx={num}>
                       {l.value === null ? (
-                        <Tooltip title="Stok kartlarında liste fiyatı girilmemiş; satış değeri hesaplanamadı.">
+                        <Tooltip title={translate('Stok kartlarında liste fiyatı girilmemiş; satış değeri hesaplanamadı.')}>
                           <span>–</span>
                         </Tooltip>
                       ) : (
@@ -105,17 +106,17 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
       )}
       {d.lines.find((l) => l.kind === 'sale' && l.revenue !== null && l.value !== null && l.value !== l.revenue) && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Satış değeri liste fiyatıyladır; indirimler düşülmüş ciro {fmtMoneyWhole(d.lines.find((l) => l.kind === 'sale')!.revenue ?? 0)}.
+          {translate('Satış değeri liste fiyatıyladır; indirimler düşülmüş ciro {tutar}.', { tutar: fmtMoneyWhole(d.lines.find((l) => l.kind === 'sale')!.revenue ?? 0) })}
         </Typography>
       )}
       {!d.salesAllowed && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Satış, ikram ve personel tüketimi satırları satışları görme yetkisi ister.
+          {translate('Satış, ikram ve personel tüketimi satırları satışları görme yetkisi ister.')}
         </Typography>
       )}
       {!d.costAvailable ? (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Maliyet, stok modülü açıkken reçetelerden hesaplanır.
+          {translate('Maliyet, stok modülü açıkken reçetelerden hesaplanır.')}
         </Typography>
       ) : (
         d.coverage &&
@@ -124,14 +125,14 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
             <StatusBadge status={unknownCount ? 'behind' : 'ahead'} label={coverageText(d.coverage)} />
             {unknownCount > 0 && (
               <Typography variant="caption" color="text.secondary" component="p" sx={{ minWidth: 0 }}>
-                {unknownCount} kalemin maliyeti bilinmiyor (reçete ya da alış fiyatı eksik), toplama katılmadı
+                {translate('{n} kalemin maliyeti bilinmiyor (reçete ya da alış fiyatı eksik), toplama katılmadı', { n: unknownCount })}
                 {(() => {
                   const names = [...new Set(d.lines.flatMap((l) => l.unknown))].slice(0, 3);
-                  return names.length ? `: ${names.join(', ')}${unknownCount > names.length ? ' ve diğerleri' : ''}` : '';
+                  return names.length ? `: ${names.join(', ')}${unknownCount > names.length ? ` ${translate('ve diğerleri')}` : ''}` : '';
                 })()}
                 .{' '}
                 <Link component={RouterLink} to="/panel/stok/receteler" underline="hover">
-                  Reçetelere git
+                  {translate('Reçetelere git')}
                 </Link>
               </Typography>
             )}
@@ -192,11 +193,11 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
         </Box>
         {l.canDecide && (
           <Stack direction="row" spacing={0.5} sx={{ flex: 'none' }}>
-            <Button size="small" variant="outlined" disabled={decide.isPending} onClick={() => decide.mutate({ decision: 'APPROVED' })} aria-label={`Onayla: ${who}`}>
-              Onayla
+            <Button size="small" variant="outlined" disabled={decide.isPending} onClick={() => decide.mutate({ decision: 'APPROVED' })} aria-label={translate('Onayla: {who}', { who })}>
+              {translate('Onayla')}
             </Button>
-            <Button size="small" color="error" disabled={decide.isPending} onClick={() => setRejecting(true)} aria-label={`Reddet: ${who}`}>
-              Reddet
+            <Button size="small" color="error" disabled={decide.isPending} onClick={() => setRejecting(true)} aria-label={translate('Reddet: {who}', { who })}>
+              {translate('Reddet')}
             </Button>
           </Stack>
         )}
@@ -207,12 +208,12 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
         </Alert>
       )}
       <Dialog open={rejecting} onClose={() => setRejecting(false)} fullWidth maxWidth="xs">
-        <DialogTitle>İzin talebi reddedilsin mi?</DialogTitle>
+        <DialogTitle>{translate('İzin talebi reddedilsin mi?')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 1.5 }}>
             {who}
           </Typography>
-          <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText="Not kişiye bildirimle gider." />
+          <TextField label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText={translate('Not kişiye bildirimle gider.')} />
           {decide.error && (
             <Alert severity="error" sx={{ mt: 1 }}>
               {errorText(decide.error)}
@@ -220,7 +221,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRejecting(false)}>Vazgeç</Button>
+          <Button onClick={() => setRejecting(false)}>{translate('Vazgeç')}</Button>
           <Button
             color="error"
             variant="contained"
@@ -232,7 +233,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
               )
             }
           >
-            Reddet
+            {translate('Reddet')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -245,14 +246,14 @@ export function LeavesCard({ branchId }: { branchId?: string }) {
   if (q.error && isMissing(q.error)) return null;
   if (q.error)
     return (
-      <SectionCard title="İzinler" padding={2}>
+      <SectionCard title={translate('İzinler')} padding={2}>
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       </SectionCard>
     );
   if (!q.data) {
     return (
-      <SectionCard title="İzinler" padding={2}>
-        <Loading label="İzinler yükleniyor" />
+      <SectionCard title={translate('İzinler')} padding={2}>
+        <Loading label={translate('İzinler yükleniyor')} />
       </SectionCard>
     );
   }
@@ -260,49 +261,49 @@ export function LeavesCard({ branchId }: { branchId?: string }) {
   if (!l) return null;
   return (
     <SectionCard
-      title="İzinler"
-      subtitle={`Bu hafta (${fmtDate(l.weekFrom)} – ${fmtDate(l.weekTo)}) ${l.approvedCount} onaylı izin${l.onLeaveToday ? ` · bugün ${l.onLeaveToday} kişi izinli` : ''}`}
+      title={translate('İzinler')}
+      subtitle={translate('Bu hafta ({bas} – {bit}) {n} onaylı izin', { bas: fmtDate(l.weekFrom), bit: fmtDate(l.weekTo), n: l.approvedCount }) + (l.onLeaveToday ? ' · ' + translate('bugün {n} kişi izinli', { n: l.onLeaveToday }) : '')}
       action={
         <Link component={RouterLink} to="/panel/izinler" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-          İzinlere git
+          {translate('İzinlere git')}
         </Link>
       }
       padding={2}
     >
       {l.pendingCount > 0 && (
         <Box sx={{ mb: 1 }}>
-          <Link component={RouterLink} to="/panel/izinler" underline="none" aria-label={`${l.pendingCount} izin talebi onay bekliyor`}>
-            <StatusBadge status="behind" label={`${l.pendingCount} talep onay bekliyor`} />
+          <Link component={RouterLink} to="/panel/izinler" underline="none" aria-label={translate('{pendingCount} izin talebi onay bekliyor', { pendingCount: l.pendingCount })}>
+            <StatusBadge status="behind" label={translate('{pendingCount} talep onay bekliyor', { pendingCount: l.pendingCount })} />
           </Link>
-          <Box component="ul" aria-label="Bekleyen izin talepleri" sx={{ m: 0, mt: 0.5, p: 0 }}>
+          <Box component="ul" aria-label={translate('Bekleyen izin talepleri')} sx={{ m: 0, mt: 0.5, p: 0 }}>
             {l.pending.map((x) => (
               <PendingLeaveRow key={x.id} l={x} />
             ))}
           </Box>
           {l.pendingCount > l.pending.length && (
             <Typography variant="caption" color="text.secondary">
-              ve {l.pendingCount - l.pending.length} talep daha
+              {translate('ve {n} talep daha', { n: l.pendingCount - l.pending.length })}
             </Typography>
           )}
         </Box>
       )}
       {l.approved.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Bu hafta onaylı izin yok.
+          {translate('Bu hafta onaylı izin yok.')}
         </Typography>
       ) : (
         <>
           <Typography variant="body2" sx={{ fontWeight: 500 }}>
-            Bu haftanın onaylı izinleri
+            {translate('Bu haftanın onaylı izinleri')}
           </Typography>
-          <Box component="ul" aria-label="Bu haftanın onaylı izinleri" sx={{ m: 0, p: 0 }}>
+          <Box component="ul" aria-label={translate('Bu haftanın onaylı izinleri')} sx={{ m: 0, p: 0 }}>
             {l.approved.map((x) => (
               <LeaveRow key={x.id} l={x} />
             ))}
           </Box>
           {l.approvedCount > l.approved.length && (
             <Typography variant="caption" color="text.secondary">
-              ve {l.approvedCount - l.approved.length} izin daha
+              {translate('ve {n} izin daha', { n: l.approvedCount - l.approved.length })}
             </Typography>
           )}
         </>
@@ -327,21 +328,21 @@ export function CelebrateButton({ membershipId, personName, celebrated }: { memb
   if (celebrated)
     return (
       <Typography component="span" variant="caption" color="text.secondary">
-        {result ?? 'Kutlandı'}
+        {result ?? translate('Kutlandı')}
       </Typography>
     );
   return (
     <>
-      <Button size="small" variant="outlined" onClick={() => setOpen(true)} aria-label={`${personName} için kutlama gönder`}>
-        Kutla
+      <Button size="small" variant="outlined" onClick={() => setOpen(true)} aria-label={translate('{personName} için kutlama gönder', { personName })}>
+        {translate('Kutla')}
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>{personName} için kutlama</DialogTitle>
+        <DialogTitle>{translate('{kisi} için kutlama', { kisi: personName })}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            Kişiye uygulamada ve telefonunda bildirim gider; adınız mesajın sonunda görünür.
+            {translate('Kişiye uygulamada ve telefonunda bildirim gider; adınız mesajın sonunda görünür.')}
           </Typography>
-          <TextField label="Not (isteğe bağlı)" placeholder="İyi ki varsın!" value={message} onChange={(e) => setMessage(e.target.value)} fullWidth inputProps={{ maxLength: 200 }} helperText={`${message.length} / 200`} />
+          <TextField label={translate('Not (isteğe bağlı)')} placeholder={translate('İyi ki varsın!')} value={message} onChange={(e) => setMessage(e.target.value)} fullWidth inputProps={{ maxLength: 200 }} helperText={`${message.length} / 200`} />
           {send.error && (
             <Alert severity="error" sx={{ mt: 1 }}>
               {errorText(send.error)}
@@ -349,20 +350,20 @@ export function CelebrateButton({ membershipId, personName, celebrated }: { memb
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>Vazgeç</Button>
+          <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>
           <Button
             variant="contained"
             disabled={send.isPending}
             onClick={() =>
               send.mutate(message.trim() ? { message: message.trim() } : {}, {
                 onSuccess: (r) => {
-                  setResult(r.delivered ? 'Kutlandı' : 'Kişi duyuruları kapatmış');
+                  setResult(r.delivered ? translate('Kutlandı') : translate('Kişi duyuruları kapatmış'));
                   setOpen(false);
                 },
               })
             }
           >
-            Gönder
+            {translate('Gönder')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -376,13 +377,13 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
   const b = q.data?.birthdays;
   if (!b) return null;
   return (
-    <SectionCard title="Doğum günleri" subtitle="Bugün ve önümüzdeki 7 gün" padding={2}>
+    <SectionCard title={translate('Doğum günleri')} subtitle={translate('Bugün ve önümüzdeki 7 gün')} padding={2}>
       {b.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Önümüzdeki 7 günde doğum günü yok.
+          {translate('Önümüzdeki 7 günde doğum günü yok.')}
         </Typography>
       ) : (
-        <Box component="ul" aria-label="Yaklaşan doğum günleri" sx={{ m: 0, p: 0 }}>
+        <Box component="ul" aria-label={translate('Yaklaşan doğum günleri')} sx={{ m: 0, p: 0 }}>
           {b.items.map((x) => (
             <Stack key={x.membershipId} component="li" direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
               <Link component={RouterLink} to={`/panel/kisiler/${x.membershipId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
@@ -414,17 +415,17 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
   if (q.error && isMissing(q.error)) return null;
   return (
     <SectionCard
-      title="Son muhasebe kayıtları"
+      title={translate('Son muhasebe kayıtları')}
       action={
         <Stack direction="row" spacing={1.5}>
           {(q.data?.canInvoices ?? true) && (
             <Link component={RouterLink} to="/panel/finans/faturalar" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-              Faturalar
+              {translate('Faturalar')}
             </Link>
           )}
           {q.data?.canExpenses && (
             <Link component={RouterLink} to="/panel/finans/giderler" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
-              Giderler
+              {translate('Giderler')}
             </Link>
           )}
         </Stack>
@@ -435,13 +436,13 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
-        <Loading label="Muhasebe kayıtları yükleniyor" />
+        <Loading label={translate('Muhasebe kayıtları yükleniyor')} />
       ) : q.data.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.
+          {translate('Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.')}
         </Typography>
       ) : (
-        <Box component="ul" aria-label="Son muhasebe kayıtları" sx={{ m: 0, p: 0 }}>
+        <Box component="ul" aria-label={translate('Son muhasebe kayıtları')} sx={{ m: 0, p: 0 }}>
           {q.data.items.map((e) => (
             <Stack key={`${e.source}-${e.id}`} component="li" direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
               <Box sx={{ minWidth: 0 }}>
@@ -455,7 +456,7 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
                   {multiBranch ? ` · ${e.branchName}` : ''}
                 </Typography>
               </Box>
-              <Box component="span" sx={{ ...num, ml: 1, color: e.direction === 'in' ? ds.good : 'text.primary' }} aria-label={`${e.direction === 'in' ? 'Giriş' : e.direction === 'out' ? 'Çıkış' : 'Tutar'} ${fmtMoneyWhole(e.amount)}`}>
+              <Box component="span" sx={{ ...num, ml: 1, color: e.direction === 'in' ? ds.good : 'text.primary' }} aria-label={`${e.direction === 'in' ? translate('Giriş') : e.direction === 'out' ? translate('Çıkış') : translate('Tutar')} ${fmtMoneyWhole(e.amount)}`}>
                 {e.direction === 'in' ? '+' : e.direction === 'out' ? '−' : ''}
                 {fmtMoneyWhole(e.amount)}
               </Box>
@@ -512,8 +513,8 @@ export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: 
   if (!updatedAt) return null;
   const time = clockOf(updatedAt);
   const tone = lagging ? ds.warn : live ? ds.good : ds.ink3;
-  const text = fetching ? 'Tazeleniyor…' : `${live ? 'Canlı' : 'Güncellendi'} · ${time}`;
-  const hint = `Veri ${time} itibarıyla${live ? '; 5 dakikada bir kendiliğinden tazelenir' : ''}${lagging ? '; bazı kasa kaynaklarından veri gecikiyor' : ''}. Şimdi tazelemek için tıklayın.`;
+  const text = fetching ? translate('Tazeleniyor…') : `${live ? translate('Canlı') : translate('Güncellendi')} · ${time}`;
+  const hint = [translate('Veri {time} itibarıyla', { time }), live ? translate('5 dakikada bir kendiliğinden tazelenir') : '', lagging ? translate('bazı kasa kaynaklarından veri gecikiyor') : ''].filter(Boolean).join('; ') + '. ' + translate('Şimdi tazelemek için tıklayın.');
   return (
     <Tooltip title={hint}>
       <Button

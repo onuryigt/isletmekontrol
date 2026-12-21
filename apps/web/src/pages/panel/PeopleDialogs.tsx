@@ -32,6 +32,8 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
+import { dateFormat, t } from '../../i18n';
+import { rich, slot } from './richText';
 
 export function inviteLink(token: string, origin = window.location.origin) {
   return `${origin}/davet#${token}`;
@@ -40,16 +42,16 @@ export function inviteLink(token: string, origin = window.location.origin) {
 /** Davetin gönderim özeti: "2 kez gönderildi, son 12.03.2027". */
 export function sendText(inv: Invitation): string {
   const count = inv.sendCount ?? 1;
-  const last = new Date(inv.lastSentAt ?? inv.createdAt).toLocaleDateString('tr-TR');
-  return count > 1 ? `${count} kez gönderildi, son ${last}` : `Gönderildi ${last}`;
+  const last = dateFormat().format(new Date(inv.lastSentAt ?? inv.createdAt));
+  return count > 1 ? t('{n} kez gönderildi, son {tarih}', { n: count, tarih: last }) : t('Gönderildi {tarih}', { tarih: last });
 }
 
 /** Davet bağlantısının açılma durumu: "Görüldü 12.03 14:20 (2 kez)" ya da "Henüz açılmadı". */
 export function seenText(inv: Invitation): string {
-  if (!inv.lastOpenedAt) return 'Henüz açılmadı';
-  const at = new Date(inv.lastOpenedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (!inv.lastOpenedAt) return t('Henüz açılmadı');
+  const at = dateFormat({ day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(inv.lastOpenedAt));
   const n = inv.openCount ?? 1;
-  return n > 1 ? `Görüldü ${at} (${n} kez açıldı)` : `Görüldü ${at}`;
+  return n > 1 ? t('Görüldü {zaman} ({n} kez açıldı)', { zaman: at, n }) : t('Görüldü {zaman}', { zaman: at });
 }
 
 export function PendingInvitations({ invitations, loading, roles, label }: { invitations?: Invitation[]; loading: boolean; roles: Role[]; label(u: Unit): string }) {
@@ -57,22 +59,22 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
   const resend = useAccountMutation<string, ResentInvitation>((api, id) => api.post(`/invitations/${id}/resend`, {}), ['invitations']);
   const [resent, setResent] = useState<ResentInvitation | null>(null);
   if (loading) return <Loading />;
-  if (!invitations?.length) return <EmptyState title="Bekleyen davet yok" />;
+  if (!invitations?.length) return <EmptyState title={t('Bekleyen davet yok')} />;
   const expired = invitations.filter((i) => i.expired).length;
   return (
     <Card>
       <ErrorAlert error={revoke.error ?? resend.error} />
       {expired > 0 && (
         <Alert severity="warning" sx={{ m: 1 }}>
-          {expired} davetin süresi doldu. "Yeniden gönder" yeni bir bağlantı gönderir ve süreyi 7 gün uzatır.
+          {t('{n} davetin süresi doldu. "Yeniden gönder" yeni bir bağlantı gönderir ve süreyi 7 gün uzatır.', { n: expired })}
         </Alert>
       )}
       {resent && (
         <Alert severity="success" sx={{ m: 1 }} onClose={() => setResent(null)}>
           <Typography sx={{ fontSize: 14, mb: 1 }}>
-            {resent.emailed ? `Davet ${resent.email} adresine yeniden gönderildi.` : `${resent.email} için yeni bağlantı hazır; kişiye siz iletin.`} Eski bağlantı artık çalışmaz.
+            {resent.emailed ? t('Davet {email} adresine yeniden gönderildi.', { email: resent.email }) : t('{email} için yeni bağlantı hazır; kişiye siz iletin.', { email: resent.email })} {t('Eski bağlantı artık çalışmaz.')}
           </Typography>
-          <TextField size="small" fullWidth label="Yeni davet bağlantısı" value={inviteLink(resent.token)} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
+          <TextField size="small" fullWidth label={t('Yeni davet bağlantısı')} value={inviteLink(resent.token)} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
         </Alert>
       )}
       <List disablePadding>
@@ -82,11 +84,11 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
             divider={i < invitations.length - 1}
             secondaryAction={
               <Stack direction="row" spacing={0.5}>
-                <Button onClick={() => resend.mutate(inv.id, { onSuccess: setResent })} disabled={resend.isPending} aria-label={`${inv.email} davetini yeniden gönder`}>
-                  Yeniden gönder
+                <Button onClick={() => resend.mutate(inv.id, { onSuccess: setResent })} disabled={resend.isPending} aria-label={t('{email} davetini yeniden gönder', { email: inv.email })}>
+                  {t('Yeniden gönder')}
                 </Button>
                 <Button color="error" onClick={() => revoke.mutate(inv.id)} disabled={revoke.isPending}>
-                  İptal et
+                  {t('İptal et')}
                 </Button>
               </Stack>
             }
@@ -98,7 +100,7 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
                   {inv.email}
                   {inv.expired && (
                     <Typography component="span" color="error" sx={{ fontSize: 13, ml: 1 }}>
-                      Süresi doldu
+                      {t('Süresi doldu')}
                     </Typography>
                   )}
                   <Typography component="span" color={inv.lastOpenedAt ? 'success.main' : 'text.secondary'} sx={{ fontSize: 13, ml: 1 }}>
@@ -106,7 +108,7 @@ export function PendingInvitations({ invitations, loading, roles, label }: { inv
                   </Typography>
                 </>
               }
-              secondary={`${roles.find((r) => r.id === inv.roleId)?.name ?? 'Rol'} · ${inv.units.map(label).join(', ')} · Son gün ${new Date(inv.expiresAt).toLocaleDateString('tr-TR')} · ${sendText(inv)}${inv.hasPosPin ? " · satış ekranı PIN'i hazır" : ''}`}
+              secondary={[roles.find((r) => r.id === inv.roleId)?.name ?? t('Rol'), inv.units.map(label).join(', '), t('Son gün {tarih}', { tarih: dateFormat().format(new Date(inv.expiresAt)) }), sendText(inv), ...(inv.hasPosPin ? [t("satış ekranı PIN'i hazır")] : [])].join(' · ')}
             />
           </ListItem>
         ))}
@@ -145,29 +147,28 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
     const share = typeof navigator !== 'undefined' && 'share' in navigator;
     return (
       <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-        <DialogTitle>Davet hazır</DialogTitle>
+        <DialogTitle>{t('Davet hazır')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
             {created.emailed ? (
               <>
-                Davet e-postası <strong>{created.email}</strong> adresine gönderildi. İsterseniz bağlantıyı kendiniz de iletebilirsiniz. Bağlantı 7 gün geçerli ve bir kez
-                kullanılabilir.
+                {rich(t('Davet e-postası {email} adresine gönderildi. İsterseniz bağlantıyı kendiniz de iletebilirsiniz. Bağlantı 7 gün geçerli ve bir kez kullanılabilir.', { email: slot('email') }), { email: <strong>{created.email}</strong> })}
               </>
             ) : (
               <>
-                Bu bağlantıyı <strong>{created.email}</strong> adresinin sahibine gönderin. Bağlantı 7 gün geçerli ve bir kez kullanılabilir.
+                {rich(t('Bu bağlantıyı {email} adresinin sahibine gönderin. Bağlantı 7 gün geçerli ve bir kez kullanılabilir.', { email: slot('email') }), { email: <strong>{created.email}</strong> })}
               </>
             )}
           </Typography>
-          <TextField label="Davet bağlantısı" value={link} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
+          <TextField label={t('Davet bağlantısı')} value={link} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
           <Alert severity="info" variant="outlined" sx={{ mt: 2 }}>
-            Bağlantı yalnızca şimdi gösterilir. Kaybolursa bekleyen davetlerde "Yeniden gönder" ile yeni bağlantı alın.
+            {t('Bağlantı yalnızca şimdi gösterilir. Kaybolursa bekleyen davetlerde "Yeniden gönder" ile yeni bağlantı alın.')}
           </Alert>
         </DialogContent>
         <DialogActions>
           {share && (
-            <Button startIcon={<ShareIcon />} onClick={() => navigator.share({ title: 'Ekibe katılın', url: link }).catch(() => undefined)}>
-              Paylaş
+            <Button startIcon={<ShareIcon />} onClick={() => navigator.share({ title: t('Ekibe katılın'), url: link }).catch(() => undefined)}>
+              {t('Paylaş')}
             </Button>
           )}
           <Button
@@ -176,10 +177,10 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
               void navigator.clipboard?.writeText(link).then(() => setCopied(true));
             }}
           >
-            {copied ? 'Kopyalandı' : 'Kopyala'}
+            {copied ? t('Kopyalandı') : 'Kopyala'}
           </Button>
           <Button variant="contained" onClick={onClose}>
-            Tamam
+            {t('Tamam')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -189,12 +190,12 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Kişi davet et</DialogTitle>
+        <DialogTitle>{t('Kişi davet et')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={invite.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField label="E-posta" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
-            <TextField select label="Rol" value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText={choosable.find((r) => r.id === roleId)?.description ?? undefined}>
+            <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText={choosable.find((r) => r.id === roleId)?.description ?? undefined}>
               {choosable.map((r) => (
                 <MenuItem key={r.id} value={r.id}>
                   {r.name}
@@ -206,16 +207,16 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
               onChange={setUnits}
               businesses={businesses.data ?? []}
               branches={branches.data ?? []}
-              helperText={unitsMissing ? 'En az bir işletme veya şube seçin.' : 'Kişi yalnızca seçtiğiniz yerlerin bilgilerini görür.'}
+              helperText={unitsMissing ? t('En az bir işletme veya şube seçin.') : t('Kişi yalnızca seçtiğiniz yerlerin bilgilerini görür.')}
               error={unitsMissing && invite.isError}
             />
             {pinAllowed && <InvitePinField value={posPin} onChange={setPosPin} />}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={invite.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roleId || unitsMissing || (pinAllowed && invitePinInvalid(posPin))}>
-            Davet oluştur
+            {t('Davet oluştur')}
           </Button>
         </DialogActions>
       </form>
@@ -248,7 +249,7 @@ export function MemberDialog({ member, roles, onClose }: { member: Member; roles
         <ErrorAlert error={save.error} />
         <Box sx={{ pt: 1 }}>
           <Stack spacing={2}>
-            <TextField select label="Rol" value={roleId} onChange={(e) => setRoleId(e.target.value)} disabled={choosable.length === 0}>
+            <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} disabled={choosable.length === 0}>
               {(choosable.some((r) => r.id === member.role.id) ? choosable : [...choosable, { ...member.role, description: null, templateKey: null, permissions: [] }]).map((r) => (
                 <MenuItem key={r.id} value={r.id}>
                   {r.name}
@@ -258,15 +259,15 @@ export function MemberDialog({ member, roles, onClose }: { member: Member; roles
             <UnitPicker value={units} onChange={setUnits} businesses={businesses.data ?? []} branches={branches.data ?? []} />
             <FormControlLabel
               control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} />}
-              label={active ? 'Etkin: hesaba girebilir' : 'Pasif: hesaba giremez'}
+              label={active ? t('Etkin: hesaba girebilir') : t('Pasif: hesaba giremez')}
             />
           </Stack>
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

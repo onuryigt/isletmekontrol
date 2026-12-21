@@ -38,6 +38,8 @@ import { OVERRIDE_KEYS, useMemberOverrides } from '../../../lib/phase54';
 import { SCOPE_LABEL, SCOPE_ORDER } from '../../../lib/permissions';
 import { useAccountMutation, usePermissionCatalog } from '../../../lib/queries';
 import type { PersonTabProps } from './parts';
+import { t } from '../../../i18n';
+import { rich, slot } from '../richText';
 
 /** İstisnaya konabilen izinler: yalnız "kendisi" kapsamı olanlar hariç. */
 export function overridablePermissions(catalog: PermissionDef[]): PermissionDef[] {
@@ -51,8 +53,8 @@ export function grantScopes(def: PermissionDef, roleScope: Scope | undefined): S
 }
 
 export function overrideText(o: Pick<PermissionOverride, 'effect' | 'scope' | 'expiresAt' | 'expired'>): string {
-  const what = o.effect === 'GRANT' ? `Verildi: ${o.scope ? SCOPE_LABEL[o.scope] : ''}` : 'Geri alındı';
-  const until = o.expiresAt ? (o.expired ? ` (süresi ${fmtDate(o.expiresAt.slice(0, 10))} tarihinde doldu)` : ` (${fmtDate(o.expiresAt.slice(0, 10))} tarihine kadar)`) : '';
+  const what = o.effect === 'GRANT' ? t('Verildi: {kapsam}', { kapsam: o.scope ? t(SCOPE_LABEL[o.scope]) : '' }) : t('Geri alındı');
+  const until = o.expiresAt ? ' ' + (o.expired ? t('(süresi {tarih} tarihinde doldu)', { tarih: fmtDate(o.expiresAt.slice(0, 10)) }) : t('({tarih} tarihine kadar)', { tarih: fmtDate(o.expiresAt.slice(0, 10)) })) : '';
   return `${what}${until}`;
 }
 
@@ -66,30 +68,30 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
   if (data.isPending || catalog.isPending) return <Loading />;
   if (data.error) return <ErrorAlert error={data.error} />;
   const d = data.data!;
-  if (d.role.isOwner) return <Alert severity="info">Hesap sahibinin bütün izinleri vardır; istisna tanımlanmaz.</Alert>;
+  if (d.role.isOwner) return <Alert severity="info">{t('Hesap sahibinin bütün izinleri vardır; istisna tanımlanmaz.')}</Alert>;
 
   return (
     <Box sx={{ maxWidth: 900 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 2 }}>
         <Typography color="text.secondary">
-          Rolü: <b>{d.role.name}</b>. İstisnalar rolün izinlerinin üstüne yalnız bu kişi için uygulanır.
+          {rich(t('Rolü: {rol}. İstisnalar rolün izinlerinin üstüne yalnız bu kişi için uygulanır.', { rol: slot('rol') }), { rol: <b>{d.role.name}</b> })}
         </Typography>
         {d.canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-            İstisna ekle
+            {t('İstisna ekle')}
           </Button>
         )}
       </Stack>
       {d.overrides.length === 0 ? (
-        <EmptyState title="İstisna yok" text="Bu kişinin izinleri yalnızca rolünden geliyor." />
+        <EmptyState title={t('İstisna yok')} text={t('Bu kişinin izinleri yalnızca rolünden geliyor.')} />
       ) : (
-        <Table size="small" aria-label="İzin istisnaları">
+        <Table size="small" aria-label={t('İzin istisnaları')}>
           <TableHead>
             <TableRow>
-              <TableCell>İzin</TableCell>
-              <TableCell>Rolde</TableCell>
-              <TableCell>İstisna</TableCell>
-              <TableCell>Ekleyen</TableCell>
+              <TableCell>{t('İzin')}</TableCell>
+              <TableCell>{t('Rolde')}</TableCell>
+              <TableCell>{t('İstisna')}</TableCell>
+              <TableCell>{t('Ekleyen')}</TableCell>
               {d.canManage && <TableCell />}
             </TableRow>
           </TableHead>
@@ -98,14 +100,14 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
               <TableRow key={o.id} sx={{ opacity: o.expired ? 0.6 : 1 }}>
                 <TableCell>
                   {o.label}
-                  {o.sensitive && <Chip size="small" color="warning" variant="outlined" label="Hassas" sx={{ ml: 1 }} />}
+                  {o.sensitive && <Chip size="small" color="warning" variant="outlined" label={t('Hassas')} sx={{ ml: 1 }} />}
                   {o.note && (
                     <Typography variant="body2" color="text.secondary">
                       {o.note}
                     </Typography>
                   )}
                 </TableCell>
-                <TableCell>{d.rolePermissions[o.permission] ? SCOPE_LABEL[d.rolePermissions[o.permission]!] : 'Yok'}</TableCell>
+                <TableCell>{d.rolePermissions[o.permission] ? t(SCOPE_LABEL[d.rolePermissions[o.permission]!]) : t('Yok')}</TableCell>
                 <TableCell>
                   <Chip size="small" color={o.effect === 'GRANT' ? 'success' : 'error'} variant={o.expired ? 'outlined' : 'filled'} label={overrideText(o)} />
                 </TableCell>
@@ -118,7 +120,7 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
                 {d.canManage && (
                   <TableCell align="right">
                     <Button size="small" color="error" onClick={() => setRemoving(o)}>
-                      Kaldır
+                      {t('Kaldır')}
                     </Button>
                   </TableCell>
                 )}
@@ -130,9 +132,9 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
       {adding && <AddOverrideDialog membershipId={id} data={d} catalog={catalog.data ?? []} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="İstisna kaldırılsın mı?"
-        text={`"${removing?.label ?? ''}" için istisna kaldırılır; kişi bu izinde yeniden rolündeki gibi olur.`}
-        confirmLabel="Kaldır"
+        title={t('İstisna kaldırılsın mı?')}
+        text={t('"{v}" için istisna kaldırılır; kişi bu izinde yeniden rolündeki gibi olur.', { v: removing?.label ?? '' })}
+        confirmLabel={t('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -161,11 +163,11 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!def) return setProblem('İzin seçin.');
-    if (effect === 'GRANT' && !scope) return setProblem('Kapsam seçin.');
-    if (effect === 'REVOKE' && !roleScope) return setProblem('Kişinin rolünde bu izin yok; geri alınacak bir şey yok.');
-    if (expires && new Date(`${expires}T23:59:59`).getTime() <= Date.now()) return setProblem('Bitiş tarihi gelecekte olmalı.');
-    if (effect === 'GRANT' && sensitive && !confirmSensitive) return setProblem('Hassas izni vermek için onay kutusunu işaretleyin.');
+    if (!def) return setProblem(t('İzin seçin.'));
+    if (effect === 'GRANT' && !scope) return setProblem(t('Kapsam seçin.'));
+    if (effect === 'REVOKE' && !roleScope) return setProblem(t('Kişinin rolünde bu izin yok; geri alınacak bir şey yok.'));
+    if (expires && new Date(`${expires}T23:59:59`).getTime() <= Date.now()) return setProblem(t('Bitiş tarihi gelecekte olmalı.'));
+    if (effect === 'GRANT' && sensitive && !confirmSensitive) return setProblem(t('Hassas izni vermek için onay kutusunu işaretleyin.'));
     setProblem(null);
     save.mutate(
       {
@@ -182,7 +184,7 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>İzin istisnası: {data.fullName}</DialogTitle>
+        <DialogTitle>{t('İzin istisnası: {kisi}', { kisi: data.fullName })}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           {problem && (
@@ -193,7 +195,7 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
               select
-              label="İzin"
+              label={t('İzin')}
               value={permission}
               onChange={(e) => {
                 setPermission(e.target.value);
@@ -210,59 +212,59 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
                   .map((o) => (
                     <MenuItem key={o.key} value={o.key} sx={{ pl: 3 }}>
                       {o.label}
-                      {data.rolePermissions[o.key] ? ` (rolde: ${SCOPE_LABEL[data.rolePermissions[o.key]!]})` : ''}
+                      {data.rolePermissions[o.key] ? ' ' + t('(rolde: {kapsam})', { kapsam: t(SCOPE_LABEL[data.rolePermissions[o.key]!]) }) : ''}
                     </MenuItem>
                   )),
               ])}
             </TextField>
-            <TextField select label="İşlem" value={effect} onChange={(e) => setEffect(e.target.value as 'GRANT' | 'REVOKE')}>
-              <MenuItem value="GRANT">İzni ver (ya da kapsamını genişlet)</MenuItem>
+            <TextField select label={t('İşlem')} value={effect} onChange={(e) => setEffect(e.target.value as 'GRANT' | 'REVOKE')}>
+              <MenuItem value="GRANT">{t('İzni ver (ya da kapsamını genişlet)')}</MenuItem>
               <MenuItem value="REVOKE" disabled={!!permission && !roleScope}>
-                Rolündeki izni geri al
+                {t('Rolündeki izni geri al')}
               </MenuItem>
             </TextField>
             {effect === 'GRANT' && (
               <TextField
                 select
-                label="Kapsam"
+                label={t('Kapsam')}
                 value={scope}
                 onChange={(e) => setScope(e.target.value as Scope)}
                 disabled={!def}
-                helperText={def && scopes.length === 0 ? 'Rol bu izni zaten en geniş kapsamda veriyor.' : undefined}
+                helperText={def && scopes.length === 0 ? t('Rol bu izni zaten en geniş kapsamda veriyor.') : undefined}
               >
                 {scopes.map((s) => (
                   <MenuItem key={s} value={s}>
-                    {SCOPE_LABEL[s]}
+                    {t(SCOPE_LABEL[s])}
                   </MenuItem>
                 ))}
               </TextField>
             )}
             <TextField
               type="date"
-              label="Bitiş tarihi (isteğe bağlı)"
+              label={t('Bitiş tarihi (isteğe bağlı)')}
               value={expires}
               onChange={(e) => setExpires(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
-              helperText="Boş bırakılırsa siz kaldırana kadar geçerli."
+              helperText={t('Boş bırakılırsa siz kaldırana kadar geçerli.')}
             />
-            <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+            <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
             {effect === 'GRANT' && sensitive && (
               <Alert severity="warning" icon={<WarningIcon />}>
                 <Typography variant="body2" sx={{ mb: 1 }}>
-                  Bu hassas bir izindir (kişisel veriler, ücretler ya da ödeme onayı). Yalnız gerçekten gereken kişiye verin.
+                  {t('Bu hassas bir izindir (kişisel veriler, ücretler ya da ödeme onayı). Yalnız gerçekten gereken kişiye verin.')}
                 </Typography>
                 <FormControlLabel
                   control={<Checkbox checked={confirmSensitive} onChange={(e) => setConfirmSensitive(e.target.checked)} />}
-                  label="Bu kişinin bu izne ihtiyacı olduğunu onaylıyorum"
+                  label={t('Bu kişinin bu izne ihtiyacı olduğunu onaylıyorum')}
                 />
               </Alert>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>

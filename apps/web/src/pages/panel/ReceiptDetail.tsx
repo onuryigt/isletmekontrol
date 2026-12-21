@@ -35,11 +35,13 @@ import type { SaleAlertRow, SaleDetail, SaleReview, SaleReviewStatus } from '../
 import { ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
-import { fmtDateTime, fmtMoney, fmtPct } from '../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../lib/format';
 import { SALE_REVIEW_INVALIDATE, useAccountMutation, useSaleDetail } from '../../lib/queries';
 import { PosReceiptActions } from './PosReceiptActions';
 import { itemDepthNote, ReceiptDepthSections, receiptDepthFacts } from './sales-reports/ReceiptDepth';
 import { fmtTaxRate, receiptBadges, receiptTitle, reviewBadge, SOURCE_KIND_LABEL, SUSPICIOUS_LABEL, suspiciousBadge } from '../../lib/receipts';
+import { t as translate, tx } from '../../i18n';
+import { rich, slot } from './richText';
 
 const NOTE_MAX = 500;
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
@@ -50,9 +52,9 @@ export function ReviewSummary({ review }: { review: SaleReview }) {
   return (
     <Box>
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-        <StatusBadge status={badge.status} label={badge.label} />
+        <StatusBadge status={badge.status} label={translate(badge.label)} />
         <Typography variant="body2" color="text.secondary">
-          {review.reviewerName ?? 'Bir yönetici'} · {fmtDateTime(review.reviewedAt)}
+          {review.reviewerName ?? translate('Bir yönetici')} · {fmtDateTime(review.reviewedAt)}
         </Typography>
       </Stack>
       {review.note && (
@@ -79,8 +81,8 @@ export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review
   function submit(e: FormEvent) {
     e.preventDefault();
     const text = note.trim();
-    if (!status) return setProblem('Sorun yok ya da Sorunlu seçin.');
-    if (status === 'ISSUE' && !text) return setProblem('Sorunlu işaretlerken ne olduğunu not olarak yazın.');
+    if (!status) return setProblem(translate('Sorun yok ya da Sorunlu seçin.'));
+    if (status === 'ISSUE' && !text) return setProblem(translate('Sorunlu işaretlerken ne olduğunu not olarak yazın.'));
     setProblem(null);
     save.mutate({ status, ...(text ? { note: text } : {}) }, { onSuccess: () => onSaved?.() });
   }
@@ -90,18 +92,18 @@ export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review
       <ErrorAlert error={save.error ?? clear.error} />
       <RadioGroup
         row
-        aria-label="İnceleme sonucu"
+        aria-label={translate('İnceleme sonucu')}
         value={status ?? ''}
         onChange={(e) => {
           setStatus(e.target.value as SaleReviewStatus);
           setProblem(null);
         }}
       >
-        <FormControlLabel value="OK" control={<Radio />} label="Sorun yok" />
-        <FormControlLabel value="ISSUE" control={<Radio />} label="Sorunlu" />
+        <FormControlLabel value="OK" control={<Radio />} label={translate('Sorun yok')} />
+        <FormControlLabel value="ISSUE" control={<Radio />} label={translate('Sorunlu')} />
       </RadioGroup>
       <TextField
-        label="Not"
+        label={translate('Not')}
         value={note}
         onChange={(e) => {
           setNote(e.target.value.slice(0, NOTE_MAX));
@@ -112,16 +114,16 @@ export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review
         fullWidth
         required={status === 'ISSUE'}
         error={!!problem}
-        helperText={problem ?? (status === 'ISSUE' ? 'Ne olduğunu yazın: kim, neden, ne yapıldı.' : 'İsteğe bağlı. Örneğin: müşteri fikir değiştirdi, kasiyer doğruladı.')}
+        helperText={problem ?? (status === 'ISSUE' ? translate('Ne olduğunu yazın: kim, neden, ne yapıldı.') : translate('İsteğe bağlı. Örneğin: müşteri fikir değiştirdi, kasiyer doğruladı.'))}
         sx={{ mt: 1 }}
       />
       <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
         <Button type="submit" variant="contained" disabled={busy}>
-          İncelemeyi kaydet
+          {translate('İncelemeyi kaydet')}
         </Button>
         {review && (
           <Button color="inherit" disabled={busy} onClick={() => clear.mutate(undefined, { onSuccess: () => onSaved?.() })}>
-            İncelemeyi geri al
+            {translate('İncelemeyi geri al')}
           </Button>
         )}
       </Stack>
@@ -129,28 +131,28 @@ export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review
   );
 }
 
-const OWN_SALE_TEXT = 'Bu fiş sizin adınıza kayıtlı; kendi fişinizi inceleyemezsiniz. Fişi başka bir yönetici inceleyebilir.';
+const OWN_SALE_TEXT = tx('Bu fiş sizin adınıza kayıtlı; kendi fişinizi inceleyemezsiniz. Fişi başka bir yönetici inceleyebilir.');
 
 /** Şüpheli işlem listesinden açılan hızlı inceleme penceresi. */
 export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: SaleAlertRow; canReview: boolean; onClose(): void; onOpenDetail(): void }) {
   const badge = suspiciousBadge(row.kind);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="review-title">
-      <DialogTitle id="review-title">Fiş {receiptTitle(row)} incelemesi</DialogTitle>
+      <DialogTitle id="review-title">{translate('Fiş {fis} incelemesi', { fis: receiptTitle(row) })}</DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
-          <StatusBadge status={badge.status} label={badge.label} />
+          <StatusBadge status={badge.status} label={translate(badge.label)} />
           <Typography variant="body2" color="text.secondary">
             {row.branchName} · {fmtDateTime(row.soldAt)}
             {row.staffName ? ` · ${row.staffName}` : ''}
           </Typography>
         </Stack>
         <Typography sx={{ mb: 2 }}>
-          Tutar <b>{fmtMoney(row.total)}</b>
+          {rich(translate('Tutar {tutar}', { tutar: slot('tutar') }), { tutar: <b>{fmtMoney(row.total)}</b> })}
           {row.discountTotal > 0 && (
             <>
               {' '}
-              · indirim <b>{fmtMoney(row.discountTotal)}</b> ({fmtPct(row.discountPct)})
+              · {rich(translate('indirim {tutar} ({oran})', { tutar: slot('tutar'), oran: fmtPct(row.discountPct) }), { tutar: <b>{fmtMoney(row.discountTotal)}</b> })}
             </>
           )}
         </Typography>
@@ -159,11 +161,11 @@ export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: S
             <ReviewSummary review={row.review} />
           </Box>
         )}
-        {canReview ? <ReviewForm saleId={row.id} review={row.review} onSaved={onClose} /> : <Alert severity="info">{OWN_SALE_TEXT}</Alert>}
+        {canReview ? <ReviewForm saleId={row.id} review={row.review} onSaved={onClose} /> : <Alert severity="info">{translate(OWN_SALE_TEXT)}</Alert>}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onOpenDetail}>Fiş ayrıntısı</Button>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onOpenDetail}>{translate('Fiş ayrıntısı')}</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -198,27 +200,27 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
   return (
     <>
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' }, gap: 2, m: 0 }}>
-        <Fact label="Şube">{sale.branchName}</Fact>
-        <Fact label="Fiş zamanı">{fmtDateTime(sale.soldAt)}</Fact>
-        <Fact label="Personel">{sale.staffName ?? 'Belirtilmemiş'}</Fact>
-        <Fact label="Tür">{sale.type === 'RETURN' ? 'İade fişi' : sale.status === 'OPEN' ? 'Açık adisyon' : 'Satış fişi'}</Fact>
-        <Fact label="Toplam">
+        <Fact label={translate('Şube')}>{sale.branchName}</Fact>
+        <Fact label={translate('Fiş zamanı')}>{fmtDateTime(sale.soldAt)}</Fact>
+        <Fact label={translate('Personel')}>{sale.staffName ?? translate('Belirtilmemiş')}</Fact>
+        <Fact label={translate('Tür')}>{sale.type === 'RETURN' ? translate('İade fişi') : sale.status === 'OPEN' ? translate('Açık adisyon') : translate('Satış fişi')}</Fact>
+        <Fact label={translate('Toplam')}>
           <Box component="span" sx={{ fontWeight: 600, ...numeric }}>
             {fmtMoney(sale.total)}
           </Box>
         </Fact>
-        <Fact label="İndirim">{sale.discountTotal > 0 ? `${fmtMoney(sale.discountTotal)} (${fmtPct(sale.discountPct)})` : 'Yok'}</Fact>
-        <Fact label="Ödenen">{sale.paidTotal === null ? 'Ödeme bilgisi gelmedi' : fmtMoney(sale.paidTotal)}</Fact>
+        <Fact label={translate('İndirim')}>{sale.discountTotal > 0 ? `${fmtMoney(sale.discountTotal)} (${fmtPct(sale.discountPct)})` : translate('Yok')}</Fact>
+        <Fact label={translate('Ödenen')}>{sale.paidTotal === null ? translate('Ödeme bilgisi gelmedi') : fmtMoney(sale.paidTotal)}</Fact>
         <Fact label="KDV">{sale.taxTotal === null ? '–' : fmtMoney(sale.taxTotal)}</Fact>
-        <Fact label="Kaynak">
+        <Fact label={translate('Kaynak')}>
           {sale.sourceName}
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-            {SOURCE_KIND_LABEL[sale.sourceKind] ?? ''}
+            {SOURCE_KIND_LABEL[sale.sourceKind] ? translate(SOURCE_KIND_LABEL[sale.sourceKind]) : ''}
           </Box>
         </Fact>
-        <Fact label="Kasadaki kimlik">{sale.externalId}</Fact>
-        <Fact label="Bize ulaştı">{fmtDateTime(sale.receivedAt)}</Fact>
-        {sale.cancelledAt && <Fact label="İptal zamanı">{fmtDateTime(sale.cancelledAt)}</Fact>}
+        <Fact label={translate('Kasadaki kimlik')}>{sale.externalId}</Fact>
+        <Fact label={translate('Bize ulaştı')}>{fmtDateTime(sale.receivedAt)}</Fact>
+        {sale.cancelledAt && <Fact label={translate('İptal zamanı')}>{fmtDateTime(sale.cancelledAt)}</Fact>}
         {receiptDepthFacts(sale).map(([label, value]) => (
           <Fact key={label} label={label}>
             {value}
@@ -227,32 +229,32 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
       </Box>
       {paidDiff !== 0 && (
         <Alert severity="warning" sx={{ mt: 2 }}>
-          Ödenen tutar fiş toplamından {fmtMoney(Math.abs(paidDiff))} {paidDiff > 0 ? 'fazla' : 'eksik'}.
+          {paidDiff > 0 ? translate('Ödenen tutar fiş toplamından {tutar} fazla.', { tutar: fmtMoney(Math.abs(paidDiff)) }) : translate('Ödenen tutar fiş toplamından {tutar} eksik.', { tutar: fmtMoney(Math.abs(paidDiff)) })}
         </Alert>
       )}
       {sale.cancelledAfterClose && (
         <Alert severity="error" sx={{ mt: 2 }}>
-          Bu fiş kasadan önce tamamlanmış olarak geldi, sonra iptal edildi.
+          {translate('Bu fiş kasadan önce tamamlanmış olarak geldi, sonra iptal edildi.')}
         </Alert>
       )}
 
-      <SectionTitle>Kalemler</SectionTitle>
+      <SectionTitle>{translate('Kalemler')}</SectionTitle>
       {sale.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Kasa bu fişin ürün satırlarını göndermedi.
+          {translate('Kasa bu fişin ürün satırlarını göndermedi.')}
         </Typography>
       ) : (
         <TableContainer sx={(t) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2 })}>
-          <Table size="small" aria-label="Fiş kalemleri">
+          <Table size="small" aria-label={translate('Fiş kalemleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Ürün</TableCell>
-                <TableCell>Kategori</TableCell>
-                <TableCell align="right">Miktar</TableCell>
-                <TableCell align="right">Birim fiyat</TableCell>
-                <TableCell align="right">KDV</TableCell>
-                {itemStaff && <TableCell>Giren</TableCell>}
-                <TableCell align="right">Tutar</TableCell>
+                <TableCell>{translate('Ürün')}</TableCell>
+                <TableCell>{translate('Kategori')}</TableCell>
+                <TableCell align="right">{translate('Miktar')}</TableCell>
+                <TableCell align="right">{translate('Birim fiyat')}</TableCell>
+                <TableCell align="right">{translate('KDV')}</TableCell>
+                {itemStaff && <TableCell>{translate('Giren')}</TableCell>}
+                <TableCell align="right">{translate('Tutar')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -273,7 +275,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
                   </TableCell>
                   <TableCell>{i.category ?? '–'}</TableCell>
                   <TableCell align="right" sx={numeric}>
-                    {i.quantity.toLocaleString('tr-TR')}
+                    {fmtNumber(i.quantity, 3)}
                   </TableCell>
                   <TableCell align="right" sx={numeric}>
                     {fmtMoney(i.unitPrice)}
@@ -291,7 +293,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
             <TableFooter>
               <TableRow>
                 <TableCell colSpan={itemStaff ? 6 : 5} sx={{ fontWeight: 600, color: 'text.primary' }}>
-                  {sale.items.length} kalem
+                  {translate('{n} kalem', { n: sale.items.length })}
                 </TableCell>
                 <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
                   {fmtMoney(itemsTotal)}
@@ -302,18 +304,18 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
         </TableContainer>
       )}
 
-      <SectionTitle>Ödemeler</SectionTitle>
+      <SectionTitle>{translate('Ödemeler')}</SectionTitle>
       {sale.payments.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Bu fiş için ödeme bilgisi gelmedi.
+          {translate('Bu fiş için ödeme bilgisi gelmedi.')}
         </Typography>
       ) : (
         <TableContainer sx={(t) => ({ border: `1px solid ${dsOf(t).line}`, borderRadius: 2, maxWidth: 420 })}>
-          <Table size="small" aria-label="Fiş ödemeleri">
+          <Table size="small" aria-label={translate('Fiş ödemeleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Ödeme tipi</TableCell>
-                <TableCell align="right">Tutar</TableCell>
+                <TableCell>{translate('Ödeme tipi')}</TableCell>
+                <TableCell align="right">{translate('Tutar')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -335,15 +337,15 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
       {sale.sourceKind === 'POS' && <PosReceiptActions saleId={sale.id} branchId={sale.branchId} />}
 
       {(sale.flags.length > 0 || sale.review) && (
-        <Box component="section" aria-label="İnceleme">
-          <SectionTitle>İnceleme</SectionTitle>
+        <Box component="section" aria-label={translate('İnceleme')}>
+          <SectionTitle>{translate('İnceleme')}</SectionTitle>
           {sale.flags.length > 0 ? (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Şubenin kurallarına göre şüpheli işlem: {sale.flags.map((f) => SUSPICIOUS_LABEL[f]).join(', ')}.
+              {translate('Şubenin kurallarına göre şüpheli işlem: {islemler}.', { islemler: sale.flags.map((f) => translate(SUSPICIOUS_LABEL[f])).join(', ') })}
             </Typography>
           ) : (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Bu fiş şubenin şimdiki kurallarına göre şüpheli işlem değil; önceki inceleme kayıtlı duruyor.
+              {translate('Bu fiş şubenin şimdiki kurallarına göre şüpheli işlem değil; önceki inceleme kayıtlı duruyor.')}
             </Typography>
           )}
           {sale.review && (
@@ -351,7 +353,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
               <ReviewSummary review={sale.review} />
             </Box>
           )}
-          {sale.flags.length > 0 && (sale.canReview ? <ReviewForm key={sale.review?.reviewedAt ?? 'new'} saleId={sale.id} review={sale.review} /> : <Alert severity="info">{OWN_SALE_TEXT}</Alert>)}
+          {sale.flags.length > 0 && (sale.canReview ? <ReviewForm key={sale.review?.reviewedAt ?? 'new'} saleId={sale.id} review={sale.review} /> : <Alert severity="info">{translate(OWN_SALE_TEXT)}</Alert>)}
         </Box>
       )}
     </>
@@ -366,25 +368,25 @@ export function ReceiptDetailDialog({ saleId, onClose }: { saleId: string; onClo
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={fullScreen} aria-labelledby="receipt-title">
       <DialogTitle id="receipt-title" sx={{ pr: 7 }}>
-        {sale ? `Fiş ${receiptTitle(sale)}` : 'Fiş ayrıntısı'}
+        {sale ? translate('Fiş {fis}', { fis: receiptTitle(sale) }) : translate('Fiş ayrıntısı')}
         {sale && (
           <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
             {receiptBadges({ ...sale, reviewStatus: sale.review?.status ?? null }).map((b) => (
-              <StatusBadge key={b.key} status={b.status} label={b.label} />
+              <StatusBadge key={b.key} status={b.status} label={translate(b.label)} />
             ))}
           </Stack>
         )}
-        <IconButton aria-label="Pencereyi kapat" onClick={onClose} sx={{ position: 'absolute', right: 12, top: 12 }}>
+        <IconButton aria-label={translate('Pencereyi kapat')} onClick={onClose} sx={{ position: 'absolute', right: 12, top: 12 }}>
           <CloseIcon />
         </IconButton>
       </DialogTitle>
       <DialogContent>
         <ErrorAlert error={detail.error} />
-        {detail.isPending && <Loading label="Fiş yükleniyor" />}
+        {detail.isPending && <Loading label={translate('Fiş yükleniyor')} />}
         {sale && <DetailBody sale={sale} />}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

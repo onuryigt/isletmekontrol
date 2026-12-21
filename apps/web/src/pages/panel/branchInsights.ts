@@ -1,5 +1,6 @@
 /** Şubeler sayfası için saf hesaplar (derinlik turu): her şubenin kurulum hazırlığı. */
 import type { Branch, BranchSalesTarget, KioskDevice, Member, SalesSource } from '../../api/types';
+import { t as translate, tx } from '../../i18n';
 
 /** Şubede çalışan (sahip dışındaki, etkin) kişi sayısı: şubeye ya da şubenin işletmesine bağlı olanlar. */
 export function staffCount(branch: Pick<Branch, 'id' | 'businessId'>, members: Member[]): number {
@@ -34,37 +35,37 @@ export function branchReadiness(
   const located = branch.latitude != null && branch.longitude != null && !!branch.geofenceRadiusM;
   checks.push({
     key: 'location',
-    label: 'Konum',
+    label: translate('Konum'),
     done: located,
-    text: located ? `Giriş-çıkış ${branch.geofenceRadiusM} m çember içinde` : 'Konum girilmedi; personel her yerden giriş yapabilir',
+    text: located ? translate('Giriş-çıkış {metre} m çember içinde', { metre: branch.geofenceRadiusM ?? 0 }) : translate('Konum girilmedi; personel her yerden giriş yapabilir'),
   });
   if (ctx.members) {
     const n = staffCount(branch, ctx.members);
-    checks.push({ key: 'staff', label: 'Personel', done: n > 0, text: n > 0 ? `${n} kişi` : 'Bu şubeye bağlı kimse yok', link: '/panel/kisiler' });
+    checks.push({ key: 'staff', label: translate('Personel'), done: n > 0, text: n > 0 ? translate('{n} kişi', { n }) : translate('Bu şubeye bağlı kimse yok'), link: '/panel/kisiler' });
   }
   if (ctx.sources) {
     const mine = ctx.sources.filter((s) => s.branchId === branch.id || (!s.branchId && s.businessId === branch.businessId));
     const flowing = mine.some((s) => s.salesCount > 0);
     checks.push({
       key: 'sales',
-      label: 'Satış verisi',
+      label: translate('Satış verisi'),
       done: flowing,
-      text: flowing ? 'Satışlar geliyor' : mine.length ? 'Kaynak var, henüz satış gelmedi' : 'Satış kaynağı yok',
+      text: flowing ? translate('Satışlar geliyor') : mine.length ? translate('Kaynak var, henüz satış gelmedi') : translate('Satış kaynağı yok'),
       link: '/panel/satis-kaynaklari',
     });
   }
   if (ctx.targets) {
     const t = ctx.targets.find((r) => r.branchId === branch.id);
-    if (t) checks.push({ key: 'target', label: 'Ciro hedefi', done: !!t.target, text: t.target ? 'Hedef tanımlı' : 'Hedef yok', link: '/panel/satislar' });
+    if (t) checks.push({ key: 'target', label: translate('Ciro hedefi'), done: !!t.target, text: t.target ? translate('Hedef tanımlı') : translate('Hedef yok'), link: '/panel/satislar' });
   }
   if (ctx.kiosks) {
     const paired = ctx.kiosks.filter((k) => k.branchId === branch.id && k.status === 'PAIRED').length;
     checks.push({
       key: 'kiosk',
-      label: 'Kiosk',
+      label: translate('Kiosk'),
       done: paired > 0,
       optional: true,
-      text: paired ? `${paired} cihaz bağlı` : 'Cihaz yok (isteğe bağlı)',
+      text: paired ? translate('{paired} cihaz bağlı', { paired }) : translate('Cihaz yok (isteğe bağlı)'),
       link: '/panel/giris-cikis/kiosk',
     });
   }
@@ -80,8 +81,8 @@ export function readinessPct(checks: ReadinessCheck[]): number {
 
 export type BranchSort = 'name' | 'missing';
 export const BRANCH_SORTS: { value: BranchSort; label: string }[] = [
-  { value: 'name', label: 'Ada göre' },
-  { value: 'missing', label: 'Eksiği çok olan önce' },
+  { value: 'name', label: tx('Ada göre') },
+  { value: 'missing', label: tx('Eksiği çok olan önce') },
 ];
 
 export function arrangeBranches<T extends { branch: Branch; pct: number }>(rows: T[], q: string, sort: BranchSort): T[] {

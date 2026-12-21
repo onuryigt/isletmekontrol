@@ -1,5 +1,6 @@
 /** Satışlar sayfasının filtreleri ve sorgu dizesi (sayfa ve sekmeler ortak kullanır). */
 import { addDays, dayKey } from '../../lib/format';
+import { t } from '../../i18n';
 
 export interface SalesFilters {
   from: string;
@@ -26,9 +27,9 @@ export function salesQuery(f: SalesFilters, extra: Record<string, string> = {}):
 }
 
 export function salesRangeError(f: Pick<SalesFilters, 'from' | 'to'>): string | null {
-  if (!f.from || !f.to) return 'Başlangıç ve bitiş gününü seçin.';
-  if (f.from > f.to) return 'Başlangıç günü bitişten sonra olamaz.';
+  if (!f.from || !f.to) return t('Başlangıç ve bitiş gününü seçin.');
+  if (f.from > f.to) return t('Başlangıç günü bitişten sonra olamaz.');
   const days = (new Date(`${f.to}T00:00:00Z`).getTime() - new Date(`${f.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;
-  if (days > 366) return 'Bir rapor en fazla 366 günü kapsayabilir.';
+  if (days > 366) return t('Bir rapor en fazla 366 günü kapsayabilir.');
   return null;
 }

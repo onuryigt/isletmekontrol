@@ -1,5 +1,6 @@
 /** İşletme özetleri: vergi numarası denetimi, fatura bilgisi tamlığı, ekip ve şube sayıları. */
 import type { Branch, Business, Member } from '../../api/types';
+import { t as translate } from '../../i18n';
 
 const digits = (s: string) => s.split('').map(Number);
 
@@ -30,10 +31,10 @@ export function isValidTckn(v: string): boolean {
 export function taxNumberProblem(v: string): string | null {
   const t = v.trim();
   if (!t) return null;
-  if (!/^\d+$/.test(t)) return 'Yalnız rakam girin.';
-  if (t.length === 10) return isValidVkn(t) ? null : 'Bu vergi numarası geçerli görünmüyor; rakamları kontrol edin.';
-  if (t.length === 11) return isValidTckn(t) ? null : 'Bu T.C. kimlik numarası geçerli görünmüyor; rakamları kontrol edin.';
-  return 'Vergi numarası 10, T.C. kimlik numarası 11 hanelidir.';
+  if (!/^\d+$/.test(t)) return translate('Yalnız rakam girin.');
+  if (t.length === 10) return isValidVkn(t) ? null : translate('Bu vergi numarası geçerli görünmüyor; rakamları kontrol edin.');
+  if (t.length === 11) return isValidTckn(t) ? null : translate('Bu T.C. kimlik numarası geçerli görünmüyor; rakamları kontrol edin.');
+  return translate('Vergi numarası 10, T.C. kimlik numarası 11 hanelidir.');
 }
 
 export interface InvoiceCheck {
@@ -44,9 +45,9 @@ export interface InvoiceCheck {
 /** e-Arşiv faturası kesebilmek için gereken işletme bilgileri. */
 export function invoiceReadiness(b: Pick<Business, 'legalName' | 'taxOffice' | 'taxNumber'>): InvoiceCheck[] {
   return [
-    { label: 'Ticari unvan', done: !!b.legalName?.trim() },
-    { label: 'Vergi dairesi', done: !!b.taxOffice?.trim() },
-    { label: 'Vergi numarası', done: !!b.taxNumber?.trim() && !taxNumberProblem(b.taxNumber) },
+    { label: translate('Ticari unvan'), done: !!b.legalName?.trim() },
+    { label: translate('Vergi dairesi'), done: !!b.taxOffice?.trim() },
+    { label: translate('Vergi numarası'), done: !!b.taxNumber?.trim() && !taxNumberProblem(b.taxNumber) },
   ];
 }
 

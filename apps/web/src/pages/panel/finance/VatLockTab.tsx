@@ -17,6 +17,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { LEDGER_INVALIDATE } from '../../../lib/ledger';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessSelect, useLedgerBranches } from './ledgerCommon';
+import { t } from '../../../i18n';
 
 const INVALIDATE = [...CONTROLS_INVALIDATE, ...LEDGER_INVALIDATE];
 
@@ -37,31 +38,31 @@ export function ControlSettingsCard({ businessId }: { businessId: string }) {
   const parsed = form && { priceDeviationPct: num(form.priceDeviationPct, 1, 500), costJumpPct: num(form.costJumpPct, 1, 500), vatCadence: form.vatCadence, dueReminderDays: num(form.dueReminderDays, 0, 14) };
   const invalid = !parsed || parsed.priceDeviationPct === null || parsed.costJumpPct === null || parsed.dueReminderDays === null;
   return (
-    <SectionCard title="Denetim eşikleri" subtitle={q.data?.updatedByName ? `Son değiştiren: ${q.data.updatedByName}${q.data.updatedAt ? ` · ${fmtDateTime(q.data.updatedAt)}` : ''}` : 'Varsayılan değerler kullanılıyor'}>
+    <SectionCard title={t('Denetim eşikleri')} subtitle={q.data?.updatedByName ? t('Son değiştiren: {kisi}', { kisi: q.data.updatedByName }) + (q.data.updatedAt ? ` · ${fmtDateTime(q.data.updatedAt)}` : '') : t('Varsayılan değerler kullanılıyor')}>
       {q.isPending && <Loading rows={1} />}
       <ErrorAlert error={q.error ?? save.error} />
       {form && parsed && (
         <Stack spacing={2}>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <TextField fullWidth size="small" type="number" label="Fiyat sapması eşiği (%)" error={parsed.priceDeviationPct === null} helperText="Alış faturası onayında son alış fiyatından bu kadar sapan kalem için onay istenir (1–500)." value={form.priceDeviationPct} disabled={!manage} onChange={(e) => setForm({ ...form, priceDeviationPct: e.target.value })} />
+              <TextField fullWidth size="small" type="number" label={t('Fiyat sapması eşiği (%)')} error={parsed.priceDeviationPct === null} helperText={t('Alış faturası onayında son alış fiyatından bu kadar sapan kalem için onay istenir (1–500).')} value={form.priceDeviationPct} disabled={!manage} onChange={(e) => setForm({ ...form, priceDeviationPct: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <TextField fullWidth size="small" type="number" label="Maliyet artışı eşiği (%)" error={parsed.costJumpPct === null} helperText="Birim maliyeti önceki hesaplamaya göre bu kadar artan ürün işaretlenir (1–500)." value={form.costJumpPct} disabled={!manage} onChange={(e) => setForm({ ...form, costJumpPct: e.target.value })} />
+              <TextField fullWidth size="small" type="number" label={t('Maliyet artışı eşiği (%)')} error={parsed.costJumpPct === null} helperText={t('Birim maliyeti önceki hesaplamaya göre bu kadar artan ürün işaretlenir (1–500).')} value={form.costJumpPct} disabled={!manage} onChange={(e) => setForm({ ...form, costJumpPct: e.target.value })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <TextField fullWidth size="small" select label="KDV beyanname dönemi" value={form.vatCadence} disabled={!manage} onChange={(e) => setForm({ ...form, vatCadence: e.target.value as 'MONTHLY' | 'QUARTERLY' })}>
-                <MenuItem value="MONTHLY">Aylık</MenuItem>
-                <MenuItem value="QUARTERLY">Üç aylık</MenuItem>
+              <TextField fullWidth size="small" select label={t('KDV beyanname dönemi')} value={form.vatCadence} disabled={!manage} onChange={(e) => setForm({ ...form, vatCadence: e.target.value as 'MONTHLY' | 'QUARTERLY' })}>
+                <MenuItem value="MONTHLY">{t('Aylık')}</MenuItem>
+                <MenuItem value="QUARTERLY">{t('Üç aylık')}</MenuItem>
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <TextField fullWidth size="small" type="number" label="Vade hatırlatması (gün önce)" error={parsed.dueReminderDays === null} helperText="Taksit ve ödeme sözü için bildirim; 0: vade günü (en çok 14)." value={form.dueReminderDays} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderDays: e.target.value })} />
+              <TextField fullWidth size="small" type="number" label={t('Vade hatırlatması (gün önce)')} error={parsed.dueReminderDays === null} helperText={t('Taksit ve ödeme sözü için bildirim; 0: vade günü (en çok 14).')} value={form.dueReminderDays} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderDays: e.target.value })} />
             </Grid>
           </Grid>
           {manage && (
             <Button variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={save.isPending || invalid} onClick={() => save.mutate(parsed)}>
-              Kaydet
+              {t('Kaydet')}
             </Button>
           )}
         </Stack>
@@ -75,18 +76,18 @@ function UnlockDialog({ lock, onClose }: { lock: VatLock; onClose(): void }) {
   const m = useAccountMutation((api, body: { reason: string }) => api.post(`/finance/vat-locks/${lock.id}/unlock`, body), INVALIDATE);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{lock.label} kilidi kaldırılsın mı?</DialogTitle>
+      <DialogTitle>{t('{donem} kilidi kaldırılsın mı?', { donem: lock.label })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <Alert severity="warning">Kilit kalkınca bu döneme fatura girilebilir ve onaylar değişebilir. Düzeltme beyannamesi gerekebilir. İşlem denetim kaydına düşer.</Alert>
-          <TextField size="small" label="Gerekçe" required value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 300 }} />
+          <Alert severity="warning">{t('Kilit kalkınca bu döneme fatura girilebilir ve onaylar değişebilir. Düzeltme beyannamesi gerekebilir. İşlem denetim kaydına düşer.')}</Alert>
+          <TextField size="small" label={t('Gerekçe')} required value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} inputProps={{ maxLength: 300 }} />
           <ErrorAlert error={m.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={reason.trim().length < 5 || m.isPending} onClick={() => m.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
-          Kilidi kaldır
+          {t('Kilidi kaldır')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -110,7 +111,7 @@ export function VatLockTab() {
     <Stack spacing={2}>
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
-        <TextField size="small" select label="Beyanname dönemi" value={selected} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 200 }}>
+        <TextField size="small" select label={t('Beyanname dönemi')} value={selected} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 200 }}>
           {options.map((o) => (
             <MenuItem key={o.value} value={o.value}>
               {o.label}
@@ -121,32 +122,32 @@ export function VatLockTab() {
       {(scope.scope.isPending || q.isPending) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? q.error} />
       {p && (
-        <SectionCard title={`${p.label} · ${fmtDate(p.start)} – ${fmtDate(p.end)}`} subtitle={p.locked ? 'Bu dönem kilitli' : 'Beyanname verildiyse dönemi kilitleyin'}>
+        <SectionCard title={`${p.label} · ${fmtDate(p.start)} – ${fmtDate(p.end)}`} subtitle={p.locked ? t('Bu dönem kilitli') : t('Beyanname verildiyse dönemi kilitleyin')}>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Hesaplanan KDV" value={fmtMoney(p.totals.output)} />
+              <StatTile label={t('Hesaplanan KDV')} value={fmtMoney(p.totals.output)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="İndirilecek KDV" value={fmtMoney(p.totals.input)} />
+              <StatTile label={t('İndirilecek KDV')} value={fmtMoney(p.totals.input)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={p.totals.output - p.totals.input >= 0 ? 'Ödenecek KDV' : 'Devreden KDV'} value={fmtMoney(Math.abs(p.totals.output - p.totals.input))} />
+              <StatTile label={p.totals.output - p.totals.input >= 0 ? t('Ödenecek KDV') : t('Devreden KDV')} value={fmtMoney(Math.abs(p.totals.output - p.totals.input))} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Onaylı fatura" value={String(p.totals.invoiceCount)} />
+              <StatTile label={t('Onaylı fatura')} value={String(p.totals.invoiceCount)} />
             </Grid>
           </Grid>
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
             {p.closes.map((c) => (
-              <Chip key={c.month} size="small" color={c.closed ? 'success' : 'default'} label={`${c.label}: ${c.closed ? 'maliyet kapanışı yapıldı' : 'kapanış yapılmadı'}`} />
+              <Chip key={c.month} size="small" color={c.closed ? 'success' : 'default'} label={`${c.label}: ${c.closed ? t('maliyet kapanışı yapıldı') : t('kapanış yapılmadı')}`} />
             ))}
           </Stack>
-          {p.pendingInvoices > 0 && <Alert severity="warning" sx={{ mb: 2 }}>Dönemde onaylanmamış {p.pendingInvoices} fatura var. Kilitten önce onaylayın ya da silin.</Alert>}
+          {p.pendingInvoices > 0 && <Alert severity="warning" sx={{ mb: 2 }}>{t('Dönemde onaylanmamış {n} fatura var. Kilitten önce onaylayın ya da silin.', { n: p.pendingInvoices })}</Alert>}
           {!p.locked && q.data?.canManage && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-              <TextField size="small" label="Not (isteğe bağlı)" placeholder="Örn. beyanname tahakkuk no" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} sx={{ flex: 1 }} />
+              <TextField size="small" label={t('Not (isteğe bağlı)')} placeholder={t('Örn. beyanname tahakkuk no')} value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} sx={{ flex: 1 }} />
               <Button variant="contained" disabled={lock.isPending || p.pendingInvoices > 0} onClick={() => lock.mutate({ period: selected, note: note.trim() || null }, { onSuccess: () => setNote('') })}>
-                Dönemi kilitle
+                {t('Dönemi kilitle')}
               </Button>
             </Stack>
           )}
@@ -154,43 +155,43 @@ export function VatLockTab() {
         </SectionCard>
       )}
       {q.data && (
-        <SectionCard title="Kilit geçmişi">
+        <SectionCard title={t('Kilit geçmişi')}>
           {q.data.locks.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              Henüz kilitlenen beyanname dönemi yok.
+              {t('Henüz kilitlenen beyanname dönemi yok.')}
             </Typography>
           ) : (
             <ResponsiveTable
-              label="KDV beyanname kilitleri"
+              label={t('KDV beyanname kilitleri')}
               rows={q.data.locks}
               rowKey={(l) => l.id}
               card={(l) => ({
                 label: l.label,
                 title: l.label,
                 subtitle: `${l.lockedByName} · ${fmtDateTime(l.lockedAt)}${l.note ? ` · ${l.note}` : ''}`,
-                badge: <Chip size="small" color={l.unlockedAt ? 'default' : 'success'} label={l.unlockedAt ? 'Kaldırıldı' : 'Kilitli'} />,
+                badge: <Chip size="small" color={l.unlockedAt ? 'default' : 'success'} label={l.unlockedAt ? t('Kaldırıldı') : t('Kilitli')} />,
                 fields: [
-                  { label: 'Hesaplanan KDV', value: fmtMoney(l.outputVat) },
-                  { label: 'İndirilecek KDV', value: fmtMoney(l.inputVat) },
-                  ...(l.unlockedAt ? [{ label: 'Kaldırma', value: `${l.unlockedByName ?? ''} · ${l.unlockReason ?? ''}` }] : []),
+                  { label: t('Hesaplanan KDV'), value: fmtMoney(l.outputVat) },
+                  { label: t('İndirilecek KDV'), value: fmtMoney(l.inputVat) },
+                  ...(l.unlockedAt ? [{ label: t('Kaldırma'), value: `${l.unlockedByName ?? ''} · ${l.unlockReason ?? ''}` }] : []),
                 ],
                 actions:
                   !l.unlockedAt && q.data?.canManage ? (
-                    <Button size="small" color="error" onClick={() => setUnlocking(l)} aria-label={`${l.label} kilidini kaldır`}>
-                      Kilidi kaldır
+                    <Button size="small" color="error" onClick={() => setUnlocking(l)} aria-label={t('{label} kilidini kaldır', { label: l.label })}>
+                      {t('Kilidi kaldır')}
                     </Button>
                   ) : undefined,
               })}
             >
               <TableContainer component={Card}>
-                <Table size="small" aria-label="KDV beyanname kilitleri">
+                <Table size="small" aria-label={t('KDV beyanname kilitleri')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Dönem</TableCell>
-                      <TableCell align="right">Hesaplanan</TableCell>
-                      <TableCell align="right">İndirilecek</TableCell>
-                      <TableCell>Kilitleyen</TableCell>
-                      <TableCell>Durum</TableCell>
+                      <TableCell>{t('Dönem')}</TableCell>
+                      <TableCell align="right">{t('Hesaplanan')}</TableCell>
+                      <TableCell align="right">{t('İndirilecek')}</TableCell>
+                      <TableCell>{t('Kilitleyen')}</TableCell>
+                      <TableCell>{t('Durum')}</TableCell>
                       <TableCell />
                     </TableRow>
                   </TableHead>
@@ -204,11 +205,11 @@ export function VatLockTab() {
                           {l.lockedByName} · {fmtDateTime(l.lockedAt)}
                           {l.note ? ` · ${l.note}` : ''}
                         </TableCell>
-                        <TableCell>{l.unlockedAt ? `Kaldırıldı: ${l.unlockedByName ?? ''} · ${l.unlockReason ?? ''}` : 'Kilitli'}</TableCell>
+                        <TableCell>{l.unlockedAt ? t('Kaldırıldı: {kisi} · {neden}', { kisi: l.unlockedByName ?? '', neden: l.unlockReason ?? '' }) : t('Kilitli')}</TableCell>
                         <TableCell align="right">
                           {!l.unlockedAt && q.data?.canManage && (
                             <Button size="small" color="error" onClick={() => setUnlocking(l)}>
-                              Kilidi kaldır
+                              {t('Kilidi kaldır')}
                             </Button>
                           )}
                         </TableCell>

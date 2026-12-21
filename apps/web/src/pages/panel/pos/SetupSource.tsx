@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { JPEG_MATTE } from '../../../design/tokens';
 import { useSession } from '../../../lib/session';
+import { t, tx } from '../../../i18n';
 
 type MenuItem = { category: string; name: string; description: string; price: number | null };
 type SourceProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchId: string; enabled: boolean; onDraft(items: MenuItem[], warnings: string[]): void };
-const sources = { photo: 'Fotoğraf', link: 'QR veya bağlantı', text: 'Metin' };
+const sources = { photo: tx('Fotoğraf'), link: tx('QR veya bağlantı'), text: tx('Metin') };
 type Source = keyof typeof sources;
 
 function validLink(raw: string) {
@@ -63,7 +64,7 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
   const [source, setSource] = useState<Source>(wallet?.demo ? 'text' : 'photo');
   const [images, setImages] = useState<string[]>([]);
   const [url, setUrl] = useState('');
-  const [text, setText] = useState(wallet?.demo ? 'Örnek kaşarlı pide 185 TL, örnek ayran 35 TL' : '');
+  const [text, setText] = useState(wallet?.demo ? t('Örnek kaşarlı pide 185 TL, örnek ayran 35 TL') : '');
   const quote = useQuote(wallet, 'extract', source === 'photo' ? Math.max(1, images.length) : 1);
   const { consent, setConsent } = quote;
   const [progress, setProgress] = useState('');
@@ -81,13 +82,13 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
   async function read(files: File[]) {
     reset();
     if (isQr) setUrl('');
-    else if (files.length + images.length > 4) return setError('En fazla dört fotoğraf seçebilirsiniz.');
-    setProgress(isQr ? 'QR kod okunuyor…' : 'Fotoğraflar hazırlanıyor…');
+    else if (files.length + images.length > 4) return setError(t('En fazla dört fotoğraf seçebilirsiniz.'));
+    setProgress(isQr ? t('QR kod okunuyor…') : t('Fotoğraflar hazırlanıyor…'));
     try {
       if (isQr) {
         const link = await menuQr(files[0]);
         if (validLink(link)) setUrl(link);
-        else setError('QR kodunda güvenli bir menü bağlantısı bulunamadı. Bağlantıyı elle girin.');
+        else setError(t('QR kodunda güvenli bir menü bağlantısı bulunamadı. Bağlantıyı elle girin.'));
       } else {
         const added: string[] = [];
         for (const file of files) {
@@ -97,7 +98,7 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
         setImages([...images, ...added]);
       }
     } catch {
-      setError('Görsel okunamadı. En fazla 16 MB boyutunda bir JPEG veya PNG seçin.');
+      setError(t('Görsel okunamadı. En fazla 16 MB boyutunda bir JPEG veya PNG seçin.'));
     } finally { setProgress(''); }
   }
 
@@ -107,23 +108,23 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
     if (!order) return;
     onBusy?.(true);
     const base = '/pos/onboarding/' + encodeURIComponent(branchId);
-    setProgress(isQr ? 'Menü bağlantısı okunuyor…' : 'Taslak hazırlanıyor…');
+    setProgress(isQr ? t('Menü bağlantısı okunuyor…') : t('Taslak hazırlanıyor…'));
     setError('');
     try {
       const input = isQr ? (await api.post<{ text: string }>(base + '/link', { url: url.trim() })).text.trim() : text.trim();
       if (!mounted.current) return;
       if (isQr && (!input || input.length > 30000)) {
-        setError('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.');
+        setError(t('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.'));
         return;
       }
-      setProgress('Taslak hazırlanıyor…');
+      setProgress(t('Taslak hazırlanıyor…'));
       const result = await api.post<{ items: MenuItem[]; warnings: string[] }>(base + '/ai/extract',
         source === 'photo' ? { ...order.charge, images } : { ...order.charge, text: input });
       if (!mounted.current) return;
-      if (!result.items.length) setError(result.warnings.join(' ') || 'Ürün bulunamadı. Farklı bir kaynak deneyin.');
+      if (!result.items.length) setError(result.warnings.join(' ') || t('Ürün bulunamadı. Farklı bir kaynak deneyin.'));
       else onDraft(result.items, result.warnings);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Taslak oluşturulamadı. Tekrar deneyin veya ürünleri elle girin.');
+      setError(e instanceof ApiError ? e.message : t('Taslak oluşturulamadı. Tekrar deneyin veya ürünleri elle girin.'));
     } finally {
       await order.finish();
       setProgress('');
@@ -133,48 +134,48 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
 
   return <Stack spacing={2}>
     {enabled && <>
-      {wallet?.demo ? <Typography>Örnek taslakla fiyat ve KDV kontrolünü deneyin. Denemede fotoğraf veya bağlantı okunmaz.</Typography> :
-      <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} role="group" aria-label="Menü kaynağı">
+      {wallet?.demo ? <Typography>{t('Örnek taslakla fiyat ve KDV kontrolünü deneyin. Denemede fotoğraf veya bağlantı okunmaz.')}</Typography> :
+      <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} role="group" aria-label={t('Menü kaynağı')}>
         {(Object.keys(sources) as Source[]).map(key => <Button key={key} aria-pressed={key === source}
           disabled={busy} variant={key === source ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
-          onClick={() => { setSource(key); reset(); }}>{sources[key]}</Button>)}
+          onClick={() => { setSource(key); reset(); }}>{t(sources[key])}</Button>)}
       </Stack>}
-      {isQr && <TextField label="Herkese açık menü bağlantısı" type="url" value={url} placeholder="https://"
+      {isQr && <TextField label={t('Herkese açık menü bağlantısı')} type="url" value={url} placeholder="https://"
         disabled={busy} error={!!url && !valid} onChange={e => { setUrl(e.target.value); reset(); }}
-        helperText={url && !valid ? 'Kullanıcı adı veya parola içermeyen HTTPS bağlantısı girin.' : 'Adresi kontrol edin. QR fotoğrafı cihazınızda okunur.'} />}
-      {source === 'text' ? <TextField label="Menü metni" multiline minRows={4} maxRows={10} value={text} slotProps={{input:{readOnly: !!wallet?.demo}}}
+        helperText={url && !valid ? t('Kullanıcı adı veya parola içermeyen HTTPS bağlantısı girin.') : t('Adresi kontrol edin. QR fotoğrafı cihazınızda okunur.')} />}
+      {source === 'text' ? <TextField label={t('Menü metni')} multiline minRows={4} maxRows={10} value={text} slotProps={{input:{readOnly: !!wallet?.demo}}}
         onChange={e => { setText(e.target.value); reset(); }} disabled={busy}
-        error={text.length > 30000} helperText={text.length + ' / 30000 karakter'} placeholder={'Pideler\nKıymalı pide 250 TL'} /> : <>
+        error={text.length > 30000} helperText={t('{n} / 30000 karakter', { n: text.length })} placeholder={t('Pideler\nKıymalı pide 250 TL')} /> : <>
         <Button component="label" variant="outlined" disabled={busy || (!isQr && images.length >= 4)} sx={{ minHeight: 48 }}>
-          {isQr ? 'QR fotoğrafını oku' : 'Menü fotoğrafı seç (' + images.length + '/4)'}
-          <input hidden type="file" aria-label={isQr ? 'QR görseli' : 'Menü görselleri'} multiple={!isQr} accept="image/jpeg,image/png"
+          {isQr ? t('QR fotoğrafını oku') : t('Menü fotoğrafı seç (') + images.length + '/4)'}
+          <input hidden type="file" aria-label={isQr ? t('QR görseli') : t('Menü görselleri')} multiple={!isQr} accept="image/jpeg,image/png"
             disabled={busy || (!isQr && images.length >= 4)}
             onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void read(files); }} />
         </Button>
         {!isQr && !!images.length && <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
           {images.map((src, i) => <Box key={i} sx={{ width: 104 }}>
-            <Box component="img" src={src} alt={'Menü sayfası ' + (i + 1)} sx={{ width: '100%', height: 112, objectFit: 'contain' }} />
-            <Button fullWidth disabled={busy} aria-label={i + 1 + '. fotoğrafı kaldır'} onClick={() => {
+            <Box component="img" src={src} alt={t('Menü sayfası ') + (i + 1)} sx={{ width: '100%', height: 112, objectFit: 'contain' }} />
+            <Button fullWidth disabled={busy} aria-label={t('{n}. fotoğrafı kaldır', { n: i + 1 })} onClick={() => {
               setImages(images.filter((_, j) => i !== j)); reset();
-            }}>Kaldır</Button>
+            }}>{t('Kaldır')}</Button>
           </Box>)}
         </Stack>}
       </>}
       <Typography variant="body2" color="text.secondary">
-        Yalnızca menü içeriği paylaşın. Müşteri bilgisi veya özel bağlantı eklemeyin. Fiyatları kaydetmeden önce kontrol edin.
+        {t('Yalnızca menü içeriği paylaşın. Müşteri bilgisi veya özel bağlantı eklemeyin. Fiyatları kaydetmeden önce kontrol edin.')}
       </Typography>
       <ModelQuote quote={quote} busy={busy} />
       <FormControlLabel control={<Checkbox checked={consent} disabled={!valid || busy || !!quote.problem} onChange={e => setConsent(e.target.checked)} />}
-        label={wallet?.demo ? 'Örnek taslak için deneme kredisi kullanımını onaylıyorum.' :
-          `Menü içeriğinin ${quote.recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.`} />
+        label={wallet?.demo ? t('Örnek taslak için deneme kredisi kullanımını onaylıyorum.') :
+          t('Menü içeriğinin {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.', { recipient: quote.recipient })} />
       {error && <Alert severity="error">{error}</Alert>}
       {busy && <Typography role="status">{progress}</Typography>}
     </>}
     <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
       {enabled && <Button disabled={!valid || !consent || busy || !branchId} variant="contained" sx={{ minHeight: 44 }}
-        onClick={() => void extract()}>Taslak oluştur</Button>}
+        onClick={() => void extract()}>{t('Taslak oluştur')}</Button>}
       <Button disabled={busy} variant="outlined" sx={{ minHeight: 44 }}
-        onClick={() => onDraft([{ category: '', name: '', price: null, description: '' }], [])}>Ürünleri elle gir</Button>
+        onClick={() => onDraft([{ category: '', name: '', price: null, description: '' }], [])}>{t('Ürünleri elle gir')}</Button>
     </Stack>
   </Stack>;
 }

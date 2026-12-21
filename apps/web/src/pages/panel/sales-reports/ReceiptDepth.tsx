@@ -10,10 +10,11 @@ import type { ReactNode } from 'react';
 import type { SaleDetail } from '../../../api/types';
 import { dsOf } from '../../../design/ds';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { currentLocale, t as translate, tx } from '../../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
-const ORDER_TYPE: Record<string, string> = { DINE_IN: 'Masada', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket servis' };
-const VOID_STATE: Record<string, string> = { FAILED: 'Geçmedi', PENDING: 'Bekliyor', REMOVED: 'Silindi', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekliyor' };
+const ORDER_TYPE: Record<string, string> = { DINE_IN: tx('Masada'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket servis') };
+const VOID_STATE: Record<string, string> = { FAILED: tx('Geçmedi'), PENDING: tx('Bekliyor'), REMOVED: tx('Silindi'), VOIDED: tx('Silindi'), PENDING_DEVICE_VOID: tx('Cihazda iptal bekliyor') };
 
 /** Fişin özet alanlarına eklenecek satırlar: [başlık, değer]. Boş olanlar gelmez. */
 export function receiptDepthFacts(sale: SaleDetail): [string, ReactNode][] {
@@ -21,20 +22,20 @@ export function receiptDepthFacts(sale: SaleDetail): [string, ReactNode][] {
   const add = (label: string, value: ReactNode | null | undefined | false) => {
     if (value !== null && value !== undefined && value !== false && value !== '') out.push([label, value]);
   };
-  add('Masa', sale.tableName && (sale.tableSection ? `${sale.tableName} (${sale.tableSection})` : sale.tableName));
-  add('Kişi sayısı', sale.guestCount ? String(sale.guestCount) : null);
-  add('Kanal', sale.channel ?? (sale.orderType ? ORDER_TYPE[sale.orderType] : null));
-  add('İş günü', sale.businessDate && sale.businessDate.slice(0, 10) !== sale.soldAt.slice(0, 10) ? fmtDate(sale.businessDate.slice(0, 10)) : null);
-  add('Açılış', sale.openedAt ? fmtDateTime(sale.openedAt) : null);
-  add('Kapanış', sale.closedAt ? fmtDateTime(sale.closedAt) : null);
-  add('Servis bedeli', sale.serviceCharge ? fmtMoney(sale.serviceCharge) : null);
-  add('Bahşiş', sale.tipTotal ? `${fmtMoney(sale.tipTotal)} (toplama girmez)` : null);
-  add('İkram', sale.treatTotal ? fmtMoney(sale.treatTotal) : null);
-  add('İndirim adı', sale.discountName);
-  add('İndirim nedeni', sale.discountReason);
-  add('İptal eden', sale.cancelledByName);
-  add('İptal notu', sale.cancelNote);
-  add('Cihaz', sale.deviceName);
+  add(translate('Masa'), sale.tableName && (sale.tableSection ? `${sale.tableName} (${sale.tableSection})` : sale.tableName));
+  add(translate('Kişi sayısı'), sale.guestCount ? String(sale.guestCount) : null);
+  add(translate('Kanal'), sale.channel ?? (sale.orderType ? translate(ORDER_TYPE[sale.orderType]) : null));
+  add(translate('İş günü'), sale.businessDate && sale.businessDate.slice(0, 10) !== sale.soldAt.slice(0, 10) ? fmtDate(sale.businessDate.slice(0, 10)) : null);
+  add(translate('Açılış'), sale.openedAt ? fmtDateTime(sale.openedAt) : null);
+  add(translate('Kapanış'), sale.closedAt ? fmtDateTime(sale.closedAt) : null);
+  add(translate('Servis bedeli'), sale.serviceCharge ? fmtMoney(sale.serviceCharge) : null);
+  add(translate('Bahşiş'), sale.tipTotal ? `${fmtMoney(sale.tipTotal)} (${translate('toplama girmez')})` : null);
+  add(translate('İkram'), sale.treatTotal ? fmtMoney(sale.treatTotal) : null);
+  add(translate('İndirim adı'), sale.discountName);
+  add(translate('İndirim nedeni'), sale.discountReason);
+  add(translate('İptal eden'), sale.cancelledByName);
+  add(translate('İptal notu'), sale.cancelNote);
+  add(translate('Cihaz'), sale.deviceName);
   return out;
 }
 
@@ -49,9 +50,9 @@ function Title({ children }: { children: ReactNode }) {
 /** Kalem adının yanına düşülecek kısa not: ikram, menü içi, kalem indirimi, not. */
 export function itemDepthNote(i: SaleDetail['items'][number]): string {
   const parts: string[] = [];
-  if (i.treat) parts.push(i.grossTotal ? `İkram (${fmtMoney(i.grossTotal)})` : 'İkram');
-  if (i.inBundle) parts.push('Menü içinde');
-  if (i.discountTotal) parts.push(`${i.discountName ?? 'İndirim'} ${fmtMoney(i.discountTotal)}`);
+  if (i.treat) parts.push(i.grossTotal ? translate('İkram ({fmtMoney})', { fmtMoney: fmtMoney(i.grossTotal) }) : translate('İkram'));
+  if (i.inBundle) parts.push(translate('Menü içinde'));
+  if (i.discountTotal) parts.push(`${i.discountName ?? translate('İndirim')} ${fmtMoney(i.discountTotal)}`);
   if (i.note) parts.push(i.note);
   return parts.join(' · ');
 }
@@ -66,19 +67,19 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
   return (
     <>
       {banked.length > 0 && (
-        <Box component="section" aria-label="Banka bilgileri">
-          <Title>Banka bilgileri</Title>
+        <Box component="section" aria-label={translate('Banka bilgileri')}>
+          <Title>{translate('Banka bilgileri')}</Title>
           <TableContainer sx={frame}>
-            <Table size="small" aria-label="Ödemelerin banka bilgileri">
+            <Table size="small" aria-label={translate('Ödemelerin banka bilgileri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ödeme tipi</TableCell>
-                  <TableCell>Banka</TableCell>
-                  <TableCell>Kart</TableCell>
-                  <TableCell>Onay kodu</TableCell>
-                  <TableCell>Referans</TableCell>
-                  <TableCell>Terminal</TableCell>
-                  <TableCell>Ödeme zamanı</TableCell>
+                  <TableCell>{translate('Ödeme tipi')}</TableCell>
+                  <TableCell>{translate('Banka')}</TableCell>
+                  <TableCell>{translate('Kart')}</TableCell>
+                  <TableCell>{translate('Onay kodu')}</TableCell>
+                  <TableCell>{translate('Referans')}</TableCell>
+                  <TableCell>{translate('Terminal')}</TableCell>
+                  <TableCell>{translate('Ödeme zamanı')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -99,23 +100,23 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
         </Box>
       )}
       {voids.length > 0 && (
-        <Box component="section" aria-label="Geçmeyen ödemeler">
-          <Title>Geçmeyen ve silinen ödemeler</Title>
+        <Box component="section" aria-label={translate('Geçmeyen ödemeler')}>
+          <Title>{translate('Geçmeyen ve silinen ödemeler')}</Title>
           <TableContainer sx={(t) => ({ ...frame(t), maxWidth: 560 })}>
-            <Table size="small" aria-label="Geçmeyen ve silinen ödemeler">
+            <Table size="small" aria-label={translate('Geçmeyen ve silinen ödemeler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ödeme tipi</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Silen</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
+                  <TableCell>{translate('Ödeme tipi')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell>{translate('Silen')}</TableCell>
+                  <TableCell align="right">{translate('Tutar')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {voids.map((p, n) => (
                   <TableRow key={n}>
                     <TableCell>{p.label}</TableCell>
-                    <TableCell>{VOID_STATE[p.state] ?? p.state}</TableCell>
+                    <TableCell>{translate(VOID_STATE[p.state] ?? p.state)}</TableCell>
                     <TableCell>{p.removedByName ?? '–'}</TableCell>
                     <TableCell align="right" sx={numeric}>
                       {fmtMoney(p.amount)}
@@ -126,24 +127,24 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
             </Table>
           </TableContainer>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-            Bu satırlar ödenen tutara ve ciroya girmez.
+            {translate('Bu satırlar ödenen tutara ve ciroya girmez.')}
           </Typography>
         </Box>
       )}
       {removed.length > 0 && (
-        <Box component="section" aria-label="Silinen kalemler">
-          <Title>Silinen kalemler</Title>
+        <Box component="section" aria-label={translate('Silinen kalemler')}>
+          <Title>{translate('Silinen kalemler')}</Title>
           <TableContainer sx={frame}>
-            <Table size="small" aria-label="Silinen kalemler">
+            <Table size="small" aria-label={translate('Silinen kalemler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ürün</TableCell>
-                  <TableCell align="right">Miktar</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
-                  <TableCell>Zayi</TableCell>
-                  <TableCell>Silen</TableCell>
-                  <TableCell>Neden</TableCell>
-                  <TableCell>Zaman</TableCell>
+                  <TableCell>{translate('Ürün')}</TableCell>
+                  <TableCell align="right">{translate('Miktar')}</TableCell>
+                  <TableCell align="right">{translate('Tutar')}</TableCell>
+                  <TableCell>{translate('Zayi')}</TableCell>
+                  <TableCell>{translate('Silen')}</TableCell>
+                  <TableCell>{translate('Neden')}</TableCell>
+                  <TableCell>{translate('Zaman')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -151,12 +152,12 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
                   <TableRow key={n}>
                     <TableCell>{r.name}</TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {r.quantity.toLocaleString('tr-TR')}
+                      {r.quantity.toLocaleString(currentLocale())}
                     </TableCell>
                     <TableCell align="right" sx={numeric}>
                       {fmtMoney(r.total)}
                     </TableCell>
-                    <TableCell>{r.waste ? 'Zayi' : r.sentToKitchen === false ? 'Hazırlanmadan silindi' : '–'}</TableCell>
+                    <TableCell>{r.waste ? translate('Zayi') : r.sentToKitchen === false ? translate('Hazırlanmadan silindi') : '–'}</TableCell>
                     <TableCell>{r.removedByName ?? '–'}</TableCell>
                     <TableCell>{[r.reason, r.note].filter(Boolean).join(' · ') || '–'}</TableCell>
                     <TableCell>{r.removedAt ? fmtDateTime(r.removedAt) : '–'}</TableCell>
@@ -166,7 +167,7 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
             </Table>
           </TableContainer>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-            Silinen kalemler satış değildir; fiş toplamına girmez.
+            {translate('Silinen kalemler satış değildir; fiş toplamına girmez.')}
           </Typography>
         </Box>
       )}

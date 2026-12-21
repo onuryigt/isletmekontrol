@@ -1,5 +1,6 @@
 /** Kiosk sayfası için saf hesaplar (derinlik turu): cihaz sağlığı ve giriş yolları. */
 import type { AttendanceRecord, Branch, KioskDevice } from '../../api/types';
+import { t } from '../../i18n';
 
 /** Kiosk QR gösterirken sunucuya en geç 5 dakikada bir uğrar; 15 dakika sessizlik çevrimdışı sayılır. */
 export const OFFLINE_AFTER_MIN = 15;
@@ -17,9 +18,9 @@ export function kioskHealth(k: Pick<KioskDevice, 'status' | 'lastSeenAt' | 'pair
 
 /** "12 dk", "5 sa", "3 gün". */
 export function silentText(min: number): string {
-  if (min < 60) return `${min} dk`;
-  if (min < 48 * 60) return `${Math.round(min / 60)} sa`;
-  return `${Math.round(min / 1440)} gün`;
+  if (min < 60) return t('{n} dk', { n: min });
+  if (min < 48 * 60) return t('{n} sa', { n: Math.round(min / 60) });
+  return t('{n} gün', { n: Math.round(min / 1440) });
 }
 
 export interface EntryRow {

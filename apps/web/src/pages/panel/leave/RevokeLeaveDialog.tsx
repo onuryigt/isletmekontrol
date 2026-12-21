@@ -7,6 +7,7 @@ import { LEAVE_TYPE_LABEL } from '../../../lib/format';
 import { LEAVE_KEYS, leaveLength } from '../../../lib/leaveTerms';
 import { useAccountMutation } from '../../../lib/queries';
 import { leaveRange } from '../../staff/MyLeavePage';
+import { t } from '../../../i18n';
 
 type RevokeTarget = Pick<Leave, 'id' | 'personName' | 'type' | 'startDate' | 'endDate' | 'days'> & Partial<Pick<Leave, 'workDays' | 'startTime' | 'endTime'>>;
 
@@ -17,26 +18,26 @@ export function RevokeLeaveDialog({ leave, onClose, onDone }: { leave: RevokeTar
   if (!leave) return null;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Onaylı izni iptal et</DialogTitle>
+      <DialogTitle>{t('Onaylı izni iptal et')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={revoke.error} />
         <Typography sx={{ mb: 1 }}>
-          {leave.personName} · {LEAVE_TYPE_LABEL[leave.type]} · {leaveRange(leave as Leave)} · {leaveLength(leave as Leave)}
+          {leave.personName} · {t(LEAVE_TYPE_LABEL[leave.type])} · {leaveRange(leave as Leave)} · {leaveLength(leave as Leave)}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          İzin kaydı silinmez, iptal edildi olarak kalır. Günler bakiyeye geri döner ve kişiye bildirim gider. Kaldırılan vardiyalar geri gelmez.
+          {t('İzin kaydı silinmez, iptal edildi olarak kalır. Günler bakiyeye geri döner ve kişiye bildirim gider. Kaldırılan vardiyalar geri gelmez.')}
         </Typography>
-        <TextField fullWidth autoFocus label="İptal nedeni" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} required />
+        <TextField fullWidth autoFocus label={t('İptal nedeni')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} required />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           color="error"
           disabled={note.trim().length < 3 || revoke.isPending}
-          onClick={() => revoke.mutate(leave.id, { onSuccess: () => { onDone?.('İzin iptal edildi.'); onClose(); } })}
+          onClick={() => revoke.mutate(leave.id, { onSuccess: () => { onDone?.(t('İzin iptal edildi.')); onClose(); } })}
         >
-          İzni iptal et
+          {t('İzni iptal et')}
         </Button>
       </DialogActions>
     </Dialog>

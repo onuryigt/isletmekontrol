@@ -45,22 +45,23 @@ import { invoicesPath, type PartySortKey, type SortDir, sortParties, vatReportPa
 import { ExportButtons } from './common';
 import { ImportDialog } from '../stock/common';
 import { BusinessSelect, NUM, TagChips, TagFilter, TagPicker, useLedgerBranches } from './ledgerCommon';
+import { t as translate, tx } from '../../../i18n';
 
 const COPY: Record<PartyRole, { title: string; subtitle: string; add: string; empty: string; balance: string; file: string }> = {
   SUPPLIER: {
-    title: 'Tedarikçiler',
-    subtitle: 'Mal ve hizmet aldığınız firmalar: iletişim, vergi bilgileri ve güncel borç.',
-    add: 'Tedarikçi ekle',
-    empty: 'Henüz tedarikçi kartı yok',
-    balance: 'Borcumuz',
+    title: tx('Tedarikçiler'),
+    subtitle: tx('Mal ve hizmet aldığınız firmalar: iletişim, vergi bilgileri ve güncel borç.'),
+    add: tx('Tedarikçi ekle'),
+    empty: tx('Henüz tedarikçi kartı yok'),
+    balance: tx('Borcumuz'),
     file: 'tedarikciler',
   },
   CUSTOMER: {
-    title: 'Müşteri işletmeler',
-    subtitle: 'Fatura kestiğiniz firmalar: iletişim, vergi bilgileri ve güncel alacak.',
-    add: 'Müşteri işletme ekle',
-    empty: 'Henüz müşteri işletme kartı yok',
-    balance: 'Alacağımız',
+    title: tx('Müşteri işletmeler'),
+    subtitle: tx('Fatura kestiğiniz firmalar: iletişim, vergi bilgileri ve güncel alacak.'),
+    add: tx('Müşteri işletme ekle'),
+    empty: tx('Henüz müşteri işletme kartı yok'),
+    balance: tx('Alacağımız'),
     file: 'musteri-isletmeler',
   },
 };
@@ -114,13 +115,13 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
   );
   const taxHint = taxIdHint(d.taxId);
   const submit = () => {
-    if (!d.name.trim()) return setError('Firma adını yazın.');
-    if (!d.isSupplier && !d.isCustomer) return setError('Kart tedarikçi, müşteri ya da ikisi birden olmalı.');
+    if (!d.name.trim()) return setError(translate('Firma adını yazın.'));
+    if (!d.isSupplier && !d.isCustomer) return setError(translate('Kart tedarikçi, müşteri ya da ikisi birden olmalı.'));
     if (taxHint) return setError(taxHint);
     const term = d.paymentTermDays.trim() ? Number(d.paymentTermDays) : null;
-    if (term !== null && (!Number.isInteger(term) || term < 0 || term > 365)) return setError('Vade günü 0 ile 365 arasında olmalı.');
+    if (term !== null && (!Number.isInteger(term) || term < 0 || term > 365)) return setError(translate('Vade günü 0 ile 365 arasında olmalı.'));
     const limitTl = d.creditLimit.trim() ? parseTl(d.creditLimit) : null;
-    if (d.posAccount && d.allowNegative && d.creditLimit.trim() && (limitTl === null || limitTl < 0)) return setError('Borç limitini TL olarak yazın (ör. 2000) ya da boş bırakın.');
+    if (d.posAccount && d.allowNegative && d.creditLimit.trim() && (limitTl === null || limitTl < 0)) return setError(translate('Borç limitini TL olarak yazın (ör. 2000) ya da boş bırakın.'));
     setError(null);
     // POS-5 alanları: kart zaten cari ise ya da cari açılıyorsa gönderilir (eski sunucuyu bozmamak için).
     const posFields =
@@ -159,62 +160,62 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
   );
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{party ? 'Cari kartı düzenle' : COPY[role].add}</DialogTitle>
+      <DialogTitle>{party ? translate('Cari kartı düzenle') : translate(COPY[role].add)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="Firma adı" value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField size="small" label={translate('Firma adı')} value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
           <Stack direction="row" spacing={2}>
-            <FormControlLabel control={<Checkbox checked={d.isSupplier} onChange={(e) => set({ isSupplier: e.target.checked })} />} label="Tedarikçi" />
-            <FormControlLabel control={<Checkbox checked={d.isCustomer} onChange={(e) => set({ isCustomer: e.target.checked })} />} label="Müşteri işletme" />
+            <FormControlLabel control={<Checkbox checked={d.isSupplier} onChange={(e) => set({ isSupplier: e.target.checked })} />} label={translate('Tedarikçi')} />
+            <FormControlLabel control={<Checkbox checked={d.isCustomer} onChange={(e) => set({ isCustomer: e.target.checked })} />} label={translate('Müşteri işletme')} />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             {field('taxOffice', 'Vergi dairesi', 80)}
             <TextField
               size="small"
-              label="VKN ya da TCKN"
+              label={translate('VKN ya da TCKN')}
               value={d.taxId}
               onChange={(e) => set({ taxId: e.target.value })}
               fullWidth
               error={!!taxHint}
-              helperText={taxHint ?? 'VKN 10, TCKN 11 hane'}
+              helperText={taxHint ?? translate('VKN 10, TCKN 11 hane')}
               slotProps={{ htmlInput: { maxLength: 20, inputMode: 'numeric' } }}
             />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            {field('contactName', 'İlgili kişi', 80)}
+            {field('contactName', translate('İlgili kişi'), 80)}
             {field('phone', 'Telefon', 30)}
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             {field('email', 'E-posta', 120)}
-            {field('city', 'İl', 60)}
+            {field('city', translate('İl'), 60)}
           </Stack>
-          <TextField size="small" label="Adres" value={d.address} onChange={(e) => set({ address: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={translate('Adres')} value={d.address} onChange={(e) => set({ address: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             {field('iban', 'IBAN', 34)}
             <TextField
               size="small"
-              label="Vade (gün)"
+              label={translate('Vade (gün)')}
               value={d.paymentTermDays}
               onChange={(e) => set({ paymentTermDays: e.target.value })}
               fullWidth
-              helperText="Fatura girerken vade tarihi buna göre önerilir."
+              helperText={translate('Fatura girerken vade tarihi buna göre önerilir.')}
               slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }}
             />
           </Stack>
           <TagPicker businessId={businessId} value={d.tags} onChange={(tags) => set({ tags })} />
           {d.isCustomer && (
-            <Stack spacing={1} role="group" aria-label="Satış ekranında cari">
-              <FormControlLabel control={<Checkbox checked={d.posAccount} onChange={(e) => set({ posAccount: e.target.checked })} />} label="POS cari hesabı (satış ekranında veresiye)" />
+            <Stack spacing={1} role="group" aria-label={translate('Satış ekranında cari')}>
+              <FormControlLabel control={<Checkbox checked={d.posAccount} onChange={(e) => set({ posAccount: e.target.checked })} />} label={translate('POS cari hesabı (satış ekranında veresiye)')} />
               {d.posAccount && (
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
-                  <FormControlLabel control={<Checkbox checked={d.allowNegative} onChange={(e) => set({ allowNegative: e.target.checked })} />} label="Eksi bakiyeye izin ver" />
+                  <FormControlLabel control={<Checkbox checked={d.allowNegative} onChange={(e) => set({ allowNegative: e.target.checked })} />} label={translate('Eksi bakiyeye izin ver')} />
                   <TextField
                     size="small"
-                    label="Borç limiti (TL)"
+                    label={translate('Borç limiti (TL)')}
                     value={d.creditLimit}
                     disabled={!d.allowNegative}
                     onChange={(e) => set({ creditLimit: e.target.value })}
-                    helperText={d.allowNegative ? 'Boş: limitsiz. Limiti aşan harcama yetkili PIN ister.' : 'Eksi bakiye kapalı: önce bakiye yüklenmeli.'}
+                    helperText={d.allowNegative ? translate('Boş: limitsiz. Limiti aşan harcama yetkili PIN ister.') : translate('Eksi bakiye kapalı: önce bakiye yüklenmeli.')}
                     slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
                     sx={{ flex: 1 }}
                   />
@@ -222,15 +223,15 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
               )}
             </Stack>
           )}
-          <TextField size="small" label="Not" value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+          <TextField size="small" label={translate('Not')} value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -239,17 +240,17 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
 
 /** Cari içe aktarma alanları (başlıklar dışa aktarılan listeyle aynı; sunucu: finance/party-import.ts). */
 const PARTY_IMPORT_COLUMNS = [
-  { key: 'name', header: 'Ad' },
-  { key: 'kind', header: 'Tür' },
-  { key: 'contactName', header: 'İlgili kişi' },
-  { key: 'phone', header: 'Telefon' },
-  { key: 'email', header: 'E-posta' },
-  { key: 'address', header: 'Adres' },
-  { key: 'city', header: 'Şehir' },
-  { key: 'taxOffice', header: 'Vergi dairesi' },
-  { key: 'taxId', header: 'Vergi no' },
+  { key: 'name', header: tx('Ad') },
+  { key: 'kind', header: tx('Tür') },
+  { key: 'contactName', header: tx('İlgili kişi') },
+  { key: 'phone', header: tx('Telefon') },
+  { key: 'email', header: tx('E-posta') },
+  { key: 'address', header: tx('Adres') },
+  { key: 'city', header: tx('Şehir') },
+  { key: 'taxOffice', header: tx('Vergi dairesi') },
+  { key: 'taxId', header: tx('Vergi no') },
   { key: 'iban', header: 'IBAN' },
-  { key: 'paymentTermDays', header: 'Vade (gün)' },
+  { key: 'paymentTermDays', header: tx('Vade (gün)') },
 ];
 
 export function PartiesPage({ role }: { role: PartyRole }) {
@@ -282,18 +283,18 @@ export function PartiesPage({ role }: { role: PartyRole }) {
   const partyActions = (p: Party) => (
     <>
       {p.lastDocumentDate && (
-        <Button size="small" component={RouterLink} to={invoicesPath({ cari: p.id })} aria-label={`${p.name} belgelerini gör`}>
-          Belgeler
+        <Button size="small" component={RouterLink} to={invoicesPath({ cari: p.id })} aria-label={translate('{name} belgelerini gör', { name: p.name })}>
+          {translate('Belgeler')}
         </Button>
       )}
       {p.canManage && !p.archived && (
-        <Button size="small" onClick={() => setEditing(p)} aria-label={`${p.name} kartını düzenle`}>
-          Düzenle
+        <Button size="small" onClick={() => setEditing(p)} aria-label={translate('{name} kartını düzenle', { name: p.name })}>
+          {translate('Düzenle')}
         </Button>
       )}
       {p.canManage && (
-        <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={`${p.name} kartını ${p.archived ? 'arşivden geri al' : 'arşivle'}`}>
-          {p.archived ? 'Geri al' : 'Arşivle'}
+        <Button size="small" color={p.archived ? 'primary' : 'error'} onClick={() => setToggling(p)} aria-label={p.archived ? translate('{name} kartını arşivden geri al', { name: p.name }) : translate('{name} kartını arşivle', { name: p.name })}>
+          {p.archived ? 'Geri al' : translate('Arşivle')}
         </Button>
       )}
     </>
@@ -302,16 +303,16 @@ export function PartiesPage({ role }: { role: PartyRole }) {
   return (
     <>
       <PageHeader
-        title={copy.title}
-        subtitle={copy.subtitle}
+        title={translate(copy.title)}
+        subtitle={translate(copy.subtitle)}
         action={
           <Stack direction="row" spacing={1}>
             <Button data-tour="muh-cari-kdv" variant="outlined" component={RouterLink} to={vatReportPath(role)}>
-              KDV raporu
+              {translate('KDV raporu')}
             </Button>
             {data?.canCreate && scope.businessId && (
               <Button variant="outlined" onClick={() => setImporting(true)}>
-                İçe aktar
+                {translate('İçe aktar')}
               </Button>
             )}
             {data?.canCreate && scope.businessId && (
@@ -322,12 +323,12 @@ export function PartiesPage({ role }: { role: PartyRole }) {
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
-        <TextField size="small" label="Ara" placeholder="Ad, ilgili kişi, telefon ya da vergi no" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, ilgili kişi, telefon ya da vergi no')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
         {(data?.cities.length ?? 0) > 0 && (
-          <TextField select size="small" label="İl" value={data?.cities.includes(city) ? city : ''} onChange={(e) => setCity(e.target.value)} sx={{ minWidth: 140 }}>
-            <MenuItem value="">Bütün iller</MenuItem>
+          <TextField select size="small" label={translate('İl')} value={data?.cities.includes(city) ? city : ''} onChange={(e) => setCity(e.target.value)} sx={{ minWidth: 140 }}>
+            <MenuItem value="">{translate('Bütün iller')}</MenuItem>
             {data?.cities.map((c) => (
               <MenuItem key={c} value={c}>
                 {c}
@@ -335,14 +336,14 @@ export function PartiesPage({ role }: { role: PartyRole }) {
             ))}
           </TextField>
         )}
-        <TextField data-tour="muh-cari-bakiye" select size="small" label="Bakiye" value={balance} onChange={(e) => setBalance(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Hepsi</MenuItem>
-          <MenuItem value="OPEN">Bakiyesi olanlar</MenuItem>
-          <MenuItem value="OVERDUE">Vadesi geçenler</MenuItem>
-          <MenuItem value="CLEAR">Bakiyesi olmayanlar</MenuItem>
+        <TextField data-tour="muh-cari-bakiye" select size="small" label={translate('Bakiye')} value={balance} onChange={(e) => setBalance(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
+          <MenuItem value="OPEN">{translate('Bakiyesi olanlar')}</MenuItem>
+          <MenuItem value="OVERDUE">{translate('Vadesi geçenler')}</MenuItem>
+          <MenuItem value="CLEAR">{translate('Bakiyesi olmayanlar')}</MenuItem>
         </TextField>
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
-        <FormControlLabel control={<Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label="Arşivdekiler" />
+        <FormControlLabel control={<Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label={translate('Arşivdekiler')} />
       </Stack>
       {(scope.scope.isPending || (list.isPending && !!scope.businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? list.error} />
@@ -351,27 +352,27 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={role === 'SUPPLIER' ? 'Toplam borç' : 'Toplam alacak'} value={fmtMoney(role === 'SUPPLIER' ? data.totals.payable : data.totals.receivable)} note={`${data.totals.count} kart`} />
+              <StatTile label={role === 'SUPPLIER' ? translate('Toplam borç') : translate('Toplam alacak')} value={fmtMoney(role === 'SUPPLIER' ? data.totals.payable : data.totals.receivable)} note={translate('{n} kart', { n: data.totals.count })} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Vadesi geçen" value={fmtMoney(role === 'SUPPLIER' ? data.totals.overduePayable : data.totals.overdueReceivable)} />
+              <StatTile label={translate('Vadesi geçen')} value={fmtMoney(role === 'SUPPLIER' ? data.totals.overduePayable : data.totals.overdueReceivable)} />
             </Grid>
           </Grid>
           {data.partialScope && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Bakiyeler yalnızca yetki alanınızdaki şubelerin belgelerinden hesaplanır.
+              {translate('Bakiyeler yalnızca yetki alanınızdaki şubelerin belgelerinden hesaplanır.')}
             </Alert>
           )}
           <Stack data-tour="muh-cari-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              Bakiye yalnızca onaylı belgelerden hesaplanır.{data.truncated ? ' Liste çok uzun: ilk kayıtlar gösteriliyor.' : ''}
+              {translate('Bakiye yalnızca onaylı belgelerden hesaplanır.')}{data.truncated ? translate(' Liste çok uzun: ilk kayıtlar gösteriliyor.') : ''}
             </Typography>
             <ExportButtons path={`/finance/parties/export${financeQs(filter)}`} name={copy.file} disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title={archived ? 'Arşivde kart yok' : q || city || tagId || balance ? 'Süzgeçlere uyan kart yok' : copy.empty}
-              text={data.canCreate && !archived ? 'Kart açınca faturaları ve ödemeleri bu firmaya bağlayabilirsiniz.' : undefined}
+              title={archived ? translate('Arşivde kart yok') : q || city || tagId || balance ? translate('Süzgeçlere uyan kart yok') : translate(copy.empty)}
+              text={data.canCreate && !archived ? translate('Kart açınca faturaları ve ödemeleri bu firmaya bağlayabilirsiniz.') : undefined}
               action={
                 data.canCreate &&
                 !archived &&
@@ -385,16 +386,16 @@ export function PartiesPage({ role }: { role: PartyRole }) {
           ) : (
             <Box data-tour="muh-cari-tablo">
               <ResponsiveTable
-                label={copy.title}
+                label={translate(copy.title)}
                 rows={rows}
                 rowKey={(p) => p.id}
                 toolbar={
                   <CardSortControl
                     options={[
-                      { key: 'name', label: 'Firma' },
-                      { key: 'balance', label: copy.balance },
-                      { key: 'overdue', label: 'Vadesi geçen' },
-                      { key: 'lastDocument', label: 'Son belge' },
+                      { key: 'name', label: translate('Firma') },
+                      { key: 'balance', label: translate(copy.balance) },
+                      { key: 'overdue', label: translate('Vadesi geçen') },
+                      { key: 'lastDocument', label: translate('Son belge') },
                     ]}
                     value={sort?.key}
                     dir={sort?.dir ?? 'asc'}
@@ -409,39 +410,39 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                     </Link>
                   ),
                   subtitle: [
-                    p.isSupplier && p.isCustomer ? 'Tedarikçi ve müşteri' : null,
-                    p.posAccount ? `POS cari hesabı${p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : ''}` : null,
+                    p.isSupplier && p.isCustomer ? translate('Tedarikçi ve müşteri') : null,
+                    p.posAccount ? translate('POS cari hesabı') + (p.allowNegative === false ? ` · ${translate('eksi bakiye yok')}` : p.creditLimit ? ` · ${translate('limit {tutar}', { tutar: fmtMoney(p.creditLimit) })}` : '') : null,
                   ]
                     .filter(Boolean)
                     .join(' · '),
                   amount: fmtMoney(amountOf(p)),
-                  amountLabel: copy.balance,
+                  amountLabel: translate(copy.balance),
                   tone: overdueOf(p) > 0 ? 'error' : undefined,
                   badge: <TagChips tags={p.tags} />,
                   fields: [
-                    overdueOf(p) > 0 && { label: 'Vadesi geçen', value: <StatusBadge status="critical" label={fmtMoney(overdueOf(p))} /> },
-                    { label: 'İletişim', value: [p.phone ?? p.email, p.contactName, p.city].filter(Boolean).join(' · ') || '–' },
-                    !!p.taxId && { label: 'Vergi bilgisi', value: [p.taxId, p.taxOffice].filter(Boolean).join(' · ') },
-                    { label: 'Son belge', value: p.lastDocumentDate ? fmtDate(p.lastDocumentDate) : '–' },
+                    overdueOf(p) > 0 && { label: translate('Vadesi geçen'), value: <StatusBadge status="critical" label={fmtMoney(overdueOf(p))} /> },
+                    { label: translate('İletişim'), value: [p.phone ?? p.email, p.contactName, p.city].filter(Boolean).join(' · ') || '–' },
+                    !!p.taxId && { label: translate('Vergi bilgisi'), value: [p.taxId, p.taxOffice].filter(Boolean).join(' · ') },
+                    { label: translate('Son belge'), value: p.lastDocumentDate ? fmtDate(p.lastDocumentDate) : '–' },
                   ],
                   actions: partyActions(p),
                 })}
               >
                 <TableContainer component={Card}>
-                  <Table size="small" aria-label={copy.title}>
+                  <Table size="small" aria-label={translate(copy.title)}>
                     <TableHead>
                       <TableRow>
                         <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Vergi bilgisi</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>İletişim</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Vergi bilgisi')}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('İletişim')}</TableCell>
                         <TableCell align="right" sortDirection={sort?.key === 'balance' ? sort.dir : false}>
-                          {sortHead('balance', copy.balance)}
+                          {sortHead('balance', translate(copy.balance))}
                         </TableCell>
                         <TableCell align="right" sortDirection={sort?.key === 'overdue' ? sort.dir : false} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                          {sortHead('overdue', 'Vadesi geçen')}
+                          {sortHead('overdue', translate('Vadesi geçen'))}
                         </TableCell>
                         <TableCell sortDirection={sort?.key === 'lastDocument' ? sort.dir : false} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {sortHead('lastDocument', 'Son belge')}
+                          {sortHead('lastDocument', translate('Son belge'))}
                         </TableCell>
                         <TableCell />
                       </TableRow>
@@ -455,12 +456,12 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                             </Link>
                             {p.isSupplier && p.isCustomer && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                Tedarikçi ve müşteri
+                                {translate('Tedarikçi ve müşteri')}
                               </Typography>
                             )}
                             {p.posAccount && (
                               <Typography variant="caption" color="text.secondary" component="div">
-                                POS cari hesabı{p.allowNegative === false ? ' · eksi bakiye yok' : p.creditLimit ? ` · limit ${fmtMoney(p.creditLimit)}` : ''}
+                                {translate('POS cari hesabı')}{p.allowNegative === false ? ` · ${translate('eksi bakiye yok')}` : p.creditLimit ? ` · ${translate('limit {tutar}', { tutar: fmtMoney(p.creditLimit) })}` : ''}
                               </Typography>
                             )}
                             <TagChips tags={p.tags} />
@@ -504,8 +505,8 @@ export function PartiesPage({ role }: { role: PartyRole }) {
 
       {importing && scope.businessId && (
         <ImportDialog
-          title="Cari kartları içe aktar"
-          intro="Excel ya da CSV dosyasından toplu kart açın. Sütunları aşağıdaki eşlemeyle seçin; zorunlu olan yalnız Ad. Tür boşsa tedarikçi sayılır (“Müşteri” ya da “Tedarikçi, Müşteri” yazılabilir). Aynı vergi numarası ya da aynı adla kart varsa satır atlanır, kart değiştirilmez. Dışa aktardığınız liste şablon olarak kullanılabilir."
+          title={translate('Cari kartları içe aktar')}
+          intro={translate('Excel ya da CSV dosyasından toplu kart açın. Sütunları aşağıdaki eşlemeyle seçin; zorunlu olan yalnız Ad. Tür boşsa tedarikçi sayılır (“Müşteri” ya da “Tedarikçi, Müşteri” yazılabilir). Aynı vergi numarası ya da aynı adla kart varsa satır atlanır, kart değiştirilmez. Dışa aktardığınız liste şablon olarak kullanılabilir.')}
           columns={PARTY_IMPORT_COLUMNS}
           required={['name']}
           endpoint="/finance/parties/import"
@@ -520,15 +521,15 @@ export function PartiesPage({ role }: { role: PartyRole }) {
       {editing && scope.businessId && <PartyDialog key={editing === 'new' ? 'new' : editing.id} party={editing === 'new' ? null : editing} role={role} businessId={scope.businessId} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!toggling}
-        title={toggling?.archived ? 'Kart arşivden geri alınsın mı?' : 'Kart arşivlensin mi?'}
+        title={toggling?.archived ? translate('Kart arşivden geri alınsın mı?') : translate('Kart arşivlensin mi?')}
         text={
           toggling
             ? toggling.archived
-              ? `${toggling.name} yeniden listede görünür ve belge girilebilir.`
-              : `${toggling.name} listeden kalkar ve yeni belge girilemez. Eski belgeleri ve bakiyesi silinmez; kartı istediğiniz zaman geri alabilirsiniz.`
+              ? translate('{name} yeniden listede görünür ve belge girilebilir.', { name: toggling.name })
+              : translate('{name} listeden kalkar ve yeni belge girilemez. Eski belgeleri ve bakiyesi silinmez; kartı istediğiniz zaman geri alabilirsiniz.', { name: toggling.name })
             : ''
         }
-        confirmLabel={toggling?.archived ? 'Geri al' : 'Arşivle'}
+        confirmLabel={toggling?.archived ? translate('Geri al') : translate('Arşivle')}
         danger={!toggling?.archived}
         busy={toggle.isPending}
         error={toggle.error}

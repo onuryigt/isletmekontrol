@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { useSession } from '../../../lib/session';
 import { NAV_GROUPS } from '../PanelLayout';
+import { t } from '../../../i18n';
 
 export interface AccessNeed {
   permissions: string[];
@@ -55,13 +56,13 @@ export function AccessRequestButton({ need }: { need: AccessNeed }) {
   const request = useMutation({
     mutationFn: () => api.post<{ sent: boolean; reason: 'RECENT' | null }>('/notifications/access-request', { ...need, path: pathname, label: pageLabel(pathname) }),
   });
-  if (request.data?.sent) return <Alert severity="success" sx={{ mt: 1.5 }}>İsteğiniz hesap sahibine bildirim olarak gitti.</Alert>;
-  if (request.data) return <Alert severity="info" sx={{ mt: 1.5 }}>Bu sayfa için son 24 saatte zaten istek gönderdiniz.</Alert>;
+  if (request.data?.sent) return <Alert severity="success" sx={{ mt: 1.5 }}>{t('İsteğiniz hesap sahibine bildirim olarak gitti.')}</Alert>;
+  if (request.data) return <Alert severity="info" sx={{ mt: 1.5 }}>{t('Bu sayfa için son 24 saatte zaten istek gönderdiniz.')}</Alert>;
   return (
     <Box sx={{ mt: 1.5 }}>
       <ErrorAlert error={request.error} />
       <Button variant="outlined" size="small" disabled={request.isPending} onClick={() => request.mutate()}>
-        Hesap sahibinden açmasını iste
+        {t('Hesap sahibinden açmasını iste')}
       </Button>
     </Box>
   );
@@ -108,23 +109,23 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
   });
 
   return (
-    <Box component="section" aria-label="Bu sayfayı neden göremiyorum?" sx={{ maxWidth: 640, mb: 2 }}>
+    <Box component="section" aria-label={t('Bu sayfayı neden göremiyorum?')} sx={{ maxWidth: 640, mb: 2 }}>
       <Card variant="outlined">
         <CardContent>
           <Stack direction="row" spacing={1.5} alignItems="flex-start">
             <LockIcon color="action" aria-hidden sx={{ mt: 0.5 }} />
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="h6" component="h2" gutterBottom sx={{ overflowWrap: 'anywhere' }}>
-                "{label}" sayfasını açamıyorsunuz
+                {t('"{label}" sayfasını açamıyorsunuz', { label })}
               </Typography>
               {why.isPending ? (
-                <Loading label="Neden açılamadığına bakılıyor" />
+                <Loading label={t('Neden açılamadığına bakılıyor')} />
               ) : why.isError ? (
                 <ErrorAlert error={why.error} />
               ) : (
                 <>
                   <Typography variant="subtitle2" component="h3">
-                    Neden göremiyorum?
+                    {t('Neden göremiyorum?')}
                   </Typography>
                   <Box component="ul" sx={{ mt: 0.5, mb: 2, pl: 2.5 }}>
                     {why.data.reasons.map((r) => (
@@ -134,18 +135,18 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
                     ))}
                     {why.data.reasons.length === 0 && (
                       <Typography component="li" variant="body2">
-                        Bu sayfa için gerekenler sizde var; sayfayı yenileyip yeniden deneyin.
+                        {t('Bu sayfa için gerekenler sizde var; sayfayı yenileyip yeniden deneyin.')}
                       </Typography>
                     )}
                   </Box>
                   {request.data?.sent ? (
-                    <Alert severity="success">İsteğiniz hesap sahibine bildirim olarak gitti. Erişim verilince bu sayfa menünüzde görünür.</Alert>
+                    <Alert severity="success">{t('İsteğiniz hesap sahibine bildirim olarak gitti. Erişim verilince bu sayfa menünüzde görünür.')}</Alert>
                   ) : request.data && !request.data.sent ? (
-                    <Alert severity="info">Bu sayfa için son 24 saatte zaten istek gönderdiniz. Hesap sahibinin yanıtını bekleyin.</Alert>
+                    <Alert severity="info">{t('Bu sayfa için son 24 saatte zaten istek gönderdiniz. Hesap sahibinin yanıtını bekleyin.')}</Alert>
                   ) : why.data.canRequest ? (
                     <Stack spacing={1.5}>
                       <TextField
-                        label="Hesap sahibine not (isteğe bağlı)"
+                        label={t('Hesap sahibine not (isteğe bağlı)')}
                         value={note}
                         onChange={(e) => setNote(e.target.value.slice(0, 300))}
                         multiline
@@ -156,7 +157,7 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
                       <ErrorAlert error={request.error} />
                       <Box>
                         <Button variant="contained" disabled={request.isPending} onClick={() => request.mutate()}>
-                          {request.isPending ? 'Gönderiliyor…' : 'Hesap sahibinden erişim iste'}
+                          {request.isPending ? t('Gönderiliyor…') : t('Hesap sahibinden erişim iste')}
                         </Button>
                       </Box>
                     </Stack>
@@ -164,7 +165,7 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
                 </>
               )}
             </Box>
-            <IconButton aria-label="Açıklamayı kapat" size="small" onClick={onClose} sx={{ mt: -0.5 }}>
+            <IconButton aria-label={t('Açıklamayı kapat')} size="small" onClick={onClose} sx={{ mt: -0.5 }}>
               <CloseIcon fontSize="small" />
             </IconButton>
           </Stack>
