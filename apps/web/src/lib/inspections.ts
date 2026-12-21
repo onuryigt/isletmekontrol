@@ -115,6 +115,8 @@ export interface Form {
   businessNames: string[];
   autoTasks: boolean;
   taskDueDays: number;
+  /** u-personel: günlük anket formu. */
+  dailySurvey?: boolean;
   archived: boolean;
   questionCount: number;
   criticalCount: number;

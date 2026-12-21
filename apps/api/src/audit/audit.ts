@@ -813,6 +813,9 @@ export const AUDIT_ACTIONS = {
   'pos.staff_monthly_limit_set': 'Personel indiriminin aylık limiti değişti',
   // Üstünlük turu (u-pano): anasayfa kartından doğum günü kutlaması
   'pano.birthday_celebrated': 'Doğum günü kutlaması gönderildi',
+  // Üstünlük turu (u-personel).
+  'inspection.survey_answered': 'Günlük anket dolduruldu',
+  'shift_list.sent': 'Vardiya listesi personele gönderildi',
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

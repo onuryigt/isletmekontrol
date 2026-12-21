@@ -81,6 +81,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION open_break_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION scheduled_notice_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION inspection_schedule_account_ids() TO ${r}`,
+      // u-personel: eğitim oturumu hatırlatmasının hesap listesi.
+      `GRANT EXECUTE ON FUNCTION training_reminder_account_ids(timestamp, timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION ai_connection_resolve(text) TO ${r}`,
       // qr2: özel menü adresi çözümü.
       `GRANT EXECUTE ON FUNCTION pos_qr_slug_resolve(text), pos_qr_slug_foreign(text) TO ${r}`,

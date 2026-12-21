@@ -6,7 +6,8 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, type MouseEvent, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -29,6 +30,7 @@ import {
   useTrainingSessions,
 } from '../../../lib/trainingSessions';
 import { useUrlParam } from '../stock/common';
+import { SessionFormDialog } from './SessionsTab';
 
 export function NeedsTab() {
   const { data: access } = useAccess();
@@ -37,6 +39,24 @@ export function NeedsTab() {
   const [branchId, setBranchId] = useState('');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<TrainingNeed | null>(null);
+  // u-personel: ihtiyaçtan doğrudan oturum açma kısayolu.
+  const [planning, setPlanning] = useState<TrainingNeed | null>(null);
+  const navigate = useNavigate();
+  const canPlan = (n: TrainingNeed) => canManage && n.canManage && n.status === 'OPEN' && !n.sessionId;
+  const planButton = (n: TrainingNeed) =>
+    canPlan(n) && (
+      <Button
+        size="small"
+        variant="outlined"
+        aria-label={`${n.subject} için oturum aç`}
+        onClick={(e: MouseEvent) => {
+          e.stopPropagation();
+          setPlanning(n);
+        }}
+      >
+        Oturum aç
+      </Button>
+    );
   // Denetim ya da şikâyet ekranındaki bağlantı: ?kaynak=COMPLAINT:<kimlik>&etiket=…
   const [kaynak, setKaynak] = useUrlParam('kaynak', '');
   const [etiket] = useUrlParam('etiket', '');
@@ -120,6 +140,7 @@ export function NeedsTab() {
               { label: 'Açan', value: `${n.requestedByName} · ${fmtDate(n.createdAt.slice(0, 10))}` },
             ],
             onOpen: n.canManage ? () => setEditing(n) : undefined,
+            actions: planButton(n) || undefined,
           })}
         >
           <TableContainer>
@@ -155,7 +176,7 @@ export function NeedsTab() {
                     <TableCell>
                       <StatusBadge status={needTone(n)} label={n.statusLabel} />
                     </TableCell>
-                    <TableCell>{n.sessionTitle ?? n.courseTitle ?? '–'}</TableCell>
+                    <TableCell>{n.sessionTitle ?? n.courseTitle ?? (planButton(n) || '–')}</TableCell>
                     <TableCell>
                       {n.requestedByName} · {fmtDate(n.createdAt.slice(0, 10))}
                     </TableCell>
@@ -169,6 +190,7 @@ export function NeedsTab() {
       {creating && <NeedDialog onClose={() => setCreating(false)} />}
       {source && <NeedDialog source={source} onClose={() => setKaynak('')} />}
       {editing && <NeedDialog need={editing} onClose={() => setEditing(null)} />}
+      {planning && <SessionFormDialog need={planning} onClose={() => setPlanning(null)} onCreated={(id) => navigate(`?sekme=oturumlar&oturum=${id}`)} />}
     </Stack>
   );
 }

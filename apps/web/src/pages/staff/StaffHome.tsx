@@ -46,6 +46,8 @@ import { StatusBadge } from '../../components/ui';
 import { Logo } from '../auth/AuthShell';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { touchTargetsSx } from '../../design/touch';
+import { MySurveyCard } from './MySurveyPage';
+import { MyTargetCard } from './MyTargetCard';
 
 interface StaffCard {
   key: string;
@@ -225,6 +227,9 @@ export function StaffHome() {
               </CardActionArea>
             </Card>
           )}
+          {/* u-personel: hedef ilerlemesi ana ekranda canlı; günlük anket vardiya başında. */}
+          {can(access, 'BONUS_SELF') && <MyTargetCard />}
+          <MySurveyCard />
           {trainingCount > 0 && (
             <Card component="section" aria-label="Eğitimlerim">
               <CardActionArea onClick={() => navigate(MY_TRAINING_PATH)} sx={{ p: 2 }}>

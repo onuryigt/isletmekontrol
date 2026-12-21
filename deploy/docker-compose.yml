@@ -88,6 +88,7 @@ services:
       # Tekrarlı görevlerin günlük görevini açar (docs/asama-31.md).
       TASK_RECURRENCE_INTERVAL_MINUTES: ${TASK_RECURRENCE_INTERVAL_MINUTES:-15}
       INSPECTION_SCHEDULE_INTERVAL_MINUTES: ${INSPECTION_SCHEDULE_INTERVAL_MINUTES:-15}
+      TRAINING_REMINDER_INTERVAL_MINUTES: ${TRAINING_REMINDER_INTERVAL_MINUTES:-15}
       # Görev fotoğrafları: işletme başına klasör, kalıcı birimde.
       UPLOAD_DIR: /data/uploads
       TASK_PHOTO_MAX_MB: ${TASK_PHOTO_MAX_MB:-8}

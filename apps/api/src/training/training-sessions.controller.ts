@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
@@ -21,6 +22,14 @@ import { TrainingSessionService } from './training-sessions.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
+/** Takvim daveti (.ics): telefon takvimine eklenir. */
+function sendIcs(res: Response, f: { filename: string; body: string }) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${f.filename}"`);
+  return f.body;
+}
+
 /** Personel: davet edildiği oturumlar, yanıt, kodla yoklama, değerlendirme. İzin istemez. */
 @Controller('training-sessions/my')
 export class MyTrainingSessionsController {
@@ -29,6 +38,11 @@ export class MyTrainingSessionsController {
   @Get()
   list(@CurrentAccess() access: Access) {
     return this.service.my(access);
+  }
+
+  @Get(':id/ics')
+  async ics(@CurrentAccess() access: Access, @Id() id: string, @Res({ passthrough: true }) res: Response) {
+    return sendIcs(res, await this.service.myIcs(access, id));
   }
 
   @Post('check-in')
@@ -68,6 +82,11 @@ export class TrainingSessionsController {
   @Get(':id')
   detail(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.detail(access, id);
+  }
+
+  @Get(':id/ics')
+  async ics(@CurrentAccess() access: Access, @Id() id: string, @Res({ passthrough: true }) res: Response) {
+    return sendIcs(res, await this.service.ics(access, id));
   }
 
   @Put(':id')
