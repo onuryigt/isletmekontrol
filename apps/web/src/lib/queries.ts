@@ -61,6 +61,7 @@ import type {
   MyAckDocuments,
 } from '../api/types';
 import { useSession } from './session';
+import { t } from '../i18n';
 
 /** Hesaba bağlı sorgular: anahtarda hesap kimliği var, hesap değişince yeniden yüklenir. */
 export function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
@@ -270,13 +271,13 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
 export function unitLabel(unit: { businessId?: string | null; branchId?: string | null }, businesses: Business[] = [], branches: Branch[] = []) {
   if (unit.branchId) {
     const br = branches.find((b) => b.id === unit.branchId);
-    if (!br) return 'Şube';
+    if (!br) return t('Şube');
     const biz = businesses.find((b) => b.id === br.businessId);
     return biz ? `${biz.name} › ${br.name}` : br.name;
   }
   if (unit.businessId) {
     const biz = businesses.find((b) => b.id === unit.businessId);
-    return biz ? `${biz.name} (bütün şubeler)` : 'İşletme';
+    return biz ? t('{name} (bütün şubeler)', { name: biz.name }) : t('İşletme');
   }
   return '';
 }

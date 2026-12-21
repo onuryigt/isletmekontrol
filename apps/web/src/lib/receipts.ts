@@ -8,7 +8,7 @@ import type { SaleAlertRules, SaleReviewStatus, SaleStatus, SaleType, SalesSourc
 import type { Status } from '../components/ui';
 import { parseAmount } from './bonus';
 import { addDays, dayKey } from './format';
-import { currentLocale } from '../i18n';
+import { currentLocale, t, tx } from '../i18n';
 
 export type ReceiptTab = 'fisler' | 'supheli' | 'indirim';
 export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED' | 'OPEN';
@@ -27,54 +27,54 @@ interface Option<T extends string> {
 }
 
 export const RECEIPT_TABS: Option<ReceiptTab>[] = [
-  { value: 'fisler', slug: '', label: 'Fişler' },
-  { value: 'supheli', slug: 'supheli', label: 'Şüpheli işlemler' },
-  { value: 'indirim', slug: 'indirim', label: 'İndirim raporu' },
+  { value: 'fisler', slug: '', label: tx('Fişler') },
+  { value: 'supheli', slug: 'supheli', label: tx('Şüpheli işlemler') },
+  { value: 'indirim', slug: 'indirim', label: tx('İndirim raporu') },
 ];
 
 export const RECEIPT_KINDS: Option<ReceiptKind>[] = [
-  { value: 'ALL', slug: '', label: 'Bütün fişler' },
-  { value: 'SALE', slug: 'satis', label: 'Tamamlanan satışlar' },
-  { value: 'CANCELLED', slug: 'iptal', label: 'İptaller' },
-  { value: 'RETURN', slug: 'iade', label: 'İadeler' },
-  { value: 'DISCOUNTED', slug: 'indirimli', label: 'İndirimli fişler' },
-  { value: 'OPEN', slug: 'acik', label: 'Açık adisyonlar' },
+  { value: 'ALL', slug: '', label: tx('Bütün fişler') },
+  { value: 'SALE', slug: 'satis', label: tx('Tamamlanan satışlar') },
+  { value: 'CANCELLED', slug: 'iptal', label: tx('İptaller') },
+  { value: 'RETURN', slug: 'iade', label: tx('İadeler') },
+  { value: 'DISCOUNTED', slug: 'indirimli', label: tx('İndirimli fişler') },
+  { value: 'OPEN', slug: 'acik', label: tx('Açık adisyonlar') },
 ];
 
 export const PAYMENT_FILTERS: Option<PaymentFilter>[] = [
-  { value: '', slug: '', label: 'Bütün ödeme tipleri' },
-  { value: 'CASH', slug: 'nakit', label: 'Nakit' },
-  { value: 'CARD', slug: 'kart', label: 'Kredi/banka kartı' },
-  { value: 'MEAL_CARD', slug: 'yemek-karti', label: 'Yemek kartı' },
-  { value: 'ONLINE', slug: 'online', label: 'Online / paket platformu' },
-  { value: 'OTHER', slug: 'diger', label: 'Diğer' },
+  { value: '', slug: '', label: tx('Bütün ödeme tipleri') },
+  { value: 'CASH', slug: 'nakit', label: tx('Nakit') },
+  { value: 'CARD', slug: 'kart', label: tx('Kredi/banka kartı') },
+  { value: 'MEAL_CARD', slug: 'yemek-karti', label: tx('Yemek kartı') },
+  { value: 'ONLINE', slug: 'online', label: tx('Online / paket platformu') },
+  { value: 'OTHER', slug: 'diger', label: tx('Diğer') },
 ];
 
 export const ALERT_KINDS: Option<AlertKindFilter>[] = [
-  { value: 'ALL', slug: '', label: 'Bütün türler' },
-  { value: 'CANCELLED', slug: 'iptal', label: 'İptaller (hepsi)' },
-  { value: 'CANCELLED_AFTER_CLOSE', slug: 'sonradan-iptal', label: 'Kapandıktan sonra iptal' },
-  { value: 'RETURN', slug: 'iade', label: 'İade' },
-  { value: 'HIGH_DISCOUNT', slug: 'indirim', label: 'Yüksek indirim' },
+  { value: 'ALL', slug: '', label: tx('Bütün türler') },
+  { value: 'CANCELLED', slug: 'iptal', label: tx('İptaller (hepsi)') },
+  { value: 'CANCELLED_AFTER_CLOSE', slug: 'sonradan-iptal', label: tx('Kapandıktan sonra iptal') },
+  { value: 'RETURN', slug: 'iade', label: tx('İade') },
+  { value: 'HIGH_DISCOUNT', slug: 'indirim', label: tx('Yüksek indirim') },
 ];
 
 export const REVIEW_FILTERS: Option<ReviewFilter>[] = [
-  { value: 'ALL', slug: '', label: 'Bütün inceleme durumları' },
-  { value: 'PENDING', slug: 'bekleyen', label: 'İnceleme bekleyen' },
-  { value: 'OK', slug: 'sorun-yok', label: 'Sorun yok' },
-  { value: 'ISSUE', slug: 'sorunlu', label: 'Sorunlu' },
+  { value: 'ALL', slug: '', label: tx('Bütün inceleme durumları') },
+  { value: 'PENDING', slug: 'bekleyen', label: tx('İnceleme bekleyen') },
+  { value: 'OK', slug: 'sorun-yok', label: tx('Sorun yok') },
+  { value: 'ISSUE', slug: 'sorunlu', label: tx('Sorunlu') },
 ];
 
 /** Sıralama sütunlarının adresteki adları; satış zamanı varsayılandır. */
 export const RECEIPT_SORTS: Option<ReceiptSort>[] = [
-  { value: 'soldAt', slug: '', label: 'Satış zamanı' },
-  { value: 'total', slug: 'tutar', label: 'Toplam' },
-  { value: 'discount', slug: 'indirim', label: 'İndirim' },
-  { value: 'table', slug: 'masa', label: 'Masa' },
-  { value: 'guests', slug: 'kisi', label: 'Kişi' },
-  { value: 'openedAt', slug: 'acilis', label: 'Açılış' },
-  { value: 'closedAt', slug: 'kapanis', label: 'Kapanış' },
-  { value: 'receipt', slug: 'fisno', label: 'Fiş no' },
+  { value: 'soldAt', slug: '', label: tx('Satış zamanı') },
+  { value: 'total', slug: 'tutar', label: tx('Toplam') },
+  { value: 'discount', slug: 'indirim', label: tx('İndirim') },
+  { value: 'table', slug: 'masa', label: tx('Masa') },
+  { value: 'guests', slug: 'kisi', label: tx('Kişi') },
+  { value: 'openedAt', slug: 'acilis', label: tx('Açılış') },
+  { value: 'closedAt', slug: 'kapanis', label: tx('Kapanış') },
+  { value: 'receipt', slug: 'fisno', label: tx('Fiş no') },
 ];
 
 export const PAGE_SIZE = 50;
@@ -129,12 +129,12 @@ export function rangePresets(now = new Date()): RangePreset[] {
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
   return [
-    { key: 'today', label: 'Bugün', from: today, to: today },
-    { key: 'yesterday', label: 'Dün', from: yesterday, to: yesterday },
-    { key: 'last7', label: 'Son 7 gün', ...defaultReceiptRange(now) },
-    { key: 'last30', label: 'Son 30 gün', from: dayKey(addDays(now, -29)), to: today },
-    { key: 'month', label: 'Bu ay', from: dayKey(monthStart), to: today },
-    { key: 'prevMonth', label: 'Geçen ay', from: dayKey(prevMonthStart), to: dayKey(prevMonthEnd) },
+    { key: 'today', label: t('Bugün'), from: today, to: today },
+    { key: 'yesterday', label: t('Dün'), from: yesterday, to: yesterday },
+    { key: 'last7', label: t('Son 7 gün'), ...defaultReceiptRange(now) },
+    { key: 'last30', label: t('Son 30 gün'), from: dayKey(addDays(now, -29)), to: today },
+    { key: 'month', label: t('Bu ay'), from: dayKey(monthStart), to: today },
+    { key: 'prevMonth', label: t('Geçen ay'), from: dayKey(prevMonthStart), to: dayKey(prevMonthEnd) },
   ];
 }
 
@@ -261,10 +261,10 @@ export function receiptTableText(r: { tableName?: string | null; tableSection?: 
 }
 
 export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
-  CANCELLED_AFTER_CLOSE: 'Kapandıktan sonra iptal',
-  CANCELLED: 'İptal',
-  RETURN: 'İade',
-  HIGH_DISCOUNT: 'Yüksek indirim',
+  CANCELLED_AFTER_CLOSE: tx('Kapandıktan sonra iptal'),
+  CANCELLED: tx('İptal'),
+  RETURN: tx('İade'),
+  HIGH_DISCOUNT: tx('Yüksek indirim'),
 };
 
 export interface Badge {
@@ -279,9 +279,9 @@ export function suspiciousBadge(kind: SuspiciousKind): Badge {
 }
 
 export function reviewBadge(status: SaleReviewStatus | null | undefined): Badge {
-  if (status === 'OK') return { key: 'review', status: 'ahead', label: 'Sorun yok' };
-  if (status === 'ISSUE') return { key: 'review', status: 'critical', label: 'Sorunlu' };
-  return { key: 'review', status: 'info', label: 'İnceleme bekliyor' };
+  if (status === 'OK') return { key: 'review', status: 'ahead', label: t('Sorun yok') };
+  if (status === 'ISSUE') return { key: 'review', status: 'critical', label: t('Sorunlu') };
+  return { key: 'review', status: 'info', label: t('İnceleme bekliyor') };
 }
 
 /**
@@ -297,7 +297,7 @@ export function receiptBadges(s: {
   reviewStatus?: SaleReviewStatus | null;
 }): Badge[] {
   const out: Badge[] = [];
-  if (s.status === 'OPEN') out.push({ key: 'open', status: 'info', label: 'Açık adisyon' });
+  if (s.status === 'OPEN') out.push({ key: 'open', status: 'info', label: t('Açık adisyon') });
   if (s.status === 'CANCELLED') out.push(suspiciousBadge(s.cancelledAfterClose ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED'));
   if (s.type === 'RETURN') out.push(suspiciousBadge('RETURN'));
   if (s.flags.includes('HIGH_DISCOUNT')) out.push(suspiciousBadge('HIGH_DISCOUNT'));
@@ -308,10 +308,10 @@ export function receiptBadges(s: {
 export const receiptTitle = (s: { receiptNo: string | null; externalId: string }) => s.receiptNo || s.externalId;
 
 export const SOURCE_KIND_LABEL: Record<SalesSourceKind, string> = {
-  FILE: 'Dosyadan içe aktarma',
-  API: 'Kasa bağlantısı (kasa gönderiyor)',
-  PULL: 'Kasa bağlantısı (kasadan çekiliyor)',
-  POS: 'Satış ekranı',
+  FILE: tx('Dosyadan içe aktarma'),
+  API: tx('Kasa bağlantısı (kasa gönderiyor)'),
+  PULL: tx('Kasa bağlantısı (kasadan çekiliyor)'),
+  POS: tx('Satış ekranı'),
 };
 
 /** KDV oranı baz puandan: 1000 → "%10". */
@@ -369,7 +369,7 @@ export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; erro
     const v = parseAmount(form[key]);
     if (v === null) return 0;
     if (Number.isNaN(v) || v > MAX_TL) {
-      errors[key] = 'Geçerli bir tutar yazın (ör. 250 ya da 99,90).';
+      errors[key] = t('Geçerli bir tutar yazın (ör. 250 ya da 99,90).');
       return 0;
     }
     return Math.round(v * 100) / 100;
@@ -378,7 +378,7 @@ export function rulesFormToBody(form: RulesForm): { body: RulesBody | null; erro
   const returnMinTotal = amount('returnMinTotal');
   const discountMinTotal = amount('discountMinTotal');
   const pct = parseAmount(form.discountMinPct);
-  if (pct === null || !Number.isInteger(pct) || pct < 1 || pct > 100) errors.discountMinPct = '1 ile 100 arasında tam sayı yazın.';
+  if (pct === null || !Number.isInteger(pct) || pct < 1 || pct > 100) errors.discountMinPct = t('1 ile 100 arasında tam sayı yazın.');
   if (Object.keys(errors).length) return { body: null, errors };
   return {
     body: {

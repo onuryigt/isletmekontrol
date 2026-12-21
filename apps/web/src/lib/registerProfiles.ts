@@ -1,14 +1,15 @@
 import type { PosSettingsValues, SettingKey } from './posFloor';
+import { tx } from '../i18n';
 
 type Patch = Partial<PosSettingsValues>;
 export const profiles = [
-  { id: 'cafe', name: 'Kafe', description: 'Masalar ve hızlı satış. Kişi sayısı sormadan başla.',
+  { id: 'cafe', name: 'Kafe', description: tx('Masalar ve hızlı satış. Kişi sayısı sormadan başla.'),
     settings: { tableSales: true, quickSales: true, startPage: 'TABLES', askGuestCount: false, deliveryShortcut: false, showImages: true, fastPayment: true } },
-  { id: 'restaurant', name: 'Restoran', description: 'Masa, kişi sayısı, ayrı adisyonlar ve paket servis.',
+  { id: 'restaurant', name: tx('Restoran'), description: tx('Masa, kişi sayısı, ayrı adisyonlar ve paket servis.'),
     settings: { tableSales: true, quickSales: true, startPage: 'TABLES', askGuestCount: true, deliveryShortcut: true, showImages: true, multiTicket: true, fastPayment: false } },
-  { id: 'quick', name: 'Hızlı servis', description: 'Doğrudan satış ve hızlı ödeme. Masa planı kapalı.',
+  { id: 'quick', name: tx('Hızlı servis'), description: tx('Doğrudan satış ve hızlı ödeme. Masa planı kapalı.'),
     settings: { tableSales: false, quickSales: true, startPage: 'QUICK', askGuestCount: false, deliveryShortcut: false, showImages: true, fastPayment: true } },
-  { id: 'delivery', name: 'Paket servis', description: 'Masasız satış, paket kısayolu ve hızlı ödeme.',
+  { id: 'delivery', name: tx('Paket servis'), description: tx('Masasız satış, paket kısayolu ve hızlı ödeme.'),
     settings: { tableSales: false, quickSales: true, startPage: 'QUICK', askGuestCount: false, deliveryShortcut: true, showImages: true, fastPayment: true } },
 ] as const satisfies readonly { id: string; name: string; description: string; settings: Patch }[];
 

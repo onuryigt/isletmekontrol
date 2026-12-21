@@ -8,7 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
-import { numberFormat } from '../i18n';
+import { numberFormat, t, tx } from '../i18n';
 
 export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 export type RequestFilter = RequestStatus | 'OPEN' | 'ALL';
@@ -310,27 +310,27 @@ export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as
 export const PURCHASING_PATH = '/panel/stok/satin-alma';
 
 export const REQUEST_FILTERS: { key: RequestFilter; label: string }[] = [
-  { key: 'OPEN', label: 'Açık (onay bekleyen ve onaylı)' },
-  { key: 'SUBMITTED', label: 'Onay bekliyor' },
-  { key: 'APPROVED', label: 'Onaylandı' },
-  { key: 'ORDERED', label: 'Siparişe dönüştü' },
-  { key: 'REJECTED', label: 'Reddedildi' },
-  { key: 'CANCELLED', label: 'Geri çekildi' },
-  { key: 'ALL', label: 'Tümü' },
+  { key: 'OPEN', label: tx('Açık (onay bekleyen ve onaylı)') },
+  { key: 'SUBMITTED', label: tx('Onay bekliyor') },
+  { key: 'APPROVED', label: tx('Onaylandı') },
+  { key: 'ORDERED', label: tx('Siparişe dönüştü') },
+  { key: 'REJECTED', label: tx('Reddedildi') },
+  { key: 'CANCELLED', label: tx('Geri çekildi') },
+  { key: 'ALL', label: tx('Tümü') },
 ];
 
 export const ORDER_FILTERS: { key: OrderFilter; label: string }[] = [
-  { key: 'ALL', label: 'Tümü' },
-  { key: 'OPEN', label: 'Açık (taslak dahil)' },
-  { key: 'DRAFT', label: 'Taslak' },
-  { key: 'OVERDUE', label: 'Geciken' },
-  { key: 'UNMATCHED', label: 'Faturası eşlenmemiş' },
-  { key: 'APPROVED', label: 'Onaylandı' },
-  { key: 'SENT', label: 'Tedarikçiye gönderildi' },
-  { key: 'PARTIAL', label: 'Kısmen teslim alındı' },
-  { key: 'RECEIVED', label: 'Teslim alındı' },
-  { key: 'CLOSED', label: 'Eksikle kapatıldı' },
-  { key: 'CANCELLED', label: 'İptal edildi' },
+  { key: 'ALL', label: tx('Tümü') },
+  { key: 'OPEN', label: tx('Açık (taslak dahil)') },
+  { key: 'DRAFT', label: tx('Taslak') },
+  { key: 'OVERDUE', label: tx('Geciken') },
+  { key: 'UNMATCHED', label: tx('Faturası eşlenmemiş') },
+  { key: 'APPROVED', label: tx('Onaylandı') },
+  { key: 'SENT', label: tx('Tedarikçiye gönderildi') },
+  { key: 'PARTIAL', label: tx('Kısmen teslim alındı') },
+  { key: 'RECEIVED', label: tx('Teslim alındı') },
+  { key: 'CLOSED', label: tx('Eksikle kapatıldı') },
+  { key: 'CANCELLED', label: tx('İptal edildi') },
 ];
 
 export const ORDER_STATUS_TONE: Record<OrderStatus, 'default' | 'info' | 'success' | 'warning' | 'error' | 'primary'> = {
@@ -352,20 +352,20 @@ export const REQUEST_STATUS_TONE: Record<RequestStatus, 'default' | 'info' | 'su
 };
 
 export const FLAG_LABEL: Record<CompareFlag, { label: string; tone: 'warning' | 'error' | 'info' }> = {
-  QTY: { label: 'Miktar farkı', tone: 'warning' },
-  PRICE: { label: 'Fiyat farkı', tone: 'error' },
-  NOT_ORDERED: { label: 'Siparişte yok', tone: 'info' },
-  NOT_INVOICED: { label: 'Faturada yok', tone: 'warning' },
+  QTY: { label: tx('Miktar farkı'), tone: 'warning' },
+  PRICE: { label: tx('Fiyat farkı'), tone: 'error' },
+  NOT_ORDERED: { label: tx('Siparişte yok'), tone: 'info' },
+  NOT_INVOICED: { label: tx('Faturada yok'), tone: 'warning' },
 };
 
 export const WEEKDAYS: { n: number; short: string; label: string }[] = [
-  { n: 1, short: 'Pzt', label: 'Pazartesi' },
-  { n: 2, short: 'Sal', label: 'Salı' },
-  { n: 3, short: 'Çar', label: 'Çarşamba' },
-  { n: 4, short: 'Per', label: 'Perşembe' },
-  { n: 5, short: 'Cum', label: 'Cuma' },
-  { n: 6, short: 'Cmt', label: 'Cumartesi' },
-  { n: 7, short: 'Paz', label: 'Pazar' },
+  { n: 1, short: 'Pzt', label: tx('Pazartesi') },
+  { n: 2, short: 'Sal', label: tx('Salı') },
+  { n: 3, short: tx('Çar'), label: tx('Çarşamba') },
+  { n: 4, short: 'Per', label: tx('Perşembe') },
+  { n: 5, short: 'Cum', label: tx('Cuma') },
+  { n: 6, short: 'Cmt', label: tx('Cumartesi') },
+  { n: 7, short: 'Paz', label: tx('Pazar') },
 ];
 
 const pctFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n) };
@@ -382,9 +382,9 @@ export function permilleText(p: number | null | undefined): string {
 
 /** Teslim takvimi kısa metni: "Pzt, Per · 1 gün önceden". */
 export function scheduleText(s: SupplierSchedule | null | undefined): string {
-  if (!s) return 'Takvim yok';
-  const days = s.weekdays.length ? WEEKDAYS.filter((d) => s.weekdays.includes(d.n)).map((d) => d.short).join(', ') : 'Her gün';
-  return `${days} · ${s.leadDays} gün önceden`;
+  if (!s) return t('Takvim yok');
+  const days = s.weekdays.length ? WEEKDAYS.filter((d) => s.weekdays.includes(d.n)).map((d) => d.short).join(', ') : t('Her gün');
+  return t('{days} · {leadDays} gün önceden', { days, leadDays: s.leadDays });
 }
 
 /** Teslim al penceresinin başlangıç satırları: her satırda kalan miktar. */

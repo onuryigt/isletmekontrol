@@ -1,3 +1,4 @@
+import { tx } from '../i18n';
 /**
  * Kiosk QR'ı: içerik `https://<alan>/m/qr#K1.<cihaz>.<adım>.<imza>` biçimindedir.
  * Jeton API'deki `extractQrToken` ile aynı kurallarla çıkarılır; doğrulama sunucuda.
@@ -25,12 +26,12 @@ export function extractQrToken(text: string): string | null {
 
 /** API hata kodlarının personele gösterilecek kısa karşılıkları (sunucu metni yoksa). */
 export const QR_ERROR_TEXT: Record<string, string> = {
-  QR_INVALID: 'Bu QR bir giriş-çıkış kodu değil.',
-  QR_EXPIRED: "QR'ın süresi dolmuş. Kiosktaki güncel QR'ı okutun.",
-  QR_OTHER_ACCOUNT: 'Bu QR başka bir işletmeye ait.',
-  QR_OTHER_BRANCH: 'Bu QR çalıştığınız şubelerden birine ait değil.',
-  QR_KIOSK_REVOKED: 'Bu kiosk kaldırılmış. Yöneticinize haber verin.',
-  QR_DUPLICATE: 'Az önce okuttunuz; kaydınız alındı.',
+  QR_INVALID: tx('Bu QR bir giriş-çıkış kodu değil.'),
+  QR_EXPIRED: tx('QR\'ın süresi dolmuş. Kiosktaki güncel QR\'ı okutun.'),
+  QR_OTHER_ACCOUNT: tx('Bu QR başka bir işletmeye ait.'),
+  QR_OTHER_BRANCH: tx('Bu QR çalıştığınız şubelerden birine ait değil.'),
+  QR_KIOSK_REVOKED: tx('Bu kiosk kaldırılmış. Yöneticinize haber verin.'),
+  QR_DUPLICATE: tx('Az önce okuttunuz; kaydınız alındı.'),
 };
 
 type Detector = { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> };

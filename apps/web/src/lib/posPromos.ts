@@ -11,9 +11,9 @@ import { financeQs } from './finance';
 import { fmtMoney } from './format';
 import { bpInput, bpOf, bpText, kurusInput, kurusOf, type OrderType, ORDER_TYPE_TEXT } from './posOps';
 import { useSession } from './session';
-import { dateFormat } from '../i18n';
+import { dateFormat, t as translate, tx } from '../i18n';
 
-export const PROMO_KINDS = { CAMPAIGN: 'Kampanya', HAPPY_HOUR: 'Happy Hour', TIMED: 'Süreli indirim' };
+export const PROMO_KINDS = { CAMPAIGN: 'Kampanya', HAPPY_HOUR: 'Happy Hour', TIMED: tx('Süreli indirim') };
 export type PromoKind = keyof typeof PROMO_KINDS;
 export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
 export type PromoScope = 'LINE' | 'TICKET';
@@ -149,34 +149,34 @@ export interface SimulateResult {
 
 export const WEEKDAYS: { n: number; short: string; long: string }[] = [
   { n: 1, short: 'Pzt', long: 'Pazartesi' },
-  { n: 2, short: 'Sal', long: 'Salı' },
-  { n: 3, short: 'Çar', long: 'Çarşamba' },
-  { n: 4, short: 'Per', long: 'Perşembe' },
+  { n: 2, short: 'Sal', long: tx('Salı') },
+  { n: 3, short: tx('Çar'), long: tx('Çarşamba') },
+  { n: 4, short: 'Per', long: tx('Perşembe') },
   { n: 5, short: 'Cum', long: 'Cuma' },
   { n: 6, short: 'Cmt', long: 'Cumartesi' },
   { n: 7, short: 'Paz', long: 'Pazar' },
 ];
 
 export const EFFECT_LABEL: Record<PromoEffect, string> = {
-  PERCENT: 'Yüzde indirim',
+  PERCENT: tx('Yüzde indirim'),
   AMOUNT: 'Tutar indirimi',
   FIXED_PRICE: 'Sabit fiyat',
-  BUY_X_PAY_Y: 'X al Y öde',
-  CONDITIONS: 'Kampanya koşulları (kural kurucu)',
+  BUY_X_PAY_Y: tx('X al Y öde'),
+  CONDITIONS: tx('Kampanya koşulları (kural kurucu)'),
 };
 
-export const COND_EFFECT_LABEL: Record<CondEffect, string> = { PERCENT: 'Yüzde', AMOUNT: 'Tutar indirimi', FIXED_PRICE: 'Sabit fiyat' };
+export const COND_EFFECT_LABEL: Record<CondEffect, string> = { PERCENT: tx('Yüzde'), AMOUNT: 'Tutar indirimi', FIXED_PRICE: 'Sabit fiyat' };
 
 export const SCOPE_LABEL: Record<PromoScope, string> = {
-  LINE: 'Kalemlere (ürün başına)',
-  TICKET: 'Adisyonun toplamına',
+  LINE: tx('Kalemlere (ürün başına)'),
+  TICKET: tx('Adisyonun toplamına'),
 };
 
-export const APPLY_MODE_LABEL: Record<ApplyMode, string> = { AUTO: 'Otomatik', MANUAL: 'Elle seçilir', COUPON: 'Kupon kodu' };
+export const APPLY_MODE_LABEL: Record<ApplyMode, string> = { AUTO: 'Otomatik', MANUAL: tx('Elle seçilir'), COUPON: 'Kupon kodu' };
 export const APPLY_MODE_HINT: Record<ApplyMode, string> = {
-  AUTO: 'Koşullar tutunca satış ekranında kendiliğinden uygulanır.',
-  MANUAL: 'Kasiyer adisyonda "Kampanyalar"dan seçince uygulanır; ürün eklerken uygun kampanya önerilir.',
-  COUPON: 'Müşteri kodu söyleyince kasiyer kodu girer; kod doğruysa uygulanır.',
+  AUTO: tx('Koşullar tutunca satış ekranında kendiliğinden uygulanır.'),
+  MANUAL: tx('Kasiyer adisyonda "Kampanyalar"dan seçince uygulanır; ürün eklerken uygun kampanya önerilir.'),
+  COUPON: tx('Müşteri kodu söyleyince kasiyer kodu girer; kod doğruysa uygulanır.'),
 };
 
 // ---- Tarih ve saat (işletmenin saat diliminde) ----
@@ -300,7 +300,7 @@ export interface PromoDraft {
 }
 
 export const EMPTY_SIDE: SideDraft = { qty: '1', itemIds: [], categoryIds: [] };
-export const emptyCondition = (n = 1): CondDraft => ({ title: `Koşul ${n}`, primary: { ...EMPTY_SIDE }, secondary: { ...EMPTY_SIDE }, effectType: 'PERCENT', effectValue: '' });
+export const emptyCondition = (n = 1): CondDraft => ({ title: translate('Koşul {n}', { n }), primary: { ...EMPTY_SIDE }, secondary: { ...EMPTY_SIDE }, effectType: 'PERCENT', effectValue: '' });
 export const EMPTY_DAYS: DayDraft[] = WEEKDAYS.map(() => ({ on: true, start: '', end: '' }));
 
 export const EMPTY_DRAFT: PromoDraft = {
@@ -443,47 +443,47 @@ const COUPON = /^[A-Za-z0-9_-]{3,32}$/;
 /** Taslağın sorunu (sunucuyla aynı kurallar) ya da istek gövdesi. */
 export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; problem: null } | { body: null; problem: string } {
   const fail = (problem: string) => ({ body: null, problem }) as const;
-  if (!d.name.trim()) return fail('Promosyonun adını yazın.');
+  if (!d.name.trim()) return fail(translate('Promosyonun adını yazın.'));
   if (d.requiresPair && d.effectType !== 'CONDITIONS' &&
       ((!d.triggerItemIds.length && !d.triggerCategoryIds.length) || (!d.itemIds.length && !d.categoryIds.length))) {
-    return fail('Tetikleyen ve indirim uygulanacak ürünleri veya kategorileri seçin.');
+    return fail(translate('Tetikleyen ve indirim uygulanacak ürünleri veya kategorileri seçin.'));
   }
   const priority = intOf(d.priority || '0', -1000, 1000);
-  if (priority === null) return fail('Öncelik -1000 ile 1000 arasında tam sayı olmalı.');
+  if (priority === null) return fail(translate('Öncelik -1000 ile 1000 arasında tam sayı olmalı.'));
   // Uygulama biçimi
   const code = d.couponCode.trim();
   if (d.applyMode === 'COUPON' && !code) return fail('Kupon kodunu girin.');
-  if (d.applyMode === 'COUPON' && !COUPON.test(code)) return fail('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).');
+  if (d.applyMode === 'COUPON' && !COUPON.test(code)) return fail(translate('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
   let usageLimit: number | null = null;
   if (d.usageLimit.trim()) {
     usageLimit = intOf(d.usageLimit, 1, 1_000_000);
-    if (usageLimit === null) return fail('Kullanım sınırı 1 ile 1.000.000 arasında tam sayı olmalı (boş: sınırsız).');
+    if (usageLimit === null) return fail(translate('Kullanım sınırı 1 ile 1.000.000 arasında tam sayı olmalı (boş: sınırsız).'));
   }
   const conditional = d.effectType === 'CONDITIONS';
   const triggered = !conditional && (d.triggerItemIds.length > 0 || d.triggerCategoryIds.length > 0);
   const triggerQty = triggered ? intOf(d.triggerQty || '1', 1, 999) : 1;
-  if (triggerQty === null) return fail('Tetikleyen ürün adedi 1 ile 999 arasında olmalı.');
+  if (triggerQty === null) return fail(translate('Tetikleyen ürün adedi 1 ile 999 arasında olmalı.'));
   let minSubtotal: number | null = null;
   if (d.minSubtotal.trim()) {
     minSubtotal = kurusOf(d.minSubtotal);
-    if (!minSubtotal) return fail('En az sepet tutarını TL olarak yazın (ör. 500).');
+    if (!minSubtotal) return fail(translate('En az sepet tutarını TL olarak yazın (ör. 500).'));
   }
   // Zaman
   let schedule: ScheduleSlot[] | null = null;
   if (d.scheduleMode === 'days') {
     const on = d.days.map((x, i) => ({ ...x, weekday: i + 1 })).filter((x) => x.on);
-    if (!on.length) return fail('Programda en az bir gün seçin.');
+    if (!on.length) return fail(translate('Programda en az bir gün seçin.'));
     for (const x of on) {
       const name = WEEKDAYS[x.weekday - 1].long;
       if ((x.start && !HHMM.test(x.start)) || (x.end && !HHMM.test(x.end))) return fail(`${name}: saatleri SS:DD olarak girin.`);
-      if (!!x.start !== !!x.end) return fail(`${name}: saat aralığının iki ucunu da girin (tüm gün için ikisini de boş bırakın).`);
-      if (x.start && x.start === x.end) return fail(`${name}: saat aralığının başı ve sonu aynı olamaz (tüm gün için ikisini de boş bırakın).`);
+      if (!!x.start !== !!x.end) return fail(translate('{name}: saat aralığının iki ucunu da girin (tüm gün için ikisini de boş bırakın).', { name }));
+      if (x.start && x.start === x.end) return fail(translate('{name}: saat aralığının başı ve sonu aynı olamaz (tüm gün için ikisini de boş bırakın).', { name }));
     }
     schedule = on.map((x) => ({ weekday: x.weekday, start: x.start || '00:00', end: x.end || '00:00' }));
   } else {
     if ((d.dailyStart && !HHMM.test(d.dailyStart)) || (d.dailyEnd && !HHMM.test(d.dailyEnd))) return fail('Saatleri SS:DD olarak girin.');
-    if (!!d.dailyStart !== !!d.dailyEnd) return fail('Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).');
-    if (d.dailyStart && d.dailyStart === d.dailyEnd) return fail('Günlük saat aralığının başı ve sonu aynı olamaz.');
+    if (!!d.dailyStart !== !!d.dailyEnd) return fail(translate('Günlük saat aralığının iki ucunu da girin (ya da ikisini de boş bırakın).'));
+    if (d.dailyStart && d.dailyStart === d.dailyEnd) return fail(translate('Günlük saat aralığının başı ve sonu aynı olamaz.'));
   }
   const edge = (date: string, time: string, which: 'start' | 'end'): { ok: false } | { ok: true; value: string | null; at: number | null } => {
     if (!date.trim()) return time.trim() ? { ok: false } : { ok: true, value: null, at: null };
@@ -498,8 +498,8 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   };
   const s = edge(d.startDate, d.startTime, 'start');
   const e = edge(d.endDate, d.endTime, 'end');
-  if (!s.ok || !e.ok) return fail('Tarihleri GG.AA.YYYY, saatleri SS:DD olarak girin (saat isteğe bağlı).');
-  if (s.at !== null && e.at !== null && s.at >= e.at) return fail('Bitiş tarihi başlangıçtan sonra olmalı.');
+  if (!s.ok || !e.ok) return fail(translate('Tarihleri GG.AA.YYYY, saatleri SS:DD olarak girin (saat isteğe bağlı).'));
+  if (s.at !== null && e.at !== null && s.at >= e.at) return fail(translate('Bitiş tarihi başlangıçtan sonra olmalı.'));
   // Etki
   let effectValue = 0;
   let buyQty: number | null = null;
@@ -507,42 +507,42 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   let conditions: PromoCondition[] | null = null;
   if (d.effectType === 'PERCENT') {
     const v = bpOf(d.effectValue);
-    if (v === null) return fail('İndirim yüzdesini yazın (0 ile 100 arası, ör. 20).');
+    if (v === null) return fail(translate('İndirim yüzdesini yazın (0 ile 100 arası, ör. 20).'));
     effectValue = v;
   } else if (d.effectType === 'AMOUNT' || d.effectType === 'FIXED_PRICE') {
     const v = kurusOf(d.effectValue);
-    if (v === null || (d.effectType === 'AMOUNT' && v < 1)) return fail(d.effectType === 'AMOUNT' ? 'İndirim tutarını TL olarak yazın (ör. 10).' : 'Sabit fiyatı TL olarak yazın (ör. 50).');
+    if (v === null || (d.effectType === 'AMOUNT' && v < 1)) return fail(d.effectType === 'AMOUNT' ? translate('İndirim tutarını TL olarak yazın (ör. 10).') : translate('Sabit fiyatı TL olarak yazın (ör. 50).'));
     effectValue = v;
   } else if (d.effectType === 'BUY_X_PAY_Y') {
     buyQty = intOf(d.buyQty, 2, 99);
     payQty = intOf(d.payQty, 1, 98);
-    if (buyQty === null || payQty === null || payQty >= buyQty) return fail('"X al Y öde"de Y, X\'ten küçük olmalı (ör. 3 al 2 öde).');
+    if (buyQty === null || payQty === null || payQty >= buyQty) return fail(translate('"X al Y öde"de Y, X\'ten küçük olmalı (ör. 3 al 2 öde).'));
   } else {
-    if (!d.conditions.length) return fail('Kampanyaya en az bir koşul ekleyin.');
-    if (d.conditions.length > 20) return fail('En çok 20 koşul eklenebilir.');
+    if (!d.conditions.length) return fail(translate('Kampanyaya en az bir koşul ekleyin.'));
+    if (d.conditions.length > 20) return fail(translate('En çok 20 koşul eklenebilir.'));
     conditions = [];
     for (const [i, c] of d.conditions.entries()) {
-      const title = c.title.trim() || `Koşul ${i + 1}`;
+      const title = c.title.trim() || translate('Koşul {deger}', { deger: i + 1 });
       const side = (x: SideDraft, label: string): PromoSide | string => {
         const qty = intOf(x.qty, 1, 99);
-        if (qty === null) return `"${title}": ${label} adet 1 ile 99 arasında olmalı.`;
-        if (!x.itemIds.length && !x.categoryIds.length) return `"${title}": ${label} ürün için en az bir ürün ya da kategori seçin.`;
+        if (qty === null) return translate('"{title}": {label} adet 1 ile 99 arasında olmalı.', { title, label });
+        if (!x.itemIds.length && !x.categoryIds.length) return translate('"{title}": {label} ürün için en az bir ürün ya da kategori seçin.', { title, label });
         return { qty, itemIds: x.itemIds, categoryIds: x.categoryIds };
       };
       const primary = side(c.primary, 'Birincil');
       if (typeof primary === 'string') return fail(primary);
-      const secondary = side(c.secondary, 'İkincil');
+      const secondary = side(c.secondary, translate('İkincil'));
       if (typeof secondary === 'string') return fail(secondary);
       let value: number | null;
       if (c.effectType === 'PERCENT') value = bpOf(c.effectValue);
       else value = kurusOf(c.effectValue);
-      if (value === null || (c.effectType === 'PERCENT' && value < 1)) return fail(`"${title}": ${c.effectType === 'PERCENT' ? 'yüzde 0 ile 100 arasında olmalı' : c.effectType === 'AMOUNT' ? 'indirim tutarını girin' : 'sabit fiyatı girin'}.`);
-      if (c.effectType === 'AMOUNT' && value < 1) return fail(`"${title}": indirim tutarını girin (0 olamaz).`);
+      if (value === null || (c.effectType === 'PERCENT' && value < 1)) return fail(`"${title}": ${c.effectType === 'PERCENT' ? translate('yüzde 0 ile 100 arasında olmalı') : c.effectType === 'AMOUNT' ? translate('indirim tutarını girin') : translate('sabit fiyatı girin')}.`);
+      if (c.effectType === 'AMOUNT' && value < 1) return fail(translate('"{title}": indirim tutarını girin (0 olamaz).', { title }));
       conditions.push({ title, primary, secondary, effectType: c.effectType, effectValue: value });
     }
   }
   const scope: PromoScope = conditional ? 'LINE' : d.scope;
-  if (scope === 'TICKET' && d.effectType !== 'PERCENT' && d.effectType !== 'AMOUNT') return fail('Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.');
+  if (scope === 'TICKET' && d.effectType !== 'PERCENT' && d.effectType !== 'AMOUNT') return fail(translate('Adisyon kapsamında yalnız yüzde ya da tutar indirimi olur.'));
   return {
     problem: null,
     body: {
@@ -585,8 +585,8 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
 /** "Hafta içi", "Hafta sonu", "Her gün", "Pzt, Çar, Cum". */
 export function weekdaysText(days: number[]): string {
   const s = [...new Set(days)].sort((a, b) => a - b);
-  if (!s.length || s.length === 7) return 'Her gün';
-  if (s.join() === '1,2,3,4,5') return 'Hafta içi';
+  if (!s.length || s.length === 7) return translate('Her gün');
+  if (s.join() === '1,2,3,4,5') return translate('Hafta içi');
   if (s.join() === '6,7') return 'Hafta sonu';
   return s.map((n) => WEEKDAYS[n - 1]?.short ?? String(n)).join(', ');
 }
@@ -596,13 +596,13 @@ export function effectText(p: Pick<Promotion, 'effectType' | 'effectValue' | 'bu
     case 'PERCENT':
       return `${bpText(p.effectValue)}${p.scope === 'TICKET' ? ' adisyona' : ''}`;
     case 'AMOUNT':
-      return p.scope === 'TICKET' ? `adisyona ${fmtMoney(p.effectValue)} indirim` : `adet başı ${fmtMoney(p.effectValue)} indirim`;
+      return p.scope === 'TICKET' ? translate('adisyona {tutar} indirim', { tutar: fmtMoney(p.effectValue) }) : translate('adet başı {tutar} indirim', { tutar: fmtMoney(p.effectValue) });
     case 'FIXED_PRICE':
-      return `${fmtMoney(p.effectValue)} sabit fiyat`;
+      return translate('{tutar} sabit fiyat', { tutar: fmtMoney(p.effectValue) });
     case 'BUY_X_PAY_Y':
-      return `${p.buyQty} al ${p.payQty} öde`;
+      return translate('{buyQty} al {payQty} öde', { buyQty: p.buyQty ?? '', payQty: p.payQty ?? '' });
     case 'CONDITIONS':
-      return `${(p.conditions ?? []).length} kampanya koşulu`;
+      return translate('{n} kampanya koşulu', { n: (p.conditions ?? []).length });
   }
 }
 
@@ -616,8 +616,8 @@ const dayFmt = { format: (d: Date | number) => dateFormat({ day: 'numeric', mont
 
 /** Koşul satırı: "2 Burger → 1 İçecekler %50". */
 export function conditionText(c: PromoCondition, names: Map<string, string>): string {
-  const side = (s: PromoSide) => `${s.qty} ${[listNames(s.categoryIds, names), listNames(s.itemIds, names)].filter(Boolean).join(', ') || 'ürün'}`;
-  const eff = c.effectType === 'PERCENT' ? bpText(c.effectValue) : c.effectType === 'AMOUNT' ? `${fmtMoney(c.effectValue)} indirim` : `${fmtMoney(c.effectValue)} sabit fiyat`;
+  const side = (s: PromoSide) => `${s.qty} ${[listNames(s.categoryIds, names), listNames(s.itemIds, names)].filter(Boolean).join(', ') || translate('ürün')}`;
+  const eff = c.effectType === 'PERCENT' ? bpText(c.effectValue) : c.effectType === 'AMOUNT' ? translate('{tutar} indirim', { tutar: fmtMoney(c.effectValue) }) : translate('{tutar} sabit fiyat', { tutar: fmtMoney(c.effectValue) });
   return `${side(c.primary)} → ${side(c.secondary)} ${eff}`;
 }
 
@@ -629,18 +629,18 @@ export function conditionText(c: PromoCondition, names: Map<string, string>): st
 export function promoSummary(p: Promotion, names: Map<string, string>): string {
   const disp = p.display;
   const when = disp
-    ? [disp.days, (p.schedule ?? []).length ? '' : disp.hours === 'Tüm gün' ? '' : disp.hours].filter(Boolean).join(' ')
+    ? [disp.days, (p.schedule ?? []).length ? '' : disp.hours === 'Tüm gün' ? '' : disp.hours].filter(Boolean).join(' ') // i18n-ignore: sunucunun gönderdiği metinle karşılaştırma
     : [weekdaysText(p.weekdays), p.dailyStart && p.dailyEnd ? `${p.dailyStart}–${p.dailyEnd}` : ''].filter(Boolean).join(' ');
   const target =
-    p.effectType === 'CONDITIONS' ? '' : [listNames(p.categoryIds, names), listNames(p.itemIds, names)].filter(Boolean).join(', ') || (p.scope === 'TICKET' ? '' : 'bütün ürünler');
+    p.effectType === 'CONDITIONS' ? '' : [listNames(p.categoryIds, names), listNames(p.itemIds, names)].filter(Boolean).join(', ') || (p.scope === 'TICKET' ? '' : translate('bütün ürünler'));
   const what = [target, effectText(p)].filter(Boolean).join(' ');
   const extra: string[] = [];
   if (p.effectType !== 'CONDITIONS' && (p.triggerItemIds.length || p.triggerCategoryIds.length)) {
     extra.push(`${p.triggerQty > 1 ? `${p.triggerQty} adet ` : ''}${[listNames(p.triggerCategoryIds, names), listNames(p.triggerItemIds, names)].filter(Boolean).join(', ')} alana`);
   }
-  if (p.minSubtotal) extra.push(`sepet ${fmtMoney(p.minSubtotal)} ve üstü`);
+  if (p.minSubtotal) extra.push(translate('sepet {tutar} ve üstü', { tutar: fmtMoney(p.minSubtotal) }));
   if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => ORDER_TYPE_TEXT[o]).join('/'));
-  if (p.requireCustomer) extra.push('müşteri tanımlı adisyonda');
+  if (p.requireCustomer) extra.push(translate('müşteri tanımlı adisyonda'));
   if (disp) {
     if (p.startsAt || p.endsAt) extra.push(disp.period);
   } else if (p.startsAt || p.endsAt) extra.push(`${p.startsAt ? dayFmt.format(new Date(p.startsAt)) : '…'}–${p.endsAt ? dayFmt.format(new Date(p.endsAt)) : '…'}`);
@@ -650,13 +650,13 @@ export function promoSummary(p: Promotion, names: Map<string, string>): string {
 /** "Başlamasına 45 dk", "Başlamasına 3 sa 20 dk", "Başlamasına 2 gün". */
 export function startsInText(min: number | null | undefined): string | null {
   if (min === null || min === undefined) return null;
-  if (min < 60) return `Başlamasına ${min} dk`;
+  if (min < 60) return translate('Başlamasına {min} dk', { min });
   if (min < 48 * 60) {
     const h = Math.floor(min / 60);
     const m = min % 60;
-    return `Başlamasına ${h} sa${m ? ` ${m} dk` : ''}`;
+    return m ? translate('Başlamasına {h} sa {m} dk', { h, m }) : translate('Başlamasına {h} sa', { h });
   }
-  return `Başlamasına ${Math.round(min / 1440)} gün`;
+  return translate('Başlamasına {n} gün', { n: Math.round(min / 1440) });
 }
 
 // ---- Şablonlar ----
@@ -671,42 +671,42 @@ export interface PromoTemplate {
 export const PROMO_TEMPLATES: PromoTemplate[] = [
   {
     key: 'happy-hour',
-    label: 'Happy hour',
-    hint: 'Hafta içi 17:00–19:00 arası seçtiğiniz ürünlerde %20.',
+    label: tx('Happy hour'),
+    hint: tx('Hafta içi 17:00–19:00 arası seçtiğiniz ürünlerde %20.'),
     draft: () => ({ ...EMPTY_DRAFT, kind: 'HAPPY_HOUR', name: 'Happy hour', weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: '20' }),
   },
   {
     key: 'timed',
-    label: 'Süreli indirim',
-    hint: 'Bugünden başlayıp bir hafta süren %10 indirim.',
+    label: tx('Süreli indirim'),
+    hint: tx('Bugünden başlayıp bir hafta süren %10 indirim.'),
     draft: (now = new Date(), timezone = DEFAULT_TZ) => {
       const start = zonedOf(now.toISOString(), timezone).date;
       const end = new Date(Date.parse(start) + 6 * 86_400_000).toISOString().slice(0, 10);
-      return { ...EMPTY_DRAFT, kind: 'TIMED', name: 'Süreli indirim', startDate: trDate(start), endDate: trDate(end), effectType: 'PERCENT', effectValue: '10' };
+      return { ...EMPTY_DRAFT, kind: 'TIMED', name: translate('Süreli indirim'), startDate: trDate(start), endDate: trDate(end), effectType: 'PERCENT', effectValue: '10' };
     },
   },
   {
     key: 'campaign',
-    label: 'Kampanya (X alana Y indirimli)',
-    hint: 'Tetikleyen ürünü (ör. burger) alana seçtiğiniz üründe (ör. içecek) %50.',
+    label: tx('Kampanya (X alana Y indirimli)'),
+    hint: tx('Tetikleyen ürünü (ör. burger) alana seçtiğiniz üründe (ör. içecek) %50.'),
     draft: () => ({ ...EMPTY_DRAFT, requiresPair: true, name: 'Kampanya', triggerQty: '1', effectType: 'PERCENT', effectValue: '50' }),
   },
   {
     key: 'buy3pay2',
-    label: '3 al 2 öde',
-    hint: 'Seçilen ürünlerden her 3 adette en ucuzu bedava.',
+    label: tx('3 al 2 öde'),
+    hint: tx('Seçilen ürünlerden her 3 adette en ucuzu bedava.'),
     draft: () => ({ ...EMPTY_DRAFT, name: '3 al 2 öde', effectType: 'BUY_X_PAY_Y', buyQty: '3', payQty: '2' }),
   },
   {
     key: 'manual',
-    label: 'Elle kampanya',
-    hint: 'Kasiyerin adisyonda seçtiği kampanya: ör. 1 burger alana 1 içecek %50 (kural kurucuyla).',
-    draft: () => ({ ...EMPTY_DRAFT, name: 'Menü kampanyası', applyMode: 'MANUAL', effectType: 'CONDITIONS', conditions: [{ ...emptyCondition(1), title: 'Burger alana içecek', effectValue: '50' }] }),
+    label: tx('Elle kampanya'),
+    hint: tx('Kasiyerin adisyonda seçtiği kampanya: ör. 1 burger alana 1 içecek %50 (kural kurucuyla).'),
+    draft: () => ({ ...EMPTY_DRAFT, name: translate('Menü kampanyası'), applyMode: 'MANUAL', effectType: 'CONDITIONS', conditions: [{ ...emptyCondition(1), title: translate('Burger alana içecek'), effectValue: '50' }] }),
   },
   {
     key: 'coupon',
-    label: 'Kupon',
-    hint: 'Kodla uygulanan %10 indirim; 100 kullanımla sınırlı.',
-    draft: () => ({ ...EMPTY_DRAFT, name: 'Hoş geldin kuponu', applyMode: 'COUPON', couponCode: 'HOSGELDIN', usageLimit: '100', effectType: 'PERCENT', effectValue: '10' }),
+    label: tx('Kupon'),
+    hint: tx('Kodla uygulanan %10 indirim; 100 kullanımla sınırlı.'),
+    draft: () => ({ ...EMPTY_DRAFT, name: translate('Hoş geldin kuponu'), applyMode: 'COUPON', couponCode: 'HOSGELDIN', usageLimit: '100', effectType: 'PERCENT', effectValue: '10' }),
   },
 ];
