@@ -10,6 +10,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { ChartDownloads } from './chartExport';
 import { niceMax } from './HourlyChart';
+import { t } from '../../i18n';
 
 export interface BarPoint {
   key: string;
@@ -65,7 +66,7 @@ export function BarChart({ title, points, axis, total }: { title: string; points
           {title}
           {total && (
             <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1 }}>
-              · Toplam {total}
+              {t('· Toplam {total}', { total })}
             </Box>
           )}
         </Typography>

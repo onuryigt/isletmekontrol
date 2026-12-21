@@ -110,10 +110,13 @@ it('X-25/01,06,08 masaüstü menüsü kapanır, dil değişir, yarım kalan rehb
     fireEvent.click(screen.getByLabelText('Menüyü kapat'));
     expect(screen.queryByLabelText('Ana menü')).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Menüyü aç'));
-    fireEvent.click(screen.getByLabelText('Menü dili · English'));
-    expect(screen.getByLabelText('Main menu')).toHaveTextContent('Overview');
-    fireEvent.click(screen.getByLabelText('Menu language · Türkçe'));
-    expect(screen.getByLabelText('Ana menü')).toHaveTextContent('Genel bakış');
+    // Dil menüsü (panel dili, s-dil): seçilen dilin sözlüğü yüklenir, menü çevrilir.
+    fireEvent.click(screen.getByLabelText('Dil · Türkçe'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'English' }));
+    expect(await screen.findByLabelText('Main menu')).toHaveTextContent('Overview');
+    fireEvent.click(await screen.findByLabelText('Language · English'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Türkçe/ }));
+    expect(await screen.findByLabelText('Ana menü')).toHaveTextContent('Genel bakış');
   } finally { mock.mockRestore(); }
 });
 
@@ -139,7 +142,7 @@ it('X-09/23,26 içerik izni tek başına pano ve canlı şerit sorgularını aç
   const { api } = renderApp('/panel', { ...signedIn, routes: signedInRoutes({
     ...staffAccess(), permissions: { ...staffAccess().permissions, SALES_VIEW: 'ACCOUNT' },
   }) });
-  await screen.findByLabelText('Menü dili · English');
+  await screen.findByLabelText('Dil · Türkçe');
   expect(api.find('GET', '/overview/period')).toHaveLength(0);
   expect(api.find('GET', '/overview/pulse')).toHaveLength(0);
 });

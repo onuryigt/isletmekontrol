@@ -1,6 +1,7 @@
 import { Box, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 
 import { type ColorPref, colorPrefLabel, useColorMode } from '../lib/colorMode';
+import { t } from '../i18n';
 
 const PREFS: ColorPref[] = ['light', 'dark', 'system'];
 
@@ -11,7 +12,7 @@ export function ColorModeSwitch({ compact = false }: { compact?: boolean }) {
     <Box>
       {!compact && (
         <Typography id="gorunum-etiket" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary', mb: 0.75 }}>
-          Görünüm
+          {t('Görünüm')}
         </Typography>
       )}
       <ToggleButtonGroup
@@ -19,7 +20,7 @@ export function ColorModeSwitch({ compact = false }: { compact?: boolean }) {
         size="small"
         value={pref}
         onChange={(_, v: ColorPref | null) => v && setPref(v)}
-        aria-label="Görünüm"
+        aria-label={t('Görünüm')}
         fullWidth
       >
         {PREFS.map((p) => (

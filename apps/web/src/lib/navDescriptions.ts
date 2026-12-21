@@ -7,6 +7,7 @@
  * çıkarırdı. Yeni sayfa ekleyen ekip ister menü satırına `desc` yazar, ister
  * buraya tek satır ekler. Menü satırındaki `desc` buradakini geçersiz kılar.
  */
+import { t } from '../i18n';
 import { AI_PATH } from './ai';
 import { EBELGE_PATHS } from './ebelge';
 import { INSPECTION_PATHS } from './inspections';
@@ -187,7 +188,11 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/indirme': 'Kasa, personel ve telefon uygulamalarını indirin',
 };
 
-/** Menü öğesinin açıklaması: satırdaki `desc`, yoksa bu dosyadaki. */
+/**
+ * Menü öğesinin açıklaması: satırdaki `desc`, yoksa bu dosyadaki. Seçili
+ * panel diline çevrilir; açıklamalar Türkçe yazılır, sözlükte anahtardır.
+ */
 export function navDescription(item: { to: string; desc?: string }): string | undefined {
-  return item.desc ?? NAV_DESCRIPTIONS[item.to];
+  const d = item.desc ?? NAV_DESCRIPTIONS[item.to];
+  return d && t(d);
 }
