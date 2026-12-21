@@ -16,6 +16,9 @@ import { BadRequestException, ConflictException, HttpException, HttpStatus, Inje
 import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { memberAccesses } from '../../notifications/recipients';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { creditPeriod } from '../credits';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../../pos-hub/secret';
 import {
   ERROR_TEXT,
@@ -74,8 +77,43 @@ export function modelsOfRow(model: string, tasks: TaskModels): string[] {
   return [...new Set([model, ...OWN_KEY_TASKS.map((t) => tasks[t]).filter((m): m is string => !!m)])];
 }
 
+/** Tavan ayarı: dolar (ondalık) ve milyon birim fiyatı; null tavanı kaldırır. */
+export interface OwnKeyCapInput {
+  monthlyCapUsd: number | null;
+  inputPricePerMillionUsd?: number | null;
+  outputPricePerMillionUsd?: number | null;
+  warnPercent?: number;
+}
+
+/** Bir isteğin tahmini maliyeti (mikro dolar): birim × sent fiyatı / 100. */
+export function spendMicros(input: number, output: number, inputPriceCents: number, outputPriceCents: number): number {
+  return Math.round((Math.max(0, input) * inputPriceCents + Math.max(0, output) * outputPriceCents) / 100);
+}
+
+/** Bu ayın harcaması (ay değiştiyse 0). */
+export function spendThisMonth(r: { spendPeriod: string | null; spendMicros: bigint | number }, now: Date): number {
+  return r.spendPeriod === creditPeriod(now) ? Number(r.spendMicros) : 0;
+}
+
+/** Ekranın gördüğü tavan özeti. */
+function capView(r: Row | undefined, now: Date) {
+  if (!r) return null;
+  const spent = spendThisMonth(r, now);
+  const cap = r.monthlyCapCents;
+  return {
+    monthlyCapUsd: cap === null ? null : cap / 100,
+    inputPricePerMillionUsd: r.inputPriceCents === null ? null : r.inputPriceCents / 100,
+    outputPricePerMillionUsd: r.outputPriceCents === null ? null : r.outputPriceCents / 100,
+    warnPercent: r.capWarnPercent,
+    period: creditPeriod(now),
+    spentUsd: Math.round(spent / 10_000) / 100,
+    percent: cap ? Math.min(999, Math.floor((spent / (cap * 10_000)) * 100)) : null,
+    reached: cap !== null && spent >= cap * 10_000,
+  };
+}
+
 /** Ekranın gördüğü biçim: anahtarın kendisi hiçbir zaman dönmez. */
-function view(provider: OwnKeyProvider, r: Row | undefined) {
+function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date()) {
   const info = PROVIDER_INFO[provider];
   const base = {
     provider,
@@ -87,7 +125,7 @@ function view(provider: OwnKeyProvider, r: Row | undefined) {
     suggestions: info.suggestions,
     readsPdf: info.readsPdf,
   };
-  if (!r) return { ...base, configured: false as const, hint: null, model: null, taskModels: {} as TaskModels, active: false, status: null, statusLabel: 'Yapılandırılmadı', checkedAt: null, lastUsedAt: null, requestCount: 0, errorCount: 0, inputUnits: 0, outputUnits: 0, lastError: null };
+  if (!r) return { ...base, configured: false as const, hint: null, model: null, taskModels: {} as TaskModels, active: false, status: null, statusLabel: 'Yapılandırılmadı', checkedAt: null, lastUsedAt: null, requestCount: 0, errorCount: 0, inputUnits: 0, outputUnits: 0, lastError: null, cap: null };
   const status = r.status as OwnKeyStatus;
   return {
     ...base,
@@ -105,6 +143,7 @@ function view(provider: OwnKeyProvider, r: Row | undefined) {
     inputUnits: Number(r.inputUnits),
     outputUnits: Number(r.outputUnits),
     lastError: r.lastErrorCode ? { code: r.lastErrorCode, message: ERROR_TEXT[r.lastErrorCode as keyof typeof ERROR_TEXT] ?? r.lastErrorCode, at: r.lastErrorAt } : null,
+    cap: capView(r, now),
   };
 }
 
@@ -124,7 +163,10 @@ export class OwnKeysService {
   transport: HttpTransport = fetchTransport;
   now: () => Date = () => new Date();
 
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   private parse(provider: string): OwnKeyProvider {
     if (!(OWN_KEY_PROVIDERS as readonly string[]).includes(provider)) throw new NotFoundException('Sağlayıcı bulunamadı.');
@@ -145,7 +187,8 @@ export class OwnKeysService {
   async list(access: Access) {
     return this.db.run(access, async (tx) => {
       const rows = await tx.aiOwnKey.findMany({ where: { accountId: access.accountId } });
-      const providers = OWN_KEY_PROVIDERS.map((p) => view(p, rows.find((r) => r.provider === p)));
+      const now = this.now();
+      const providers = OWN_KEY_PROVIDERS.map((p) => view(p, rows.find((r) => r.provider === p), now));
       const active = providers.find((p) => p.active) ?? null;
       return { providers, active: active ? { provider: active.provider, label: active.label, model: active.model, status: active.status } : null };
     });
@@ -205,6 +248,45 @@ export class OwnKeysService {
         if (!(e instanceof ConflictException)) throw e;
       }
     }
+    return this.list(access);
+  }
+
+  /**
+   * u-ai: aylık harcama tavanı. Maliyet, sağlayıcının saydığı birimler ve
+   * yöneticinin girdiği milyon birim fiyatıyla tahmin edilir; tavan dolunca
+   * istek sağlayıcıya gitmeden durur (sessizce platform kredisine düşülmez).
+   */
+  async setCap(access: Access, providerRaw: string, input: OwnKeyCapInput) {
+    const provider = this.parse(providerRaw);
+    const cents = (v: number | null | undefined, max: number) => {
+      if (v === null || v === undefined) return null;
+      if (!Number.isFinite(v) || v < 0 || v > max) throw new BadRequestException('Tutar geçersiz.');
+      return Math.round(v * 100);
+    };
+    const cap = cents(input.monthlyCapUsd, 1_000_000);
+    if (cap === 0) throw new BadRequestException('Tavan sıfırdan büyük olmalı; tavanı kaldırmak için boş bırakın.');
+    const inPrice = cents(input.inputPricePerMillionUsd, 10_000);
+    const outPrice = cents(input.outputPricePerMillionUsd, 10_000);
+    if (cap !== null && (inPrice === null || outPrice === null)) {
+      throw new BadRequestException('Tavan için sağlayıcının milyon girdi ve çıktı birimi fiyatını girin (sağlayıcının fiyat sayfasında yazar).');
+    }
+    const warn = input.warnPercent ?? 80;
+    if (!Number.isInteger(warn) || warn < 1 || warn > 99) throw new BadRequestException('Uyarı yüzdesi 1 ile 99 arasında olmalı.');
+    await this.db.run(access, async (tx) => {
+      const row = await tx.aiOwnKey.findUnique({ where: { accountId_provider: { accountId: access.accountId, provider } } });
+      if (!row) throw new NotFoundException('Bu sağlayıcı için kayıtlı anahtar yok.');
+      await tx.aiOwnKey.update({
+        where: { id: row.id },
+        // Tavan değişince bu ayın uyarısı yeniden gönderilebilir.
+        data: { monthlyCapCents: cap, inputPriceCents: inPrice, outputPriceCents: outPrice, capWarnPercent: warn, capWarned: null },
+      });
+      await audit(tx, access, {
+        action: 'ai.own_key_cap_set',
+        entityType: 'AI_OWN_KEY',
+        entityId: row.id,
+        meta: { provider, before: { cap: row.monthlyCapCents, input: row.inputPriceCents, output: row.outputPriceCents, warn: row.capWarnPercent }, after: { cap, input: inPrice, output: outPrice, warn } },
+      });
+    });
     return this.list(access);
   }
 
@@ -316,6 +398,7 @@ export class OwnKeysService {
 
   /** İsteği çalıştırır, kullanımı ya da hatayı anahtarın satırına yazar. */
   async run<T>(access: Access, route: OwnKeyRoute, work: () => Promise<T & { inputUnits?: number; outputUnits?: number }>): Promise<T> {
+    await this.assertUnderCap(access, route);
     try {
       const out = await work();
       await this.record(access, route, { input: out.inputUnits ?? 0, output: out.outputUnits ?? 0 });
@@ -329,9 +412,64 @@ export class OwnKeysService {
     }
   }
 
+  /** Tavan dolduysa istek sağlayıcıya gitmez (429). */
+  private async assertUnderCap(access: Access, route: OwnKeyRoute) {
+    const row = await this.db.run(access, (tx) => tx.aiOwnKey.findUnique({ where: { id: route.id } }));
+    if (!row || row.monthlyCapCents === null) return;
+    if (spendThisMonth(row, this.now()) >= row.monthlyCapCents * 10_000) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          code: 'AI_OWN_KEY_CAP',
+          message: `Kendi anahtarınızın (${route.label}) bu ayki harcama tavanı (${(row.monthlyCapCents / 100).toFixed(2)} $) doldu. Tavanı Yapay zekâ > Ayarlar sayfasından yükseltebilirsiniz; hazır sorular çalışmaya devam eder.`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  /** Harcamayı yazar; eşik ya da tavan ilk kez aşıldıysa yöneticilere bildirir. */
+  private async addSpend(tx: Tx, access: Access, route: OwnKeyRoute, input: number, output: number, now: Date) {
+    const row = await tx.aiOwnKey.findUnique({ where: { id: route.id } });
+    if (!row || row.inputPriceCents === null || row.outputPriceCents === null) return;
+    const period = creditPeriod(now);
+    const add = spendMicros(input, output, row.inputPriceCents, row.outputPriceCents);
+    const total = spendThisMonth(row, now) + add;
+    await tx.$executeRaw`UPDATE ai_own_keys SET
+      spend_micros = CASE WHEN spend_period = ${period} THEN spend_micros + ${add} ELSE ${add} END,
+      spend_period = ${period}
+      WHERE id = ${route.id}::uuid AND account_id = ${access.accountId}::uuid`;
+    if (row.monthlyCapCents === null) return;
+    const percent = (total / (row.monthlyCapCents * 10_000)) * 100;
+    const level = percent >= 100 ? 100 : percent >= row.capWarnPercent ? row.capWarnPercent : null;
+    if (level === null) return;
+    const marker = `${period}:${level}`;
+    // Aynı ayda aynı düzey bir kez; tavan uyarısı eşik uyarısından sonra da gider.
+    const prev = row.capWarned?.startsWith(`${period}:`) ? Number(row.capWarned.slice(period.length + 1)) : 0;
+    if (prev >= level) return;
+    const claimed = await tx.aiOwnKey.updateMany({ where: { id: row.id, capWarned: row.capWarned }, data: { capWarned: marker } });
+    if (!claimed.count) return;
+    const managers = (await memberAccesses(tx, access.accountId, true)).filter((a) => a.has('AI_MANAGE')).map((a) => a.membershipId);
+    const cap = (row.monthlyCapCents / 100).toFixed(2);
+    const spent = (total / 1_000_000).toFixed(2);
+    await this.notifications.notify(tx, access.accountId, {
+      kind: level === 100 ? 'AI_OWN_KEY_CAP_REACHED' : 'AI_OWN_KEY_CAP_NEAR',
+      title: level === 100 ? 'Yapay zekâ anahtarının aylık tavanı doldu' : 'Yapay zekâ anahtarı tavana yaklaştı',
+      body:
+        level === 100
+          ? `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavan ${cap} $. Ay sonuna kadar serbest soru ve belge okuma durdu; hazır sorular çalışır.`
+          : `${route.label} anahtarıyla bu ay yaklaşık ${spent} $ harcandı; tavanın %${Math.floor(percent)}'i (tavan ${cap} $).`,
+      entityType: 'ACCOUNT',
+      entityId: access.accountId,
+      link: '/panel/yapay-zeka?sekme=ayarlar',
+      recipients: managers,
+    });
+  }
+
   private async record(access: Access, route: OwnKeyRoute, ok: { input: number; output: number } | null, err?: OwnKeyError) {
     const now = this.now();
     await this.db.run(access, async (tx) => {
+      if (ok) await this.addSpend(tx, access, route, ok.input, ok.output, now);
       const status = err ? statusForError(err.code) : 'OK';
       await tx.aiOwnKey.updateMany({
         where: { id: route.id, accountId: access.accountId },

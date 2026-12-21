@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { PosApprovalRequest, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
+import { panelOrder, waitInfo } from './approval-wait';
 import { appUrl } from '../mail/mail';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -125,7 +126,10 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       });
       const policies = await tx.posRemotePolicy.findMany({ where: { accountId: access.accountId, branchId: { in: branches.map(b => b.id) } } });
       const byBranch = new Map(policies.map(p => [p.branchId, p.settings as unknown as RemotePolicyDto]));
-      return { branches, requesters: requesterSummary(rows), rows: rows.map(({ recipients, command, ...r }) => {
+      // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
+      const now = new Date();
+      const ordered = terminal ? rows : panelOrder(rows, now);
+      return { branches, requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
         const own = r.requesterId === access.membershipId;
         const scheduled = r.decision === 'PENDING' && !r.smsSentAt && r.smsAt < r.expiresAt;
         const branch = branches.find(b => b.id === r.branchId);
@@ -136,7 +140,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
-        return { ...r, own, scheduled, local, canDecide: permitted && !own };
+        return { ...r, own, scheduled, local, canDecide: permitted && !own, ...waitInfo(r, now) };
       }) };
     });
   }

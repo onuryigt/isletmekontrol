@@ -577,3 +577,69 @@ describe('s-ai: konu sekmeleri, belgeden taslak, görev başına model', () => {
     expect(api.find('PUT', '/ai/own-keys/claude')[0]!.body).toEqual({ model: 'claude-opus-5-5', taskModels: { ASSISTANT: null, INVOICE_READ: 'claude-haiku-5-5', SHIFT_EXPLAIN: null } });
   });
 });
+
+describe('u-ai: kaynak gösterimi ve kendi anahtar tavanı', () => {
+  it('yanıttaki [K1] imi kaynağa bağlantı olur; dayanak ve veri anı yazılır; verisiz yanıt uyarılır', async () => {
+    const cited: AskResponse = {
+      ...lateAnswer,
+      conversation: { id: 'c-u1', title: 'Dünkü satış nasıldı?' },
+      messages: [
+        msg({ id: 'u1', role: 'USER', content: 'Dünkü satış nasıldı?' }),
+        msg({
+          id: 'a1',
+          content: 'Dün ciro arttı [K1].',
+          sources: [{ label: 'Satış raporları', path: '/panel/satis-raporlari', ref: 'K1', cited: true }],
+          intent: 'free',
+          grounding: 'data',
+          asOf: '2026-12-13T09:00:00Z',
+        }),
+      ],
+    };
+    renderApp('/panel', { ...signedIn, routes: routes({ 'POST /ai/ask': cited, 'GET /ai/conversations/c-u1': { id: 'c-u1', title: 'x', model: null, creditsUsed: 0, lastMessageAt: '2026-12-13T09:00:00Z', messages: cited.messages } }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Asistan' });
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Bugün kim geç kaldı?' }));
+    const answer = await within(drawer).findByTestId('ai-answer');
+    expect(within(answer).getByRole('link', { name: 'Kaynak K1: Satış raporları' })).toHaveAttribute('href', '/panel/satis-raporlari');
+    expect(within(answer).getByRole('link', { name: 'K1 · Satış raporları' })).toBeInTheDocument();
+    expect(within(answer).getByTestId('ai-grounding')).toHaveTextContent(/Dayanak: panel verisi · .* verisi/);
+  });
+
+  it('verisiz serbest yanıt açıkça uyarılır', async () => {
+    const free: AskResponse = {
+      ...lateAnswer,
+      conversation: { id: 'c-u2', title: 'Genel öneri?' },
+      messages: [msg({ id: 'u2', role: 'USER', content: 'Genel öneri?' }), msg({ id: 'a2', content: 'Menüyü sadeleştirin.', sources: [], intent: 'free', grounding: 'none' })],
+    };
+    renderApp('/panel', { ...signedIn, routes: routes({ 'POST /ai/ask': free, 'GET /ai/conversations/c-u2': { id: 'c-u2', title: 'x', model: null, creditsUsed: 0, lastMessageAt: '2026-12-13T09:00:00Z', messages: free.messages } }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Asistan' });
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Bugün kim geç kaldı?' }));
+    const answer = await within(drawer).findByTestId('ai-answer');
+    expect(within(answer).getByTestId('ai-grounding')).toHaveTextContent('Panel verisine dayanmıyor');
+  });
+
+  it('tavan: harcama çubuğu, fiyatsız tavan engellenir, kaydedilen değerler doğru gider', async () => {
+    const cap = { monthlyCapUsd: 10, inputPricePerMillionUsd: 3, outputPricePerMillionUsd: 15, warnPercent: 80, period: '2026-12', spentUsd: 8.5, percent: 85, reached: false };
+    const list = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true, cap });
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/own-keys': list, 'PUT /ai/own-keys/claude/cap': list }),
+    });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    const section = within(card).getByRole('region', { name: 'Aylık harcama tavanı' });
+    expect(within(section).getByText(/8,50 \$ \/ 10,00 \$ \(%85\)/)).toBeInTheDocument();
+    expect(within(section).getByRole('progressbar', { name: 'Claude (Anthropic) aylık harcama' })).toHaveAttribute('aria-valuenow', '85');
+    const price = within(section).getByLabelText('Girdi fiyatı ($ / 1M birim)');
+    await userEvent.clear(price);
+    expect(within(section).getByRole('button', { name: 'Tavanı kaydet' })).toBeDisabled();
+    expect(within(section).getByText(/Tavan için girdi ve çıktı fiyatını girin/)).toBeInTheDocument();
+    await userEvent.type(price, '2,5');
+    const limit = within(section).getByLabelText('Aylık tavan ($)');
+    await userEvent.clear(limit);
+    await userEvent.type(limit, '25');
+    await userEvent.click(within(section).getByRole('button', { name: 'Tavanı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude/cap')).toHaveLength(1));
+    expect(api.find('PUT', '/ai/own-keys/claude/cap')[0].body).toEqual({ monthlyCapUsd: 25, inputPricePerMillionUsd: 2.5, outputPricePerMillionUsd: 15, warnPercent: 80 });
+  });
+});
