@@ -22,6 +22,7 @@ import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, pruneConditio
 import { optionGroupPath, setSlotPath } from '../../../lib/posOptionPages';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
+import { ancestors } from '../../../lib/menuTree';
 
 /** Ürün penceresinin içinde açılan pencerenin gönderimi ürün formuna taşmasın (React olayları portal üzerinden kabarır). */
 const isolate = { onSubmit: (e: { stopPropagation(): void }) => e.stopPropagation(), onKeyDown: (e: { stopPropagation(): void }) => e.stopPropagation() };
@@ -322,7 +323,9 @@ export function ComponentRoutes({ menu, slot }: { menu: MenuAdmin; slot: SetSlot
     <summary>Bileşen yönlendirmesi ({items.length})</summary>
     {items.map(item => {
       const cat = categories.get(item.menuCategoryId ?? '');
-      const target = [item, cat, categories.get(cat?.parentId ?? '')].find(x => x?.stationNames?.length || x?.printerIds?.length);
+      // Mutfak yönlendirmesi gibi: ürün, kategorisi, sonra bütün üstleri (yakından köke).
+      const chain = cat ? [cat, ...ancestors(menu.categories, cat.id).reverse()] : [];
+      const target = [item, ...chain].find(x => x?.stationNames?.length || x?.printerIds?.length);
       const printers = menu.printers?.filter(p => target?.printerIds?.includes(p.id)).map(p => [menu.branches.find(b => b.id === p.branchId)?.name, p.name].filter(Boolean).join(' · '));
       const names = [...(target?.stationNames ?? []), ...(printers ?? [])];
       return <Typography variant="body2" key={item.id}>
