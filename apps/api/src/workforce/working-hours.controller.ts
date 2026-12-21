@@ -1,12 +1,13 @@
 /** 41. aşama uçları: çalışma saatleri raporu ve vardiya listesi (indirilebilir). */
-import { Controller, Get, Query, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { ShiftListQueryDto, WorkingHoursQueryDto } from './phase41.dto';
+import { ShiftListQueryDto, ShiftListSendDto, WorkingHoursQueryDto } from './phase41.dto';
 import { shiftListPdf, shiftListPdfName } from './shift-list-pdf';
+import { ShiftListSendService } from './shift-list-send.service';
 import { ListFile, WorkingHoursService } from './working-hours.service';
 
 function send(res: Response, file: ListFile) {
@@ -45,7 +46,16 @@ export class ShiftListController {
   constructor(
     private readonly service: WorkingHoursService,
     private readonly auditLog: AuditService,
+    private readonly sender: ShiftListSendService,
   ) {}
+
+  /** u-personel: listeyi personele gönder (kişiye kendi satırı, PDF ekli e-posta ve bildirim). */
+  @RequirePermission('SHIFT_MANAGE')
+  @Post('send')
+  @HttpCode(200)
+  sendToStaff(@CurrentAccess() access: Access, @Body() dto: ShiftListSendDto) {
+    return this.sender.send(access, dto);
+  }
 
   /** Haftalık / aylık vardiya listesi. Personel yalnızca kendi vardiyalarını alır. */
   @RequirePermission('SHIFT_VIEW')

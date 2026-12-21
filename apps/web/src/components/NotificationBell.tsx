@@ -167,6 +167,8 @@ export function notificationTarget(
     REMIND_CLOCK_OUT: '/m/giris-cikis',
     REMIND_TASK_DUE: '/m/gorevler',
     REMIND_TASK_OVERDUE: '/m/gorevler',
+    // u-personel: yöneticinin gönderdiği vardiya listesi.
+    SHIFT_LIST_SENT: '/m/vardiya',
   };
   const managerial: Record<string, string> = {
     LEAVE_REQUESTED: '/panel/izinler',
