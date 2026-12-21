@@ -206,6 +206,8 @@ export interface SaleSettings {
   allowNegative: boolean;
   restockReturns: boolean;
   deductSince: string | null;
+  /** Sayımda ikinci sayım eşiği (kuruş; boş: kapalı). */
+  recountAmount?: number | null;
   updatedByName: string | null;
   updatedAt: string | null;
   canManage: boolean;
@@ -323,6 +325,12 @@ export interface CountLine {
   errorRate: number | null;
   unitCost: number | null;
   correction: number | null;
+  /** Fark tutarı ikinci sayım eşiğini aşıyor, henüz ikinci kez sayılmadı: eşitleme bunu bekler. */
+  needsRecount?: boolean;
+  firstCountedQuantity?: number | null;
+  firstCountedByName?: string | null;
+  recountedAt?: string | null;
+  recountedByName?: string | null;
 }
 
 export interface CountDetail {
@@ -348,8 +356,10 @@ export interface CountDetail {
   reopenReason: string | null;
   archived: boolean;
   lines: CountLine[];
-  total: { lineCount: number; countedCount: number; approvedCount: number; diffAmount: number | null; plus: number | null; minus: number | null };
-  can: { count: boolean; submit: boolean; approve: boolean; reopen: boolean; archive: boolean };
+  total: { lineCount: number; countedCount: number; approvedCount: number; diffAmount: number | null; plus: number | null; minus: number | null; recountPending?: number };
+  /** İkinci sayım eşiği (kuruş; boş: kapalı). */
+  recountAmount?: number | null;
+  can: { count: boolean; submit: boolean; approve: boolean; reopen: boolean; archive: boolean; recount?: boolean };
 }
 
 export interface CountCheck {
